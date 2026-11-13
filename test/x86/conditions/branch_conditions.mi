@@ -35,12 +35,12 @@ func @keep {
 // ```output
 // func @keep {
 //   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-//     %f:llvm<ptr> = g.global [@f]
-//     %1:llvm<i1> = g.iconst [0]
-//     %2:llvm<i32> = g.iconst [0]
-//     %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %2
+//     %1:llvm<i32> = g.iconst [0]
+//     %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
 //     %c2:llvm<i1> = g.icmp [pred=$g.ne] %x, %y
-//     %c:llvm<i1> = g.select %c1, %c2, %1
+//     %2:llvm<i1> = g.iconst [0]
+//     %c:llvm<i1> = g.select %c1, %c2, %2
+//     %f:llvm<ptr> = g.global [@f]
 //     g.br %c
 //     > ^t %0
 //     > ^e %0
@@ -82,20 +82,20 @@ func @loop {
 // ```output
 // func @loop {
 //   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
-//     %1:llvm<i1> = g.iconst [0]
-//     %2:llvm<i32> = g.iconst [0]
-//     %3:llvm<i64> = g.iconst [1]
-//     %4:llvm<i64> = g.iconst [-1]
-//     %scevgep:llvm<ptr> = g.ptr_add %p, %4
+//     %1:llvm<i64> = g.iconst [-1]
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %1
+//     %2:llvm<i64> = g.iconst [1]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i1> = g.iconst [0]
 //     g.br
 //     > ^loop %0, %scevgep
 //   ^loop(%5:state, %lsr.iv:llvm<ptr>):
-//     %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %3
+//     %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %2
 //     %v:llvm<i8>, %6:state = g.load %scevgep2, %5
 //     %vz:llvm<i32> = g.zext %v
-//     %c1:llvm<i1> = g.icmp [pred=$g.ne] %vz, %2
-//     %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %3
+//     %c1:llvm<i1> = g.icmp [pred=$g.ne] %vz, %3
 //     %7:llvm<i1> = g.freeze %c1
+//     %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %2
 //     g.br %7
 //     > ^loop.cond.split %6
 //     > ^e %6
@@ -129,15 +129,15 @@ func @chain {
 // ```output
 // func @chain {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [65533]
-//     %2:llvm<i32> = g.iconst [55296]
+//     %1:llvm<i32> = g.iconst [128]
+//     %c1:llvm<i1> = g.icmp [pred=$g.slt] %x, %1
+//     %2:llvm<i32> = g.iconst [65533]
 //     %3:llvm<i32> = g.iconst [-2048]
-//     %4:llvm<i32> = g.iconst [128]
-//     %c1:llvm<i1> = g.icmp [pred=$g.slt] %x, %4
 //     %m:llvm<i32> = g.and %x, %3
-//     %c2:llvm<i1> = g.icmp [pred=$g.eq] %m, %2
-//     %5:llvm<i32> = g.select %c2, %1, %x
-//     %r:llvm<i32> = g.select %c1, %1, %5
+//     %4:llvm<i32> = g.iconst [55296]
+//     %c2:llvm<i1> = g.icmp [pred=$g.eq] %m, %4
+//     %5:llvm<i32> = g.select %c2, %2, %x
+//     %r:llvm<i32> = g.select %c1, %2, %5
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i32>):
@@ -174,24 +174,24 @@ func @phi_part {
 // ```output
 // func @phi_part {
 //   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
-//     %1:llvm<i1> = g.iconst [0]
-//     %2:llvm<i32> = g.iconst [0]
-//     %3:llvm<i1> = g.iconst [1]
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i1> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [4]
 //     %4:llvm<i32> = g.iconst [1]
 //     %5:llvm<i32> = g.iconst [7]
-//     %6:llvm<i64> = g.iconst [4]
+//     %6:llvm<i1> = g.iconst [1]
 //     g.br
-//     > ^bb1 %0, %2, %1
+//     > ^bb1 %0, %1, %2
 //   ^bb1(%7:state, %i:llvm<i32>, %seen:llvm<i1>):
 //     %gep.prep.0:llvm<i64> = g.sext %i
-//     %gep.prep.1:llvm<i64> = g.mul %gep.prep.0, %6
+//     %gep.prep.1:llvm<i64> = g.mul %gep.prep.0, %3
 //     %a:llvm<ptr> = g.ptr_add %p, %gep.prep.1
 //     %v:llvm<i32>, %8:state = g.load %a, %7
-//     %hit:llvm<i1> = g.icmp [pred=$g.eq] %v, %5
-//     %i1:llvm<i32> = g.add %i, %4
 //     %lsr.add:llvm<i32> = g.add %i, %4
 //     %more:llvm<i1> = g.icmp [pred=$g.slt] %lsr.add, %n
 //     %9:llvm<i1> = g.freeze %more
+//     %i1:llvm<i32> = g.add %i, %4
+//     %hit:llvm<i1> = g.icmp [pred=$g.eq] %v, %5
 //     g.br %9
 //     > ^bb1 %8, %i1, %hit
 //     > ^bb1.cond.split %8

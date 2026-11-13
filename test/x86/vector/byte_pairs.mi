@@ -76,30 +76,30 @@ func @build8 {
 // func @build8 {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOVSDmr [(#2)] %11:state, %39:x.vr128, %2:x.gr64
-//     %11:state = g.state_join %12:state, %40:state, %19:state, %42:state, %26:state, %44:state, %33:state, %46:state
-//     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %41:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.MOVDI2PDIrr %16:x.gr64<sub_32bit>
-//     %19:state, %20:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %0:state, %1:x.gr64
-//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.SHL32ri [8] %43:x.gr64<sub_32bit>
-//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.OR32rr %20:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
-//     %25:x.vr128 = x.PINSRWrri [1] %18:x.vr128, %23:x.gr64<sub_32bit>
-//     %26:state, %27:x.gr64<sub_32bit> = x.MOVZX32rm8 [8(#1)] %0:state, %1:x.gr64
-//     %28:x.gr64<sub_32bit>, %29:x.eflags = x.SHL32ri [8] %45:x.gr64<sub_32bit>
-//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.OR32rr %27:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.PINSRWrri [2] %25:x.vr128, %30:x.gr64<sub_32bit>
-//     %33:state, %34:x.gr64<sub_32bit> = x.MOVZX32rm8 [12(#1)] %0:state, %1:x.gr64
-//     %35:x.gr64<sub_32bit>, %36:x.eflags = x.SHL32ri [8] %47:x.gr64<sub_32bit>
-//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.OR32rr %34:x.gr64<sub_32bit>, %35:x.gr64<sub_32bit>
-//     %39:x.vr128 = x.PINSRWrri [3] %32:x.vr128, %37:x.gr64<sub_32bit>
-//     %40:state, %41:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
-//     %42:state, %43:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %0:state, %1:x.gr64
-//     %44:state, %45:x.gr64<sub_32bit> = x.MOVZX32rm8 [10(#1)] %0:state, %1:x.gr64
-//     %46:state, %47:x.gr64<sub_32bit> = x.MOVZX32rm8 [14(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.gr64<sub_32bit> = x.MOVZX32rm8 [8(#1)] %0:state, %1:x.gr64
+//     %20:state, %21:x.gr64<sub_32bit> = x.MOVZX32rm8 [10(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.gr64<sub_32bit> = x.MOVZX32rm8 [12(#1)] %0:state, %1:x.gr64
+//     %24:state, %25:x.gr64<sub_32bit> = x.MOVZX32rm8 [14(#1)] %0:state, %1:x.gr64
+//     %26:state = g.state_join %10:state, %12:state, %14:state, %16:state, %18:state, %20:state, %22:state, %24:state
+//     %27:x.gr64<sub_32bit>, %28:x.eflags = x.SHL32ri [8] %13:x.gr64<sub_32bit>
+//     %29:x.gr64<sub_32bit>, %30:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+//     %31:x.vr128 = x.MOVDI2PDIrr %29:x.gr64<sub_32bit>
+//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.SHL32ri [8] %17:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit>, %35:x.eflags = x.OR32rr %15:x.gr64<sub_32bit>, %32:x.gr64<sub_32bit>
+//     %36:x.vr128 = x.PINSRWrri [1] %31:x.vr128, %34:x.gr64<sub_32bit>
+//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.SHL32ri [8] %21:x.gr64<sub_32bit>
+//     %39:x.gr64<sub_32bit>, %40:x.eflags = x.OR32rr %19:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
+//     %41:x.vr128 = x.PINSRWrri [2] %36:x.vr128, %39:x.gr64<sub_32bit>
+//     %42:x.gr64<sub_32bit>, %43:x.eflags = x.SHL32ri [8] %25:x.gr64<sub_32bit>
+//     %44:x.gr64<sub_32bit>, %45:x.eflags = x.OR32rr %23:x.gr64<sub_32bit>, %42:x.gr64<sub_32bit>
+//     %46:x.vr128 = x.PINSRWrri [3] %41:x.vr128, %44:x.gr64<sub_32bit>
+//     %47:state = x.MOVSDmr [(#2)] %26:state, %46:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %47, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%48:state, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
 // }
 // ```
@@ -211,50 +211,50 @@ func @build16 {
 // func @build16 {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOVUPSmr [(#2)] %11:state, %67:x.vr128, %2:x.gr64
-//     %11:state = g.state_join %12:state, %68:state, %19:state, %70:state, %26:state, %72:state, %33:state, %74:state, %40:state, %76:state, %47:state, %78:state, %54:state, %80:state, %61:state, %82:state
-//     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %69:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.MOVDI2PDIrr %16:x.gr64<sub_32bit>
-//     %19:state, %20:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %0:state, %1:x.gr64
-//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.SHL32ri [8] %71:x.gr64<sub_32bit>
-//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.OR32rr %20:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
-//     %25:x.vr128 = x.PINSRWrri [1] %18:x.vr128, %23:x.gr64<sub_32bit>
-//     %26:state, %27:x.gr64<sub_32bit> = x.MOVZX32rm8 [8(#1)] %0:state, %1:x.gr64
-//     %28:x.gr64<sub_32bit>, %29:x.eflags = x.SHL32ri [8] %73:x.gr64<sub_32bit>
-//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.OR32rr %27:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.PINSRWrri [2] %25:x.vr128, %30:x.gr64<sub_32bit>
-//     %33:state, %34:x.gr64<sub_32bit> = x.MOVZX32rm8 [12(#1)] %0:state, %1:x.gr64
-//     %35:x.gr64<sub_32bit>, %36:x.eflags = x.SHL32ri [8] %75:x.gr64<sub_32bit>
-//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.OR32rr %34:x.gr64<sub_32bit>, %35:x.gr64<sub_32bit>
-//     %39:x.vr128 = x.PINSRWrri [3] %32:x.vr128, %37:x.gr64<sub_32bit>
-//     %40:state, %41:x.gr64<sub_32bit> = x.MOVZX32rm8 [16(#1)] %0:state, %1:x.gr64
-//     %42:x.gr64<sub_32bit>, %43:x.eflags = x.SHL32ri [8] %77:x.gr64<sub_32bit>
-//     %44:x.gr64<sub_32bit>, %45:x.eflags = x.OR32rr %41:x.gr64<sub_32bit>, %42:x.gr64<sub_32bit>
-//     %46:x.vr128 = x.PINSRWrri [4] %39:x.vr128, %44:x.gr64<sub_32bit>
-//     %47:state, %48:x.gr64<sub_32bit> = x.MOVZX32rm8 [20(#1)] %0:state, %1:x.gr64
-//     %49:x.gr64<sub_32bit>, %50:x.eflags = x.SHL32ri [8] %79:x.gr64<sub_32bit>
-//     %51:x.gr64<sub_32bit>, %52:x.eflags = x.OR32rr %48:x.gr64<sub_32bit>, %49:x.gr64<sub_32bit>
-//     %53:x.vr128 = x.PINSRWrri [5] %46:x.vr128, %51:x.gr64<sub_32bit>
-//     %54:state, %55:x.gr64<sub_32bit> = x.MOVZX32rm8 [24(#1)] %0:state, %1:x.gr64
-//     %56:x.gr64<sub_32bit>, %57:x.eflags = x.SHL32ri [8] %81:x.gr64<sub_32bit>
-//     %58:x.gr64<sub_32bit>, %59:x.eflags = x.OR32rr %55:x.gr64<sub_32bit>, %56:x.gr64<sub_32bit>
-//     %60:x.vr128 = x.PINSRWrri [6] %53:x.vr128, %58:x.gr64<sub_32bit>
-//     %61:state, %62:x.gr64<sub_32bit> = x.MOVZX32rm8 [28(#1)] %0:state, %1:x.gr64
-//     %63:x.gr64<sub_32bit>, %64:x.eflags = x.SHL32ri [8] %83:x.gr64<sub_32bit>
-//     %65:x.gr64<sub_32bit>, %66:x.eflags = x.OR32rr %62:x.gr64<sub_32bit>, %63:x.gr64<sub_32bit>
-//     %67:x.vr128 = x.PINSRWrri [7] %60:x.vr128, %65:x.gr64<sub_32bit>
-//     %68:state, %69:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
-//     %70:state, %71:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %0:state, %1:x.gr64
-//     %72:state, %73:x.gr64<sub_32bit> = x.MOVZX32rm8 [10(#1)] %0:state, %1:x.gr64
-//     %74:state, %75:x.gr64<sub_32bit> = x.MOVZX32rm8 [14(#1)] %0:state, %1:x.gr64
-//     %76:state, %77:x.gr64<sub_32bit> = x.MOVZX32rm8 [18(#1)] %0:state, %1:x.gr64
-//     %78:state, %79:x.gr64<sub_32bit> = x.MOVZX32rm8 [22(#1)] %0:state, %1:x.gr64
-//     %80:state, %81:x.gr64<sub_32bit> = x.MOVZX32rm8 [26(#1)] %0:state, %1:x.gr64
-//     %82:state, %83:x.gr64<sub_32bit> = x.MOVZX32rm8 [30(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.gr64<sub_32bit> = x.MOVZX32rm8 [8(#1)] %0:state, %1:x.gr64
+//     %20:state, %21:x.gr64<sub_32bit> = x.MOVZX32rm8 [10(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.gr64<sub_32bit> = x.MOVZX32rm8 [12(#1)] %0:state, %1:x.gr64
+//     %24:state, %25:x.gr64<sub_32bit> = x.MOVZX32rm8 [14(#1)] %0:state, %1:x.gr64
+//     %26:state, %27:x.gr64<sub_32bit> = x.MOVZX32rm8 [16(#1)] %0:state, %1:x.gr64
+//     %28:state, %29:x.gr64<sub_32bit> = x.MOVZX32rm8 [18(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.gr64<sub_32bit> = x.MOVZX32rm8 [20(#1)] %0:state, %1:x.gr64
+//     %32:state, %33:x.gr64<sub_32bit> = x.MOVZX32rm8 [22(#1)] %0:state, %1:x.gr64
+//     %34:state, %35:x.gr64<sub_32bit> = x.MOVZX32rm8 [24(#1)] %0:state, %1:x.gr64
+//     %36:state, %37:x.gr64<sub_32bit> = x.MOVZX32rm8 [26(#1)] %0:state, %1:x.gr64
+//     %38:state, %39:x.gr64<sub_32bit> = x.MOVZX32rm8 [28(#1)] %0:state, %1:x.gr64
+//     %40:state, %41:x.gr64<sub_32bit> = x.MOVZX32rm8 [30(#1)] %0:state, %1:x.gr64
+//     %42:state = g.state_join %10:state, %12:state, %14:state, %16:state, %18:state, %20:state, %22:state, %24:state, %26:state, %28:state, %30:state, %32:state, %34:state, %36:state, %38:state, %40:state
+//     %43:x.gr64<sub_32bit>, %44:x.eflags = x.SHL32ri [8] %13:x.gr64<sub_32bit>
+//     %45:x.gr64<sub_32bit>, %46:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %47:x.vr128 = x.MOVDI2PDIrr %45:x.gr64<sub_32bit>
+//     %48:x.gr64<sub_32bit>, %49:x.eflags = x.SHL32ri [8] %17:x.gr64<sub_32bit>
+//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.OR32rr %15:x.gr64<sub_32bit>, %48:x.gr64<sub_32bit>
+//     %52:x.vr128 = x.PINSRWrri [1] %47:x.vr128, %50:x.gr64<sub_32bit>
+//     %53:x.gr64<sub_32bit>, %54:x.eflags = x.SHL32ri [8] %21:x.gr64<sub_32bit>
+//     %55:x.gr64<sub_32bit>, %56:x.eflags = x.OR32rr %19:x.gr64<sub_32bit>, %53:x.gr64<sub_32bit>
+//     %57:x.vr128 = x.PINSRWrri [2] %52:x.vr128, %55:x.gr64<sub_32bit>
+//     %58:x.gr64<sub_32bit>, %59:x.eflags = x.SHL32ri [8] %25:x.gr64<sub_32bit>
+//     %60:x.gr64<sub_32bit>, %61:x.eflags = x.OR32rr %23:x.gr64<sub_32bit>, %58:x.gr64<sub_32bit>
+//     %62:x.vr128 = x.PINSRWrri [3] %57:x.vr128, %60:x.gr64<sub_32bit>
+//     %63:x.gr64<sub_32bit>, %64:x.eflags = x.SHL32ri [8] %29:x.gr64<sub_32bit>
+//     %65:x.gr64<sub_32bit>, %66:x.eflags = x.OR32rr %27:x.gr64<sub_32bit>, %63:x.gr64<sub_32bit>
+//     %67:x.vr128 = x.PINSRWrri [4] %62:x.vr128, %65:x.gr64<sub_32bit>
+//     %68:x.gr64<sub_32bit>, %69:x.eflags = x.SHL32ri [8] %33:x.gr64<sub_32bit>
+//     %70:x.gr64<sub_32bit>, %71:x.eflags = x.OR32rr %31:x.gr64<sub_32bit>, %68:x.gr64<sub_32bit>
+//     %72:x.vr128 = x.PINSRWrri [5] %67:x.vr128, %70:x.gr64<sub_32bit>
+//     %73:x.gr64<sub_32bit>, %74:x.eflags = x.SHL32ri [8] %37:x.gr64<sub_32bit>
+//     %75:x.gr64<sub_32bit>, %76:x.eflags = x.OR32rr %35:x.gr64<sub_32bit>, %73:x.gr64<sub_32bit>
+//     %77:x.vr128 = x.PINSRWrri [6] %72:x.vr128, %75:x.gr64<sub_32bit>
+//     %78:x.gr64<sub_32bit>, %79:x.eflags = x.SHL32ri [8] %41:x.gr64<sub_32bit>
+//     %80:x.gr64<sub_32bit>, %81:x.eflags = x.OR32rr %39:x.gr64<sub_32bit>, %78:x.gr64<sub_32bit>
+//     %82:x.vr128 = x.PINSRWrri [7] %77:x.vr128, %80:x.gr64<sub_32bit>
+//     %83:state = x.MOVUPSmr [(#2)] %42:state, %82:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %83, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%84:state, %85:x.rsp, %86:x.rbx, %87:x.rbp, %88:x.r12, %89:x.r13, %90:x.r14, %91:x.r15):
 // }
 // ```
@@ -277,14 +277,14 @@ func @replace {
 // func @replace {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %19:state, %18:x.vr128, %4:x.gr64
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.PINSRWrri [3] %20:x.vr128, %16:x.gr64<sub_32bit>
-//     %19:state, %20:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.OR32rr %14:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %19:x.vr128 = x.PINSRWrri [3] %13:x.vr128, %17:x.gr64<sub_32bit>
+//     %20:state = x.MOVUPSmr [(#2)] %12:state, %19:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %20, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
@@ -313,22 +313,22 @@ func @sparse {
 //     @const.sparse.v128.ffffffffffffffffffffffff00ffffff = private unnamed_addr constant <2 x i64> <i64 -4278190081, i64 -1>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %0:state, %28:x.vr128, %4:x.gr64
+//     %12:x.vr128 = x.V_SET0
 //     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
 //     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.PINSRWrri [7] %29:x.vr128, %16:x.gr64<sub_32bit>
-//     %19:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
-//     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.sparse.v128.000000000000000000000000000000ff@RIPREL] %22:state
-//     %22:state = g.arbitrary_state
-//     %23:x.vr128 = x.ANDPSrr %19:x.vr128, %21:x.vr128
-//     %24:x.vr128 = x.PSLLDQri [3] %23:x.vr128
-//     %25:state, %26:x.vr128 = x.MOVUPSrm [@const.sparse.v128.ffffffffffffffffffffffff00ffffff@RIPREL] %22:state
-//     %27:x.vr128 = x.ANDPSrr %18:x.vr128, %26:x.vr128
-//     %28:x.vr128 = x.ORPSrr %27:x.vr128, %24:x.vr128
-//     %29:x.vr128 = x.V_SET0
+//     %18:x.vr128 = x.PINSRWrri [7] %12:x.vr128, %16:x.gr64<sub_32bit>
+//     %19:state = g.arbitrary_state
+//     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.sparse.v128.ffffffffffffffffffffffff00ffffff@RIPREL] %19:state
+//     %22:x.vr128 = x.ANDPSrr %18:x.vr128, %21:x.vr128
+//     %23:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
+//     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.sparse.v128.000000000000000000000000000000ff@RIPREL] %19:state
+//     %26:x.vr128 = x.ANDPSrr %23:x.vr128, %25:x.vr128
+//     %27:x.vr128 = x.PSLLDQri [3] %26:x.vr128
+//     %28:x.vr128 = x.ORPSrr %22:x.vr128, %27:x.vr128
+//     %29:state = x.MOVUPSmr [(#2)] %0:state, %28:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %29, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%30:state, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
 // }
 // ```
@@ -352,14 +352,14 @@ func @overwrite {
 // func @overwrite {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %0:state, %18:x.vr128, %4:x.gr64
+//     %12:x.vr128 = x.V_SET0
 //     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
 //     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.PINSRWrri [3] %19:x.vr128, %16:x.gr64<sub_32bit>
-//     %19:x.vr128 = x.V_SET0
+//     %18:x.vr128 = x.PINSRWrri [3] %12:x.vr128, %16:x.gr64<sub_32bit>
+//     %19:state = x.MOVUPSmr [(#2)] %0:state, %18:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %19, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
@@ -388,26 +388,26 @@ func @shared {
 //     @const.shared.v128.ffffffffffffffffff00ffffffffffff = private unnamed_addr constant <2 x i64> <i64 -71776119061217281, i64 -1>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %33:state, %22:x.vr128, %4:x.gr64
-//     %13:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
-//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.shared.v128.000000000000000000000000000000ff@RIPREL] %16:state
-//     %16:state = g.arbitrary_state
-//     %17:x.vr128 = x.ANDPSrr %13:x.vr128, %15:x.vr128
-//     %18:x.vr128 = x.PSLLDQri [7] %17:x.vr128
-//     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.shared.v128.ffffffffffffffff00ffffffffffffff@RIPREL] %16:state
-//     %21:x.vr128 = x.ANDPSrr %31:x.vr128, %20:x.vr128
-//     %22:x.vr128 = x.ORPSrr %21:x.vr128, %18:x.vr128
-//     %23:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
-//     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.shared.v128.000000000000000000000000000000ff@RIPREL] %16:state
-//     %26:x.vr128 = x.ANDPSrr %23:x.vr128, %25:x.vr128
-//     %27:x.vr128 = x.PSLLDQri [6] %26:x.vr128
-//     %28:state, %29:x.vr128 = x.MOVUPSrm [@const.shared.v128.ffffffffffffffffff00ffffffffffff@RIPREL] %16:state
-//     %30:x.vr128 = x.ANDPSrr %32:x.vr128, %29:x.vr128
-//     %31:x.vr128 = x.ORPSrr %30:x.vr128, %27:x.vr128
-//     %32:x.vr128 = x.V_SET0
-//     %33:state = x.MOVUPSmr [(#2)] %0:state, %31:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.V_SET0
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.shared.v128.ffffffffffffffffff00ffffffffffff@RIPREL] %13:state
+//     %16:x.vr128 = x.ANDPSrr %12:x.vr128, %15:x.vr128
+//     %17:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
+//     %18:state, %19:x.vr128 = x.MOVUPSrm [@const.shared.v128.000000000000000000000000000000ff@RIPREL] %13:state
+//     %20:x.vr128 = x.ANDPSrr %17:x.vr128, %19:x.vr128
+//     %21:x.vr128 = x.PSLLDQri [6] %20:x.vr128
+//     %22:x.vr128 = x.ORPSrr %16:x.vr128, %21:x.vr128
+//     %23:state = x.MOVUPSmr [(#2)] %0:state, %22:x.vr128, %3:x.gr64
+//     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.shared.v128.ffffffffffffffff00ffffffffffffff@RIPREL] %13:state
+//     %26:x.vr128 = x.ANDPSrr %22:x.vr128, %25:x.vr128
+//     %27:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [@const.shared.v128.000000000000000000000000000000ff@RIPREL] %13:state
+//     %30:x.vr128 = x.ANDPSrr %27:x.vr128, %29:x.vr128
+//     %31:x.vr128 = x.PSLLDQri [7] %30:x.vr128
+//     %32:x.vr128 = x.ORPSrr %26:x.vr128, %31:x.vr128
+//     %33:state = x.MOVUPSmr [(#2)] %23:state, %32:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %33, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
 // }
 // ```
@@ -430,12 +430,12 @@ func @native {
 // func @native {
 //   attributes "target-cpu"="penryn"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %15:state, %13:x.vr128, %4:x.gr64
-//     %13:x.vr128 = x.PINSRBrri [6] %14:x.vr128, %1:x.gr64<sub_32bit>
-//     %14:x.vr128 = x.PINSRBrri [7] %16:x.vr128, %2:x.gr64<sub_32bit>
-//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     %14:x.vr128 = x.PINSRBrri [7] %13:x.vr128, %2:x.gr64<sub_32bit>
+//     %15:x.vr128 = x.PINSRBrri [6] %14:x.vr128, %1:x.gr64<sub_32bit>
+//     %16:state = x.MOVUPSmr [(#2)] %12:state, %15:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %16, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
@@ -473,29 +473,29 @@ func @short {
 //     @const.short.v128.ffffffffffffffffffffffffff00ffff = private unnamed_addr constant <2 x i64> <i64 -16711681, i64 -1>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOV8mr [2(#2)] %32:state, %14:x.gr64<sub_8bit>, %4:x.gr64
-//     %13:x.vr128 = x.PSRLDQri [2] %30:x.vr128
-//     %14:x.gr64<sub_32bit> = x.MOVPDI2DIrr %13:x.vr128
-//     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
-//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.OR32rr %15:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
-//     %20:x.vr128 = x.PINSRWrri [0] %31:x.vr128, %18:x.gr64<sub_32bit>
-//     %21:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
-//     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.short.v128.000000000000000000000000000000ff@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
-//     %25:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
-//     %26:x.vr128 = x.PSLLDQri [2] %25:x.vr128
-//     %27:state, %28:x.vr128 = x.MOVUPSrm [@const.short.v128.ffffffffffffffffffffffffff00ffff@RIPREL] %24:state
-//     %29:x.vr128 = x.ANDPSrr %20:x.vr128, %28:x.vr128
-//     %30:x.vr128 = x.ORPSrr %29:x.vr128, %26:x.vr128
-//     %31:x.vr128 = x.V_SET0
-//     %32:state = x.MOV8mr [1(#2)] %35:state, %34:x.gr64<sub_8bit>, %4:x.gr64
-//     %33:x.vr128 = x.PSRLDQri [1] %30:x.vr128
-//     %34:x.gr64<sub_32bit> = x.MOVPDI2DIrr %33:x.vr128
-//     %35:state = x.MOV8mr [(#2)] %0:state, %36:x.gr64<sub_8bit>, %4:x.gr64
-//     %36:x.gr64<sub_32bit> = x.MOVPDI2DIrr %30:x.vr128
+//     %12:x.vr128 = x.V_SET0
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %18:x.vr128 = x.PINSRWrri [0] %12:x.vr128, %16:x.gr64<sub_32bit>
+//     %19:state = g.arbitrary_state
+//     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.short.v128.ffffffffffffffffffffffffff00ffff@RIPREL] %19:state
+//     %22:x.vr128 = x.ANDPSrr %18:x.vr128, %21:x.vr128
+//     %23:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
+//     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.short.v128.000000000000000000000000000000ff@RIPREL] %19:state
+//     %26:x.vr128 = x.ANDPSrr %23:x.vr128, %25:x.vr128
+//     %27:x.vr128 = x.PSLLDQri [2] %26:x.vr128
+//     %28:x.vr128 = x.ORPSrr %22:x.vr128, %27:x.vr128
+//     %29:x.gr64<sub_32bit> = x.MOVPDI2DIrr %28:x.vr128
+//     %30:state = x.MOV8mr [(#2)] %0:state, %29:x.gr64<sub_8bit>, %4:x.gr64
+//     %31:x.vr128 = x.PSRLDQri [1] %28:x.vr128
+//     %32:x.gr64<sub_32bit> = x.MOVPDI2DIrr %31:x.vr128
+//     %33:state = x.MOV8mr [1(#2)] %30:state, %32:x.gr64<sub_8bit>, %4:x.gr64
+//     %34:x.vr128 = x.PSRLDQri [2] %28:x.vr128
+//     %35:x.gr64<sub_32bit> = x.MOVPDI2DIrr %34:x.vr128
+//     %36:state = x.MOV8mr [2(#2)] %33:state, %35:x.gr64<sub_8bit>, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %36, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%37:state, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
 // }
 // ```
@@ -524,19 +524,19 @@ func @constant {
 // func @constant {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.MOVUPSmr [(#2)] %0:state, %24:x.vr128, %4:x.gr64
+//     %12:x.vr128 = x.V_SET0
 //     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [8] %25:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %18:x.vr128 = x.PINSRWrri [0] %26:x.vr128, %16:x.gr64<sub_32bit>
-//     %19:x.gr64<sub_32bit> = x.MOV32ri [42]
-//     %20:x.gr64<sub_32bit>, %21:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
-//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.OR32rr %19:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
-//     %24:x.vr128 = x.PINSRWrri [7] %18:x.vr128, %22:x.gr64<sub_32bit>
-//     %25:x.gr64 = x.MOV64ri32 [-97]
-//     %26:x.vr128 = x.V_SET0
+//     %14:x.gr64 = x.MOV64ri32 [-97]
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.SHL32ri [8] %14:x.gr64<sub_32bit>
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %19:x.vr128 = x.PINSRWrri [0] %12:x.vr128, %17:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.MOV32ri [42]
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.SHL32ri [8] %2:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.OR32rr %20:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+//     %25:x.vr128 = x.PINSRWrri [7] %19:x.vr128, %23:x.gr64<sub_32bit>
+//     %26:state = x.MOVUPSmr [(#2)] %0:state, %25:x.vr128, %4:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %26, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```

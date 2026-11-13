@@ -46,15 +46,15 @@ func @pair {
 // func @pair {
 //   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.xmm1, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = x.VMOVSDmr [(#2)] %15:state, %14:x.vr128, %1:x.gr64
-//     %13:state, %14:x.vr128 = x.VFNMADD213SDm [(#3)] %0:state, %3:x.vr128, %4:x.vr128, %1:x.gr64
-//     %15:state = x.VMOVUPSmr [(#2)] %18:state, %17:x.vr128, %2:x.gr64
-//     %16:state, %17:x.vr128 = x.VFMADD213PDm [(#3)] %0:state, %19:x.vr128, %20:x.vr128, %2:x.gr64
-//     %18:state = g.state_join %13:state, %16:state
-//     %19:x.vr128 = x.VMOVDDUPrr %3:x.vr128
-//     %20:x.vr128 = x.VMOVDDUPrr %4:x.vr128
+//     %12:state, %13:x.vr128 = x.VFNMADD213SDm [(#3)] %0:state, %3:x.vr128, %4:x.vr128, %1:x.gr64
+//     %14:x.vr128 = x.VMOVDDUPrr %3:x.vr128
+//     %15:x.vr128 = x.VMOVDDUPrr %4:x.vr128
+//     %16:state, %17:x.vr128 = x.VFMADD213PDm [(#3)] %0:state, %14:x.vr128, %15:x.vr128, %2:x.gr64
+//     %18:state = g.state_join %12:state, %16:state
+//     %19:state = x.VMOVUPSmr [(#2)] %18:state, %17:x.vr128, %2:x.gr64
+//     %20:state = x.VMOVSDmr [(#2)] %19:state, %13:x.vr128, %1:x.gr64
 //     x.RET64
-//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %20, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```

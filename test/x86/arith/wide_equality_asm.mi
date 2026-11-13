@@ -27,20 +27,20 @@ func @differs_from_ok {
 // ```output
 // differs_from_ok:
 // 	.cfi_startproc
-// 	movq	ok@GOTPCREL(%rip), %rax
-// 	movq	(%rdi), %rcx
-// 	xorq	(%rax), %rcx
+// 	movq	(%rdi), %rax
+// 	movq	ok@GOTPCREL(%rip), %rcx
+// 	xorq	(%rcx), %rax
 // 	movq	8(%rdi), %rdx
-// 	xorq	8(%rax), %rdx
-// 	orq	%rdx, %rcx
+// 	xorq	8(%rcx), %rdx
+// 	orq	%rdx, %rax
 // 	movq	16(%rdi), %rdx
-// 	xorq	16(%rax), %rdx
-// 	orq	%rdx, %rcx
+// 	xorq	16(%rcx), %rdx
+// 	orq	%rdx, %rax
 // 	movq	24(%rdi), %rdi
-// 	xorq	24(%rax), %rdi
-// 	xorl	%eax, %eax
-// 	orq	%rdi, %rcx
+// 	xorq	24(%rcx), %rdi
+// 	orq	%rdi, %rax
 // 	setne	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -130,18 +130,18 @@ func @lanes_5_6 {
 //     %5:llvm<i64> = g.iconst [48]
 //     %6:llvm<ptr> = g.ptr_add %bodies, %5
 //     %7:llvm<double>, %8:state = g.load [align=8] %6, %0
-//     %9:llvm<i64> = g.bitcast %3
-//     %10:llvm<i64> = g.bitcast %7
-//     %11:llvm<<2 x i64>> = g.insert_element %15, %9, %16
-//     %12:llvm<<2 x i64>> = g.insert_element %11, %10, %17
-//     %13:llvm<<2 x double>> = g.bitcast %12
-//     %14:state = g.store [align=8] %13, %out, %18
-//     %15:llvm<<2 x i64>> = g.poison
-//     %16:llvm<i64> = g.iconst [0]
-//     %17:llvm<i64> = g.iconst [1]
-//     %18:state = g.state_join %4:state, %8:state
+//     %9:state = g.state_join %4:state, %8:state
+//     %10:llvm<<2 x i64>> = g.poison
+//     %11:llvm<i64> = g.bitcast %3
+//     %12:llvm<i64> = g.iconst [0]
+//     %13:llvm<<2 x i64>> = g.insert_element %10, %11, %12
+//     %14:llvm<i64> = g.bitcast %7
+//     %15:llvm<i64> = g.iconst [1]
+//     %16:llvm<<2 x i64>> = g.insert_element %13, %14, %15
+//     %17:llvm<<2 x double>> = g.bitcast %16
+//     %18:state = g.store [align=8] %17, %out, %9
 //     g.return
-//     > ^exit %14
+//     > ^exit %18
 //   ^exit(%19:state):
 // }
 // ```

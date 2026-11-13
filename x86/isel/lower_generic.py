@@ -104,6 +104,7 @@ from llvm_ir.types import (
     typ_x86_fp80,
 )
 from mir.arbitrary import arbitrary_state
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mistate import input_state, type_state
 from x86.gen.features import X86Feature
@@ -1134,7 +1135,11 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization:
     the preparation steps, then the lowering and the generic rewrites in one
     fixpoint, with x86's policy for the generic ones and for the two runs
-    after it."""
+    after it.
+
+    What the rewrites make follows the order in which they visit the
+    operations, so the lists are put into the definition order first."""
+    sort_into_definition_order(function.blocks)
     changed = lower_dynamic_allocas(function)
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:

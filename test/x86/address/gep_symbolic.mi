@@ -21,14 +21,14 @@ func @symbolic_scaled {
 // ```output
 // func @symbolic_scaled {
 //   ^entry(%0:state):
-//     %1:llvm<i64> = g.iconst [4]
-//     %2:llvm<i64> = g.mul %5, %1
-//     %3:llvm<ptr> = g.ptr_add %4, %2
-//     %4:llvm<ptr> = g.constant [constant="ptr null"]
-//     %5:llvm<i64> = g.ptrtoint %6
-//     %6:llvm<ptr> = g.global [@address_object]
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %2:llvm<ptr> = g.global [@address_object]
+//     %3:llvm<i64> = g.ptrtoint %2
+//     %4:llvm<i64> = g.iconst [4]
+//     %5:llvm<i64> = g.mul %3, %4
+//     %6:llvm<ptr> = g.ptr_add %1, %5
 //     g.return
-//     > ^exit %0, %3
+//     > ^exit %0, %6
 //   ^exit(%7:state, %8:llvm<ptr>):
 // }
 // ```
@@ -42,16 +42,16 @@ func @symbolic_narrow {
 // ```output
 // func @symbolic_narrow {
 //   ^entry(%0:state):
-//     %1:llvm<i64> = g.sext %6
-//     %2:llvm<i64> = g.iconst [4]
-//     %3:llvm<i64> = g.mul %1, %2
-//     %4:llvm<ptr> = g.ptr_add %5, %3
-//     %5:llvm<ptr> = g.constant [constant="ptr null"]
-//     %6:llvm<i32> = g.trunc %7
-//     %7:llvm<i64> = g.ptrtoint %8
-//     %8:llvm<ptr> = g.global [@address_object]
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %2:llvm<ptr> = g.global [@address_object]
+//     %3:llvm<i64> = g.ptrtoint %2
+//     %4:llvm<i32> = g.trunc %3
+//     %5:llvm<i64> = g.sext %4
+//     %6:llvm<i64> = g.iconst [4]
+//     %7:llvm<i64> = g.mul %5, %6
+//     %8:llvm<ptr> = g.ptr_add %1, %7
 //     g.return
-//     > ^exit %0, %4
+//     > ^exit %0, %8
 //   ^exit(%9:state, %10:llvm<ptr>):
 // }
 // ```
@@ -65,14 +65,14 @@ func @symbolic_nested {
 // ```output
 // func @symbolic_nested {
 //   ^entry(%0:state):
-//     %1:llvm<ptr> = g.ptr_add %2, %3
-//     %2:llvm<ptr> = g.ptr_add %4, %5
-//     %3:llvm<i64> = g.iconst [12]
-//     %4:llvm<ptr> = g.constant [constant="ptr null"]
-//     %5:llvm<i64> = g.ptrtoint %6
-//     %6:llvm<ptr> = g.global [@address_object]
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %2:llvm<ptr> = g.global [@address_object]
+//     %3:llvm<i64> = g.ptrtoint %2
+//     %4:llvm<ptr> = g.ptr_add %1, %3
+//     %5:llvm<i64> = g.iconst [12]
+//     %6:llvm<ptr> = g.ptr_add %4, %5
 //     g.return
-//     > ^exit %0, %1
+//     > ^exit %0, %6
 //   ^exit(%7:state, %8:llvm<ptr>):
 // }
 // ```
@@ -97,16 +97,16 @@ func @symbolic_phi {
 // ```output
 // func @symbolic_phi {
 //   ^entry(%0:state, %choose:llvm<i1>):
-//     %1:llvm<i64> = g.iconst [4]
-//     %2:llvm<i64> = g.mul %6, %1
-//     %3:llvm<ptr> = g.ptr_add %5, %2
-//     %4:llvm<ptr> = g.ptr_add %7, %8
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %2:llvm<ptr> = g.global [@address_object]
+//     %3:llvm<i64> = g.ptrtoint %2
+//     %4:llvm<ptr> = g.ptr_add %1, %3
 //     %5:llvm<ptr> = g.constant [constant="ptr null"]
-//     %6:llvm<i64> = g.ptrtoint %9
-//     %7:llvm<ptr> = g.constant [constant="ptr null"]
-//     %8:llvm<i64> = g.ptrtoint %10
-//     %9:llvm<ptr> = g.global [@address_object]
-//     %10:llvm<ptr> = g.global [@address_object]
+//     %6:llvm<ptr> = g.global [@address_object]
+//     %7:llvm<i64> = g.ptrtoint %6
+//     %8:llvm<i64> = g.iconst [4]
+//     %9:llvm<i64> = g.mul %7, %8
+//     %10:llvm<ptr> = g.ptr_add %5, %9
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
 //     > ^a %0
 //     > ^b %0
@@ -115,7 +115,7 @@ func @symbolic_phi {
 //     > ^join %11, %4
 //   ^b(%12:state):
 //     g.br
-//     > ^join %12, %3
+//     > ^join %12, %10
 //   ^join(%13:state, %p:llvm<ptr>):
 //     g.return
 //     > ^exit %13, %p
@@ -146,18 +146,18 @@ func @symbolic_loop {
 // func @symbolic_loop {
 //   ^entry(%0:state, %count:llvm<i32>):
 //     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<ptr> = g.ptr_add %4, %5
-//     %3:llvm<i64> = g.iconst [1]
-//     %4:llvm<ptr> = g.constant [constant="ptr null"]
-//     %5:llvm<i64> = g.ptrtoint %6
-//     %6:llvm<ptr> = g.global [@address_object]
+//     %2:llvm<i64> = g.iconst [1]
+//     %3:llvm<ptr> = g.constant [constant="ptr null"]
+//     %4:llvm<ptr> = g.global [@address_object]
+//     %5:llvm<i64> = g.ptrtoint %4
+//     %6:llvm<ptr> = g.ptr_add %3, %5
 //     g.br
 //     > ^loop %0, %1
 //   ^loop(%7:state, %lsr.iv:llvm<i64>):
-//     %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+//     %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
 //     %lsr.cast:llvm<i32> = g.trunc %lsr.iv.next
 //     %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.cast, %count
-//     %scevgep:llvm<ptr> = g.ptr_add %2, %lsr.iv.next
+//     %scevgep:llvm<ptr> = g.ptr_add %6, %lsr.iv.next
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %more
 //     > ^loop %7, %lsr.iv.next
 //     > ^exit %7
@@ -177,14 +177,14 @@ func @symbolic_segment_cast {
 // ```output
 // func @symbolic_segment_cast {
 //   ^entry(%0:state):
-//     %1:llvm<ptr> = g.ptr_add %2, %3
-//     %2:llvm<ptr> = g.constant [constant="ptr null"]
-//     %3:llvm<i64> = g.ptrtoint %4
-//     %4:llvm<ptr> = g.addr_space_cast %5
-//     %5:llvm<ptr addrspace(256)> = g.inttoptr %6
-//     %6:llvm<i64> = g.iconst [1234]
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %2:llvm<i64> = g.iconst [1234]
+//     %3:llvm<ptr addrspace(256)> = g.inttoptr %2
+//     %4:llvm<ptr> = g.addr_space_cast %3
+//     %5:llvm<i64> = g.ptrtoint %4
+//     %6:llvm<ptr> = g.ptr_add %1, %5
 //     g.return
-//     > ^exit %0, %1
+//     > ^exit %0, %6
 //   ^exit(%7:state, %8:llvm<ptr>):
 // }
 // ```

@@ -33,11 +33,11 @@ func @sub_div64 {
 // func @sub_div64 {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [-0x1p+1]
-//     %2:llvm<double> = g.fconst [0x1.388p+12]
-//     %3:llvm<double> = g.fconst [-0x1.388p+12]
-//     %q:llvm<double> = g.fdiv %x, %3
-//     %r:llvm<double> = g.fadd %q, %1
+//     %1:llvm<double> = g.fconst [-0x1.388p+12]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:llvm<double> = g.fconst [-0x1p+1]
+//     %r:llvm<double> = g.fadd %q, %2
+//     %3:llvm<double> = g.fconst [0x1.388p+12]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -58,11 +58,11 @@ func @sub_div32 {
 // func @sub_div32 {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:llvm<float> = g.fconst [-0x1p+1]
-//     %2:llvm<float> = g.fconst [0x1.388p+12]
-//     %3:llvm<float> = g.fconst [-0x1.388p+12]
-//     %q:llvm<float> = g.fdiv %x, %3
-//     %r:llvm<float> = g.fadd %q, %1
+//     %1:llvm<float> = g.fconst [-0x1.388p+12]
+//     %q:llvm<float> = g.fdiv %x, %1
+//     %2:llvm<float> = g.fconst [-0x1p+1]
+//     %r:llvm<float> = g.fadd %q, %2
+//     %3:llvm<float> = g.fconst [0x1.388p+12]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<float>):
@@ -83,11 +83,11 @@ func @sub_div_negative {
 // func @sub_div_negative {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [0x1p+1]
-//     %2:llvm<double> = g.fconst [-0x1.8p+1]
-//     %3:llvm<double> = g.fconst [0x1.8p+1]
-//     %q:llvm<double> = g.fdiv %x, %3
-//     %r:llvm<double> = g.fadd %q, %1
+//     %1:llvm<double> = g.fconst [0x1.8p+1]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:llvm<double> = g.fconst [0x1p+1]
+//     %r:llvm<double> = g.fadd %q, %2
+//     %3:llvm<double> = g.fconst [-0x1.8p+1]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -108,11 +108,11 @@ func @sub_div_zero {
 // func @sub_div_zero {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [-0x0p+0]
-//     %2:llvm<double> = g.fconst [0x1p+3]
-//     %3:llvm<double> = g.fconst [-0x1p+3]
-//     %q:llvm<double> = g.fdiv %x, %3
-//     %r:llvm<double> = g.fadd %q, %1
+//     %1:llvm<double> = g.fconst [-0x1p+3]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:llvm<double> = g.fconst [-0x0p+0]
+//     %r:llvm<double> = g.fadd %q, %2
+//     %3:llvm<double> = g.fconst [0x1p+3]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -133,11 +133,11 @@ func @sub_div_sse {
 // func @sub_div_sse {
 //   attributes "target-features"="-avx"
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [-0x1p+1]
-//     %2:llvm<double> = g.fconst [0x1.388p+12]
-//     %3:llvm<double> = g.fconst [-0x1.388p+12]
-//     %q:llvm<double> = g.fdiv %x, %3
-//     %r:llvm<double> = g.fadd %q, %1
+//     %1:llvm<double> = g.fconst [-0x1.388p+12]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:llvm<double> = g.fconst [-0x1p+1]
+//     %r:llvm<double> = g.fadd %q, %2
+//     %3:llvm<double> = g.fconst [0x1.388p+12]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -207,13 +207,13 @@ func @sub_div_shared {
 // func @sub_div_shared {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<double>, %out:llvm<ptr>):
-//     %1:llvm<double> = g.fconst [-0x1p+1]
-//     %2:llvm<double> = g.fconst [0x1.388p+12]
-//     %q:llvm<double> = g.fdiv %x, %2
-//     %3:state = g.store [volatile=true] %q, %out, %0
-//     %r:llvm<double> = g.fsub %1, %q
+//     %1:llvm<double> = g.fconst [0x1.388p+12]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:state = g.store [volatile=true] %q, %out, %0
+//     %3:llvm<double> = g.fconst [-0x1p+1]
+//     %r:llvm<double> = g.fsub %3, %q
 //     g.return
-//     > ^exit %3, %r
+//     > ^exit %2, %r
 //   ^exit(%4:state, %5:llvm<double>):
 // }
 // ```
@@ -276,11 +276,11 @@ func @sub_div_overflow64 {
 // func @sub_div_overflow64 {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [-0x1p+1]
-//     %2:llvm<double> = g.fconst [0x1p-3]
-//     %3:llvm<double> = g.fconst [-0x1p-3]
-//     %q:llvm<double> = g.fdiv %x, %3
-//     %r:llvm<double> = g.fadd %q, %1
+//     %1:llvm<double> = g.fconst [-0x1p-3]
+//     %q:llvm<double> = g.fdiv %x, %1
+//     %2:llvm<double> = g.fconst [-0x1p+1]
+//     %r:llvm<double> = g.fadd %q, %2
+//     %3:llvm<double> = g.fconst [0x1p-3]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -301,11 +301,11 @@ func @sub_div_overflow32 {
 // func @sub_div_overflow32 {
 //   attributes "target-features"="+avx"
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:llvm<float> = g.fconst [-0x1p+1]
-//     %2:llvm<float> = g.fconst [0x1p-3]
-//     %3:llvm<float> = g.fconst [-0x1p-3]
-//     %q:llvm<float> = g.fdiv %x, %3
-//     %r:llvm<float> = g.fadd %q, %1
+//     %1:llvm<float> = g.fconst [-0x1p-3]
+//     %q:llvm<float> = g.fdiv %x, %1
+//     %2:llvm<float> = g.fconst [-0x1p+1]
+//     %r:llvm<float> = g.fadd %q, %2
+//     %3:llvm<float> = g.fconst [0x1p-3]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%4:state, %5:llvm<float>):

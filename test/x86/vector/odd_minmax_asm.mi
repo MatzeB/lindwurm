@@ -32,27 +32,27 @@ func @smin_3xi32 {
 }
 // ```output
 // smin_3xi32:
-// 	movsd	(%rdi), %xmm0
-// 	movl	8(%rdi), %edi
-// 	movd	%edi, %xmm1
+// 	movsd	(%rsi), %xmm0
+// 	movl	8(%rsi), %esi
+// 	movd	%esi, %xmm1
 // 	movups	.Lconst.smin_3xi32.v128.000000000000000000000000ffffffff(%rip), %xmm2
 // 	andps	%xmm2, %xmm1
 // 	pslldq	$8, %xmm1
 // 	movups	.Lconst.smin_3xi32.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm3
 // 	andps	%xmm3, %xmm0
 // 	orps	%xmm1, %xmm0
-// 	movsd	(%rsi), %xmm1
+// 	movsd	(%rdi), %xmm1
 // 	andps	%xmm3, %xmm1
-// 	movl	8(%rsi), %esi
-// 	movd	%esi, %xmm3
+// 	movl	8(%rdi), %edi
+// 	movd	%edi, %xmm3
 // 	andps	%xmm2, %xmm3
 // 	pslldq	$8, %xmm3
 // 	orps	%xmm3, %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	pcmpgtd	%xmm0, %xmm2
+// 	movaps	%xmm0, %xmm2
+// 	pcmpgtd	%xmm1, %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm0, %xmm2
 // 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, (%rdx)
 // 	psrldq	$8, %xmm3
@@ -151,10 +151,10 @@ func @smax_7xi8 {
 // 	andps	%xmm1, %xmm3
 // 	andnps	%xmm2, %xmm0
 // 	orps	%xmm0, %xmm3
+// 	movss	%xmm3, (%rdx)
 // 	movaps	%xmm3, %xmm0
 // 	psrldq	$4, %xmm0
 // 	movd	%xmm0, %eax
-// 	movss	%xmm3, (%rdx)
 // 	movb	%al, 4(%rdx)
 // 	movaps	%xmm3, %xmm0
 // 	psrldq	$5, %xmm0
@@ -210,23 +210,23 @@ func @smin_6xi32 {
 }
 // ```output
 // smin_6xi32:
-// 	movsd	16(%rdi), %xmm0
-// 	movsd	16(%rsi), %xmm1
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	pcmpgtd	%xmm0, %xmm2
 // 	movaps	%xmm2, %xmm3
 // 	andps	%xmm0, %xmm3
 // 	andnps	%xmm1, %xmm2
 // 	orps	%xmm2, %xmm3
-// 	movups	(%rdi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movsd	16(%rdi), %xmm0
+// 	movsd	16(%rsi), %xmm1
+// 	movups	%xmm3, (%rdx)
 // 	movaps	%xmm1, %xmm2
 // 	pcmpgtd	%xmm0, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	andps	%xmm0, %xmm4
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm4
-// 	movups	%xmm4, (%rdx)
+// 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, 16(%rdx)
 // 	retq
 // ```
@@ -244,23 +244,23 @@ func @smax_5xi32 {
 }
 // ```output
 // smax_5xi32:
-// 	movss	16(%rdi), %xmm0
-// 	movss	16(%rsi), %xmm1
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
 // 	movaps	%xmm2, %xmm3
 // 	andps	%xmm0, %xmm3
 // 	andnps	%xmm1, %xmm2
 // 	orps	%xmm2, %xmm3
-// 	movups	(%rdi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movss	16(%rdi), %xmm0
+// 	movss	16(%rsi), %xmm1
+// 	movups	%xmm3, (%rdx)
 // 	movaps	%xmm0, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	andps	%xmm0, %xmm4
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm4
-// 	movups	%xmm4, (%rdx)
+// 	orps	%xmm2, %xmm3
 // 	movss	%xmm3, 16(%rdx)
 // 	retq
 // ```

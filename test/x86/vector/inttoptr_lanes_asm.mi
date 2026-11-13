@@ -32,27 +32,27 @@ func @store_as_pointers {
 // 	vmovups	(%rdi), %ymm0
 // 	vmovups	32(%rdi), %ymm1
 // 	movq	(%rsi), %rax
-// 	movq	56(%rsi), %rcx
-// 	movq	48(%rsi), %rdx
-// 	movq	40(%rsi), %rdi
+// 	movq	8(%rsi), %rcx
+// 	movq	16(%rsi), %rdx
+// 	movq	24(%rsi), %rdi
 // 	movq	32(%rsi), %r8
-// 	movq	24(%rsi), %r9
-// 	movq	16(%rsi), %r10
-// 	movq	8(%rsi), %rsi
+// 	movq	40(%rsi), %r9
+// 	movq	48(%rsi), %r10
+// 	movq	56(%rsi), %rsi
 // 	vmovq	%xmm0, %r11
 // 	movq	%r11, (%rax)
-// 	vmovhps	%xmm0, (%rsi)
+// 	vmovhps	%xmm0, (%rcx)
 // 	vextracti128	$1, %ymm0, %xmm0
 // 	vmovq	%xmm0, %rax
-// 	movq	%rax, (%r10)
-// 	vmovhps	%xmm0, (%r9)
+// 	movq	%rax, (%rdx)
+// 	vmovhps	%xmm0, (%rdi)
 // 	vmovq	%xmm1, %rax
 // 	movq	%rax, (%r8)
-// 	vmovhps	%xmm1, (%rdi)
+// 	vmovhps	%xmm1, (%r9)
 // 	vextracti128	$1, %ymm1, %xmm0
 // 	vmovq	%xmm0, %rax
-// 	movq	%rax, (%rdx)
-// 	vmovhps	%xmm0, (%rcx)
+// 	movq	%rax, (%r10)
+// 	vmovhps	%xmm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

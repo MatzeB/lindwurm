@@ -37,11 +37,11 @@ func @sub_div64 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div64.f64.c000000000000000:
-// 	.quad	13835058055282163712
-// .section	.rodata
 // .Lconst.sub_div64.f64.c0b3880000000000:
 // 	.quad	13885591609694748672
+// .section	.rodata
+// .Lconst.sub_div64.f64.c000000000000000:
+// 	.quad	13835058055282163712
 // ```
 func @sub_div32 {
   attributes "target-features"="+avx"
@@ -62,11 +62,11 @@ func @sub_div32 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div32.f32.c0000000:
-// 	.long	3221225472
-// .section	.rodata
 // .Lconst.sub_div32.f32.c59c4000:
 // 	.long	3315351552
+// .section	.rodata
+// .Lconst.sub_div32.f32.c0000000:
+// 	.long	3221225472
 // ```
 func @sub_div_negative {
   attributes "target-features"="+avx"
@@ -87,11 +87,11 @@ func @sub_div_negative {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_negative.f64.4000000000000000:
-// 	.quad	4611686018427387904
-// .section	.rodata
 // .Lconst.sub_div_negative.f64.4008000000000000:
 // 	.quad	4613937818241073152
+// .section	.rodata
+// .Lconst.sub_div_negative.f64.4000000000000000:
+// 	.quad	4611686018427387904
 // ```
 func @sub_div_zero {
   attributes "target-features"="+avx"
@@ -112,11 +112,11 @@ func @sub_div_zero {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_zero.f64.8000000000000000:
-// 	.quad	9223372036854775808
-// .section	.rodata
 // .Lconst.sub_div_zero.f64.c020000000000000:
 // 	.quad	13844065254536904704
+// .section	.rodata
+// .Lconst.sub_div_zero.f64.8000000000000000:
+// 	.quad	9223372036854775808
 // ```
 func @sub_div_sse {
   attributes "target-features"="-avx"
@@ -137,11 +137,11 @@ func @sub_div_sse {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_sse.f64.c000000000000000:
-// 	.quad	13835058055282163712
-// .section	.rodata
 // .Lconst.sub_div_sse.f64.c0b3880000000000:
 // 	.quad	13885591609694748672
+// .section	.rodata
+// .Lconst.sub_div_sse.f64.c000000000000000:
+// 	.quad	13835058055282163712
 // ```
 func @sub_div_zero_divisor {
   attributes "target-features"="+avx"
@@ -215,11 +215,11 @@ func @sub_div_shared {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_shared.f64.c000000000000000:
-// 	.quad	13835058055282163712
-// .section	.rodata
 // .Lconst.sub_div_shared.f64.40b3880000000000:
 // 	.quad	4662219572839972864
+// .section	.rodata
+// .Lconst.sub_div_shared.f64.c000000000000000:
+// 	.quad	13835058055282163712
 // ```
 func @sub_div_variable {
   attributes "target-features"="+avx"
@@ -285,11 +285,11 @@ func @sub_div_overflow64 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_overflow64.f64.c000000000000000:
-// 	.quad	13835058055282163712
-// .section	.rodata
 // .Lconst.sub_div_overflow64.f64.bfc0000000000000:
 // 	.quad	13817043656772681728
+// .section	.rodata
+// .Lconst.sub_div_overflow64.f64.c000000000000000:
+// 	.quad	13835058055282163712
 // ```
 func @sub_div_overflow32 {
   attributes "target-features"="+avx"
@@ -310,9 +310,9 @@ func @sub_div_overflow32 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sub_div_overflow32.f32.c0000000:
-// 	.long	3221225472
-// .section	.rodata
 // .Lconst.sub_div_overflow32.f32.be000000:
 // 	.long	3187671040
+// .section	.rodata
+// .Lconst.sub_div_overflow32.f32.c0000000:
+// 	.long	3221225472
 // ```

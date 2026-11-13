@@ -45,8 +45,8 @@ func @both {
 // ```output
 // func @both {
 //   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-//     %g:llvm<ptr> = g.global [@g]
 //     %f:llvm<ptr> = g.global [@f]
+//     %g:llvm<ptr> = g.global [@g]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^then %0
 //     > ^else %0
@@ -252,8 +252,8 @@ func @disabled {
 // func @disabled {
 //   attributes "disable-tail-calls"="true"
 //   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-//     %g:llvm<ptr> = g.global [@g]
 //     %f:llvm<ptr> = g.global [@f]
+//     %g:llvm<ptr> = g.global [@g]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^then %0
 //     > ^else %0
@@ -296,8 +296,8 @@ func @disabled_musttail {
 // func @disabled_musttail {
 //   attributes "disable-tail-calls"="true"
 //   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-//     %g:llvm<ptr> = g.global [@g]
 //     %f:llvm<ptr> = g.global [@f]
+//     %g:llvm<ptr> = g.global [@g]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^then %0
 //     > ^else %0

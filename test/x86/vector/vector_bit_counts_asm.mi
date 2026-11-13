@@ -173,12 +173,12 @@ func @ctpop_v4i32 {
 // 	pand	%xmm0, %xmm2
 // 	xorps	%xmm0, %xmm0
 // 	movaps	%xmm2, %xmm1
-// 	punpckhdq	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm1
 // 	psadbw	%xmm0, %xmm1
-// 	punpckldq	%xmm0, %xmm2
+// 	punpckhdq	%xmm0, %xmm2
 // 	psadbw	%xmm0, %xmm2
-// 	packuswb	%xmm1, %xmm2
-// 	movups	%xmm2, (%rdi)
+// 	packuswb	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctpop_v4i32.v128.55555555555555555555555555555555:
@@ -424,12 +424,12 @@ func @ctlz_v4i32 {
 // 	pand	%xmm0, %xmm2
 // 	xorps	%xmm0, %xmm0
 // 	movaps	%xmm2, %xmm1
-// 	punpckhdq	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm1
 // 	psadbw	%xmm0, %xmm1
-// 	punpckldq	%xmm0, %xmm2
+// 	punpckhdq	%xmm0, %xmm2
 // 	psadbw	%xmm0, %xmm2
-// 	packuswb	%xmm1, %xmm2
-// 	movups	%xmm2, (%rdi)
+// 	packuswb	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctlz_v4i32.v128.55555555555555555555555555555555:
@@ -653,12 +653,12 @@ func @cttz_v4i32 {
 // 	pand	%xmm0, %xmm2
 // 	xorps	%xmm0, %xmm0
 // 	movaps	%xmm2, %xmm1
-// 	punpckhdq	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm1
 // 	psadbw	%xmm0, %xmm1
-// 	punpckldq	%xmm0, %xmm2
+// 	punpckhdq	%xmm0, %xmm2
 // 	psadbw	%xmm0, %xmm2
-// 	packuswb	%xmm1, %xmm2
-// 	movups	%xmm2, (%rdi)
+// 	packuswb	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.cttz_v4i32.v128.55555555555555555555555555555555:
@@ -738,8 +738,8 @@ func @ctpop_v8i32 {
 }
 // ```output
 // ctpop_v8i32:
-// 	movups	16(%rsi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movups	(%rsi), %xmm0
+// 	movups	16(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	psrlw	$1, %xmm2
 // 	movups	.Lconst.ctpop_v8i32.v128.55555555555555555555555555555555(%rip), %xmm3
@@ -770,18 +770,18 @@ func @ctpop_v8i32 {
 // 	pand	%xmm1, %xmm0
 // 	pand	%xmm1, %xmm2
 // 	xorps	%xmm1, %xmm1
-// 	movaps	%xmm2, %xmm3
-// 	punpckhdq	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm3
+// 	punpckldq	%xmm1, %xmm3
 // 	psadbw	%xmm1, %xmm3
-// 	punpckldq	%xmm1, %xmm2
-// 	psadbw	%xmm1, %xmm2
-// 	packuswb	%xmm3, %xmm2
-// 	movups	%xmm2, (%rdi)
-// 	movaps	%xmm0, %xmm2
-// 	punpckhdq	%xmm1, %xmm2
-// 	psadbw	%xmm1, %xmm2
+// 	punpckhdq	%xmm1, %xmm0
+// 	psadbw	%xmm1, %xmm0
+// 	packuswb	%xmm0, %xmm3
+// 	movups	%xmm3, (%rdi)
+// 	movaps	%xmm2, %xmm0
 // 	punpckldq	%xmm1, %xmm0
 // 	psadbw	%xmm1, %xmm0
+// 	punpckhdq	%xmm1, %xmm2
+// 	psadbw	%xmm1, %xmm2
 // 	packuswb	%xmm2, %xmm0
 // 	movups	%xmm0, 16(%rdi)
 // 	retq
@@ -812,68 +812,68 @@ func @ctlz_v32i8 {
 }
 // ```output
 // ctlz_v32i8:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v32i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$2, %xmm1
+// 	movups	.Lconst.ctlz_v32i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f(%rip), %xmm3
+// 	pand	%xmm3, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	movups	.Lconst.ctlz_v32i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm4
+// 	pand	%xmm4, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm5
+// 	psrlw	$1, %xmm5
+// 	movups	.Lconst.ctlz_v32i8.v128.55555555555555555555555555555555(%rip), %xmm6
+// 	pand	%xmm6, %xmm5
+// 	psubb	%xmm5, %xmm0
+// 	movups	.Lconst.ctlz_v32i8.v128.33333333333333333333333333333333(%rip), %xmm5
+// 	movaps	%xmm0, %xmm7
+// 	pand	%xmm5, %xmm7
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm5, %xmm0
+// 	paddb	%xmm0, %xmm7
+// 	movaps	%xmm7, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm7
+// 	pand	%xmm4, %xmm7
 // 	movups	16(%rsi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movups	%xmm7, (%rdi)
+// 	movaps	%xmm0, %xmm7
+// 	psrlw	$1, %xmm7
+// 	pand	%xmm2, %xmm7
+// 	por	%xmm7, %xmm0
 // 	movaps	%xmm0, %xmm2
-// 	psrlw	$1, %xmm2
-// 	movups	.Lconst.ctlz_v32i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f(%rip), %xmm3
+// 	psrlw	$2, %xmm2
 // 	pand	%xmm3, %xmm2
 // 	por	%xmm2, %xmm0
 // 	movaps	%xmm0, %xmm2
-// 	psrlw	$2, %xmm2
-// 	movups	.Lconst.ctlz_v32i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f(%rip), %xmm4
+// 	psrlw	$4, %xmm2
 // 	pand	%xmm4, %xmm2
 // 	por	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	psrlw	$4, %xmm2
-// 	movups	.Lconst.ctlz_v32i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm5
-// 	pand	%xmm5, %xmm2
-// 	por	%xmm2, %xmm0
-// 	pcmpeqd	%xmm2, %xmm2
-// 	pxor	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm6
-// 	psrlw	$1, %xmm6
-// 	movups	.Lconst.ctlz_v32i8.v128.55555555555555555555555555555555(%rip), %xmm7
-// 	pand	%xmm7, %xmm6
-// 	psubb	%xmm6, %xmm0
-// 	movups	.Lconst.ctlz_v32i8.v128.33333333333333333333333333333333(%rip), %xmm6
-// 	movaps	%xmm0, %xmm8
-// 	pand	%xmm6, %xmm8
-// 	psrlw	$2, %xmm0
-// 	pand	%xmm6, %xmm0
-// 	paddb	%xmm0, %xmm8
-// 	movaps	%xmm8, %xmm0
-// 	psrlw	$4, %xmm0
-// 	paddb	%xmm0, %xmm8
-// 	movaps	%xmm1, %xmm0
-// 	psrlw	$1, %xmm0
-// 	pand	%xmm3, %xmm0
-// 	por	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	psrlw	$2, %xmm0
-// 	pand	%xmm4, %xmm0
-// 	por	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	psrlw	$4, %xmm0
-// 	pand	%xmm5, %xmm0
-// 	por	%xmm0, %xmm1
-// 	pxor	%xmm2, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	psrlw	$1, %xmm0
-// 	pand	%xmm7, %xmm0
-// 	psubb	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	pand	%xmm6, %xmm0
-// 	psrlw	$2, %xmm1
-// 	pand	%xmm6, %xmm1
-// 	paddb	%xmm1, %xmm0
+// 	pxor	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
-// 	psrlw	$4, %xmm1
-// 	paddb	%xmm1, %xmm0
-// 	pand	%xmm5, %xmm8
+// 	psrlw	$1, %xmm1
+// 	pand	%xmm6, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pand	%xmm5, %xmm1
+// 	psrlw	$2, %xmm0
 // 	pand	%xmm5, %xmm0
-// 	movups	%xmm0, (%rdi)
-// 	movups	%xmm8, 16(%rdi)
+// 	paddb	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm1
+// 	pand	%xmm4, %xmm1
+// 	movups	%xmm1, 16(%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctlz_v32i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f:
@@ -910,8 +910,8 @@ func @cttz_v4i64 {
 }
 // ```output
 // cttz_v4i64:
-// 	movups	16(%rsi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movups	(%rsi), %xmm0
+// 	movups	16(%rsi), %xmm1
 // 	pcmpeqd	%xmm2, %xmm2
 // 	movaps	%xmm0, %xmm3
 // 	paddq	%xmm2, %xmm3
@@ -951,8 +951,8 @@ func @cttz_v4i64 {
 // 	xorps	%xmm1, %xmm1
 // 	psadbw	%xmm1, %xmm0
 // 	psadbw	%xmm1, %xmm2
-// 	movups	%xmm2, (%rdi)
-// 	movups	%xmm0, 16(%rdi)
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm2, 16(%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.cttz_v4i64.v128.55555555555555555555555555555555:
@@ -999,12 +999,12 @@ func @ctpop_v2i32 {
 // 	pand	%xmm0, %xmm2
 // 	xorps	%xmm0, %xmm0
 // 	movaps	%xmm2, %xmm1
-// 	punpckhdq	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm1
 // 	psadbw	%xmm0, %xmm1
-// 	punpckldq	%xmm0, %xmm2
+// 	punpckhdq	%xmm0, %xmm2
 // 	psadbw	%xmm0, %xmm2
-// 	packuswb	%xmm1, %xmm2
-// 	movsd	%xmm2, (%rdi)
+// 	packuswb	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctpop_v2i32.v128.55555555555555555555555555555555:

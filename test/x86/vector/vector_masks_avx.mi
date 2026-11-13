@@ -46,17 +46,17 @@ func @icmp_eq_v8i32 {
 //     @const.icmp_eq_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %19:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPEQDYrr %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.VANDPSYrr %17:x.vr256, %21:x.vr256
-//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_eq_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %22:state
-//     %22:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_eq_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPEQDYrr %12:x.vr256, %18:x.vr256
+//     %21:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %20:x.vr256
+//     %22:state = x.VMOVUPSYmr [(#2)] %19:state, %21:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -90,19 +90,19 @@ func @icmp_ne_v8i32 {
 //     @const.icmp_ne_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %20:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %21:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPEQDYrr %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.AVX2_SETALLONES
-//     %20:x.vr256 = x.VXORPSYrr %18:x.vr256, %19:x.vr256
-//     %21:x.vr256 = x.VANDPSYrr %17:x.vr256, %23:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_ne_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_ne_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPEQDYrr %12:x.vr256, %18:x.vr256
+//     %21:x.vr256 = x.AVX2_SETALLONES
+//     %22:x.vr256 = x.VXORPSYrr %20:x.vr256, %21:x.vr256
+//     %23:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %22:x.vr256
+//     %24:state = x.VMOVUPSYmr [(#2)] %19:state, %23:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %24, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
@@ -136,17 +136,17 @@ func @icmp_sgt_v8i32 {
 //     @const.icmp_sgt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %19:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPGTDYrr %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.VANDPSYrr %17:x.vr256, %21:x.vr256
-//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_sgt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %22:state
-//     %22:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_sgt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPGTDYrr %12:x.vr256, %18:x.vr256
+//     %21:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %20:x.vr256
+//     %22:state = x.VMOVUPSYmr [(#2)] %19:state, %21:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -180,19 +180,19 @@ func @icmp_sge_v8i32 {
 //     @const.icmp_sge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %20:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %21:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPGTDYrr %15:x.vr256, %17:x.vr256
-//     %19:x.vr256 = x.AVX2_SETALLONES
-//     %20:x.vr256 = x.VXORPSYrr %18:x.vr256, %19:x.vr256
-//     %21:x.vr256 = x.VANDPSYrr %17:x.vr256, %23:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_sge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_sge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPGTDYrr %18:x.vr256, %12:x.vr256
+//     %21:x.vr256 = x.AVX2_SETALLONES
+//     %22:x.vr256 = x.VXORPSYrr %20:x.vr256, %21:x.vr256
+//     %23:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %22:x.vr256
+//     %24:state = x.VMOVUPSYmr [(#2)] %19:state, %23:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %24, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
@@ -226,17 +226,17 @@ func @icmp_slt_v8i32 {
 //     @const.icmp_slt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %19:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPGTDYrr %15:x.vr256, %17:x.vr256
-//     %19:x.vr256 = x.VANDPSYrr %17:x.vr256, %21:x.vr256
-//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_slt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %22:state
-//     %22:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_slt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPGTDYrr %18:x.vr256, %12:x.vr256
+//     %21:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %20:x.vr256
+//     %22:state = x.VMOVUPSYmr [(#2)] %19:state, %21:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -270,19 +270,19 @@ func @icmp_sle_v8i32 {
 //     @const.icmp_sle_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %20:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %21:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPGTDYrr %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.AVX2_SETALLONES
-//     %20:x.vr256 = x.VXORPSYrr %18:x.vr256, %19:x.vr256
-//     %21:x.vr256 = x.VANDPSYrr %17:x.vr256, %23:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_sle_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_sle_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPGTDYrr %12:x.vr256, %18:x.vr256
+//     %21:x.vr256 = x.AVX2_SETALLONES
+//     %22:x.vr256 = x.VXORPSYrr %20:x.vr256, %21:x.vr256
+//     %23:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %22:x.vr256
+//     %24:state = x.VMOVUPSYmr [(#2)] %19:state, %23:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %24, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
@@ -317,21 +317,21 @@ func @icmp_ugt_v8i32 {
 //     @const.icmp_ugt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %25:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %26:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
-//     %21:x.vr256 = x.VXORPSYrr %17:x.vr256, %19:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %24:x.vr256 = x.VXORPSYrr %15:x.vr256, %23:x.vr256
-//     %25:x.vr256 = x.VPCMPGTDYrr %21:x.vr256, %24:x.vr256
-//     %26:x.vr256 = x.VANDPSYrr %17:x.vr256, %28:x.vr256
-//     %27:state, %28:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %20:state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %22:x.vr256 = x.VXORPSYrr %12:x.vr256, %21:x.vr256
+//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [@const.icmp_ugt_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %25:x.vr256 = x.VXORPSYrr %18:x.vr256, %24:x.vr256
+//     %26:x.vr256 = x.VPCMPGTDYrr %22:x.vr256, %25:x.vr256
+//     %27:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %26:x.vr256
+//     %28:state = x.VMOVUPSYmr [(#2)] %19:state, %27:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %28, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
 // }
 // ```
@@ -366,23 +366,23 @@ func @icmp_uge_v8i32 {
 //     @const.icmp_uge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %27:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %28:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
-//     %21:x.vr256 = x.VXORPSYrr %17:x.vr256, %19:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %24:x.vr256 = x.VXORPSYrr %15:x.vr256, %23:x.vr256
-//     %25:x.vr256 = x.VPCMPGTDYrr %24:x.vr256, %21:x.vr256
-//     %26:x.vr256 = x.AVX2_SETALLONES
-//     %27:x.vr256 = x.VXORPSYrr %25:x.vr256, %26:x.vr256
-//     %28:x.vr256 = x.VANDPSYrr %17:x.vr256, %30:x.vr256
-//     %29:state, %30:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %20:state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %22:x.vr256 = x.VXORPSYrr %18:x.vr256, %21:x.vr256
+//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [@const.icmp_uge_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %25:x.vr256 = x.VXORPSYrr %12:x.vr256, %24:x.vr256
+//     %26:x.vr256 = x.VPCMPGTDYrr %22:x.vr256, %25:x.vr256
+//     %27:x.vr256 = x.AVX2_SETALLONES
+//     %28:x.vr256 = x.VXORPSYrr %26:x.vr256, %27:x.vr256
+//     %29:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %28:x.vr256
+//     %30:state = x.VMOVUPSYmr [(#2)] %19:state, %29:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %30, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 // }
 // ```
@@ -417,21 +417,21 @@ func @icmp_ult_v8i32 {
 //     @const.icmp_ult_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %25:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %26:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
-//     %21:x.vr256 = x.VXORPSYrr %17:x.vr256, %19:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %24:x.vr256 = x.VXORPSYrr %15:x.vr256, %23:x.vr256
-//     %25:x.vr256 = x.VPCMPGTDYrr %24:x.vr256, %21:x.vr256
-//     %26:x.vr256 = x.VANDPSYrr %17:x.vr256, %28:x.vr256
-//     %27:state, %28:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %20:state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %22:x.vr256 = x.VXORPSYrr %18:x.vr256, %21:x.vr256
+//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [@const.icmp_ult_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %25:x.vr256 = x.VXORPSYrr %12:x.vr256, %24:x.vr256
+//     %26:x.vr256 = x.VPCMPGTDYrr %22:x.vr256, %25:x.vr256
+//     %27:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %26:x.vr256
+//     %28:state = x.VMOVUPSYmr [(#2)] %19:state, %27:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %28, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
 // }
 // ```
@@ -466,23 +466,23 @@ func @icmp_ule_v8i32 {
 //     @const.icmp_ule_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %27:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %28:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
-//     %21:x.vr256 = x.VXORPSYrr %17:x.vr256, %19:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %20:state
-//     %24:x.vr256 = x.VXORPSYrr %15:x.vr256, %23:x.vr256
-//     %25:x.vr256 = x.VPCMPGTDYrr %21:x.vr256, %24:x.vr256
-//     %26:x.vr256 = x.AVX2_SETALLONES
-//     %27:x.vr256 = x.VXORPSYrr %25:x.vr256, %26:x.vr256
-//     %28:x.vr256 = x.VANDPSYrr %17:x.vr256, %30:x.vr256
-//     %29:state, %30:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %20:state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %22:x.vr256 = x.VXORPSYrr %12:x.vr256, %21:x.vr256
+//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [@const.icmp_ule_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %25:x.vr256 = x.VXORPSYrr %18:x.vr256, %24:x.vr256
+//     %26:x.vr256 = x.VPCMPGTDYrr %22:x.vr256, %25:x.vr256
+//     %27:x.vr256 = x.AVX2_SETALLONES
+//     %28:x.vr256 = x.VXORPSYrr %26:x.vr256, %27:x.vr256
+//     %29:x.vr256 = x.VBLENDVPSYrrr %18:x.vr256, %12:x.vr256, %28:x.vr256
+//     %30:state = x.VMOVUPSYmr [(#2)] %19:state, %29:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %30, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 // }
 // ```
@@ -516,17 +516,17 @@ func @icmp_sgt_v4i64 {
 //     @const.icmp_sgt_v4i64.v256.0000000000000007000000000000000700000000000000070000000000000007 = private unnamed_addr constant <4 x i64> <i64 7, i64 7, i64 7, i64 7>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPDYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %19:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:x.vr256 = x.VPCMPGTQYrr %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.VANDPSYrr %17:x.vr256, %21:x.vr256
-//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.icmp_sgt_v4i64.v256.0000000000000007000000000000000700000000000000070000000000000007@RIPREL] %22:state
-//     %22:state = g.arbitrary_state
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.icmp_sgt_v4i64.v256.0000000000000007000000000000000700000000000000070000000000000007@RIPREL] %13:state
+//     %16:x.vr256 = x.VANDPSYrr %12:x.vr256, %15:x.vr256
+//     %17:state, %18:x.vr256 = x.VXORPSYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %19:state = g.state_join %11:state, %17:state
+//     %20:x.vr256 = x.VPCMPGTQYrr %12:x.vr256, %18:x.vr256
+//     %21:x.vr256 = x.VBLENDVPDYrrr %18:x.vr256, %12:x.vr256, %20:x.vr256
+//     %22:state = x.VMOVUPSYmr [(#2)] %19:state, %21:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -564,16 +564,16 @@ func @fcmp_oeq_v8float {
 //     @const.fcmp_oeq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [0] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_oeq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_oeq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [0] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -611,15 +611,15 @@ func @fcmp_ogt_v8float {
 //     @const.fcmp_ogt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %14:state, %16:state
-//     %13:x.vr256 = x.VMAXPSYrr %15:x.vr256, %17:x.vr256
-//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %19:x.vr256, %1:x.gr64
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ogt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
 //     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ogt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VMAXPSYrr %15:x.vr256, %17:x.vr256
+//     %20:state = x.VMOVUPSYmr [(#2)] %18:state, %19:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %20, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
@@ -657,16 +657,16 @@ func @fcmp_oge_v8float {
 //     @const.fcmp_oge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [2] %15:x.vr256, %17:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_oge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_oge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [2] %17:x.vr256, %15:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -704,15 +704,15 @@ func @fcmp_olt_v8float {
 //     @const.fcmp_olt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %14:state, %16:state
-//     %13:x.vr256 = x.VMINPSYrr %15:x.vr256, %17:x.vr256
-//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %19:x.vr256, %1:x.gr64
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_olt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
 //     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.fcmp_olt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VMINPSYrr %15:x.vr256, %17:x.vr256
+//     %20:state = x.VMOVUPSYmr [(#2)] %18:state, %19:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %20, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
@@ -750,16 +750,16 @@ func @fcmp_ole_v8float {
 //     @const.fcmp_ole_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [2] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ole_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ole_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [2] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -797,18 +797,18 @@ func @fcmp_one_v8float {
 //     @const.fcmp_one_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %20:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %22:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [7] %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.VCMPPSYrri [4] %17:x.vr256, %15:x.vr256
-//     %20:x.vr256 = x.VANDPSYrr %18:x.vr256, %19:x.vr256
-//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [@const.fcmp_one_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %23:state
-//     %23:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_one_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [7] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VCMPPSYrri [4] %15:x.vr256, %17:x.vr256
+//     %21:x.vr256 = x.VANDPSYrr %19:x.vr256, %20:x.vr256
+//     %22:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %21:x.vr256
+//     %23:state = x.VMOVUPSYmr [(#2)] %18:state, %22:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %23, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
@@ -846,16 +846,16 @@ func @fcmp_ord_v8float {
 //     @const.fcmp_ord_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [7] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ord_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ord_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [7] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -893,18 +893,18 @@ func @fcmp_ueq_v8float {
 //     @const.fcmp_ueq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %20:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %22:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [0] %17:x.vr256, %15:x.vr256
-//     %19:x.vr256 = x.VCMPPSYrri [3] %17:x.vr256, %15:x.vr256
-//     %20:x.vr256 = x.VORPSYrr %18:x.vr256, %19:x.vr256
-//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ueq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %23:state
-//     %23:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ueq_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [0] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VCMPPSYrri [3] %15:x.vr256, %17:x.vr256
+//     %21:x.vr256 = x.VORPSYrr %19:x.vr256, %20:x.vr256
+//     %22:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %21:x.vr256
+//     %23:state = x.VMOVUPSYmr [(#2)] %18:state, %22:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %23, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
@@ -942,16 +942,16 @@ func @fcmp_ugt_v8float {
 //     @const.fcmp_ugt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [6] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ugt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ugt_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [6] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -989,15 +989,15 @@ func @fcmp_uge_v8float {
 //     @const.fcmp_uge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VMAXPSYrr %15:x.vr256, %17:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %19:x.vr256, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.fcmp_uge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_uge_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VMAXPSYrr %17:x.vr256, %15:x.vr256
+//     %20:state = x.VMOVUPSYmr [(#2)] %18:state, %19:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %20, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
@@ -1035,16 +1035,16 @@ func @fcmp_ult_v8float {
 //     @const.fcmp_ult_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [6] %15:x.vr256, %17:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ult_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ult_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [6] %17:x.vr256, %15:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -1082,15 +1082,15 @@ func @fcmp_ule_v8float {
 //     @const.fcmp_ule_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VMINPSYrr %15:x.vr256, %17:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %19:x.vr256, %1:x.gr64
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ule_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_ule_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VMINPSYrr %17:x.vr256, %15:x.vr256
+//     %20:state = x.VMOVUPSYmr [(#2)] %18:state, %19:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %20, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
@@ -1128,16 +1128,16 @@ func @fcmp_une_v8float {
 //     @const.fcmp_une_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [4] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_une_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_une_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [4] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -1175,16 +1175,16 @@ func @fcmp_uno_v8float {
 //     @const.fcmp_uno_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.VCMPPSYrri [3] %17:x.vr256, %15:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_uno_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_uno_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.VCMPPSYrri [3] %15:x.vr256, %17:x.vr256
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -1222,16 +1222,16 @@ func @fcmp_true_v8float {
 //     @const.fcmp_true_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.AVX2_SETALLONES
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_true_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_true_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.AVX2_SETALLONES
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -1269,16 +1269,16 @@ func @fcmp_false_v8float {
 //     @const.fcmp_false_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <4 x i64> <i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577, i64 -4539628425446424577>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VBLENDVPSYrrr %15:x.vr256, %17:x.vr256, %18:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %20:x.vr256, %1:x.gr64
-//     %18:x.vr256 = x.AVX_SET0
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.fcmp_false_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %21:state
-//     %21:state = g.arbitrary_state
+//     %11:state = g.arbitrary_state
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fcmp_false_v8float.v256.c0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffffc0ffffff@RIPREL] %11:state
+//     %14:state, %15:x.vr256 = x.VANDPSYrm [(#2)] %0:state, %13:x.vr256, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state = g.state_join %14:state, %16:state
+//     %19:x.vr256 = x.AVX_SET0
+//     %20:x.vr256 = x.VBLENDVPSYrrr %17:x.vr256, %15:x.vr256, %19:x.vr256
+//     %21:state = x.VMOVUPSYmr [(#2)] %18:state, %20:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %21, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -1317,23 +1317,23 @@ func @zext_v8i32 {
 //     @const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032 = private unnamed_addr constant <4 x i64> <i64 -9223371819958927310, i64 -9223371819958927310, i64 -9223371819958927310, i64 -9223371819958927310>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSmr [32(#2)] %18:state, %13:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.VEXTRACTI128rri [1] %15:x.vr256
-//     %13:x.vr128 = x.VPACKSSDWrr %15:x.vr256<sub_xmm>, %12:x.vr128
-//     %14:state, %15:x.vr256 = x.VPCMPGTDYrm [(#2)] %0:state, %17:x.vr256, %2:x.gr64
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state = x.VMOVUPSYmr [(#2)] %19:state, %20:x.vr256, %3:x.gr64
-//     %19:state = g.state_join %16:state, %14:state
-//     %20:x.vr256 = x.VANDPSYrr %21:x.vr256, %23:x.vr256
-//     %21:x.vr256 = x.VANDPSYrr %15:x.vr256, %30:x.vr256
-//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %24:state
-//     %27:x.vr256 = x.VXORPSYrr %17:x.vr256, %26:x.vr256
-//     %28:state, %29:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032@RIPREL] %24:state
-//     %30:x.vr256 = x.VPCMPGTDYrr %29:x.vr256, %27:x.vr256
+//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %13:state, %14:x.vr256 = x.VPCMPGTDYrm [(#2)] %0:state, %12:x.vr256, %2:x.gr64
+//     %15:state = g.state_join %11:state, %13:state
+//     %16:state = g.arbitrary_state
+//     %17:state, %18:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032@RIPREL] %16:state
+//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %16:state
+//     %21:x.vr256 = x.VXORPSYrr %12:x.vr256, %20:x.vr256
+//     %22:x.vr256 = x.VPCMPGTDYrr %18:x.vr256, %21:x.vr256
+//     %23:x.vr256 = x.VANDPSYrr %14:x.vr256, %22:x.vr256
+//     %24:state, %25:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %16:state
+//     %26:x.vr256 = x.VANDPSYrr %23:x.vr256, %25:x.vr256
+//     %27:state = x.VMOVUPSYmr [(#2)] %15:state, %26:x.vr256, %3:x.gr64
+//     %28:x.vr128 = x.VEXTRACTI128rri [1] %14:x.vr256
+//     %29:x.vr128 = x.VPACKSSDWrr %14:x.vr256<sub_xmm>, %28:x.vr128
+//     %30:state = x.VMOVUPSmr [32(#2)] %27:state, %29:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %30, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 // }
 // ```
@@ -1393,32 +1393,32 @@ func @reduce_and_v8i32 {
 //     @const.reduce_and_v8i32.v128.80000032800000328000003280000032 = private unnamed_addr constant <2 x i64> <i64 -9223371819958927310, i64 -9223371819958927310>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOV8mr [(#2)] %12:state, %17:x.gr64<sub_8bit>, %3:x.gr64
-//     %12:state = g.state_join %13:state, %14:state
-//     %13:state = g.state_join %39:state, %41:state
-//     %14:state = g.state_join %23:state, %31:state
-//     %15:x.eflags = x.CMP8ri [15] %18:x.gr64<sub_8bit>
-//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %15:x.eflags
-//     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
-//     %18:x.gr64<sub_32bit> = x.VMOVMSKPSrr %20:x.vr128
-//     %19:state = g.arbitrary_state
-//     %20:x.vr128 = x.VANDPSrr %21:x.vr128, %22:x.vr128
-//     %21:x.vr128 = x.VORPSrr %24:x.vr128, %30:x.vr128
-//     %22:x.vr128 = x.VORPSrr %32:x.vr128, %38:x.vr128
-//     %23:state, %24:x.vr128 = x.VPCMPGTDrm [(#2)] %0:state, %40:x.vr128, %2:x.gr64
-//     %25:state, %26:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000000800000008000000080000000@RIPREL] %19:state
-//     %27:x.vr128 = x.VXORPSrr %40:x.vr128, %26:x.vr128
-//     %28:state, %29:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000032800000328000003280000032@RIPREL] %19:state
-//     %30:x.vr128 = x.VPCMPGTDrr %29:x.vr128, %27:x.vr128
-//     %31:state, %32:x.vr128 = x.VPCMPGTDrm [16(#2)] %0:state, %42:x.vr128, %2:x.gr64
-//     %33:state, %34:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000000800000008000000080000000@RIPREL] %19:state
-//     %35:x.vr128 = x.VXORPSrr %42:x.vr128, %34:x.vr128
-//     %36:state, %37:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000032800000328000003280000032@RIPREL] %19:state
-//     %38:x.vr128 = x.VPCMPGTDrr %37:x.vr128, %35:x.vr128
-//     %39:state, %40:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %41:state, %42:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state, %14:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %15:state = g.state_join %11:state, %13:state
+//     %16:state, %17:x.vr128 = x.VPCMPGTDrm [(#2)] %0:state, %12:x.vr128, %2:x.gr64
+//     %18:state, %19:x.vr128 = x.VPCMPGTDrm [16(#2)] %0:state, %14:x.vr128, %2:x.gr64
+//     %20:state = g.state_join %16:state, %18:state
+//     %21:state = g.state_join %15:state, %20:state
+//     %22:state = g.arbitrary_state
+//     %23:state, %24:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000032800000328000003280000032@RIPREL] %22:state
+//     %25:state, %26:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000000800000008000000080000000@RIPREL] %22:state
+//     %27:x.vr128 = x.VXORPSrr %12:x.vr128, %26:x.vr128
+//     %28:x.vr128 = x.VPCMPGTDrr %24:x.vr128, %27:x.vr128
+//     %29:x.vr128 = x.VORPSrr %17:x.vr128, %28:x.vr128
+//     %30:state, %31:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000032800000328000003280000032@RIPREL] %22:state
+//     %32:state, %33:x.vr128 = x.VMOVUPSrm [@const.reduce_and_v8i32.v128.80000000800000008000000080000000@RIPREL] %22:state
+//     %34:x.vr128 = x.VXORPSrr %14:x.vr128, %33:x.vr128
+//     %35:x.vr128 = x.VPCMPGTDrr %31:x.vr128, %34:x.vr128
+//     %36:x.vr128 = x.VORPSrr %19:x.vr128, %35:x.vr128
+//     %37:x.vr128 = x.VANDPSrr %29:x.vr128, %36:x.vr128
+//     %38:x.gr64<sub_32bit> = x.VMOVMSKPSrr %37:x.vr128
+//     %39:x.eflags = x.CMP8ri [15] %38:x.gr64<sub_8bit>
+//     %40:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %39:x.eflags
+//     %41:x.gr64<sub_32bit> = x.MOVZX32rr8 %40:x.gr64<sub_8bit>
+//     %42:state = x.MOV8mr [(#2)] %21:state, %41:x.gr64<sub_8bit>, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %42, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%43:state, %44:x.rsp, %45:x.rbx, %46:x.rbp, %47:x.r12, %48:x.r13, %49:x.r14, %50:x.r15):
 // }
 // ```
@@ -1472,31 +1472,31 @@ func @bits_v32i8 {
 //     @const.bits_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 = private unnamed_addr constant <2 x i64> <i64 -5570193308531903822, i64 -5570193308531903822>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOV64mr [(#2)] %12:state, %15:x.gr64, %3:x.gr64
-//     %12:state = g.state_join %13:state, %14:state
-//     %13:state = g.state_join %32:state, %42:state
-//     %14:state = g.state_join %23:state, %34:state
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %17:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
-//     %17:x.gr64<sub_32bit> = x.VPMOVMSKBrr %21:x.vr128
-//     %18:state = g.arbitrary_state
-//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SHL32ri [16] %22:x.gr64<sub_32bit>
-//     %21:x.vr128 = x.VORPSrr %24:x.vr128, %30:x.vr128
-//     %22:x.gr64<sub_32bit> = x.VPMOVMSKBrr %31:x.vr128
-//     %23:state, %24:x.vr128 = x.VPCMPGTBrm [(#2)] %0:state, %33:x.vr128, %2:x.gr64
-//     %25:state, %26:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.80808080808080808080808080808080@RIPREL] %18:state
-//     %27:x.vr128 = x.VXORPSrr %33:x.vr128, %26:x.vr128
-//     %28:state, %29:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %18:state
-//     %30:x.vr128 = x.VPCMPGTBrr %29:x.vr128, %27:x.vr128
-//     %31:x.vr128 = x.VORPSrr %35:x.vr128, %41:x.vr128
-//     %32:state, %33:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %34:state, %35:x.vr128 = x.VPCMPGTBrm [16(#2)] %0:state, %43:x.vr128, %2:x.gr64
-//     %36:state, %37:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.80808080808080808080808080808080@RIPREL] %18:state
-//     %38:x.vr128 = x.VXORPSrr %43:x.vr128, %37:x.vr128
-//     %39:state, %40:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %18:state
-//     %41:x.vr128 = x.VPCMPGTBrr %40:x.vr128, %38:x.vr128
-//     %42:state, %43:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state, %14:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %15:state = g.state_join %11:state, %13:state
+//     %16:state, %17:x.vr128 = x.VPCMPGTBrm [(#2)] %0:state, %12:x.vr128, %2:x.gr64
+//     %18:state, %19:x.vr128 = x.VPCMPGTBrm [16(#2)] %0:state, %14:x.vr128, %2:x.gr64
+//     %20:state = g.state_join %16:state, %18:state
+//     %21:state = g.state_join %15:state, %20:state
+//     %22:state = g.arbitrary_state
+//     %23:state, %24:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %22:state
+//     %25:state, %26:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.80808080808080808080808080808080@RIPREL] %22:state
+//     %27:x.vr128 = x.VXORPSrr %12:x.vr128, %26:x.vr128
+//     %28:x.vr128 = x.VPCMPGTBrr %24:x.vr128, %27:x.vr128
+//     %29:x.vr128 = x.VORPSrr %17:x.vr128, %28:x.vr128
+//     %30:x.gr64<sub_32bit> = x.VPMOVMSKBrr %29:x.vr128
+//     %31:state, %32:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %22:state
+//     %33:state, %34:x.vr128 = x.VMOVUPSrm [@const.bits_v32i8.v128.80808080808080808080808080808080@RIPREL] %22:state
+//     %35:x.vr128 = x.VXORPSrr %14:x.vr128, %34:x.vr128
+//     %36:x.vr128 = x.VPCMPGTBrr %32:x.vr128, %35:x.vr128
+//     %37:x.vr128 = x.VORPSrr %19:x.vr128, %36:x.vr128
+//     %38:x.gr64<sub_32bit> = x.VPMOVMSKBrr %37:x.vr128
+//     %39:x.gr64<sub_32bit>, %40:x.eflags = x.SHL32ri [16] %38:x.gr64<sub_32bit>
+//     %41:x.gr64<sub_32bit>, %42:x.eflags = x.OR32rr %30:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %43:state = x.MOV64mr [(#2)] %21:state, %41:x.gr64, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %43, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%44:state, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
 // }
 // ```
@@ -1589,52 +1589,52 @@ func @reduce_xor_v32i8 {
 //     @const.reduce_xor_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 = private unnamed_addr constant <2 x i64> <i64 -5570193308531903822, i64 -5570193308531903822>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOV8mr [(#2)] %12:state, %16:x.gr64<sub_8bit>, %3:x.gr64
-//     %12:state = g.state_join %13:state, %14:state
-//     %13:state = g.state_join %69:state, %79:state
-//     %14:state = g.state_join %60:state, %71:state
-//     %15:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %18:x.gr64, %20:x.gr64
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.AND32ri [1] %15:x.gr64<sub_32bit>
-//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.AND32ri [65535] %22:x.gr64<sub_32bit>
-//     %20:x.gr64<sub_32bit>, %21:x.eflags = x.AND32ri [65535] %23:x.gr64<sub_32bit>
-//     %22:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %25:x.gr64, %27:x.gr64
-//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.SHR32ri [16] %22:x.gr64<sub_32bit>
-//     %25:x.gr64<sub_32bit>, %26:x.eflags = x.AND32ri [16711935] %29:x.gr64<sub_32bit>
-//     %27:x.gr64<sub_32bit>, %28:x.eflags = x.AND32ri [16711935] %30:x.gr64<sub_32bit>
-//     %29:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %32:x.gr64, %34:x.gr64
-//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.SHR32ri [8] %29:x.gr64<sub_32bit>
-//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.AND32ri [252645135] %36:x.gr64<sub_32bit>
-//     %34:x.gr64<sub_32bit>, %35:x.eflags = x.AND32ri [252645135] %37:x.gr64<sub_32bit>
-//     %36:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %39:x.gr64, %41:x.gr64
-//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.SHR32ri [4] %36:x.gr64<sub_32bit>
-//     %39:x.gr64<sub_32bit>, %40:x.eflags = x.AND32ri [858993459] %43:x.gr64<sub_32bit>
-//     %41:x.gr64<sub_32bit>, %42:x.eflags = x.AND32ri [858993459] %44:x.gr64<sub_32bit>
-//     %43:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %46:x.gr64, %48:x.gr64
-//     %44:x.gr64<sub_32bit>, %45:x.eflags = x.SHR32ri [2] %43:x.gr64<sub_32bit>
-//     %46:x.gr64<sub_32bit>, %47:x.eflags = x.AND32ri [1431655765] %50:x.gr64<sub_32bit>
-//     %48:x.gr64<sub_32bit>, %49:x.eflags = x.AND32ri [1431655765] %52:x.gr64<sub_32bit>
-//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.OR32rr %54:x.gr64<sub_32bit>, %56:x.gr64<sub_32bit>
-//     %52:x.gr64<sub_32bit>, %53:x.eflags = x.SHR32ri [1] %50:x.gr64<sub_32bit>
-//     %54:x.gr64<sub_32bit> = x.VPMOVMSKBrr %58:x.vr128
-//     %55:state = g.arbitrary_state
-//     %56:x.gr64<sub_32bit>, %57:x.eflags = x.SHL32ri [16] %59:x.gr64<sub_32bit>
-//     %58:x.vr128 = x.VANDPSrr %61:x.vr128, %67:x.vr128
-//     %59:x.gr64<sub_32bit> = x.VPMOVMSKBrr %68:x.vr128
-//     %60:state, %61:x.vr128 = x.VPCMPGTBrm [(#2)] %0:state, %70:x.vr128, %2:x.gr64
-//     %62:state, %63:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.80808080808080808080808080808080@RIPREL] %55:state
-//     %64:x.vr128 = x.VXORPSrr %70:x.vr128, %63:x.vr128
-//     %65:state, %66:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %55:state
-//     %67:x.vr128 = x.VPCMPGTBrr %66:x.vr128, %64:x.vr128
-//     %68:x.vr128 = x.VANDPSrr %72:x.vr128, %78:x.vr128
-//     %69:state, %70:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %71:state, %72:x.vr128 = x.VPCMPGTBrm [16(#2)] %0:state, %80:x.vr128, %2:x.gr64
-//     %73:state, %74:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.80808080808080808080808080808080@RIPREL] %55:state
-//     %75:x.vr128 = x.VXORPSrr %80:x.vr128, %74:x.vr128
-//     %76:state, %77:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %55:state
-//     %78:x.vr128 = x.VPCMPGTBrr %77:x.vr128, %75:x.vr128
-//     %79:state, %80:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state, %14:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %15:state = g.state_join %11:state, %13:state
+//     %16:state, %17:x.vr128 = x.VPCMPGTBrm [(#2)] %0:state, %12:x.vr128, %2:x.gr64
+//     %18:state, %19:x.vr128 = x.VPCMPGTBrm [16(#2)] %0:state, %14:x.vr128, %2:x.gr64
+//     %20:state = g.state_join %16:state, %18:state
+//     %21:state = g.state_join %15:state, %20:state
+//     %22:state = g.arbitrary_state
+//     %23:state, %24:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %22:state
+//     %25:state, %26:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.80808080808080808080808080808080@RIPREL] %22:state
+//     %27:x.vr128 = x.VXORPSrr %12:x.vr128, %26:x.vr128
+//     %28:x.vr128 = x.VPCMPGTBrr %24:x.vr128, %27:x.vr128
+//     %29:x.vr128 = x.VANDPSrr %17:x.vr128, %28:x.vr128
+//     %30:x.gr64<sub_32bit> = x.VPMOVMSKBrr %29:x.vr128
+//     %31:state, %32:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %22:state
+//     %33:state, %34:x.vr128 = x.VMOVUPSrm [@const.reduce_xor_v32i8.v128.80808080808080808080808080808080@RIPREL] %22:state
+//     %35:x.vr128 = x.VXORPSrr %14:x.vr128, %34:x.vr128
+//     %36:x.vr128 = x.VPCMPGTBrr %32:x.vr128, %35:x.vr128
+//     %37:x.vr128 = x.VANDPSrr %19:x.vr128, %36:x.vr128
+//     %38:x.gr64<sub_32bit> = x.VPMOVMSKBrr %37:x.vr128
+//     %39:x.gr64<sub_32bit>, %40:x.eflags = x.SHL32ri [16] %38:x.gr64<sub_32bit>
+//     %41:x.gr64<sub_32bit>, %42:x.eflags = x.OR32rr %30:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %43:x.gr64<sub_32bit>, %44:x.eflags = x.AND32ri [1431655765] %41:x.gr64<sub_32bit>
+//     %45:x.gr64<sub_32bit>, %46:x.eflags = x.SHR32ri [1] %41:x.gr64<sub_32bit>
+//     %47:x.gr64<sub_32bit>, %48:x.eflags = x.AND32ri [1431655765] %45:x.gr64<sub_32bit>
+//     %49:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %43:x.gr64, %47:x.gr64
+//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.AND32ri [858993459] %49:x.gr64<sub_32bit>
+//     %52:x.gr64<sub_32bit>, %53:x.eflags = x.SHR32ri [2] %49:x.gr64<sub_32bit>
+//     %54:x.gr64<sub_32bit>, %55:x.eflags = x.AND32ri [858993459] %52:x.gr64<sub_32bit>
+//     %56:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %50:x.gr64, %54:x.gr64
+//     %57:x.gr64<sub_32bit>, %58:x.eflags = x.AND32ri [252645135] %56:x.gr64<sub_32bit>
+//     %59:x.gr64<sub_32bit>, %60:x.eflags = x.SHR32ri [4] %56:x.gr64<sub_32bit>
+//     %61:x.gr64<sub_32bit>, %62:x.eflags = x.AND32ri [252645135] %59:x.gr64<sub_32bit>
+//     %63:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %57:x.gr64, %61:x.gr64
+//     %64:x.gr64<sub_32bit>, %65:x.eflags = x.AND32ri [16711935] %63:x.gr64<sub_32bit>
+//     %66:x.gr64<sub_32bit>, %67:x.eflags = x.SHR32ri [8] %63:x.gr64<sub_32bit>
+//     %68:x.gr64<sub_32bit>, %69:x.eflags = x.AND32ri [16711935] %66:x.gr64<sub_32bit>
+//     %70:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %64:x.gr64, %68:x.gr64
+//     %71:x.gr64<sub_32bit>, %72:x.eflags = x.AND32ri [65535] %70:x.gr64<sub_32bit>
+//     %73:x.gr64<sub_32bit>, %74:x.eflags = x.SHR32ri [16] %70:x.gr64<sub_32bit>
+//     %75:x.gr64<sub_32bit>, %76:x.eflags = x.AND32ri [65535] %73:x.gr64<sub_32bit>
+//     %77:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %71:x.gr64, %75:x.gr64
+//     %78:x.gr64<sub_32bit>, %79:x.eflags = x.AND32ri [1] %77:x.gr64<sub_32bit>
+//     %80:state = x.MOV8mr [(#2)] %21:state, %78:x.gr64<sub_8bit>, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %80, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%81:state, %82:x.rsp, %83:x.rbx, %84:x.rbp, %85:x.r12, %86:x.r13, %87:x.r14, %88:x.r15):
 // }
 // ```
@@ -1686,32 +1686,32 @@ func @loop_mask_v8i32 {
 //     @const.loop_mask_v8i32.v256.0000000200000002000000020000000200000002000000020000000200000002 = private unnamed_addr constant <4 x i64> <i64 8589934594, i64 8589934594, i64 8589934594, i64 8589934594>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %12:x.vr256 = x.AVX_SET0
 //     %13:state = g.arbitrary_state
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.32d05e0032d05e0032d05e0032d05e0032d05e0032d05e0032d05e0032d05e00@RIPREL] %13:state
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %13:state
-//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.0000000200000002000000020000000200000002000000020000000200000002@RIPREL] %13:state
-//     %20:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %21:x.vr256 = x.AVX_SET0
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %13:state
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.32d05e0032d05e0032d05e0032d05e0032d05e0032d05e0032d05e0032d05e00@RIPREL] %13:state
+//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %13:state
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [@const.loop_mask_v8i32.v256.0000000200000002000000020000000200000002000000020000000200000002@RIPREL] %13:state
 //     x.JMP_1
-//     > ^loop %0, %20, %21
+//     > ^loop %0, %11, %12
 //   ^done(%22:state):
-//     %23:state = x.VMOVUPSYmr [(#2)] %22:state, %24:x.vr256, %3:x.gr64
-//     %24:x.vr256 = x.VORPSYrr %25:x.vr256, %26:x.vr256
-//     %25:x.vr256 = x.VANDPSYrr %32:x.vr256, %17:x.vr256
-//     %26:x.vr256 = x.VANDNPSYrr %32:x.vr256, %19:x.vr256
+//     %23:x.vr256 = x.VANDPSYrr %34:x.vr256, %19:x.vr256
+//     %24:x.vr256 = x.VANDNPSYrr %34:x.vr256, %21:x.vr256
+//     %25:x.vr256 = x.VORPSYrr %23:x.vr256, %24:x.vr256
+//     %26:state = x.VMOVUPSYmr [(#2)] %22:state, %25:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %23, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %26, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%27:state, %28:x.gr64, %29:x.vr256):
-//     %30:x.eflags = x.CMP64ri32 [32] %31:x.gr64
-//     %31:x.gr64 = x.LEA64r [8(#0)] %28:x.gr64
-//     %32:x.vr256 = x.VORPSYrr %29:x.vr256, %34:x.vr256
-//     %33:x.vr256 = x.VXORPSYrr %36:x.vr256, %12:x.vr256
-//     %34:x.vr256 = x.VPCMPGTDYrr %33:x.vr256, %15:x.vr256
-//     %35:state, %36:x.vr256 = x.VMOVUPSYrm [(#1,#2,4)] %27:state, %1:x.gr64, %28:x.gr64
-//     x.JCC_1 [$x.below] %30:x.eflags
-//     > ^loop %35, %31, %32
-//     > ^done %35
+//     %30:state, %31:x.vr256 = x.VMOVUPSYrm [(#1,#2,4)] %27:state, %1:x.gr64, %28:x.gr64
+//     %32:x.vr256 = x.VXORPSYrr %31:x.vr256, %15:x.vr256
+//     %33:x.vr256 = x.VPCMPGTDYrr %32:x.vr256, %17:x.vr256
+//     %34:x.vr256 = x.VORPSYrr %29:x.vr256, %33:x.vr256
+//     %35:x.gr64 = x.LEA64r [8(#0)] %28:x.gr64
+//     %36:x.eflags = x.CMP64ri32 [32] %35:x.gr64
+//     x.JCC_1 [$x.below] %36:x.eflags
+//     > ^loop %30, %35, %34
+//     > ^done %30
 //   ^exit(%37:state, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
 // }
 // ```
@@ -2005,242 +2005,242 @@ func @hex_v32i8 {
 //     @const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9 = private unnamed_addr constant <2 x i64> <i64 -369367187543, i64 -369367187543>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSmr [16(#2)] %161:state, %12:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.VPUNPCKLQDQrr %13:x.vr128, %14:x.vr128
-//     %13:x.vr128 = x.VPUNPCKLDQrr %20:x.vr128, %26:x.vr128
-//     %14:x.vr128 = x.VPUNPCKLDQrr %32:x.vr128, %38:x.vr128
-//     %15:x.vr128 = x.VPSLLDri [16] %39:x.vr128
-//     %16:x.vr128 = x.VPSRADri [16] %15:x.vr128
-//     %17:x.vr128 = x.VPACKSSDWrr %16:x.vr128, %16:x.vr128
-//     %18:x.vr128 = x.VPSLLWri [8] %17:x.vr128
-//     %19:x.vr128 = x.VPSRAWri [8] %18:x.vr128
-//     %20:x.vr128 = x.VPACKSSWBrr %19:x.vr128, %19:x.vr128
-//     %21:x.vr128 = x.VPSLLDri [16] %40:x.vr128
-//     %22:x.vr128 = x.VPSRADri [16] %21:x.vr128
-//     %23:x.vr128 = x.VPACKSSDWrr %22:x.vr128, %22:x.vr128
-//     %24:x.vr128 = x.VPSLLWri [8] %23:x.vr128
-//     %25:x.vr128 = x.VPSRAWri [8] %24:x.vr128
-//     %26:x.vr128 = x.VPACKSSWBrr %25:x.vr128, %25:x.vr128
-//     %27:x.vr128 = x.VPSLLDri [16] %41:x.vr128
-//     %28:x.vr128 = x.VPSRADri [16] %27:x.vr128
-//     %29:x.vr128 = x.VPACKSSDWrr %28:x.vr128, %28:x.vr128
-//     %30:x.vr128 = x.VPSLLWri [8] %29:x.vr128
-//     %31:x.vr128 = x.VPSRAWri [8] %30:x.vr128
-//     %32:x.vr128 = x.VPACKSSWBrr %31:x.vr128, %31:x.vr128
-//     %33:x.vr128 = x.VPSLLDri [16] %42:x.vr128
-//     %34:x.vr128 = x.VPSRADri [16] %33:x.vr128
-//     %35:x.vr128 = x.VPACKSSDWrr %34:x.vr128, %34:x.vr128
-//     %36:x.vr128 = x.VPSLLWri [8] %35:x.vr128
-//     %37:x.vr128 = x.VPSRAWri [8] %36:x.vr128
-//     %38:x.vr128 = x.VPACKSSWBrr %37:x.vr128, %37:x.vr128
-//     %39:x.vr128 = x.VANDPSrr %43:x.vr128, %44:x.vr128
-//     %40:x.vr128 = x.VANDPSrr %45:x.vr128, %46:x.vr128
-//     %41:x.vr128 = x.VANDPSrr %47:x.vr128, %48:x.vr128
-//     %42:x.vr128 = x.VANDPSrr %49:x.vr128, %50:x.vr128
-//     %43:x.vr128 = x.VORPSrr %57:x.vr128, %63:x.vr128
-//     %44:x.vr128 = x.VBLENDVPSrrr %64:x.vr128, %65:x.vr128, %57:x.vr128
-//     %45:x.vr128 = x.VORPSrr %71:x.vr128, %77:x.vr128
-//     %46:x.vr128 = x.VBLENDVPSrrr %78:x.vr128, %79:x.vr128, %71:x.vr128
-//     %47:x.vr128 = x.VORPSrr %85:x.vr128, %91:x.vr128
-//     %48:x.vr128 = x.VBLENDVPSrrr %92:x.vr128, %93:x.vr128, %85:x.vr128
-//     %49:x.vr128 = x.VORPSrr %99:x.vr128, %105:x.vr128
-//     %50:x.vr128 = x.VBLENDVPSrrr %106:x.vr128, %107:x.vr128, %99:x.vr128
-//     %51:state, %52:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %53:state = g.arbitrary_state
-//     %54:x.vr128 = x.VXORPSrr %65:x.vr128, %52:x.vr128
-//     %55:state, %56:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %57:x.vr128 = x.VPCMPGTDrr %56:x.vr128, %54:x.vr128
-//     %58:state, %59:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %60:x.vr128 = x.VXORPSrr %108:x.vr128, %59:x.vr128
-//     %61:state, %62:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %63:x.vr128 = x.VPCMPGTDrr %62:x.vr128, %60:x.vr128
-//     %64:x.vr128 = x.VBLENDVPSrrr %109:x.vr128, %110:x.vr128, %63:x.vr128
-//     %65:x.vr128 = x.VPADDDrr %111:x.vr128, %113:x.vr128
-//     %66:state, %67:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %68:x.vr128 = x.VXORPSrr %79:x.vr128, %67:x.vr128
-//     %69:state, %70:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %71:x.vr128 = x.VPCMPGTDrr %70:x.vr128, %68:x.vr128
-//     %72:state, %73:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %74:x.vr128 = x.VXORPSrr %114:x.vr128, %73:x.vr128
-//     %75:state, %76:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %77:x.vr128 = x.VPCMPGTDrr %76:x.vr128, %74:x.vr128
-//     %78:x.vr128 = x.VBLENDVPSrrr %115:x.vr128, %116:x.vr128, %77:x.vr128
-//     %79:x.vr128 = x.VPADDDrr %117:x.vr128, %119:x.vr128
-//     %80:state, %81:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %82:x.vr128 = x.VXORPSrr %93:x.vr128, %81:x.vr128
-//     %83:state, %84:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %85:x.vr128 = x.VPCMPGTDrr %84:x.vr128, %82:x.vr128
-//     %86:state, %87:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %88:x.vr128 = x.VXORPSrr %120:x.vr128, %87:x.vr128
-//     %89:state, %90:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %91:x.vr128 = x.VPCMPGTDrr %90:x.vr128, %88:x.vr128
-//     %92:x.vr128 = x.VBLENDVPSrrr %121:x.vr128, %122:x.vr128, %91:x.vr128
-//     %93:x.vr128 = x.VPADDDrr %123:x.vr128, %125:x.vr128
-//     %94:state, %95:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %96:x.vr128 = x.VXORPSrr %107:x.vr128, %95:x.vr128
-//     %97:state, %98:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %99:x.vr128 = x.VPCMPGTDrr %98:x.vr128, %96:x.vr128
-//     %100:state, %101:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %102:x.vr128 = x.VXORPSrr %126:x.vr128, %101:x.vr128
-//     %103:state, %104:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %105:x.vr128 = x.VPCMPGTDrr %104:x.vr128, %102:x.vr128
-//     %106:x.vr128 = x.VBLENDVPSrrr %127:x.vr128, %128:x.vr128, %105:x.vr128
-//     %107:x.vr128 = x.VPADDDrr %129:x.vr128, %131:x.vr128
-//     %108:x.vr128 = x.VPADDDrr %111:x.vr128, %133:x.vr128
-//     %109:x.vr128 = x.VPADDDrr %111:x.vr128, %135:x.vr128
-//     %110:x.vr128 = x.VPADDDrr %111:x.vr128, %137:x.vr128
-//     %111:x.vr128 = x.VPMOVSXBDrr %139:x.vr128
-//     %112:state, %113:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %114:x.vr128 = x.VPADDDrr %117:x.vr128, %141:x.vr128
-//     %115:x.vr128 = x.VPADDDrr %117:x.vr128, %143:x.vr128
-//     %116:x.vr128 = x.VPADDDrr %117:x.vr128, %145:x.vr128
-//     %117:x.vr128 = x.VPMOVSXBDrr %146:x.vr128
-//     %118:state, %119:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %120:x.vr128 = x.VPADDDrr %123:x.vr128, %148:x.vr128
-//     %121:x.vr128 = x.VPADDDrr %123:x.vr128, %150:x.vr128
-//     %122:x.vr128 = x.VPADDDrr %123:x.vr128, %152:x.vr128
-//     %123:x.vr128 = x.VPMOVSXBDrr %153:x.vr128
-//     %124:state, %125:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %126:x.vr128 = x.VPADDDrr %129:x.vr128, %155:x.vr128
-//     %127:x.vr128 = x.VPADDDrr %129:x.vr128, %157:x.vr128
-//     %128:x.vr128 = x.VPADDDrr %129:x.vr128, %159:x.vr128
-//     %129:x.vr128 = x.VPMOVSXBDrr %160:x.vr128
-//     %130:state, %131:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %132:state, %133:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %134:state, %135:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %136:state, %137:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %138:state, %139:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
-//     %140:state, %141:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %142:state, %143:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %144:state, %145:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %146:x.vr128 = x.VPSRLDQri [4] %139:x.vr128
-//     %147:state, %148:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %149:state, %150:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %151:state, %152:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %153:x.vr128 = x.VPSRLDQri [8] %139:x.vr128
-//     %154:state, %155:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %156:state, %157:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %158:state, %159:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %160:x.vr128 = x.VPSRLDQri [12] %139:x.vr128
-//     %161:state = x.VMOVUPSmr [(#2)] %162:state, %163:x.vr128, %3:x.gr64
-//     %162:state = g.state_join %288:state, %138:state
-//     %163:x.vr128 = x.VPUNPCKLQDQrr %164:x.vr128, %165:x.vr128
-//     %164:x.vr128 = x.VPUNPCKLDQrr %171:x.vr128, %177:x.vr128
-//     %165:x.vr128 = x.VPUNPCKLDQrr %183:x.vr128, %189:x.vr128
-//     %166:x.vr128 = x.VPSLLDri [16] %190:x.vr128
-//     %167:x.vr128 = x.VPSRADri [16] %166:x.vr128
-//     %168:x.vr128 = x.VPACKSSDWrr %167:x.vr128, %167:x.vr128
-//     %169:x.vr128 = x.VPSLLWri [8] %168:x.vr128
-//     %170:x.vr128 = x.VPSRAWri [8] %169:x.vr128
-//     %171:x.vr128 = x.VPACKSSWBrr %170:x.vr128, %170:x.vr128
-//     %172:x.vr128 = x.VPSLLDri [16] %191:x.vr128
-//     %173:x.vr128 = x.VPSRADri [16] %172:x.vr128
-//     %174:x.vr128 = x.VPACKSSDWrr %173:x.vr128, %173:x.vr128
-//     %175:x.vr128 = x.VPSLLWri [8] %174:x.vr128
-//     %176:x.vr128 = x.VPSRAWri [8] %175:x.vr128
-//     %177:x.vr128 = x.VPACKSSWBrr %176:x.vr128, %176:x.vr128
-//     %178:x.vr128 = x.VPSLLDri [16] %192:x.vr128
-//     %179:x.vr128 = x.VPSRADri [16] %178:x.vr128
-//     %180:x.vr128 = x.VPACKSSDWrr %179:x.vr128, %179:x.vr128
-//     %181:x.vr128 = x.VPSLLWri [8] %180:x.vr128
-//     %182:x.vr128 = x.VPSRAWri [8] %181:x.vr128
-//     %183:x.vr128 = x.VPACKSSWBrr %182:x.vr128, %182:x.vr128
-//     %184:x.vr128 = x.VPSLLDri [16] %193:x.vr128
-//     %185:x.vr128 = x.VPSRADri [16] %184:x.vr128
-//     %186:x.vr128 = x.VPACKSSDWrr %185:x.vr128, %185:x.vr128
-//     %187:x.vr128 = x.VPSLLWri [8] %186:x.vr128
-//     %188:x.vr128 = x.VPSRAWri [8] %187:x.vr128
-//     %189:x.vr128 = x.VPACKSSWBrr %188:x.vr128, %188:x.vr128
-//     %190:x.vr128 = x.VANDPSrr %194:x.vr128, %195:x.vr128
-//     %191:x.vr128 = x.VANDPSrr %196:x.vr128, %197:x.vr128
-//     %192:x.vr128 = x.VANDPSrr %198:x.vr128, %199:x.vr128
-//     %193:x.vr128 = x.VANDPSrr %200:x.vr128, %201:x.vr128
-//     %194:x.vr128 = x.VORPSrr %207:x.vr128, %213:x.vr128
-//     %195:x.vr128 = x.VBLENDVPSrrr %214:x.vr128, %215:x.vr128, %207:x.vr128
-//     %196:x.vr128 = x.VORPSrr %221:x.vr128, %227:x.vr128
-//     %197:x.vr128 = x.VBLENDVPSrrr %228:x.vr128, %229:x.vr128, %221:x.vr128
-//     %198:x.vr128 = x.VORPSrr %235:x.vr128, %241:x.vr128
-//     %199:x.vr128 = x.VBLENDVPSrrr %242:x.vr128, %243:x.vr128, %235:x.vr128
-//     %200:x.vr128 = x.VORPSrr %249:x.vr128, %255:x.vr128
-//     %201:x.vr128 = x.VBLENDVPSrrr %256:x.vr128, %257:x.vr128, %249:x.vr128
-//     %202:state, %203:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %204:x.vr128 = x.VXORPSrr %215:x.vr128, %203:x.vr128
-//     %205:state, %206:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %207:x.vr128 = x.VPCMPGTDrr %206:x.vr128, %204:x.vr128
-//     %208:state, %209:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %210:x.vr128 = x.VXORPSrr %258:x.vr128, %209:x.vr128
-//     %211:state, %212:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %213:x.vr128 = x.VPCMPGTDrr %212:x.vr128, %210:x.vr128
-//     %214:x.vr128 = x.VBLENDVPSrrr %259:x.vr128, %260:x.vr128, %213:x.vr128
-//     %215:x.vr128 = x.VPADDDrr %261:x.vr128, %263:x.vr128
-//     %216:state, %217:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %218:x.vr128 = x.VXORPSrr %229:x.vr128, %217:x.vr128
-//     %219:state, %220:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %221:x.vr128 = x.VPCMPGTDrr %220:x.vr128, %218:x.vr128
-//     %222:state, %223:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %224:x.vr128 = x.VXORPSrr %264:x.vr128, %223:x.vr128
-//     %225:state, %226:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %227:x.vr128 = x.VPCMPGTDrr %226:x.vr128, %224:x.vr128
-//     %228:x.vr128 = x.VBLENDVPSrrr %265:x.vr128, %266:x.vr128, %227:x.vr128
-//     %229:x.vr128 = x.VPADDDrr %267:x.vr128, %269:x.vr128
-//     %230:state, %231:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %232:x.vr128 = x.VXORPSrr %243:x.vr128, %231:x.vr128
-//     %233:state, %234:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %235:x.vr128 = x.VPCMPGTDrr %234:x.vr128, %232:x.vr128
-//     %236:state, %237:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %238:x.vr128 = x.VXORPSrr %270:x.vr128, %237:x.vr128
-//     %239:state, %240:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %241:x.vr128 = x.VPCMPGTDrr %240:x.vr128, %238:x.vr128
-//     %242:x.vr128 = x.VBLENDVPSrrr %271:x.vr128, %272:x.vr128, %241:x.vr128
-//     %243:x.vr128 = x.VPADDDrr %273:x.vr128, %275:x.vr128
-//     %244:state, %245:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %246:x.vr128 = x.VXORPSrr %257:x.vr128, %245:x.vr128
-//     %247:state, %248:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
-//     %249:x.vr128 = x.VPCMPGTDrr %248:x.vr128, %246:x.vr128
-//     %250:state, %251:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
-//     %252:x.vr128 = x.VXORPSrr %276:x.vr128, %251:x.vr128
-//     %253:state, %254:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
-//     %255:x.vr128 = x.VPCMPGTDrr %254:x.vr128, %252:x.vr128
-//     %256:x.vr128 = x.VBLENDVPSrrr %277:x.vr128, %278:x.vr128, %255:x.vr128
-//     %257:x.vr128 = x.VPADDDrr %279:x.vr128, %281:x.vr128
-//     %258:x.vr128 = x.VPADDDrr %261:x.vr128, %283:x.vr128
-//     %259:x.vr128 = x.VPADDDrr %261:x.vr128, %285:x.vr128
-//     %260:x.vr128 = x.VPADDDrr %261:x.vr128, %287:x.vr128
-//     %261:x.vr128 = x.VPMOVSXBDrr %289:x.vr128
-//     %262:state, %263:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %264:x.vr128 = x.VPADDDrr %267:x.vr128, %291:x.vr128
-//     %265:x.vr128 = x.VPADDDrr %267:x.vr128, %293:x.vr128
-//     %266:x.vr128 = x.VPADDDrr %267:x.vr128, %295:x.vr128
-//     %267:x.vr128 = x.VPMOVSXBDrr %296:x.vr128
-//     %268:state, %269:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %270:x.vr128 = x.VPADDDrr %273:x.vr128, %298:x.vr128
-//     %271:x.vr128 = x.VPADDDrr %273:x.vr128, %300:x.vr128
-//     %272:x.vr128 = x.VPADDDrr %273:x.vr128, %302:x.vr128
-//     %273:x.vr128 = x.VPMOVSXBDrr %303:x.vr128
-//     %274:state, %275:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %276:x.vr128 = x.VPADDDrr %279:x.vr128, %305:x.vr128
-//     %277:x.vr128 = x.VPADDDrr %279:x.vr128, %307:x.vr128
-//     %278:x.vr128 = x.VPADDDrr %279:x.vr128, %309:x.vr128
-//     %279:x.vr128 = x.VPMOVSXBDrr %310:x.vr128
-//     %280:state, %281:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %53:state
-//     %282:state, %283:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %284:state, %285:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %286:state, %287:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %288:state, %289:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %290:state, %291:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %292:state, %293:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %294:state, %295:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %296:x.vr128 = x.VPSRLDQri [4] %289:x.vr128
-//     %297:state, %298:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %299:state, %300:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %301:state, %302:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %303:x.vr128 = x.VPSRLDQri [8] %289:x.vr128
-//     %304:state, %305:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %53:state
-//     %306:state, %307:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %53:state
-//     %308:state, %309:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %53:state
-//     %310:x.vr128 = x.VPSRLDQri [12] %289:x.vr128
+//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state, %14:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %15:state = g.state_join %11:state, %13:state
+//     %16:state = g.arbitrary_state
+//     %17:state, %18:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %19:x.vr128 = x.VPMOVSXBDrr %12:x.vr128
+//     %20:state, %21:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %22:x.vr128 = x.VPADDDrr %19:x.vr128, %21:x.vr128
+//     %23:state, %24:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %25:x.vr128 = x.VXORPSrr %22:x.vr128, %24:x.vr128
+//     %26:x.vr128 = x.VPCMPGTDrr %18:x.vr128, %25:x.vr128
+//     %27:state, %28:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %29:state, %30:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %31:x.vr128 = x.VPADDDrr %19:x.vr128, %30:x.vr128
+//     %32:state, %33:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %34:x.vr128 = x.VXORPSrr %31:x.vr128, %33:x.vr128
+//     %35:x.vr128 = x.VPCMPGTDrr %28:x.vr128, %34:x.vr128
+//     %36:x.vr128 = x.VORPSrr %26:x.vr128, %35:x.vr128
+//     %37:state, %38:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %39:x.vr128 = x.VPADDDrr %19:x.vr128, %38:x.vr128
+//     %40:state, %41:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %42:x.vr128 = x.VPADDDrr %19:x.vr128, %41:x.vr128
+//     %43:x.vr128 = x.VBLENDVPSrrr %39:x.vr128, %42:x.vr128, %35:x.vr128
+//     %44:x.vr128 = x.VBLENDVPSrrr %43:x.vr128, %22:x.vr128, %26:x.vr128
+//     %45:x.vr128 = x.VANDPSrr %36:x.vr128, %44:x.vr128
+//     %46:x.vr128 = x.VPSLLDri [16] %45:x.vr128
+//     %47:x.vr128 = x.VPSRADri [16] %46:x.vr128
+//     %48:x.vr128 = x.VPACKSSDWrr %47:x.vr128, %47:x.vr128
+//     %49:x.vr128 = x.VPSLLWri [8] %48:x.vr128
+//     %50:x.vr128 = x.VPSRAWri [8] %49:x.vr128
+//     %51:x.vr128 = x.VPACKSSWBrr %50:x.vr128, %50:x.vr128
+//     %52:state, %53:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %54:x.vr128 = x.VPSRLDQri [4] %12:x.vr128
+//     %55:x.vr128 = x.VPMOVSXBDrr %54:x.vr128
+//     %56:state, %57:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %58:x.vr128 = x.VPADDDrr %55:x.vr128, %57:x.vr128
+//     %59:state, %60:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %61:x.vr128 = x.VXORPSrr %58:x.vr128, %60:x.vr128
+//     %62:x.vr128 = x.VPCMPGTDrr %53:x.vr128, %61:x.vr128
+//     %63:state, %64:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %65:state, %66:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %67:x.vr128 = x.VPADDDrr %55:x.vr128, %66:x.vr128
+//     %68:state, %69:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %70:x.vr128 = x.VXORPSrr %67:x.vr128, %69:x.vr128
+//     %71:x.vr128 = x.VPCMPGTDrr %64:x.vr128, %70:x.vr128
+//     %72:x.vr128 = x.VORPSrr %62:x.vr128, %71:x.vr128
+//     %73:state, %74:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %75:x.vr128 = x.VPADDDrr %55:x.vr128, %74:x.vr128
+//     %76:state, %77:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %78:x.vr128 = x.VPADDDrr %55:x.vr128, %77:x.vr128
+//     %79:x.vr128 = x.VBLENDVPSrrr %75:x.vr128, %78:x.vr128, %71:x.vr128
+//     %80:x.vr128 = x.VBLENDVPSrrr %79:x.vr128, %58:x.vr128, %62:x.vr128
+//     %81:x.vr128 = x.VANDPSrr %72:x.vr128, %80:x.vr128
+//     %82:x.vr128 = x.VPSLLDri [16] %81:x.vr128
+//     %83:x.vr128 = x.VPSRADri [16] %82:x.vr128
+//     %84:x.vr128 = x.VPACKSSDWrr %83:x.vr128, %83:x.vr128
+//     %85:x.vr128 = x.VPSLLWri [8] %84:x.vr128
+//     %86:x.vr128 = x.VPSRAWri [8] %85:x.vr128
+//     %87:x.vr128 = x.VPACKSSWBrr %86:x.vr128, %86:x.vr128
+//     %88:x.vr128 = x.VPUNPCKLDQrr %51:x.vr128, %87:x.vr128
+//     %89:state, %90:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %91:x.vr128 = x.VPSRLDQri [8] %12:x.vr128
+//     %92:x.vr128 = x.VPMOVSXBDrr %91:x.vr128
+//     %93:state, %94:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %95:x.vr128 = x.VPADDDrr %92:x.vr128, %94:x.vr128
+//     %96:state, %97:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %98:x.vr128 = x.VXORPSrr %95:x.vr128, %97:x.vr128
+//     %99:x.vr128 = x.VPCMPGTDrr %90:x.vr128, %98:x.vr128
+//     %100:state, %101:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %102:state, %103:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %104:x.vr128 = x.VPADDDrr %92:x.vr128, %103:x.vr128
+//     %105:state, %106:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %107:x.vr128 = x.VXORPSrr %104:x.vr128, %106:x.vr128
+//     %108:x.vr128 = x.VPCMPGTDrr %101:x.vr128, %107:x.vr128
+//     %109:x.vr128 = x.VORPSrr %99:x.vr128, %108:x.vr128
+//     %110:state, %111:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %112:x.vr128 = x.VPADDDrr %92:x.vr128, %111:x.vr128
+//     %113:state, %114:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %115:x.vr128 = x.VPADDDrr %92:x.vr128, %114:x.vr128
+//     %116:x.vr128 = x.VBLENDVPSrrr %112:x.vr128, %115:x.vr128, %108:x.vr128
+//     %117:x.vr128 = x.VBLENDVPSrrr %116:x.vr128, %95:x.vr128, %99:x.vr128
+//     %118:x.vr128 = x.VANDPSrr %109:x.vr128, %117:x.vr128
+//     %119:x.vr128 = x.VPSLLDri [16] %118:x.vr128
+//     %120:x.vr128 = x.VPSRADri [16] %119:x.vr128
+//     %121:x.vr128 = x.VPACKSSDWrr %120:x.vr128, %120:x.vr128
+//     %122:x.vr128 = x.VPSLLWri [8] %121:x.vr128
+//     %123:x.vr128 = x.VPSRAWri [8] %122:x.vr128
+//     %124:x.vr128 = x.VPACKSSWBrr %123:x.vr128, %123:x.vr128
+//     %125:state, %126:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %127:x.vr128 = x.VPSRLDQri [12] %12:x.vr128
+//     %128:x.vr128 = x.VPMOVSXBDrr %127:x.vr128
+//     %129:state, %130:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %131:x.vr128 = x.VPADDDrr %128:x.vr128, %130:x.vr128
+//     %132:state, %133:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %134:x.vr128 = x.VXORPSrr %131:x.vr128, %133:x.vr128
+//     %135:x.vr128 = x.VPCMPGTDrr %126:x.vr128, %134:x.vr128
+//     %136:state, %137:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %138:state, %139:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %140:x.vr128 = x.VPADDDrr %128:x.vr128, %139:x.vr128
+//     %141:state, %142:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %143:x.vr128 = x.VXORPSrr %140:x.vr128, %142:x.vr128
+//     %144:x.vr128 = x.VPCMPGTDrr %137:x.vr128, %143:x.vr128
+//     %145:x.vr128 = x.VORPSrr %135:x.vr128, %144:x.vr128
+//     %146:state, %147:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %148:x.vr128 = x.VPADDDrr %128:x.vr128, %147:x.vr128
+//     %149:state, %150:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %151:x.vr128 = x.VPADDDrr %128:x.vr128, %150:x.vr128
+//     %152:x.vr128 = x.VBLENDVPSrrr %148:x.vr128, %151:x.vr128, %144:x.vr128
+//     %153:x.vr128 = x.VBLENDVPSrrr %152:x.vr128, %131:x.vr128, %135:x.vr128
+//     %154:x.vr128 = x.VANDPSrr %145:x.vr128, %153:x.vr128
+//     %155:x.vr128 = x.VPSLLDri [16] %154:x.vr128
+//     %156:x.vr128 = x.VPSRADri [16] %155:x.vr128
+//     %157:x.vr128 = x.VPACKSSDWrr %156:x.vr128, %156:x.vr128
+//     %158:x.vr128 = x.VPSLLWri [8] %157:x.vr128
+//     %159:x.vr128 = x.VPSRAWri [8] %158:x.vr128
+//     %160:x.vr128 = x.VPACKSSWBrr %159:x.vr128, %159:x.vr128
+//     %161:x.vr128 = x.VPUNPCKLDQrr %124:x.vr128, %160:x.vr128
+//     %162:x.vr128 = x.VPUNPCKLQDQrr %88:x.vr128, %161:x.vr128
+//     %163:state = x.VMOVUPSmr [(#2)] %15:state, %162:x.vr128, %3:x.gr64
+//     %164:state, %165:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %166:x.vr128 = x.VPMOVSXBDrr %14:x.vr128
+//     %167:state, %168:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %169:x.vr128 = x.VPADDDrr %166:x.vr128, %168:x.vr128
+//     %170:state, %171:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %172:x.vr128 = x.VXORPSrr %169:x.vr128, %171:x.vr128
+//     %173:x.vr128 = x.VPCMPGTDrr %165:x.vr128, %172:x.vr128
+//     %174:state, %175:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %176:state, %177:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %178:x.vr128 = x.VPADDDrr %166:x.vr128, %177:x.vr128
+//     %179:state, %180:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %181:x.vr128 = x.VXORPSrr %178:x.vr128, %180:x.vr128
+//     %182:x.vr128 = x.VPCMPGTDrr %175:x.vr128, %181:x.vr128
+//     %183:x.vr128 = x.VORPSrr %173:x.vr128, %182:x.vr128
+//     %184:state, %185:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %186:x.vr128 = x.VPADDDrr %166:x.vr128, %185:x.vr128
+//     %187:state, %188:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %189:x.vr128 = x.VPADDDrr %166:x.vr128, %188:x.vr128
+//     %190:x.vr128 = x.VBLENDVPSrrr %186:x.vr128, %189:x.vr128, %182:x.vr128
+//     %191:x.vr128 = x.VBLENDVPSrrr %190:x.vr128, %169:x.vr128, %173:x.vr128
+//     %192:x.vr128 = x.VANDPSrr %183:x.vr128, %191:x.vr128
+//     %193:x.vr128 = x.VPSLLDri [16] %192:x.vr128
+//     %194:x.vr128 = x.VPSRADri [16] %193:x.vr128
+//     %195:x.vr128 = x.VPACKSSDWrr %194:x.vr128, %194:x.vr128
+//     %196:x.vr128 = x.VPSLLWri [8] %195:x.vr128
+//     %197:x.vr128 = x.VPSRAWri [8] %196:x.vr128
+//     %198:x.vr128 = x.VPACKSSWBrr %197:x.vr128, %197:x.vr128
+//     %199:state, %200:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %201:x.vr128 = x.VPSRLDQri [4] %14:x.vr128
+//     %202:x.vr128 = x.VPMOVSXBDrr %201:x.vr128
+//     %203:state, %204:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %205:x.vr128 = x.VPADDDrr %202:x.vr128, %204:x.vr128
+//     %206:state, %207:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %208:x.vr128 = x.VXORPSrr %205:x.vr128, %207:x.vr128
+//     %209:x.vr128 = x.VPCMPGTDrr %200:x.vr128, %208:x.vr128
+//     %210:state, %211:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %212:state, %213:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %214:x.vr128 = x.VPADDDrr %202:x.vr128, %213:x.vr128
+//     %215:state, %216:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %217:x.vr128 = x.VXORPSrr %214:x.vr128, %216:x.vr128
+//     %218:x.vr128 = x.VPCMPGTDrr %211:x.vr128, %217:x.vr128
+//     %219:x.vr128 = x.VORPSrr %209:x.vr128, %218:x.vr128
+//     %220:state, %221:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %222:x.vr128 = x.VPADDDrr %202:x.vr128, %221:x.vr128
+//     %223:state, %224:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %225:x.vr128 = x.VPADDDrr %202:x.vr128, %224:x.vr128
+//     %226:x.vr128 = x.VBLENDVPSrrr %222:x.vr128, %225:x.vr128, %218:x.vr128
+//     %227:x.vr128 = x.VBLENDVPSrrr %226:x.vr128, %205:x.vr128, %209:x.vr128
+//     %228:x.vr128 = x.VANDPSrr %219:x.vr128, %227:x.vr128
+//     %229:x.vr128 = x.VPSLLDri [16] %228:x.vr128
+//     %230:x.vr128 = x.VPSRADri [16] %229:x.vr128
+//     %231:x.vr128 = x.VPACKSSDWrr %230:x.vr128, %230:x.vr128
+//     %232:x.vr128 = x.VPSLLWri [8] %231:x.vr128
+//     %233:x.vr128 = x.VPSRAWri [8] %232:x.vr128
+//     %234:x.vr128 = x.VPACKSSWBrr %233:x.vr128, %233:x.vr128
+//     %235:x.vr128 = x.VPUNPCKLDQrr %198:x.vr128, %234:x.vr128
+//     %236:state, %237:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %238:x.vr128 = x.VPSRLDQri [8] %14:x.vr128
+//     %239:x.vr128 = x.VPMOVSXBDrr %238:x.vr128
+//     %240:state, %241:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %242:x.vr128 = x.VPADDDrr %239:x.vr128, %241:x.vr128
+//     %243:state, %244:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %245:x.vr128 = x.VXORPSrr %242:x.vr128, %244:x.vr128
+//     %246:x.vr128 = x.VPCMPGTDrr %237:x.vr128, %245:x.vr128
+//     %247:state, %248:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %249:state, %250:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %251:x.vr128 = x.VPADDDrr %239:x.vr128, %250:x.vr128
+//     %252:state, %253:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %254:x.vr128 = x.VXORPSrr %251:x.vr128, %253:x.vr128
+//     %255:x.vr128 = x.VPCMPGTDrr %248:x.vr128, %254:x.vr128
+//     %256:x.vr128 = x.VORPSrr %246:x.vr128, %255:x.vr128
+//     %257:state, %258:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %259:x.vr128 = x.VPADDDrr %239:x.vr128, %258:x.vr128
+//     %260:state, %261:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %262:x.vr128 = x.VPADDDrr %239:x.vr128, %261:x.vr128
+//     %263:x.vr128 = x.VBLENDVPSrrr %259:x.vr128, %262:x.vr128, %255:x.vr128
+//     %264:x.vr128 = x.VBLENDVPSrrr %263:x.vr128, %242:x.vr128, %246:x.vr128
+//     %265:x.vr128 = x.VANDPSrr %256:x.vr128, %264:x.vr128
+//     %266:x.vr128 = x.VPSLLDri [16] %265:x.vr128
+//     %267:x.vr128 = x.VPSRADri [16] %266:x.vr128
+//     %268:x.vr128 = x.VPACKSSDWrr %267:x.vr128, %267:x.vr128
+//     %269:x.vr128 = x.VPSLLWri [8] %268:x.vr128
+//     %270:x.vr128 = x.VPSRAWri [8] %269:x.vr128
+//     %271:x.vr128 = x.VPACKSSWBrr %270:x.vr128, %270:x.vr128
+//     %272:state, %273:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
+//     %274:x.vr128 = x.VPSRLDQri [12] %14:x.vr128
+//     %275:x.vr128 = x.VPMOVSXBDrr %274:x.vr128
+//     %276:state, %277:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0@RIPREL] %16:state
+//     %278:x.vr128 = x.VPADDDrr %275:x.vr128, %277:x.vr128
+//     %279:state, %280:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %281:x.vr128 = x.VXORPSrr %278:x.vr128, %280:x.vr128
+//     %282:x.vr128 = x.VPCMPGTDrr %273:x.vr128, %281:x.vr128
+//     %283:state, %284:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %16:state
+//     %285:state, %286:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f@RIPREL] %16:state
+//     %287:x.vr128 = x.VPADDDrr %275:x.vr128, %286:x.vr128
+//     %288:state, %289:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %16:state
+//     %290:x.vr128 = x.VXORPSrr %287:x.vr128, %289:x.vr128
+//     %291:x.vr128 = x.VPCMPGTDrr %284:x.vr128, %290:x.vr128
+//     %292:x.vr128 = x.VORPSrr %282:x.vr128, %291:x.vr128
+//     %293:state, %294:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9@RIPREL] %16:state
+//     %295:x.vr128 = x.VPADDDrr %275:x.vr128, %294:x.vr128
+//     %296:state, %297:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9@RIPREL] %16:state
+//     %298:x.vr128 = x.VPADDDrr %275:x.vr128, %297:x.vr128
+//     %299:x.vr128 = x.VBLENDVPSrrr %295:x.vr128, %298:x.vr128, %291:x.vr128
+//     %300:x.vr128 = x.VBLENDVPSrrr %299:x.vr128, %278:x.vr128, %282:x.vr128
+//     %301:x.vr128 = x.VANDPSrr %292:x.vr128, %300:x.vr128
+//     %302:x.vr128 = x.VPSLLDri [16] %301:x.vr128
+//     %303:x.vr128 = x.VPSRADri [16] %302:x.vr128
+//     %304:x.vr128 = x.VPACKSSDWrr %303:x.vr128, %303:x.vr128
+//     %305:x.vr128 = x.VPSLLWri [8] %304:x.vr128
+//     %306:x.vr128 = x.VPSRAWri [8] %305:x.vr128
+//     %307:x.vr128 = x.VPACKSSWBrr %306:x.vr128, %306:x.vr128
+//     %308:x.vr128 = x.VPUNPCKLDQrr %271:x.vr128, %307:x.vr128
+//     %309:x.vr128 = x.VPUNPCKLQDQrr %235:x.vr128, %308:x.vr128
+//     %310:state = x.VMOVUPSmr [16(#2)] %163:state, %309:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %310, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%311:state, %312:x.rsp, %313:x.rbx, %314:x.rbp, %315:x.r12, %316:x.r13, %317:x.r14, %318:x.r15):
 // }
 // ```

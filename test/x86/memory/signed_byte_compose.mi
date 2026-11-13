@@ -33,20 +33,20 @@ func @sext_two {
 // ```output
 // func @sext_two {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [8]
+//     %b0:llvm<i8>, %1:state = g.load %p, %0
 //     %2:llvm<i64> = g.iconst [1]
-//     %b0:llvm<i8>, %3:state = g.load %p, %0
-//     %4:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %4
-//     %b1:llvm<i8>, %5:state = g.load %p1, %0
-//     %6:llvm<i64> = g.sext %b0
-//     %7:llvm<i64> = g.zext %b1
-//     %8:llvm<i64> = g.iconst [8]
-//     %9:llvm<i64> = g.shl [flags=("nsw")] %6, %8
-//     %w:llvm<i64> = g.or %9, %7
-//     %10:state = g.state_join %3:state, %5:state
+//     %p1:llvm<ptr> = g.ptr_add %p, %2
+//     %b1:llvm<i8>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i64> = g.sext %b0
+//     %6:llvm<i64> = g.iconst [8]
+//     %7:llvm<i64> = g.shl [flags=("nsw")] %5, %6
+//     %8:llvm<i64> = g.zext %b1
+//     %w:llvm<i64> = g.or %7, %8
+//     %9:llvm<i64> = g.iconst [1]
+//     %10:llvm<i32> = g.iconst [8]
 //     g.return
-//     > ^exit %10, %w
+//     > ^exit %4, %w
 //   ^exit(%11:state, %12:llvm<i64>):
 // }
 // ```
@@ -70,20 +70,20 @@ func @zext_two {
 // ```output
 // func @zext_two {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [8]
+//     %b0:llvm<i8>, %1:state = g.load %p, %0
 //     %2:llvm<i64> = g.iconst [1]
-//     %b0:llvm<i8>, %3:state = g.load %p, %0
-//     %4:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %4
-//     %b1:llvm<i8>, %5:state = g.load %p1, %0
+//     %p1:llvm<ptr> = g.ptr_add %p, %2
+//     %b1:llvm<i8>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
 //     %s0:llvm<i32> = g.sext %b0
+//     %5:llvm<i32> = g.iconst [8]
+//     %hi:llvm<i32> = g.shl [flags=("nsw")] %s0, %5
 //     %z1:llvm<i32> = g.zext %b1
-//     %hi:llvm<i32> = g.shl [flags=("nsw")] %s0, %1
 //     %v:llvm<i32> = g.or [flags=("disjoint")] %hi, %z1
 //     %w:llvm<i64> = g.zext %v
-//     %6:state = g.state_join %3:state, %5:state
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
-//     > ^exit %6, %w
+//     > ^exit %4, %w
 //   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```
@@ -107,20 +107,20 @@ func @zext_nneg_two {
 // ```output
 // func @zext_nneg_two {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [8]
+//     %b0:llvm<i8>, %1:state = g.load %p, %0
 //     %2:llvm<i64> = g.iconst [1]
-//     %b0:llvm<i8>, %3:state = g.load %p, %0
-//     %4:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %4
-//     %b1:llvm<i8>, %5:state = g.load %p1, %0
-//     %6:llvm<i64> = g.sext %b0
-//     %7:llvm<i64> = g.zext %b1
-//     %8:llvm<i64> = g.iconst [8]
-//     %9:llvm<i64> = g.shl [flags=("nsw")] %6, %8
-//     %w:llvm<i64> = g.or %9, %7
-//     %10:state = g.state_join %3:state, %5:state
+//     %p1:llvm<ptr> = g.ptr_add %p, %2
+//     %b1:llvm<i8>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i64> = g.sext %b0
+//     %6:llvm<i64> = g.iconst [8]
+//     %7:llvm<i64> = g.shl [flags=("nsw")] %5, %6
+//     %8:llvm<i64> = g.zext %b1
+//     %w:llvm<i64> = g.or %7, %8
+//     %9:llvm<i64> = g.iconst [1]
+//     %10:llvm<i32> = g.iconst [8]
 //     g.return
-//     > ^exit %10, %w
+//     > ^exit %4, %w
 //   ^exit(%11:state, %12:llvm<i64>):
 // }
 // ```

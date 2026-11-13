@@ -140,12 +140,12 @@ func @extended_load {
 // func @extended_load {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-//     %12:x.eflags = x.CMP32ri [1000] %11:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %12:x.eflags
-//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
-//     %15:state = x.MOV16mr [(#2)] %10:state, %11:x.gr64<sub_16bit>, %2:x.gr64
+//     %12:state = x.MOV16mr [(#2)] %10:state, %11:x.gr64<sub_16bit>, %2:x.gr64
+//     %13:x.eflags = x.CMP32ri [1000] %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %13:x.eflags
+//     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %14:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %15, %14, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %12, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```

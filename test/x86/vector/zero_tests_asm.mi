@@ -527,14 +527,14 @@ func @reduce_or_masks_v4i64 {
 }
 // ```output
 // reduce_or_masks_v4i64:
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
 // 	vmovups	.Lconst.reduce_or_masks_v4i64.v256.8000000000000000800000000000000080000000000000008000000000000000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm2, %ymm1, %ymm1
-// 	vpcmpgtq	%ymm0, %ymm1, %ymm2
-// 	vpcmpgtq	%ymm1, %ymm0, %ymm0
-// 	vorps	%ymm0, %ymm2, %ymm2
+// 	vpcmpgtq	%ymm1, %ymm0, %ymm2
+// 	vpcmpgtq	%ymm0, %ymm1, %ymm1
+// 	vorps	%ymm1, %ymm2, %ymm2
 // 	xorl	%eax, %eax
 // 	vptest	%ymm2, %ymm2
 // 	setne	%al

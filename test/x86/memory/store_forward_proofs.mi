@@ -20,12 +20,12 @@ func @direct {
 // ```output
 // func @direct {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1] %v, %p, %state
+//     %last:state = g.store [align=1] %v, %out, %a
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1] %v, %p, %state
-//     %last:state = g.store [align=1] %v, %out, %a
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -49,13 +49,13 @@ func @disjoint {
 // ```output
 // func @disjoint {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
+//     %four:llvm<i64> = g.iconst [4]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %b:state = g.store [align=1] %w, %near, %a
 //     %last:state = g.store [align=1] %v, %out, %b
+//     %one:llvm<i64> = g.iconst [1]
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -79,14 +79,14 @@ func @unknown {
 // ```output
 // func @unknown {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
 //     %b:state = g.store [align=1] %w, %q, %a
 //     %read:llvm<i32>, %done:state = g.load [align=1] %p, %b
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %four:llvm<i64> = g.iconst [4]
+//     %one:llvm<i64> = g.iconst [1]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -110,14 +110,14 @@ func @partial {
 // ```output
 // func @partial {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
+//     %one:llvm<i64> = g.iconst [1]
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %b:state = g.store [align=1] %w, %byte, %a
 //     %read:llvm<i32>, %done:state = g.load [align=1] %p, %b
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %four:llvm<i64> = g.iconst [4]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -140,13 +140,13 @@ func @wrong_type {
 // ```output
 // func @wrong_type {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1] %v, %p, %state
+//     %read:llvm<float>, %done:state = g.load [align=1] %p, %a
+//     %last:state = g.store [align=1] %read, %out, %done
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1] %v, %p, %state
-//     %read:llvm<float>, %done:state = g.load [align=1] %p, %a
-//     %last:state = g.store [align=1] %read, %out, %done
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -169,13 +169,13 @@ func @atomic_read {
 // ```output
 // func @atomic_read {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1] %v, %p, %state
+//     %read:llvm<i32>, %done:state = g.load [align=1, ordering=$g.ordering.monotonic] %p, %a
+//     %last:state = g.store [align=1] %read, %out, %done
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1] %v, %p, %state
-//     %read:llvm<i32>, %done:state = g.load [align=1, ordering=$g.ordering.monotonic] %p, %a
-//     %last:state = g.store [align=1] %read, %out, %done
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -198,13 +198,13 @@ func @atomic_store {
 // ```output
 // func @atomic_store {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1, ordering=$g.ordering.monotonic] %v, %p, %state
+//     %read:llvm<i32>, %done:state = g.load [align=1] %p, %a
+//     %last:state = g.store [align=1] %read, %out, %done
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1, ordering=$g.ordering.monotonic] %v, %p, %state
-//     %read:llvm<i32>, %done:state = g.load [align=1] %p, %a
-//     %last:state = g.store [align=1] %read, %out, %done
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -227,13 +227,13 @@ func @volatile_read {
 // ```output
 // func @volatile_read {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1] %v, %p, %state
+//     %read:llvm<i32>, %done:state = g.load [align=1, volatile=true] %p, %a
+//     %last:state = g.store [align=1] %read, %out, %done
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1] %v, %p, %state
-//     %read:llvm<i32>, %done:state = g.load [align=1, volatile=true] %p, %a
-//     %last:state = g.store [align=1] %read, %out, %done
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -256,13 +256,13 @@ func @volatile_store {
 // ```output
 // func @volatile_store {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %a:state = g.store [align=1, volatile=true] %v, %p, %state
+//     %read:llvm<i32>, %done:state = g.load [align=1] %p, %a
+//     %last:state = g.store [align=1] %read, %out, %done
 //     %four:llvm<i64> = g.iconst [4]
 //     %one:llvm<i64> = g.iconst [1]
 //     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %byte:llvm<ptr> = g.ptr_add %p, %one
-//     %a:state = g.store [align=1, volatile=true] %v, %p, %state
-//     %read:llvm<i32>, %done:state = g.load [align=1] %p, %a
-//     %last:state = g.store [align=1] %read, %out, %done
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -288,15 +288,15 @@ func @join_reads {
 // ```output
 // func @join_reads {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
+//     %four:llvm<i64> = g.iconst [4]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %r1:llvm<i32>, %s1:state = g.load [align=1] %near, %a
 //     %r2:llvm<i32>, %s2:state = g.load [align=1] %q, %a
 //     %joined:state = g.state_join %s1:state, %s2:state
 //     %last:state = g.store [align=1] %v, %out, %joined
+//     %one:llvm<i64> = g.iconst [1]
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -322,16 +322,16 @@ func @join_unknown {
 // ```output
 // func @join_unknown {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
+//     %four:llvm<i64> = g.iconst [4]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %r1:llvm<i32>, %s1:state = g.load [align=1] %near, %a
 //     %r2:llvm<i32>, %s2:state = g.load [align=1] %q, %state
 //     %joined:state = g.state_join %s1:state, %s2:state
 //     %read:llvm<i32>, %done:state = g.load [align=1] %p, %joined
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %one:llvm<i64> = g.iconst [1]
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -356,15 +356,15 @@ func @join_two_stores {
 // ```output
 // func @join_two_stores {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
+//     %four:llvm<i64> = g.iconst [4]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
 //     %b:state = g.store [align=1] %v, %near, %state
 //     %joined:state = g.state_join %a:state, %b:state
 //     %read:llvm<i32>, %done:state = g.load [align=1] %p, %joined
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %one:llvm<i64> = g.iconst [1]
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -389,14 +389,14 @@ func @join_same_value {
 // ```output
 // func @join_same_value {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
 //     %b:state = g.store [align=1] %v, %p, %state
 //     %joined:state = g.state_join %a:state, %b:state
 //     %last:state = g.store [align=1] %v, %out, %joined
+//     %four:llvm<i64> = g.iconst [4]
+//     %one:llvm<i64> = g.iconst [1]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -421,15 +421,15 @@ func @join_different_value {
 // ```output
 // func @join_different_value {
 //   ^entry(%state:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i64> = g.iconst [1]
-//     %near:llvm<ptr> = g.ptr_add %p, %four
-//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     %a:state = g.store [align=1] %v, %p, %state
 //     %b:state = g.store [align=1] %w, %p, %state
 //     %joined:state = g.state_join %a:state, %b:state
 //     %read:llvm<i32>, %done:state = g.load [align=1] %p, %joined
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %four:llvm<i64> = g.iconst [4]
+//     %one:llvm<i64> = g.iconst [1]
+//     %near:llvm<ptr> = g.ptr_add %p, %four
+//     %byte:llvm<ptr> = g.ptr_add %p, %one
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -462,19 +462,19 @@ func @equal_steps {
 // func @equal_steps {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
 //     %step:llvm<i64> = g.iconst [4]
+//     %seed:llvm<ptr> = g.ptr_add %p, %step
 //     %eight:llvm<i64> = g.iconst [8]
 //     %zero:llvm<i64> = g.iconst [0]
-//     %seed:llvm<ptr> = g.ptr_add %p, %step
 //     g.br
 //     > ^loop %state, %p, %seed
 //   ^loop(%s:state, %a:llvm<ptr>, %b:llvm<ptr>):
 //     %old:state = g.store [align=1] %v, %a, %s
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %addr:llvm<ptr> = g.ptr_add %b, %minus
 //     %last:state = g.store [align=1] %v, %out, %old
+//     %false:llvm<i1> = g.iconst [0]
 //     %an:llvm<ptr> = g.ptr_add %a, %step
 //     %bn:llvm<ptr> = g.ptr_add %b, %step
-//     %false:llvm<i1> = g.iconst [0]
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %addr:llvm<ptr> = g.ptr_add %b, %minus
 //     g.br %false
 //     > ^loop %last, %an, %bn
 //     > ^exit %last
@@ -508,9 +508,9 @@ func @unequal_steps {
 // func @unequal_steps {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
 //     %step:llvm<i64> = g.iconst [4]
+//     %seed:llvm<ptr> = g.ptr_add %p, %step
 //     %eight:llvm<i64> = g.iconst [8]
 //     %zero:llvm<i64> = g.iconst [0]
-//     %seed:llvm<ptr> = g.ptr_add %p, %step
 //     g.br
 //     > ^loop %state, %p, %seed
 //   ^loop(%s:state, %a:llvm<ptr>, %b:llvm<ptr>):
@@ -519,9 +519,9 @@ func @unequal_steps {
 //     %addr:llvm<ptr> = g.ptr_add %b, %minus
 //     %read:llvm<i32>, %done:state = g.load [align=1] %addr, %old
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %false:llvm<i1> = g.iconst [0]
 //     %an:llvm<ptr> = g.ptr_add %a, %step
 //     %bn:llvm<ptr> = g.ptr_add %b, %eight
-//     %false:llvm<i1> = g.iconst [0]
 //     g.br %false
 //     > ^loop %last, %an, %bn
 //     > ^exit %last
@@ -554,10 +554,10 @@ func @different_seed {
 // ```output
 // func @different_seed {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
-//     %step:llvm<i64> = g.iconst [4]
 //     %eight:llvm<i64> = g.iconst [8]
-//     %zero:llvm<i64> = g.iconst [0]
 //     %seed:llvm<ptr> = g.ptr_add %p, %eight
+//     %step:llvm<i64> = g.iconst [4]
+//     %zero:llvm<i64> = g.iconst [0]
 //     g.br
 //     > ^loop %state, %p, %seed
 //   ^loop(%s:state, %a:llvm<ptr>, %b:llvm<ptr>):
@@ -566,9 +566,9 @@ func @different_seed {
 //     %addr:llvm<ptr> = g.ptr_add %b, %minus
 //     %read:llvm<i32>, %done:state = g.load [align=1] %addr, %old
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %false:llvm<i1> = g.iconst [0]
 //     %an:llvm<ptr> = g.ptr_add %a, %step
 //     %bn:llvm<ptr> = g.ptr_add %b, %step
-//     %false:llvm<i1> = g.iconst [0]
 //     g.br %false
 //     > ^loop %last, %an, %bn
 //     > ^exit %last
@@ -601,53 +601,53 @@ func @different_index_width {
 // ```output
 // func @different_index_width {
 //   ^entry(%state:state, %p:llvm<ptr addrspace(1)>, %out:llvm<ptr>, %v:llvm<i32>, %w:llvm<i32>):
+//     %0:llvm<i64> = g.ptrtoint %p
+//     %1:llvm<i64> = g.iconst [-4294967296]
+//     %2:llvm<i64> = g.and %0, %1
+//     %3:llvm<i32> = g.trunc %0
+//     %4:llvm<i32> = g.iconst [4]
+//     %5:llvm<i32> = g.add %3, %4
+//     %6:llvm<i64> = g.zext %5
+//     %7:llvm<i64> = g.or [flags=("disjoint")] %2, %6
+//     %seed:llvm<ptr addrspace(1)> = g.inttoptr %7
 //     %step:llvm<i64> = g.iconst [4]
 //     %eight:llvm<i64> = g.iconst [8]
 //     %zero:llvm<i64> = g.iconst [0]
-//     %0:llvm<i64> = g.ptrtoint %p
-//     %1:llvm<i32> = g.trunc %0
-//     %2:llvm<i32> = g.iconst [4]
-//     %3:llvm<i32> = g.add %1, %2
-//     %4:llvm<i64> = g.zext %3
-//     %5:llvm<i64> = g.iconst [-4294967296]
-//     %6:llvm<i64> = g.and %0, %5
-//     %7:llvm<i64> = g.or [flags=("disjoint")] %6, %4
-//     %seed:llvm<ptr addrspace(1)> = g.inttoptr %7
 //     g.br
 //     > ^loop %state, %p, %seed
 //   ^loop(%s:state, %a:llvm<ptr addrspace(1)>, %b:llvm<ptr addrspace(1)>):
 //     %old:state = g.store [align=1] %v, %a, %s
-//     %minus:llvm<i64> = g.iconst [-4]
 //     %8:llvm<i64> = g.ptrtoint %b
-//     %9:llvm<i32> = g.trunc %8
-//     %10:llvm<i32> = g.iconst [-4]
-//     %11:llvm<i32> = g.add %9, %10
-//     %12:llvm<i64> = g.zext %11
-//     %13:llvm<i64> = g.iconst [-4294967296]
-//     %14:llvm<i64> = g.and %8, %13
-//     %15:llvm<i64> = g.or [flags=("disjoint")] %14, %12
+//     %9:llvm<i64> = g.iconst [-4294967296]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i32> = g.trunc %8
+//     %12:llvm<i32> = g.iconst [-4]
+//     %13:llvm<i32> = g.add %11, %12
+//     %14:llvm<i64> = g.zext %13
+//     %15:llvm<i64> = g.or [flags=("disjoint")] %10, %14
 //     %addr:llvm<ptr addrspace(1)> = g.inttoptr %15
 //     %read:llvm<i32>, %done:state = g.load [align=1] %addr, %old
 //     %last:state = g.store [align=1] %read, %out, %done
+//     %false:llvm<i1> = g.iconst [0]
 //     %16:llvm<i64> = g.ptrtoint %a
-//     %17:llvm<i32> = g.trunc %16
-//     %18:llvm<i32> = g.iconst [4]
-//     %19:llvm<i32> = g.add %17, %18
-//     %20:llvm<i64> = g.zext %19
-//     %21:llvm<i64> = g.iconst [-4294967296]
-//     %22:llvm<i64> = g.and %16, %21
-//     %23:llvm<i64> = g.or [flags=("disjoint")] %22, %20
+//     %17:llvm<i64> = g.iconst [-4294967296]
+//     %18:llvm<i64> = g.and %16, %17
+//     %19:llvm<i32> = g.trunc %16
+//     %20:llvm<i32> = g.iconst [4]
+//     %21:llvm<i32> = g.add %19, %20
+//     %22:llvm<i64> = g.zext %21
+//     %23:llvm<i64> = g.or [flags=("disjoint")] %18, %22
 //     %an:llvm<ptr addrspace(1)> = g.inttoptr %23
 //     %24:llvm<i64> = g.ptrtoint %b
-//     %25:llvm<i32> = g.trunc %24
-//     %26:llvm<i32> = g.iconst [4]
-//     %27:llvm<i32> = g.add %25, %26
-//     %28:llvm<i64> = g.zext %27
-//     %29:llvm<i64> = g.iconst [-4294967296]
-//     %30:llvm<i64> = g.and %24, %29
-//     %31:llvm<i64> = g.or [flags=("disjoint")] %30, %28
+//     %25:llvm<i64> = g.iconst [-4294967296]
+//     %26:llvm<i64> = g.and %24, %25
+//     %27:llvm<i32> = g.trunc %24
+//     %28:llvm<i32> = g.iconst [4]
+//     %29:llvm<i32> = g.add %27, %28
+//     %30:llvm<i64> = g.zext %29
+//     %31:llvm<i64> = g.or [flags=("disjoint")] %26, %30
 //     %bn:llvm<ptr addrspace(1)> = g.inttoptr %31
-//     %false:llvm<i1> = g.iconst [0]
+//     %minus:llvm<i64> = g.iconst [-4]
 //     g.br %false
 //     > ^loop %last, %an, %bn
 //     > ^exit %last

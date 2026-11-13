@@ -19,10 +19,10 @@ func @extend32 {
 // ```output
 // func @extend32 {
 //   ^entry(%s:state, %a:x.rdi):
-//     %0:x.gr64_norex<sub_32bit> = x.MOVZX32rr8_NOREX %1:x.gr64_abcd<sub_8bit_hi>
-//     %1:x.gr64 = x.MOV64rr %a:x.gr64
+//     %0:x.gr64 = x.MOV64rr %a:x.gr64
+//     %1:x.gr64_norex<sub_32bit> = x.MOVZX32rr8_NOREX %0:x.gr64_abcd<sub_8bit_hi>
 //     x.RET64
-//     > ^exit %s, %0
+//     > ^exit %s, %1
 //   ^exit(%end:state, %out:x.gr64):
 // }
 // ```
@@ -75,11 +75,11 @@ func @argument_registers {
 // ```output
 // func @argument_registers {
 //   ^entry(%s:state, %a:x.r8, %q:x.r9):
-//     %0:state = x.MOV8mr_NOREX [(#2)] %s:state, %1:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %1:x.gr64 = x.MOV64rr %a:x.gr64
-//     %2:x.gr64 = x.MOV64rr %q:x.gr64
+//     %0:x.gr64 = x.MOV64rr %a:x.gr64
+//     %1:x.gr64 = x.MOV64rr %q:x.gr64
+//     %2:state = x.MOV8mr_NOREX [(#2)] %s:state, %0:x.gr64_abcd<sub_8bit_hi>, %1:x.gr64_norex
 //     x.RET64
-//     > ^exit %0
+//     > ^exit %2
 //   ^exit(%end:state):
 // }
 // ```

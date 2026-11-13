@@ -92,36 +92,36 @@ func @xxh64_rounds {
 // 	movq	8(%rdi), %rcx
 // 	movq	16(%rdi), %r8
 // 	movq	24(%rdi), %r9
-// 	movabsq	$11400714785074694791, %r10
-// 	movabsq	$14029467366897019727, %r11
+// 	movabsq	$14029467366897019727, %r10
+// 	movabsq	$11400714785074694791, %r11
 // 	movq	%rsi, %rbx
 // 	movq	%rax, %rsi
 // 	movq	%rbx, %rax
 // 	.p2align	4
 // .LBB0_1:
-// 	movq	%r11, %rbx
+// 	movq	%r10, %rbx
 // 	imulq	(%rax), %rbx
 // 	addq	%rsi, %rbx
 // 	rorxq	$33, %rbx, %rsi
-// 	imulq	%r10, %rsi
+// 	imulq	%r11, %rsi
 // 	movq	%rsi, (%rdi)
-// 	movq	%r11, %rbx
+// 	movq	%r10, %rbx
 // 	imulq	8(%rax), %rbx
 // 	addq	%rcx, %rbx
 // 	rorxq	$33, %rbx, %rcx
-// 	imulq	%r10, %rcx
+// 	imulq	%r11, %rcx
 // 	movq	%rcx, 8(%rdi)
-// 	movq	%r11, %rbx
+// 	movq	%r10, %rbx
 // 	imulq	16(%rax), %rbx
 // 	addq	%r8, %rbx
 // 	rorxq	$33, %rbx, %r8
-// 	imulq	%r10, %r8
+// 	imulq	%r11, %r8
 // 	movq	%r8, 16(%rdi)
-// 	movq	%r11, %rbx
+// 	movq	%r10, %rbx
 // 	imulq	24(%rax), %rbx
 // 	addq	%r9, %rbx
 // 	rorxq	$33, %rbx, %r9
-// 	imulq	%r10, %r9
+// 	imulq	%r11, %r9
 // 	movq	%r9, 24(%rdi)
 // 	addq	$32, %rax
 // 	cmpq	%rdx, %rax
@@ -210,13 +210,13 @@ func @best_row {
 // 	pushq	%rbx
 // 	pushq	%rax
 // 	movq	%rdi, (%rsp)
-// 	movq	48(%rcx), %rax
-// 	movq	40(%rcx), %r8
-// 	movq	32(%rcx), %r9
+// 	movq	(%rcx), %rax
+// 	movq	8(%rcx), %r8
+// 	movq	16(%rcx), %r9
 // 	movq	24(%rcx), %r10
-// 	movq	16(%rcx), %r11
-// 	movq	8(%rcx), %rbx
-// 	movq	(%rcx), %rcx
+// 	movq	32(%rcx), %r11
+// 	movq	40(%rcx), %rbx
+// 	movq	48(%rcx), %rcx
 // 	xorl	%r14d, %r14d
 // 	xorl	%ebp, %ebp
 // 	jmp	.LBB1_2
@@ -232,13 +232,13 @@ func @best_row {
 // .LBB1_3:
 // 	movabsq	$14029467366897019727, %rdi
 // 	imulq	(%r13,%r15,8), %rdi
-// 	addq	%rcx, %rdi
-// 	xorq	%rbx, %rdi
-// 	addq	%r11, %rdi
-// 	xorq	%r10, %rdi
-// 	addq	%r9, %rdi
-// 	xorq	%r8, %rdi
 // 	addq	%rax, %rdi
+// 	xorq	%r8, %rdi
+// 	addq	%r9, %rdi
+// 	xorq	%r10, %rdi
+// 	addq	%r11, %rdi
+// 	xorq	%rbx, %rdi
+// 	addq	%rcx, %rdi
 // 	addq	%rdi, %r12
 // 	incq	%r15
 // 	cmpq	%rdx, %r15

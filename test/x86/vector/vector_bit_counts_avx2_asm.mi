@@ -135,12 +135,12 @@ func @ctpop_v4i32_avx2 {
 // 	vpshufb	%xmm0, %xmm1, %xmm1
 // 	vpaddb	%xmm1, %xmm2, %xmm2
 // 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm1
 // 	vpsadbw	%xmm0, %xmm1, %xmm1
-// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm2
 // 	vpsadbw	%xmm0, %xmm2, %xmm2
-// 	vpackuswb	%xmm1, %xmm2, %xmm2
-// 	vmovups	%xmm2, (%rdi)
+// 	vpackuswb	%xmm2, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctpop_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
@@ -464,12 +464,12 @@ func @cttz_v4i32_avx2 {
 // 	vpshufb	%xmm0, %xmm1, %xmm1
 // 	vpaddb	%xmm1, %xmm2, %xmm2
 // 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm1
 // 	vpsadbw	%xmm0, %xmm1, %xmm1
-// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm2
 // 	vpsadbw	%xmm0, %xmm2, %xmm2
-// 	vpackuswb	%xmm1, %xmm2, %xmm2
-// 	vmovups	%xmm2, (%rdi)
+// 	vpackuswb	%xmm2, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.cttz_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
@@ -542,12 +542,12 @@ func @ctpop_v8i32_avx2 {
 // 	vpshufb	%ymm0, %ymm1, %ymm1
 // 	vpaddb	%ymm1, %ymm2, %ymm2
 // 	vxorps	%ymm0, %ymm0, %ymm0
-// 	vpunpckhdq	%ymm0, %ymm2, %ymm1
+// 	vpunpckldq	%ymm0, %ymm2, %ymm1
 // 	vpsadbw	%ymm0, %ymm1, %ymm1
-// 	vpunpckldq	%ymm0, %ymm2, %ymm2
+// 	vpunpckhdq	%ymm0, %ymm2, %ymm2
 // 	vpsadbw	%ymm0, %ymm2, %ymm2
-// 	vpackuswb	%ymm1, %ymm2, %ymm2
-// 	vmovups	%ymm2, (%rdi)
+// 	vpackuswb	%ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
@@ -671,12 +671,12 @@ func @ctpop_v2i32_avx2 {
 // 	vpshufb	%xmm0, %xmm1, %xmm1
 // 	vpaddb	%xmm1, %xmm2, %xmm2
 // 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm1
 // 	vpsadbw	%xmm0, %xmm1, %xmm1
-// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm2
 // 	vpsadbw	%xmm0, %xmm2, %xmm2
-// 	vpackuswb	%xmm1, %xmm2, %xmm2
-// 	vmovsd	%xmm2, (%rdi)
+// 	vpackuswb	%xmm2, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctpop_v2i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:

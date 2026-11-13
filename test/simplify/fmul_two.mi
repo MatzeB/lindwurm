@@ -22,8 +22,8 @@ func @double_value {
 // ```output
 // func @double_value {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [0x1p+1]
 //     %r:llvm<double> = g.fadd %x, %x
+//     %1:llvm<double> = g.fconst [0x1p+1]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%2:state, %3:llvm<double>):
@@ -40,8 +40,8 @@ func @commuted {
 // ```output
 // func @commuted {
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:llvm<float> = g.fconst [0x1p+1]
 //     %r:llvm<float> = g.fadd %x, %x
+//     %1:llvm<float> = g.fconst [0x1p+1]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%2:state, %3:llvm<float>):
@@ -58,8 +58,8 @@ func @vector_value {
 // ```output
 // func @vector_value {
 //   ^entry(%0:state, %x:llvm<<4 x float>>):
-//     %1:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
 //     %r:llvm<<4 x float>> = g.fadd %x, %x
+//     %1:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%2:state, %3:llvm<<4 x float>>):
@@ -130,8 +130,8 @@ func @flagged {
 // ```output
 // func @flagged {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.fconst [0x1p+1]
 //     %r:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %x, %x
+//     %1:llvm<double> = g.fconst [0x1p+1]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%2:state, %3:llvm<double>):

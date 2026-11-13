@@ -27,21 +27,21 @@ func @sdiv_v4i32_m7 {
 //     @const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d = private unnamed_addr constant <2 x i64> <i64 7905747458934102893, i64 7905747458934102893>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %3:x.gr64
-//     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state
-//     %14:state = g.arbitrary_state
-//     %15:x.vr128 = x.PMULDQrr %25:x.vr128, %13:x.vr128
-//     %16:x.vr128 = x.PSHUFDri [245] %25:x.vr128
-//     %17:x.vr128 = x.PMULDQrr %16:x.vr128, %13:x.vr128
-//     %18:x.vr128 = x.PSRLQri [32] %15:x.vr128
-//     %19:x.vr128 = x.PBLENDWrri [204] %18:x.vr128, %17:x.vr128
-//     %20:x.vr128 = x.PSUBDrr %19:x.vr128, %25:x.vr128
-//     %21:x.vr128 = x.PSRADri [2] %20:x.vr128
-//     %22:x.vr128 = x.PSRLDri [31] %21:x.vr128
-//     %23:x.vr128 = x.PADDDrr %21:x.vr128, %22:x.vr128
-//     %24:state, %25:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.arbitrary_state
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %13:state
+//     %16:x.vr128 = x.PMULDQrr %12:x.vr128, %15:x.vr128
+//     %17:x.vr128 = x.PSRLQri [32] %16:x.vr128
+//     %18:x.vr128 = x.PSHUFDri [245] %12:x.vr128
+//     %19:x.vr128 = x.PMULDQrr %18:x.vr128, %15:x.vr128
+//     %20:x.vr128 = x.PBLENDWrri [204] %17:x.vr128, %19:x.vr128
+//     %21:x.vr128 = x.PSUBDrr %20:x.vr128, %12:x.vr128
+//     %22:x.vr128 = x.PSRADri [2] %21:x.vr128
+//     %23:x.vr128 = x.PSRLDri [31] %22:x.vr128
+//     %24:x.vr128 = x.PADDDrr %22:x.vr128, %23:x.vr128
+//     %25:state = x.MOVUPSmr [(#2)] %11:state, %24:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %25, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```

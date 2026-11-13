@@ -46,17 +46,17 @@ func @count_below_wide {
 //   ^done(%14:state):
 //     %15:state = x.MOV16mr [(#2)] %14:state, %12:x.gr64<sub_16bit>, %1:x.gr64
 //     x.RET64
-//     > ^exit %15, %19, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %15, %24, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%16:state, %17:x.gr64, %18:x.gr64):
-//     %19:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %18:x.gr64, %23:x.gr64
-//     %20:state, %21:x.eflags = x.CMP32mr [(#2,#3,4)] %16:state, %12:x.gr64<sub_32bit>, %1:x.gr64, %25:x.gr64
+//     %19:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
+//     %20:state, %21:x.eflags = x.CMP32mr [(#2,#3,4)] %16:state, %12:x.gr64<sub_32bit>, %1:x.gr64, %19:x.gr64
 //     %22:x.gr64<sub_8bit> = x.SETCCr [$x.less] %21:x.eflags
 //     %23:x.gr64<sub_32bit> = x.MOVZX32rr8 %22:x.gr64<sub_8bit>
-//     %24:x.eflags = x.CMP32rr %26:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %25:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
-//     %26:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
-//     x.JCC_1 [$x.below] %24:x.eflags
-//     > ^loop %20, %26, %19
+//     %24:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %18:x.gr64, %23:x.gr64
+//     %25:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
+//     %26:x.eflags = x.CMP32rr %25:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %26:x.eflags
+//     > ^loop %20, %25, %24
 //     > ^done %20
 //   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
 // }

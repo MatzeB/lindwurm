@@ -223,18 +223,18 @@ func @shl256 {
 // 	shlq	%cl, %r10
 // 	cmpq	$64, %rax
 // 	cmovaeq	%r10, %r14
+// 	xorl	%ecx, %ecx
 // 	cmpq	$128, %rdx
 // 	cmovaeq	%r14, %rsi
+// 	cmovaeq	%rcx, %r14
 // 	cmpq	$64, %rax
-// 	movl	$0, %eax
-// 	cmovaeq	%rax, %r10
+// 	cmovaeq	%rcx, %r10
 // 	cmpq	$128, %rdx
-// 	cmovaeq	%r10, %r11
-// 	cmovaeq	%rax, %r14
-// 	cmovbq	%r10, %rax
-// 	movq	%rax, (%rdi)
+// 	cmovbq	%r10, %rcx
+// 	cmovbq	%r11, %r10
+// 	movq	%rcx, (%rdi)
 // 	movq	%r14, 8(%rdi)
-// 	movq	%r11, 16(%rdi)
+// 	movq	%r10, 16(%rdi)
 // 	movq	%rsi, 24(%rdi)
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24

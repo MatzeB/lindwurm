@@ -33,23 +33,23 @@ func @trunc_i128_lanes {
 //     %11:llvm<i64> = g.iconst [48]
 //     %12:llvm<ptr> = g.ptr_add %in, %11
 //     %13:llvm<i128>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i64> = g.trunc %1
-//     %16:llvm<i64> = g.trunc %5
-//     %17:llvm<i64> = g.trunc %9
-//     %18:llvm<i64> = g.trunc %13
-//     %19:state = g.store [align=8] %15, %out, %29
-//     %20:llvm<i64> = g.iconst [8]
-//     %21:llvm<ptr> = g.ptr_add %out, %20
-//     %22:state = g.store [align=8] %16, %21, %19
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i64> = g.trunc %1
+//     %17:state = g.store [align=8] %16, %out, %15
+//     %18:llvm<i64> = g.trunc %5
+//     %19:llvm<i64> = g.iconst [8]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:state = g.store [align=8] %18, %20, %17
+//     %22:llvm<i64> = g.trunc %9
 //     %23:llvm<i64> = g.iconst [16]
 //     %24:llvm<ptr> = g.ptr_add %out, %23
-//     %25:state = g.store [align=8] %17, %24, %22
-//     %26:llvm<i64> = g.iconst [24]
-//     %27:llvm<ptr> = g.ptr_add %out, %26
-//     %28:state = g.store [align=8] %18, %27, %25
-//     %29:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %25:state = g.store [align=8] %22, %24, %21
+//     %26:llvm<i64> = g.trunc %13
+//     %27:llvm<i64> = g.iconst [24]
+//     %28:llvm<ptr> = g.ptr_add %out, %27
+//     %29:state = g.store [align=8] %26, %28, %25
 //     g.return
-//     > ^exit %28
+//     > ^exit %29
 //   ^exit(%30:state):
 // }
 // ```
@@ -77,23 +77,23 @@ func @zext_i64_lanes {
 //     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %in, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i128> = g.zext %1
-//     %16:llvm<i128> = g.zext %5
-//     %17:llvm<i128> = g.zext %9
-//     %18:llvm<i128> = g.zext %13
-//     %19:state = g.store [align=8] %15, %out, %29
-//     %20:llvm<i64> = g.iconst [16]
-//     %21:llvm<ptr> = g.ptr_add %out, %20
-//     %22:state = g.store [align=8] %16, %21, %19
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i128> = g.zext %1
+//     %17:state = g.store [align=8] %16, %out, %15
+//     %18:llvm<i128> = g.zext %5
+//     %19:llvm<i64> = g.iconst [16]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:state = g.store [align=8] %18, %20, %17
+//     %22:llvm<i128> = g.zext %9
 //     %23:llvm<i64> = g.iconst [32]
 //     %24:llvm<ptr> = g.ptr_add %out, %23
-//     %25:state = g.store [align=8] %17, %24, %22
-//     %26:llvm<i64> = g.iconst [48]
-//     %27:llvm<ptr> = g.ptr_add %out, %26
-//     %28:state = g.store [align=8] %18, %27, %25
-//     %29:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %25:state = g.store [align=8] %22, %24, %21
+//     %26:llvm<i128> = g.zext %13
+//     %27:llvm<i64> = g.iconst [48]
+//     %28:llvm<ptr> = g.ptr_add %out, %27
+//     %29:state = g.store [align=8] %26, %28, %25
 //     g.return
-//     > ^exit %28
+//     > ^exit %29
 //   ^exit(%30:state):
 // }
 // ```
@@ -121,23 +121,23 @@ func @sext_i64_lanes {
 //     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %in, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i128> = g.sext %1
-//     %16:llvm<i128> = g.sext %5
-//     %17:llvm<i128> = g.sext %9
-//     %18:llvm<i128> = g.sext %13
-//     %19:state = g.store [align=8] %15, %out, %29
-//     %20:llvm<i64> = g.iconst [16]
-//     %21:llvm<ptr> = g.ptr_add %out, %20
-//     %22:state = g.store [align=8] %16, %21, %19
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i128> = g.sext %1
+//     %17:state = g.store [align=8] %16, %out, %15
+//     %18:llvm<i128> = g.sext %5
+//     %19:llvm<i64> = g.iconst [16]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:state = g.store [align=8] %18, %20, %17
+//     %22:llvm<i128> = g.sext %9
 //     %23:llvm<i64> = g.iconst [32]
 //     %24:llvm<ptr> = g.ptr_add %out, %23
-//     %25:state = g.store [align=8] %17, %24, %22
-//     %26:llvm<i64> = g.iconst [48]
-//     %27:llvm<ptr> = g.ptr_add %out, %26
-//     %28:state = g.store [align=8] %18, %27, %25
-//     %29:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %25:state = g.store [align=8] %22, %24, %21
+//     %26:llvm<i128> = g.sext %13
+//     %27:llvm<i64> = g.iconst [48]
+//     %28:llvm<ptr> = g.ptr_add %out, %27
+//     %29:state = g.store [align=8] %26, %28, %25
 //     g.return
-//     > ^exit %28
+//     > ^exit %29
 //   ^exit(%30:state):
 // }
 // ```

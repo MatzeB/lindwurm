@@ -21,15 +21,15 @@ func @high_first {
 // ```output
 // func @high_first {
 //   ^entry(%state:state, %x:llvm<i32>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %one:llvm<i64> = g.iconst [1]
+//     %result:llvm<<2 x i16>> = g.bitcast %x
+//     %poison:llvm<<2 x i16>> = g.poison
 //     %sixteen:llvm<i32> = g.iconst [16]
 //     %shifted:llvm<i32> = g.lshr %x, %sixteen
 //     %hi:llvm<i16> = g.trunc %shifted
-//     %lo:llvm<i16> = g.trunc %x
-//     %poison:llvm<<2 x i16>> = g.poison
+//     %zero:llvm<i64> = g.iconst [0]
 //     %first:llvm<<2 x i16>> = g.insert_element %poison, %hi, %zero
-//     %result:llvm<<2 x i16>> = g.bitcast %x
+//     %lo:llvm<i16> = g.trunc %x
+//     %one:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %state, %result
 //   ^exit(%end:state, %out:llvm<<2 x i16>>):
@@ -53,14 +53,14 @@ func @low_first {
 // ```output
 // func @low_first {
 //   ^entry(%state:state, %x:llvm<i32>):
+//     %poison:llvm<<2 x i16>> = g.poison
+//     %lo:llvm<i16> = g.trunc %x
 //     %zero:llvm<i64> = g.iconst [0]
-//     %one:llvm<i64> = g.iconst [1]
+//     %first:llvm<<2 x i16>> = g.insert_element %poison, %lo, %zero
 //     %sixteen:llvm<i32> = g.iconst [16]
 //     %shifted:llvm<i32> = g.lshr %x, %sixteen
 //     %hi:llvm<i16> = g.trunc %shifted
-//     %lo:llvm<i16> = g.trunc %x
-//     %poison:llvm<<2 x i16>> = g.poison
-//     %first:llvm<<2 x i16>> = g.insert_element %poison, %lo, %zero
+//     %one:llvm<i64> = g.iconst [1]
 //     %result:llvm<<2 x i16>> = g.insert_element %first, %hi, %one
 //     g.return
 //     > ^exit %state, %result

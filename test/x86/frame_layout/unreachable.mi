@@ -34,13 +34,13 @@ func @checked {
 // ```output
 // func @checked {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.sign] %10:x.eflags
+//     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %10:state = g.frame_setup %0:state
+//     x.JCC_1 [$x.sign] %9:x.eflags
 //     > ^dead %0
 //     > ^live %0
 //   ^dead(%11:state):
-//     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %9:state
+//     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %10:state
 //     %13:state = x.TRAP_KEEP %12:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^live(%14:state):
 //     x.RET64
@@ -97,27 +97,27 @@ func @pressure {
 // func @pressure {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:x.eflags = x.TEST32rr %14:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %13:state, %14:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
-//     x.JCC_1 [$x.equal] %12:x.eflags
-//     > ^dead %13
-//     > ^loop.preheader %13
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+//     %14:x.eflags = x.TEST32rr %13:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %14:x.eflags
+//     > ^dead %12
+//     > ^loop.preheader %12
 //   ^dead(%15:state):
 //     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
 //     %17:state = x.TRAP_KEEP %16:state, %6:x.gr64, %10:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %5:x.gr64
 //   ^exit.0(%18:state):
 //     x.RET64
-//     > ^exit %18, %21, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %18, %23, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%19:state, %20:x.gr64):
-//     %21:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %24:x.gr64, %2:x.gr64
-//     %22:x.eflags = x.CMP32rr %21:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %23:state, %24:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %20:x.rdi, %11:state
-//     x.JCC_1 [$x.equal] %22:x.eflags
-//     > ^exit.0 %23
-//     > ^loop %23, %24
+//     %21:state, %22:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %20:x.rdi, %11:state
+//     %23:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %22:x.gr64, %2:x.gr64
+//     %24:x.eflags = x.CMP32rr %23:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %24:x.eflags
+//     > ^exit.0 %21
+//     > ^loop %21, %22
 //   ^loop.preheader(%25:state):
 //     x.JMP_1
-//     > ^loop %25, %14
+//     > ^loop %25, %13
 //   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```

@@ -53,47 +53,47 @@ func @gather_any {
 // ```output
 // func @gather_any {
 //   ^entry(%0:state, %pointers:llvm<ptr>):
-//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+//     %1:llvm<ptr>, %2:state = g.load [align=8] %pointers, %0
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %pointers, %3
+//     %5:llvm<ptr>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.iconst [16]
+//     %8:llvm<ptr> = g.ptr_add %pointers, %7
+//     %9:llvm<ptr>, %10:state = g.load [align=8] %8, %0
+//     %11:llvm<i64> = g.iconst [24]
+//     %12:llvm<ptr> = g.ptr_add %pointers, %11
+//     %13:llvm<ptr>, %14:state = g.load [align=8] %12, %0
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i32>, %17:state = g.load [align=4] %1, %15
+//     %18:llvm<i32>, %19:state = g.load [align=4] %5, %15
+//     %20:llvm<i32>, %21:state = g.load [align=4] %9, %15
+//     %22:llvm<i32>, %23:state = g.load [align=4] %13, %15
+//     %24:state = g.state_join %17:state, %19:state, %21:state, %23:state
+//     %25:llvm<<4 x i32>> = g.poison
+//     %26:llvm<i32> = g.iconst [0]
+//     %27:llvm<<4 x i32>> = g.insert_element %25, %16, %26
+//     %28:llvm<i32> = g.iconst [1]
+//     %29:llvm<<4 x i32>> = g.insert_element %27, %18, %28
+//     %30:llvm<i32> = g.iconst [2]
+//     %31:llvm<<4 x i32>> = g.insert_element %29, %20, %30
+//     %32:llvm<i32> = g.iconst [3]
+//     %33:llvm<<4 x i32>> = g.insert_element %31, %22, %32
+//     %34:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+//     %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %33, %34
+//     %35:llvm<<4 x i32>> = g.sext %c
+//     %36:llvm<<4 x i32>> = g.poison
+//     %37:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %38:llvm<<4 x i32>> = g.shuffle_vector %35, %36, %37
+//     %39:llvm<<4 x float>> = g.bitcast %38
+//     %40:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %39
+//     %41:llvm<i8> = g.trunc %40
+//     %42:llvm<i8> = g.iconst [0]
+//     %43:llvm<i1> = g.icmp [pred=$g.ne] %41, %42
+//     %r:llvm<i32> = g.zext %43
 //     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
-//     %2:llvm<ptr>, %3:state = g.load [align=8] %pointers, %0
-//     %4:llvm<i64> = g.iconst [8]
-//     %5:llvm<ptr> = g.ptr_add %pointers, %4
-//     %6:llvm<ptr>, %7:state = g.load [align=8] %5, %0
-//     %8:llvm<i64> = g.iconst [16]
-//     %9:llvm<ptr> = g.ptr_add %pointers, %8
-//     %10:llvm<ptr>, %11:state = g.load [align=8] %9, %0
-//     %12:llvm<i64> = g.iconst [24]
-//     %13:llvm<ptr> = g.ptr_add %pointers, %12
-//     %14:llvm<ptr>, %15:state = g.load [align=8] %13, %0
-//     %16:llvm<i32>, %17:state = g.load [align=4] %2, %44
-//     %18:llvm<i32>, %19:state = g.load [align=4] %6, %44
-//     %20:llvm<i32>, %21:state = g.load [align=4] %10, %44
-//     %22:llvm<i32>, %23:state = g.load [align=4] %14, %44
-//     %24:llvm<<4 x i32>> = g.poison
-//     %25:llvm<i32> = g.iconst [0]
-//     %26:llvm<<4 x i32>> = g.insert_element %24, %16, %25
-//     %27:llvm<i32> = g.iconst [1]
-//     %28:llvm<<4 x i32>> = g.insert_element %26, %18, %27
-//     %29:llvm<i32> = g.iconst [2]
-//     %30:llvm<<4 x i32>> = g.insert_element %28, %20, %29
-//     %31:llvm<i32> = g.iconst [3]
-//     %32:llvm<<4 x i32>> = g.insert_element %30, %22, %31
-//     %33:llvm<<4 x i32>> = g.sext %c
-//     %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %32, %1
-//     %34:llvm<<4 x i32>> = g.poison
-//     %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %36:llvm<<4 x i32>> = g.shuffle_vector %33, %34, %35
-//     %37:llvm<<4 x float>> = g.bitcast %36
-//     %38:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
-//     %39:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %37
-//     %40:llvm<i8> = g.trunc %39
-//     %41:llvm<i8> = g.iconst [0]
-//     %42:llvm<i1> = g.icmp [pred=$g.ne] %40, %41
-//     %r:llvm<i32> = g.zext %42
-//     %43:state = g.state_join %17:state, %19:state, %21:state, %23:state
-//     %44:state = g.state_join %3:state, %7:state, %11:state, %15:state
+//     %44:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.return
-//     > ^exit %43, %r
+//     > ^exit %24, %r
 //   ^exit(%45:state, %46:llvm<i32>):
 // }
 // ```
@@ -123,50 +123,50 @@ func @divide_add {
 //     %11:llvm<i64> = g.iconst [12]
 //     %12:llvm<ptr> = g.ptr_add %a, %11
 //     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
-//     %15:llvm<i32>, %16:state = g.load [align=4] %b, %0
-//     %17:llvm<i64> = g.iconst [4]
-//     %18:llvm<ptr> = g.ptr_add %b, %17
-//     %19:llvm<i32>, %20:state = g.load [align=4] %18, %0
-//     %21:llvm<i64> = g.iconst [8]
-//     %22:llvm<ptr> = g.ptr_add %b, %21
-//     %23:llvm<i32>, %24:state = g.load [align=4] %22, %0
-//     %25:llvm<i64> = g.iconst [12]
-//     %26:llvm<ptr> = g.ptr_add %b, %25
-//     %27:llvm<i32>, %28:state = g.load [align=4] %26, %0
-//     %29:llvm<i32>, %30:state = g.load [align=4] %c, %0
-//     %31:llvm<i64> = g.iconst [4]
-//     %32:llvm<ptr> = g.ptr_add %c, %31
-//     %33:llvm<i32>, %34:state = g.load [align=4] %32, %0
-//     %35:llvm<i64> = g.iconst [8]
-//     %36:llvm<ptr> = g.ptr_add %c, %35
-//     %37:llvm<i32>, %38:state = g.load [align=4] %36, %0
-//     %39:llvm<i64> = g.iconst [12]
-//     %40:llvm<ptr> = g.ptr_add %c, %39
-//     %41:llvm<i32>, %42:state = g.load [align=4] %40, %0
-//     %43:llvm<i32>, %44:state = g.udiv %1, %15, %65
-//     %45:llvm<i32>, %46:state = g.udiv %5, %19, %44
-//     %47:llvm<i32>, %48:state = g.udiv %9, %23, %46
-//     %49:llvm<i32>, %50:state = g.udiv %13, %27, %48
-//     %51:llvm<i32> = g.add %43, %29
-//     %52:llvm<i32> = g.add %45, %33
-//     %53:llvm<i32> = g.add %47, %37
-//     %54:llvm<i32> = g.add %49, %41
-//     %55:state = g.store [align=4] %51, %out, %50
-//     %56:llvm<i64> = g.iconst [4]
-//     %57:llvm<ptr> = g.ptr_add %out, %56
-//     %58:state = g.store [align=4] %52, %57, %55
-//     %59:llvm<i64> = g.iconst [8]
-//     %60:llvm<ptr> = g.ptr_add %out, %59
-//     %61:state = g.store [align=4] %53, %60, %58
-//     %62:llvm<i64> = g.iconst [12]
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i32>, %17:state = g.load [align=4] %b, %0
+//     %18:llvm<i64> = g.iconst [4]
+//     %19:llvm<ptr> = g.ptr_add %b, %18
+//     %20:llvm<i32>, %21:state = g.load [align=4] %19, %0
+//     %22:llvm<i64> = g.iconst [8]
+//     %23:llvm<ptr> = g.ptr_add %b, %22
+//     %24:llvm<i32>, %25:state = g.load [align=4] %23, %0
+//     %26:llvm<i64> = g.iconst [12]
+//     %27:llvm<ptr> = g.ptr_add %b, %26
+//     %28:llvm<i32>, %29:state = g.load [align=4] %27, %0
+//     %30:state = g.state_join %17:state, %21:state, %25:state, %29:state
+//     %31:llvm<i32>, %32:state = g.load [align=4] %c, %0
+//     %33:llvm<i64> = g.iconst [4]
+//     %34:llvm<ptr> = g.ptr_add %c, %33
+//     %35:llvm<i32>, %36:state = g.load [align=4] %34, %0
+//     %37:llvm<i64> = g.iconst [8]
+//     %38:llvm<ptr> = g.ptr_add %c, %37
+//     %39:llvm<i32>, %40:state = g.load [align=4] %38, %0
+//     %41:llvm<i64> = g.iconst [12]
+//     %42:llvm<ptr> = g.ptr_add %c, %41
+//     %43:llvm<i32>, %44:state = g.load [align=4] %42, %0
+//     %45:state = g.state_join %32:state, %36:state, %40:state, %44:state
+//     %46:state = g.state_join %15:state, %30:state, %45:state
+//     %47:llvm<i32>, %48:state = g.udiv %1, %16, %46
+//     %49:llvm<i32>, %50:state = g.udiv %5, %20, %48
+//     %51:llvm<i32>, %52:state = g.udiv %9, %24, %50
+//     %53:llvm<i32>, %54:state = g.udiv %13, %28, %52
+//     %55:llvm<i32> = g.add %47, %31
+//     %56:state = g.store [align=4] %55, %out, %54
+//     %57:llvm<i32> = g.add %49, %35
+//     %58:llvm<i64> = g.iconst [4]
+//     %59:llvm<ptr> = g.ptr_add %out, %58
+//     %60:state = g.store [align=4] %57, %59, %56
+//     %61:llvm<i32> = g.add %51, %39
+//     %62:llvm<i64> = g.iconst [8]
 //     %63:llvm<ptr> = g.ptr_add %out, %62
-//     %64:state = g.store [align=4] %54, %63, %61
-//     %65:state = g.state_join %66:state, %67:state, %68:state
-//     %66:state = g.state_join %2:state, %6:state, %10:state, %14:state
-//     %67:state = g.state_join %16:state, %20:state, %24:state, %28:state
-//     %68:state = g.state_join %30:state, %34:state, %38:state, %42:state
+//     %64:state = g.store [align=4] %61, %63, %60
+//     %65:llvm<i32> = g.add %53, %43
+//     %66:llvm<i64> = g.iconst [12]
+//     %67:llvm<ptr> = g.ptr_add %out, %66
+//     %68:state = g.store [align=4] %65, %67, %64
 //     g.return
-//     > ^exit %64
+//     > ^exit %68
 //   ^exit(%69:state):
 // }
 // data {
@@ -196,42 +196,42 @@ func @sine {
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
 //     %x:llvm<<4 x float>>, %1:state = g.load [align=4] %a, %0
 //     %y:llvm<<4 x float>>, %2:state = g.load [align=4] %b, %0
+//     %3:state = g.state_join %1:state, %2:state
 //     %m:llvm<<4 x float>> = g.fmul %x, %y
 //     %n:llvm<<4 x float>> = g.fadd %m, %x
 //     %o:llvm<<4 x float>> = g.fmul %n, %y
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<float> = g.extract_element %o, %3
-//     %5:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %6:llvm<float>, %7:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %4, %33
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<float> = g.extract_element %o, %4
+//     %6:llvm<float>, %7:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %5, %3
 //     %8:llvm<i32> = g.iconst [1]
 //     %9:llvm<float> = g.extract_element %o, %8
-//     %10:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %11:llvm<float>, %12:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %9, %7
-//     %13:llvm<i32> = g.iconst [2]
-//     %14:llvm<float> = g.extract_element %o, %13
-//     %15:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %16:llvm<float>, %17:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %14, %12
-//     %18:llvm<i32> = g.iconst [3]
-//     %19:llvm<float> = g.extract_element %o, %18
-//     %20:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %21:llvm<float>, %22:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %19, %17
-//     %23:llvm<<4 x float>> = g.poison
-//     %24:llvm<i32> = g.iconst [0]
-//     %25:llvm<<4 x float>> = g.insert_element %23, %6, %24
-//     %26:llvm<i32> = g.iconst [1]
-//     %27:llvm<<4 x float>> = g.insert_element %25, %11, %26
-//     %28:llvm<i32> = g.iconst [2]
-//     %29:llvm<<4 x float>> = g.insert_element %27, %16, %28
-//     %30:llvm<i32> = g.iconst [3]
-//     %31:llvm<<4 x float>> = g.insert_element %29, %21, %30
-//     %t:llvm<<4 x float>> = g.fadd %31, %x
+//     %10:llvm<float>, %11:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %9, %7
+//     %12:llvm<i32> = g.iconst [2]
+//     %13:llvm<float> = g.extract_element %o, %12
+//     %14:llvm<float>, %15:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %13, %11
+//     %16:llvm<i32> = g.iconst [3]
+//     %17:llvm<float> = g.extract_element %o, %16
+//     %18:llvm<float>, %19:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %17, %15
+//     %20:llvm<<4 x float>> = g.poison
+//     %21:llvm<i32> = g.iconst [0]
+//     %22:llvm<<4 x float>> = g.insert_element %20, %6, %21
+//     %23:llvm<i32> = g.iconst [1]
+//     %24:llvm<<4 x float>> = g.insert_element %22, %10, %23
+//     %25:llvm<i32> = g.iconst [2]
+//     %26:llvm<<4 x float>> = g.insert_element %24, %14, %25
+//     %27:llvm<i32> = g.iconst [3]
+//     %28:llvm<<4 x float>> = g.insert_element %26, %18, %27
+//     %t:llvm<<4 x float>> = g.fadd %28, %x
 //     %u:llvm<<4 x float>> = g.fmul %t, %y
 //     %v:llvm<<4 x float>> = g.fadd %u, %m
 //     %w:llvm<<4 x float>> = g.fmul %v, %n
-//     %32:state = g.store [align=4] %w, %out, %22
-//     %33:state = g.state_join %1:state, %2:state
+//     %29:state = g.store [align=4] %w, %out, %19
+//     %30:llvm<ptr> = g.global [@llvm.sin.f32]
+//     %31:llvm<ptr> = g.global [@llvm.sin.f32]
+//     %32:llvm<ptr> = g.global [@llvm.sin.f32]
+//     %33:llvm<ptr> = g.global [@llvm.sin.f32]
 //     g.return
-//     > ^exit %32
+//     > ^exit %29
 //   ^exit(%34:state):
 // }
 // ```

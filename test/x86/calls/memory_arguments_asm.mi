@@ -331,9 +331,9 @@ func @call_huge {
 // 	.cfi_startproc
 // 	subq	$328, %rsp
 // 	.cfi_def_cfa_offset 336
+// 	movl	$40, %ecx
 // 	movq	%rdi, %rax
 // 	movq	%rsp, %rdi
-// 	movl	$40, %ecx
 // 	movq	%rax, %rsi
 // 	rep;movsq (%rsi), %es:(%rdi)
 // 	movsd	.Lconst.call_huge.f64.4014000000000000(%rip), %xmm0

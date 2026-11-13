@@ -35,10 +35,10 @@ func @facts {
 // ```output
 // func @facts {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.arbitrary_state
-//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.ADD32rm [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit>, %12:x.eflags = x.ADD32rm [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %13:state = g.arbitrary_state
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

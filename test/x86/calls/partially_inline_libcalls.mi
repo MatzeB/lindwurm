@@ -45,16 +45,16 @@ func @stores {
 // ```output
 // func @stores {
 //   ^entry(%0:state, %x:llvm<double>, %a:llvm<double>, %p:llvm<ptr>):
-//     %1:state = g.arbitrary_state
+//     %1:state = g.store [align=8] %a, %p, %0
+//     %2:llvm<double> = g.fconst [0x0p+0]
+//     %3:llvm<i1> = g.fcmp [pred=$g.oge] %x, %2
+//     %4:state = g.arbitrary_state
+//     %5:llvm<double>, %6:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %4
 //     %sqrt:llvm<ptr> = g.global [@sqrt]
-//     %2:state = g.store [align=8] %a, %p, %0
-//     %3:llvm<ptr> = g.global [@llvm.sqrt.f64]
-//     %4:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %1
-//     %6:llvm<double> = g.fconst [0x0p+0]
-//     %7:llvm<i1> = g.fcmp [pred=$g.oge] %x, %6
-//     g.br [probabilities=(0x7ffff800, 0x00000800)] %7
-//     > ^entry.split %2, %4
-//     > ^call.sqrt %2
+//     %7:llvm<ptr> = g.global [@llvm.sqrt.f64]
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %3
+//     > ^entry.split %1, %5
+//     > ^call.sqrt %1
 //   ^entry.split(%8:state, %9:llvm<double>):
 //     %m:llvm<double> = g.fmul %9, %a
 //     %10:state = g.store [align=8] %m, %p, %8
@@ -81,14 +81,14 @@ func @errno_float {
 // ```output
 // func @errno_float {
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:state = g.arbitrary_state
+//     %1:llvm<float> = g.fconst [0x0p+0]
+//     %2:llvm<i1> = g.fcmp [pred=$g.oge] %x, %1
+//     %3:state = g.arbitrary_state
+//     %4:llvm<float>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f32", function_type=llvm<"float (float)">] %x, %3
 //     %sqrtf:llvm<ptr> = g.global [@sqrtf]
-//     %2:llvm<ptr> = g.global [@llvm.sqrt.f32]
-//     %3:llvm<float>, %4:state = g.builtin_call [callee_name="llvm.sqrt.f32", function_type=llvm<"float (float)">] %x, %1
-//     %5:llvm<float> = g.fconst [0x0p+0]
-//     %6:llvm<i1> = g.fcmp [pred=$g.oge] %x, %5
-//     g.br [probabilities=(0x7ffff800, 0x00000800)] %6
-//     > ^entry.split %0, %3
+//     %6:llvm<ptr> = g.global [@llvm.sqrt.f32]
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %2
+//     > ^entry.split %0, %4
 //     > ^call.sqrt %0
 //   ^entry.split(%7:state, %8:llvm<float>):
 //     g.return
@@ -120,14 +120,14 @@ func @join {
 // ```output
 // func @join {
 //   ^entry(%0:state, %x:llvm<double>, %c:llvm<i1>):
-//     %1:state = g.arbitrary_state
-//     %2:llvm<double> = g.fconst [0x1p+0]
+//     %1:llvm<double> = g.fconst [0x0p+0]
+//     %2:llvm<i1> = g.fcmp [pred=$g.oge] %x, %1
+//     %3:state = g.arbitrary_state
+//     %4:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %3
 //     %sqrt:llvm<ptr> = g.global [@sqrt]
-//     %3:llvm<ptr> = g.global [@llvm.sqrt.f64]
-//     %4:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %1
-//     %6:llvm<double> = g.fconst [0x0p+0]
-//     %7:llvm<i1> = g.fcmp [pred=$g.oge] %x, %6
-//     g.br [probabilities=(0x7ffff800, 0x00000800)] %7
+//     %6:llvm<double> = g.fconst [0x1p+0]
+//     %7:llvm<ptr> = g.global [@llvm.sqrt.f64]
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %2
 //     > ^entry.split %0, %4
 //     > ^call.sqrt %0
 //   ^entry.split(%8:state, %9:llvm<double>):
@@ -139,7 +139,7 @@ func @join {
 //     g.br
 //     > ^entry.split %11, %s
 //   ^then(%12:state):
-//     %t:llvm<double> = g.fadd %9, %2
+//     %t:llvm<double> = g.fadd %9, %6
 //     g.br
 //     > ^done %12, %t
 //   ^done(%13:state, %r:llvm<double>):
@@ -159,11 +159,11 @@ func @readnone {
 // ```output
 // func @readnone {
 //   ^entry(%0:state, %x:llvm<double>):
+//     %s:llvm<double>, %1:state = g.builtin_call [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %0
 //     %sqrt:llvm<ptr> = g.global [@sqrt]
-//     %1:llvm<ptr> = g.global [@llvm.sqrt.f64]
-//     %s:llvm<double>, %2:state = g.builtin_call [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %0
+//     %2:llvm<ptr> = g.global [@llvm.sqrt.f64]
 //     g.return
-//     > ^exit %2, %s
+//     > ^exit %1, %s
 //   ^exit(%3:state, %4:llvm<double>):
 // }
 // ```
@@ -267,11 +267,11 @@ func @floor_none {
 // ```output
 // func @floor_none {
 //   ^entry(%0:state, %x:llvm<double>):
+//     %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
 //     %floor:llvm<ptr> = g.global [@floor]
-//     %1:llvm<ptr> = g.global [@llvm.floor.f64]
-//     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
+//     %2:llvm<ptr> = g.global [@llvm.floor.f64]
 //     g.return
-//     > ^exit %2, %r
+//     > ^exit %1, %r
 //   ^exit(%3:state, %4:llvm<double>):
 // }
 // ```

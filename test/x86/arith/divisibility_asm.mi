@@ -1145,11 +1145,11 @@ func @divisible_freeze {
 // 	movabsq	$7378697629483820647, %rax
 // 	imulq	%rdi
 // 	movq	%rdx, %rax
-// 	shrq	$63, %rax
-// 	sarq	$2, %rdx
-// 	addq	%rax, %rdx
-// 	imulq	$10, %rdx, %rdx
-// 	subq	%rdx, %rdi
+// 	sarq	$2, %rax
+// 	shrq	$63, %rdx
+// 	addq	%rdx, %rax
+// 	imulq	$10, %rax, %rax
+// 	subq	%rax, %rdi
 // 	testq	%rdi, %rdi
 // 	sete	%al
 // 	retq

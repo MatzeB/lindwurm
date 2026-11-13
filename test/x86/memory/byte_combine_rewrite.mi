@@ -51,24 +51,24 @@ func @read_be32 {
 // func @read_be32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.iconst [3]
-//     %2:llvm<i32> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [2]
-//     %4:llvm<i32> = g.iconst [16]
-//     %5:llvm<i64> = g.iconst [1]
-//     %6:llvm<i32> = g.iconst [24]
-//     %7:llvm<i64> = g.iconst [0]
-//     %8:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %8
+//     %1:llvm<i32>, %2:state = g.load [align=1] %p, %0
+//     %3:state = g.state_join %2:state, %2:state, %2:state, %2:state
+//     %4:llvm<i32> = g.bswap %1
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
+//     %7:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %7
+//     %8:llvm<i64> = g.iconst [2]
 //     %9:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %9
 //     %10:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %10
-//     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
-//     %13:llvm<i32> = g.bswap %11
-//     %14:state = g.state_join %12:state, %12:state, %12:state, %12:state
+//     %11:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %11
+//     %12:llvm<i32> = g.iconst [24]
+//     %13:llvm<i32> = g.iconst [16]
+//     %14:llvm<i32> = g.iconst [8]
 //     g.return
-//     > ^exit %14, %13
+//     > ^exit %3, %4
 //   ^exit(%15:state, %16:llvm<i32>):
 // }
 // ```
@@ -105,30 +105,30 @@ func @write_be32 {
 // func @write_be32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.iconst [3]
-//     %2:llvm<i32> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [2]
-//     %4:llvm<i32> = g.iconst [16]
-//     %5:llvm<i64> = g.iconst [1]
-//     %6:llvm<i32> = g.iconst [24]
-//     %7:llvm<i64> = g.iconst [0]
-//     %s0:llvm<i32> = g.lshr %v, %6
+//     %1:llvm<i32> = g.bswap %v
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i32> = g.iconst [24]
+//     %s0:llvm<i32> = g.lshr %v, %3
 //     %b0:llvm<i8> = g.trunc %s0
-//     %8:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %8
-//     %s1:llvm<i32> = g.lshr %v, %4
+//     %4:llvm<i64> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [16]
+//     %s1:llvm<i32> = g.lshr %v, %5
 //     %b1:llvm<i8> = g.trunc %s1
-//     %9:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %s2:llvm<i32> = g.lshr %v, %2
+//     %6:llvm<i64> = g.iconst [1]
+//     %7:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %7
+//     %8:llvm<i32> = g.iconst [8]
+//     %s2:llvm<i32> = g.lshr %v, %8
 //     %b2:llvm<i8> = g.trunc %s2
-//     %10:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %10
+//     %9:llvm<i64> = g.iconst [2]
+//     %10:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %10
 //     %b3:llvm<i8> = g.trunc %v
-//     %11:llvm<i32> = g.bswap %v
-//     %12:state = g.store [align=1] %11, %p, %0
+//     %11:llvm<i64> = g.iconst [3]
+//     %12:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %12
 //     g.return
-//     > ^exit %12
+//     > ^exit %2
 //   ^exit(%13:state):
 // }
 // ```
@@ -153,18 +153,18 @@ func @write_be16 {
 // func @write_be16 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
-//     %1:llvm<i64> = g.iconst [1]
-//     %2:llvm<i16> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [0]
-//     %s0:llvm<i16> = g.lshr %v, %2
+//     %1:llvm<i16> = g.bswap %v
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i16> = g.iconst [8]
+//     %s0:llvm<i16> = g.lshr %v, %3
 //     %b0:llvm<i8> = g.trunc %s0
-//     %4:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %4
+//     %4:llvm<i64> = g.iconst [0]
 //     %b1:llvm<i8> = g.trunc %v
-//     %5:llvm<i16> = g.bswap %v
-//     %6:state = g.store [align=1] %5, %p, %0
+//     %5:llvm<i64> = g.iconst [1]
+//     %6:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %6
 //     g.return
-//     > ^exit %6
+//     > ^exit %2
 //   ^exit(%7:state):
 // }
 // ```
@@ -205,23 +205,23 @@ func @read_le32 {
 // func @read_le32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [24]
-//     %2:llvm<i64> = g.iconst [3]
-//     %3:llvm<i32> = g.iconst [16]
-//     %4:llvm<i64> = g.iconst [2]
-//     %5:llvm<i32> = g.iconst [8]
+//     %1:llvm<i32>, %2:state = g.load [align=1] %p, %0
+//     %3:state = g.state_join %2:state, %2:state, %2:state, %2:state
+//     %4:llvm<i64> = g.iconst [0]
+//     %5:llvm<i64> = g.iconst [1]
 //     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [0]
-//     %8:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %p1:llvm<ptr> = g.ptr_add %p, %6
+//     %7:llvm<i64> = g.iconst [2]
+//     %8:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i64> = g.iconst [3]
 //     %10:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %10
-//     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
-//     %13:state = g.state_join %12:state, %12:state, %12:state, %12:state
+//     %11:llvm<i32> = g.iconst [8]
+//     %12:llvm<i32> = g.iconst [16]
+//     %13:llvm<i32> = g.iconst [24]
 //     g.return
-//     > ^exit %13, %11
+//     > ^exit %3, %1
 //   ^exit(%14:state, %15:llvm<i32>):
 // }
 // ```
@@ -258,29 +258,29 @@ func @write_le32 {
 // func @write_le32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [24]
-//     %2:llvm<i64> = g.iconst [3]
-//     %3:llvm<i32> = g.iconst [16]
-//     %4:llvm<i64> = g.iconst [2]
-//     %5:llvm<i32> = g.iconst [8]
-//     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [0]
+//     %1:state = g.store [align=1] %v, %p, %0
 //     %b0:llvm<i8> = g.trunc %v
-//     %8:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %8
-//     %s1:llvm<i32> = g.lshr %v, %5
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.iconst [8]
+//     %s1:llvm<i32> = g.lshr %v, %3
 //     %b1:llvm<i8> = g.trunc %s1
-//     %9:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %s2:llvm<i32> = g.lshr %v, %3
+//     %4:llvm<i64> = g.iconst [1]
+//     %5:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %5
+//     %6:llvm<i32> = g.iconst [16]
+//     %s2:llvm<i32> = g.lshr %v, %6
 //     %b2:llvm<i8> = g.trunc %s2
-//     %10:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %10
-//     %s3:llvm<i32> = g.lshr %v, %1
+//     %7:llvm<i64> = g.iconst [2]
+//     %8:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i32> = g.iconst [24]
+//     %s3:llvm<i32> = g.lshr %v, %9
 //     %b3:llvm<i8> = g.trunc %s3
-//     %11:state = g.store [align=1] %v, %p, %0
+//     %10:llvm<i64> = g.iconst [3]
+//     %11:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %11
 //     g.return
-//     > ^exit %11
+//     > ^exit %1
 //   ^exit(%12:state):
 // }
 // ```
@@ -347,40 +347,40 @@ func @read_be64_fallback {
 // ```output
 // func @read_be64_fallback {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
-//     %1:llvm<i64> = g.iconst [7]
-//     %2:llvm<i64> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [6]
-//     %4:llvm<i64> = g.iconst [16]
-//     %5:llvm<i64> = g.iconst [5]
-//     %6:llvm<i64> = g.iconst [24]
-//     %7:llvm<i64> = g.iconst [4]
-//     %8:llvm<i64> = g.iconst [32]
-//     %9:llvm<i64> = g.iconst [3]
-//     %10:llvm<i64> = g.iconst [40]
-//     %11:llvm<i64> = g.iconst [2]
-//     %12:llvm<i64> = g.iconst [48]
-//     %13:llvm<i64> = g.iconst [1]
-//     %14:llvm<i64> = g.iconst [56]
-//     %15:llvm<i64> = g.iconst [0]
-//     %16:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %16
-//     %17:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %17
-//     %18:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %18
-//     %19:llvm<i64> = g.iconst [4]
-//     %p4:llvm<ptr> = g.ptr_add %p, %19
-//     %20:llvm<i64> = g.iconst [5]
-//     %p5:llvm<ptr> = g.ptr_add %p, %20
-//     %21:llvm<i64> = g.iconst [6]
-//     %p6:llvm<ptr> = g.ptr_add %p, %21
-//     %22:llvm<i64> = g.iconst [7]
-//     %p7:llvm<ptr> = g.ptr_add %p, %22
-//     %23:llvm<i64>, %24:state = g.load [align=1] %p, %0
-//     %25:llvm<i64> = g.bswap %23
-//     %26:state = g.state_join %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state
+//     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
+//     %3:state = g.state_join %2:state, %2:state, %2:state, %2:state, %2:state, %2:state, %2:state, %2:state
+//     %4:llvm<i64> = g.bswap %1
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
+//     %7:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %7
+//     %8:llvm<i64> = g.iconst [2]
+//     %9:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.iconst [3]
+//     %11:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %11
+//     %12:llvm<i64> = g.iconst [4]
+//     %13:llvm<i64> = g.iconst [4]
+//     %p4:llvm<ptr> = g.ptr_add %p, %13
+//     %14:llvm<i64> = g.iconst [5]
+//     %15:llvm<i64> = g.iconst [5]
+//     %p5:llvm<ptr> = g.ptr_add %p, %15
+//     %16:llvm<i64> = g.iconst [6]
+//     %17:llvm<i64> = g.iconst [6]
+//     %p6:llvm<ptr> = g.ptr_add %p, %17
+//     %18:llvm<i64> = g.iconst [7]
+//     %19:llvm<i64> = g.iconst [7]
+//     %p7:llvm<ptr> = g.ptr_add %p, %19
+//     %20:llvm<i64> = g.iconst [56]
+//     %21:llvm<i64> = g.iconst [48]
+//     %22:llvm<i64> = g.iconst [40]
+//     %23:llvm<i64> = g.iconst [32]
+//     %24:llvm<i64> = g.iconst [24]
+//     %25:llvm<i64> = g.iconst [16]
+//     %26:llvm<i64> = g.iconst [8]
 //     g.return
-//     > ^exit %26, %25
+//     > ^exit %3, %4
 //   ^exit(%27:state, %28:llvm<i64>):
 // }
 // ```
@@ -411,19 +411,19 @@ func @read_le32_mixed {
 // ```output
 // func @read_le32_mixed {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.iconst [24]
-//     %2:llvm<i64> = g.iconst [3]
-//     %3:llvm<i64> = g.iconst [16]
-//     %4:llvm<i64> = g.iconst [2]
+//     %1:llvm<i32>, %2:state = g.load [align=1] %p, %0
+//     %3:state = g.state_join %2:state, %2:state, %2:state
+//     %4:llvm<i64> = g.zext %1
 //     %5:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %5
-//     %6:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %6
-//     %7:llvm<i32>, %8:state = g.load [align=1] %p, %0
-//     %9:llvm<i64> = g.zext %7
-//     %10:state = g.state_join %8:state, %8:state, %8:state
+//     %6:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %6
+//     %7:llvm<i64> = g.iconst [3]
+//     %8:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i64> = g.iconst [16]
+//     %10:llvm<i64> = g.iconst [24]
 //     g.return
-//     > ^exit %10, %9
+//     > ^exit %3, %4
 //   ^exit(%11:state, %12:llvm<i64>):
 // }
 // ```

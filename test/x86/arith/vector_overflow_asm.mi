@@ -82,86 +82,93 @@ func @umul_v8i64 {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 56
 // 	.cfi_offset %rbx, -56
-// 	subq	$40, %rsp
-// 	.cfi_def_cfa_offset 96
-// 	movq	56(%rdx), %r8
-// 	movq	56(%rcx), %r9
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	movq	(%rdx), %r8
+// 	movq	(%rcx), %r9
 // 	movq	%r8, %rax
 // 	movq	%rdx, %r10
 // 	mulq	%r9
 // 	movq	%rax, %xmm0
-// 	movq	48(%r10), %r11
-// 	movq	48(%rcx), %rbx
+// 	movq	8(%r10), %r11
+// 	movq	8(%rcx), %rbx
 // 	movq	%r11, %rax
 // 	mulq	%rbx
 // 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movq	40(%r10), %r14
-// 	movq	40(%rcx), %r15
-// 	movq	%r14, %rax
-// 	mulq	%r15
-// 	movq	%rax, %xmm0
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movq	16(%r10), %r14
+// 	movq	24(%r10), %r15
 // 	movq	32(%r10), %r12
-// 	movq	32(%rcx), %r13
-// 	movq	%r12, %rax
-// 	mulq	%r13
-// 	movq	%rax, %xmm2
-// 	shufpd	$0, %xmm0, %xmm2
-// 	movq	24(%r10), %rbp
-// 	movq	%r8, (%rsp)
-// 	movq	24(%rcx), %r8
-// 	movq	%rbp, %rax
-// 	mulq	%r8
-// 	movq	%rax, %xmm0
-// 	movq	%r9, 8(%rsp)
-// 	movq	16(%r10), %r9
-// 	movq	%r11, 16(%rsp)
+// 	movq	40(%r10), %r13
+// 	movq	48(%r10), %rbp
+// 	movq	56(%r10), %r10
+// 	movq	%r11, (%rsp)
 // 	movq	16(%rcx), %r11
-// 	movq	%r9, %rax
+// 	movq	%rbx, 8(%rsp)
+// 	movq	24(%rcx), %rbx
+// 	movq	%rsi, 16(%rsp)
+// 	movq	32(%rcx), %rsi
+// 	movq	%r8, 24(%rsp)
+// 	movq	40(%rcx), %r8
+// 	movq	%r9, 32(%rsp)
+// 	movq	48(%rcx), %r9
+// 	movq	56(%rcx), %rcx
+// 	movups	%xmm0, (%rdi)
+// 	movq	%r14, %rax
 // 	mulq	%r11
-// 	movq	%rax, %xmm3
-// 	shufpd	$0, %xmm0, %xmm3
-// 	movq	%rbx, 24(%rsp)
-// 	movq	8(%r10), %rbx
-// 	movq	%r14, 32(%rsp)
-// 	movq	8(%rcx), %r14
-// 	movq	%rbx, %rax
-// 	mulq	%r14
 // 	movq	%rax, %xmm0
-// 	movq	(%r10), %rax
-// 	movq	(%rcx), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm4
-// 	shufpd	$0, %xmm0, %xmm4
-// 	movups	%xmm4, (%rdi)
-// 	movups	%xmm3, 16(%rdi)
-// 	movups	%xmm2, 32(%rdi)
-// 	movups	%xmm1, 48(%rdi)
-// 	seto	(%rsi)
-// 	movq	%rbx, %rax
-// 	mulq	%r14
-// 	seto	1(%rsi)
-// 	movq	%r9, %rax
-// 	mulq	%r11
-// 	seto	2(%rsi)
-// 	movq	%rbp, %rax
-// 	mulq	%r8
-// 	seto	3(%rsi)
+// 	movq	%r15, %rax
+// 	mulq	%rbx
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, 16(%rdi)
 // 	movq	%r12, %rax
-// 	mulq	%r13
-// 	seto	4(%rsi)
-// 	movq	32(%rsp), %rax
-// 	mulq	%r15
-// 	seto	5(%rsi)
+// 	mulq	%rsi
+// 	movq	%rax, %xmm0
+// 	movq	%r13, %rax
+// 	mulq	%r8
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, 32(%rdi)
+// 	movq	%rbp, %rax
+// 	mulq	%r9
+// 	movq	%rax, %xmm0
+// 	movq	%r10, %rax
+// 	mulq	%rcx
+// 	movq	%rax, 40(%rsp)
+// 	movq	24(%rsp), %rax
+// 	movq	32(%rsp), %rdx
+// 	mulq	%rdx
+// 	movq	40(%rsp), %rax
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, 48(%rdi)
 // 	movq	16(%rsp), %rax
-// 	movq	24(%rsp), %rcx
-// 	mulq	%rcx
-// 	seto	6(%rsi)
+// 	seto	(%rax)
+// 	movq	%rax, %rdi
 // 	movq	(%rsp), %rax
-// 	movq	8(%rsp), %rcx
+// 	movq	8(%rsp), %rdx
+// 	mulq	%rdx
+// 	seto	1(%rdi)
+// 	movq	%r14, %rax
+// 	mulq	%r11
+// 	seto	2(%rdi)
+// 	movq	%r15, %rax
+// 	mulq	%rbx
+// 	seto	3(%rdi)
+// 	movq	%r12, %rax
+// 	mulq	%rsi
+// 	seto	4(%rdi)
+// 	movq	%r13, %rax
+// 	mulq	%r8
+// 	seto	5(%rdi)
+// 	movq	%rbp, %rax
+// 	mulq	%r9
+// 	seto	6(%rdi)
+// 	movq	%r10, %rax
 // 	mulq	%rcx
-// 	seto	7(%rsi)
-// 	addq	$40, %rsp
+// 	seto	7(%rdi)
+// 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 56
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 48
@@ -201,19 +208,20 @@ func @smul_v2i64 {
 // 	movq	%xmm0, %rax
 // 	psrldq	$8, %xmm0
 // 	movq	%xmm0, %rcx
-// 	movaps	%xmm1, %xmm0
-// 	psrldq	$8, %xmm0
-// 	movq	%xmm0, %rdx
-// 	movq	%rcx, %r8
-// 	imulq	%rdx, %r8
-// 	movq	%r8, %xmm0
+// 	movq	%xmm1, %rdx
+// 	psrldq	$8, %xmm1
 // 	movq	%xmm1, %r8
-// 	imulq	%r8, %rax
-// 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movups	%xmm1, (%rdi)
+// 	movq	%rax, %r9
+// 	imulq	%rdx, %r9
+// 	movq	%r9, %xmm0
+// 	movq	%rcx, %r9
+// 	imulq	%r8, %r9
+// 	imulq	%rdx, %rax
+// 	movq	%r9, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, (%rdi)
 // 	seto	(%rsi)
-// 	imulq	%rdx, %rcx
+// 	imulq	%r8, %rcx
 // 	seto	1(%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -267,17 +275,19 @@ func @usub_v2i64 {
 // ```output
 // usub_v2i64:
 // 	.cfi_startproc
-// 	movq	8(%rdx), %rax
-// 	movq	(%rdx), %rdx
-// 	movq	8(%rcx), %r8
-// 	movq	(%rcx), %rcx
+// 	movq	(%rdx), %rax
+// 	movq	8(%rdx), %rdx
+// 	movq	(%rcx), %r8
+// 	movq	8(%rcx), %rcx
 // 	movq	%rax, %r9
 // 	subq	%r8, %r9
-// 	subq	%rcx, %rdx
-// 	movq	%rdx, (%rdi)
+// 	movq	%r9, (%rdi)
+// 	movq	%rdx, %r9
+// 	subq	%rcx, %r9
 // 	movq	%r9, 8(%rdi)
-// 	setb	(%rsi)
 // 	cmpq	%r8, %rax
+// 	setb	(%rsi)
+// 	cmpq	%rcx, %rdx
 // 	setb	1(%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -300,30 +310,30 @@ func @sadd_v2i64 {
 // ```output
 // sadd_v2i64:
 // 	.cfi_startproc
-// 	movq	8(%rdx), %rax
-// 	movq	(%rdx), %rdx
-// 	movq	8(%rcx), %r8
-// 	movq	(%rcx), %rcx
-// 	leaq	(%rdx,%rcx), %r9
+// 	movq	(%rdx), %rax
+// 	movq	8(%rdx), %rdx
+// 	movq	(%rcx), %r8
+// 	movq	8(%rcx), %rcx
+// 	leaq	(%rax,%r8), %r9
 // 	xorl	%r10d, %r10d
-// 	cmpq	%rdx, %r9
+// 	cmpq	%rax, %r9
 // 	movq	%r9, (%rdi)
 // 	setl	%r10b
-// 	xorl	%edx, %edx
-// 	testq	%rcx, %rcx
-// 	sets	%dl
-// 	xorl	%edx, %r10d
-// 	leaq	(%rax,%r8), %rcx
-// 	movq	%rcx, 8(%rdi)
-// 	xorl	%edx, %edx
-// 	cmpq	%rax, %rcx
-// 	movb	%r10b, (%rsi)
-// 	setl	%dl
 // 	xorl	%eax, %eax
 // 	testq	%r8, %r8
 // 	sets	%al
-// 	xorl	%eax, %edx
-// 	movb	%dl, 1(%rsi)
+// 	xorl	%eax, %r10d
+// 	leaq	(%rdx,%rcx), %rax
+// 	movq	%rax, 8(%rdi)
+// 	xorl	%edi, %edi
+// 	cmpq	%rdx, %rax
+// 	movb	%r10b, (%rsi)
+// 	setl	%dil
+// 	xorl	%eax, %eax
+// 	testq	%rcx, %rcx
+// 	sets	%al
+// 	xorl	%eax, %edi
+// 	movb	%dil, 1(%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -345,32 +355,32 @@ func @ssub_v2i64 {
 // ```output
 // ssub_v2i64:
 // 	.cfi_startproc
-// 	movq	8(%rdx), %rax
-// 	movq	(%rdx), %rdx
-// 	movq	8(%rcx), %r8
-// 	movq	(%rcx), %rcx
-// 	movq	%rdx, %r9
-// 	subq	%rcx, %r9
+// 	movq	(%rdx), %rax
+// 	movq	8(%rdx), %rdx
+// 	movq	(%rcx), %r8
+// 	movq	8(%rcx), %rcx
+// 	movq	%rax, %r9
+// 	subq	%r8, %r9
 // 	xorl	%r10d, %r10d
-// 	cmpq	%rdx, %r9
+// 	cmpq	%rax, %r9
 // 	movq	%r9, (%rdi)
 // 	setl	%r10b
-// 	xorl	%edx, %edx
-// 	testq	%rcx, %rcx
-// 	setg	%dl
-// 	xorl	%edx, %r10d
-// 	movq	%rax, %rcx
-// 	subq	%r8, %rcx
-// 	movq	%rcx, 8(%rdi)
-// 	xorl	%edx, %edx
-// 	cmpq	%rax, %rcx
-// 	movb	%r10b, (%rsi)
-// 	setl	%dl
 // 	xorl	%eax, %eax
 // 	testq	%r8, %r8
 // 	setg	%al
-// 	xorl	%eax, %edx
-// 	movb	%dl, 1(%rsi)
+// 	xorl	%eax, %r10d
+// 	movq	%rdx, %rax
+// 	subq	%rcx, %rax
+// 	movq	%rax, 8(%rdi)
+// 	xorl	%edi, %edi
+// 	cmpq	%rdx, %rax
+// 	movb	%r10b, (%rsi)
+// 	setl	%dil
+// 	xorl	%eax, %eax
+// 	testq	%rcx, %rcx
+// 	setg	%al
+// 	xorl	%eax, %edi
+// 	movb	%dil, 1(%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -398,8 +408,8 @@ func @uadd_v4i32 {
 // 	paddd	%xmm1, %xmm2
 // 	movups	%xmm2, (%rdi)
 // 	movups	.Lconst.uadd_v4i32.v128.80000000800000008000000080000000(%rip), %xmm1
-// 	xorps	%xmm1, %xmm2
 // 	xorps	%xmm1, %xmm0
+// 	xorps	%xmm1, %xmm2
 // 	pcmpgtd	%xmm2, %xmm0
 // 	packssdw	%xmm0, %xmm0
 // 	packsswb	%xmm0, %xmm0
@@ -434,19 +444,19 @@ func @usub_v4i32 {
 // ```output
 // usub_v4i32:
 // 	.cfi_startproc
-// 	movups	(%rdx), %xmm0
-// 	movups	(%rcx), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	psubd	%xmm1, %xmm2
+// 	movups	(%rcx), %xmm0
+// 	movups	(%rdx), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	psubd	%xmm0, %xmm2
 // 	movups	%xmm2, (%rdi)
 // 	movups	.Lconst.usub_v4i32.v128.80000000800000008000000080000000(%rip), %xmm2
 // 	xorps	%xmm2, %xmm0
 // 	xorps	%xmm2, %xmm1
-// 	pcmpgtd	%xmm0, %xmm1
-// 	packssdw	%xmm1, %xmm1
-// 	packsswb	%xmm1, %xmm1
-// 	andps	.Lconst.usub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
-// 	movss	%xmm1, (%rsi)
+// 	pcmpgtd	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
+// 	andps	.Lconst.usub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -601,57 +611,57 @@ func @smul_v4i32 {
 // ```output
 // smul_v4i32:
 // 	.cfi_startproc
-// 	movsd	(%rcx), %xmm0
-// 	movsd	8(%rcx), %xmm1
+// 	movsd	(%rdx), %xmm0
+// 	movsd	8(%rdx), %xmm1
 // 	xorps	%xmm2, %xmm2
 // 	xorps	%xmm3, %xmm3
 // 	pcmpgtd	%xmm0, %xmm3
 // 	punpckldq	%xmm3, %xmm0
-// 	movsd	(%rdx), %xmm3
+// 	movsd	(%rcx), %xmm3
 // 	xorps	%xmm4, %xmm4
 // 	pcmpgtd	%xmm3, %xmm4
 // 	punpckldq	%xmm4, %xmm3
-// 	movaps	%xmm3, %xmm4
+// 	movaps	%xmm0, %xmm4
 // 	psrlq	$32, %xmm4
-// 	pmuludq	%xmm0, %xmm4
-// 	movaps	%xmm3, %xmm5
-// 	pmuludq	%xmm0, %xmm5
-// 	psrlq	$32, %xmm0
-// 	pmuludq	%xmm0, %xmm3
-// 	paddq	%xmm4, %xmm3
-// 	movsd	8(%rdx), %xmm0
+// 	pmuludq	%xmm3, %xmm4
+// 	movaps	%xmm0, %xmm5
+// 	pmuludq	%xmm3, %xmm5
+// 	psrlq	$32, %xmm3
+// 	pmuludq	%xmm3, %xmm0
+// 	paddq	%xmm4, %xmm0
+// 	movsd	8(%rcx), %xmm3
 // 	xorps	%xmm4, %xmm4
 // 	pcmpgtd	%xmm1, %xmm4
 // 	punpckldq	%xmm4, %xmm1
-// 	pcmpgtd	%xmm0, %xmm2
-// 	punpckldq	%xmm2, %xmm0
+// 	pcmpgtd	%xmm3, %xmm2
+// 	punpckldq	%xmm2, %xmm3
+// 	movaps	%xmm3, %xmm2
+// 	psrlq	$32, %xmm2
+// 	movaps	%xmm1, %xmm4
+// 	pmuludq	%xmm2, %xmm4
 // 	movaps	%xmm1, %xmm2
 // 	psrlq	$32, %xmm2
-// 	movaps	%xmm0, %xmm4
-// 	pmuludq	%xmm2, %xmm4
-// 	movaps	%xmm0, %xmm2
-// 	psrlq	$32, %xmm2
-// 	pmuludq	%xmm1, %xmm2
+// 	pmuludq	%xmm3, %xmm2
 // 	paddq	%xmm2, %xmm4
-// 	pmuludq	%xmm1, %xmm0
-// 	psllq	$32, %xmm3
-// 	paddq	%xmm3, %xmm5
+// 	pmuludq	%xmm3, %xmm1
+// 	psllq	$32, %xmm0
+// 	paddq	%xmm0, %xmm5
 // 	psllq	$32, %xmm4
-// 	paddq	%xmm4, %xmm0
-// 	movaps	%xmm5, %xmm1
-// 	psrlq	$32, %xmm1
-// 	shufps	$136, %xmm0, %xmm5
+// 	paddq	%xmm4, %xmm1
+// 	movaps	%xmm5, %xmm0
 // 	psrlq	$32, %xmm0
-// 	shufps	$136, %xmm0, %xmm1
+// 	shufps	$136, %xmm1, %xmm5
+// 	psrlq	$32, %xmm1
+// 	shufps	$136, %xmm1, %xmm0
 // 	movups	%xmm5, (%rdi)
 // 	psrad	$31, %xmm5
-// 	pcmpeqd	%xmm5, %xmm1
-// 	pcmpeqd	%xmm0, %xmm0
-// 	xorps	%xmm0, %xmm1
-// 	packssdw	%xmm1, %xmm1
-// 	packsswb	%xmm1, %xmm1
-// 	andps	.Lconst.smul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
-// 	movss	%xmm1, (%rsi)
+// 	pcmpeqd	%xmm5, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
+// 	andps	.Lconst.smul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -813,53 +823,53 @@ func @smul_v16i8 {
 // ```output
 // smul_v16i8:
 // 	.cfi_startproc
-// 	xorps	%xmm0, %xmm0
-// 	movsd	(%rdx), %xmm1
+// 	movsd	(%rdx), %xmm0
+// 	xorps	%xmm1, %xmm1
 // 	xorps	%xmm2, %xmm2
-// 	pcmpgtb	%xmm1, %xmm2
-// 	punpcklbw	%xmm2, %xmm1
+// 	pcmpgtb	%xmm0, %xmm2
+// 	punpcklbw	%xmm2, %xmm0
 // 	movsd	(%rcx), %xmm2
 // 	xorps	%xmm3, %xmm3
 // 	pcmpgtb	%xmm2, %xmm3
 // 	punpcklbw	%xmm3, %xmm2
 // 	movsd	8(%rdx), %xmm3
-// 	pmullw	%xmm2, %xmm1
+// 	pmullw	%xmm2, %xmm0
 // 	xorps	%xmm2, %xmm2
 // 	pcmpgtb	%xmm3, %xmm2
 // 	punpcklbw	%xmm2, %xmm3
 // 	movsd	8(%rcx), %xmm2
-// 	pcmpgtb	%xmm2, %xmm0
-// 	punpcklbw	%xmm0, %xmm2
+// 	pcmpgtb	%xmm2, %xmm1
+// 	punpcklbw	%xmm1, %xmm2
 // 	pmullw	%xmm2, %xmm3
-// 	movaps	%xmm1, %xmm0
-// 	psllw	$8, %xmm0
-// 	psraw	$8, %xmm0
-// 	packsswb	%xmm0, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	packsswb	%xmm1, %xmm1
 // 	movaps	%xmm3, %xmm2
 // 	psllw	$8, %xmm2
 // 	psraw	$8, %xmm2
 // 	packsswb	%xmm2, %xmm2
-// 	punpcklqdq	%xmm2, %xmm0
-// 	movups	%xmm0, (%rdi)
-// 	psrlw	$8, %xmm1
-// 	psllw	$8, %xmm1
-// 	psraw	$8, %xmm1
-// 	packsswb	%xmm1, %xmm1
+// 	punpcklqdq	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	psrlw	$8, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	psrlw	$8, %xmm3
 // 	psllw	$8, %xmm3
 // 	psraw	$8, %xmm3
 // 	packsswb	%xmm3, %xmm3
-// 	punpcklqdq	%xmm3, %xmm1
-// 	psrlw	$7, %xmm0
+// 	punpcklqdq	%xmm3, %xmm0
+// 	psrlw	$7, %xmm1
 // 	movups	.Lconst.smul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm2
-// 	andps	%xmm2, %xmm0
-// 	xorps	%xmm2, %xmm0
-// 	psubb	%xmm2, %xmm0
-// 	pcmpeqb	%xmm0, %xmm1
-// 	pcmpeqd	%xmm0, %xmm0
-// 	xorps	%xmm0, %xmm1
 // 	andps	%xmm2, %xmm1
-// 	movups	%xmm1, (%rsi)
+// 	xorps	%xmm2, %xmm1
+// 	psubb	%xmm2, %xmm1
+// 	pcmpeqb	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	movups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -966,49 +976,62 @@ func @umul_v8i64_lane0 {
 // ```output
 // umul_v8i64_lane0:
 // 	.cfi_startproc
-// 	movq	56(%rsi), %rax
-// 	movq	56(%rdx), %rcx
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	8(%rsi), %rax
+// 	movq	8(%rdx), %rcx
 // 	movq	%rdx, %r8
 // 	mulq	%rcx
-// 	movq	%rax, %xmm0
-// 	movq	48(%rsi), %rax
-// 	movq	48(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movq	40(%rsi), %rax
-// 	movq	40(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm0
-// 	movq	32(%rsi), %rax
-// 	movq	32(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm2
-// 	shufpd	$0, %xmm0, %xmm2
-// 	movq	24(%rsi), %rax
-// 	movq	24(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm0
+// 	movq	%rax, %rcx
 // 	movq	16(%rsi), %rax
-// 	movq	16(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm3
-// 	shufpd	$0, %xmm0, %xmm3
-// 	movq	8(%rsi), %rax
-// 	movq	8(%r8), %rcx
-// 	mulq	%rcx
-// 	movq	%rax, %xmm0
+// 	movq	16(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rax, %r9
+// 	movq	24(%rsi), %rax
+// 	movq	24(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rax, %r10
+// 	movq	32(%rsi), %rax
+// 	movq	32(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rax, %r11
+// 	movq	40(%rsi), %rax
+// 	movq	40(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rax, (%rsp)
+// 	movq	48(%rsi), %rax
+// 	movq	48(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rcx, %xmm0
+// 	movq	%rax, %rcx
+// 	movq	56(%rsi), %rax
+// 	movq	56(%r8), %rdx
+// 	mulq	%rdx
+// 	movq	%rax, %rdx
 // 	movq	(%rsi), %rax
 // 	movq	(%r8), %r8
+// 	movq	%rdx, %rsi
 // 	mulq	%r8
-// 	movq	%rax, %xmm4
-// 	shufpd	$0, %xmm0, %xmm4
-// 	movups	%xmm4, (%rdi)
-// 	movups	%xmm3, 16(%rdi)
-// 	movups	%xmm2, 32(%rdi)
-// 	movups	%xmm1, 48(%rdi)
+// 	movq	%rax, %xmm1
+// 	movq	%r9, %xmm2
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movq	%r10, %xmm0
+// 	shufpd	$0, %xmm0, %xmm2
+// 	movups	%xmm1, (%rdi)
+// 	movups	%xmm2, 16(%rdi)
+// 	movq	%r11, %xmm0
+// 	movq	(%rsp), %rax
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, 32(%rdi)
+// 	movq	%rcx, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	%xmm0, 48(%rdi)
 // 	seto	%al
 // 	movzbl	%al, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

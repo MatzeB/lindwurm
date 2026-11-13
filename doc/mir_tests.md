@@ -345,7 +345,9 @@ SSA definitions and uses have LLVM spelling: `%x`, `%neg`, and `%"two words"`.
 User names retain their spelling; unnamed values, including state values, are
 numbered `%0`, `%1`, and so on in definition order across the function's blocks.
 The printer assigns numbers before walking uses, so forward references do not
-affect numbering. A pass can change numbering when it changes definition order.
+affect numbering. For a function that is not scheduled, the definition order is
+the one the graph gives (doc/mir_syntax.md), not that of the operation lists,
+so a pass changes numbering only when it changes what is computed.
 
 The `%` sigil is reserved for SSA values, `$` introduces register operands and
 symbolic constants, and `@` names globals. Register constraints in type positions

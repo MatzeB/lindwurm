@@ -137,15 +137,15 @@ func @load_positive_v4f64 {
 // ```output
 // load_positive_v4f64:
 // 	.cfi_startproc
-// 	vmovups	16(%rsi), %xmm0
-// 	vmovups	(%rsi), %xmm1
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	16(%rsi), %xmm1
 // 	vxorps	%xmm2, %xmm2, %xmm2
 // 	vcmppd	$1, %xmm0, %xmm2, %xmm0
 // 	vcmppd	$1, %xmm1, %xmm2, %xmm2
-// 	vmaskmovpd	(%rdi), %xmm2, %xmm2
-// 	vmaskmovpd	16(%rdi), %xmm0, %xmm0
-// 	vmovups	%xmm2, (%rdx)
-// 	vmovups	%xmm0, 16(%rdx)
+// 	vmaskmovpd	(%rdi), %xmm0, %xmm0
+// 	vmaskmovpd	16(%rdi), %xmm2, %xmm2
+// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	%xmm2, 16(%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```

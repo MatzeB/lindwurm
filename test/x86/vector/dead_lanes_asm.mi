@@ -91,29 +91,29 @@ func @toffoli_v3 {
 // toffoli_v3:
 // 	movq	(%rdi), %rax
 // 	andnq	%rsi, %rax, %rcx
-// 	movq	48(%rdi), %rcx
+// 	movq	16(%rdi), %rcx
 // 	movq	32(%rdi), %r8
-// 	movq	16(%rdi), %r9
+// 	movq	48(%rdi), %r9
 // 	jne	.LBB0_2
 // 	xorq	%rdx, %rax
 // 	movq	%rax, (%rdi)
 // .LBB0_2:
-// 	andnq	%rsi, %r9, %rax
+// 	andnq	%rsi, %rcx, %rax
 // 	jne	.LBB0_4
-// 	xorq	%rdx, %r9
-// 	movq	%r9, 16(%rdi)
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, 16(%rdi)
 // .LBB0_4:
 // 	andnq	%rsi, %r8, %rax
 // 	jne	.LBB0_6
 // 	xorq	%rdx, %r8
 // 	movq	%r8, 32(%rdi)
 // .LBB0_6:
-// 	andnq	%rsi, %rcx, %rsi
+// 	andnq	%rsi, %r9, %rsi
 // 	je	.LBB0_8
 // 	retq
 // .LBB0_8:
-// 	xorq	%rdx, %rcx
-// 	movq	%rcx, 48(%rdi)
+// 	xorq	%rdx, %r9
+// 	movq	%r9, 48(%rdi)
 // 	retq
 // ```
 func @toffoli_two {
@@ -165,23 +165,23 @@ func @toffoli_two {
 }
 // ```output
 // toffoli_two:
-// 	movq	16(%rdi), %rax
-// 	movq	(%rdi), %rcx
-// 	movq	%rcx, %r8
+// 	movq	(%rdi), %rax
+// 	movq	16(%rdi), %rcx
+// 	movq	%rax, %r8
 // 	andq	%rsi, %r8
 // 	cmpq	%rsi, %r8
 // 	jne	.LBB1_2
-// 	xorq	%rdx, %rcx
-// 	movq	%rcx, (%rdi)
+// 	xorq	%rdx, %rax
+// 	movq	%rax, (%rdi)
 // .LBB1_2:
-// 	movq	%rax, %rcx
-// 	andq	%rsi, %rcx
-// 	cmpq	%rsi, %rcx
+// 	movq	%rcx, %rax
+// 	andq	%rsi, %rax
+// 	cmpq	%rsi, %rax
 // 	je	.LBB1_4
 // 	retq
 // .LBB1_4:
-// 	xorq	%rdx, %rax
-// 	movq	%rax, 16(%rdi)
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, 16(%rdi)
 // 	retq
 // ```
 func @unread {

@@ -33,10 +33,9 @@ func @to_bytes {
 // ```output
 // to_bytes:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -66,10 +65,9 @@ func @to_shorts {
 // ```output
 // to_shorts:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -99,10 +97,9 @@ func @to_ints {
 // ```output
 // to_ints:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -132,10 +129,9 @@ func @to_words {
 // ```output
 // to_words:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -165,10 +161,9 @@ func @to_floats {
 // ```output
 // to_floats:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -198,10 +193,9 @@ func @to_doubles {
 // ```output
 // to_doubles:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -234,16 +228,16 @@ func @sum_bytes {
 // ```output
 // sum_bytes:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movq	%rcx, %xmm0
-// 	movq	%rdx, %xmm2
-// 	shufpd	$0, %xmm0, %xmm2
-// 	paddb	%xmm2, %xmm1
-// 	movq	%xmm1, %rax
-// 	psrldq	$8, %xmm1
-// 	movq	%xmm1, %rdx
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	movq	%rdx, %xmm1
+// 	movq	%rcx, %xmm2
+// 	shufpd	$0, %xmm2, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -261,13 +255,13 @@ func @reverse_ints {
 // ```output
 // reverse_ints:
 // 	.cfi_startproc
-// 	movq	%rsi, %xmm0
-// 	movq	%rdi, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	pshufd	$27, %xmm1, %xmm1
-// 	movq	%xmm1, %rax
-// 	psrldq	$8, %xmm1
-// 	movq	%xmm1, %rdx
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	pshufd	$27, %xmm0, %xmm0
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -304,9 +298,9 @@ func @clear_mask_bit {
 // ```output
 // clear_mask_bit:
 // 	.cfi_startproc
+// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	andl	$1, %eax
-// 	xorl	%edx, %edx
 // 	orl	%edx, %eax
 // 	movq	%rdi, %rcx
 // 	shrl	$1, %ecx
@@ -947,12 +941,11 @@ func @constant_vector {
 // ```output
 // constant_vector:
 // 	.cfi_startproc
-// 	movabsq	$81985529216486895, %rax
-// 	movq	%rax, %xmm0
 // 	movabsq	$18364758544493064720, %rax
+// 	movq	%rax, %xmm0
+// 	movabsq	$81985529216486895, %rax
 // 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	shufpd	$0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -989,8 +982,8 @@ func @nested_constant {
 // 	.cfi_startproc
 // 	movups	.Lconst.nested_constant.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
 // 	movq	%xmm0, %rax
-// 	psrldq	$8, %xmm0
 // 	movq	%rax, %xmm1
+// 	psrldq	$8, %xmm0
 // 	movq	%xmm0, %rax
 // 	movq	%rax, %xmm0
 // 	shufpd	$0, %xmm0, %xmm1

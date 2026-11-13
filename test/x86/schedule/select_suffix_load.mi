@@ -42,21 +42,21 @@ func @list_sum {
 // func @list_sum {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-//     %1:llvm<float> = g.fconst [0x0p+0]
-//     %2:llvm<i64> = g.iconst [8]
-//     %3:llvm<ptr> = g.constant [constant="ptr null"]
-//     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
+//     %1:llvm<ptr> = g.constant [constant="ptr null"]
+//     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %1
+//     %2:llvm<float> = g.fconst [0x0p+0]
+//     %3:llvm<i64> = g.iconst [8]
 //     g.br %empty
-//     > ^exit %0, %1
+//     > ^exit %0, %2
 //     > ^loop.preheader %0
 //   ^loop.preheader(%4:state):
 //     g.br
-//     > ^loop %4, %start, %1
+//     > ^loop %4, %start, %2
 //   ^loop(%5:state, %p:llvm<ptr>, %sum:llvm<float>):
-//     %field:llvm<ptr> = g.ptr_add %p, %2
+//     %field:llvm<ptr> = g.ptr_add %p, %3
 //     %value:llvm<i64>, %6:state = g.load %field, %5
-//     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
 //     %7:state = g.state_join %5:state, %6:state
+//     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
 //     %8:llvm<i1> = g.freeze %matches
 //     g.br %8
 //     > ^select.true %7
@@ -67,8 +67,8 @@ func @list_sum {
 //     > ^select.end %9, %added
 //   ^select.end(%10:state, %chosen:llvm<float>):
 //     %next:llvm<ptr>, %11:state = g.load %p, %10
-//     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
 //     %12:state = g.state_join %10:state, %11:state
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %1
 //     g.br %done
 //     > ^loop.loopexit %12
 //     > ^loop %12, %next, %chosen

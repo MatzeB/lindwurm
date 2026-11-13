@@ -31,14 +31,14 @@ func @merged_comparisons {
 // ```output
 // func @merged_comparisons {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.state_join %13:state, %11:state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %2:x.gr64
-//     %13:state, %14:x.eflags = x.CMP32mr [(#2)] %0:state, %12:x.gr64<sub_32bit>, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %14:x.eflags
-//     > ^same %10
-//     > ^differ %10
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %2:x.gr64
+//     %12:state, %13:x.eflags = x.CMP32mr [(#2)] %0:state, %11:x.gr64<sub_32bit>, %1:x.gr64
+//     %14:state = g.state_join %12:state, %10:state
+//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
+//     > ^same %14
+//     > ^differ %14
 //   ^differ(%15:state):
-//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.greater_equal] %14:x.eflags
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.greater_equal] %13:x.eflags
 //     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
 //     x.RET64
 //     > ^exit %15, %17, %3, %4, %5, %6, %7, %8, %9

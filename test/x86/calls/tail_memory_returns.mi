@@ -49,16 +49,16 @@ func @tail_memset {
 //     > ^clear %0
 //     > ^call %0
 //   ^clear(%4:state):
-//     %5:llvm<i32> = g.iconst [0]
-//     %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 0, i32 0>"]
-//     %7:state = g.store [align=8] %6, %out, %4
-//     %8:llvm<i64> = g.iconst [0]
-//     %9:llvm<i64> = g.iconst [16]
-//     %10:llvm<ptr> = g.ptr_add %out, %9
-//     %11:state = g.store [align=8] %8, %10, %4
-//     %12:state = g.state_join %7:state, %11:state
+//     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 0, i32 0>"]
+//     %6:state = g.store [align=8] %5, %out, %4
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [16]
+//     %9:llvm<ptr> = g.ptr_add %out, %8
+//     %10:state = g.store [align=8] %7, %9, %4
+//     %11:state = g.state_join %6:state, %10:state
+//     %12:llvm<i32> = g.iconst [0]
 //     g.return
-//     > ^exit %12
+//     > ^exit %11
 //   ^call(%13:state):
 //     %14:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %13
 //     g.br
@@ -104,18 +104,18 @@ func @tail_masked_store {
 // func @tail_masked_store {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
-//     %slow:llvm<ptr> = g.global [@slow]
-//     %1:llvm<i32> = g.iconst [4]
-//     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
-//     %3:llvm<i64> = g.iconst [1]
-//     %4:llvm<i64> = g.iconst [0]
-//     %5:llvm<<2 x i1>> = g.poison
-//     %6:llvm<i32> = g.iconst [1]
+//     %1:llvm<<2 x i1>> = g.poison
 //     %first:llvm<i1> = g.trunc %bits
-//     %shift:llvm<i32> = g.lshr %bits, %6
+//     %2:llvm<i64> = g.iconst [0]
+//     %partial:llvm<<2 x i1>> = g.insert_element %1, %first, %2
+//     %3:llvm<i32> = g.iconst [1]
+//     %shift:llvm<i32> = g.lshr %bits, %3
 //     %second:llvm<i1> = g.trunc %shift
-//     %partial:llvm<<2 x i1>> = g.insert_element %5, %first, %4
-//     %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %3
+//     %4:llvm<i64> = g.iconst [1]
+//     %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %4
+//     %slow:llvm<ptr> = g.global [@slow]
+//     %5:llvm<i32> = g.iconst [4]
+//     %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %fast
 //     > ^store %0
 //     > ^call %0
@@ -139,10 +139,10 @@ func @tail_masked_store {
 //     > ^masked.lane1 %14
 //     > ^masked.end %14
 //   ^masked.lane1(%18:state):
-//     %19:llvm<i64> = g.iconst [4]
-//     %20:llvm<ptr> = g.ptr_add %out, %19
-//     %21:llvm<i32> = g.iconst [22]
-//     %22:state = g.store [align=4] %21, %20, %18
+//     %19:llvm<i32> = g.iconst [22]
+//     %20:llvm<i64> = g.iconst [4]
+//     %21:llvm<ptr> = g.ptr_add %out, %20
+//     %22:state = g.store [align=4] %19, %21, %18
 //     g.br
 //     > ^masked.end %22
 //   ^masked.end(%23:state):
@@ -192,13 +192,13 @@ func @tail_memcmp {
 //     > ^call %0
 //   ^compare(%2:state):
 //     %3:llvm<i8>, %4:state = g.load [align=1] %left, %2
-//     %5:llvm<i32> = g.zext %3
-//     %6:llvm<i8>, %7:state = g.load [align=1] %right, %2
-//     %8:llvm<i32> = g.zext %6
-//     %9:llvm<i32> = g.sub %5, %8
-//     %10:state = g.state_join %4:state, %7:state
+//     %5:llvm<i8>, %6:state = g.load [align=1] %right, %2
+//     %7:state = g.state_join %4:state, %6:state
+//     %8:llvm<i32> = g.zext %3
+//     %9:llvm<i32> = g.zext %5
+//     %10:llvm<i32> = g.sub %8, %9
 //     g.br
-//     > ^done %10, %9
+//     > ^done %7, %10
 //   ^call(%11:state):
 //     %other:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %other_compare, %left, %right, %11
 //     g.br

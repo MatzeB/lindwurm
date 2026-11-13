@@ -30,16 +30,16 @@ func @high_first {
 // ```output
 // func @high_first {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.iconst [32]
-//     %2:llvm<i64> = g.iconst [4]
-//     %3:llvm<i32> = g.iconst [-1]
-//     %ph:llvm<ptr> = g.ptr_add %p, %2
-//     %4:llvm<i64>, %5:state = g.load [align=4] %p, %0
-//     %6:llvm<i64> = g.iconst [-1]
-//     %7:llvm<i64> = g.xor %4, %6
-//     %8:state = g.state_join %5:state, %5:state
+//     %1:llvm<i64>, %2:state = g.load [align=4] %p, %0
+//     %3:state = g.state_join %2:state, %2:state
+//     %4:llvm<i64> = g.iconst [-1]
+//     %5:llvm<i64> = g.xor %1, %4
+//     %6:llvm<i64> = g.iconst [4]
+//     %ph:llvm<ptr> = g.ptr_add %p, %6
+//     %7:llvm<i32> = g.iconst [-1]
+//     %8:llvm<i64> = g.iconst [32]
 //     g.return
-//     > ^exit %8, %7
+//     > ^exit %3, %5
 //   ^exit(%9:state, %10:llvm<i64>):
 // }
 // ```
@@ -65,21 +65,21 @@ func @low_first {
 // ```output
 // func @low_first {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.iconst [32]
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
 //     %2:llvm<i64> = g.iconst [4]
-//     %3:llvm<i32> = g.iconst [-1]
 //     %ph:llvm<ptr> = g.ptr_add %p, %2
-//     %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
-//     %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
-//     %nlo:llvm<i32> = g.xor %lo, %3
-//     %nhi:llvm<i32> = g.xor %hi, %3
+//     %hi:llvm<i32>, %3:state = g.load [align=4] %ph, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i32> = g.iconst [-1]
+//     %nhi:llvm<i32> = g.xor %hi, %5
 //     %zhi:llvm<i64> = g.zext %nhi
-//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+//     %6:llvm<i64> = g.iconst [32]
+//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %6
+//     %nlo:llvm<i32> = g.xor %lo, %5
 //     %zlo:llvm<i64> = g.zext %nlo
 //     %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
-//     %6:state = g.state_join %4:state, %5:state
 //     g.return
-//     > ^exit %6, %r
+//     > ^exit %4, %r
 //   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```

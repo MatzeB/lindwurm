@@ -34,11 +34,11 @@ func @times_255 {
 // ```output
 // func @times_255 {
 //   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+//     %s:llvm<i32> = g.add %x, %q
+//     %t:llvm<i8> = g.trunc %s
 //     %1:llvm<i32> = g.iconst [255]
 //     %2:llvm<i32> = g.iconst [-1]
 //     %3:llvm<i32> = g.iconst [0]
-//     %s:llvm<i32> = g.add %x, %q
-//     %t:llvm<i8> = g.trunc %s
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%4:state, %5:llvm<i8>):
@@ -57,13 +57,13 @@ func @times_254 {
 // ```output
 // func @times_254 {
 //   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [254]
-//     %2:llvm<i32> = g.iconst [-2]
-//     %3:llvm<i32> = g.iconst [1]
-//     %4:llvm<i32> = g.shl %q, %3
-//     %5:llvm<i32> = g.iconst [0]
-//     %s:llvm<i32> = g.sub %x, %4
+//     %1:llvm<i32> = g.iconst [1]
+//     %2:llvm<i32> = g.shl %q, %1
+//     %s:llvm<i32> = g.sub %x, %2
 //     %t:llvm<i8> = g.trunc %s
+//     %3:llvm<i32> = g.iconst [254]
+//     %4:llvm<i32> = g.iconst [-2]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%6:state, %7:llvm<i8>):
@@ -85,11 +85,11 @@ func @times_255_flagged {
 // ```output
 // func @times_255_flagged {
 //   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+//     %s:llvm<i32> = g.add %x, %q
+//     %t:llvm<i8> = g.trunc %s
 //     %1:llvm<i32> = g.iconst [255]
 //     %2:llvm<i32> = g.iconst [-1]
 //     %3:llvm<i32> = g.iconst [0]
-//     %s:llvm<i32> = g.add %x, %q
-//     %t:llvm<i8> = g.trunc %s
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%4:state, %5:llvm<i8>):
@@ -113,14 +113,14 @@ func @remainder_255 {
 // ```output
 // func @remainder_255 {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [255]
+//     %1:llvm<i32> = g.freeze %x
 //     %2:state = g.arbitrary_state
-//     %3:llvm<i32> = g.freeze %x
-//     %4:llvm<i32> = g.udiv %3, %1, %2
+//     %3:llvm<i32> = g.iconst [255]
+//     %4:llvm<i32> = g.udiv %1, %3, %2
+//     %r:llvm<i32> = g.add %1, %4
+//     %t:llvm<i8> = g.trunc %r
 //     %5:llvm<i32> = g.iconst [-1]
 //     %6:llvm<i32> = g.iconst [0]
-//     %r:llvm<i32> = g.add %3, %4
-//     %t:llvm<i8> = g.trunc %r
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%7:state, %8:llvm<i8>):
@@ -140,15 +140,15 @@ func @remainder_255_extended {
 // ```output
 // func @remainder_255_extended {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [255]
+//     %1:llvm<i32> = g.freeze %x
 //     %2:state = g.arbitrary_state
-//     %3:llvm<i32> = g.freeze %x
-//     %4:llvm<i32> = g.udiv %3, %1, %2
-//     %5:llvm<i32> = g.iconst [-1]
-//     %6:llvm<i32> = g.iconst [0]
-//     %r:llvm<i32> = g.add %3, %4
+//     %3:llvm<i32> = g.iconst [255]
+//     %4:llvm<i32> = g.udiv %1, %3, %2
+//     %r:llvm<i32> = g.add %1, %4
 //     %t:llvm<i8> = g.trunc %r
 //     %e:llvm<i32> = g.zext %t
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %e
 //   ^exit(%7:state, %8:llvm<i32>):
@@ -168,14 +168,14 @@ func @signed_remainder_65535 {
 // ```output
 // func @signed_remainder_65535 {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [65535]
+//     %1:llvm<i32> = g.freeze %x
 //     %2:state = g.arbitrary_state
-//     %3:llvm<i32> = g.freeze %x
-//     %4:llvm<i32> = g.sdiv %3, %1, %2
+//     %3:llvm<i32> = g.iconst [65535]
+//     %4:llvm<i32> = g.sdiv %1, %3, %2
+//     %r:llvm<i32> = g.add %1, %4
+//     %t:llvm<i16> = g.trunc %r
 //     %5:llvm<i32> = g.iconst [-1]
 //     %6:llvm<i32> = g.iconst [0]
-//     %r:llvm<i32> = g.add %3, %4
-//     %t:llvm<i16> = g.trunc %r
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%7:state, %8:llvm<i16>):
@@ -196,9 +196,9 @@ func @remainder_7 {
 // ```output
 // func @remainder_7 {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [7]
-//     %2:state = g.arbitrary_state
-//     %r:llvm<i32> = g.urem %x, %1, %2
+//     %1:state = g.arbitrary_state
+//     %2:llvm<i32> = g.iconst [7]
+//     %r:llvm<i32> = g.urem %x, %2, %1
 //     %t:llvm<i8> = g.trunc [flags=("nuw")] %r
 //     g.return
 //     > ^exit %0, %t
@@ -217,9 +217,9 @@ func @remainder_whole {
 // ```output
 // func @remainder_whole {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [255]
-//     %2:state = g.arbitrary_state
-//     %r:llvm<i32> = g.urem %x, %1, %2
+//     %1:state = g.arbitrary_state
+//     %2:llvm<i32> = g.iconst [255]
+//     %r:llvm<i32> = g.urem %x, %2, %1
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%3:state, %4:llvm<i32>):
@@ -243,14 +243,14 @@ func @remainder_shares_quotient {
 // ```output
 // func @remainder_shares_quotient {
 //   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [255]
-//     %2:state = g.arbitrary_state
-//     %q:llvm<i32> = g.udiv %x, %1, %2
+//     %1:state = g.arbitrary_state
+//     %2:llvm<i32> = g.iconst [255]
+//     %q:llvm<i32> = g.udiv %x, %2, %1
 //     %3:state = g.store %q, %p, %0
-//     %4:llvm<i32> = g.iconst [-1]
-//     %5:llvm<i32> = g.iconst [0]
 //     %r:llvm<i32> = g.add %x, %q
 //     %t:llvm<i8> = g.trunc %r
+//     %4:llvm<i32> = g.iconst [-1]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %3, %t
 //   ^exit(%6:state, %7:llvm<i8>):
@@ -271,15 +271,15 @@ func @remainder_exact_quotient {
 // ```output
 // func @remainder_exact_quotient {
 //   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [255]
-//     %2:state = g.arbitrary_state
-//     %q:llvm<i32> = g.udiv [flags=("exact")] %x, %1, %2
+//     %1:state = g.arbitrary_state
+//     %2:llvm<i32> = g.iconst [255]
+//     %q:llvm<i32> = g.udiv [flags=("exact")] %x, %2, %1
 //     %3:state = g.store %q, %p, %0
-//     %4:llvm<i32> = g.udiv %x, %1, %2
-//     %5:llvm<i32> = g.iconst [-1]
-//     %6:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.udiv %x, %2, %1
 //     %r:llvm<i32> = g.add %x, %4
 //     %t:llvm<i8> = g.trunc %r
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %3, %t
 //   ^exit(%7:state, %8:llvm<i8>):
@@ -300,11 +300,11 @@ func @signed_remainder_257 {
 // ```output
 // func @signed_remainder_257 {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [257]
+//     %1:llvm<i32> = g.freeze %x
 //     %2:state = g.arbitrary_state
-//     %3:llvm<i32> = g.freeze %x
-//     %4:llvm<i32> = g.sdiv %3, %1, %2
-//     %r:llvm<i32> = g.sub %3, %4
+//     %3:llvm<i32> = g.iconst [257]
+//     %4:llvm<i32> = g.sdiv %1, %3, %2
+//     %r:llvm<i32> = g.sub %1, %4
 //     %t:llvm<i8> = g.trunc %r
 //     g.return
 //     > ^exit %0, %t
@@ -324,9 +324,9 @@ func @remainder_768 {
 // ```output
 // func @remainder_768 {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [768]
-//     %2:state = g.arbitrary_state
 //     %t:llvm<i8> = g.trunc %x
+//     %1:state = g.arbitrary_state
+//     %2:llvm<i32> = g.iconst [768]
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%3:state, %4:llvm<i8>):
@@ -348,17 +348,17 @@ func @remainder_frozen {
 // ```output
 // func @remainder_frozen {
 //   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [255]
-//     %2:state = g.arbitrary_state
 //     %f:llvm<i32> = g.freeze %x
-//     %3:state = g.store %f, %p, %0
-//     %4:llvm<i32> = g.udiv %f, %1, %2
-//     %5:llvm<i32> = g.iconst [-1]
-//     %6:llvm<i32> = g.iconst [0]
+//     %1:state = g.store %f, %p, %0
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.iconst [255]
+//     %4:llvm<i32> = g.udiv %f, %3, %2
 //     %r:llvm<i32> = g.add %f, %4
 //     %t:llvm<i8> = g.trunc %r
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
 //     g.return
-//     > ^exit %3, %t
+//     > ^exit %1, %t
 //   ^exit(%7:state, %8:llvm<i8>):
 // }
 // ```

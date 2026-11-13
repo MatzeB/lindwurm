@@ -38,18 +38,18 @@ func @forked_reads {
 // ```output
 // func @forked_reads {
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-//     %1:llvm<i64> = g.iconst [32]
-//     %2:llvm<i64> = g.iconst [4]
-//     %3:llvm<i64> = g.iconst [4]
-//     %pa:llvm<ptr> = g.ptr_add %p, %3
-//     %4:llvm<i64> = g.iconst [4]
-//     %pb:llvm<ptr> = g.ptr_add %q, %4
-//     %5:llvm<i64>, %6:state = g.load [align=4] %p, %0
-//     %7:llvm<i64>, %8:state = g.load [align=4] %q, %0
-//     %9:llvm<i64> = g.xor %5, %7
-//     %10:state = g.state_join %6:state, %8:state, %6:state, %8:state
+//     %1:llvm<i64>, %2:state = g.load [align=4] %p, %0
+//     %3:llvm<i64>, %4:state = g.load [align=4] %q, %0
+//     %5:state = g.state_join %2:state, %4:state, %2:state, %4:state
+//     %6:llvm<i64> = g.xor %1, %3
+//     %7:llvm<i64> = g.iconst [4]
+//     %8:llvm<i64> = g.iconst [4]
+//     %pa:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i64> = g.iconst [4]
+//     %pb:llvm<ptr> = g.ptr_add %q, %9
+//     %10:llvm<i64> = g.iconst [32]
 //     g.return
-//     > ^exit %10, %9
+//     > ^exit %5, %6
 //   ^exit(%11:state, %12:llvm<i64>):
 // }
 // ```
@@ -72,19 +72,19 @@ func @disjoint_store_between {
 // ```output
 // func @disjoint_store_between {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [0]
-//     %2:llvm<i64> = g.iconst [4]
-//     %3:llvm<i64> = g.iconst [8]
-//     %4:llvm<i64> = g.iconst [8]
-//     %pv:llvm<ptr> = g.ptr_add %p, %4
-//     %5:state = g.store [align=4] %v, %pv, %0
-//     %6:llvm<i64> = g.iconst [4]
-//     %ph:llvm<ptr> = g.ptr_add %p, %6
-//     %7:llvm<i64>, %8:state = g.load [align=4] %p, %5
-//     %9:llvm<i64> = g.iconst [0]
-//     %10:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
+//     %1:llvm<i64> = g.iconst [8]
+//     %pv:llvm<ptr> = g.ptr_add %p, %1
+//     %2:state = g.store [align=4] %v, %pv, %0
+//     %3:llvm<i64>, %4:state = g.load [align=4] %p, %2
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i1> = g.icmp [pred=$g.eq] %3, %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<i64> = g.iconst [4]
+//     %9:llvm<i64> = g.iconst [4]
+//     %ph:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i32> = g.iconst [0]
 //     g.return
-//     > ^exit %8, %10
+//     > ^exit %4, %6
 //   ^exit(%11:state, %12:llvm<i1>):
 // }
 // ```
@@ -107,19 +107,19 @@ func @aliased_store_between {
 // ```output
 // func @aliased_store_between {
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.iconst [32]
-//     %2:llvm<i64> = g.iconst [4]
-//     %lo:llvm<i32>, %3:state = g.load [align=4] %p, %0
-//     %4:state = g.store [align=4] %v, %q, %3
-//     %5:llvm<i64> = g.iconst [4]
-//     %ph:llvm<ptr> = g.ptr_add %p, %5
-//     %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %4
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %2:state = g.store [align=4] %v, %q, %1
+//     %3:llvm<i64> = g.iconst [4]
+//     %ph:llvm<ptr> = g.ptr_add %p, %3
+//     %hi:llvm<i32>, %4:state = g.load [align=4] %ph, %2
 //     %zhi:llvm<i64> = g.zext %hi
-//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+//     %5:llvm<i64> = g.iconst [32]
+//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %5
 //     %zlo:llvm<i64> = g.zext %lo
 //     %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+//     %6:llvm<i64> = g.iconst [4]
 //     g.return
-//     > ^exit %6, %r
+//     > ^exit %4, %r
 //   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```
@@ -193,22 +193,22 @@ func @forked_state {
 // ```output
 // func @forked_state {
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.iconst [32]
-//     %2:llvm<i64> = g.iconst [4]
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %2:state = g.store [align=4] %v, %q, %1
 //     %3:llvm<i64> = g.iconst [8]
-//     %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
 //     %pv:llvm<ptr> = g.ptr_add %p, %3
-//     %5:state = g.store [align=4] %v, %pv, %4
-//     %6:state = g.store [align=4] %v, %q, %4
-//     %ph:llvm<ptr> = g.ptr_add %p, %2
-//     %hi:llvm<i32>, %7:state = g.load [align=4] %ph, %5
+//     %4:state = g.store [align=4] %v, %pv, %1
+//     %5:llvm<i64> = g.iconst [4]
+//     %ph:llvm<ptr> = g.ptr_add %p, %5
+//     %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %4
+//     %7:state = g.state_join %2:state, %6:state
 //     %zhi:llvm<i64> = g.zext %hi
-//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+//     %8:llvm<i64> = g.iconst [32]
+//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %8
 //     %zlo:llvm<i64> = g.zext %lo
 //     %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
-//     %8:state = g.state_join %6:state, %7:state
 //     g.return
-//     > ^exit %8, %r
+//     > ^exit %7, %r
 //   ^exit(%9:state, %10:llvm<i64>):
 // }
 // ```

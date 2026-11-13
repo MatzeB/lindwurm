@@ -416,11 +416,11 @@ func @qword_lane {
 }
 // ```output
 // qword_lane:
-// 	vmovq	%rdx, %xmm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpaddq	%ymm1, %ymm1, %ymm2
-// 	vpblendd	$3, %ymm0, %ymm2, %ymm2
-// 	vpaddq	%ymm1, %ymm2, %ymm2
+// 	vmovups	(%rsi), %ymm0
+// 	vmovq	%rdx, %xmm1
+// 	vpaddq	%ymm0, %ymm0, %ymm2
+// 	vpblendd	$3, %ymm1, %ymm2, %ymm2
+// 	vpaddq	%ymm0, %ymm2, %ymm2
 // 	vmovups	%ymm2, (%rdi)
 // 	vzeroupper
 // 	retq
@@ -479,38 +479,38 @@ func @interleave_three {
 }
 // ```output
 // interleave_three:
-// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	(%rsi), %ymm0
 // 	vaddps	%ymm0, %ymm0, %ymm0
-// 	vmovups	64(%rsi), %ymm1
-// 	vmovups	(%rsi), %ymm2
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	64(%rsi), %ymm2
 // 	vaddps	%ymm1, %ymm1, %ymm1
 // 	vaddps	%ymm2, %ymm2, %ymm2
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000002000000050000000400000001000000020000000100000000(%rip), %ymm3
-// 	vpermps	%ymm2, %ymm3, %ymm3
+// 	vpermps	%ymm0, %ymm3, %ymm3
 // 	vmovups	.Lconst.interleave_three.v256.0000000200000006000000050000000100000003000000020000000000000000(%rip), %ymm4
-// 	vpermps	%ymm0, %ymm4, %ymm4
+// 	vpermps	%ymm1, %ymm4, %ymm4
 // 	vpblendd	$146, %ymm4, %ymm3, %ymm3
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000010000000400000003000000000000000100000000(%rip), %ymm4
-// 	vpermps	%ymm1, %ymm4, %ymm4
+// 	vpermps	%ymm2, %ymm4, %ymm4
 // 	vpblendd	$36, %ymm4, %ymm3, %ymm3
 // 	vmovups	%ymm3, (%rdi)
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000004000000050000000400000003000000020000000100000002(%rip), %ymm3
-// 	vpermps	%ymm1, %ymm3, %ymm3
+// 	vpermps	%ymm2, %ymm3, %ymm3
 // 	vmovups	.Lconst.interleave_three.v256.0000000500000006000000050000000400000003000000020000000300000000(%rip), %ymm4
-// 	vpermps	%ymm2, %ymm4, %ymm4
+// 	vpermps	%ymm0, %ymm4, %ymm4
 // 	vpblendd	$146, %ymm4, %ymm3, %ymm3
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000040000000400000003000000030000000100000000(%rip), %ymm4
-// 	vpermps	%ymm0, %ymm4, %ymm4
+// 	vpermps	%ymm1, %ymm4, %ymm4
 // 	vpblendd	$36, %ymm4, %ymm3, %ymm3
 // 	vmovups	%ymm3, 32(%rdi)
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000007000000050000000400000006000000020000000100000005(%rip), %ymm3
-// 	vpermps	%ymm0, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000050000000600000003000000020000000500000000(%rip), %ymm0
-// 	vpermps	%ymm1, %ymm0, %ymm0
-// 	vpblendd	$146, %ymm0, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000070000000400000003000000060000000100000000(%rip), %ymm0
-// 	vpermps	%ymm2, %ymm0, %ymm0
-// 	vpblendd	$36, %ymm0, %ymm3, %ymm3
+// 	vpermps	%ymm1, %ymm3, %ymm3
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000050000000600000003000000020000000500000000(%rip), %ymm1
+// 	vpermps	%ymm2, %ymm1, %ymm1
+// 	vpblendd	$146, %ymm1, %ymm3, %ymm3
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000070000000400000003000000060000000100000000(%rip), %ymm1
+// 	vpermps	%ymm0, %ymm1, %ymm1
+// 	vpblendd	$36, %ymm1, %ymm3, %ymm3
 // 	vmovups	%ymm3, 64(%rdi)
 // 	vzeroupper
 // 	retq

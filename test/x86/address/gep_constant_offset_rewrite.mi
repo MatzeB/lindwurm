@@ -38,32 +38,32 @@ func @upper_left {
 // ```output
 // func @upper_left {
 //   ^entry(%0:state, %cell:llvm<ptr>, %grid:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [-1]
-//     %2:llvm<i64> = g.iconst [12]
-//     %3:llvm<i64> = g.iconst [8]
-//     %4:llvm<i64> = g.iconst [8]
-//     %row.p:llvm<ptr> = g.ptr_add %cell, %4
-//     %5:llvm<i64> = g.iconst [12]
-//     %col.p:llvm<ptr> = g.ptr_add %cell, %5
-//     %row:llvm<i32>, %6:state = g.load [align=4] %row.p, %0
-//     %col:llvm<i32>, %7:state = g.load [align=4] %col.p, %0
-//     %8:llvm<i64> = g.sext %row
-//     %9:llvm<i64> = g.iconst [320]
-//     %10:llvm<i64> = g.iconst [5]
-//     %11:llvm<i64> = g.mul %8, %10
-//     %12:llvm<i64> = g.iconst [6]
-//     %13:llvm<i64> = g.shl %11, %12
-//     %14:llvm<ptr> = g.ptr_add %grid, %13
-//     %15:llvm<i64> = g.sext %col
-//     %16:llvm<i64> = g.iconst [8]
-//     %17:llvm<i64> = g.mul %15, %16
-//     %18:llvm<ptr> = g.ptr_add %14, %17
-//     %19:llvm<i64> = g.iconst [-328]
-//     %p:llvm<ptr> = g.ptr_add %18, %19
-//     %v:llvm<ptr>, %20:state = g.load [align=8] %p, %0
-//     %21:state = g.state_join %6:state, %7:state, %20:state
+//     %1:llvm<i64> = g.iconst [8]
+//     %row.p:llvm<ptr> = g.ptr_add %cell, %1
+//     %row:llvm<i32>, %2:state = g.load [align=4] %row.p, %0
+//     %3:llvm<i64> = g.iconst [12]
+//     %col.p:llvm<ptr> = g.ptr_add %cell, %3
+//     %col:llvm<i32>, %4:state = g.load [align=4] %col.p, %0
+//     %5:llvm<i64> = g.sext %row
+//     %6:llvm<i64> = g.iconst [5]
+//     %7:llvm<i64> = g.mul %5, %6
+//     %8:llvm<i64> = g.iconst [6]
+//     %9:llvm<i64> = g.shl %7, %8
+//     %10:llvm<ptr> = g.ptr_add %grid, %9
+//     %11:llvm<i64> = g.sext %col
+//     %12:llvm<i64> = g.iconst [8]
+//     %13:llvm<i64> = g.mul %11, %12
+//     %14:llvm<ptr> = g.ptr_add %10, %13
+//     %15:llvm<i64> = g.iconst [-328]
+//     %p:llvm<ptr> = g.ptr_add %14, %15
+//     %v:llvm<ptr>, %16:state = g.load [align=8] %p, %0
+//     %17:state = g.state_join %2:state, %4:state, %16:state
+//     %18:llvm<i64> = g.iconst [8]
+//     %19:llvm<i64> = g.iconst [12]
+//     %20:llvm<i32> = g.iconst [-1]
+//     %21:llvm<i64> = g.iconst [320]
 //     g.return
-//     > ^exit %21, %v
+//     > ^exit %17, %v
 //   ^exit(%22:state, %23:llvm<ptr>):
 // }
 // ```
@@ -81,16 +81,16 @@ func @narrow_index {
 // ```output
 // func @narrow_index {
 //   ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i32>):
-//     %1:llvm<i32> = g.iconst [-3]
-//     %2:llvm<i64> = g.sext %i
-//     %3:llvm<i64> = g.iconst [4]
-//     %4:llvm<i64> = g.mul %2, %3
-//     %5:llvm<ptr> = g.ptr_add %a, %4
-//     %6:llvm<i64> = g.iconst [12]
-//     %p:llvm<ptr> = g.ptr_add %5, %6
-//     %v:llvm<i32>, %7:state = g.load [align=4] %p, %0
+//     %1:llvm<i64> = g.sext %i
+//     %2:llvm<i64> = g.iconst [4]
+//     %3:llvm<i64> = g.mul %1, %2
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i64> = g.iconst [12]
+//     %p:llvm<ptr> = g.ptr_add %4, %5
+//     %v:llvm<i32>, %6:state = g.load [align=4] %p, %0
+//     %7:llvm<i32> = g.iconst [-3]
 //     g.return
-//     > ^exit %7, %v
+//     > ^exit %6, %v
 //   ^exit(%8:state, %9:llvm<i32>):
 // }
 // ```
@@ -108,15 +108,15 @@ func @wide_index {
 // ```output
 // func @wide_index {
 //   ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
-//     %1:llvm<i64> = g.iconst [5]
-//     %2:llvm<i64> = g.iconst [8]
-//     %3:llvm<i64> = g.mul %i, %2
-//     %4:llvm<ptr> = g.ptr_add %a, %3
-//     %5:llvm<i64> = g.iconst [40]
-//     %p:llvm<ptr> = g.ptr_add %4, %5
-//     %v:llvm<i64>, %6:state = g.load [align=8] %p, %0
+//     %1:llvm<i64> = g.iconst [8]
+//     %2:llvm<i64> = g.mul %i, %1
+//     %3:llvm<ptr> = g.ptr_add %a, %2
+//     %4:llvm<i64> = g.iconst [40]
+//     %p:llvm<ptr> = g.ptr_add %3, %4
+//     %v:llvm<i64>, %5:state = g.load [align=8] %p, %0
+//     %6:llvm<i64> = g.iconst [5]
 //     g.return
-//     > ^exit %6, %v
+//     > ^exit %5, %v
 //   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```

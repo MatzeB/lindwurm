@@ -48,10 +48,10 @@ func @normal {
 // func @normal {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.gr64 = x.LEA64r [1(#0)] %12:x.gr64
-//     %11:state, %12:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %12:x.gr64 = x.LEA64r [1(#0)] %11:x.gr64
 //     x.RET64
-//     > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -150,9 +150,9 @@ func @tail_frame {
 // func @tail_frame {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %1:x.gr64
-//     %11:state, %12:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
-//     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %11:state, %10:x.rdi
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %12:x.gr64 = x.LEA64r [(#0,#1)] %11:x.gr64, %1:x.gr64
+//     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %10:state, %12:x.rdi
 //     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
@@ -282,10 +282,10 @@ func @fill {
 // func @fill {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %14:x.rsi, %3:x.rdx, %11:state
-//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
+//     %13:state, %14:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %12:x.rsi, %3:x.rdx, %11:state
 //     x.RET64
-//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %13, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

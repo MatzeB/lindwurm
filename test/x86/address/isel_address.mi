@@ -111,10 +111,10 @@ func @_l11 {
 // ```output
 // func @_l11 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %11:x.gr64, %1:x.gr64
-//     %11:x.gr64 = x.LEA64r [@arr@RIPREL]
+//     %9:x.gr64 = x.LEA64r [@arr@RIPREL]
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %9:x.gr64, %1:x.gr64
 //     x.RET64
-//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```

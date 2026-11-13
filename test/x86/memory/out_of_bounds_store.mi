@@ -48,22 +48,22 @@ func @lost_callee_saved {
 // func @lost_callee_saved {
 //   attributes uwtable
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:x.gr64 = x.LEA64r [a] %11:state
-//     %13:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
+//     %11:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
+//     %12:state = g.frame_setup %0:state
+//     %13:x.gr64 = x.LEA64r [a] %12:state
 //     %14:x.vr128 = x.V_SET0
-//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
 //     > ^beyond %0
 //     > ^loop.preheader %0
 //   ^exit.0(%15:state):
 //     x.RET64
 //     > ^exit %15, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%16:state, %17:x.gr64):
-//     %18:x.gr64, %19:x.eflags = x.ADD64ri32 [-1] %17:x.gr64
-//     %20:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %12:x.rdi, %1:x.rsi, %11:state
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %19:x.eflags
-//     > ^exit.0 %20
-//     > ^loop %20, %18
+//     %18:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %13:x.rdi, %1:x.rsi, %12:state
+//     %19:x.gr64, %20:x.eflags = x.ADD64ri32 [-1] %17:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %20:x.eflags
+//     > ^exit.0 %18
+//     > ^loop %18, %19
 //   ^loop.preheader(%21:state):
 //     x.JMP_1
 //     > ^loop %21, %2
@@ -109,15 +109,15 @@ func @bounds {
 //   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %10:x.rdi, %11:x.rsi, %8:state
-//     %10:x.gr64 = x.LEA64r [a] %8:state
-//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %12:state = g.arbitrary_state
-//     %13:state = x.MOV32mi [a +16, 2] %14:state, %8:state
-//     %14:state = x.MOVUPSmr [a] %0:state, %16:x.vr128, %8:state
-//     %15:state, %16:x.vr128 = x.MOVUPSrm [@const.bounds.v128.00000000000000010000000000000001@RIPREL] %12:state
+//     %9:state = g.arbitrary_state
+//     %10:state, %11:x.vr128 = x.MOVUPSrm [@const.bounds.v128.00000000000000010000000000000001@RIPREL] %9:state
+//     %12:state = x.MOVUPSmr [a] %0:state, %11:x.vr128, %8:state
+//     %13:state = x.MOV32mi [a +16, 2] %12:state, %8:state
+//     %14:x.gr64 = x.LEA64r [a] %8:state
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %16:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %15:x.rsi, %8:state
 //     x.RET64
-//     > ^exit %9, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %16, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 //   frame {
 //     a: size=20, align=16

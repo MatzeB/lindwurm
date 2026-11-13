@@ -167,12 +167,12 @@ func @funnel_v4f64 {
 }
 // ```output
 // funnel_v4f64:
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vperm2f128	$33, %ymm0, %ymm1, %ymm1
-// 	vshufpd	$5, %ymm0, %ymm1, %ymm1
-// 	vaddpd	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vperm2f128	$33, %ymm1, %ymm0, %ymm0
+// 	vshufpd	$5, %ymm1, %ymm0, %ymm0
+// 	vaddpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -194,12 +194,12 @@ func @funnel_v8i32 {
 }
 // ```output
 // funnel_v8i32:
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vperm2i128	$33, %ymm0, %ymm1, %ymm1
-// 	vpalignr	$12, %ymm1, %ymm0, %ymm1
-// 	vpaddd	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vperm2i128	$33, %ymm1, %ymm0, %ymm0
+// 	vpalignr	$12, %ymm0, %ymm1, %ymm0
+// 	vpaddd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -319,11 +319,11 @@ func @low_halves_v4i64 {
 }
 // ```output
 // low_halves_v4i64:
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vperm2i128	$32, %ymm0, %ymm1, %ymm1
-// 	vpaddq	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vperm2i128	$32, %ymm1, %ymm0, %ymm0
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -345,13 +345,13 @@ func @interleave_v4f64 {
 }
 // ```output
 // interleave_v4f64:
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vperm2f128	$34, %ymm0, %ymm1, %ymm2
-// 	vperm2f128	$0, %ymm1, %ymm1, %ymm1
-// 	vshufpd	$12, %ymm2, %ymm1, %ymm1
-// 	vaddpd	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vperm2f128	$34, %ymm1, %ymm0, %ymm2
+// 	vperm2f128	$0, %ymm0, %ymm0, %ymm0
+// 	vshufpd	$12, %ymm2, %ymm0, %ymm0
+// 	vaddpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```

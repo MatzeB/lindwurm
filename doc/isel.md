@@ -1628,16 +1628,24 @@ a name, as the definitions without one are numbered anew at every print.
 
 **Where a new operation stands.** Generic MIR has no schedule: the
 verifier asks for a definition in front of its uses only once a function
-is scheduled, and the state chain alone orders effects. A rule could
-append what it builds to the block and be as correct. Selection does not
-read the order of the list (doc/x86_isel.md, "Folding loads";
-`test_selection_does_not_read_the_operation_lists` reorders it), and the
-order in which it makes x86 operations, whose ties the scheduler breaks
-by position, does not follow the list either. Two things remain: the
-`landing_pad` of an unwind destination is the first operation of its
-block, and single-pass tests print the list as it is. The builders
-therefore still insert in front of their anchor (TODO.md, "Rewrite
-builders").
+is scheduled, and the state chain alone orders effects. Nothing reads
+where in its block's list an operation stands:
+
+- Selection takes the place of an operation from the state edges
+  (doc/x86_isel.md, "Folding loads").
+- A dump shows the definition order, not the list (doc/mir_syntax.md).
+- The passes whose result follows the order in which they visit
+  operations put the lists into the definition order first
+  (`sort_into_definition_order()`): `lower_x86_mir` and
+  `legalize_scalar_operations`, whose rewrite runners scan the lists, and
+  the scheduler, for its ties.
+
+`test/mir/test_mir_roundtrip.py` holds all of this together: a compilation
+that reads its own dump back after every pass, lists and use lists made
+anew in the order of the text, has to give the same assembly. The one
+position left is the `landing_pad` of an unwind destination, the first
+operation of its block (`LEADS_BLOCK`; TODO.md, "Rewrite builders"). The
+builders still insert in front of their anchor; appending is as good now.
 
 No builder copies properties from the operation it emits in
 front of. `emit_before()` once started from the anchor's record whenever

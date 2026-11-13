@@ -108,8 +108,8 @@ func @extra_lane_use {
 // 	vmovsd	(%rdi), %xmm0
 // 	vmovd	%xmm0, %eax
 // 	movl	%eax, (%rsi)
-// 	vpextrd	$1, %xmm0, %ecx
 // 	movslq	%eax, %rax
+// 	vpextrd	$1, %xmm0, %ecx
 // 	movslq	%ecx, %rcx
 // 	addq	%rcx, %rax
 // 	retq

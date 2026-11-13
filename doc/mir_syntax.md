@@ -65,6 +65,16 @@ spaces under labels. Edges use `> ^destination arguments`. Empty functions
 have no block labels or operations: `func @empty { }` (normally printed over
 multiple lines).
 
+A function that is not `scheduled` holds the operations of a block in no
+order that means anything, and a dump does not show the lists: it shows
+every operation behind what it reads, the effects along their state chain
+and a computation in front of its first reader (mir/definition_order.py),
+and numbers the unnamed values in that order. The text reads from top to
+bottom whatever a pass did to the lists, and reading it back and printing
+it again gives the same text. A file may still write a use in front of its
+definition; the parser takes the lists as written. A `scheduled` function
+is shown as its lists are, which is its schedule.
+
 Two entries before the first block carry what MIR keeps of the function's
 LLVM definition, each LLVM text up to the end of its line: `attributes`
 with the function attributes its policy and the generic passes read

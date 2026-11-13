@@ -48,10 +48,10 @@ func @carried_index {
 //     x.JMP_1
 //     > ^loop %12, %13, %3
 //   ^exit.0(%14:state):
-//     %15:state, %16:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %14:state, %1:x.gr64, %17:x.gr64
-//     %17:x.gr64<sub_32bit> = x.MOV32rr %19:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.MOV32rr %19:x.gr64<sub_32bit>
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %14:state, %1:x.gr64, %15:x.gr64
 //     x.RET64
-//     > ^exit %15, %16, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %16, %17, %5, %6, %7, %8, %9, %10, %11
 //   ^loop(%18:state, %19:x.gr64, %20:x.gr64):
 //     %21:x.eflags = x.TEST32rr %20:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
@@ -67,10 +67,10 @@ func @carried_index {
 //     x.JMP_1
 //     > ^loop %24, %25, %26
 //   ^replace(%27:state):
-//     %28:state, %29:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %27:state, %2:x.gr64, %30:x.gr64
-//     %30:x.gr64<sub_32bit> = x.MOV32rr %20:x.gr64<sub_32bit>
+//     %28:x.gr64<sub_32bit> = x.MOV32rr %20:x.gr64<sub_32bit>
+//     %29:state, %30:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %27:state, %2:x.gr64, %28:x.gr64
 //     x.JMP_1
-//     > ^back %28, %29
+//     > ^back %29, %30
 //   ^keep(%31:state):
 //     x.JMP_1
 //     > ^back %31, %19
@@ -133,10 +133,10 @@ func @carried_dirty {
 //     x.JMP_1
 //     > ^loop %20, %21, %22
 //   ^replace(%23:state):
-//     %24:state, %25:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %23:state, %2:x.gr64, %26:x.gr64
-//     %26:x.gr64<sub_32bit> = x.MOV32rr %16:x.gr64<sub_32bit>
+//     %24:x.gr64<sub_32bit> = x.MOV32rr %16:x.gr64<sub_32bit>
+//     %25:state, %26:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %23:state, %2:x.gr64, %24:x.gr64
 //     x.JMP_1
-//     > ^back %24, %25
+//     > ^back %25, %26
 //   ^keep(%27:state):
 //     x.JMP_1
 //     > ^back %27, %15
@@ -201,10 +201,10 @@ func @carried_signed {
 //     x.JMP_1
 //     > ^loop %21, %22, %23
 //   ^replace(%24:state):
-//     %25:state, %26:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1,#2)] %24:state, %1:x.gr64, %27:x.gr64
-//     %27:x.gr64<sub_32bit> = x.MOV32rr %17:x.gr64<sub_32bit>
+//     %25:x.gr64<sub_32bit> = x.MOV32rr %17:x.gr64<sub_32bit>
+//     %26:state, %27:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1,#2)] %24:state, %1:x.gr64, %25:x.gr64
 //     x.JMP_1
-//     > ^back %25, %26
+//     > ^back %26, %27
 //   ^keep(%28:state):
 //     x.JMP_1
 //     > ^back %28, %16

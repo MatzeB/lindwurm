@@ -40,12 +40,12 @@ func @two_stores {
 // ```output
 // func @two_stores {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOV8mr [(#2)] %14:state, %13:x.gr64<sub_8bit>, %3:x.gr64
-//     %12:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.sign] %12:x.eflags
-//     %14:state = x.MOV8mr [(#2)] %0:state, %13:x.gr64<sub_8bit>, %2:x.gr64
+//     %11:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.sign] %11:x.eflags
+//     %13:state = x.MOV8mr [(#2)] %0:state, %12:x.gr64<sub_8bit>, %2:x.gr64
+//     %14:state = x.MOV8mr [(#2)] %13:state, %12:x.gr64<sub_8bit>, %3:x.gr64
 //     x.RET64
-//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %14, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
@@ -64,10 +64,10 @@ func @wide_use {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
 //     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
-//     %13:state = x.MOV8mr [(#2)] %0:state, %11:x.gr64<sub_8bit>, %2:x.gr64
+//     %12:state = x.MOV8mr [(#2)] %0:state, %11:x.gr64<sub_8bit>, %2:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

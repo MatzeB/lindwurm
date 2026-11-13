@@ -33,9 +33,9 @@ func @sext_two {
 // ```output
 // sext_two:
 // 	.cfi_startproc
-// 	movsbq	(%rdi), %rax
-// 	shlq	$8, %rax
-// 	movzbl	1(%rdi), %edi
+// 	movzbl	1(%rdi), %eax
+// 	movsbq	(%rdi), %rdi
+// 	shlq	$8, %rdi
 // 	orq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
@@ -60,9 +60,9 @@ func @zext_two {
 // ```output
 // zext_two:
 // 	.cfi_startproc
-// 	movsbl	(%rdi), %eax
-// 	shll	$8, %eax
-// 	movzbl	1(%rdi), %edi
+// 	movzbl	1(%rdi), %eax
+// 	movsbl	(%rdi), %edi
+// 	shll	$8, %edi
 // 	addl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
@@ -87,9 +87,9 @@ func @zext_nneg_two {
 // ```output
 // zext_nneg_two:
 // 	.cfi_startproc
-// 	movsbq	(%rdi), %rax
-// 	shlq	$8, %rax
-// 	movzbl	1(%rdi), %edi
+// 	movzbl	1(%rdi), %eax
+// 	movsbq	(%rdi), %rdi
+// 	shlq	$8, %rdi
 // 	orq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc

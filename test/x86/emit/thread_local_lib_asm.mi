@@ -89,7 +89,7 @@ func @lib_bump {
 // 	movl	(%rsp), %ebx
 // 	addl	(%rax), %ebx
 // 	movl	%ebx, (%rax)
-// 	leaq	lib_ld_zero@TLSLD(%rip), %rdi
+// 	leaq	lib_ld@TLSLD(%rip), %rdi
 // 	callq	__tls_get_addr@PLT
 // 	movslq	%ebx, %rbx
 // 	movl	(%rsp), %ecx

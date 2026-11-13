@@ -18,8 +18,8 @@ func @lea32_compare_first {
 // ```output
 // func @lea32_compare_first {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
-//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
 //     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -37,8 +37,8 @@ func @lea64_first {
 // ```output
 // func @lea64_first {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
-//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
 //     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):

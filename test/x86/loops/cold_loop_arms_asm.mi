@@ -144,11 +144,11 @@ func @cold_loop_arms {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.cold_loop_arms.f64.3ff0000000000000:
-// 	.quad	4607182418800017408
-// .section	.rodata
 // .Lconst.cold_loop_arms.f64.4000000000000000:
 // 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.cold_loop_arms.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
 // ```
 func @cold_loop_no_hot_call {
   attributes "target-features"="+avx"
@@ -281,9 +281,9 @@ func @cold_loop_no_hot_call {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.cold_loop_no_hot_call.f64.3ff0000000000000:
-// 	.quad	4607182418800017408
-// .section	.rodata
 // .Lconst.cold_loop_no_hot_call.f64.4000000000000000:
 // 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.cold_loop_no_hot_call.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
 // ```

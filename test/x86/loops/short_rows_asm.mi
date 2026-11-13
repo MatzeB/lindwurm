@@ -177,9 +177,9 @@ func @matvec {
 // 	cmpq	%r9, %rax
 // 	je	.LBB0_8
 // .LBB0_5:
+// 	vmovsd	(%r8,%rax,8), %xmm0
 // 	movslq	(%rdi,%rax,4), %r10
 // 	movslq	4(%rdi,%rax,4), %r11
-// 	vmovsd	(%r8,%rax,8), %xmm0
 // 	cmpl	%r11d, %r10d
 // 	jge	.LBB0_4
 // 	movq	%r11, %rbx

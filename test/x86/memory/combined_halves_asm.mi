@@ -681,11 +681,11 @@ func @different_operations {
 // ```output
 // different_operations:
 // 	.cfi_startproc
-// 	movl	4(%rdi), %eax
-// 	orl	4(%rsi), %eax
-// 	movl	(%rdi), %edi
-// 	andl	(%rsi), %edi
-// 	shlq	$32, %rax
+// 	movl	(%rdi), %eax
+// 	andl	(%rsi), %eax
+// 	movl	4(%rdi), %edi
+// 	orl	4(%rsi), %edi
+// 	shlq	$32, %rdi
 // 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc

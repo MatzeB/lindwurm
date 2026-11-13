@@ -71,19 +71,19 @@ func @wide_mask {
 }
 // ```output
 // wide_mask:
-// 	vmovups	.Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm0
-// 	vandps	(%rsi), %ymm0, %ymm0
-// 	vmovups	.Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff(%rip), %ymm1
-// 	vandps	(%rdi), %ymm1, %ymm1
-// 	vpsrlq	$32, %ymm0, %ymm2
-// 	vpmuludq	%ymm2, %ymm1, %ymm2
-// 	vpsrlq	$32, %ymm1, %ymm3
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
+// 	vmovups	.Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff(%rip), %ymm0
+// 	vandps	(%rdi), %ymm0, %ymm0
+// 	vmovups	.Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm1
+// 	vandps	(%rsi), %ymm1, %ymm1
+// 	vpsrlq	$32, %ymm1, %ymm2
+// 	vpmuludq	%ymm2, %ymm0, %ymm2
+// 	vpsrlq	$32, %ymm0, %ymm3
+// 	vpmuludq	%ymm1, %ymm3, %ymm3
 // 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmuludq	%ymm0, %ymm1, %ymm1
+// 	vpmuludq	%ymm1, %ymm0, %ymm0
 // 	vpsllq	$32, %ymm2, %ymm2
-// 	vpaddq	%ymm2, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
+// 	vpaddq	%ymm2, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
 // 	vzeroupper
 // 	retq
 // .section	.rodata

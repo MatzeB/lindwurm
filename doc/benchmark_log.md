@@ -45,6 +45,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 08:39 UTC: dumps and passes in definition order (static, counts due)
+
+Laptop, no run: the assembly of the same 150 cached units, main d52d9477
+against dumps of unscheduled MIR in definition order, with
+`lower_x86_mir`, `legalize_scalar_operations` and the scheduler putting
+the lists into that order first.
+
+- 139 of the 150 units differ, in 78,051 lines of 339,260: the scheduler
+  breaks its ties by the definition order instead of the order selection
+  made the operations in. Instructions 235,402 -> 235,250 (-0.06%), tail
+  jumps 461 -> 461; per unit between -111 (`nsis_bzlib` of ClamAV) and
+  +30.
+- With the scheduler left on the lists, 38 units differ, in 3,829 lines
+  (instructions -7): what the rewrite runners make follows the order in
+  which they visit operations.
+- This is a static comparison. The executed instruction counts of the
+  ledger are not taken yet.
+
 ## 2026-11-13 07:42 UTC: selection without the order of the operation lists
 
 Laptop, no run: the assembly of the same 150 cached units, main b6883301

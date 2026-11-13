@@ -28,7 +28,7 @@ the task complete.
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
 | `llvm_transform/` | Transformations of LLVM IR before transfer: loop strength reduction (`strength_reduction.py`, with `lsr_formula.py`'s formulas, costs and target policy interface and `lsr_expand.py`'s expander), LoopSimplify form and LCSSA (`loop_simplify.py`), and the fixed counter rewrites used without a policy (`induction.py`); the x86 policy is `x86/strength_reduction.py` |
-| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py`, the CFG analyses `--print-analysis` prints (`cfg_analyses.py`) |
+| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py`, the CFG analyses `--print-analysis` prints (`cfg_analyses.py`), the order dumps of unscheduled MIR show and order-sensitive passes take (`definition_order.py`) |
 | `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, shared known-bit, demanded-bit, unsigned-bound and carried-value queries (`generic_analysis/`), LLVM-style operations and shared typed properties (`generic_ops.py`), target-independent extension operations (`generic_ext_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrite rules and their runners (`rewrite.py`), their statistics, limits and contract check (`rewrite_debug.py`), the builders those rules use (`rewrite_utils.py`), calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
 | `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo`; `analyses.py` prints the allocator's analyses for `--print-analysis` |
@@ -516,6 +516,18 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   symbol-reference enumeration. Wrap decoded names at parser and LLVM-to-MIR
   boundaries. It is a `typing.NewType`, so runtime values remain strings;
   block labels, SSA names, and display text keep their existing types.
+- **Unscheduled lists have no order**: before `SCHEDULED`, where an
+  operation stands in `block.operations` means nothing, and nothing may
+  read it. A dump shows the definition order
+  (`mir/definition_order.py`): every operation behind what it reads,
+  effects along their state chain. A pass whose result follows the order
+  in which it visits operations calls `sort_into_definition_order()`
+  first, and one that walks a use list for more than membership sorts
+  what it finds by position: a use list holds the order its uses were
+  made in. `test/mir/test_mir_roundtrip.py` compiles every input once
+  more with the dump read back after each pass and fails if the assembly
+  differs. The one exception is an operation with `LEADS_BLOCK`, the
+  landing pad marker, which stays first in its block.
 - **State values order side effects**: every block also carries a leading
   argument of `StateType`, and side-effecting operations take a state operand
   and produce a state result. This chain is what keeps loads/stores/calls

@@ -241,14 +241,13 @@ func @memory80 {
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	fld	%st(0)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
-// 	faddp	%st, %st(1)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
 // 	fstpt	16(%rdi)
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpt	32(%rdi)
 // 	movq	%rdi, %rax
 // 	addq	$56, %rsp
@@ -601,12 +600,12 @@ func @invoke_check80 {
 // 	setnp	32(%rsp)
 // 	andl	32(%rsp), %ebx
 // 	callq	stack_empty@PLT
+// 	xorl	%ecx, %ecx
 // 	testb	$1, %al
-// 	movl	$0, %eax
-// 	movl	$1, %ecx
-// 	cmovel	%ecx, %eax
+// 	movl	$1, %eax
+// 	cmovel	%eax, %ecx
 // 	testb	%bl, %bl
-// 	cmovel	%ecx, %eax
+// 	cmovnel	%ecx, %eax
 // 	addq	$64, %rsp
 // 	.cfi_def_cfa_offset 16
 // 	popq	%rbx
@@ -619,12 +618,12 @@ func @invoke_check80 {
 // 	movl	(%rax), %ebx
 // 	callq	__cxa_end_catch@PLT
 // 	callq	stack_empty@PLT
+// 	xorl	%ecx, %ecx
 // 	testb	$1, %al
-// 	movl	$0, %eax
-// 	movl	$1, %ecx
-// 	cmovel	%ecx, %eax
+// 	movl	$1, %eax
+// 	cmovel	%eax, %ecx
 // 	cmpl	$42, %ebx
-// 	cmovnel	%ecx, %eax
+// 	cmovel	%ecx, %eax
 // 	addq	$64, %rsp
 // 	.cfi_def_cfa_offset 16
 // 	popq	%rbx

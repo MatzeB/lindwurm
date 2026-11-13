@@ -41,21 +41,21 @@ func @swap_loop {
 // func @swap_loop {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %13:state = g.frame_setup %0:state
 //     x.JMP_1
-//     > ^loop %12, %3, %13
+//     > ^loop %11, %3, %12
 //   ^exit.0(%14:state):
-//     %15:state = x.VMOVUPSmr [(#2)] %14:state, %21:x.vr128, %2:x.gr64
+//     %15:state = x.VMOVUPSmr [(#2)] %14:state, %19:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %15, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%16:state, %17:x.gr64, %18:x.vr128):
-//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
-//     %21:x.vr128 = x.VSHUFPDrri [1] %18:x.vr128, %18:x.vr128
-//     %22:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
-//     x.JCC_1 [$x.equal] %20:x.eflags
-//     > ^exit.0 %22
-//     > ^loop %22, %19, %21
+//     %19:x.vr128 = x.VSHUFPDrri [1] %18:x.vr128, %18:x.vr128
+//     %20:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %13:state
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %22:x.eflags
+//     > ^exit.0 %20
+//     > ^loop %20, %21, %19
 //   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -79,11 +79,11 @@ func @broadcast {
 // func @broadcast {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.VMOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
-//     %11:x.vr128 = x.VMOVDDUPrr %12:x.vr128
-//     %12:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
+//     %10:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
+//     %11:x.vr128 = x.VMOVDDUPrr %10:x.vr128
+//     %12:state = x.VMOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```

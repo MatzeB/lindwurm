@@ -74,32 +74,32 @@ func @ld_sum {
 // ```output
 // func @ld_sum {
 //   ^entry(%0:state, %i:llvm<i64>):
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<ptr> = x.thread_pointer [segment=true]
-//     %3:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
-//     %4:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-//     %5:llvm<i64> = g.add %4, %3
-//     %ld_array:llvm<ptr> = g.ptr_add %2, %5
-//     %6:llvm<i64> = g.iconst [3]
-//     %7:llvm<ptr> = x.thread_pointer [segment=true]
-//     %8:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
-//     %9:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-//     %10:llvm<i64> = g.add %9, %8
-//     %ld:llvm<ptr> = g.ptr_add %7, %10
-//     %a:llvm<i64>, %11:state = g.load %ld, %0
-//     %12:llvm<i32> = g.trunc %i
-//     %13:llvm<i32> = g.iconst [3]
-//     %14:llvm<i32> = g.and %12, %13
-//     %j:llvm<i64> = g.zext %14
-//     %15:llvm<i64> = g.iconst [4]
-//     %16:llvm<i64> = g.mul %j, %15
-//     %slot:llvm<ptr> = g.ptr_add %ld_array, %16
-//     %b:llvm<i32>, %17:state = g.load %slot, %0
+//     %1:llvm<ptr> = x.thread_pointer [segment=true]
+//     %2:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+//     %3:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
+//     %4:llvm<i64> = g.add %2, %3
+//     %ld:llvm<ptr> = g.ptr_add %1, %4
+//     %a:llvm<i64>, %5:state = g.load %ld, %0
+//     %6:llvm<ptr> = x.thread_pointer [segment=true]
+//     %7:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+//     %8:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
+//     %9:llvm<i64> = g.add %7, %8
+//     %ld_array:llvm<ptr> = g.ptr_add %6, %9
+//     %10:llvm<i32> = g.trunc %i
+//     %11:llvm<i32> = g.iconst [3]
+//     %12:llvm<i32> = g.and %10, %11
+//     %j:llvm<i64> = g.zext %12
+//     %13:llvm<i64> = g.iconst [4]
+//     %14:llvm<i64> = g.mul %j, %13
+//     %slot:llvm<ptr> = g.ptr_add %ld_array, %14
+//     %b:llvm<i32>, %15:state = g.load %slot, %0
+//     %16:state = g.state_join %5:state, %15:state
 //     %b.64:llvm<i64> = g.sext %b
 //     %s:llvm<i64> = g.add %a, %b.64
-//     %18:state = g.state_join %11:state, %17:state
+//     %17:llvm<i64> = g.iconst [0]
+//     %18:llvm<i64> = g.iconst [3]
 //     g.return
-//     > ^exit %18, %s
+//     > ^exit %16, %s
 //   ^exit(%19:state, %20:llvm<i64>):
 // }
 // ```

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, TextIO
 
@@ -176,7 +176,12 @@ def format_operation_name(name: OperationName) -> str:
     return mnemonic
 
 
-def print_block(out: PrintContext, block: Block) -> None:
+def print_block(
+    out: PrintContext, block: Block, operations: Sequence[Operation] | None = None
+) -> None:
+    """Print `block` with its operations in the order of its list, or in
+    that of `operations`, the same operations in an order the caller
+    prefers to show."""
     if isinstance(out.value_names, DefaultValueNames):
         blocks = block.parent.blocks if block.parent is not None else [block]
         for definition_block in blocks:
@@ -201,7 +206,7 @@ def print_block(out: PrintContext, block: Block) -> None:
     out.write(":\n")
     out.print_notes(out, block)
 
-    for operation in block.operations:
+    for operation in block.operations if operations is None else operations:
         print_operation(out, operation)
         out.print_notes(out, operation)
 

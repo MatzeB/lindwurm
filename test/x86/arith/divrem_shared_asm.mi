@@ -84,11 +84,11 @@ func @signed_pair5 {
 // ```output
 // signed_pair5:
 // 	.cfi_startproc
-// 	shll	$27, %esi
-// 	sarl	$27, %esi
 // 	movl	%edi, %eax
 // 	shll	$27, %eax
 // 	sarl	$27, %eax
+// 	shll	$27, %esi
+// 	sarl	$27, %esi
 // 	cltd
 // 	idivl	%esi
 // 	xorl	%edx, %eax

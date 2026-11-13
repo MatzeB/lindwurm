@@ -2613,21 +2613,24 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **Builders that append.** Selection no longer reads the order of the
-  operation lists, and with that, appending what a rule builds instead of
-  inserting it in front of the anchor changes no assembly in the sample
-  of doc/benchmark_log.md (2026-11-13). What it changes is the order
-  single-pass tests print, in many expected outputs at once. Decide the
-  order unscheduled MIR prints in first (definitions in front of uses,
-  whatever the list says); then the builders can append, lose `before`
-  and the `_before` in their names, and the private insertions below go
-  with them.
+- **Builders that append.** Nothing reads the place of an operation in an
+  unscheduled list any more (doc/isel.md, "Where a new operation
+  stands"), so the builders can append what a rule builds instead of
+  searching the block for the anchor, lose `before` and the `_before` in
+  their names, and the private insertions below go with them. Within a
+  pass the rewrite runners still scan the lists as the rules leave them,
+  so the switch can change which rule meets an operation first: compare
+  the assembly of a sample before and after.
+- **The definition order as tie-break of the scheduler** changed most of
+  the generated code a little (doc/benchmark_log.md, 2026-11-13); its
+  instruction counts are due in the next ledger.
 - **The landing pad marker is the first operation of its block.**
   Selection takes `operations[0]` of an unwind destination as its
   `landing_pad` (x86/isel/_isel_eh.py, `landing_block_arguments()` and
   the pad made for an invoke), the one place left where a position in an
   unscheduled list means something; a builder that inserts in front of
-  the marker breaks it. Revisit the modelling: clauses and cleanup as a
+  the marker breaks it, and `LEADS_BLOCK` keeps it first in the
+  definition order. Revisit the modelling: clauses and cleanup as a
   property of the block, as `MIBlockProperties.landing_pad` is after
   selection, with the exception values as block arguments or the result
   of an operation that can stand anywhere.

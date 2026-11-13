@@ -24,17 +24,17 @@ func @unsigned_pair {
 //     @const.unsigned_pair.v128.41f000000000000041f0000000000000 = private unnamed_addr constant <2 x i64> <i64 4751297606875873280, i64 4751297606875873280>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOVUPSmr [(#2)] %19:state, %18:x.vr128, %2:x.gr64
-//     %11:x.vr128 = x.PSRLDri [31] %20:x.vr128
+//     %10:state, %11:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
 //     %12:x.vr128 = x.CVTDQ2PDrr %11:x.vr128
-//     %13:x.vr128 = x.CVTDQ2PDrr %20:x.vr128
-//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.unsigned_pair.v128.41f000000000000041f0000000000000@RIPREL] %16:state
-//     %16:state = g.arbitrary_state
-//     %17:x.vr128 = x.MULPDrr %12:x.vr128, %15:x.vr128
-//     %18:x.vr128 = x.ADDPDrr %13:x.vr128, %17:x.vr128
-//     %19:state, %20:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %13:x.vr128 = x.PSRLDri [31] %11:x.vr128
+//     %14:x.vr128 = x.CVTDQ2PDrr %13:x.vr128
+//     %15:state = g.arbitrary_state
+//     %16:state, %17:x.vr128 = x.MOVUPSrm [@const.unsigned_pair.v128.41f000000000000041f0000000000000@RIPREL] %15:state
+//     %18:x.vr128 = x.MULPDrr %14:x.vr128, %17:x.vr128
+//     %19:x.vr128 = x.ADDPDrr %12:x.vr128, %18:x.vr128
+//     %20:state = x.MOVUPSmr [(#2)] %10:state, %19:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %20, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```

@@ -556,14 +556,14 @@ func @round_v2f64 {
 // ```output
 // round_v2f64:
 // 	xorl	%eax, %eax
-// 	movups	.Lconst.round_v2f64.v128.3fdfffffffffffff3fdfffffffffffff(%rip), %xmm0
-// 	movups	.Lconst.round_v2f64.v128.80000000000000008000000000000000(%rip), %xmm1
+// 	movups	.Lconst.round_v2f64.v128.80000000000000008000000000000000(%rip), %xmm0
+// 	movups	.Lconst.round_v2f64.v128.3fdfffffffffffff3fdfffffffffffff(%rip), %xmm1
 // 	.p2align	4
 // .LBB22_1:
 // 	movups	(%rsi,%rax,8), %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm1, %xmm3
-// 	orps	%xmm0, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	orps	%xmm1, %xmm3
 // 	addpd	%xmm3, %xmm2
 // 	roundpd	$11, %xmm2, %xmm2
 // 	movups	%xmm2, (%rdi,%rax,8)
@@ -610,13 +610,13 @@ func @round_v8f32 {
 // ```output
 // round_v8f32:
 // 	xorl	%eax, %eax
-// 	vmovups	.Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff(%rip), %ymm0
-// 	vmovups	.Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm1
+// 	vmovups	.Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0
+// 	vmovups	.Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff(%rip), %ymm1
 // 	.p2align	4
 // .LBB23_1:
 // 	vmovups	(%rsi,%rax,4), %ymm2
-// 	vandps	%ymm1, %ymm2, %ymm3
-// 	vorps	%ymm0, %ymm3, %ymm3
+// 	vandps	%ymm0, %ymm2, %ymm3
+// 	vorps	%ymm1, %ymm3, %ymm3
 // 	vaddps	%ymm3, %ymm2, %ymm2
 // 	vroundps	$11, %ymm2, %ymm2
 // 	vmovups	%ymm2, (%rdi,%rax,4)

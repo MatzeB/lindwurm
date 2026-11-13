@@ -32,12 +32,12 @@ func @keep {
 // ```output
 // func @keep {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_8bit>, %11:x.eflags = x.AND8rr %13:x.gr64<sub_8bit>, %15:x.gr64<sub_8bit>
-//     %12:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %10:x.eflags
+//     %12:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     %13:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %12:x.eflags
-//     %14:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %14:x.eflags
-//     x.JCC_1 [$x.not_equal] %11:x.eflags
+//     %14:x.gr64<sub_8bit>, %15:x.eflags = x.AND8rr %11:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal] %15:x.eflags
 //     > ^t %0
 //     > ^e %0
 //   ^t(%16:state):
@@ -88,13 +88,13 @@ func @loop {
 //     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
 //     %14:x.gr64 = x.LEA64r [1(#0)] %13:x.gr64
-//     %15:x.eflags = x.TEST32rr %17:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
-//     %16:state, %17:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %12:state, %13:x.gr64
-//     x.JCC_1 [$x.not_equal] %15:x.eflags
-//     > ^loop.cond.split %16
-//     > ^e %16
+//     %15:state, %16:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %12:state, %13:x.gr64
+//     %17:x.eflags = x.TEST32rr %16:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.not_equal] %17:x.eflags
+//     > ^loop.cond.split %15
+//     > ^e %15
 //   ^loop.cond.split(%18:state):
-//     %19:x.eflags = x.CMP32rr %17:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %19:x.eflags = x.CMP32rr %16:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.not_equal] %19:x.eflags
 //     > ^loop %18, %14
 //     > ^e %18
@@ -120,13 +120,13 @@ func @chain {
 // func @chain {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.eflags = x.CMP32ri [128] %1:x.gr64<sub_32bit>
-//     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %9:x.eflags, %12:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
-//     %11:x.eflags = x.CMP32ri [55296] %14:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %11:x.eflags, %1:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [4294965248] %1:x.gr64<sub_32bit>
+//     %12:x.eflags = x.CMP32ri [55296] %10:x.gr64<sub_32bit>
 //     %13:x.gr64<sub_32bit> = x.MOV32ri [65533]
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [4294965248] %1:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %12:x.eflags, %1:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %9:x.eflags, %14:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %15, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
@@ -174,18 +174,18 @@ func @phi_part {
 //   ^bb1.cond.split(%14:state):
 //     %15:x.eflags = x.TEST8ri [1] %18:x.gr64<sub_8bit>
 //     x.JCC_1 [$x.not_equal] %15:x.eflags
-//     > ^bb1 %14, %20, %24
-//     > ^bb2 %14, %20
+//     > ^bb1 %14, %19, %24
+//     > ^bb2 %14, %19
 //   ^bb1(%16:state, %17:x.gr64, %18:x.gr64):
-//     %19:x.eflags = x.CMP32rr %25:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %20:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
-//     %21:state, %22:x.eflags = x.CMP32mi [(#1,#2,4), 7] %16:state, %1:x.gr64, %26:x.gr64
+//     %19:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
+//     %20:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
+//     %21:state, %22:x.eflags = x.CMP32mi [(#1,#2,4), 7] %16:state, %1:x.gr64, %20:x.gr64
 //     %23:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %22:x.eflags
 //     %24:x.gr64<sub_32bit> = x.MOVZX32rr8 %23:x.gr64<sub_8bit>
 //     %25:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
-//     %26:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %19:x.eflags
-//     > ^bb1 %21, %20, %24
+//     %26:x.eflags = x.CMP32rr %25:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %26:x.eflags
+//     > ^bb1 %21, %19, %24
 //     > ^bb1.cond.split %21
 //   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
 // }

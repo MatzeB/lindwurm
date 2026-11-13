@@ -25,20 +25,20 @@ func @ordinary {
 // ```output
 // func @ordinary {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %q:llvm<ptr>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i64> = g.iconst [4]
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %next:llvm<ptr> = g.ptr_add %p, %four
-//     %prior:llvm<ptr> = g.ptr_add %p, %minus
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4] %p, %state
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %prior:llvm<ptr> = g.ptr_add %p, %minus
 //     %written:state = g.store [align=4] %old, %prior, %read
+//     %four:llvm<i64> = g.iconst [4]
+//     %next:llvm<ptr> = g.ptr_add %p, %four
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
-//     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
 //     %window:llvm<<4 x i32>>, %0:state = g.load [align=4] %p, %written
-//     %last:state = g.store [align=4] %window, %out, %1
 //     %1:state = g.state_join %vector:state, %0:state
+//     %last:state = g.store [align=4] %window, %out, %1
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
+//     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):
@@ -67,17 +67,17 @@ func @atomic_prefix {
 // ```output
 // func @atomic_prefix {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %q:llvm<ptr>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i64> = g.iconst [4]
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %next:llvm<ptr> = g.ptr_add %p, %four
-//     %prior:llvm<ptr> = g.ptr_add %p, %minus
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %state
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %prior:llvm<ptr> = g.ptr_add %p, %minus
 //     %written:state = g.store [align=4] %old, %prior, %read
+//     %four:llvm<i64> = g.iconst [4]
+//     %next:llvm<ptr> = g.ptr_add %p, %four
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     %window:llvm<<4 x i32>> = g.insert_element %shifted, %old, %zero
 //     %last:state = g.store [align=4] %window, %out, %vector
 //     g.return
@@ -108,17 +108,17 @@ func @atomic_write {
 // ```output
 // func @atomic_write {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %q:llvm<ptr>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i64> = g.iconst [4]
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %next:llvm<ptr> = g.ptr_add %p, %four
-//     %prior:llvm<ptr> = g.ptr_add %p, %minus
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4] %p, %state
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %prior:llvm<ptr> = g.ptr_add %p, %minus
 //     %written:state = g.store [align=4, ordering=$g.ordering.monotonic] %old, %prior, %read
+//     %four:llvm<i64> = g.iconst [4]
+//     %next:llvm<ptr> = g.ptr_add %p, %four
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     %window:llvm<<4 x i32>> = g.insert_element %shifted, %old, %zero
 //     %last:state = g.store [align=4] %window, %out, %vector
 //     g.return
@@ -149,17 +149,17 @@ func @volatile_write {
 // ```output
 // func @volatile_write {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %q:llvm<ptr>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i64> = g.iconst [4]
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %next:llvm<ptr> = g.ptr_add %p, %four
-//     %prior:llvm<ptr> = g.ptr_add %p, %minus
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4] %p, %state
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %prior:llvm<ptr> = g.ptr_add %p, %minus
 //     %written:state = g.store [align=4, volatile=true] %old, %prior, %read
+//     %four:llvm<i64> = g.iconst [4]
+//     %next:llvm<ptr> = g.ptr_add %p, %four
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     %window:llvm<<4 x i32>> = g.insert_element %shifted, %old, %zero
 //     %last:state = g.store [align=4] %window, %out, %vector
 //     g.return
@@ -192,19 +192,19 @@ func @unknown_join {
 // ```output
 // func @unknown_join {
 //   ^entry(%state:state, %p:llvm<ptr>, %out:llvm<ptr>, %q:llvm<ptr>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i64> = g.iconst [4]
-//     %minus:llvm<i64> = g.iconst [-4]
-//     %next:llvm<ptr> = g.ptr_add %p, %four
-//     %prior:llvm<ptr> = g.ptr_add %p, %minus
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4] %p, %state
 //     %written:state = g.store [align=4] %old, %q, %read
+//     %minus:llvm<i64> = g.iconst [-4]
+//     %prior:llvm<ptr> = g.ptr_add %p, %minus
 //     %unused:llvm<i32>, %sibling:state = g.load [align=4] %prior, %read
 //     %joined:state = g.state_join %written:state, %sibling:state
+//     %four:llvm<i64> = g.iconst [4]
+//     %next:llvm<ptr> = g.ptr_add %p, %four
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %joined
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     %window:llvm<<4 x i32>> = g.insert_element %shifted, %old, %zero
 //     %last:state = g.store [align=4] %window, %out, %vector
 //     g.return
@@ -235,31 +235,31 @@ func @narrow_index {
 // ```output
 // func @narrow_index {
 //   ^entry(%state:state, %p:llvm<ptr addrspace(1)>, %out:llvm<ptr addrspace(1)>, %q:llvm<ptr addrspace(1)>):
-//     %zero:llvm<i64> = g.iconst [0]
-//     %four:llvm<i32> = g.iconst [4]
-//     %minus:llvm<i32> = g.iconst [-4]
-//     %0:llvm<i64> = g.ptrtoint %p
-//     %1:llvm<i32> = g.trunc %0
-//     %2:llvm<i32> = g.add %1, %four
-//     %3:llvm<i64> = g.zext %2
-//     %4:llvm<i64> = g.iconst [-4294967296]
-//     %5:llvm<i64> = g.and %0, %4
-//     %6:llvm<i64> = g.or [flags=("disjoint")] %5, %3
-//     %next:llvm<ptr addrspace(1)> = g.inttoptr %6
-//     %7:llvm<i64> = g.ptrtoint %p
-//     %8:llvm<i32> = g.trunc %7
-//     %9:llvm<i32> = g.add %8, %minus
-//     %10:llvm<i64> = g.zext %9
-//     %11:llvm<i64> = g.iconst [-4294967296]
-//     %12:llvm<i64> = g.and %7, %11
-//     %13:llvm<i64> = g.or [flags=("disjoint")] %12, %10
-//     %prior:llvm<ptr addrspace(1)> = g.inttoptr %13
-//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
-//     %poison:llvm<<4 x i32>> = g.poison
 //     %old:llvm<i32>, %read:state = g.load [align=4] %p, %state
+//     %0:llvm<i64> = g.ptrtoint %p
+//     %1:llvm<i64> = g.iconst [-4294967296]
+//     %2:llvm<i64> = g.and %0, %1
+//     %3:llvm<i32> = g.trunc %0
+//     %minus:llvm<i32> = g.iconst [-4]
+//     %4:llvm<i32> = g.add %3, %minus
+//     %5:llvm<i64> = g.zext %4
+//     %6:llvm<i64> = g.or [flags=("disjoint")] %2, %5
+//     %prior:llvm<ptr addrspace(1)> = g.inttoptr %6
 //     %written:state = g.store [align=4] %old, %prior, %read
+//     %7:llvm<i64> = g.ptrtoint %p
+//     %8:llvm<i64> = g.iconst [-4294967296]
+//     %9:llvm<i64> = g.and %7, %8
+//     %10:llvm<i32> = g.trunc %7
+//     %four:llvm<i32> = g.iconst [4]
+//     %11:llvm<i32> = g.add %10, %four
+//     %12:llvm<i64> = g.zext %11
+//     %13:llvm<i64> = g.or [flags=("disjoint")] %9, %12
+//     %next:llvm<ptr addrspace(1)> = g.inttoptr %13
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
+//     %poison:llvm<<4 x i32>> = g.poison
+//     %mask:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
+//     %zero:llvm<i64> = g.iconst [0]
 //     %window:llvm<<4 x i32>> = g.insert_element %shifted, %old, %zero
 //     %last:state = g.store [align=4] %window, %out, %vector
 //     g.return

@@ -129,59 +129,59 @@ func @pressure_butterfly {
 // 	testq	%rdx, %rdx
 // 	je	.LBB0_3
 // 	addq	$56, %rdi
-// 	vmovsd	32(%rsi), %xmm0
-// 	vmovsd	40(%rsi), %xmm1
-// 	vmovsd	(%rsi), %xmm2
-// 	vmovsd	8(%rsi), %xmm3
-// 	vmovsd	16(%rsi), %xmm4
-// 	vmovsd	24(%rsi), %xmm5
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	8(%rsi), %xmm1
+// 	vmovsd	16(%rsi), %xmm2
+// 	vmovsd	24(%rsi), %xmm3
+// 	vmovsd	32(%rsi), %xmm4
+// 	vmovsd	40(%rsi), %xmm5
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB0_2:
 // 	vmovsd	-24(%rdi), %xmm6
 // 	vmovsd	-56(%rdi), %xmm7
-// 	vsubsd	%xmm6, %xmm7, %xmm8
-// 	vaddsd	%xmm6, %xmm7, %xmm7
+// 	vaddsd	%xmm6, %xmm7, %xmm8
+// 	vsubsd	%xmm6, %xmm7, %xmm7
+// 	vmovsd	(%rdi), %xmm6
+// 	vmovsd	-32(%rdi), %xmm9
+// 	vaddsd	%xmm6, %xmm9, %xmm10
+// 	vsubsd	%xmm6, %xmm9, %xmm9
 // 	vmovsd	-8(%rdi), %xmm6
-// 	vmovsd	-40(%rdi), %xmm9
-// 	vsubsd	%xmm6, %xmm9, %xmm10
-// 	vaddsd	%xmm6, %xmm9, %xmm9
-// 	vsubsd	%xmm9, %xmm7, %xmm6
-// 	vaddsd	%xmm9, %xmm7, %xmm7
-// 	vmovsd	-16(%rdi), %xmm9
-// 	vmovsd	-48(%rdi), %xmm11
-// 	vsubsd	%xmm9, %xmm11, %xmm12
-// 	vaddsd	%xmm9, %xmm11, %xmm11
-// 	vmovsd	(%rdi), %xmm9
-// 	vmovsd	-32(%rdi), %xmm13
-// 	vmovsd	%xmm7, -56(%rdi)
-// 	vsubsd	%xmm9, %xmm13, %xmm7
-// 	vaddsd	%xmm9, %xmm13, %xmm13
-// 	vsubsd	%xmm13, %xmm11, %xmm9
-// 	vaddsd	%xmm13, %xmm11, %xmm11
-// 	vmovsd	%xmm11, -48(%rdi)
-// 	vmulsd	%xmm9, %xmm3, %xmm11
-// 	vfmsub231sd	%xmm2, %xmm6, %xmm11
-// 	vmovsd	%xmm11, -40(%rdi)
+// 	vmovsd	-40(%rdi), %xmm11
+// 	vaddsd	%xmm6, %xmm11, %xmm12
+// 	vsubsd	%xmm12, %xmm8, %xmm13
+// 	vaddsd	%xmm12, %xmm8, %xmm8
+// 	vmovsd	-16(%rdi), %xmm12
+// 	vmovsd	-48(%rdi), %xmm14
+// 	vmovsd	%xmm8, -56(%rdi)
+// 	vaddsd	%xmm12, %xmm14, %xmm8
+// 	vsubsd	%xmm12, %xmm14, %xmm14
+// 	vsubsd	%xmm10, %xmm8, %xmm12
+// 	vaddsd	%xmm10, %xmm8, %xmm8
+// 	vmovsd	%xmm8, -48(%rdi)
+// 	vsubsd	%xmm6, %xmm11, %xmm11
+// 	vmulsd	%xmm12, %xmm1, %xmm6
+// 	vfmsub231sd	%xmm0, %xmm13, %xmm6
+// 	vmovsd	%xmm6, -40(%rdi)
+// 	vmulsd	%xmm13, %xmm1, %xmm13
+// 	vfmadd213sd	%xmm13, %xmm0, %xmm12
+// 	vmovsd	%xmm12, -32(%rdi)
+// 	vaddsd	%xmm9, %xmm7, %xmm6
+// 	vsubsd	%xmm9, %xmm7, %xmm7
+// 	vsubsd	%xmm11, %xmm14, %xmm8
+// 	vaddsd	%xmm11, %xmm14, %xmm14
+// 	vmulsd	%xmm8, %xmm3, %xmm9
+// 	vfmsub231sd	%xmm2, %xmm6, %xmm9
+// 	vmovsd	%xmm9, -24(%rdi)
 // 	vmulsd	%xmm6, %xmm3, %xmm6
-// 	vfmadd213sd	%xmm6, %xmm2, %xmm9
-// 	vmovsd	%xmm9, -32(%rdi)
-// 	vaddsd	%xmm10, %xmm12, %xmm6
-// 	vsubsd	%xmm10, %xmm12, %xmm12
-// 	vsubsd	%xmm7, %xmm8, %xmm9
-// 	vaddsd	%xmm7, %xmm8, %xmm8
-// 	vmulsd	%xmm12, %xmm5, %xmm7
-// 	vfmsub231sd	%xmm4, %xmm8, %xmm7
-// 	vmovsd	%xmm7, -24(%rdi)
-// 	vmulsd	%xmm8, %xmm5, %xmm8
-// 	vfmadd213sd	%xmm8, %xmm4, %xmm12
-// 	vmovsd	%xmm12, -16(%rdi)
-// 	vmulsd	%xmm6, %xmm1, %xmm7
-// 	vfmsub231sd	%xmm0, %xmm9, %xmm7
-// 	vmovsd	%xmm7, -8(%rdi)
-// 	vmulsd	%xmm9, %xmm1, %xmm9
-// 	vfmadd213sd	%xmm9, %xmm0, %xmm6
-// 	vmovsd	%xmm6, (%rdi)
+// 	vfmadd213sd	%xmm6, %xmm2, %xmm8
+// 	vmovsd	%xmm8, -16(%rdi)
+// 	vmulsd	%xmm14, %xmm5, %xmm6
+// 	vfmsub231sd	%xmm4, %xmm7, %xmm6
+// 	vmovsd	%xmm6, -8(%rdi)
+// 	vmulsd	%xmm7, %xmm5, %xmm7
+// 	vfmadd213sd	%xmm7, %xmm4, %xmm14
+// 	vmovsd	%xmm14, (%rdi)
 // 	incq	%rax
 // 	addq	$64, %rdi
 // 	cmpq	%rdx, %rax

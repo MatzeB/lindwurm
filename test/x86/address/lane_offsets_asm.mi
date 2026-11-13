@@ -61,18 +61,18 @@ func @column {
 // 	.p2align	4
 // .LBB0_1:
 // 	imulq	$16000, %rcx, %rdx
-// 	movsd	(%rdi,%rdx), %xmm0
-// 	movhpd	16000(%rdi,%rdx), %xmm0
-// 	movsd	32000(%rdi,%rdx), %xmm1
-// 	movhpd	48000(%rdi,%rdx), %xmm1
-// 	movsd	96000(%rdi,%rdx), %xmm2
-// 	movhpd	112000(%rdi,%rdx), %xmm2
-// 	addpd	%xmm2, %xmm1
+// 	movsd	32000(%rdi,%rdx), %xmm0
+// 	movhpd	48000(%rdi,%rdx), %xmm0
+// 	movsd	(%rdi,%rdx), %xmm1
+// 	movhpd	16000(%rdi,%rdx), %xmm1
 // 	movsd	64000(%rdi,%rdx), %xmm2
 // 	movhpd	80000(%rdi,%rdx), %xmm2
+// 	addpd	%xmm2, %xmm1
+// 	movsd	96000(%rdi,%rdx), %xmm2
+// 	movhpd	112000(%rdi,%rdx), %xmm2
+// 	movups	%xmm1, (%rsi,%rax,8)
 // 	addpd	%xmm2, %xmm0
-// 	movups	%xmm0, (%rsi,%rax,8)
-// 	movups	%xmm1, 16(%rsi,%rax,8)
+// 	movups	%xmm0, 16(%rsi,%rax,8)
 // 	addq	$4, %rax
 // 	addq	$8, %rcx
 // 	cmpq	$1024, %rax
@@ -130,9 +130,9 @@ func @apart {
 // 	movups	%xmm1, (%rsi,%rax,8)
 // 	movups	%xmm0, 16(%rsi,%rax,8)
 // 	addq	$4, %rax
-// 	addq	$9, %rcx
-// 	addq	$8, %rdx
 // 	addq	$8, %r8
+// 	addq	$8, %rdx
+// 	addq	$9, %rcx
 // 	cmpq	$1024, %rax
 // 	jne	.LBB1_1
 // 	retq

@@ -20,8 +20,8 @@ func @pass {
 // ```output
 // func @pass {
 //   ^entry(%0:state, %p:i64<ptr>[x.rdi], %y:i32<i8>[x.rsi]):
-//     %show:i64<ptr> = g.global [@show]
 //     %x:i32<i8>, %1:state = g.load %p, %0
+//     %show:i64<ptr> = g.global [@show]
 //     %2:i32 = g.sext %x
 //     %3:i32 = g.zext %y
 //     %4:state = g.call [argument_attributes=((Attribute(name="signext", argument=null, is_string=false)), (Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i8, i8)">, tail_kind=$g.tail_call.tail] %show, %2:x.rdi, %3:x.rsi, %1

@@ -61,11 +61,11 @@ func @sum {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.sum.f64.4000000000000000:
-// 	.quad	4611686018427387904
-// .section	.rodata
 // .Lconst.sum.f64.3ff0000000000000:
 // 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.sum.f64.4000000000000000:
+// 	.quad	4611686018427387904
 // ```
 func @fpair {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
@@ -81,9 +81,9 @@ func @fpair {
 // ```output
 // fpair:
 // 	.cfi_startproc
+// 	andps	.Lconst.fpair.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	andps	.Lconst.fpair.v128.000000000000000000000000ffffffff(%rip), %xmm1
 // 	pslldq	$4, %xmm1
-// 	andps	.Lconst.fpair.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	orps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc

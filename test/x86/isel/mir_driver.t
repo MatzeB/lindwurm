@@ -34,11 +34,11 @@ literally, and a failed check leaves the file an update would write.
   +++ changed.mi.err:19-29 @abs actual
   @@ -22,7 +22,7 @@
    //     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-   //     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
-   //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+   //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+   //     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
   -//     x.RET32
   +//     x.RET64
-   //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+   //     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
    //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
    // }
   changed.mi: output differs; see changed.mi.err or use --update

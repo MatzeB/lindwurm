@@ -87,8 +87,8 @@ func @rare {
 // 	movq	%rsi, %rax
 // 	retq
 // .LBB2_2:
-// 	movq	16(%rsp), %rax
-// 	imulq	8(%rsp), %rax
+// 	movq	8(%rsp), %rax
+// 	imulq	16(%rsp), %rax
 // 	retq
 // 	.cfi_endproc
 // ```

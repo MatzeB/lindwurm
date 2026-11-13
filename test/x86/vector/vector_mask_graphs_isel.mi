@@ -47,18 +47,18 @@ func @two_groups {
 // ```output
 // func @two_groups {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.state_join %21:state, %19:state
-//     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %14:x.gr64, %16:x.gr64
-//     %12:x.gr64<sub_32bit> = x.MOVMSKPDrr %17:x.vr128
-//     %13:state = g.arbitrary_state
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [1] %12:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit> = x.MOVMSKPDrr %18:x.vr128
-//     %17:x.vr128 = x.CMPPDrri [1] %20:x.vr128, %22:x.vr128
-//     %18:x.vr128 = x.CMPPDrri [1] %22:x.vr128, %20:x.vr128
-//     %19:state, %20:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %21:state, %22:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %14:state = g.state_join %10:state, %12:state
+//     %15:x.vr128 = x.CMPPDrri [1] %13:x.vr128, %11:x.vr128
+//     %16:x.gr64<sub_32bit> = x.MOVMSKPDrr %15:x.vr128
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.AND32ri [1] %16:x.gr64<sub_32bit>
+//     %19:x.vr128 = x.CMPPDrri [1] %11:x.vr128, %13:x.vr128
+//     %20:x.gr64<sub_32bit> = x.MOVMSKPDrr %19:x.vr128
+//     %21:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %17:x.gr64, %20:x.gr64
+//     %22:state = g.arbitrary_state
 //     x.RET64
-//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %14, %21, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```

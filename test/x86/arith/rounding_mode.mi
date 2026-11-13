@@ -53,20 +53,20 @@ func @set {
 // func @set {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r [4(,#0,2)] %1:x.gr64
-//     %11:x.gr64<sub_32bit> = x.MOV32ri [201]
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SHL32rCL %10:x.rcx<sub_8bit>, %11:x.gr64<sub_32bit>
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [3072] %12:x.gr64<sub_32bit>
-//     %16:state = x.FNSTCW16m [rounding] %0:state, %9:state
-//     %17:state, %18:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %16:state, %9:state
-//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.AND32ri [-3073] %18:x.gr64<sub_32bit>
-//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.OR32rr %19:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-//     %23:state = x.MOV16mr [rounding] %17:state, %21:x.gr64<sub_16bit>, %9:state
+//     %10:state = x.FNSTCW16m [rounding] %0:state, %9:state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %10:state, %9:state
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32ri [-3073] %12:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.LEA64_32r [4(,#0,2)] %1:x.gr64
+//     %16:x.gr64<sub_32bit> = x.MOV32ri [201]
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.SHL32rCL %15:x.rcx<sub_8bit>, %16:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.AND32ri [3072] %17:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+//     %23:state = x.MOV16mr [rounding] %11:state, %21:x.gr64<sub_16bit>, %9:state
 //     %24:state = x.FLDCW16m [rounding] %23:state, %9:state
 //     %25:state = x.STMXCSR [rounding] %24:state, %9:state
 //     %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [rounding] %25:state, %9:state
 //     %28:x.gr64<sub_32bit>, %29:x.eflags = x.AND32ri [-24577] %27:x.gr64<sub_32bit>
-//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.SHL32ri [3] %14:x.gr64<sub_32bit>
+//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.SHL32ri [3] %19:x.gr64<sub_32bit>
 //     %32:x.gr64<sub_32bit>, %33:x.eflags = x.OR32rr %28:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
 //     %34:state = x.MOV32mr [rounding] %26:state, %32:x.gr64<sub_32bit>, %9:state
 //     %35:state = x.LDMXCSR [rounding] %34:state, %9:state

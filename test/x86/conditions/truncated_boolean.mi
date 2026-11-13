@@ -29,15 +29,15 @@ func @branch {
 // ```output
 // func @branch {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %10:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %9:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [2]
-//     x.JCC_1 [$x.not_equal] %10:x.eflags
+//     x.JCC_1 [$x.not_equal] %9:x.eflags
 //     > ^a %0
 //     > ^b %0
 //   ^a(%12:state):
 //     x.RET64
-//     > ^exit %12, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %12, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^b(%13:state):
 //     x.RET64
 //     > ^exit %13, %11, %2, %3, %4, %5, %6, %7, %8
@@ -81,15 +81,15 @@ func @compare {
 // ```output
 // func @compare {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %10:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
-//     x.JCC_1 [$x.less] %11:x.eflags
+//     x.JCC_1 [$x.less] %10:x.eflags
 //     > ^a %0
 //     > ^b %0
 //   ^a(%13:state):
 //     x.RET64
-//     > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^b(%14:state):
 //     x.RET64
 //     > ^exit %14, %12, %3, %4, %5, %6, %7, %8, %9

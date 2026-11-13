@@ -48,10 +48,10 @@ func @uniform_sse2_16 {
 // 	psllw	%xmm1, %xmm2
 // 	movups	%xmm2, (%rdx)
 // 	movaps	%xmm0, %xmm2
-// 	psraw	%xmm1, %xmm2
-// 	psrlw	%xmm1, %xmm0
-// 	movups	%xmm0, 16(%rdx)
-// 	movups	%xmm2, 32(%rdx)
+// 	psrlw	%xmm1, %xmm2
+// 	movups	%xmm2, 16(%rdx)
+// 	psraw	%xmm1, %xmm0
+// 	movups	%xmm0, 32(%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -89,10 +89,10 @@ func @uniform_sse2_32 {
 // 	pslld	%xmm1, %xmm2
 // 	movups	%xmm2, (%rdx)
 // 	movaps	%xmm0, %xmm2
-// 	psrad	%xmm1, %xmm2
-// 	psrld	%xmm1, %xmm0
-// 	movups	%xmm0, 16(%rdx)
-// 	movups	%xmm2, 32(%rdx)
+// 	psrld	%xmm1, %xmm2
+// 	movups	%xmm2, 16(%rdx)
+// 	psrad	%xmm1, %xmm0
+// 	movups	%xmm0, 32(%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -128,10 +128,10 @@ func @uniform_avx2_32 {
 // 	vmovd	%esi, %xmm1
 // 	vpslld	%xmm1, %ymm0, %ymm2
 // 	vmovups	%ymm2, (%rdx)
-// 	vpsrad	%xmm1, %ymm0, %ymm2
-// 	vpsrld	%xmm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, 32(%rdx)
-// 	vmovups	%ymm2, 64(%rdx)
+// 	vpsrld	%xmm1, %ymm0, %ymm2
+// 	vmovups	%ymm2, 32(%rdx)
+// 	vpsrad	%xmm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 64(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -163,10 +163,10 @@ func @lanes_avx2_32 {
 // 	vmovups	(%rsi), %ymm1
 // 	vpsllvd	%ymm1, %ymm0, %ymm2
 // 	vmovups	%ymm2, (%rdx)
-// 	vpsravd	%ymm1, %ymm0, %ymm2
-// 	vpsrlvd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, 32(%rdx)
-// 	vmovups	%ymm2, 64(%rdx)
+// 	vpsrlvd	%ymm1, %ymm0, %ymm2
+// 	vmovups	%ymm2, 32(%rdx)
+// 	vpsravd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 64(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -194,28 +194,28 @@ func @lanes_avx2_64 {
 // ```output
 // lanes_avx2_64:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpsllvq	%ymm0, %ymm1, %ymm2
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpsllvq	%ymm1, %ymm0, %ymm2
 // 	vmovups	%ymm2, (%rdx)
-// 	vpsrlvq	%ymm0, %ymm1, %ymm2
+// 	vpsrlvq	%ymm1, %ymm0, %ymm2
 // 	vmovups	%ymm2, 32(%rdx)
-// 	vmovq	%xmm0, %rcx
-// 	vmovq	%xmm1, %rax
+// 	vmovq	%xmm1, %rcx
+// 	vmovq	%xmm0, %rax
 // 	sarq	%cl, %rax
 // 	movq	%rax, 64(%rdx)
-// 	vpextrq	$1, %xmm0, %rcx
-// 	vpextrq	$1, %xmm1, %rax
+// 	vpextrq	$1, %xmm1, %rcx
+// 	vpextrq	$1, %xmm0, %rax
 // 	sarq	%cl, %rax
 // 	movq	%rax, 72(%rdx)
-// 	vextracti128	$1, %ymm0, %xmm0
 // 	vextracti128	$1, %ymm1, %xmm1
-// 	vmovq	%xmm0, %rcx
-// 	vmovq	%xmm1, %rax
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovq	%xmm1, %rcx
+// 	vmovq	%xmm0, %rax
 // 	sarq	%cl, %rax
 // 	movq	%rax, 80(%rdx)
-// 	vpextrq	$1, %xmm0, %rcx
-// 	vpextrq	$1, %xmm1, %rax
+// 	vpextrq	$1, %xmm1, %rcx
+// 	vpextrq	$1, %xmm0, %rax
 // 	sarq	%cl, %rax
 // 	movq	%rax, 88(%rdx)
 // 	vzeroupper
@@ -245,21 +245,21 @@ func @lanes_avx512_16 {
 // ```output
 // lanes_avx512_16:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	32(%rsi), %ymm2
-// 	vmovups	(%rsi), %ymm3
-// 	vpsllvw	%ymm3, %ymm1, %ymm4
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vmovups	(%rsi), %ymm2
+// 	vmovups	32(%rsi), %ymm3
+// 	vpsllvw	%ymm2, %ymm0, %ymm4
 // 	vmovups	%ymm4, (%rdx)
-// 	vpsravw	%ymm3, %ymm1, %ymm4
-// 	vpsrlvw	%ymm3, %ymm1, %ymm1
-// 	vpsllvw	%ymm2, %ymm0, %ymm3
-// 	vmovups	%ymm3, 32(%rdx)
-// 	vmovups	%ymm1, 64(%rdx)
-// 	vpsravw	%ymm2, %ymm0, %ymm1
-// 	vpsrlvw	%ymm2, %ymm0, %ymm0
-// 	vmovups	%ymm0, 96(%rdx)
-// 	vmovups	%ymm4, 128(%rdx)
+// 	vpsllvw	%ymm3, %ymm1, %ymm4
+// 	vmovups	%ymm4, 32(%rdx)
+// 	vpsrlvw	%ymm2, %ymm0, %ymm4
+// 	vmovups	%ymm4, 64(%rdx)
+// 	vpsravw	%ymm2, %ymm0, %ymm0
+// 	vpsrlvw	%ymm3, %ymm1, %ymm2
+// 	vmovups	%ymm2, 96(%rdx)
+// 	vmovups	%ymm0, 128(%rdx)
+// 	vpsravw	%ymm3, %ymm1, %ymm1
 // 	vmovups	%ymm1, 160(%rdx)
 // 	vzeroupper
 // 	retq
@@ -288,21 +288,21 @@ func @lanes_avx512_64 {
 // ```output
 // lanes_avx512_64:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	32(%rsi), %ymm2
-// 	vmovups	(%rsi), %ymm3
-// 	vpsllvq	%ymm3, %ymm1, %ymm4
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vmovups	(%rsi), %ymm2
+// 	vmovups	32(%rsi), %ymm3
+// 	vpsllvq	%ymm2, %ymm0, %ymm4
 // 	vmovups	%ymm4, (%rdx)
-// 	vpsravq	%ymm3, %ymm1, %ymm4
-// 	vpsrlvq	%ymm3, %ymm1, %ymm1
-// 	vpsllvq	%ymm2, %ymm0, %ymm3
-// 	vmovups	%ymm3, 32(%rdx)
-// 	vmovups	%ymm1, 64(%rdx)
-// 	vpsravq	%ymm2, %ymm0, %ymm1
-// 	vpsrlvq	%ymm2, %ymm0, %ymm0
-// 	vmovups	%ymm0, 96(%rdx)
-// 	vmovups	%ymm4, 128(%rdx)
+// 	vpsllvq	%ymm3, %ymm1, %ymm4
+// 	vmovups	%ymm4, 32(%rdx)
+// 	vpsrlvq	%ymm2, %ymm0, %ymm4
+// 	vmovups	%ymm4, 64(%rdx)
+// 	vpsravq	%ymm2, %ymm0, %ymm0
+// 	vpsrlvq	%ymm3, %ymm1, %ymm2
+// 	vmovups	%ymm2, 96(%rdx)
+// 	vmovups	%ymm0, 128(%rdx)
+// 	vpsravq	%ymm3, %ymm1, %ymm1
 // 	vmovups	%ymm1, 160(%rdx)
 // 	vzeroupper
 // 	retq

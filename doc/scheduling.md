@@ -20,6 +20,14 @@ by computing the operand that needs the most registers first, then the rest
 in descending order, and it needs as few registers as possible
 (Sethi-Ullman).
 
+Where two operations are equal to it, the scheduler goes by their place in
+the function's definition order (mir/definition_order.py), which it puts
+the lists into first. The lists of unscheduled MIR hold whatever order
+selection and the passes behind it left, a dump does not keep that, and a
+use list holds its uses in the order they were made: the scheduler reads
+neither, so that it orders a function the same after its dump was read
+back.
+
 1. **Dependencies** (`_local_definitions()`). An operation depends on the
    operations of its block whose results it reads. The terminator also
    depends on the definitions of what the block passes along its edges, since
@@ -36,7 +44,7 @@ in descending order, and it needs as few registers as possible
    count nothing. Operations share operands, so on a DAG this is an estimate.
 
 3. **Operand order.** Each operation lists what it depends on in the order to
-   compute it: descending need, then the order placement left. A definition
+   compute it: descending need, then the definition order. A definition
    of an unspillable register the operation reads goes last, directly in
    front of it. Nothing can clobber the flags in between, and the flag repair
    rarely has anything to do.

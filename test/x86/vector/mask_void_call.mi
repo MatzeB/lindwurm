@@ -25,28 +25,28 @@ func @assume_lane {
 // ```output
 // func @assume_lane {
 //   ^entry(%0:state, %source:llvm<ptr>):
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<i64> = g.iconst [0]
-//     %3:llvm<i64> = g.iconst [0]
-//     %4:llvm<i64> = g.iconst [0]
-//     %5:llvm<i64>, %6:state = g.load [align=8] %source, %0
-//     %7:llvm<i64> = g.iconst [8]
+//     %1:llvm<i64>, %2:state = g.load [align=8] %source, %0
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %source, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.iconst [16]
 //     %8:llvm<ptr> = g.ptr_add %source, %7
 //     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-//     %11:llvm<i64> = g.iconst [16]
+//     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %source, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i64> = g.iconst [24]
-//     %16:llvm<ptr> = g.ptr_add %source, %15
-//     %17:llvm<i64>, %18:state = g.load [align=8] %16, %0
-//     %19:llvm<i1> = g.icmp [pred=$g.ne] %5, %1
-//     %20:llvm<i1> = g.icmp [pred=$g.ne] %9, %2
-//     %21:llvm<i1> = g.icmp [pred=$g.ne] %13, %3
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %17, %4
-//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %19
-//     %23:state = g.state_join %6:state, %10:state, %14:state, %18:state
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i64> = g.iconst [0]
+//     %17:llvm<i64> = g.iconst [0]
+//     %18:llvm<i64> = g.iconst [0]
+//     %19:llvm<i64> = g.iconst [0]
+//     %20:llvm<i1> = g.icmp [pred=$g.ne] %1, %16
+//     %21:llvm<i1> = g.icmp [pred=$g.ne] %5, %17
+//     %22:llvm<i1> = g.icmp [pred=$g.ne] %9, %18
+//     %23:llvm<i1> = g.icmp [pred=$g.ne] %13, %19
+//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %20
 //     g.return
-//     > ^exit %23
+//     > ^exit %15
 //   ^exit(%24:state):
 // }
 // ```
@@ -66,29 +66,29 @@ func @observe_lane {
 // ```output
 // func @observe_lane {
 //   ^entry(%0:state, %source:llvm<ptr>):
-//     %observe:llvm<ptr> = g.global [@observe]
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<i64> = g.iconst [0]
-//     %3:llvm<i64> = g.iconst [0]
-//     %4:llvm<i64> = g.iconst [0]
-//     %5:llvm<i64>, %6:state = g.load [align=8] %source, %0
-//     %7:llvm<i64> = g.iconst [8]
+//     %1:llvm<i64>, %2:state = g.load [align=8] %source, %0
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %source, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.iconst [16]
 //     %8:llvm<ptr> = g.ptr_add %source, %7
 //     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-//     %11:llvm<i64> = g.iconst [16]
+//     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %source, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i64> = g.iconst [24]
-//     %16:llvm<ptr> = g.ptr_add %source, %15
-//     %17:llvm<i64>, %18:state = g.load [align=8] %16, %0
-//     %19:llvm<i1> = g.icmp [pred=$g.ne] %5, %1
-//     %20:llvm<i1> = g.icmp [pred=$g.ne] %9, %2
-//     %21:llvm<i1> = g.icmp [pred=$g.ne] %13, %3
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %17, %4
-//     %23:state = g.call [function_type=llvm<"void (i1)">] %observe, %20, %24
-//     %24:state = g.state_join %6:state, %10:state, %14:state, %18:state
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %observe:llvm<ptr> = g.global [@observe]
+//     %16:llvm<i64> = g.iconst [0]
+//     %17:llvm<i1> = g.icmp [pred=$g.ne] %5, %16
+//     %18:state = g.call [function_type=llvm<"void (i1)">] %observe, %17, %15
+//     %19:llvm<i64> = g.iconst [0]
+//     %20:llvm<i64> = g.iconst [0]
+//     %21:llvm<i64> = g.iconst [0]
+//     %22:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
+//     %23:llvm<i1> = g.icmp [pred=$g.ne] %9, %20
+//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %21
 //     g.return
-//     > ^exit %23
+//     > ^exit %18
 //   ^exit(%25:state):
 // }
 // ```
@@ -108,29 +108,29 @@ func @pure_observe_lane {
 // ```output
 // func @pure_observe_lane {
 //   ^entry(%0:state, %source:llvm<ptr>):
-//     %pure_observe:llvm<ptr> = g.global [@pure_observe]
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<i64> = g.iconst [0]
-//     %3:llvm<i64> = g.iconst [0]
-//     %4:llvm<i64> = g.iconst [0]
-//     %5:llvm<i64>, %6:state = g.load [align=8] %source, %0
-//     %7:llvm<i64> = g.iconst [8]
+//     %1:llvm<i64>, %2:state = g.load [align=8] %source, %0
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %source, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.iconst [16]
 //     %8:llvm<ptr> = g.ptr_add %source, %7
 //     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-//     %11:llvm<i64> = g.iconst [16]
+//     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %source, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i64> = g.iconst [24]
-//     %16:llvm<ptr> = g.ptr_add %source, %15
-//     %17:llvm<i64>, %18:state = g.load [align=8] %16, %0
-//     %19:llvm<i1> = g.icmp [pred=$g.ne] %5, %1
-//     %20:llvm<i1> = g.icmp [pred=$g.ne] %9, %2
-//     %21:llvm<i1> = g.icmp [pred=$g.ne] %13, %3
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %17, %4
-//     %23:state = g.call [function_type=llvm<"void (i1)">] %pure_observe, %21, %24
-//     %24:state = g.state_join %6:state, %10:state, %14:state, %18:state
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %pure_observe:llvm<ptr> = g.global [@pure_observe]
+//     %16:llvm<i64> = g.iconst [0]
+//     %17:llvm<i1> = g.icmp [pred=$g.ne] %9, %16
+//     %18:state = g.call [function_type=llvm<"void (i1)">] %pure_observe, %17, %15
+//     %19:llvm<i64> = g.iconst [0]
+//     %20:llvm<i64> = g.iconst [0]
+//     %21:llvm<i64> = g.iconst [0]
+//     %22:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
+//     %23:llvm<i1> = g.icmp [pred=$g.ne] %5, %20
+//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %21
 //     g.return
-//     > ^exit %23
+//     > ^exit %18
 //   ^exit(%25:state):
 // }
 // ```

@@ -41,9 +41,9 @@ func @choose32_0 {
 // func @choose32_0 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -63,9 +63,9 @@ func @choose32_1 {
 // func @choose32_1 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -85,9 +85,9 @@ func @choose32_2 {
 // func @choose32_2 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -107,9 +107,9 @@ func @choose32_3 {
 // func @choose32_3 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -129,9 +129,9 @@ func @choose32_4 {
 // func @choose32_4 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -151,9 +151,9 @@ func @choose32_5 {
 // func @choose32_5 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -173,9 +173,9 @@ func @choose32_6 {
 // func @choose32_6 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -195,9 +195,9 @@ func @choose32_7 {
 // func @choose32_7 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.ANDN32rr %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.OR32rr %11:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -217,9 +217,9 @@ func @choose64_0 {
 // func @choose64_0 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -239,9 +239,9 @@ func @choose64_1 {
 // func @choose64_1 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -261,9 +261,9 @@ func @choose64_2 {
 // func @choose64_2 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -283,9 +283,9 @@ func @choose64_3 {
 // func @choose64_3 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -305,9 +305,9 @@ func @choose64_4 {
 // func @choose64_4 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -327,9 +327,9 @@ func @choose64_5 {
 // func @choose64_5 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -349,9 +349,9 @@ func @choose64_6 {
 // func @choose64_6 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -371,9 +371,9 @@ func @choose64_7 {
 // func @choose64_7 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64, %12:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.OR64rr %13:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %3:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.ANDN64rr %3:x.gr64, %2:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.OR64rr %11:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %0, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
@@ -393,11 +393,11 @@ func @no_bmi {
 // func @no_bmi {
 //   attributes "target-features"="-bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:x.gr64, %13:x.eflags = x.XOR64rr %14:x.gr64, %2:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.AND64rr %16:x.gr64, %3:x.gr64
-//     %16:x.gr64, %17:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.AND64rr %12:x.gr64, %3:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.XOR64rr %14:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %0, %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %0, %16, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
@@ -416,12 +416,12 @@ func @shared_difference {
 // func @shared_difference {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:x.gr64, %13:x.eflags = x.XOR64rr %14:x.gr64, %2:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.AND64rr %16:x.gr64, %3:x.gr64
-//     %16:x.gr64, %17:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
-//     %18:state = x.MOV64mr [(#2)] %0:state, %16:x.gr64, %4:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+//     %14:state = x.MOV64mr [(#2)] %0:state, %12:x.gr64, %4:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.AND64rr %12:x.gr64, %3:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.XOR64rr %15:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %18, %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %14, %17, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
@@ -440,12 +440,12 @@ func @shared_masked {
 // func @shared_masked {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:x.gr64, %13:x.eflags = x.XOR64rr %14:x.gr64, %2:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.AND64rr %16:x.gr64, %3:x.gr64
-//     %16:x.gr64, %17:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
-//     %18:state = x.MOV64mr [(#2)] %0:state, %14:x.gr64, %4:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.AND64rr %12:x.gr64, %3:x.gr64
+//     %16:state = x.MOV64mr [(#2)] %0:state, %14:x.gr64, %4:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.XOR64rr %14:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %18, %12, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %16, %17, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
@@ -468,11 +468,11 @@ func @constant_mask {
 // func @constant_mask {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64, %11:x.eflags = x.XOR64rr %12:x.gr64, %2:x.gr64
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [255] %14:x.gr64<sub_32bit>
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.XOR32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.XOR32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [255] %10:x.gr64<sub_32bit>
+//     %14:x.gr64, %15:x.eflags = x.XOR64rr %12:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```

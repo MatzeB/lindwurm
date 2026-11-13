@@ -29,15 +29,15 @@ func @load_and_index {
 // ```output
 // func @load_and_index {
 //   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
-//     %1:llvm<i8> = g.iconst [0]
-//     %v:llvm<i32>, %2:state = g.load %p, %0
+//     %v:llvm<i32>, %1:state = g.load %p, %0
+//     %2:llvm<i8> = g.iconst [0]
 //     %i:llvm<i64> = g.sext %v
-//     %3:llvm<i32> = g.trunc %i
 //     %a:llvm<ptr> = g.ptr_add %b, %i
-//     %4:state = g.store %1, %a, %2
-//     %r:llvm<i32> = g.add %3, %k
+//     %3:state = g.store %2, %a, %1
+//     %4:llvm<i32> = g.trunc %i
+//     %r:llvm<i32> = g.add %4, %k
 //     g.return
-//     > ^exit %4, %r
+//     > ^exit %3, %r
 //   ^exit(%5:state, %6:llvm<i32>):
 // }
 // ```

@@ -37,6 +37,7 @@ from .mifunction import (
     is_landing_pad,
     landing_pad_actions,
     prepare_value_names,
+    printed_operations,
 )
 from .mimodule import MIModule
 from .mioperation import (
@@ -303,7 +304,8 @@ def print_file(out: PrintContext, module: MIModule) -> None:
 
 
 def print_function(out: PrintContext, function: MIFunction) -> None:
-    prepare_value_names(function)
+    operations = printed_operations(function)
+    prepare_value_names(function, operations)
     out.write(f"func @{format_name(function.name)}")
     for property, keyword in FUNCTION_PROPERTY_KEYWORDS:
         if function.has_property(property):
@@ -332,7 +334,7 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
             out.write(f"    {text.getvalue()}")
         out.write("  }\n")
     for block in function:
-        print_block(out, block)
+        print_block(out, block, operations[block])
     print_frame(out, function)
     tables = list(jump_tables(function))
     if tables:

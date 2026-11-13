@@ -100,15 +100,15 @@ func @ult_16i16 {
 }
 // ```output
 // ult_16i16:
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
 // 	vmovups	.Lconst.ult_16i16.v256.8000800080008000800080008000800080008000800080008000800080008000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm2, %ymm1, %ymm1
-// 	vpcmpgtw	%ymm0, %ymm1, %ymm1
-// 	vextracti128	$1, %ymm1, %xmm0
-// 	vpacksswb	%xmm0, %xmm1, %xmm0
-// 	vpmovmskb	%xmm0, %eax
+// 	vpcmpgtw	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpacksswb	%xmm1, %xmm0, %xmm1
+// 	vpmovmskb	%xmm1, %eax
 // 	vzeroupper
 // 	retq
 // .section	.rodata
@@ -153,10 +153,10 @@ func @ogt_8f32 {
 }
 // ```output
 // ogt_8f32:
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vcmpps	$1, %ymm1, %ymm0, %ymm0
-// 	vmovmskps	%ymm0, %eax
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vcmpps	$1, %ymm0, %ymm1, %ymm1
+// 	vmovmskps	%ymm1, %eax
 // 	vzeroupper
 // 	retq
 // ```

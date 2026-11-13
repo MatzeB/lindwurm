@@ -30,17 +30,17 @@ func @add_where_positive_v8f64 {
 }
 // ```output
 // add_where_positive_v8f64:
-// 	vmovups	32(%rsi), %ymm0
-// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
 // 	vxorps	%ymm2, %ymm2, %ymm2
-// 	vcmppd	$1, %ymm1, %ymm2, %ymm3
+// 	vcmppd	$1, %ymm0, %ymm2, %ymm3
 // 	vmaskmovpd	(%rdi), %ymm3, %ymm4
-// 	vaddpd	%ymm1, %ymm4, %ymm4
-// 	vcmppd	$1, %ymm0, %ymm2, %ymm2
-// 	vmaskmovpd	32(%rdi), %ymm2, %ymm1
+// 	vaddpd	%ymm0, %ymm4, %ymm4
+// 	vcmppd	$1, %ymm1, %ymm2, %ymm2
+// 	vmaskmovpd	32(%rdi), %ymm2, %ymm0
 // 	vmaskmovpd	%ymm4, %ymm3, (%rdi)
-// 	vaddpd	%ymm0, %ymm1, %ymm1
-// 	vmaskmovpd	%ymm1, %ymm2, 32(%rdi)
+// 	vaddpd	%ymm1, %ymm0, %ymm0
+// 	vmaskmovpd	%ymm0, %ymm2, 32(%rdi)
 // 	vzeroupper
 // 	retq
 // ```

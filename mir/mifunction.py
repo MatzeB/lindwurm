@@ -14,6 +14,7 @@ from ir.ir import (
 )
 from ir.print import format_name
 
+from .definition_order import definition_order
 from .mitarget import MITarget
 
 if TYPE_CHECKING:
@@ -352,11 +353,29 @@ def inherit_value_name(old: Value, new: Value) -> None:
     numbered.discard(new)
 
 
-def prepare_value_names(function: MIFunction) -> None:
-    """Number unnamed definitions in block order, independent of first use."""
+def printed_operations(function: MIFunction) -> dict[Block, list[Operation]]:
+    """The operations of each block in the order a dump shows them: that of
+    the lists once the function is scheduled, and before that an order with
+    definitions in front of their uses (mir/definition_order.py), since the
+    lists of unscheduled MIR mean nothing."""
+    if function.has_property(SCHEDULED):
+        return {block: block.operations for block in function.blocks}
+    return definition_order(function.blocks)
+
+
+def prepare_value_names(
+    function: MIFunction, operations: dict[Block, list[Operation]] | None = None
+) -> None:
+    """Number unnamed definitions in the order a dump shows them
+    (`operations`, or printed_operations()), independent of first use."""
+    if operations is None:
+        operations = printed_operations(function)
     number = 0
     for block in function:
-        values = (*block.arguments, *(v for op in block for v in op.results))
+        values = (
+            *block.arguments,
+            *(v for op in operations[block] for v in op.results),
+        )
         for value in values:
             if value in function.value_names and value not in function.numbered_values:
                 continue

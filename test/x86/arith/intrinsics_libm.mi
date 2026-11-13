@@ -22,10 +22,10 @@ func @call_floor {
 // ```output
 // func @call_floor {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">, runtime_call=true] %3, %x, %0
-//     %3:llvm<ptr> = g.global [@floor]
+//     %1:llvm<ptr> = g.global [@floor]
+//     %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (double)">, runtime_call=true] %1, %x, %0
 //     g.return
-//     > ^exit %2, %1
+//     > ^exit %3, %2
 //   ^exit(%4:state, %5:llvm<double>):
 // }
 // data {
@@ -42,10 +42,10 @@ func @call_floorf {
 // ```output
 // func @call_floorf {
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:llvm<float>, %2:state = g.call [function_type=llvm<"float (float)">, runtime_call=true] %3, %x, %0
-//     %3:llvm<ptr> = g.global [@floorf]
+//     %1:llvm<ptr> = g.global [@floorf]
+//     %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (float)">, runtime_call=true] %1, %x, %0
 //     g.return
-//     > ^exit %2, %1
+//     > ^exit %3, %2
 //   ^exit(%4:state, %5:llvm<float>):
 // }
 // data {
@@ -62,10 +62,10 @@ func @call_pow {
 // ```output
 // func @call_pow {
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
-//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">, runtime_call=true] %3, %x, %y, %0
-//     %3:llvm<ptr> = g.global [@pow]
+//     %1:llvm<ptr> = g.global [@pow]
+//     %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (double, double)">, runtime_call=true] %1, %x, %y, %0
 //     g.return
-//     > ^exit %2, %1
+//     > ^exit %3, %2
 //   ^exit(%4:state, %5:llvm<double>):
 // }
 // ```

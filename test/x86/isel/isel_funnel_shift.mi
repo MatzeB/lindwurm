@@ -161,10 +161,10 @@ func @_rotl32_pattern {
 // ```output
 // func @_rotl32_pattern {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.ROL32rCL %12:x.rcx<sub_8bit>, %1:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [31] %2:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [31] %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.ROL32rCL %10:x.rcx<sub_8bit>, %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

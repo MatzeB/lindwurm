@@ -130,12 +130,12 @@ func @sse2_shared {
 // ```output
 // func @sse2_shared {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
-//     %11:x.vr128 = x.CVTDQ2PSrr %10:x.vr128
-//     %12:state = x.MOV32mr [(#2)] %0:state, %13:x.gr64<sub_32bit>, %2:x.gr64
-//     %13:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
+//     %10:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
+//     %11:state = x.MOV32mr [(#2)] %0:state, %10:x.gr64<sub_32bit>, %2:x.gr64
+//     %12:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %13:x.vr128 = x.CVTDQ2PSrr %12:x.vr128
 //     x.RET64
-//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
@@ -150,10 +150,10 @@ func @sse2_f32_i64_f32 {
 // ```output
 // func @sse2_f32_i64_f32 {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.CVTSI642SSrr %10:x.gr64
-//     %10:x.gr64 = x.CVTTSS2SI64rr %1:x.vr128
+//     %9:x.gr64 = x.CVTTSS2SI64rr %1:x.vr128
+//     %10:x.vr128 = x.CVTSI642SSrr %9:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```

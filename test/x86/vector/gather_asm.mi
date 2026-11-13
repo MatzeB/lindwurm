@@ -336,10 +336,10 @@ func @masked {
 // masked:
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %xmm0
-// 	vmovups	.Lconst.masked.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm1
-// 	vmovups	.Lconst.masked.v128.fffffff9fffffff9fffffff9fffffff9(%rip), %xmm2
-// 	vpgatherdd	%xmm1, (%rdi,%xmm0,4), %xmm2
-// 	vmovups	%xmm2, (%rdx)
+// 	vmovups	.Lconst.masked.v128.fffffff9fffffff9fffffff9fffffff9(%rip), %xmm1
+// 	vmovups	.Lconst.masked.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm2
+// 	vpgatherdd	%xmm2, (%rdi,%xmm0,4), %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -574,19 +574,19 @@ func @expanded {
 // ```output
 // expanded:
 // 	.cfi_startproc
-// 	movslq	4(%rsi), %rax
-// 	movslq	12(%rsi), %rcx
+// 	movslq	(%rsi), %rax
+// 	movslq	4(%rsi), %rcx
 // 	movslq	8(%rsi), %r8
-// 	movslq	(%rsi), %rsi
-// 	movd	(%rdi,%rsi,4), %xmm0
-// 	movl	(%rdi,%rax,4), %eax
+// 	movslq	12(%rsi), %rsi
+// 	movd	(%rdi,%rax,4), %xmm0
+// 	movl	(%rdi,%rcx,4), %ecx
 // 	movl	(%rdi,%r8,4), %r8d
-// 	movl	(%rdi,%rcx,4), %edi
-// 	movd	%eax, %xmm1
+// 	movl	(%rdi,%rsi,4), %edi
+// 	movd	%ecx, %xmm1
+// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	movups	.Lconst.expanded.v128.000000000000000000000000ffffffff(%rip), %xmm2
 // 	andps	%xmm2, %xmm1
 // 	pslldq	$4, %xmm1
-// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	orps	%xmm1, %xmm0
 // 	movd	%r8d, %xmm1
 // 	andps	.Lconst.expanded.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm0

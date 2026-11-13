@@ -407,38 +407,38 @@ func @all {
 // 	leaq	back(%rip), %rdx
 // 	leaq	-4(%rdx,%rcx), %rdx
 // 	leaq	(%rdx,%rax,4), %r14
-// 	leal	1(%rdi), %r15d
-// 	leaq	placed(%rip), %r12
-// 	leaq	row(%rip), %rcx
-// 	movl	%r15d, (%rsp)
-// 	xorl	%r15d, %r15d
-// 	movq	%rcx, %r13
+// 	leaq	placed(%rip), %r15
+// 	leal	1(%rdi), %r12d
+// 	leaq	row(%rip), %rdx
+// 	movl	%r12d, (%rsp)
+// 	xorl	%r12d, %r12d
+// 	movq	%rdx, %r13
 // 	movl	%edi, %ebp
 // 	movq	8(%rsp), %rcx
 // 	.p2align	4
 // .LBB1_3:
 // 	cmpl	%ebp, (%r13)
 // 	jl	.LBB1_7
-// 	cmpl	%ebp, (%rbx,%r15,4)
+// 	cmpl	%ebp, (%rbx,%r12,4)
 // 	jl	.LBB1_7
 // 	cmpl	%ebp, (%r14)
 // 	jl	.LBB1_7
-// 	movl	%r15d, (%r12,%rcx,4)
+// 	movl	%r12d, (%r15,%rcx,4)
 // 	movl	%ebp, (%r14)
-// 	movl	%ebp, (%rbx,%r15,4)
+// 	movl	%ebp, (%rbx,%r12,4)
 // 	movl	%ebp, (%r13)
 // 	movl	(%rsp), %edi
 // 	callq	all@PLT
 // 	movl	$100, (%r14)
-// 	movl	$100, (%rbx,%r15,4)
+// 	movl	$100, (%rbx,%r12,4)
 // 	movl	$100, (%r13)
 // 	movl	size(%rip), %eax
 // 	movq	8(%rsp), %rcx
 // .LBB1_7:
-// 	incq	%r15
-// 	addq	$4, %r13
+// 	incq	%r12
 // 	subq	$4, %r14
-// 	cmpl	%eax, %r15d
+// 	addq	$4, %r13
+// 	cmpl	%eax, %r12d
 // 	jl	.LBB1_3
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56

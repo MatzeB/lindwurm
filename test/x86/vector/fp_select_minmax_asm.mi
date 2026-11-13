@@ -83,10 +83,10 @@ func @minmax_sse2_32_2_olt_1 {
 // ```output
 // minmax_sse2_32_2_olt_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	maxps	%xmm1, %xmm0
-// 	movsd	%xmm0, (%rdx)
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	maxps	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -152,10 +152,10 @@ func @minmax_sse2_32_2_ogt_1 {
 // ```output
 // minmax_sse2_32_2_ogt_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	minps	%xmm1, %xmm0
-// 	movsd	%xmm0, (%rdx)
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	minps	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -198,10 +198,10 @@ func @minmax_sse2_32_2_ule_0 {
 // ```output
 // minmax_sse2_32_2_ule_0:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	minps	%xmm1, %xmm0
-// 	movsd	%xmm0, (%rdx)
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	minps	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -244,10 +244,10 @@ func @minmax_avx_32_2_ule_0 {
 // ```output
 // minmax_avx_32_2_ule_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vminps	%xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vminps	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -267,10 +267,10 @@ func @minmax_sse2_32_2_uge_0 {
 // ```output
 // minmax_sse2_32_2_uge_0:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	maxps	%xmm1, %xmm0
-// 	movsd	%xmm0, (%rdx)
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	maxps	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -313,10 +313,10 @@ func @minmax_avx_32_2_uge_0 {
 // ```output
 // minmax_avx_32_2_uge_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vmaxps	%xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -364,13 +364,13 @@ func @minmax_sse2_32_2_ole_1 {
 // ```output
 // minmax_sse2_32_2_ole_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	cmpps	$2, %xmm0, %xmm2
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$2, %xmm1, %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm0, %xmm2
 // 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, (%rdx)
 // 	retq
@@ -392,11 +392,11 @@ func @minmax_avx_32_2_ole_0 {
 // ```output
 // minmax_avx_32_2_ole_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vcmpps	$2, %xmm0, %xmm1, %xmm2
-// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vcmpps	$2, %xmm1, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -444,13 +444,13 @@ func @minmax_sse2_32_2_oge_1 {
 // ```output
 // minmax_sse2_32_2_oge_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	cmpps	$2, %xmm1, %xmm2
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$2, %xmm0, %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm0, %xmm2
 // 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, (%rdx)
 // 	retq
@@ -472,11 +472,11 @@ func @minmax_avx_32_2_oge_0 {
 // ```output
 // minmax_avx_32_2_oge_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vcmpps	$2, %xmm1, %xmm0, %xmm2
-// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vcmpps	$2, %xmm0, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -524,13 +524,13 @@ func @minmax_sse2_32_2_ult_1 {
 // ```output
 // minmax_sse2_32_2_ult_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	cmpps	$6, %xmm1, %xmm2
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$6, %xmm0, %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm0, %xmm2
 // 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, (%rdx)
 // 	retq
@@ -552,11 +552,11 @@ func @minmax_avx_32_2_ult_0 {
 // ```output
 // minmax_avx_32_2_ult_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vcmpps	$6, %xmm1, %xmm0, %xmm2
-// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vcmpps	$6, %xmm0, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -604,13 +604,13 @@ func @minmax_sse2_32_2_ugt_1 {
 // ```output
 // minmax_sse2_32_2_ugt_1:
 // 	.cfi_startproc
-// 	movsd	(%rsi), %xmm0
-// 	movsd	(%rdi), %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	cmpps	$6, %xmm0, %xmm2
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$6, %xmm1, %xmm2
 // 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm0, %xmm2
 // 	orps	%xmm2, %xmm3
 // 	movsd	%xmm3, (%rdx)
 // 	retq
@@ -632,11 +632,11 @@ func @minmax_avx_32_2_ugt_0 {
 // ```output
 // minmax_avx_32_2_ugt_0:
 // 	.cfi_startproc
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovsd	(%rdi), %xmm1
-// 	vcmpps	$6, %xmm0, %xmm1, %xmm2
-// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rdx)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vcmpps	$6, %xmm1, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -679,10 +679,10 @@ func @minmax_avx2_32_4_olt_1 {
 // ```output
 // minmax_avx2_32_4_olt_1:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vmaxps	%xmm1, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -702,10 +702,10 @@ func @minmax_avx2_32_4_uge_0 {
 // ```output
 // minmax_avx2_32_4_uge_0:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vmaxps	%xmm1, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -772,10 +772,10 @@ func @minmax_avx2_32_8_olt_1 {
 // ```output
 // minmax_avx2_32_8_olt_1:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmaxps	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmaxps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -796,10 +796,10 @@ func @minmax_avx2_32_8_uge_0 {
 // ```output
 // minmax_avx2_32_8_uge_0:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmaxps	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmaxps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -867,10 +867,10 @@ func @minmax_avx2_64_2_olt_1 {
 // ```output
 // minmax_avx2_64_2_olt_1:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vmaxpd	%xmm1, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmaxpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -890,10 +890,10 @@ func @minmax_avx2_64_2_uge_0 {
 // ```output
 // minmax_avx2_64_2_uge_0:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vmaxpd	%xmm1, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmaxpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -960,10 +960,10 @@ func @minmax_avx2_64_4_olt_1 {
 // ```output
 // minmax_avx2_64_4_olt_1:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmaxpd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmaxpd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -984,10 +984,10 @@ func @minmax_avx2_64_4_uge_0 {
 // ```output
 // minmax_avx2_64_4_uge_0:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmaxpd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmaxpd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

@@ -35,16 +35,16 @@ func @load65 {
 // func @load65 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %9
-//     %4:llvm<i8>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<i64> = g.and %6, %11
-//     %8:llvm<i65> = g.join_integers %1, %7
-//     %9:llvm<i64> = g.iconst [8]
-//     %10:state = g.state_join %2:state, %5:state
-//     %11:llvm<i64> = g.iconst [1]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i8>, %6:state = g.load [align=1] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.zext %5
+//     %9:llvm<i64> = g.iconst [1]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i65> = g.join_integers %1, %10
 //     g.return
-//     > ^exit %10, %8
+//     > ^exit %7, %11
 //   ^exit(%12:state, %13:llvm<i65>):
 // }
 // ```
@@ -59,16 +59,16 @@ func @store65 {
 // func @store65 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i65>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %8
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %9
-//     %6:llvm<i8> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<i64> = g.iconst [1]
-//     %9:llvm<i64> = g.iconst [8]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [1]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i8> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
 //     g.return
-//     > ^exit %7
+//     > ^exit %9
 //   ^exit(%10:state):
 // }
 // ```
@@ -83,16 +83,16 @@ func @load73 {
 // func @load73 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %9
-//     %4:llvm<i16>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<i64> = g.and %6, %11
-//     %8:llvm<i73> = g.join_integers %1, %7
-//     %9:llvm<i64> = g.iconst [8]
-//     %10:state = g.state_join %2:state, %5:state
-//     %11:llvm<i64> = g.iconst [511]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i16>, %6:state = g.load [align=1] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.zext %5
+//     %9:llvm<i64> = g.iconst [511]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i73> = g.join_integers %1, %10
 //     g.return
-//     > ^exit %10, %8
+//     > ^exit %7, %11
 //   ^exit(%12:state, %13:llvm<i73>):
 // }
 // ```
@@ -107,16 +107,16 @@ func @store73 {
 // func @store73 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i73>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %8
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %9
-//     %6:llvm<i16> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<i64> = g.iconst [511]
-//     %9:llvm<i64> = g.iconst [8]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [511]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i16> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
 //     g.return
-//     > ^exit %7
+//     > ^exit %9
 //   ^exit(%10:state):
 // }
 // ```
@@ -131,23 +131,23 @@ func @load81 {
 // func @load81 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %15
-//     %4:llvm<i16>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %16
-//     %8:llvm<i8>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %17
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<i64> = g.and %12, %19
-//     %14:llvm<i81> = g.join_integers %1, %13
-//     %15:llvm<i64> = g.iconst [8]
-//     %16:llvm<i64> = g.iconst [10]
-//     %17:llvm<i64> = g.iconst [16]
-//     %18:state = g.state_join %2:state, %5:state, %9:state
-//     %19:llvm<i64> = g.iconst [131071]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i16>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<i64> = g.iconst [10]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i8>, %10:state = g.load [align=1] %8, %0
+//     %11:state = g.state_join %2:state, %6:state, %10:state
+//     %12:llvm<i64> = g.zext %5
+//     %13:llvm<i64> = g.zext %9
+//     %14:llvm<i64> = g.iconst [16]
+//     %15:llvm<i64> = g.shl %13, %14
+//     %16:llvm<i64> = g.or %12, %15
+//     %17:llvm<i64> = g.iconst [131071]
+//     %18:llvm<i64> = g.and %16, %17
+//     %19:llvm<i81> = g.join_integers %1, %18
 //     g.return
-//     > ^exit %18, %14
+//     > ^exit %11, %19
 //   ^exit(%20:state, %21:llvm<i81>):
 // }
 // ```
@@ -162,22 +162,22 @@ func @store81 {
 // func @store81 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %12
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %13
-//     %6:llvm<i16> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<ptr> = g.ptr_add %p, %14
-//     %9:llvm<i64> = g.lshr %3, %15
-//     %10:llvm<i8> = g.trunc %9
-//     %11:state = g.store [align=1] %10, %8, %7
-//     %12:llvm<i64> = g.iconst [131071]
-//     %13:llvm<i64> = g.iconst [8]
-//     %14:llvm<i64> = g.iconst [10]
-//     %15:llvm<i64> = g.iconst [16]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [131071]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i16> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
+//     %10:llvm<i64> = g.iconst [16]
+//     %11:llvm<i64> = g.lshr %5, %10
+//     %12:llvm<i8> = g.trunc %11
+//     %13:llvm<i64> = g.iconst [10]
+//     %14:llvm<ptr> = g.ptr_add %p, %13
+//     %15:state = g.store [align=1] %12, %14, %9
 //     g.return
-//     > ^exit %11
+//     > ^exit %15
 //   ^exit(%16:state):
 // }
 // ```
@@ -192,22 +192,22 @@ func @load81_volatile {
 // func @load81_volatile {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1, volatile=true] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %15
-//     %4:llvm<i16>, %5:state = g.load [align=1, volatile=true] %3, %2
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %16
-//     %8:llvm<i8>, %9:state = g.load [align=1, volatile=true] %7, %5
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %17
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<i64> = g.and %12, %18
-//     %14:llvm<i81> = g.join_integers %1, %13
-//     %15:llvm<i64> = g.iconst [8]
-//     %16:llvm<i64> = g.iconst [10]
-//     %17:llvm<i64> = g.iconst [16]
-//     %18:llvm<i64> = g.iconst [131071]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i16>, %6:state = g.load [align=1, volatile=true] %4, %2
+//     %7:llvm<i64> = g.iconst [10]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i8>, %10:state = g.load [align=1, volatile=true] %8, %6
+//     %11:llvm<i64> = g.zext %5
+//     %12:llvm<i64> = g.zext %9
+//     %13:llvm<i64> = g.iconst [16]
+//     %14:llvm<i64> = g.shl %12, %13
+//     %15:llvm<i64> = g.or %11, %14
+//     %16:llvm<i64> = g.iconst [131071]
+//     %17:llvm<i64> = g.and %15, %16
+//     %18:llvm<i81> = g.join_integers %1, %17
 //     g.return
-//     > ^exit %9, %14
+//     > ^exit %10, %18
 //   ^exit(%19:state, %20:llvm<i81>):
 // }
 // ```
@@ -222,22 +222,22 @@ func @store81_volatile {
 // func @store81_volatile {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %12
-//     %4:state = g.store [align=1, volatile=true] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %13
-//     %6:llvm<i16> = g.trunc %3
-//     %7:state = g.store [align=1, volatile=true] %6, %5, %4
-//     %8:llvm<ptr> = g.ptr_add %p, %14
-//     %9:llvm<i64> = g.lshr %3, %15
-//     %10:llvm<i8> = g.trunc %9
-//     %11:state = g.store [align=1, volatile=true] %10, %8, %7
-//     %12:llvm<i64> = g.iconst [131071]
-//     %13:llvm<i64> = g.iconst [8]
-//     %14:llvm<i64> = g.iconst [10]
-//     %15:llvm<i64> = g.iconst [16]
+//     %2:state = g.store [align=1, volatile=true] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [131071]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i16> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1, volatile=true] %6, %8, %2
+//     %10:llvm<i64> = g.iconst [16]
+//     %11:llvm<i64> = g.lshr %5, %10
+//     %12:llvm<i8> = g.trunc %11
+//     %13:llvm<i64> = g.iconst [10]
+//     %14:llvm<ptr> = g.ptr_add %p, %13
+//     %15:state = g.store [align=1, volatile=true] %12, %14, %9
 //     g.return
-//     > ^exit %11
+//     > ^exit %15
 //   ^exit(%16:state):
 // }
 // ```
@@ -252,16 +252,16 @@ func @load89 {
 // func @load89 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %9
-//     %4:llvm<i32>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<i64> = g.and %6, %11
-//     %8:llvm<i89> = g.join_integers %1, %7
-//     %9:llvm<i64> = g.iconst [8]
-//     %10:state = g.state_join %2:state, %5:state
-//     %11:llvm<i64> = g.iconst [33554431]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=1] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.zext %5
+//     %9:llvm<i64> = g.iconst [33554431]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i89> = g.join_integers %1, %10
 //     g.return
-//     > ^exit %10, %8
+//     > ^exit %7, %11
 //   ^exit(%12:state, %13:llvm<i89>):
 // }
 // ```
@@ -276,16 +276,16 @@ func @store89 {
 // func @store89 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i89>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %8
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %9
-//     %6:llvm<i32> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<i64> = g.iconst [33554431]
-//     %9:llvm<i64> = g.iconst [8]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [33554431]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i32> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
 //     g.return
-//     > ^exit %7
+//     > ^exit %9
 //   ^exit(%10:state):
 // }
 // ```
@@ -300,23 +300,23 @@ func @load97 {
 // func @load97 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %15
-//     %4:llvm<i32>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %16
-//     %8:llvm<i8>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %17
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<i64> = g.and %12, %19
-//     %14:llvm<i97> = g.join_integers %1, %13
-//     %15:llvm<i64> = g.iconst [8]
-//     %16:llvm<i64> = g.iconst [12]
-//     %17:llvm<i64> = g.iconst [32]
-//     %18:state = g.state_join %2:state, %5:state, %9:state
-//     %19:llvm<i64> = g.iconst [8589934591]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i8>, %10:state = g.load [align=1] %8, %0
+//     %11:state = g.state_join %2:state, %6:state, %10:state
+//     %12:llvm<i64> = g.zext %5
+//     %13:llvm<i64> = g.zext %9
+//     %14:llvm<i64> = g.iconst [32]
+//     %15:llvm<i64> = g.shl %13, %14
+//     %16:llvm<i64> = g.or %12, %15
+//     %17:llvm<i64> = g.iconst [8589934591]
+//     %18:llvm<i64> = g.and %16, %17
+//     %19:llvm<i97> = g.join_integers %1, %18
 //     g.return
-//     > ^exit %18, %14
+//     > ^exit %11, %19
 //   ^exit(%20:state, %21:llvm<i97>):
 // }
 // ```
@@ -331,22 +331,22 @@ func @store97 {
 // func @store97 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i97>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %12
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %13
-//     %6:llvm<i32> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<ptr> = g.ptr_add %p, %14
-//     %9:llvm<i64> = g.lshr %3, %15
-//     %10:llvm<i8> = g.trunc %9
-//     %11:state = g.store [align=1] %10, %8, %7
-//     %12:llvm<i64> = g.iconst [8589934591]
-//     %13:llvm<i64> = g.iconst [8]
-//     %14:llvm<i64> = g.iconst [12]
-//     %15:llvm<i64> = g.iconst [32]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [8589934591]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i32> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
+//     %10:llvm<i64> = g.iconst [32]
+//     %11:llvm<i64> = g.lshr %5, %10
+//     %12:llvm<i8> = g.trunc %11
+//     %13:llvm<i64> = g.iconst [12]
+//     %14:llvm<ptr> = g.ptr_add %p, %13
+//     %15:state = g.store [align=1] %12, %14, %9
 //     g.return
-//     > ^exit %11
+//     > ^exit %15
 //   ^exit(%16:state):
 // }
 // ```
@@ -361,23 +361,23 @@ func @load105 {
 // func @load105 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %15
-//     %4:llvm<i32>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %16
-//     %8:llvm<i16>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %17
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<i64> = g.and %12, %19
-//     %14:llvm<i105> = g.join_integers %1, %13
-//     %15:llvm<i64> = g.iconst [8]
-//     %16:llvm<i64> = g.iconst [12]
-//     %17:llvm<i64> = g.iconst [32]
-//     %18:state = g.state_join %2:state, %5:state, %9:state
-//     %19:llvm<i64> = g.iconst [2199023255551]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i16>, %10:state = g.load [align=1] %8, %0
+//     %11:state = g.state_join %2:state, %6:state, %10:state
+//     %12:llvm<i64> = g.zext %5
+//     %13:llvm<i64> = g.zext %9
+//     %14:llvm<i64> = g.iconst [32]
+//     %15:llvm<i64> = g.shl %13, %14
+//     %16:llvm<i64> = g.or %12, %15
+//     %17:llvm<i64> = g.iconst [2199023255551]
+//     %18:llvm<i64> = g.and %16, %17
+//     %19:llvm<i105> = g.join_integers %1, %18
 //     g.return
-//     > ^exit %18, %14
+//     > ^exit %11, %19
 //   ^exit(%20:state, %21:llvm<i105>):
 // }
 // ```
@@ -392,22 +392,22 @@ func @store105 {
 // func @store105 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i105>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %12
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %13
-//     %6:llvm<i32> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<ptr> = g.ptr_add %p, %14
-//     %9:llvm<i64> = g.lshr %3, %15
-//     %10:llvm<i16> = g.trunc %9
-//     %11:state = g.store [align=1] %10, %8, %7
-//     %12:llvm<i64> = g.iconst [2199023255551]
-//     %13:llvm<i64> = g.iconst [8]
-//     %14:llvm<i64> = g.iconst [12]
-//     %15:llvm<i64> = g.iconst [32]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [2199023255551]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i32> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
+//     %10:llvm<i64> = g.iconst [32]
+//     %11:llvm<i64> = g.lshr %5, %10
+//     %12:llvm<i16> = g.trunc %11
+//     %13:llvm<i64> = g.iconst [12]
+//     %14:llvm<ptr> = g.ptr_add %p, %13
+//     %15:state = g.store [align=1] %12, %14, %9
 //     g.return
-//     > ^exit %11
+//     > ^exit %15
 //   ^exit(%16:state):
 // }
 // ```
@@ -422,30 +422,30 @@ func @load113 {
 // func @load113 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %21
-//     %4:llvm<i32>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %22
-//     %8:llvm<i16>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %23
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<ptr> = g.ptr_add %p, %24
-//     %14:llvm<i8>, %15:state = g.load [align=1] %13, %0
-//     %16:llvm<i64> = g.zext %14
-//     %17:llvm<i64> = g.shl %16, %25
-//     %18:llvm<i64> = g.or %12, %17
-//     %19:llvm<i64> = g.and %18, %27
-//     %20:llvm<i113> = g.join_integers %1, %19
-//     %21:llvm<i64> = g.iconst [8]
-//     %22:llvm<i64> = g.iconst [12]
-//     %23:llvm<i64> = g.iconst [32]
-//     %24:llvm<i64> = g.iconst [14]
-//     %25:llvm<i64> = g.iconst [48]
-//     %26:state = g.state_join %2:state, %5:state, %9:state, %15:state
-//     %27:llvm<i64> = g.iconst [562949953421311]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i16>, %10:state = g.load [align=1] %8, %0
+//     %11:llvm<i64> = g.iconst [14]
+//     %12:llvm<ptr> = g.ptr_add %p, %11
+//     %13:llvm<i8>, %14:state = g.load [align=1] %12, %0
+//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %16:llvm<i64> = g.zext %5
+//     %17:llvm<i64> = g.zext %9
+//     %18:llvm<i64> = g.iconst [32]
+//     %19:llvm<i64> = g.shl %17, %18
+//     %20:llvm<i64> = g.or %16, %19
+//     %21:llvm<i64> = g.zext %13
+//     %22:llvm<i64> = g.iconst [48]
+//     %23:llvm<i64> = g.shl %21, %22
+//     %24:llvm<i64> = g.or %20, %23
+//     %25:llvm<i64> = g.iconst [562949953421311]
+//     %26:llvm<i64> = g.and %24, %25
+//     %27:llvm<i113> = g.join_integers %1, %26
 //     g.return
-//     > ^exit %26, %20
+//     > ^exit %15, %27
 //   ^exit(%28:state, %29:llvm<i113>):
 // }
 // ```
@@ -460,28 +460,28 @@ func @store113 {
 // func @store113 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i113>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %16
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %17
-//     %6:llvm<i32> = g.trunc %3
-//     %7:state = g.store [align=1] %6, %5, %4
-//     %8:llvm<ptr> = g.ptr_add %p, %18
-//     %9:llvm<i64> = g.lshr %3, %19
-//     %10:llvm<i16> = g.trunc %9
-//     %11:state = g.store [align=1] %10, %8, %7
-//     %12:llvm<ptr> = g.ptr_add %p, %20
-//     %13:llvm<i64> = g.lshr %3, %21
-//     %14:llvm<i8> = g.trunc %13
-//     %15:state = g.store [align=1] %14, %12, %11
-//     %16:llvm<i64> = g.iconst [562949953421311]
-//     %17:llvm<i64> = g.iconst [8]
-//     %18:llvm<i64> = g.iconst [12]
-//     %19:llvm<i64> = g.iconst [32]
-//     %20:llvm<i64> = g.iconst [14]
-//     %21:llvm<i64> = g.iconst [48]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [562949953421311]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i32> = g.trunc %5
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:state = g.store [align=1] %6, %8, %2
+//     %10:llvm<i64> = g.iconst [32]
+//     %11:llvm<i64> = g.lshr %5, %10
+//     %12:llvm<i16> = g.trunc %11
+//     %13:llvm<i64> = g.iconst [12]
+//     %14:llvm<ptr> = g.ptr_add %p, %13
+//     %15:state = g.store [align=1] %12, %14, %9
+//     %16:llvm<i64> = g.iconst [48]
+//     %17:llvm<i64> = g.lshr %5, %16
+//     %18:llvm<i8> = g.trunc %17
+//     %19:llvm<i64> = g.iconst [14]
+//     %20:llvm<ptr> = g.ptr_add %p, %19
+//     %21:state = g.store [align=1] %18, %20, %15
 //     g.return
-//     > ^exit %15
+//     > ^exit %21
 //   ^exit(%22:state):
 // }
 // ```
@@ -496,15 +496,15 @@ func @load121 {
 // func @load121 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %8
-//     %4:llvm<i64>, %5:state = g.load [align=1] %3, %0
-//     %6:llvm<i64> = g.and %4, %10
-//     %7:llvm<i121> = g.join_integers %1, %6
-//     %8:llvm<i64> = g.iconst [8]
-//     %9:state = g.state_join %2:state, %5:state
-//     %10:llvm<i64> = g.iconst [144115188075855871]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i64>, %6:state = g.load [align=1] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.iconst [144115188075855871]
+//     %9:llvm<i64> = g.and %5, %8
+//     %10:llvm<i121> = g.join_integers %1, %9
 //     g.return
-//     > ^exit %9, %7
+//     > ^exit %7, %10
 //   ^exit(%11:state, %12:llvm<i121>):
 // }
 // ```
@@ -519,15 +519,15 @@ func @store121 {
 // func @store121 {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i121>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %v
-//     %2:llvm<i64> = g.extract_integer [indices=(1)] %v
-//     %3:llvm<i64> = g.and %2, %7
-//     %4:state = g.store [align=1] %1, %p, %0
-//     %5:llvm<ptr> = g.ptr_add %p, %8
-//     %6:state = g.store [align=1] %3, %5, %4
-//     %7:llvm<i64> = g.iconst [144115188075855871]
-//     %8:llvm<i64> = g.iconst [8]
+//     %2:state = g.store [align=1] %1, %p, %0
+//     %3:llvm<i64> = g.extract_integer [indices=(1)] %v
+//     %4:llvm<i64> = g.iconst [144115188075855871]
+//     %5:llvm<i64> = g.and %3, %4
+//     %6:llvm<i64> = g.iconst [8]
+//     %7:llvm<ptr> = g.ptr_add %p, %6
+//     %8:state = g.store [align=1] %5, %7, %2
 //     g.return
-//     > ^exit %6
+//     > ^exit %8
 //   ^exit(%9:state):
 // }
 // ```
@@ -542,16 +542,16 @@ func @default_alignment {
 // func @default_alignment {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=16] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %9
-//     %4:llvm<i32>, %5:state = g.load [align=8] %3, %0
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<i64> = g.and %6, %11
-//     %8:llvm<i96> = g.join_integers %1, %7
-//     %9:llvm<i64> = g.iconst [8]
-//     %10:state = g.state_join %2:state, %5:state
-//     %11:llvm<i64> = g.iconst [4294967295]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=8] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.zext %5
+//     %9:llvm<i64> = g.iconst [4294967295]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i96> = g.join_integers %1, %10
 //     g.return
-//     > ^exit %10, %8
+//     > ^exit %7, %11
 //   ^exit(%12:state, %13:llvm<i96>):
 // }
 // ```
@@ -566,17 +566,17 @@ func @unused_volatile {
 // func @unused_volatile {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=16, volatile=true] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %12
-//     %4:llvm<i32>, %5:state = g.load [align=8, volatile=true] %3, %2
-//     %6:llvm<ptr> = g.ptr_add %p, %13
-//     %7:llvm<i16>, %8:state = g.load [align=4, volatile=true] %6, %5
-//     %9:llvm<ptr> = g.ptr_add %p, %14
-//     %10:llvm<i8>, %11:state = g.load [align=2, volatile=true] %9, %8
-//     %12:llvm<i64> = g.iconst [8]
-//     %13:llvm<i64> = g.iconst [12]
-//     %14:llvm<i64> = g.iconst [14]
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=8, volatile=true] %4, %2
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i16>, %10:state = g.load [align=4, volatile=true] %8, %6
+//     %11:llvm<i64> = g.iconst [14]
+//     %12:llvm<ptr> = g.ptr_add %p, %11
+//     %13:llvm<i8>, %14:state = g.load [align=2, volatile=true] %12, %10
 //     g.return
-//     > ^exit %11
+//     > ^exit %14
 //   ^exit(%15:state):
 // }
 // ```

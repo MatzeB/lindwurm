@@ -554,18 +554,18 @@ func @umin_4i32 {
 // ```output
 // umin_4i32:
 // 	.cfi_startproc
-// 	movups	(%rdi), %xmm0
-// 	movups	(%rsi), %xmm1
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
 // 	movups	.Lconst.umin_4i32.v128.80000000800000008000000080000000(%rip), %xmm2
 // 	movaps	%xmm0, %xmm3
 // 	xorps	%xmm2, %xmm3
 // 	movaps	%xmm1, %xmm4
 // 	xorps	%xmm2, %xmm4
-// 	pcmpgtd	%xmm3, %xmm4
-// 	movaps	%xmm4, %xmm2
-// 	andps	%xmm0, %xmm2
-// 	andnps	%xmm1, %xmm4
-// 	orps	%xmm4, %xmm2
+// 	pcmpgtd	%xmm4, %xmm3
+// 	movaps	%xmm3, %xmm2
+// 	andps	%xmm1, %xmm2
+// 	andnps	%xmm0, %xmm3
+// 	orps	%xmm3, %xmm2
 // 	movups	%xmm2, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -651,17 +651,17 @@ func @umin_2i64 {
 // ```output
 // umin_2i64:
 // 	.cfi_startproc
-// 	movups	(%rdi), %xmm1
-// 	movups	(%rsi), %xmm2
+// 	movups	(%rsi), %xmm1
+// 	movups	(%rdi), %xmm2
 // 	movups	.Lconst.umin_2i64.v128.80000000000000008000000000000000(%rip), %xmm0
 // 	movaps	%xmm1, %xmm3
 // 	xorps	%xmm0, %xmm3
 // 	movaps	%xmm2, %xmm4
 // 	xorps	%xmm0, %xmm4
-// 	movaps	%xmm4, %xmm0
-// 	pcmpgtq	%xmm3, %xmm0
-// 	blendvpd	%xmm0, %xmm1, %xmm2
-// 	movups	%xmm2, (%rdx)
+// 	movaps	%xmm3, %xmm0
+// 	pcmpgtq	%xmm4, %xmm0
+// 	blendvpd	%xmm0, %xmm2, %xmm1
+// 	movups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -684,11 +684,11 @@ func @smin_4i64 {
 // ```output
 // smin_4i64:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpcmpgtq	%ymm1, %ymm0, %ymm2
-// 	vblendvpd	%ymm2, %ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpgtq	%ymm0, %ymm1, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -741,16 +741,16 @@ func @smax_8i64 {
 // ```output
 // smax_8i64:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpcmpgtq	%ymm0, %ymm1, %ymm2
-// 	vblendvpd	%ymm2, %ymm1, %ymm0, %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vmovups	32(%rdi), %ymm2
-// 	vmovups	%ymm0, (%rdx)
-// 	vpcmpgtq	%ymm1, %ymm2, %ymm0
-// 	vblendvpd	%ymm0, %ymm2, %ymm1, %ymm1
-// 	vmovups	%ymm1, 32(%rdx)
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpgtq	%ymm1, %ymm0, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	32(%rsi), %ymm2
+// 	vmovups	%ymm1, (%rdx)
+// 	vpcmpgtq	%ymm2, %ymm0, %ymm1
+// 	vblendvpd	%ymm1, %ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm2, 32(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -798,14 +798,14 @@ func @reduce_smin_4i64 {
 // ```output
 // reduce_smin_4i64:
 // 	.cfi_startproc
-// 	vmovups	16(%rdi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vpcmpgtq	%xmm1, %xmm0, %xmm2
-// 	vblendvpd	%xmm2, %xmm1, %xmm0, %xmm0
-// 	vshufpd	$1, %xmm0, %xmm0, %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	16(%rdi), %xmm1
 // 	vpcmpgtq	%xmm0, %xmm1, %xmm2
 // 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm1
-// 	vmovq	%xmm1, %rax
+// 	vshufpd	$1, %xmm1, %xmm1, %xmm0
+// 	vpcmpgtq	%xmm1, %xmm0, %xmm2
+// 	vblendvpd	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovq	%xmm0, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -853,43 +853,40 @@ func @reduce_umin_8i64 {
 // ```output
 // reduce_umin_8i64:
 // 	.cfi_startproc
+// 	movups	48(%rdi), %xmm1
 // 	movups	.Lconst.reduce_umin_8i64.v128.80000000000000008000000000000000(%rip), %xmm0
-// 	movups	(%rdi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	xorps	%xmm0, %xmm2
-// 	movups	32(%rdi), %xmm3
+// 	movups	16(%rdi), %xmm3
 // 	movaps	%xmm3, %xmm4
 // 	xorps	%xmm0, %xmm4
-// 	pcmpgtq	%xmm2, %xmm4
-// 	movaps	%xmm4, %xmm0
-// 	blendvpd	%xmm0, %xmm1, %xmm3
-// 	movups	16(%rdi), %xmm1
-// 	movups	48(%rdi), %xmm2
-// 	movaps	%xmm1, %xmm0
+// 	pcmpgtq	%xmm4, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	blendvpd	%xmm0, %xmm3, %xmm1
+// 	movups	32(%rdi), %xmm2
+// 	movups	(%rdi), %xmm3
+// 	movaps	%xmm2, %xmm0
 // 	movups	.Lconst.reduce_umin_8i64.v128.80000000000000008000000000000000(%rip), %xmm4
 // 	xorps	%xmm4, %xmm0
-// 	movaps	%xmm2, %xmm5
+// 	movaps	%xmm3, %xmm5
 // 	xorps	%xmm4, %xmm5
-// 	pcmpgtq	%xmm0, %xmm5
-// 	movaps	%xmm5, %xmm0
-// 	blendvpd	%xmm0, %xmm1, %xmm2
-// 	movaps	%xmm3, %xmm0
-// 	xorps	%xmm4, %xmm0
-// 	movaps	%xmm2, %xmm1
-// 	xorps	%xmm4, %xmm1
-// 	pcmpgtq	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	pcmpgtq	%xmm5, %xmm0
 // 	blendvpd	%xmm0, %xmm3, %xmm2
+// 	movaps	%xmm1, %xmm0
+// 	xorps	%xmm4, %xmm0
+// 	movaps	%xmm2, %xmm3
+// 	xorps	%xmm4, %xmm3
+// 	pcmpgtq	%xmm3, %xmm0
+// 	blendvpd	%xmm0, %xmm2, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	shufpd	$1, %xmm1, %xmm2
 // 	movaps	%xmm2, %xmm0
 // 	xorps	%xmm4, %xmm0
-// 	movaps	%xmm2, %xmm1
-// 	shufpd	$1, %xmm2, %xmm1
 // 	movaps	%xmm1, %xmm3
 // 	xorps	%xmm4, %xmm3
-// 	pcmpgtq	%xmm0, %xmm3
-// 	movaps	%xmm3, %xmm0
-// 	blendvpd	%xmm0, %xmm2, %xmm1
-// 	movq	%xmm1, %rax
+// 	pcmpgtq	%xmm3, %xmm0
+// 	blendvpd	%xmm0, %xmm1, %xmm2
+// 	movq	%xmm2, %rax
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

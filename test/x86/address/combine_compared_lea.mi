@@ -16,9 +16,9 @@ func @lea32_compare_first {
 // ```output
 // func @lea32_compare_first {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
 //     %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -36,9 +36,9 @@ func @lea64_first {
 // ```output
 // func @lea64_first {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
 //     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -56,9 +56,9 @@ func @lea32_address {
 // ```output
 // func @lea32_address {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
 //     %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -76,9 +76,9 @@ func @index_only {
 // ```output
 // func @index_only {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
 //     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -96,9 +96,9 @@ func @negative_immediate {
 // ```output
 // func @negative_immediate {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [-24] %a:x.gr64
 //     %f:x.eflags = x.CMP64ri32 [-24] %a:x.gr64
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [-24] %a:x.gr64
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -116,9 +116,9 @@ func @unsigned_spelling {
 // ```output
 // func @unsigned_spelling {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [4294967272] %a:x.gr64
 //     %f:x.eflags = x.CMP64ri32 [4294967272] %a:x.gr64
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [4294967272] %a:x.gr64
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
@@ -136,9 +136,9 @@ func @min32 {
 // ```output
 // func @min32 {
 //   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [2147483648] %a:x.gr64<sub_32bit>
 //     %f:x.eflags = x.CMP32ri [2147483648] %a:x.gr64<sub_32bit>
 //     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
-//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [2147483648] %a:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %s, %0, %z
 //   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):

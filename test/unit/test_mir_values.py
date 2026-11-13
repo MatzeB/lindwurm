@@ -34,7 +34,7 @@ def test_named_values_use_llvm_quoting(name: str) -> None:
     assert _print(source) == source
 
 
-def test_numbering_follows_definitions_even_with_forward_uses() -> None:
+def test_numbering_follows_the_printed_order_of_a_forward_use() -> None:
     (function,) = parse_mir_fragment(
         StringIO("""func @f {
   ^entry(%state:state, %x:llvm<i32>):
@@ -47,13 +47,16 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     unnamed = [block.arguments[0], *(op.results[0] for op in block)]
     for value in unnamed:
         function.names.remove(function.value_names.pop(value))
-    assert get_value_name(unnamed[-1]) == "2"
+    # The list has the use in front of its definition; a dump of
+    # unscheduled MIR shows the definition first and numbers it first.
+    assert get_value_name(unnamed[-1]) == "1"
     output = StringIO()
     print_function(print_context(output), function)
     text = output.getvalue()
     assert "^entry(%0:state, %x:llvm<i32>):" in text
-    assert "%1:llvm<i32> = g.add %2, %x" in text
-    assert "%2:llvm<i32> = g.iconst" in text
+    assert text.index("%1:llvm<i32> = g.iconst") < text.index(
+        "%2:llvm<i32> = g.add %1, %x"
+    )
     assert _print(text) == text
 
 

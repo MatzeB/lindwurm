@@ -43,20 +43,20 @@ func @row_bounds {
 // ```output
 // func @row_bounds {
 //   ^entry(%0:state, %p:llvm<ptr>):
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
 //     %four:llvm<i64> = g.iconst [4]
 //     %q:llvm<ptr> = g.ptr_add %p, %four
-//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+//     %3:state = g.state_join %1:state, %2:state
 //     %wlo:llvm<i64> = g.sext %lo
-//     %2:llvm<i32> = g.trunc %wlo
-//     %hi:llvm<i32>, %3:state = g.load [align=4] %q, %0
+//     %4:llvm<i32> = g.trunc %wlo
 //     %whi:llvm<i64> = g.sext %hi
-//     %4:llvm<i32> = g.trunc %whi
-//     %c:llvm<i1> = g.icmp [pred=$g.slt] %2, %4
-//     %5:state = g.state_join %1:state, %3:state
+//     %5:llvm<i32> = g.trunc %whi
+//     %c:llvm<i1> = g.icmp [pred=$g.slt] %4, %5
 //     %zero:llvm<i64> = g.iconst [0]
 //     g.br %c
-//     > ^row %5
-//     > ^exit %5, %zero
+//     > ^row %3
+//     > ^exit %3, %zero
 //   ^row(%6:state):
 //     %n:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
 //     %m:llvm<i64> = g.add %n, %whi
@@ -90,21 +90,21 @@ func @row_after_first {
 // ```output
 // func @row_after_first {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %four:llvm<i64> = g.iconst [4]
-//     %one:llvm<i32> = g.iconst [1]
-//     %q:llvm<ptr> = g.ptr_add %p, %four
 //     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %four:llvm<i64> = g.iconst [4]
+//     %q:llvm<ptr> = g.ptr_add %p, %four
+//     %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+//     %3:state = g.state_join %1:state, %2:state
 //     %wlo:llvm<i64> = g.sext %lo
-//     %2:llvm<i32> = g.trunc %wlo
-//     %hi:llvm<i32>, %3:state = g.load [align=4] %q, %0
 //     %4:llvm<i64> = g.iconst [1]
 //     %5:llvm<i64> = g.add [flags=("nsw")] %wlo, %4
 //     %next:llvm<i32> = g.trunc %5
 //     %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
-//     %6:state = g.state_join %1:state, %3:state
+//     %one:llvm<i32> = g.iconst [1]
+//     %6:llvm<i32> = g.trunc %wlo
 //     g.br %c
-//     > ^row %6
-//     > ^exit %6, %wlo
+//     > ^row %3
+//     > ^exit %3, %wlo
 //   ^row(%7:state):
 //     g.br
 //     > ^exit %7, %5
@@ -137,12 +137,12 @@ func @index_only {
 // ```output
 // func @index_only {
 //   ^entry(%0:state, %p:llvm<ptr>, %j:llvm<i32>, %c:llvm<i1>):
-//     %two:llvm<i32> = g.iconst [2]
-//     %four:llvm<i64> = g.iconst [4]
 //     %wj:llvm<i64> = g.sext %j
+//     %four:llvm<i64> = g.iconst [4]
 //     %o:llvm<i64> = g.mul [flags=("nsw")] %wj, %four
 //     %q:llvm<ptr> = g.ptr_add %p, %o
 //     %1:state = g.store [align=4] %j, %q, %0
+//     %two:llvm<i32> = g.iconst [2]
 //     g.br %c
 //     > ^taken %1
 //     > ^exit %1, %j
@@ -183,19 +183,19 @@ func @index_shared {
 // ```output
 // func @index_shared {
 //   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %c:llvm<i1>):
-//     %twenty:llvm<i32> = g.iconst [20]
 //     %wx:llvm<i64> = g.sext %x
 //     %q:llvm<ptr> = g.ptr_add %p, %wx
 //     %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
+//     %twenty:llvm<i32> = g.iconst [20]
 //     g.br %c
 //     > ^taken %1
 //     > ^exit %1, %a
 //   ^taken(%2:state):
 //     %3:llvm<i64> = g.iconst [20]
 //     %4:llvm<i64> = g.add [flags=("nsw")] %wx, %3
-//     %s:llvm<i32> = g.trunc %4
 //     %r:llvm<ptr> = g.ptr_add %p, %4
 //     %b:llvm<i8>, %5:state = g.load [align=1] %r, %2
+//     %s:llvm<i32> = g.trunc %4
 //     g.br
 //     > ^exit %5, %b
 //   ^exit(%6:state, %7:llvm<i8>):
@@ -217,10 +217,10 @@ func @trip_count {
 // ```output
 // func @trip_count {
 //   ^entry(%0:state, %n:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [-8]
+//     %r:llvm<i64> = g.and %n, %1
 //     %three:llvm<i64> = g.iconst [3]
-//     %1:llvm<i64> = g.iconst [2305843009213693951]
-//     %2:llvm<i64> = g.iconst [-8]
-//     %r:llvm<i64> = g.and %n, %2
+//     %2:llvm<i64> = g.iconst [2305843009213693951]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%3:state, %4:llvm<i64>):

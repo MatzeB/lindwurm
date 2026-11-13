@@ -372,8 +372,8 @@ func @reverse64 {
 // 	orl	%eax, %ecx
 // 	pinsrw	$2, %ecx, %xmm0
 // 	movq	%rdi, %rax
-// 	shll	$8, %edi
 // 	movzbl	%ah, %eax
+// 	shll	$8, %edi
 // 	orl	%edi, %eax
 // 	pinsrw	$3, %eax, %xmm0
 // 	movsd	%xmm0, (%rdx)

@@ -67,8 +67,8 @@ func @lea_flags_from_predecessor {
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
 // 	movq	80(%rsp), %rax
-// 	movq	16(%rdi), %r10
-// 	movq	8(%rdi), %r11
+// 	movq	8(%rdi), %r10
+// 	movq	16(%rdi), %r11
 // 	movq	%r11, (%rsp)
 // 	movq	%r10, 8(%rsp)
 // 	movq	%r9, 16(%rsp)
@@ -82,7 +82,7 @@ func @lea_flags_from_predecessor {
 // 	js	.LBB0_3
 // 	movq	48(%rsp), %rcx
 // 	movq	(%rcx), %rcx
-// 	movq	(%rsp), %rdx
+// 	movq	8(%rsp), %rdx
 // 	leaq	(%rcx,%rdx), %rcx
 // 	je	.LBB0_4
 // 	imulq	40(%rsp), %rcx
@@ -90,7 +90,7 @@ func @lea_flags_from_predecessor {
 // 	imulq	24(%rsp), %rcx
 // 	imulq	16(%rsp), %rcx
 // 	imulq	56(%rsp), %rcx
-// 	imulq	8(%rsp), %rcx
+// 	imulq	(%rsp), %rcx
 // 	addq	%rcx, %rax
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
@@ -108,7 +108,7 @@ func @lea_flags_from_predecessor {
 // 	addq	16(%rsp), %rcx
 // 	addq	56(%rsp), %rcx
 // 	movq	%rcx, %rax
-// 	addq	8(%rsp), %rax
+// 	addq	(%rsp), %rax
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

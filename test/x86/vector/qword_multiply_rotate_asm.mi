@@ -218,9 +218,10 @@ func @rotl2_sse {
 // rotl2_sse:
 // 	.cfi_startproc
 // 	movaps	%xmm0, %xmm1
-// 	psrlq	$51, %xmm1
-// 	psllq	$13, %xmm0
-// 	por	%xmm1, %xmm0
+// 	psllq	$13, %xmm1
+// 	psrlq	$51, %xmm0
+// 	por	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -236,8 +237,8 @@ func @funnel2_sse {
 // ```output
 // funnel2_sse:
 // 	.cfi_startproc
-// 	psrlq	$51, %xmm1
 // 	psllq	$13, %xmm0
+// 	psrlq	$51, %xmm1
 // 	por	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
@@ -254,8 +255,8 @@ func @funnel8x16_sse {
 // ```output
 // funnel8x16_sse:
 // 	.cfi_startproc
-// 	psrlw	$3, %xmm1
 // 	psllw	$13, %xmm0
+// 	psrlw	$3, %xmm1
 // 	por	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
@@ -295,8 +296,8 @@ func @funnel2_variable_sse {
 // 	movq	%xmm2, %rcx
 // 	psrldq	$8, %xmm0
 // 	movq	%xmm0, %rdx
-// 	psrldq	$8, %xmm1
 // 	movq	%rax, %xmm0
+// 	psrldq	$8, %xmm1
 // 	movq	%xmm1, %rax
 // 	shldq	%cl, %rax, %rdx
 // 	movq	%rdx, %xmm1

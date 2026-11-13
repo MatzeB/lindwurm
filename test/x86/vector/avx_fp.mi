@@ -29,12 +29,12 @@ func @arithmetic_ss {
 // func @arithmetic_ss {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.vr128 = x.VDIVSSrr %11:x.vr128, %12:x.vr128
-//     %11:x.vr128 = x.VMULSSrr %1:x.vr128, %2:x.vr128
-//     %12:x.vr128 = x.VSUBSSrr %13:x.vr128, %2:x.vr128
-//     %13:x.vr128 = x.VADDSSrr %1:x.vr128, %2:x.vr128
+//     %10:x.vr128 = x.VMULSSrr %1:x.vr128, %2:x.vr128
+//     %11:x.vr128 = x.VADDSSrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.VSUBSSrr %11:x.vr128, %2:x.vr128
+//     %13:x.vr128 = x.VDIVSSrr %10:x.vr128, %12:x.vr128
 //     x.RET64
-//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
@@ -94,11 +94,11 @@ func @compare_ss {
 // func @compare_ss {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.VUCOMISSrr %13:x.vr128, %2:x.vr128
-//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
-//     %12:state, %13:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
+//     %12:x.eflags = x.VUCOMISSrr %11:x.vr128, %2:x.vr128
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %12:x.eflags
 //     x.RET64
-//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %10, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // g = import generic
@@ -202,12 +202,12 @@ func @arithmetic_sd {
 // func @arithmetic_sd {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.vr128 = x.VDIVSDrr %11:x.vr128, %12:x.vr128
-//     %11:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
-//     %12:x.vr128 = x.VSUBSDrr %13:x.vr128, %2:x.vr128
-//     %13:x.vr128 = x.VADDSDrr %1:x.vr128, %2:x.vr128
+//     %10:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
+//     %11:x.vr128 = x.VADDSDrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.VSUBSDrr %11:x.vr128, %2:x.vr128
+//     %13:x.vr128 = x.VDIVSDrr %10:x.vr128, %12:x.vr128
 //     x.RET64
-//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
@@ -268,11 +268,11 @@ func @compare_sd {
 // func @compare_sd {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.VUCOMISDrr %13:x.vr128, %2:x.vr128
-//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
-//     %12:state, %13:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %12:x.eflags = x.VUCOMISDrr %11:x.vr128, %2:x.vr128
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %12:x.eflags
 //     x.RET64
-//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %10, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
@@ -423,13 +423,13 @@ func @negate_bits {
 //     @const.negate_bits.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64 = x.VMOVPQIto64rr %10:x.vr128
-//     %10:x.vr128 = x.VXORPSrr %11:x.vr128, %13:x.vr128
-//     %11:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
-//     %12:state, %13:x.vr128 = x.VMOVSDrm [@const.negate_bits.f64.8000000000000000@RIPREL] %14:state
-//     %14:state = g.arbitrary_state
+//     %9:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr128 = x.VMOVSDrm [@const.negate_bits.f64.8000000000000000@RIPREL] %10:state
+//     %13:x.vr128 = x.VXORPSrr %9:x.vr128, %12:x.vr128
+//     %14:x.gr64 = x.VMOVPQIto64rr %13:x.vr128
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
@@ -446,11 +446,11 @@ func @legacy {
 // ```output
 // func @legacy {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.vr128 = x.SUBSDrr %11:x.vr128, %12:x.vr128
-//     %11:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
-//     %12:x.vr128 = x.ADDSDrr %1:x.vr128, %2:x.vr128
+//     %10:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
+//     %11:x.vr128 = x.ADDSDrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.SUBSDrr %10:x.vr128, %11:x.vr128
 //     x.RET64
-//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -489,10 +489,10 @@ func @fma_disabled {
 // func @fma_disabled {
 //   attributes "target-cpu"="haswell" "target-features"="-avx,-avx2,-f16c,-fma"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.vr128 = x.ADDSDrr %12:x.vr128, %3:x.vr128
-//     %12:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
+//     %11:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.ADDSDrr %11:x.vr128, %3:x.vr128
 //     x.RET64
-//     > ^exit %0, %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %0, %12, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -515,11 +515,11 @@ func @across_call {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:x.vr128 = x.VADDSDrr %12:x.vr128, %14:x.vr128
-//     %12:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
-//     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
+//     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
+//     %13:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
+//     %14:x.vr128 = x.VADDSDrr %13:x.vr128, %12:x.vr128
 //     x.RET64
-//     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```

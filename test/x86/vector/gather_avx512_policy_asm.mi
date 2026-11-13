@@ -209,13 +209,13 @@ func @gather_short_avoid {
 // gather_short_avoid:
 // 	.cfi_startproc
 // 	movslq	(%rsi), %rax
-// 	movslq	12(%rsi), %rcx
+// 	movslq	4(%rsi), %rcx
 // 	movslq	8(%rsi), %r8
-// 	movslq	4(%rsi), %rsi
+// 	movslq	12(%rsi), %rsi
 // 	vmovd	(%rdi,%rax,4), %xmm0
-// 	vpinsrd	$1, (%rdi,%rsi,4), %xmm0, %xmm0
+// 	vpinsrd	$1, (%rdi,%rcx,4), %xmm0, %xmm0
 // 	vpinsrd	$2, (%rdi,%r8,4), %xmm0, %xmm0
-// 	vpinsrd	$3, (%rdi,%rcx,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%rsi,4), %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -288,10 +288,10 @@ func @gather_short_masked {
 // 	vmovq	%rax, %xmm1
 // 	vpinsrq	$1, %r8, %xmm1, %xmm1
 // 	vinserti128	$1, %xmm1, %ymm0, %ymm0
-// 	vmovups	.Lconst.gather_short_masked.v128.00000000ffffffff00000000ffffffff(%rip), %xmm1
-// 	vmovups	.Lconst.gather_short_masked.v128.0000004a000000490000004800000047(%rip), %xmm2
-// 	vpgatherqd	%xmm1, (,%ymm0), %xmm2
-// 	vmovups	%xmm2, (%rdx)
+// 	vmovups	.Lconst.gather_short_masked.v128.0000004a000000490000004800000047(%rip), %xmm1
+// 	vmovups	.Lconst.gather_short_masked.v128.00000000ffffffff00000000ffffffff(%rip), %xmm2
+// 	vpgatherqd	%xmm2, (,%ymm0), %xmm1
+// 	vmovups	%xmm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

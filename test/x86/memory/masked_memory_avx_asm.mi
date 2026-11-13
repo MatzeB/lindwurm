@@ -97,12 +97,12 @@ func @store_first_v8i32 {
 // ```output
 // store_first_v8i32:
 // 	.cfi_startproc
-// 	vmovd	%esi, %xmm0
-// 	vpbroadcastd	%xmm0, %ymm0
-// 	vxorps	.Lconst.store_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
-// 	vpcmpgtd	.Lconst.store_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000(%rip), %ymm0, %ymm0
-// 	vmovups	(%rdx), %ymm1
-// 	vpmaskmovd	%ymm1, %ymm0, (%rdi)
+// 	vmovups	(%rdx), %ymm0
+// 	vmovd	%esi, %xmm1
+// 	vpbroadcastd	%xmm1, %ymm1
+// 	vxorps	.Lconst.store_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm1, %ymm1
+// 	vpcmpgtd	.Lconst.store_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000(%rip), %ymm1, %ymm1
+// 	vpmaskmovd	%ymm0, %ymm1, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -268,22 +268,22 @@ func @load_divided_v4i32 {
 // 	.cfi_startproc
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movl	12(%rsi), %ecx
-// 	movl	8(%rsi), %r8d
-// 	movl	4(%rsi), %r9d
-// 	movl	(%rsi), %esi
+// 	movl	(%rsi), %ecx
+// 	movl	4(%rsi), %r8d
+// 	movl	8(%rsi), %r9d
+// 	movl	12(%rsi), %esi
 // 	xorl	%eax, %eax
 // 	xorl	%r10d, %r10d
-// 	testl	%esi, %esi
+// 	testl	%ecx, %ecx
 // 	je	.LBB7_2
 // 	movl	(%rdi), %r10d
 // .LBB7_2:
 // 	xorl	%r11d, %r11d
-// 	testl	%r9d, %r9d
+// 	testl	%r8d, %r8d
 // 	je	.LBB7_4
 // 	movl	4(%rdi), %r11d
 // .LBB7_4:
-// 	testl	%r8d, %r8d
+// 	testl	%r9d, %r9d
 // 	je	.LBB7_6
 // 	movq	%rbx, 8(%rsp)
 // 	.cfi_offset %rbx, -24
@@ -295,7 +295,7 @@ func @load_divided_v4i32 {
 // 	.cfi_restore %rbx
 // 	movl	%eax, (%rsp)
 // .LBB7_7:
-// 	testl	%ecx, %ecx
+// 	testl	%esi, %esi
 // 	je	.LBB7_9
 // 	movl	12(%rdi), %edi
 // 	jmp	.LBB7_10
@@ -305,22 +305,22 @@ func @load_divided_v4i32 {
 // 	movl	%r10d, %eax
 // 	movq	%rdx, %r10
 // 	xorl	%edx, %edx
-// 	divl	%esi
-// 	movl	%eax, %esi
+// 	divl	%ecx
+// 	movl	%eax, %ecx
 // 	movl	%r11d, %eax
-// 	xorl	%edx, %edx
-// 	divl	%r9d
-// 	movl	%eax, %r9d
-// 	movl	(%rsp), %eax
 // 	xorl	%edx, %edx
 // 	divl	%r8d
 // 	movl	%eax, %r8d
+// 	movl	(%rsp), %eax
+// 	xorl	%edx, %edx
+// 	divl	%r9d
+// 	movl	%eax, %r9d
 // 	movl	%edi, %eax
 // 	xorl	%edx, %edx
-// 	divl	%ecx
-// 	movl	%esi, (%r10)
-// 	movl	%r9d, 4(%r10)
-// 	movl	%r8d, 8(%r10)
+// 	divl	%esi
+// 	movl	%ecx, (%r10)
+// 	movl	%r8d, 4(%r10)
+// 	movl	%r9d, 8(%r10)
 // 	movl	%eax, 12(%r10)
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8

@@ -384,15 +384,15 @@ func @abs4_avx {
 }
 // ```output
 // abs4_avx:
-// 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vpsubq	%xmm1, %xmm0, %xmm2
-// 	vblendvpd	%xmm1, %xmm2, %xmm1, %xmm2
-// 	vmovups	16(%rdi), %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubq	%xmm0, %xmm1, %xmm2
+// 	vblendvpd	%xmm0, %xmm2, %xmm0, %xmm2
+// 	vmovups	16(%rdi), %xmm0
 // 	vmovups	%xmm2, (%rsi)
-// 	vpsubq	%xmm1, %xmm0, %xmm0
-// 	vblendvpd	%xmm1, %xmm0, %xmm1, %xmm0
-// 	vmovups	%xmm0, 16(%rsi)
+// 	vpsubq	%xmm0, %xmm1, %xmm1
+// 	vblendvpd	%xmm0, %xmm1, %xmm0, %xmm1
+// 	vmovups	%xmm1, 16(%rsi)
 // 	retq
 // ```
 func @abs4d_avx {

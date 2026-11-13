@@ -45,11 +45,11 @@ func @address_ie {
 // ```output
 // func @address_ie {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state, %9:x.gr64, %10:x.eflags = x.ADD64rm [@ie_definition@GOTTPOFF] %11:state, %13:x.gr64
-//     %11:state = g.arbitrary_state
-//     %12:state, %13:x.gr64 = x.MOV64rm [$x.segment.fs:0] %11:state
+//     %8:state = g.arbitrary_state
+//     %9:state, %10:x.gr64 = x.MOV64rm [$x.segment.fs:0] %8:state
+//     %11:state, %12:x.gr64, %13:x.eflags = x.ADD64rm [@ie_definition@GOTTPOFF] %8:state, %10:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %0, %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

@@ -192,18 +192,18 @@ func @memmove_200 {
 // ```output
 // memmove_200:
 // 	vmovups	(%rsi), %ymm0
-// 	vmovups	160(%rsi), %ymm1
-// 	vmovups	128(%rsi), %ymm2
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	64(%rsi), %ymm2
 // 	vmovups	96(%rsi), %ymm3
-// 	vmovups	64(%rsi), %ymm4
-// 	vmovups	32(%rsi), %ymm5
+// 	vmovups	128(%rsi), %ymm4
+// 	vmovups	160(%rsi), %ymm5
 // 	movq	192(%rsi), %rsi
 // 	vmovups	%ymm0, (%rdi)
-// 	vmovups	%ymm5, 32(%rdi)
-// 	vmovups	%ymm4, 64(%rdi)
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vmovups	%ymm2, 64(%rdi)
 // 	vmovups	%ymm3, 96(%rdi)
-// 	vmovups	%ymm2, 128(%rdi)
-// 	vmovups	%ymm1, 160(%rdi)
+// 	vmovups	%ymm4, 128(%rdi)
+// 	vmovups	%ymm5, 160(%rdi)
 // 	movq	%rsi, 192(%rdi)
 // 	vzeroupper
 // 	retq

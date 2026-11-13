@@ -811,14 +811,14 @@ func @live_leaves {
 // ```output
 // live_leaves:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdi), %xmm1
-// 	vandps	%xmm0, %xmm1, %xmm2
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vandps	%xmm1, %xmm0, %xmm2
 // 	vmovups	(%rdx), %xmm3
 // 	vorps	%xmm3, %xmm2, %xmm2
 // 	vmovups	%xmm2, (%rcx)
-// 	vmovups	%xmm1, (%rdi)
-// 	vmovups	%xmm0, (%rsi)
+// 	vmovups	%xmm0, (%rdi)
+// 	vmovups	%xmm1, (%rsi)
 // 	vmovups	%xmm3, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -893,17 +893,17 @@ func @bitmix {
 // ```output
 // bitmix:
 // 	.cfi_startproc
-// 	vmovups	32(%rsi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpaddd	32(%rdx), %ymm0, %ymm2
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vpaddd	(%rdx), %ymm0, %ymm2
 // 	vpsrad	$8, %ymm0, %ymm0
 // 	vmovups	.Lconst.bitmix.v256.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00(%rip), %ymm3
 // 	vpternlogd	$234, %ymm0, %ymm3, %ymm2
-// 	vpaddd	(%rdx), %ymm1, %ymm0
+// 	vpaddd	32(%rdx), %ymm1, %ymm0
 // 	vpsrad	$8, %ymm1, %ymm1
 // 	vpternlogd	$234, %ymm1, %ymm3, %ymm0
-// 	vmovups	%ymm0, (%rdi)
-// 	vmovups	%ymm2, 32(%rdi)
+// 	vmovups	%ymm2, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

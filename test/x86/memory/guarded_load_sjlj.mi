@@ -33,25 +33,25 @@ func @sjlj_barrier {
 // ```output
 // func @sjlj_barrier {
 //   ^entry(%0:state):
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<i32> = g.iconst [0]
+//     %1:llvm<i64> = g.iconst [7]
+//     %2:llvm<i32> = g.iconst [1]
+//     %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %2
+//     %3:state = g.store [align=8] %1, %p, %0
+//     %old:llvm<i64>, %4:state = g.load [align=8] %p, %3
 //     %buffer:llvm<ptr> = g.global [@buffer]
-//     %3:llvm<i64> = g.iconst [7]
-//     %4:llvm<i32> = g.iconst [1]
-//     %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %4
-//     %5:state = g.store [align=8] %3, %p, %0
-//     %old:llvm<i64>, %6:state = g.load [align=8] %p, %5
-//     %r:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.eh.sjlj.setjmp", function_type=llvm<"i32 (ptr)">] %buffer, %6
-//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+//     %r:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.eh.sjlj.setjmp", function_type=llvm<"i32 (ptr)">] %buffer, %4
+//     %6:llvm<i32> = g.iconst [0]
+//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %6
+//     %7:llvm<i64> = g.iconst [0]
 //     g.br [probabilities=(0x50000000, 0x30000000)] %take
-//     > ^yes %7
-//     > ^no %7
+//     > ^yes %5
+//     > ^no %5
 //   ^yes(%8:state):
 //     g.return
 //     > ^exit %8, %old
 //   ^no(%9:state):
 //     g.return
-//     > ^exit %9, %1
+//     > ^exit %9, %7
 //   ^exit(%10:state, %11:llvm<i64>):
 // }
 // ```

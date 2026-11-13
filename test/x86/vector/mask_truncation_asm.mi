@@ -37,10 +37,10 @@ func @lt_pd_dwords {
 // 	vcmppd	$1, %ymm1, %ymm0, %ymm0
 // 	vextracti128	$1, %ymm0, %xmm1
 // 	vpackssdw	%xmm1, %xmm0, %xmm1
-// 	vmovups	(%rdx), %xmm0
-// 	vmovups	(%rsi), %xmm2
-// 	vblendvps	%xmm1, %xmm2, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rcx)
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm2
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rcx)
 // 	vzeroupper
 // 	retq
 // ```
@@ -67,10 +67,10 @@ func @lt_pd_words {
 // 	vextracti128	$1, %ymm0, %xmm1
 // 	vpackssdw	%xmm1, %xmm0, %xmm1
 // 	vpackssdw	%xmm1, %xmm1, %xmm1
-// 	vmovsd	(%rdx), %xmm0
-// 	vmovsd	(%rsi), %xmm2
-// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
-// 	vmovsd	%xmm0, (%rcx)
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdx), %xmm2
+// 	vpblendvb	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rcx)
 // 	vzeroupper
 // 	retq
 // ```
@@ -96,10 +96,10 @@ func @lt_ps_words {
 // 	vcmpps	$1, %ymm1, %ymm0, %ymm0
 // 	vextracti128	$1, %ymm0, %xmm1
 // 	vpackssdw	%xmm1, %xmm0, %xmm1
-// 	vmovups	(%rdx), %xmm0
-// 	vmovups	(%rsi), %xmm2
-// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rcx)
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm2
+// 	vpblendvb	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rcx)
 // 	vzeroupper
 // 	retq
 // ```
@@ -153,10 +153,10 @@ func @lt_pd_qwords {
 // 	vmovups	(%rdi), %ymm0
 // 	vxorps	%ymm1, %ymm1, %ymm1
 // 	vcmppd	$1, %ymm1, %ymm0, %ymm0
-// 	vmovups	(%rdx), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vblendvpd	%ymm0, %ymm2, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rcx)
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rdx), %ymm2
+// 	vblendvpd	%ymm0, %ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rcx)
 // 	vzeroupper
 // 	retq
 // ```
@@ -183,10 +183,10 @@ func @lt_ps_words_pieces {
 // 	cmpps	$1, %xmm2, %xmm0
 // 	cmpps	$1, %xmm2, %xmm1
 // 	packssdw	%xmm1, %xmm0
-// 	movups	(%rdx), %xmm1
-// 	movups	(%rsi), %xmm2
-// 	pblendvb	%xmm0, %xmm2, %xmm1
-// 	movups	%xmm1, (%rcx)
+// 	movups	(%rsi), %xmm1
+// 	movups	(%rdx), %xmm2
+// 	pblendvb	%xmm0, %xmm1, %xmm2
+// 	movups	%xmm2, (%rcx)
 // 	retq
 // ```
 func @high_words {

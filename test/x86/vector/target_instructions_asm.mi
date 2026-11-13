@@ -181,9 +181,9 @@ func @pblendvb_128 {
 // ```output
 // pblendvb_128:
 // 	.cfi_startproc
-// 	movups	(%rcx), %xmm0
 // 	movups	(%rsi), %xmm1
 // 	movups	(%rdx), %xmm2
+// 	movups	(%rcx), %xmm0
 // 	pblendvb	%xmm0, %xmm2, %xmm1
 // 	movups	%xmm1, (%rdi)
 // 	retq

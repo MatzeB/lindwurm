@@ -46,29 +46,29 @@ func @interleaved {
 //     > ^loop %0, %4
 //   ^end(%13:state):
 //     x.RET64
-//     > ^exit %13, %16, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %13, %30, %5, %6, %7, %8, %9, %10, %11
 //   ^loop(%14:state, %15:x.gr64):
-//     %16:x.gr64 = x.CMOV64rr [$x.less] %25:x.eflags, %15:x.gr64, %21:x.gr64
-//     %17:x.eflags = x.CMP64rr %22:x.gr64, %3:x.gr64
-//     %18:state, %19:x.gr64 = x.MOV64rm [(#1)] %14:state, %24:x.gr64
-//     %20:x.eflags = x.CMP64ri32 [5] %15:x.gr64
-//     %21:x.gr64 = x.CMOV64rr [$x.less] %20:x.eflags, %12:x.gr64, %26:x.gr64
-//     %22:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
-//     %23:state, %24:x.gr64 = x.MOV64rm [(#1)] %14:state, %28:x.gr64
-//     %25:x.eflags = x.CMP64rr %19:x.gr64, %3:x.gr64
-//     %26:x.gr64 = x.CMOV64rr [$x.less] %25:x.eflags, %15:x.gr64, %3:x.gr64
-//     %27:state, %28:x.gr64 = x.MOV64rm [(#1)] %14:state, %30:x.gr64
-//     %29:state, %30:x.gr64 = x.MOV64rm [(#1)] %14:state, %32:x.gr64
-//     %31:state, %32:x.gr64 = x.MOV64rm [(#1)] %14:state, %1:x.gr64
-//     %33:state = x.MOV64mr [(#2)] %34:state, %16:x.gr64, %2:x.gr64
-//     %34:state = x.MOV64mr [(#2)] %35:state, %26:x.gr64, %2:x.gr64
-//     %35:state = g.state_join %31:state, %29:state, %27:state, %23:state, %18:state
-//     x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %17:x.eflags
+//     %16:state, %17:x.gr64 = x.MOV64rm [(#1)] %14:state, %1:x.gr64
+//     %18:state, %19:x.gr64 = x.MOV64rm [(#1)] %14:state, %17:x.gr64
+//     %20:state, %21:x.gr64 = x.MOV64rm [(#1)] %14:state, %19:x.gr64
+//     %22:state, %23:x.gr64 = x.MOV64rm [(#1)] %14:state, %21:x.gr64
+//     %24:state, %25:x.gr64 = x.MOV64rm [(#1)] %14:state, %23:x.gr64
+//     %26:x.eflags = x.CMP64rr %25:x.gr64, %3:x.gr64
+//     %27:x.eflags = x.CMP64ri32 [5] %15:x.gr64
+//     %28:x.gr64 = x.CMOV64rr [$x.less] %26:x.eflags, %15:x.gr64, %3:x.gr64
+//     %29:x.gr64 = x.CMOV64rr [$x.less] %27:x.eflags, %12:x.gr64, %28:x.gr64
+//     %30:x.gr64 = x.CMOV64rr [$x.less] %26:x.eflags, %15:x.gr64, %29:x.gr64
+//     %31:state = g.state_join %16:state, %18:state, %20:state, %22:state, %24:state
+//     %32:state = x.MOV64mr [(#2)] %31:state, %28:x.gr64, %2:x.gr64
+//     %33:state = x.MOV64mr [(#2)] %32:state, %30:x.gr64, %2:x.gr64
+//     %34:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+//     %35:x.eflags = x.CMP64rr %34:x.gr64, %3:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %35:x.eflags
 //     > ^loop_loop
 //     > ^end %33
 //   ^loop_loop:
 //     x.JMP_1
-//     > ^loop %33, %22
+//     > ^loop %33, %34
 //   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
 // }
 // ```

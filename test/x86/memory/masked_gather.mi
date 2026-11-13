@@ -34,20 +34,20 @@ func @gather_where {
 // ```output
 // func @gather_where {
 //   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-//     %2:llvm<i32> = g.iconst [4]
-//     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-//     %indices:llvm<<4 x i32>>, %4:state = g.load [align=4] %index, %0
-//     %valid:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %indices, %3
+//     %indices:llvm<<4 x i32>>, %1:state = g.load [align=4] %index, %0
+//     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %valid:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %indices, %2
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i1> = g.extract_element %valid, %3
+//     %5:llvm<i1> = g.freeze %4
+//     %6:llvm<i32> = g.iconst [-1]
 //     %wide:llvm<<4 x i64>> = g.sext %indices
 //     %pointers:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %table, %wide
-//     %5:llvm<i32> = g.iconst [0]
-//     %6:llvm<i1> = g.extract_element %valid, %5
-//     %7:llvm<i1> = g.freeze %6
-//     %8:llvm<i32> = g.iconst [-1]
-//     g.br %7
-//     > ^masked.lane0 %4
-//     > ^masked.next0 %4, %8
+//     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %8:llvm<i32> = g.iconst [4]
+//     g.br %5
+//     > ^masked.lane0 %1
+//     > ^masked.next0 %1, %6
 //   ^masked.lane0(%9:state):
 //     %10:llvm<i32> = g.iconst [0]
 //     %11:llvm<ptr> = g.extract_element %pointers, %10
@@ -128,31 +128,31 @@ func @gather_even {
 // ```output
 // func @gather_even {
 //   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-//     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
-//     %3:llvm<i32> = g.iconst [4]
-//     %indices:llvm<<4 x i64>>, %4:state = g.load [align=8] %index, %0
+//     %indices:llvm<<4 x i64>>, %1:state = g.load [align=8] %index, %0
 //     %pointers:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %table, %indices
-//     %5:llvm<i32> = g.iconst [0]
-//     %6:llvm<ptr> = g.extract_element %pointers, %5
-//     %7:llvm<i32>, %8:state = g.load [align=4] %6, %4
-//     %9:llvm<i32> = g.iconst [0]
-//     %10:llvm<i32> = g.iconst [2]
-//     %11:llvm<ptr> = g.extract_element %pointers, %10
-//     %12:llvm<i32>, %13:state = g.load [align=4] %11, %8
-//     %14:llvm<i32> = g.iconst [0]
-//     %15:llvm<<4 x i32>> = g.poison
-//     %16:llvm<i32> = g.iconst [0]
-//     %17:llvm<<4 x i32>> = g.insert_element %15, %7, %16
-//     %18:llvm<i32> = g.iconst [1]
-//     %19:llvm<<4 x i32>> = g.insert_element %17, %9, %18
-//     %20:llvm<i32> = g.iconst [2]
-//     %21:llvm<<4 x i32>> = g.insert_element %19, %12, %20
-//     %22:llvm<i32> = g.iconst [3]
-//     %23:llvm<<4 x i32>> = g.insert_element %21, %14, %22
-//     %24:state = g.store [align=4] %23, %out, %13
+//     %2:llvm<i32> = g.iconst [0]
+//     %3:llvm<ptr> = g.extract_element %pointers, %2
+//     %4:llvm<i32>, %5:state = g.load [align=4] %3, %1
+//     %6:llvm<i32> = g.iconst [2]
+//     %7:llvm<ptr> = g.extract_element %pointers, %6
+//     %8:llvm<i32>, %9:state = g.load [align=4] %7, %5
+//     %10:llvm<<4 x i32>> = g.poison
+//     %11:llvm<i32> = g.iconst [0]
+//     %12:llvm<<4 x i32>> = g.insert_element %10, %4, %11
+//     %13:llvm<i32> = g.iconst [0]
+//     %14:llvm<i32> = g.iconst [1]
+//     %15:llvm<<4 x i32>> = g.insert_element %12, %13, %14
+//     %16:llvm<i32> = g.iconst [2]
+//     %17:llvm<<4 x i32>> = g.insert_element %15, %8, %16
+//     %18:llvm<i32> = g.iconst [0]
+//     %19:llvm<i32> = g.iconst [3]
+//     %20:llvm<<4 x i32>> = g.insert_element %17, %18, %19
+//     %21:state = g.store [align=4] %20, %out, %9
+//     %22:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+//     %23:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+//     %24:llvm<i32> = g.iconst [4]
 //     g.return
-//     > ^exit %24
+//     > ^exit %21
 //   ^exit(%25:state):
 // }
 // ```
@@ -172,26 +172,26 @@ func @gather_all {
 // ```output
 // func @gather_all {
 //   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<<2 x double>> = g.poison
-//     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-//     %3:llvm<i32> = g.iconst [8]
-//     %indices:llvm<<2 x i64>>, %4:state = g.load [align=8] %index, %0
+//     %indices:llvm<<2 x i64>>, %1:state = g.load [align=8] %index, %0
 //     %pointers:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<double>] %table, %indices
-//     %5:llvm<i32> = g.iconst [0]
-//     %6:llvm<ptr> = g.extract_element %pointers, %5
-//     %7:llvm<double>, %8:state = g.load [align=8] %6, %4
-//     %9:llvm<i32> = g.iconst [1]
-//     %10:llvm<ptr> = g.extract_element %pointers, %9
-//     %11:llvm<double>, %12:state = g.load [align=8] %10, %4
-//     %13:llvm<<2 x double>> = g.poison
-//     %14:llvm<i32> = g.iconst [0]
-//     %15:llvm<<2 x double>> = g.insert_element %13, %7, %14
-//     %16:llvm<i32> = g.iconst [1]
-//     %17:llvm<<2 x double>> = g.insert_element %15, %11, %16
-//     %18:state = g.store [align=8] %17, %out, %19
-//     %19:state = g.state_join %8:state, %12:state
+//     %2:llvm<i32> = g.iconst [0]
+//     %3:llvm<ptr> = g.extract_element %pointers, %2
+//     %4:llvm<double>, %5:state = g.load [align=8] %3, %1
+//     %6:llvm<i32> = g.iconst [1]
+//     %7:llvm<ptr> = g.extract_element %pointers, %6
+//     %8:llvm<double>, %9:state = g.load [align=8] %7, %1
+//     %10:state = g.state_join %5:state, %9:state
+//     %11:llvm<<2 x double>> = g.poison
+//     %12:llvm<i32> = g.iconst [0]
+//     %13:llvm<<2 x double>> = g.insert_element %11, %4, %12
+//     %14:llvm<i32> = g.iconst [1]
+//     %15:llvm<<2 x double>> = g.insert_element %13, %8, %14
+//     %16:state = g.store [align=8] %15, %out, %10
+//     %17:llvm<<2 x double>> = g.poison
+//     %18:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
+//     %19:llvm<i32> = g.iconst [8]
 //     g.return
-//     > ^exit %18
+//     > ^exit %16
 //   ^exit(%20:state):
 // }
 // ```
@@ -212,26 +212,26 @@ func @scatter_nonzero {
 // ```output
 // func @scatter_nonzero {
 //   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %value:llvm<ptr>):
-//     %1:llvm<i32> = g.iconst [8]
-//     %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
-//     %indices:llvm<<2 x i64>>, %3:state = g.load [align=8] %index, %0
-//     %values:llvm<<2 x i64>>, %4:state = g.load [align=8] %value, %0
+//     %indices:llvm<<2 x i64>>, %1:state = g.load [align=8] %index, %0
+//     %values:llvm<<2 x i64>>, %2:state = g.load [align=8] %value, %0
+//     %3:state = g.state_join %1:state, %2:state
+//     %4:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+//     %nonzero:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %values, %4
+//     %5:llvm<i32> = g.iconst [0]
+//     %6:llvm<i1> = g.extract_element %nonzero, %5
+//     %7:llvm<i1> = g.freeze %6
 //     %pointers:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i64>] %table, %indices
-//     %nonzero:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %values, %2
-//     %5:state = g.state_join %3:state, %4:state
-//     %6:state = g.state_join %3:state, %4:state
-//     %7:llvm<i32> = g.iconst [0]
-//     %8:llvm<i1> = g.extract_element %nonzero, %7
-//     %9:llvm<i1> = g.freeze %8
-//     g.br %9
-//     > ^masked.lane0 %6
-//     > ^masked.next0 %6
+//     %8:llvm<i32> = g.iconst [8]
+//     %9:state = g.state_join %1:state, %2:state
+//     g.br %7
+//     > ^masked.lane0 %3
+//     > ^masked.next0 %3
 //   ^masked.lane0(%10:state):
 //     %11:llvm<i32> = g.iconst [0]
-//     %12:llvm<ptr> = g.extract_element %pointers, %11
+//     %12:llvm<i64> = g.extract_element %values, %11
 //     %13:llvm<i32> = g.iconst [0]
-//     %14:llvm<i64> = g.extract_element %values, %13
-//     %15:state = g.store [align=8] %14, %12, %10
+//     %14:llvm<ptr> = g.extract_element %pointers, %13
+//     %15:state = g.store [align=8] %12, %14, %10
 //     g.br
 //     > ^masked.next0 %15
 //   ^masked.next0(%16:state):
@@ -243,10 +243,10 @@ func @scatter_nonzero {
 //     > ^masked.end %16
 //   ^masked.lane1(%20:state):
 //     %21:llvm<i32> = g.iconst [1]
-//     %22:llvm<ptr> = g.extract_element %pointers, %21
+//     %22:llvm<i64> = g.extract_element %values, %21
 //     %23:llvm<i32> = g.iconst [1]
-//     %24:llvm<i64> = g.extract_element %values, %23
-//     %25:state = g.store [align=8] %24, %22, %20
+//     %24:llvm<ptr> = g.extract_element %pointers, %23
+//     %25:state = g.store [align=8] %22, %24, %20
 //     g.br
 //     > ^masked.end %25
 //   ^masked.end(%26:state):

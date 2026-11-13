@@ -37,6 +37,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation
 from ir.verify import describe_operation
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     IS_CALL,
@@ -858,8 +859,22 @@ def _depends_on(
     return False
 
 
+def _readers(value: Value, index: dict[Operation, int]) -> list[Operation]:
+    """The operations of the block `index` numbers that read `value`, by
+    their place in it: the order of a use list is that in which the uses
+    were made, which says nothing and which a dump does not keep."""
+    readers = {
+        use.owner
+        for use in value.uses
+        if isinstance(use, OpOperand) and use.owner in index
+    }
+    return sorted(readers, key=index.__getitem__)
+
+
 def _add_loop_carried_order(
-    block: Block, before: dict[Operation, list[Operation]]
+    block: Block,
+    before: dict[Operation, list[Operation]],
+    index: dict[Operation, int],
 ) -> None:
     """Read the old value of a block argument before computing its next one.
 
@@ -886,13 +901,9 @@ def _add_loop_carried_order(
                 continue
             definition = value.owner
             argument = arguments[edge_operand.number]
-            for use in argument.uses:
-                if not isinstance(use, OpOperand):
-                    continue
-                reader = use.owner
+            for reader in _readers(argument, index):
                 if (
-                    reader.block is not block
-                    or reader is definition
+                    reader is definition
                     or reader.has_trait(TERMINATOR)
                     or reader in before[definition]
                     or _depends_on(reader, definition, before)
@@ -920,13 +931,9 @@ def _add_loop_carried_order(
                     continue
                 argument = use.owner.dest.arguments[use.number]
                 if argument in arguments:
-                    for read in argument.uses:
-                        if not isinstance(read, OpOperand):
-                            continue
-                        reader = read.owner
+                    for reader in _readers(argument, index):
                         if (
-                            reader.block is not block
-                            or reader is definition
+                            reader is definition
                             or reader.has_trait(TERMINATOR)
                             or reader in before[definition]
                             or _depends_on(reader, definition, before)
@@ -1069,7 +1076,7 @@ def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None
                 tie_order[definition],
             ),
         )
-    _add_loop_carried_order(block, before)
+    _add_loop_carried_order(block, before, index)
     if registers:
         _add_flag_chain_order(block, before, registers)
 
@@ -1111,7 +1118,13 @@ def schedule_function(
     `across_edges` lets an unspillable value stay live into the block whose
     only predecessor defines it, where nothing writes the register between
     the definition and the last read (doc/scheduling.md, "Flags across an
-    edge"); elsewhere the repair restores it at the block's start."""
+    edge"); elsewhere the repair restores it at the block's start.
+
+    Ties between operations go by their place in the definition order of
+    the function (mir/definition_order.py), which the lists are put into first:
+    where a pass left an operation in its block says nothing, and a dump
+    does not keep it."""
+    sort_into_definition_order(function.blocks)
     for block in function.blocks:
         _schedule_dependencies(block, unspillable_registers)
         _fix_unspillable_register_ranges(block, unspillable_registers)

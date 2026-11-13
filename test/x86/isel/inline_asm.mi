@@ -33,12 +33,12 @@ func @control_word {
 // func @control_word {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm16 [word] %13:state, %8:state
-//     %11:state = x.INLINEASM ["fldcw $0", ("m1:16"), 0x800800002000000] %9:state, %12:x.gr64
-//     %12:x.gr64 = x.LEA64r [word] %8:state
-//     %13:state = x.INLINEASM ["fnstcw $0", ("m1:16"), 0x800800002000000] %0:state, %12:x.gr64
+//     %9:x.gr64 = x.LEA64r [word] %8:state
+//     %10:state = x.INLINEASM ["fnstcw $0", ("m1:16"), 0x800800002000000] %0:state, %9:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [word] %10:state, %8:state
+//     %13:state = x.INLINEASM ["fldcw $0", ("m1:16"), 0x800800002000000] %11:state, %9:x.gr64
 //     x.RET64
-//     > ^exit %11, %10, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %13, %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 //   frame {
 //     word: size=2, align=2
@@ -128,11 +128,11 @@ func @two_outputs {
 // ```output
 // func @two_outputs {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %13:x.gr64, %14:x.gr64
-//     %11:state, %12:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit> = x.INLINEASM ["movl $2, $0\n\tmovl $3, $1", ("r1:32", "r2:32", "o1:32", "o2:32"), 0x800800002000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %14:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,4)] %12:x.gr64, %12:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit> = x.INLINEASM ["movl $2, $0\n\tmovl $3, $1", ("r1:32", "r2:32", "o1:32", "o2:32"), 0x800800002000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,4)] %11:x.gr64, %11:x.gr64
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %12:x.gr64, %13:x.gr64
 //     x.RET64
-//     > ^exit %11, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %10, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
@@ -148,11 +148,11 @@ func @dollars {
 // ```output
 // func @dollars {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %10:x.gr64, %12:x.gr64
-//     %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM ["movl $$5, $0", ("r1:32"), 0x800800002000000] %0:state
-//     %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM ["$(movl $$7, $0$|mov $0, 7$)", ("r1:32"), 0x800800002000000] %9:state
+//     %8:state, %9:x.gr64<sub_32bit> = x.INLINEASM ["movl $$5, $0", ("r1:32"), 0x800800002000000] %0:state
+//     %10:state, %11:x.gr64<sub_32bit> = x.INLINEASM ["$(movl $$7, $0$|mov $0, 7$)", ("r1:32"), 0x800800002000000] %8:state
+//     %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %9:x.gr64, %11:x.gr64
 //     x.RET64
-//     > ^exit %11, %8, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %10, %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -168,11 +168,11 @@ func @clobbers {
 // ```output
 // func @clobbers {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %3:x.gr64
-//     %12:state, %13:x.gr64 = x.INLINEASM ["imulq $2, $0", ("r1:64", "o1:64", "o2:64"), ties=(1: 1), 0x800800002000000] %14:state, %1:x.gr64, %2:x.gr64
-//     %14:state = x.INLINEASM ["", (), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be080080003e0000fc] %0:state
+//     %11:state = x.INLINEASM ["", (), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be080080003e0000fc] %0:state
+//     %12:state, %13:x.gr64 = x.INLINEASM ["imulq $2, $0", ("r1:64", "o1:64", "o2:64"), ties=(1: 1), 0x800800002000000] %11:state, %1:x.gr64, %2:x.gr64
+//     %14:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %3:x.gr64
 //     x.RET64
-//     > ^exit %12, %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %12, %14, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
@@ -189,13 +189,13 @@ func @tied_memory {
 // ```output
 // func @tied_memory {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state, %9:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %13:state, %11:x.gr64
-//     %10:state, %11:x.gr64 = x.MOV64rm [@cell@GOTPCREL] %12:state
-//     %12:state = g.arbitrary_state
-//     %13:state = x.INLINEASM ["addl $$1, $0", ("m1:32", "m1:32"), 0x800800002000000] %14:state, %11:x.gr64
-//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
+//     %8:state = g.arbitrary_state
+//     %9:state, %10:x.gr64 = x.MOV64rm [@cell@GOTPCREL] %8:state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %10:x.gr64
+//     %13:state = x.INLINEASM ["addl $$1, $0", ("m1:32", "m1:32"), 0x800800002000000] %11:state, %10:x.gr64
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %13:state, %10:x.gr64
 //     x.RET64
-//     > ^exit %8, %9, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %14, %15, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```

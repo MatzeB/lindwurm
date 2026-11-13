@@ -46,21 +46,21 @@ func @words {
 //     @const.words.v128.0d0c0f0e09080b0a0504070601000302 = private unnamed_addr constant <2 x i64> <i64 361421592464458498, i64 940142975169071882>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.VMOVUPSYmr [(#2)] %16:state, %11:x.vr256, %2:x.gr64
-//     %11:x.vr256 = x.VPSUBWYrr %12:x.vr256, %13:x.vr256
-//     %12:x.vr256 = x.VXORPSYrr %14:x.vr256, %15:x.vr256
-//     %13:x.vr256 = x.VPADDWYrr %15:x.vr256, %17:x.vr256
-//     %14:x.vr256 = x.VPMULLWYrr %13:x.vr256, %17:x.vr256
-//     %15:x.vr256 = x.VINSERTI128rri [1] %21:x.vr256, %24:x.vr128
-//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %20:state
-//     %20:state = g.arbitrary_state
-//     %21:x.vr256<sub_xmm> = x.VPSHUFBrr %17:x.vr256<sub_xmm>, %19:x.vr128
-//     %22:state, %23:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %20:state
-//     %24:x.vr128 = x.VPSHUFBrr %25:x.vr128, %23:x.vr128
-//     %25:x.vr128 = x.VEXTRACTI128rri [1] %17:x.vr256
+//     %10:state, %11:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %12:state = g.arbitrary_state
+//     %13:state, %14:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %12:state
+//     %15:x.vr256<sub_xmm> = x.VPSHUFBrr %11:x.vr256<sub_xmm>, %14:x.vr128
+//     %16:x.vr128 = x.VEXTRACTI128rri [1] %11:x.vr256
+//     %17:state, %18:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %12:state
+//     %19:x.vr128 = x.VPSHUFBrr %16:x.vr128, %18:x.vr128
+//     %20:x.vr256 = x.VINSERTI128rri [1] %15:x.vr256, %19:x.vr128
+//     %21:x.vr256 = x.VPADDWYrr %20:x.vr256, %11:x.vr256
+//     %22:x.vr256 = x.VPMULLWYrr %21:x.vr256, %11:x.vr256
+//     %23:x.vr256 = x.VXORPSYrr %22:x.vr256, %20:x.vr256
+//     %24:x.vr256 = x.VPSUBWYrr %23:x.vr256, %21:x.vr256
+//     %25:state = x.VMOVUPSYmr [(#2)] %10:state, %24:x.vr256, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %25, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
@@ -79,11 +79,11 @@ func @lane {
 // func @lane {
 //   attributes nounwind "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.VPSRLDQri [8] %10:x.vr256<sub_xmm>
-//     %10:x.vr256 = x.VADDPDYrr %12:x.vr256, %12:x.vr256
-//     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %9:state, %10:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %11:x.vr256 = x.VADDPDYrr %10:x.vr256, %10:x.vr256
+//     %12:x.vr128 = x.VPSRLDQri [8] %11:x.vr256<sub_xmm>
 //     x.RET64
-//     > ^exit %11, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %9, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```

@@ -30,10 +30,10 @@ func @stack_scalar {
 // func @stack_scalar {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.gr64 = x.MOV64rm [slot] %12:state, %9:state
-//     %12:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %9:state
+//     %10:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %9:state
+//     %11:state, %12:x.gr64 = x.MOV64rm [slot] %10:state, %9:state
 //     x.RET64
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %11, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 //   frame {
 //     slot: size=8, align=8
@@ -60,13 +60,13 @@ func @stack_distinct {
 // func @stack_distinct {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state, %10:x.rax = x.CALL64pcrel32 [@check_two_slots@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %11:x.rdi, %12:x.rsi, %8:state
+//     %9:state = x.MOV64mi32 [a, 17] %0:state, %8:state
+//     %10:state = x.MOV64mi32 [b, 29] %9:state, %8:state
 //     %11:x.gr64 = x.LEA64r [a] %8:state
 //     %12:x.gr64 = x.LEA64r [b] %8:state
-//     %13:state = x.MOV64mi32 [b, 29] %14:state, %8:state
-//     %14:state = x.MOV64mi32 [a, 17] %0:state, %8:state
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@check_two_slots@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %12:x.rsi, %8:state
 //     x.RET64
-//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %13, %14, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 //   frame {
 //     a: size=8, align=8
@@ -100,14 +100,14 @@ func @stack_array {
 // func @stack_array {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = g.state_join %14:state, %11:state
-//     %11:state, %12:x.gr64, %13:x.eflags = x.ADD64rm [slots +24] %16:state, %15:x.gr64, %9:state
-//     %14:state, %15:x.gr64 = x.MOV64rm [slots] %16:state, %9:state
-//     %16:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %17:x.rdi, %9:state
-//     %17:x.gr64 = x.LEA64r [slots] %9:state
-//     %18:state = x.MOV64mr [slots +24] %0:state, %1:x.gr64, %9:state
+//     %10:state = x.MOV64mr [slots +24] %0:state, %1:x.gr64, %9:state
+//     %11:x.gr64 = x.LEA64r [slots] %9:state
+//     %12:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %9:state
+//     %13:state, %14:x.gr64 = x.MOV64rm [slots] %12:state, %9:state
+//     %15:state, %16:x.gr64, %17:x.eflags = x.ADD64rm [slots +24] %12:state, %14:x.gr64, %9:state
+//     %18:state = g.state_join %13:state, %15:state
 //     x.RET64
-//     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %18, %16, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 //   frame {
 //     slots: size=32, align=16
@@ -133,11 +133,11 @@ func @stack_record {
 // func @stack_record {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state, %10:x.gr64 = x.MOV64rm [record +8] %11:state, %8:state
-//     %11:state = x.CALL64pcrel32 [@fill_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
-//     %12:x.gr64 = x.LEA64r [record] %8:state
+//     %9:x.gr64 = x.LEA64r [record] %8:state
+//     %10:state = x.CALL64pcrel32 [@fill_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+//     %11:state, %12:x.gr64 = x.MOV64rm [record +8] %10:state, %8:state
 //     x.RET64
-//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %11, %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 //   frame {
 //     record: size=16, align=8
@@ -163,11 +163,11 @@ func @stack_packed_record {
 // func @stack_packed_record {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state, %10:x.gr64 = x.MOV64rm [record +1] %11:state, %8:state
-//     %11:state = x.CALL64pcrel32 [@fill_packed_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
-//     %12:x.gr64 = x.LEA64r [record] %8:state
+//     %9:x.gr64 = x.LEA64r [record] %8:state
+//     %10:state = x.CALL64pcrel32 [@fill_packed_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+//     %11:state, %12:x.gr64 = x.MOV64rm [record +1] %10:state, %8:state
 //     x.RET64
-//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %11, %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 //   frame {
 //     record: size=9, align=1
@@ -190,10 +190,10 @@ func @stack_alignment {
 // func @stack_alignment {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:x.gr64, %10:x.eflags = x.AND64ri32 [15] %11:x.gr64
-//     %11:x.gr64 = x.LEA64r [slot] %8:state
+//     %9:x.gr64 = x.LEA64r [slot] %8:state
+//     %10:x.gr64, %11:x.eflags = x.AND64ri32 [15] %9:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 //   frame {
 //     slot: size=1, align=16
@@ -216,10 +216,10 @@ func @stack_zero_alignment {
 // func @stack_zero_alignment {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:x.gr64, %10:x.eflags = x.AND64ri32 [15] %11:x.gr64
-//     %11:x.gr64 = x.LEA64r [slot] %8:state
+//     %9:x.gr64 = x.LEA64r [slot] %8:state
+//     %10:x.gr64, %11:x.eflags = x.AND64ri32 [15] %9:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
+//     > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 //   frame {
 //     slot: size=1, align=16
@@ -275,11 +275,11 @@ func @stack_branch {
 // func @stack_branch {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
-//     %11:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %9:state
-//     x.JCC_1 [$x.sign] %10:x.eflags
-//     > ^negative %11
-//     > ^positive %11
+//     %10:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %9:state
+//     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.sign] %11:x.eflags
+//     > ^negative %10
+//     > ^positive %10
 //   ^negative(%12:state):
 //     %13:state, %14:x.gr64 = x.MOV64rm [slot] %12:state, %9:state
 //     x.RET64

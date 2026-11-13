@@ -28,10 +28,10 @@ func @load_multiply_store {
 // ```output
 // func @load_multiply_store {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOV32mr [16(#2)] %11:state, %12:x.gr64<sub_32bit>, %1:x.gr64
-//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rm [16(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit>, %12:x.eflags = x.IMUL32rm [16(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %13:state = x.MOV32mr [16(#2)] %10:state, %11:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```

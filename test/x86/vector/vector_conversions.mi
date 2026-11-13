@@ -23,11 +23,11 @@ func @signed_pair {
 // func @signed_pair {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOVUPSmr [(#2)] %12:state, %11:x.vr128, %2:x.gr64
-//     %11:x.vr128 = x.CVTDQ2PDrr %13:x.vr128
-//     %12:state, %13:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %12:x.vr128 = x.CVTDQ2PDrr %11:x.vr128
+//     %13:state = x.MOVUPSmr [(#2)] %10:state, %12:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -47,11 +47,11 @@ func @unsigned_pair {
 // func @unsigned_pair {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = x.MOVUPSmr [(#2)] %12:state, %11:x.vr128, %2:x.gr64
-//     %11:x.vr128 = x.CVTDQ2PDrr %13:x.vr128
-//     %12:state, %13:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %10:state, %11:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %12:x.vr128 = x.CVTDQ2PDrr %11:x.vr128
+//     %13:state = x.MOVUPSmr [(#2)] %10:state, %12:x.vr128, %2:x.gr64
 //     x.RET64
-//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // g = import generic
@@ -91,22 +91,22 @@ func @loop_pair {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [6]
-//     %10:state, %11:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.000000000000000000000000fffffffd@RIPREL] %12:state
-//     %12:state = g.arbitrary_state
-//     %13:state, %14:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.00000000000000000000000100000001@RIPREL] %12:state
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.000000000000000000000000fffffffd@RIPREL] %10:state
+//     %13:state, %14:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.00000000000000000000000100000001@RIPREL] %10:state
 //     x.JMP_1
-//     > ^loop %0, %9, %11
+//     > ^loop %0, %9, %12
 //   ^exit.0(%15:state):
-//     %16:state = x.MOVUPSmr [(#2)] %15:state, %22:x.vr128, %1:x.gr64
+//     %16:state = x.MOVUPSmr [(#2)] %15:state, %20:x.vr128, %1:x.gr64
 //     x.RET64
 //     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
 //   ^loop(%17:state, %18:x.gr64, %19:x.vr128):
-//     %20:x.gr64<sub_32bit>, %21:x.eflags = x.ADD32ri [4294967295] %18:x.gr64<sub_32bit>
-//     %22:x.vr128 = x.CVTDQ2PDrr %19:x.vr128
+//     %20:x.vr128 = x.CVTDQ2PDrr %19:x.vr128
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.ADD32ri [4294967295] %18:x.gr64<sub_32bit>
 //     %23:x.vr128 = x.PADDDrr %19:x.vr128, %14:x.vr128
-//     x.JCC_1 [$x.equal] %21:x.eflags
+//     x.JCC_1 [$x.equal] %22:x.eflags
 //     > ^exit.0 %17
-//     > ^loop %17, %20, %23
+//     > ^loop %17, %21, %23
 //   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```

@@ -25,6 +25,7 @@ from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 
 from . import generic_ops as ops
@@ -398,5 +399,8 @@ def legalize_operation(
 def legalize_scalar_operations(
     function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
-    """Apply target scalar operation, constant and memory rules."""
+    """Apply target scalar operation, constant and memory rules, to the
+    operations in their definition order: what the rules make follows the
+    order in which they are visited."""
+    sort_into_definition_order(function.blocks)
     return apply_rewrites(policy.rewrites, ScalarLegalizationContext(function, policy))

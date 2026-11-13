@@ -31,11 +31,11 @@ func @load_and_index {
 // ```output
 // func @load_and_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %13:x.gr64, %3:x.gr64
-//     %12:state, %13:x.gr64 = x.MOVSX64rm32 [(#1)] %0:state, %1:x.gr64
-//     %14:state = x.MOV8mi [(#1,#2), 0] %12:state, %2:x.gr64, %13:x.gr64
+//     %11:state, %12:x.gr64 = x.MOVSX64rm32 [(#1)] %0:state, %1:x.gr64
+//     %13:state = x.MOV8mi [(#1,#2), 0] %11:state, %2:x.gr64, %12:x.gr64
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %12:x.gr64, %3:x.gr64
 //     x.RET64
-//     > ^exit %14, %11, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %13, %14, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
@@ -124,12 +124,12 @@ func @tag {
 // ```output
 // func @tag {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.eflags = x.CMP32ri [1] %10:x.gr64<sub_32bit>
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %12:x.gr64
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %9:x.eflags
-//     > ^switch5 %11
-//     > ^switch6 %11
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %10:x.gr64
+//     %12:x.eflags = x.CMP32ri [1] %11:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below_equal] %12:x.eflags
+//     > ^switch5 %9
+//     > ^switch6 %9
 //   ^x(%13:state):
 //     %14:state = x.TAILJMPd64 [@a@PLT] %13:state
 //     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
@@ -149,7 +149,7 @@ func @tag {
 //     x.JMP_1
 //     > ^d %21
 //   ^switch6(%22:state):
-//     %23:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
+//     %23:x.eflags = x.CMP32ri [1] %10:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %23:x.eflags
 //     > ^switch7 %22
 //     > ^switch8 %22
@@ -206,12 +206,12 @@ func @around_zero {
 // ```output
 // func @around_zero {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.eflags = x.CMP32ri [1] %10:x.gr64<sub_32bit>
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %12:x.gr64
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %9:x.eflags
-//     > ^switch5 %11
-//     > ^switch6 %11
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %10:x.gr64
+//     %12:x.eflags = x.CMP32ri [1] %11:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below_equal] %12:x.eflags
+//     > ^switch5 %9
+//     > ^switch6 %9
 //   ^x(%13:state):
 //     %14:state = x.TAILJMPd64 [@a@PLT] %13:state
 //     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
@@ -231,7 +231,7 @@ func @around_zero {
 //     x.JMP_1
 //     > ^d %21
 //   ^switch6(%22:state):
-//     %23:x.eflags = x.CMP32ri [9] %12:x.gr64<sub_32bit>
+//     %23:x.eflags = x.CMP32ri [9] %10:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %23:x.eflags
 //     > ^switch7 %22
 //     > ^switch8 %22

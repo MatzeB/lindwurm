@@ -45,15 +45,15 @@ func @post_increment_exit {
 //     > ^loop %0, %10
 //   ^exit.0(%11:state):
 //     x.RET64
-//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %11, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.gr64 = x.LEA64r [1(#0)] %16:x.gr64
-//     %15:x.eflags = x.CMP64rr %2:x.gr64, %16:x.gr64
-//     %16:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
-//     %17:state = x.MOV64mr [(#2,#3,8)] %12:state, %13:x.gr64, %1:x.gr64, %13:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
-//     > ^exit.0 %17
-//     > ^loop %17, %16
+//     %14:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     %15:x.gr64 = x.LEA64r [1(#0)] %14:x.gr64
+//     %16:state = x.MOV64mr [(#2,#3,8)] %12:state, %13:x.gr64, %1:x.gr64, %13:x.gr64
+//     %17:x.eflags = x.CMP64rr %2:x.gr64, %14:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %14
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
@@ -85,15 +85,15 @@ func @post_increment_exit32 {
 //     > ^loop %0, %10
 //   ^exit.0(%11:state):
 //     x.RET64
-//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %11, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %16:x.gr64
-//     %15:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
-//     %17:state = x.MOV32mr [(#2)] %12:state, %13:x.gr64<sub_32bit>, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
-//     > ^exit.0 %17
-//     > ^loop %17, %16
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
+//     %15:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %14:x.gr64
+//     %16:state = x.MOV32mr [(#2)] %12:state, %13:x.gr64<sub_32bit>, %1:x.gr64
+//     %17:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %14
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
@@ -123,15 +123,15 @@ func @descending_exit {
 //     > ^loop %0, %2
 //   ^exit.0(%11:state):
 //     x.RET64
-//     > ^exit %11, %14, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %11, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.gr64 = x.LEA64r [-3(#0)] %16:x.gr64
-//     %15:x.eflags = x.CMP64rr %3:x.gr64, %16:x.gr64
-//     %16:x.gr64 = x.LEA64r [-4(#0)] %13:x.gr64
-//     %17:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
-//     > ^exit.0 %17
-//     > ^loop %17, %16
+//     %14:x.gr64 = x.LEA64r [-4(#0)] %13:x.gr64
+//     %15:x.gr64 = x.LEA64r [-3(#0)] %14:x.gr64
+//     %16:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     %17:x.eflags = x.CMP64rr %3:x.gr64, %14:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %14
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
@@ -161,15 +161,15 @@ func @wrapping_exit {
 //     > ^loop %0, %2
 //   ^exit.0(%11:state):
 //     x.RET64
-//     > ^exit %11, %14, %4, %5, %6, %7, %8, %9, %10
+//     > ^exit %11, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %16:x.gr64
-//     %15:x.eflags = x.CMP8rr %3:x.gr64<sub_8bit>, %16:x.gr64<sub_8bit>
-//     %16:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
-//     %17:state = x.MOV8mr [(#2)] %12:state, %13:x.gr64<sub_8bit>, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
-//     > ^exit.0 %17
-//     > ^loop %17, %16
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
+//     %15:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %14:x.gr64
+//     %16:state = x.MOV8mr [(#2)] %12:state, %13:x.gr64<sub_8bit>, %1:x.gr64
+//     %17:x.eflags = x.CMP8rr %3:x.gr64<sub_8bit>, %14:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %14
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
@@ -202,12 +202,12 @@ func @old_value_exit {
 //     x.RET64
 //     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     %14:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
 //     %15:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
-//     %16:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %14:x.eflags
-//     > ^exit.0 %16
-//     > ^loop %16, %15
+//     %16:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %16:x.eflags
+//     > ^exit.0 %14
+//     > ^loop %14, %15
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
@@ -226,11 +226,11 @@ func @ordinary_nested {
 // ```output
 // func @ordinary_nested {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64 = x.LEA64r [5(#0)] %2:x.gr64
-//     %11:state = x.MOV64mr [(#2)] %0:state, %12:x.gr64, %1:x.gr64
-//     %12:x.gr64 = x.LEA64r [4(#0)] %2:x.gr64
+//     %10:x.gr64 = x.LEA64r [4(#0)] %2:x.gr64
+//     %11:state = x.MOV64mr [(#2)] %0:state, %10:x.gr64, %1:x.gr64
+//     %12:x.gr64 = x.LEA64r [5(#0)] %2:x.gr64
 //     x.RET64
-//     > ^exit %11, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
@@ -268,13 +268,13 @@ func @different_carried_argument {
 //     > ^exit %12, %16, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
 //     %16:x.gr64 = x.LEA64r [8(#0)] %14:x.gr64
-//     %17:x.eflags = x.CMP64ri32 [-3] %18:x.gr64
+//     %17:state = x.MOV64mr [(#2)] %13:state, %15:x.gr64, %1:x.gr64
 //     %18:x.gr64, %19:x.eflags = x.SUB64rr %16:x.gr64, %2:x.gr64
-//     %20:x.gr64 = x.LEA64r [7(#0)] %14:x.gr64
-//     %21:state = x.MOV64mr [(#2)] %13:state, %15:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
-//     > ^exit.0 %21
-//     > ^loop %21, %16, %20
+//     %20:x.eflags = x.CMP64ri32 [-3] %18:x.gr64
+//     %21:x.gr64 = x.LEA64r [7(#0)] %14:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %20:x.eflags
+//     > ^exit.0 %17
+//     > ^loop %17, %16, %21
 //   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
@@ -307,12 +307,12 @@ func @cancelled_exit {
 //     x.RET64
 //     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     %14:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
 //     %15:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
-//     %16:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %14:x.eflags
-//     > ^exit.0 %16
-//     > ^loop %16, %15
+//     %16:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %16:x.eflags
+//     > ^exit.0 %14
+//     > ^loop %14, %15
 //   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
@@ -347,12 +347,12 @@ func @untested_exit {
 //     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%12:state, %13:x.gr64):
 //     %14:x.gr64 = x.LEA64r [5(#0)] %13:x.gr64
-//     %15:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
-//     %16:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
-//     %17:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.not_equal, probabilities=(0x7c000000, 0x04000000)] %15:x.eflags
-//     > ^loop %17, %16
-//     > ^exit.0 %17
+//     %15:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     %16:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     %17:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7c000000, 0x04000000)] %16:x.eflags
+//     > ^loop %15, %17
+//     > ^exit.0 %15
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```

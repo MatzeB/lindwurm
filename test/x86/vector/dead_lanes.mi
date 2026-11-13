@@ -73,21 +73,21 @@ func @toffoli_two {
 // func @toffoli_two {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>, %x:llvm<i64>):
-//     %1:llvm<i64> = g.iconst [16]
-//     %2:llvm<i64>, %3:state = g.load [align=8] %p, %0
-//     %4:llvm<i64> = g.iconst [16]
-//     %5:llvm<ptr> = g.ptr_add %p, %4
-//     %6:llvm<i64>, %7:state = g.load [align=8] %5, %0
-//     %8:llvm<i64> = g.and %2, %m
-//     %9:llvm<i64> = g.and %6, %m
-//     %10:llvm<i1> = g.icmp [pred=$g.eq] %8, %m
-//     %11:llvm<i1> = g.icmp [pred=$g.eq] %9, %m
-//     %12:state = g.state_join %3:state, %7:state
-//     g.br [probabilities=(0x40000000, 0x40000000)] %10
-//     > ^t0 %12
-//     > ^d0 %12
+//     %1:llvm<i64>, %2:state = g.load [align=8] %p, %0
+//     %3:llvm<i64> = g.iconst [16]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:state = g.state_join %2:state, %6:state
+//     %8:llvm<i64> = g.and %1, %m
+//     %9:llvm<i1> = g.icmp [pred=$g.eq] %8, %m
+//     %10:llvm<i64> = g.and %5, %m
+//     %11:llvm<i1> = g.icmp [pred=$g.eq] %10, %m
+//     %12:llvm<i64> = g.iconst [16]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %9
+//     > ^t0 %7
+//     > ^d0 %7
 //   ^t0(%13:state):
-//     %y0:llvm<i64> = g.xor %2, %x
+//     %y0:llvm<i64> = g.xor %1, %x
 //     %14:state = g.store [align=8] %y0, %p, %13
 //     g.br
 //     > ^d0 %14
@@ -96,8 +96,8 @@ func @toffoli_two {
 //     > ^t1 %15
 //     > ^d1 %15
 //   ^t1(%16:state):
-//     %y2:llvm<i64> = g.xor %6, %x
-//     %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+//     %y2:llvm<i64> = g.xor %5, %x
+//     %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %12
 //     %17:state = g.store [align=8] %y2, %p2, %16
 //     g.br
 //     > ^d1 %17
@@ -173,10 +173,10 @@ func @before_store {
 // func @before_store {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>):
-//     %1:llvm<i64> = g.iconst [0]
-//     %2:llvm<i64>, %3:state = g.load [align=8] %p, %0
-//     %4:state = g.store [align=8] %1, %p, %3
-//     %5:llvm<i64> = g.and %2, %m
+//     %1:llvm<i64>, %2:state = g.load [align=8] %p, %0
+//     %3:llvm<i64> = g.iconst [0]
+//     %4:state = g.store [align=8] %3, %p, %2
+//     %5:llvm<i64> = g.and %1, %m
 //     %6:llvm<i1> = g.icmp [pred=$g.eq] %5, %m
 //     g.return
 //     > ^exit %4, %6

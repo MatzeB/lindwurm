@@ -84,16 +84,10 @@ func @series {
 // 	.cfi_endproc
 // .section	.rodata
 // .p2align	3
-// .type	.Lconst.series.f64.412e848000000000,@object
-// .Lconst.series.f64.412e848000000000:
-// 	.quad	4696837146684686336
-// .size	.Lconst.series.f64.412e848000000000, 8
-// .section	.rodata
-// .p2align	3
-// .type	.Lconst.series.f64.4008000000000000,@object
-// .Lconst.series.f64.4008000000000000:
-// 	.quad	4613937818241073152
-// .size	.Lconst.series.f64.4008000000000000, 8
+// .type	.Lconst.series.f64.3fe0000000000000,@object
+// .Lconst.series.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .size	.Lconst.series.f64.3fe0000000000000, 8
 // .section	.rodata
 // .p2align	3
 // .type	.Lconst.series.f64.3ff4000000000000,@object
@@ -102,10 +96,16 @@ func @series {
 // .size	.Lconst.series.f64.3ff4000000000000, 8
 // .section	.rodata
 // .p2align	3
-// .type	.Lconst.series.f64.3fe0000000000000,@object
-// .Lconst.series.f64.3fe0000000000000:
-// 	.quad	4602678819172646912
-// .size	.Lconst.series.f64.3fe0000000000000, 8
+// .type	.Lconst.series.f64.4008000000000000,@object
+// .Lconst.series.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// .size	.Lconst.series.f64.4008000000000000, 8
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.series.f64.412e848000000000,@object
+// .Lconst.series.f64.412e848000000000:
+// 	.quad	4696837146684686336
+// .size	.Lconst.series.f64.412e848000000000, 8
 // ```
 func @scale {
   ^entry(%0:state, %x:llvm<float>):
@@ -132,16 +132,16 @@ func @scale {
 // 	.cfi_endproc
 // .section	.rodata
 // .p2align	2
-// .type	.Lconst.scale.f32.40400000,@object
-// .Lconst.scale.f32.40400000:
-// 	.long	1077936128
-// .size	.Lconst.scale.f32.40400000, 4
-// .section	.rodata
-// .p2align	2
 // .type	.Lconst.scale.f32.3f000000,@object
 // .Lconst.scale.f32.3f000000:
 // 	.long	1056964608
 // .size	.Lconst.scale.f32.3f000000, 4
+// .section	.rodata
+// .p2align	2
+// .type	.Lconst.scale.f32.40400000,@object
+// .Lconst.scale.f32.40400000:
+// 	.long	1077936128
+// .size	.Lconst.scale.f32.40400000, 4
 // ```
 // ```postamble
 // .section	.note.GNU-stack,"",@progbits

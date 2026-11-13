@@ -51,16 +51,16 @@ func @weighted_switch {
 // ```output
 // func @weighted_switch {
 //   ^entry(%0:state, %x:llvm<i32>):
-//     %d:llvm<ptr> = g.global [@d]
-//     %c:llvm<ptr> = g.global [@c]
-//     %b:llvm<ptr> = g.global [@b]
+//     %1:llvm<i32> = g.iconst [100]
+//     %2:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i32> = g.iconst [1000]
-//     %2:llvm<i32> = g.iconst [100]
-//     %3:llvm<i32> = g.iconst [1]
+//     %b:llvm<ptr> = g.global [@b]
+//     %c:llvm<ptr> = g.global [@c]
+//     %d:llvm<ptr> = g.global [@d]
+//     %3:llvm<i32> = g.iconst [1000]
 //     %4:llvm<i32> = g.iconst [100]
-//     %5:llvm<i1> = g.icmp [pred=$g.eq] %x, %4
-//     g.br [probabilities=(0x73333334, 0x0ccccccc)] %5
+//     %5:llvm<i32> = g.iconst [1]
+//     g.br [probabilities=(0x73333334, 0x0ccccccc)] %2
 //     > ^switch7 %0
 //     > ^switch8 %0
 //   ^one(%6:state):

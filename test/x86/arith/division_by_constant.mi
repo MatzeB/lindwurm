@@ -50,9 +50,9 @@ func @srem32_8 {
 // ```output
 // func @srem32_8 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %1:x.gr64
-//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %9:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %1:x.gr64
+//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [4294967288] %11:x.gr64<sub_32bit>
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
 //     %16:state = g.arbitrary_state
@@ -95,9 +95,9 @@ func @udiv64_7 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64, %10:x.eflags = x.ADD64ri32 [1] %1:x.gr64
 //     %11:x.gr64, %12:x.eflags = x.SBB64ri32 [0] %10:x.eflags, %9:x.gr64
-//     %13:x.rax, %14:x.rdx, %15:x.eflags = x.MUL64r %11:x.rax, %16:x.gr64
-//     %16:x.gr64 = x.MOV64ri [10540996613548315209]
-//     %17:x.gr64, %18:x.eflags = x.SHR64ri [2] %14:x.gr64
+//     %13:x.gr64 = x.MOV64ri [10540996613548315209]
+//     %14:x.rax, %15:x.rdx, %16:x.eflags = x.MUL64r %11:x.rax, %13:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.SHR64ri [2] %15:x.gr64
 //     %19:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %17, %2, %3, %4, %5, %6, %7, %8
@@ -117,9 +117,9 @@ func @urem64_1000000000 {
 // func @urem64_1000000000 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64, %10:x.eflags = x.SHR64ri [9] %1:x.gr64
-//     %11:x.rax, %12:x.rdx, %13:x.eflags = x.MUL64r %9:x.rax, %14:x.gr64
-//     %14:x.gr64 = x.MOV64ri [19342813113834067]
-//     %15:x.gr64, %16:x.eflags = x.SHR64ri [11] %12:x.gr64
+//     %11:x.gr64 = x.MOV64ri [19342813113834067]
+//     %12:x.rax, %13:x.rdx, %14:x.eflags = x.MUL64r %9:x.rax, %11:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SHR64ri [11] %13:x.gr64
 //     %17:x.gr64, %18:x.eflags = x.IMUL64rri32 [1000000000] %15:x.gr64
 //     %19:x.gr64, %20:x.eflags = x.SUB64rr %1:x.gr64, %17:x.gr64
 //     %21:state = g.arbitrary_state
@@ -140,11 +140,11 @@ func @sdiv64_7 {
 // ```output
 // func @sdiv64_7 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.rax, %10:x.rdx, %11:x.eflags = x.IMUL64r %1:x.rax, %12:x.gr64
-//     %12:x.gr64 = x.MOV64ri [5270498306774157605]
-//     %13:x.gr64, %14:x.eflags = x.SHR64ri [63] %10:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.SAR64ri [1] %10:x.gr64
-//     %17:x.gr64, %18:x.eflags = x.ADD64rr %15:x.gr64, %13:x.gr64
+//     %9:x.gr64 = x.MOV64ri [5270498306774157605]
+//     %10:x.rax, %11:x.rdx, %12:x.eflags = x.IMUL64r %1:x.rax, %9:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SAR64ri [1] %11:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SHR64ri [63] %11:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.ADD64rr %13:x.gr64, %15:x.gr64
 //     %19:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %17, %2, %3, %4, %5, %6, %7, %8
@@ -163,9 +163,9 @@ func @sdiv64_m8 {
 // ```output
 // func @sdiv64_m8 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64 = x.LEA64r [7(#0)] %1:x.gr64
-//     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
-//     %11:x.gr64 = x.CMOV64rr [$x.sign] %10:x.eflags, %1:x.gr64, %9:x.gr64
+//     %9:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %10:x.gr64 = x.LEA64r [7(#0)] %1:x.gr64
+//     %11:x.gr64 = x.CMOV64rr [$x.sign] %9:x.eflags, %1:x.gr64, %10:x.gr64
 //     %12:x.gr64, %13:x.eflags = x.SAR64ri [3] %11:x.gr64
 //     %14:x.gr64, %15:x.eflags = x.NEG64r %12:x.gr64
 //     %16:state = g.arbitrary_state
@@ -210,9 +210,9 @@ func @udiv64_bmi2_1000000000 {
 //   attributes "target-features"="+bmi2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64, %10:x.eflags = x.SHR64ri [9] %1:x.gr64
-//     %11:x.gr64 = x.MULX64Hrr %9:x.rdx, %12:x.gr64
-//     %12:x.gr64 = x.MOV64ri [19342813113834067]
-//     %13:x.gr64, %14:x.eflags = x.SHR64ri [11] %11:x.gr64
+//     %11:x.gr64 = x.MOV64ri [19342813113834067]
+//     %12:x.gr64 = x.MULX64Hrr %9:x.rdx, %11:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SHR64ri [11] %12:x.gr64
 //     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8

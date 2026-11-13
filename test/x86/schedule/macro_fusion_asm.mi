@@ -53,13 +53,13 @@ func @list_sum {
 // 	testq	%rdi, %rdi
 // 	jne	.LBB0_3
 // 	retq
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_2:
-// 	movq	(%rdi), %rdi
 // 	testq	%rdi, %rdi
 // 	je	.LBB0_5
 // .LBB0_3:
 // 	cmpq	%rsi, 8(%rdi)
+// 	movq	(%rdi), %rdi
 // 	jne	.LBB0_2
 // 	addss	%xmm1, %xmm0
 // 	jmp	.LBB0_2
