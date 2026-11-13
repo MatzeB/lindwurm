@@ -3781,13 +3781,12 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
 
 ## Leads from the doom and zstd investigations (2026-11-11)
 
-- doom `R_DrawColumn`: reuse the live seven-times-step to form the next
-  eight-step value instead of a serial add chain (2.3% of the program in a
-  binary copy); a latency-aware order alone gives 1.7%. `R_DrawSpan`: load
-  independent lookup pointers ahead of the index arithmetic (1.3%), within a
-  pressure budget and without moving over aliasing stores. Together 3.7 to
-  3.9%. Not `or` versus `add`, the loop test or stack traffic. Needs a
-  ledger.
+- doom `R_DrawSpan`: load independent lookup pointers ahead of the index
+  arithmetic (1.3% of the program in a binary copy), within a pressure
+  budget and without moving over aliasing stores. Not `or` versus `add`,
+  the loop test or stack traffic. Needs a ledger. (`R_DrawColumn`'s add
+  chain is one addition since `R_COMBINE_REPEATED_ADDS`; cycles to be
+  confirmed on Genoa.)
 - xz `lzma_mf_bt4_find` (+0.6 points, more stack accesses and instructions),
   zlib `longest_match` and `compress_block`: allocation and placement
   candidates, no isolated patch.
@@ -3803,8 +3802,11 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
 Under `--pgo train --lto thin` llc gains more than llpc on CPython and Doom
 (doc/benchmark_log.md, "PGO and ThinLTO against llc on Genoa"). Leads: the
 frame loads, stores and LEAs of `_PyEval_EvalFrameDefault` after the larger
-inlining (CPython unpack-tuple, unpack-list, scimark-sor, go), Ptrdist/ks's
-float select (a cmov through integer registers; the cost should charge both
-register-bank crossings and use profile weights), ackermann's value kept
-across a recursive call, pathfinder (1.41 against 1.02 without PGO).
-Doom's reversal has no per-function study yet.
+inlining (CPython unpack-tuple, unpack-list, scimark-sor, go), ackermann's
+argument stored and reloaded around its recursive call where llc keeps the
+decremented value in a callee-saved register (one instruction and a
+store-to-load forward per call are left), pathfinder (1.41 against 1.02
+without PGO). Doom's reversal has no per-function study yet. Selects
+their profile predicts are branches now, as llc's (ks, fourinarow, half of
+the profiled selects of Doom and CPython); the suites need their cycles
+measured again.

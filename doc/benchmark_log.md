@@ -45,6 +45,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 21:24 UTC: fixes for the leads of the Genoa rounds, executed counts
+
+Laptop, DynamoRIO instruction counts only (`-e ''`), `--march native`
+(AVX2), llc 23.1.0, shared default state, frozen worktrees: main b4e114db
+against 60751882 (the first three commits below) and against 3f84a32a
+(all five). Script, logs and JSON in `~/bench_reports_keep/fable52_leads`
+(`ledger.sh`, `ledger2.sh`). No timing: the cycles are for Genoa to
+measure.
+
+Commits, from the leads of `codex11_pgo_lto`, `codex11_zlib_xz_doom`:
+
+- 3e4e9d3b: a select whose `!prof` weights give one side more than 99%
+  becomes a branch (Ptrdist/ks, fourinarow).
+- 59590638: `(y + m*s) + n*s` is `y + (m+n)*s` (the column loop of the
+  Doom renderer).
+- 60751882 and 3f84a32a: a right shift of a wide integer leaves out the
+  carried bits nothing reads, and a branch on `trunc i1 (x >> n)` is
+  `test $mask` below bit 32, `bt` above (fourinarow's lane tests).
+- b76c4ce0: a constant in front of a branch that only a rare edge reads
+  goes into the edge's block (ackermann).
+
+Results:
+
+- Default set, 126 programs, both ledgers: all pass with both compilers,
+  executed instructions equal in every program (1,055,209,373,993). Three
+  differ in their code, in paths that do not run: lpbench 2,183 to 2,176
+  static instructions, linpack-pc 6,923 to 6,902, Oscar 2,219 to 2,218
+  (repeated steps of the strided BLAS loops). b76c4ce0 and 3f84a32a
+  change no assembly of the set.
+- `--pgo train --lto thin`, three programs of the leads, outputs checked,
+  executed instructions main, 3f84a32a, llc:
+  - Ptrdist/ks 5,975,836,251, 4,259,508,392 (-28.7%), 4,219,513,169:
+    llpc/llc 1.416 to 1.010.
+  - FreeBench/fourinarow 1,867,079,674, 1,535,920,343 (-17.7%),
+    1,489,100,616: 1.254 to 1.031.
+  - Shootout-C++/ackermann 4,651,865,728, 4,294,115,561 (-7.7%),
+    3,936,267,157: 1.182 to 1.091.
+- Static, the round's Genoa IR (znver4) compiled here, main then
+  3f84a32a: fourinarow's unit 6,508 instructions with 326 conditional
+  moves and 158 `shld`, then 6,253 with 214 and none (llc 6,803, 213,
+  none); gobmk's board unit 12,755 then 12,162, from 248 lane tests of
+  expanded masked stores; the 63 units of Doom under PGO and ThinLTO 668
+  conditional moves then 625 (of its 158 selects over the threshold 108
+  are `i1` and stay), all compiled with `--check-regalloc`; the Doom
+  column loop 53 instructions a round of eight pixels, then 47. The
+  units of zstd's Huffman decoder, xz's match finders and zlib's deflate
+  and trees, which hold other leads, compile to the same assembly.
+
 ## 2026-11-13 20:09 UTC: PGO and ThinLTO against llc on Genoa, and the fixes confirmed
 
 Two rounds by codex11 on vultr-1, llpc 726930a7 and compilerbench 47e5303,
