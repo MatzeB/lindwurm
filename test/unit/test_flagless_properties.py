@@ -14,8 +14,8 @@ from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
 from mir.mioperation import MIOperationProperties
-from mir.parse import ParseError
 from mir.verify import MIVerifyContext, check_function
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 
 

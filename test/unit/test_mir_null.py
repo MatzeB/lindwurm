@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from mir.parse import ParseError
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_generic_attribute
 
 

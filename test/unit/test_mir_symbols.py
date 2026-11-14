@@ -11,8 +11,8 @@ import pytest
 from isel.generic_print import _format_value
 from isel.generic_symbols import SYMBOL_NAMESPACES, UNQUALIFIED_SYMBOLS
 from llvm_print.print import format_name
-from mir.parse import ParseError
 from mir.print import print_function
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_generic_attribute, parse_mir_fragment
 from x86.parse import parse_mir
 from x86.print import print_context

@@ -11,7 +11,7 @@ from isel import generic_ops as core
 from isel.generic_parse import OPERATIONS
 from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir.instructions import PtrAdd
-from mir.parse import ParseError
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_mir_fragment
 from x86.parse import parse_context
 

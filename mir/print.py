@@ -21,6 +21,7 @@ from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_global_variable, print_type_and_value
 from mir.registers import Register, RegisterClass
+from mir_parse.scan import quote_name, quote_string
 
 from .exceptions import ClauseKind, LandingPadActions
 from .jump_table import jump_tables
@@ -50,7 +51,6 @@ from .mioperation import (
 from .mistate import StateType
 from .mitarget import MITarget
 from .module_data import data_block
-from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
 
 

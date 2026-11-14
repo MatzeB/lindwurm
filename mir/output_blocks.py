@@ -46,7 +46,17 @@ import re
 from dataclasses import dataclass, field
 from io import StringIO
 
-from .scan import AT, EOS, ERROR, LBRACE, NEWLINE, RBRACE, Name, QuotedName, Scanner
+from mir_parse.scan import (
+    AT,
+    EOS,
+    ERROR,
+    LBRACE,
+    NEWLINE,
+    RBRACE,
+    Name,
+    QuotedName,
+    Scanner,
+)
 
 PREAMBLE = "preamble"
 OUTPUT = "output"

@@ -15,9 +15,9 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
-from mir.parse import Parser
 from mir.print import print_target
-from mir.scan import EOS, Scanner
+from mir_parse.parse import Parser
+from mir_parse.scan import EOS, Scanner
 from x86.parse import parse_context, parse_mir
 from x86.print import print_context
 from x86.target_info import effective_target

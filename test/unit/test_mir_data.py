@@ -16,8 +16,8 @@ from llvm_ir.globals import GlobalVariable
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import strip_definition
 from llvm_parse.parser import parse
-from mir.parse import ParseError
 from mir.verify import MIVerifyContext, check_function
+from mir_parse.parse import ParseError
 from passes.run import PassRunContext, pass_name
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature

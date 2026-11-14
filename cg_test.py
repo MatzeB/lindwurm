@@ -65,12 +65,12 @@ from mir.output_blocks import (
     split_output,
     update_text,
 )
-from mir.parse import ParseError
 from mir.print import function_dialects, print_target
 from mir.print import print_file as print_mir_file
 from mir.print import print_function as print_mir_function
 from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.verify import MIVerifyContext, check_function
+from mir_parse.parse import ParseError
 from passes.pipeline import Stage, stage_specifiers
 from passes.run import (
     PassPipelineStopped,

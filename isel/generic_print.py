@@ -48,7 +48,7 @@ from mir.print import (
 )
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
-from mir.scan import (
+from mir_parse.scan import (
     quote_string,
 )
 

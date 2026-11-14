@@ -18,16 +18,14 @@ from ir.ir import (
 )
 from isel import generic_ext_ops, generic_ops
 from isel.generic_symbols import UNQUALIFIED_SYMBOLS
-from mir.registers import Register
-
-from .exceptions import (
+from mir.exceptions import (
     ClauseKind,
     FunctionExceptions,
     LandingPadActions,
     LandingPadClause,
 )
-from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
-from .mifunction import (
+from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
+from mir.mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
     register_stack_object,
@@ -38,8 +36,8 @@ from .mifunction import (
     set_no_edge_hoist,
     set_value_name,
 )
-from .mimodule import MIModule
-from .mioperation import (
+from mir.mimodule import MIModule
+from mir.mioperation import (
     FixedRegisterOperand,
     MIOperationProperties,
     RegisterClassOperand,
@@ -47,9 +45,12 @@ from .mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from .mistack import StackObject
-from .mistate import StateType
-from .mitarget import MITarget
+from mir.mistack import StackObject
+from mir.mistate import StateType
+from mir.mitarget import MITarget
+from mir.registers import Register
+from mir.stack_model import StackContentsType, StackModel
+
 from .scan import (
     AT,
     CARET,
@@ -73,7 +74,6 @@ from .scan import (
     Scanner,
     Token,
 )
-from .stack_model import StackContentsType, StackModel
 
 
 class ParseError(Exception):

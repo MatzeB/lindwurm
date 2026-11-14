@@ -52,8 +52,8 @@ from llvm_parse.fragments import Fragments, continue_module, module_fragments
 from llvm_parse.parser import parse as parse_llvm_module
 from mir.mifunction import set_successor_probabilities
 from mir.mioperation import FixedRegisterResult, MIOperationName, MIOperationProperties
-from mir.parse import Parser
-from mir.scan import (
+from mir_parse.parse import Parser
+from mir_parse.scan import (
     AT,
     COMMA,
     DOLLAR,

@@ -14,7 +14,7 @@ from mir.mistack import StackObject
 from mir.print import format_successor_probabilities
 from mir.print import print_context as mir_print_context
 from mir.registers import RegisterClass
-from mir.scan import quote_string
+from mir_parse.scan import quote_string
 
 from .fp80_expression import ExpressionProgram
 from .inline_asm import InlineAsmProperties, asm_operands_text

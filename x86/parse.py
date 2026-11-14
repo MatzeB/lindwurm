@@ -25,10 +25,12 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import type_state
-from mir.parse import ParseContext, Parser, parse_file
 from mir.print import format_register_class
 from mir.registers import Register, RegisterClass
-from mir.scan import (
+from mir.state_join import STATE_JOIN
+from mir.symbol import SymbolName
+from mir_parse.parse import ParseContext, Parser, parse_file
+from mir_parse.scan import (
     AT,
     COLON,
     COMMA,
@@ -47,8 +49,6 @@ from mir.scan import (
     OperandIndex,
     QuotedName,
 )
-from mir.state_join import STATE_JOIN
-from mir.symbol import SymbolName
 from x86.lifetime import LIFETIME_CONTENTS, LIFETIME_MARKERS
 
 from . import fp80_call, generic_ops

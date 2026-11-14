@@ -14,9 +14,9 @@ from isel.rewrite_utils import emit, set_attribute
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NNEG, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
-from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 from x86.isel.lower_generic import lower_x86_mir
 from x86.policy import x86_policy

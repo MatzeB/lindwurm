@@ -17,9 +17,9 @@ from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate, TailCallKi
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
-from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_generic_attribute, parse_mir_fragment
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.registers import R_RDI, X86SubReg

@@ -9,8 +9,8 @@ import pytest
 
 from llvm_print.print import format_name
 from mir.mifunction import get_value_name
-from mir.parse import ParseError
 from mir.print import print_function
+from mir_parse.parse import ParseError
 from test.mir.fixtures import parse_mir_fragment
 from x86.parse import parse_mir
 from x86.print import print_context
