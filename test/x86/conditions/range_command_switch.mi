@@ -1,0 +1,156 @@
+// RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @command_zero(ptr)
+declare void @command_one(ptr)
+declare void @command_two(ptr)
+declare void @command_three(ptr)
+declare void @command_four(ptr)
+declare void @command_invalid(ptr)
+declare void @range_command_switch(i32, ptr)
+}
+g = import generic
+func @range_command_switch {
+  ^entry(%0:state, %command:llvm<i32>, %state:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %command_zero:llvm<ptr> = g.global [@command_zero]
+    %command_one:llvm<ptr> = g.global [@command_one]
+    %command_two:llvm<ptr> = g.global [@command_two]
+    %command_three:llvm<ptr> = g.global [@command_three]
+    %command_four:llvm<ptr> = g.global [@command_four]
+    %command_invalid:llvm<ptr> = g.global [@command_invalid]
+    g.switch [probabilities=(0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555)] %command, %1, %2, %3, %4, %5
+    > ^invalid %0
+    > ^zero %0
+    > ^one %0
+    > ^two %0
+    > ^three %0
+    > ^four %0
+  ^zero(%6:state):
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %command_zero, %state, %6
+    g.return
+    > ^exit %7
+  ^one(%8:state):
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %command_one, %state, %8
+    g.return
+    > ^exit %9
+  ^two(%10:state):
+    %11:state = g.call [function_type=llvm<"void (ptr)">] %command_two, %state, %10
+    g.return
+    > ^exit %11
+  ^three(%12:state):
+    %13:state = g.call [function_type=llvm<"void (ptr)">] %command_three, %state, %12
+    g.return
+    > ^exit %13
+  ^four(%14:state):
+    %15:state = g.call [function_type=llvm<"void (ptr)">] %command_four, %state, %14
+    g.return
+    > ^exit %15
+  ^invalid(%16:state):
+    %17:state = g.call [function_type=llvm<"void (ptr)">] %command_invalid, %state, %16
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// func @range_command_switch {
+//   ^entry(%0:state, %command:llvm<i32>, %state:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [2]
+//     %2:llvm<i1> = g.icmp [pred=$g.slt] %command, %1
+//     %command_zero:llvm<ptr> = g.global [@command_zero]
+//     %command_one:llvm<ptr> = g.global [@command_one]
+//     %command_two:llvm<ptr> = g.global [@command_two]
+//     %command_three:llvm<ptr> = g.global [@command_three]
+//     %command_four:llvm<ptr> = g.global [@command_four]
+//     %command_invalid:llvm<ptr> = g.global [@command_invalid]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.iconst [1]
+//     %5:llvm<i32> = g.iconst [2]
+//     %6:llvm<i32> = g.iconst [3]
+//     %7:llvm<i32> = g.iconst [4]
+//     g.br [probabilities=(0x35555556, 0x4aaaaaaa)] %2
+//     > ^switch8 %0
+//     > ^switch9 %0
+//   ^zero(%8:state):
+//     %9:state = g.call [function_type=llvm<"void (ptr)">] %command_zero, %state, %8
+//     g.return
+//     > ^exit %9
+//   ^one(%10:state):
+//     %11:state = g.call [function_type=llvm<"void (ptr)">] %command_one, %state, %10
+//     g.return
+//     > ^exit %11
+//   ^two(%12:state):
+//     %13:state = g.call [function_type=llvm<"void (ptr)">] %command_two, %state, %12
+//     g.return
+//     > ^exit %13
+//   ^three(%14:state):
+//     %15:state = g.call [function_type=llvm<"void (ptr)">] %command_three, %state, %14
+//     g.return
+//     > ^exit %15
+//   ^four(%16:state):
+//     %17:state = g.call [function_type=llvm<"void (ptr)">] %command_four, %state, %16
+//     g.return
+//     > ^exit %17
+//   ^invalid(%18:state):
+//     %19:state = g.call [function_type=llvm<"void (ptr)">] %command_invalid, %state, %18
+//     g.return
+//     > ^exit %19
+//   ^switch8(%20:state):
+//     %21:llvm<i32> = g.iconst [1]
+//     %22:llvm<i1> = g.icmp [pred=$g.slt] %command, %21
+//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %22
+//     > ^switch10 %20
+//     > ^switch11 %20
+//   ^switch9(%23:state):
+//     %24:llvm<i32> = g.iconst [4]
+//     %25:llvm<i1> = g.icmp [pred=$g.slt] %command, %24
+//     g.br [probabilities=(0x49249249, 0x36db6db7)] %25
+//     > ^switch14 %23
+//     > ^switch15 %23
+//   ^switch10(%26:state):
+//     %27:llvm<i32> = g.iconst [0]
+//     %28:llvm<i1> = g.icmp [pred=$g.eq] %command, %27
+//     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %28
+//     > ^switch12 %26
+//     > ^switch13 %26
+//   ^switch11(%29:state):
+//     g.br
+//     > ^one %29
+//   ^switch12(%30:state):
+//     g.br
+//     > ^zero %30
+//   ^switch13(%31:state):
+//     g.br
+//     > ^invalid %31
+//   ^switch14(%32:state):
+//     %33:llvm<i32> = g.iconst [3]
+//     %34:llvm<i1> = g.icmp [pred=$g.slt] %command, %33
+//     g.br [probabilities=(0x40000000, 0x40000000)] %34
+//     > ^switch16 %32
+//     > ^switch17 %32
+//   ^switch15(%35:state):
+//     %36:llvm<i32> = g.iconst [4]
+//     %37:llvm<i1> = g.icmp [pred=$g.eq] %command, %36
+//     g.br [probabilities=(0x55555556, 0x2aaaaaaa)] %37
+//     > ^switch18 %35
+//     > ^switch19 %35
+//   ^switch16(%38:state):
+//     g.br
+//     > ^two %38
+//   ^switch17(%39:state):
+//     g.br
+//     > ^three %39
+//   ^switch18(%40:state):
+//     g.br
+//     > ^four %40
+//   ^switch19(%41:state):
+//     g.br
+//     > ^invalid %41
+//   ^exit(%42:state):
+// }
+// ```

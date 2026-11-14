@@ -3872,7 +3872,9 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
   zlib `longest_match` and `compress_block`: allocation and placement
   candidates, no isolated patch.
 - Keep llpc's direct-branch trees for small switches (xz `rc_encode`, 1.45%
-  over llc's table jump); a regression test on the range-encoder switch.
+  over llc's table jump). Original five-command lowering and runtime guards
+  are in `range_command_switch.mi` and its LLVM checker; no policy retuning
+  is needed to preserve this measured win.
 - zstd `ZSTD_compressBlock_lazy2_row` (+1.5 points on train: more `mov`, more
   unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
 - The xxh64 byte-load combine has independent original-IR regression coverage

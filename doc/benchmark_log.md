@@ -1,3 +1,12 @@
+## 2026-11-14: guard small command switches with direct comparisons
+
+The existing x86 switch policy retains its direct comparison tree on an
+original five-command range-encoder-shaped fixture. This protects the
+previous xz control result: direct fast paths saved 1.45% of whole-suite
+cycles versus LLVM table dispatch, without claiming a new compiler gain.
+All command values and invalid signed selectors have a runtime check.
+Current instruction-count and binary-identity evidence is in the branch report.
+
 ## 2026-11-14: byte reconstruction regression coverage and disjoint ADD fields
 
 Native Genoa, based on 1770b696. The existing xxh64 advantage is retained,

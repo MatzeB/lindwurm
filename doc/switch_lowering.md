@@ -570,3 +570,13 @@ pattern, and conservative costs with bounded search. Constant-result
 alternatives belong in the same recursive planning process as comparisons,
 bit tests and jump tables. Materialize the chosen strategy directly in the
 generic CFG, while keeping case analysis independent of the MIR builder.
+
+## Small command dispatch regression
+
+The x86 cost policy may choose direct comparisons for a compact switch even
+when its density permits a jump table. `range_command_switch.mi` protects
+that decision on an original five-command state-update shape with opaque
+callees. It checks the lowering pass itself, before later layout or call
+selection can hide the dispatch. The runtime checker covers every command
+and invalid negative and positive selectors. This is a regression guard for
+the existing cost policy, not a blanket prohibition on jump tables.
