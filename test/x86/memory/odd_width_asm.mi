@@ -51,7 +51,8 @@ func @load24 {
 // 	movzwl	(%rdi), %eax
 // 	movzbl	2(%rdi), %edi
 // 	shll	$16, %edi
-// 	orl	%edi, %eax
+// 	addl	%edi, %eax
+// 	andl	$16777215, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -88,10 +89,10 @@ func @load56 {
 // 	movl	(%rdi), %eax
 // 	movzwl	4(%rdi), %ecx
 // 	shlq	$32, %rcx
-// 	orq	%rcx, %rax
+// 	addq	%rcx, %rax
 // 	movzbl	6(%rdi), %edi
 // 	shlq	$48, %rdi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	shlq	$8, %rax
 // 	sarq	$8, %rax
 // 	retq
@@ -163,7 +164,7 @@ func @load36 {
 // 	movl	(%rdi), %eax
 // 	movzbl	4(%rdi), %edi
 // 	shlq	$32, %rdi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	movabsq	$68719476735, %rcx
 // 	andq	%rcx, %rax
 // 	retq

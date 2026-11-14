@@ -298,9 +298,9 @@ func @clear_mask_bit {
 // ```output
 // clear_mask_bit:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	andl	$1, %eax
+// 	xorl	%edx, %edx
 // 	orl	%edx, %eax
 // 	movq	%rdi, %rcx
 // 	shrl	$1, %ecx
@@ -610,9 +610,6 @@ func @clear_mask_bit {
 // 	andl	$1, %edi
 // 	shlq	$62, %rdi
 // 	orq	%rdi, %rax
-// 	xorl	%ecx, %ecx
-// 	shlq	$63, %rcx
-// 	orq	%rcx, %rax
 // 	movq	%rsi, %rcx
 // 	andl	$1, %ecx
 // 	orl	%ecx, %edx

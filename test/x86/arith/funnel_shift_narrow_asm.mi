@@ -170,7 +170,7 @@ func @fshl8 {
 // 	movzbl	%dil, %edi
 // 	shll	$8, %edi
 // 	movzbl	%sil, %esi
-// 	orl	%esi, %edi
+// 	addl	%esi, %edi
 // 	leal	(,%rdi,8), %eax
 // 	shrl	$8, %eax
 // 	retq
@@ -186,10 +186,10 @@ func @fshl8v {
 // ```output
 // fshl8v:
 // 	.cfi_startproc
-// 	movzbl	%dil, %eax
-// 	shll	$8, %eax
+// 	movzbl	%dil, %edi
+// 	shll	$8, %edi
 // 	movzbl	%sil, %esi
-// 	orl	%esi, %eax
+// 	leal	(%rdi,%rsi), %eax
 // 	movl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shll	%cl, %eax
@@ -207,10 +207,10 @@ func @fshr8v {
 // ```output
 // fshr8v:
 // 	.cfi_startproc
-// 	movzbl	%dil, %eax
-// 	shll	$8, %eax
+// 	movzbl	%dil, %edi
+// 	shll	$8, %edi
 // 	movzbl	%sil, %esi
-// 	orl	%esi, %eax
+// 	leal	(%rdi,%rsi), %eax
 // 	movl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shrl	%cl, %eax

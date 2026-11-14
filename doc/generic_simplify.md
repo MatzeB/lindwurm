@@ -536,3 +536,21 @@ pointer, a variable-offset incoming address, or a different base keeps
 the original pointer join. The option is disabled by default; targets
 with two address registers may enable it. The bounded address-use walk
 is shared with instruction selection in `isel/address_uses.py`.
+
+## Disjoint OR facts
+
+The generic rewrite records `disjoint` on integer OR when the shared bounded
+known-bits query proves that every bit is zero in at least one operand.
+This proves that the operands cannot carry into one another if a target
+chooses addition. It preserves the OR operation, its other properties and
+its users; an existing promise needs no further work. Unknown or possibly
+overlapping bits leave the flags unchanged. The proof applies to the common
+known bits of fixed integer vector lanes as well as scalars.
+
+This target-neutral fact is not a preference for arithmetic on every target.
+X86 already selects a disjoint OR through its ADD/LEA path, retaining its
+boolean and specialized forms where applicable. Selection and address
+matching consume the same flag rather than repeating the proof.
+`disjoint_or_known_bits.mi` checks the annotation; its selection capture and
+runtime checker protect scaled fields, unknown/overlapping inputs and
+wrapping integer results.

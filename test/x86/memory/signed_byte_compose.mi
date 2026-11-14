@@ -42,7 +42,7 @@ func @sext_two {
 //     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<i64> = g.shl [flags=("nsw")] %5, %6
 //     %8:llvm<i64> = g.zext %b1
-//     %w:llvm<i64> = g.or %7, %8
+//     %w:llvm<i64> = g.or [flags=("disjoint")] %7, %8
 //     %9:llvm<i64> = g.iconst [1]
 //     %10:llvm<i32> = g.iconst [8]
 //     g.return
@@ -116,7 +116,7 @@ func @zext_nneg_two {
 //     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<i64> = g.shl [flags=("nsw")] %5, %6
 //     %8:llvm<i64> = g.zext %b1
-//     %w:llvm<i64> = g.or %7, %8
+//     %w:llvm<i64> = g.or [flags=("disjoint")] %7, %8
 //     %9:llvm<i64> = g.iconst [1]
 //     %10:llvm<i32> = g.iconst [8]
 //     g.return

@@ -2894,10 +2894,27 @@ R_DUPLICATE_OVER_INVARIANT_PHI = RewriteRule(
 )
 
 
+def _mark_disjoint_or(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """Record the carry-free OR fact without prescribing target arithmetic."""
+    properties = operation.props(ops.BinOpProperties)
+    if properties.flags & FLAG_DISJOINT:
+        return False
+    left, right = g.data_inputs(operation)
+    a, b = known_bits(left), known_bits(right)
+    if a is None or b is None or a.bits != b.bits or (a.zero | b.zero) != a.mask:
+        return False
+    properties.flags |= FLAG_DISJOINT
+    return True
+
+
+R_MARK_DISJOINT_OR = RewriteRule(_mark_disjoint_or, operations=(ops.I_Or,))
+
+
 # The rules every target can use, in the order rules sharing a key are
 # tried. R_FOLD_CONSTANT_SELECT is a target's choice: it follows them
 # (after R_ICMP_MERGE_BIT_TESTS, the other Select rule) where wanted.
 GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
+    R_MARK_DISJOINT_OR,
     R_DOUBLE_FMUL,
     R_GEP,
     R_PEEL_PTRADD_OFFSET,

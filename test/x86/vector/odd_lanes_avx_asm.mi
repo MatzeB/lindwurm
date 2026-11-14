@@ -57,13 +57,11 @@ func @low_pair {
 // 	setne	%cl
 // 	setp	%dl
 // 	orl	%edx, %ecx
-// 	addl	%ecx, %ecx
-// 	xorl	%edx, %edx
-// 	orl	%edx, %eax
-// 	orl	%ecx, %eax
+// 	leal	(%rax,%rcx,2), %eax
+// 	andl	$3, %eax
 // 	testl	%eax, %eax
-// 	movl	%esi, %eax
-// 	cmovel	%edx, %eax
+// 	movl	$0, %eax
+// 	cmovnel	%esi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -84,18 +82,16 @@ func @high_pair {
 // 	.cfi_startproc
 // 	vpextrd	$2, %xmm0, %eax
 // 	vpextrd	$3, %xmm0, %ecx
-// 	vpextrd	$3, %xmm1, %edx
+// 	vpextrd	$2, %xmm1, %edx
 // 	xorl	%esi, %esi
-// 	cmpl	%edx, %ecx
-// 	vpextrd	$2, %xmm1, %ecx
+// 	cmpl	%edx, %eax
+// 	vpextrd	$3, %xmm1, %eax
 // 	setg	%sil
 // 	xorl	%edx, %edx
-// 	cmpl	%ecx, %eax
-// 	leal	(%rsi,%rsi), %eax
+// 	cmpl	%eax, %ecx
 // 	setg	%dl
-// 	xorl	%ecx, %ecx
-// 	orl	%edx, %ecx
-// 	orl	%ecx, %eax
+// 	leal	(%rsi,%rdx,2), %eax
+// 	andl	$3, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -123,50 +119,43 @@ func @nibbles {
 // 	xorl	%ecx, %ecx
 // 	testw	%ax, %ax
 // 	sets	%cl
-// 	xorl	%eax, %eax
-// 	orl	%eax, %ecx
-// 	vpextrw	$1, %xmm0, %edx
+// 	vpextrw	$1, %xmm0, %eax
+// 	xorl	%edx, %edx
+// 	testw	%ax, %ax
+// 	sets	%dl
+// 	leal	(%rcx,%rdx,2), %ecx
+// 	vpextrw	$2, %xmm0, %eax
+// 	xorl	%edx, %edx
+// 	testw	%ax, %ax
+// 	sets	%dl
+// 	leal	(%rcx,%rdx,4), %ecx
+// 	vpextrw	$3, %xmm0, %eax
+// 	xorl	%edx, %edx
+// 	testw	%ax, %ax
+// 	sets	%dl
+// 	leal	(%rcx,%rdx,8), %ecx
+// 	andl	$15, %ecx
+// 	vpextrw	$4, %xmm0, %eax
+// 	xorl	%edx, %edx
+// 	testw	%ax, %ax
+// 	sets	%dl
+// 	vpextrw	$5, %xmm0, %eax
 // 	xorl	%esi, %esi
-// 	testw	%dx, %dx
+// 	testw	%ax, %ax
 // 	sets	%sil
-// 	addl	%esi, %esi
-// 	orl	%esi, %ecx
-// 	vpextrw	$2, %xmm0, %edx
+// 	leal	(%rdx,%rsi,2), %edx
+// 	vpextrw	$6, %xmm0, %eax
 // 	xorl	%esi, %esi
-// 	testw	%dx, %dx
+// 	testw	%ax, %ax
 // 	sets	%sil
-// 	shll	$2, %esi
-// 	orl	%esi, %ecx
-// 	vpextrw	$3, %xmm0, %edx
+// 	leal	(%rdx,%rsi,4), %edx
+// 	vpextrw	$7, %xmm0, %eax
 // 	xorl	%esi, %esi
-// 	testw	%dx, %dx
+// 	testw	%ax, %ax
 // 	sets	%sil
-// 	shll	$3, %esi
-// 	orl	%esi, %ecx
-// 	vpextrw	$4, %xmm0, %edx
-// 	xorl	%esi, %esi
-// 	testw	%dx, %dx
-// 	sets	%sil
-// 	orl	%esi, %eax
-// 	vpextrw	$5, %xmm0, %edx
-// 	xorl	%esi, %esi
-// 	testw	%dx, %dx
-// 	sets	%sil
-// 	addl	%esi, %esi
-// 	orl	%esi, %eax
-// 	vpextrw	$6, %xmm0, %edx
-// 	xorl	%esi, %esi
-// 	testw	%dx, %dx
-// 	sets	%sil
-// 	shll	$2, %esi
-// 	orl	%esi, %eax
-// 	vpextrw	$7, %xmm0, %edx
-// 	xorl	%esi, %esi
-// 	testw	%dx, %dx
-// 	sets	%sil
-// 	shll	$3, %esi
-// 	orl	%esi, %eax
-// 	addl	%ecx, %eax
+// 	leal	(%rdx,%rsi,8), %edx
+// 	andl	$15, %edx
+// 	leal	(%rcx,%rdx), %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -253,19 +242,19 @@ func @add_i3 {
 // 	addl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shll	$8, %ecx
-// 	orl	%ecx, %eax
+// 	addl	%ecx, %eax
 // 	vpextrd	$2, %xmm0, %ecx
 // 	vpextrd	$2, %xmm1, %edx
 // 	addl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shll	$16, %ecx
-// 	orl	%ecx, %eax
+// 	addl	%ecx, %eax
 // 	vpextrd	$3, %xmm0, %ecx
 // 	vpextrd	$3, %xmm1, %edx
 // 	addl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shll	$24, %ecx
-// 	orl	%ecx, %eax
+// 	addl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -386,7 +375,7 @@ func @insert_i12 {
 // 	orl	%edx, %eax
 // 	movzwl	8(%rdi), %edi
 // 	shlq	$24, %rdi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	movabsq	$68719476735, %rcx
 // 	andq	%rcx, %rax
 // 	shrq	$6, %rax
@@ -468,12 +457,12 @@ func @load_i2 {
 // ```output
 // load_i2:
 // 	.cfi_startproc
-// 	movzbl	(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	andl	$3, %ecx
-// 	shrl	$6, %eax
-// 	shll	$4, %eax
-// 	orl	%ecx, %eax
+// 	movzbl	(%rdi), %edi
+// 	movl	%edi, %eax
+// 	andl	$3, %eax
+// 	shrl	$6, %edi
+// 	shll	$4, %edi
+// 	addl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -491,20 +480,17 @@ func @store_i2 {
 // 	.cfi_startproc
 // 	vmovd	%xmm0, %eax
 // 	andl	$3, %eax
-// 	xorl	%ecx, %ecx
-// 	orl	%eax, %ecx
-// 	vpextrd	$1, %xmm0, %eax
-// 	andl	$3, %eax
-// 	shll	$2, %eax
-// 	orl	%eax, %ecx
-// 	vpextrd	$2, %xmm0, %eax
-// 	andl	$3, %eax
-// 	shll	$4, %eax
-// 	orl	%eax, %ecx
-// 	vpextrd	$3, %xmm0, %eax
-// 	shll	$6, %eax
-// 	orl	%eax, %ecx
-// 	movb	%cl, (%rdi)
+// 	vpextrd	$1, %xmm0, %ecx
+// 	andl	$3, %ecx
+// 	leal	(%rax,%rcx,4), %eax
+// 	vpextrd	$2, %xmm0, %ecx
+// 	andl	$3, %ecx
+// 	shll	$4, %ecx
+// 	addl	%ecx, %eax
+// 	vpextrd	$3, %xmm0, %ecx
+// 	shll	$6, %ecx
+// 	addl	%ecx, %eax
+// 	movb	%al, (%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

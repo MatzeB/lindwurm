@@ -1,0 +1,271 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @join(i64, i64)
+declare i64 @address(i64, i64, ptr)
+declare i32 @join32(i32, i32)
+declare i64 @overlap(i64, i64)
+declare i64 @unknown(i64, i64)
+declare i64 @shared_shift(i64, i64)
+declare i1 @zero_test(i64, i64)
+declare i64 @tagged(i64)
+declare <2 x i32> @vector_fields(<2 x i32>, <2 x i32>)
+declare <2 x i32> @vector_overlap_lane(<2 x i32>, <2 x i32>)
+}
+g = import generic
+func @join {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.shl %y, %2
+    %r:llvm<i64> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @join {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+//     %1:llvm<i32> = g.trunc %x
+//     %2:llvm<i32> = g.iconst [7]
+//     %3:llvm<i32> = g.and %1, %2
+//     %a:llvm<i64> = g.zext %3
+//     %4:llvm<i64> = g.iconst [3]
+//     %b:llvm<i64> = g.shl %y, %4
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %a, %b
+//     %5:llvm<i64> = g.iconst [7]
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%6:state, %7:llvm<i64>):
+// }
+// ```
+func @address {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [7]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.shl %y, %2
+    %r:llvm<i64> = g.or %a, %b
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %r
+    %v:llvm<i64>, %3:state = g.load [align=1] %q, %0
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @address {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<ptr>):
+//     %1:llvm<i32> = g.trunc %x
+//     %2:llvm<i32> = g.iconst [7]
+//     %3:llvm<i32> = g.and %1, %2
+//     %a:llvm<i64> = g.zext %3
+//     %4:llvm<i64> = g.iconst [3]
+//     %b:llvm<i64> = g.shl %y, %4
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %a, %b
+//     %q:llvm<ptr> = g.ptr_add %p, %r
+//     %v:llvm<i64>, %5:state = g.load [align=1] %q, %0
+//     %6:llvm<i64> = g.iconst [7]
+//     g.return
+//     > ^exit %5, %v
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @join32 {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %a:llvm<i32> = g.and %x, %1
+    %2:llvm<i32> = g.iconst [2]
+    %b:llvm<i32> = g.shl %y, %2
+    %r:llvm<i32> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @join32 {
+//   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [3]
+//     %a:llvm<i32> = g.and %x, %1
+//     %2:llvm<i32> = g.iconst [2]
+//     %b:llvm<i32> = g.shl %y, %2
+//     %r:llvm<i32> = g.or [flags=("disjoint")] %a, %b
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<i32>):
+// }
+// ```
+func @overlap {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [15]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.shl %y, %2
+    %r:llvm<i64> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @overlap {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+//     %1:llvm<i32> = g.trunc %x
+//     %2:llvm<i32> = g.iconst [15]
+//     %3:llvm<i32> = g.and %1, %2
+//     %a:llvm<i64> = g.zext %3
+//     %4:llvm<i64> = g.iconst [3]
+//     %b:llvm<i64> = g.shl %y, %4
+//     %r:llvm<i64> = g.or %a, %b
+//     %5:llvm<i64> = g.iconst [15]
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%6:state, %7:llvm<i64>):
+// }
+// ```
+func @unknown {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %r:llvm<i64> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// func @unknown {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+//     %r:llvm<i64> = g.or %x, %y
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%1:state, %2:llvm<i64>):
+// }
+// ```
+func @shared_shift {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.shl %y, %2
+    %r:llvm<i64> = g.or %a, %b
+    %out:llvm<i64> = g.xor %r, %y
+    g.return
+    > ^exit %0, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @shared_shift {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+//     %1:llvm<i32> = g.trunc %x
+//     %2:llvm<i32> = g.iconst [7]
+//     %3:llvm<i32> = g.and %1, %2
+//     %a:llvm<i64> = g.zext %3
+//     %4:llvm<i64> = g.iconst [3]
+//     %b:llvm<i64> = g.shl %y, %4
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %a, %b
+//     %out:llvm<i64> = g.xor %r, %y
+//     %5:llvm<i64> = g.iconst [7]
+//     g.return
+//     > ^exit %0, %out
+//   ^exit(%6:state, %7:llvm<i64>):
+// }
+// ```
+func @zero_test {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.shl %y, %2
+    %r:llvm<i64> = g.or %a, %b
+    %3:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %zero
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// func @zero_test {
+//   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+//     %1:llvm<i32> = g.trunc %x
+//     %2:llvm<i32> = g.iconst [7]
+//     %3:llvm<i32> = g.and %1, %2
+//     %a:llvm<i64> = g.zext %3
+//     %4:llvm<i64> = g.iconst [3]
+//     %b:llvm<i64> = g.shl %y, %4
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %a, %b
+//     %5:llvm<i64> = g.iconst [0]
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %r, %5
+//     %6:llvm<i64> = g.iconst [7]
+//     g.return
+//     > ^exit %0, %zero
+//   ^exit(%7:state, %8:llvm<i1>):
+// }
+// ```
+func @tagged {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-8]
+    %a:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [3]
+    %r:llvm<i64> = g.or %a, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @tagged {
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [-8]
+//     %a:llvm<i64> = g.and %x, %1
+//     %2:llvm<i64> = g.iconst [3]
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %a, %2
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<i64>):
+// }
+// ```
+func @vector_fields {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 3>"]
+    %a:llvm<<2 x i32>> = g.and %x, %1
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+    %b:llvm<<2 x i32>> = g.shl %y, %2
+    %r:llvm<<2 x i32>> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// func @vector_fields {
+//   ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+//     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 3>"]
+//     %a:llvm<<2 x i32>> = g.and %x, %1
+//     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+//     %b:llvm<<2 x i32>> = g.shl %y, %2
+//     %r:llvm<<2 x i32>> = g.or [flags=("disjoint")] %a, %b
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<<2 x i32>>):
+// }
+// ```
+func @vector_overlap_lane {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 7>"]
+    %a:llvm<<2 x i32>> = g.and %x, %1
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+    %b:llvm<<2 x i32>> = g.shl %y, %2
+    %r:llvm<<2 x i32>> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// func @vector_overlap_lane {
+//   ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+//     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 7>"]
+//     %a:llvm<<2 x i32>> = g.and %x, %1
+//     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+//     %b:llvm<<2 x i32>> = g.shl %y, %2
+//     %r:llvm<<2 x i32>> = g.or %a, %b
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<<2 x i32>>):
+// }
+// ```

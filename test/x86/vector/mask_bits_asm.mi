@@ -206,7 +206,7 @@ func @eq_64i8 {
 // 	vpmovmskb	%ymm0, %eax
 // 	vpmovmskb	%ymm1, %ecx
 // 	shlq	$32, %rcx
-// 	orq	%rcx, %rax
+// 	addq	%rcx, %rax
 // 	vzeroupper
 // 	retq
 // ```

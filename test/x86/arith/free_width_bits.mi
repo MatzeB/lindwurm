@@ -269,7 +269,7 @@ func @full_result {
 //     %2:llvm<i32> = g.iconst [4]
 //     %3:llvm<i32> = g.lshr %x, %2
 //     %right:llvm<i64> = g.zext %3
-//     %pair:llvm<i64> = g.or %left, %right
+//     %pair:llvm<i64> = g.or [flags=("disjoint")] %left, %right
 //     %4:llvm<i64> = g.iconst [4]
 //     g.return
 //     > ^exit %0, %pair

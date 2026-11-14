@@ -1,0 +1,259 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @join(i64, i64)
+declare i64 @address(i64, i64, ptr)
+declare i32 @join32(i32, i32)
+declare i64 @overlap(i64, i64)
+declare i64 @unknown(i64, i64)
+declare i64 @shared_shift(i64, i64)
+declare i1 @zero_test(i64, i64)
+declare i64 @tagged(i64)
+declare <2 x i32> @vector_fields(<2 x i32>, <2 x i32>)
+declare <2 x i32> @vector_overlap_lane(<2 x i32>, <2 x i32>)
+}
+g = import generic
+x = import x86
+func @join {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %1:i32 = g.trunc %x
+    %2:i32 = g.iconst [7]
+    %3:i32 = g.and %1, %2
+    %a:i64 = g.zext %3
+    %4:i64 = g.iconst [3]
+    %b:i64 = g.shl %y, %4
+    %r:i64 = g.or [flags=("disjoint")] %a, %b
+    %5:i64 = g.iconst [7]
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @join {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [7] %1:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(#0,#1,8)] %10:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @address {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi], %p:i64<ptr>[x.rdx]):
+    %1:i32 = g.trunc %x
+    %2:i32 = g.iconst [7]
+    %3:i32 = g.and %1, %2
+    %a:i64 = g.zext %3
+    %4:i64 = g.iconst [3]
+    %b:i64 = g.shl %y, %4
+    %r:i64 = g.or [flags=("disjoint")] %a, %b
+    %q:i64<ptr> = g.ptr_add %p, %r
+    %v:i64, %5:state = g.load [align=1] %q, %0
+    %6:i64 = g.iconst [7]
+    g.return
+    > ^exit %5, %v
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @address {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32ri [7] %1:x.gr64<sub_32bit>
+//     %13:x.gr64 = x.LEA64r [(#0,#1,8)] %11:x.gr64, %2:x.gr64
+//     %14:state, %15:x.gr64 = x.MOV64rm [(#1,#2)] %0:state, %3:x.gr64, %13:x.gr64
+//     x.RET64
+//     > ^exit %14, %15, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @join32 {
+  ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
+    %1:i32 = g.iconst [3]
+    %a:i32 = g.and %x, %1
+    %2:i32 = g.iconst [2]
+    %b:i32 = g.shl %y, %2
+    %r:i32 = g.or [flags=("disjoint")] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @join32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [3] %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,4)] %10:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @overlap {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %1:i32 = g.trunc %x
+    %2:i32 = g.iconst [15]
+    %3:i32 = g.and %1, %2
+    %a:i64 = g.zext %3
+    %4:i64 = g.iconst [3]
+    %b:i64 = g.shl %y, %4
+    %r:i64 = g.or %a, %b
+    %5:i64 = g.iconst [15]
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @overlap {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [15] %1:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(,#0,8)] %2:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.OR64rr %10:x.gr64, %12:x.gr64
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @unknown {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %r:i64 = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @unknown {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64, %11:x.eflags = x.OR64rr %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @shared_shift {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %1:i32 = g.trunc %x
+    %2:i32 = g.iconst [7]
+    %3:i32 = g.and %1, %2
+    %a:i64 = g.zext %3
+    %4:i64 = g.iconst [3]
+    %b:i64 = g.shl %y, %4
+    %r:i64 = g.or [flags=("disjoint")] %a, %b
+    %out:i64 = g.xor %r, %y
+    %5:i64 = g.iconst [7]
+    g.return
+    > ^exit %0, %out
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @shared_shift {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [7] %1:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(#0,#1,8)] %10:x.gr64, %2:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.XOR64rr %12:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @zero_test {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %1:i32 = g.trunc %x
+    %2:i32 = g.iconst [7]
+    %3:i32 = g.and %1, %2
+    %a:i64 = g.zext %3
+    %4:i64 = g.iconst [3]
+    %b:i64 = g.shl %y, %4
+    %r:i64 = g.or [flags=("disjoint")] %a, %b
+    %5:i64 = g.iconst [0]
+    %zero:i32<i1> = g.icmp [pred=$g.eq] %r, %5
+    %6:i64 = g.iconst [7]
+    g.return
+    > ^exit %0, %zero
+  ^exit(%7:state, %8:i32<i1>[x.rax]):
+}
+// ```output
+// func @zero_test {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [7] %1:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(#0,#1,8)] %10:x.gr64, %2:x.gr64
+//     %13:x.eflags = x.TEST64rr %12:x.gr64, %12:x.gr64
+//     %14:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %13:x.eflags
+//     x.RET64
+//     > ^exit %0, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @tagged {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [-8]
+    %a:i64 = g.and %x, %1
+    %2:i64 = g.iconst [3]
+    %r:i64 = g.or [flags=("disjoint")] %a, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @tagged {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64, %10:x.eflags = x.AND64ri32 [-8] %1:x.gr64
+//     %11:x.gr64 = x.LEA64r [3(#0)] %9:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// g = import generic
+// ```
+func @vector_fields {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 3>"]
+    %a:llvm<<2 x i32>> = g.and %x, %1
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+    %b:llvm<<2 x i32>> = g.shl %y, %2
+    %r:llvm<<2 x i32>> = g.or [flags=("disjoint")] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// func @vector_fields {
+//   constant_pool {
+//     @const.vector_fields.v128.00000000000000000000000300000003 = private unnamed_addr constant <2 x i64> <i64 12884901891, i64 0>, align 16
+//   }
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.vector_fields.v128.00000000000000000000000300000003@RIPREL] %10:state
+//     %13:x.vr128 = x.ANDPSrr %1:x.vr128, %12:x.vr128
+//     %14:x.vr128 = x.PSLLDri [2] %2:x.vr128
+//     %15:x.vr128 = x.ORPSrr %13:x.vr128, %14:x.vr128
+//     x.RET64
+//     > ^exit %0, %15, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @vector_overlap_lane {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %y:llvm<<2 x i32>>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 7>"]
+    %a:llvm<<2 x i32>> = g.and %x, %1
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+    %b:llvm<<2 x i32>> = g.shl %y, %2
+    %r:llvm<<2 x i32>> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// func @vector_overlap_lane {
+//   constant_pool {
+//     @const.vector_overlap_lane.v128.00000000000000000000000700000003 = private unnamed_addr constant <2 x i64> <i64 30064771075, i64 0>, align 16
+//   }
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.vector_overlap_lane.v128.00000000000000000000000700000003@RIPREL] %10:state
+//     %13:x.vr128 = x.ANDPSrr %1:x.vr128, %12:x.vr128
+//     %14:x.vr128 = x.PSLLDri [2] %2:x.vr128
+//     %15:x.vr128 = x.ORPSrr %13:x.vr128, %14:x.vr128
+//     x.RET64
+//     > ^exit %0, %15, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```

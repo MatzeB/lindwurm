@@ -205,7 +205,7 @@ func @full_result {
 // 	movl	%edi, %eax
 // 	shlq	$28, %rax
 // 	shrl	$4, %edi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -36,7 +36,7 @@ func @sext_two {
 // 	movzbl	1(%rdi), %eax
 // 	movsbq	(%rdi), %rdi
 // 	shlq	$8, %rdi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -90,7 +90,7 @@ func @zext_nneg_two {
 // 	movzbl	1(%rdi), %eax
 // 	movsbq	(%rdi), %rdi
 // 	shlq	$8, %rdi
-// 	orq	%rdi, %rax
+// 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
