@@ -3840,14 +3840,16 @@ def pgo_notes(record: dict[str, Any] | None) -> list[str]:
 
 
 # Include transitive backend dependencies too: analysis feeds allocation/layout,
-# llvm_analysis feeds strength reduction (llvm_transform), and llvm_print is
-# imported by cg_test.
+# llvm_analysis feeds strength reduction (llvm_transform), and llvm_print,
+# mir_parse and mir_print are imported by cg_test.
 COMPILER_DIRECTORIES = frozenset(
     (
         "x86",
         "isel",
         "ir",
         "mir",
+        "mir_parse",
+        "mir_print",
         "scheduler",
         "regalloc",
         "passes",
