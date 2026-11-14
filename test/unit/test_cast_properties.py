@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_ops import CastProperties, LLVMValueType
-from isel.rewrite_utils import emit, set_attribute
+from isel.rewrite_utils import emit
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NNEG, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
@@ -110,7 +110,7 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
     assert arithmetic.props(ops.BinOpProperties).flags == 0
     assert arithmetic.props(ops.BinOpProperties).operation_bits is None
     assert properties.flags == FLAG_NNEG
-    set_attribute(same, "flags", 0)
+    same.props(CastProperties).flags = 0
     assert same.props(CastProperties).flags == 0
     assert properties.flags == FLAG_NNEG
 

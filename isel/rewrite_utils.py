@@ -238,12 +238,6 @@ def move_operation(operation: Value | Operation, block: Block) -> None:
     append_operation(block, moved)
 
 
-def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
-    operation = g.defining_op(value)
-    assert operation is not None
-    setattr(operation.properties, name, item)
-
-
 def declare_function(
     anchor: Operation,
     name: str,

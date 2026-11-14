@@ -12,7 +12,7 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
-from isel.rewrite_utils import declare_function, emit, set_attribute
+from isel.rewrite_utils import declare_function, emit
 from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
@@ -342,27 +342,22 @@ def expand_constant_expression(value: Operation) -> Operation | None:
     for operand in constant.operands:
         assert isinstance(operand, Constant)
         operands.append(operand)
+    flags = (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0)
     if constant.opcode in casts:
-        result = emit(
+        return emit(
             value.block,
             casts[constant.opcode],
             g.value_type(value.results[0]),
             (operands[0],),
+            flags=flags,
         )
-    else:
-        result = emit(
-            value.block,
-            binary[constant.opcode],
-            g.value_type(value.results[0]),
-            operands,
-        )
-    set_attribute(
-        result,
-        "flags",
-        (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0),
+    return emit(
+        value.block,
+        binary[constant.opcode],
+        g.value_type(value.results[0]),
+        operands,
+        flags=flags,
     )
-
-    return result
 
 
 def expand_fmuladd(value: Operation) -> Operation | None:

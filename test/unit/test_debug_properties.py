@@ -10,7 +10,6 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName
 from isel import generic_ops as ops
-from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import DbgRecord
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.parser import parse
@@ -76,10 +75,10 @@ def test_debug_record_builders_require_kind_and_copy_records() -> None:
     assert copied == properties and copied is not properties
     changed = ops.generic_properties(ops.I_DbgRecord, {"kind": "dbg_assign"}, origin)
     assert changed == replace(properties, kind="dbg_assign")
-    set_attribute(origin, "kind", "dbg_label")
+    origin.props(ops.DbgRecordProperties).kind = "dbg_label"
     assert properties.kind == "dbg_label"
     with pytest.raises(AttributeError, match="unknown_field"):
-        set_attribute(origin, "unknown_field", True)
+        origin.properties.unknown_field = True  # ty: ignore[unresolved-attribute]
     assert origin.properties is properties
     foreign = Operation(ops.I_Select, origin.block, ops.SelectProperties())
     with pytest.raises(TypeError, match="kind"):

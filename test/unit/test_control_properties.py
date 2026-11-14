@@ -11,7 +11,6 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_ext_ops import I_ExtractInteger
-from isel.rewrite_utils import set_attribute
 from llvm_parse.parser import parse
 from mir.arbitrary import is_arbitrary_instance
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
@@ -179,7 +178,7 @@ def test_builders_copy_only_same_opcode_and_reject_unknown_fields(
     with pytest.raises(TypeError, match="unexpected_field"):
         ops.generic_properties(opcode, {"unexpected_field": True}, anchor)
     with pytest.raises(AttributeError, match="unexpected_field"):
-        set_attribute(anchor, "unexpected_field", True)
+        anchor.properties.unexpected_field = True  # ty: ignore[unresolved-attribute]
     assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
 
 

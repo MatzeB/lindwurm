@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite_utils import emit, set_attribute
+from isel.rewrite_utils import emit
 from llvm_ir.instructions import FAST_MATH_FLAGS, FLAG_NNAN, FLAG_NSW, FLAG_NSZ
 from llvm_ir.types import typ_double
 from llvm_parse.parser import parse
@@ -92,7 +92,7 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     assert negative.props(ops.FNegProperties) == ops.FNegProperties()
     assert not hasattr(negative.properties, "probabilities")
     assert not hasattr(negative.properties, "unpredictable")
-    set_attribute(negative, "flags", FLAG_NSZ)
+    negative.props(ops.FNegProperties).flags = FLAG_NSZ
     same = ops.generic_properties(ops.I_FNeg, {}, negative)
     assert same == ops.FNegProperties(FLAG_NSZ) and same is not negative.properties
     new_select = ops.generic_properties(ops.I_Select, {}, negative)
@@ -101,7 +101,7 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
         with pytest.raises(TypeError, match="function_type"):
             ops.generic_properties(opcode, {"function_type": 0}, anchor)
         with pytest.raises(AttributeError, match="num_arguments"):
-            set_attribute(anchor, "num_arguments", 0)
+            anchor.properties.num_arguments = 0  # ty: ignore[unresolved-attribute]
 
 
 @pytest.mark.parametrize("opcode", ["select", "fneg"])
@@ -141,7 +141,7 @@ def test_verifier_checks_flags_and_hint_values(
     opcode: ops.MIOperationName, field: str, value: object, message: str
 ) -> None:
     function = _transfer()
-    set_attribute(_op(function, opcode), field, value)
+    setattr(_op(function, opcode).properties, field, value)
     context = MIVerifyContext()
     check_function(context, function)
     assert any(message in error for error in context.errors), context.errors

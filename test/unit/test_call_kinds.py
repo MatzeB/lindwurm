@@ -17,7 +17,7 @@ from isel.generic_ops import (
     CallProperties,
     InlineAsmCallProperties,
 )
-from isel.rewrite_utils import as_value, emit, set_attribute
+from isel.rewrite_utils import as_value, emit
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
@@ -356,11 +356,11 @@ def test_call_field_updates_do_not_create_generic_attribute_overlays() -> None:
         op for block in function for op in block if op.name is ops.I_BuiltinCall
     )
     properties = g.call_properties(call)
-    set_attribute(call, "flags", FLAG_NNAN)
+    g.call_properties(call).flags = FLAG_NNAN
     assert call.properties is properties
     assert properties.flags == FLAG_NNAN
     with pytest.raises(AttributeError):
-        set_attribute(call, "not_a_call_field", True)
+        call.properties.not_a_call_field = True  # ty: ignore[unresolved-attribute]
 
 
 def test_builtin_schema_rejects_shared_base_without_identity() -> None:

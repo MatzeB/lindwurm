@@ -13,7 +13,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
 from isel.generic_ext_ops import GatherProperties, I_Gather
-from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import ATOMIC_RMW_OPERATIONS, AtomicOrdering
 from llvm_ir.types import VectorType
 from llvm_parse.parser import parse
@@ -140,7 +139,7 @@ def test_builders_copy_records_without_accepting_other_fields(
     with pytest.raises(TypeError, match="function_type"):
         ops.generic_properties(opcode, {"function_type": 0}, anchor)
     with pytest.raises(AttributeError, match="callee_name"):
-        set_attribute(anchor, "callee_name", "llvm.example")
+        anchor.properties.callee_name = "llvm.example"  # ty: ignore[unresolved-attribute]
     assert ops.generic_properties(ops.I_Load, {}, anchor) == ops.LoadProperties()
     assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
 
@@ -174,7 +173,7 @@ def test_verifier_checks_atomic_property_values(
     opcode: MIOperationName, field: str, value: object, message: str
 ) -> None:
     function = _transfer()
-    set_attribute(_op(function, opcode), field, value)
+    setattr(_op(function, opcode).properties, field, value)
     context = MIVerifyContext()
     check_function(context, function)
     assert any(message in error for error in context.errors), context.errors
