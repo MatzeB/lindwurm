@@ -77,7 +77,8 @@ CPython, all 26 workloads, outputs checked, all ok:
 - `_PyEval_EvalFrameDefault` is shorter in every workload: -9.1% to
   -15.0% without a profile, -1.9% to -27.3% with. Of 214,344 function
   and workload pairs, 236 execute more without a profile, 56,260
-  instructions in sum, and 213 with, 26,561 in sum: dict and set lookups
+  instructions in sum, and of 196,924 with it 213, 26,561 in sum: dict
+  and set lookups
   (`unicodekeys_lookup_unicode` +10,021 of 27M at most, `PyDict_SetItem`
   +3,369 of 10M), which follow the executable's path.
 - Cycles, `perf stat` on a pinned performance core, offsets 0/16/32/48,
