@@ -45,6 +45,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 01:31 UTC: CPython's dispatch under PGO and ThinLTO, three allocator experiments
+
+Laptop (i5-1340P), DynamoRIO instruction counts only (`-e ''`),
+`--march native`, llc 23.1.0, compilerbench `cpython`, shared default
+state, frozen worktrees. llpc fable52 8a9e69cd (`new`) and the scratch
+branch fable52_dispatch 6e6d6094, whose experiments ac9f149f has (`exp`:
+`dispatch-read-frequency`, `dispatch-drops-recipes`,
+`dispatch-use-share`). Scripts, logs and JSON in
+`~/bench_reports_keep/fable52_cpython` (`run.sh`, `run_plain.sh`,
+`sum.py`). Outputs checked, all ok. No timing.
+
+Executed instructions of the whole program, and llpc/llc:
+
+| Workload | new | exp | llc | new/llc | exp/llc |
+|---|---:|---:|---:|---:|---:|
+| unpack-list, PGO+ThinLTO | 16,370,254,742 | 12,623,754,743 | 13,268,822,737 | 1.234 | 0.951 |
+| unpack-tuple, PGO+ThinLTO | 15,690,133,584 | 12,063,631,679 | 11,708,709,521 | 1.340 | 1.030 |
+| scimark-sor, PGO+ThinLTO | 16,408,324,845 | 13,780,073,486 | 12,826,078,540 | 1.279 | 1.074 |
+| unpack-list | 13,254,592,917 | 11,884,245,326 | 12,112,352,821 | 1.094 | 0.981 |
+| unpack-tuple | 13,214,768,845 | 11,844,421,250 | 12,072,545,902 | 1.095 | 0.981 |
+| scimark-sor | 15,965,230,777 | 14,911,177,743 | 15,044,993,539 | 1.061 | 0.991 |
+
+- 8a9e69cd leaves the PGO ratios where codex11's round had them on Genoa
+  with 726930a7 (1.224, 1.329, 1.264): the select rule of 3e4e9d3b is
+  correct on CPython and not what the evaluator loses by.
+- Experiments one at a time, PGO+ThinLTO, executed instructions against
+  `new`: `dispatch-read-frequency` with `dispatch-drops-recipes` 0.840,
+  0.841, 0.864; with `dispatch-use-share` added 0.771, 0.769, 0.840;
+  `dispatch-drops-recipes` with `dispatch-use-share`, without the
+  frequencies, 0.779, 0.777, 0.843. A variant that also filled registers
+  with values in memory whose next use lies behind the loop was worse
+  (0.887, 0.892, 0.898: it restores callee-saved values every round) and
+  is not in ac9f149f.
+- `_PyEval_EvalFrameDefault` on unpack-list, PGO+ThinLTO, executed, new,
+  exp, llc: 15.82G, 12.07G, 12.71G instructions; frame loads 1.298G,
+  0.008G, 0.086G; frame stores 0.654G, 0.291G, 0.045G; `lea` of
+  addresses 0.892G, 0.045G, 0.284G; register copies 2.35G, 1.43G, 2.34G;
+  zeroing 0.285G, 0.002G, 0.003G.
+- Static, the interpreter unit of the round's Genoa IR, in front of its
+  245 dispatch jumps: 769 `lea` of addresses, 263 frame loads, 509
+  frame stores without the experiments; 71, 79 and 324 with them.
+- The default set with the three experiments against ac9f149f without
+  them (`default.json`): all 126 programs pass and none gets different
+  assembly.
+- The fixture's hot handler (`dispatch_profile.ll`) is 21 instructions
+  today, 19 with `dispatch-drops-recipes` and 17 with all three (the
+  message of ac9f149f says 22 and 20).
+
 ## 2026-11-13 22:56 UTC: CPython on Genoa, leads after the PGO round (plain build)
 
 codex11 on vultr-1 (EPYC Genoa, 32 logical CPUs, hypervisor), main
