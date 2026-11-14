@@ -217,7 +217,13 @@ identifies which header variable the join feeds. This complements the
 unallocated-backedge preferences below. A location clobbered during the
 argument's lifetime is ignored, as is a register that carries another
 argument on an incoming edge: independently moving several arguments into
-those homes can create a register permutation. Candidates remain free
+those homes can create a register permutation. The experiment
+`join-hint-plurality` ignores it only where that other argument arrives
+there on most of the allocated edges by frequency
+(`_join_register_claimed()`): the join gives a register to the argument
+that mostly arrives in it, so an edge that deviates pays its own transfer
+whatever the hint does, and a join of hundreds of edges, the latch of an
+interpreter's dispatch loop, always has one. Candidates remain free
 registers already present on incoming edges; the vote cannot evict a live-in, restore a
 memory-only argument, or bypass the rare-use admission check. Live-through
 values still take one predecessor's complete placement rather than separate
@@ -1705,7 +1711,9 @@ of a dispatch by its nearest reader ("Choosing locations").
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
-slots").
+slots"). `join-hint-plurality` is a proposal, not a replaced default: it
+lets a loop header's register reach the join in front of it unless
+another argument mostly arrives there ("Choosing locations").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

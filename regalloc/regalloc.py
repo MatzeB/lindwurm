@@ -133,6 +133,10 @@ DEBUG = False
 #   block that has it, or an argument sharing its slot, in memory stores it
 #   on the edge, rather than recording that the slot is needed there and
 #   leaving the store to deferred placement (reconcile_edge()).
+# - join-hint-plurality: the register a loop header holds a value in is
+#   withheld from the join that feeds it only where another argument of the
+#   join arrives in that register on most of its allocated edges by
+#   frequency, not on any one of them (_join_register_conflicts()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -151,6 +155,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "dispatch-nearest-reader",
         "keep-filled-stores",
         "store-on-edges",
+        "join-hint-plurality",
     }
 )
 
@@ -451,6 +456,11 @@ class RegAllocContext:
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
     exit_states: dict[Block, AllocState] = field(default_factory=dict)
     join_preferences: dict[Value, Register] = field(default_factory=dict, repr=False)
+    # Per join, the registers its arguments mostly arrive in, with the number
+    # of exit states they were computed from (_join_register_claimed()).
+    join_claims: dict[Block, tuple[int, dict[Value, RegisterUnits]]] = field(
+        default_factory=dict, repr=False
+    )
     # Values feeding a block argument that was demoted to memory, per edge. The
     # edge operand is gone by then, so the store is driven from here.
     pending_transfers: dict[BlockEdge, list[Transfer]] = field(default_factory=dict)
@@ -5306,6 +5316,8 @@ def _join_register_conflicts(
     """
     block = argument.owner
     assert isinstance(block, Block)
+    if "join-hint-plurality" in ctx.experiments:
+        return _join_register_claimed(ctx, block, argument, register)
     for edge in block.ins:
         boundary = ctx.exit_states.get(edge.source)
         if boundary is None:
@@ -5317,6 +5329,55 @@ def _join_register_conflicts(
             if home is not None and _clobbered(home.register_units, register):
                 return True
     return False
+
+
+def _join_register_claimed(
+    ctx: RegAllocContext, block: Block, argument: Value, register: Register
+) -> bool:
+    """Whether another argument of `block` arrives in `register` more often
+    than in any other register, by the allocated incoming edges.
+
+    That argument is the one the join will give the register. An edge that
+    brings another argument there less often than its other edges bring it
+    elsewhere costs its own transfer whatever `argument` gets, and among
+    the hundreds of edges into the latch of an interpreter's dispatch loop
+    there always is one. The sums are kept until another block is
+    allocated: every definition in front of the join asks.
+    """
+    allocated = len(ctx.exit_states)
+    cached = ctx.join_claims.get(block)
+    if cached is None or cached[0] != allocated:
+        cached = allocated, _join_claims(ctx, block)
+        ctx.join_claims[block] = cached
+    for other, units in cached[1].items():
+        if other is not argument and _clobbered(units, register):
+            return True
+    return False
+
+
+def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnits]:
+    """Per argument of `block`, the units of the registers it arrives in on
+    the allocated edges with the greatest frequency together."""
+    arriving: dict[Value, dict[Register, float]] = {}
+    for edge in block.ins:
+        boundary = ctx.exit_states.get(edge.source)
+        if boundary is None:
+            continue
+        weight = _edge_weight(ctx, edge)
+        for incoming, argument in zip(edge.operands, block.arguments, strict=True):
+            home = boundary.register.get(incoming.value)
+            if home is not None:
+                by_register = arriving.setdefault(argument, {})
+                by_register[home] = by_register.get(home, 0.0) + weight
+    claims: dict[Value, RegisterUnits] = {}
+    for argument, by_register in arriving.items():
+        most = max(by_register.values())
+        units: RegisterUnits = 0
+        for home, weight in by_register.items():
+            if weight == most:
+                units |= home.register_units
+        claims[argument] = units
+    return claims
 
 
 def _allocated_header_preferences(

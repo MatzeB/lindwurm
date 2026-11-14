@@ -1082,6 +1082,52 @@ values in memory whose next use lies behind the loop where enough rounds
 read them, was worse: the loop tree is right about those, they are the
 callee-saved values that only the return reads.
 
+## Dispatch latch: the header's registers reach the handler tails
+
+**Evidence.** CPython's evaluator under a profile: every handler ends by
+decoding the next instruction and jumping to the latch, one block in
+front of the dispatch that all handlers share. The tail of the handler
+that stores two locals computes the next argument and the Python stack
+pointer into each other's registers and exchanges them through a third,
+and the latch itself copies the opcode into the register the dispatch
+indexes with, on every round. Which handlers pay such exchanges changes
+with anything that changes the registers the dispatch holds its values
+in; a change of constant placement in front of the loop moved them
+(doc/benchmark_log.md, 2026-11-14).
+
+**Cause.** A handler tail is allocated before the latch, which has no
+entry state yet. The registers of the dispatch, the loop header, reach
+the definitions in the tail through the latch's arguments
+(`_allocated_header_preferences()` in `_desire()`), unless another
+argument of the latch arrives in the wanted register on any edge
+allocated so far (`_join_register_conflicts()`). That guard is for a
+join of a few edges, whose arguments take the registers they arrive in:
+claiming a header's register for one argument while another sits in it
+makes a permutation. Among the hundreds of edges into the latch one
+handler always leaves some argument in some other argument's register,
+so after the first few handlers no tail gets a hint. The tails then take
+free registers in their fixed order, and whether that is the header's
+register is chance.
+
+**Mechanism** (`join-hint-plurality`). The register is withheld only
+where another argument arrives in it on most of the allocated edges, by
+frequency (`_join_register_claimed()`): that argument is the one the
+join will give the register to. An edge that deviates from the rest pays
+its own transfer whatever the hint does. For a join of two edges, of
+which one is allocated, nothing changes.
+
+**Expected effect.** Handler tails decode into the dispatch's registers:
+fewer moves in front of the jump to the latch, and none in the latch.
+The same should hold for the other interpreters with one latch (Lua's
+`luaV_execute`, sqlite3's `sqlite3VdbeExec`).
+
+**Risk.** A join of three or more edges whose arms disagree now gets the
+hint where the heavier arms leave the register free; the lighter arm's
+argument then needs a transfer it did not need, or the join argument
+changes register. The ledger has to show the joins of the SPEC programs
+and of zstd. Compile time: the weights are summed over all allocated
+edges of the join for each wish of a definition in front of it.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes
