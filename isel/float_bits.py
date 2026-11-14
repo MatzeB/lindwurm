@@ -122,12 +122,6 @@ def store_float_constant_bits(operation: Operation, immediate_bits: int) -> bool
         bits -= 1 << width
     if not -(1 << (immediate_bits - 1)) <= bits < 1 << (immediate_bits - 1):
         return False
-    constant = emit(
-        operation.block,
-        ops.I_IConst,
-        IntegerType(width),
-        (),
-        value=bits,
-    )
-    operation.operands[0].set(constant.results[0])
+    constant = emit_iconst(function_of(operation), IntegerType(width), bits)
+    operation.operands[0].set(constant)
     return True
