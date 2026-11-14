@@ -303,40 +303,40 @@ func @serialize_observed32 {
 //     %f:llvm<i32> = g.freeze %x
 //     %1:llvm<i32> = g.iconst [0]
 //     %2:llvm<i32> = g.iconst [8]
-//     %3:llvm<i32> = g.iconst [16]
-//     %4:llvm<i32> = g.iconst [24]
-//     %5:llvm<i32> = g.poison
-//     %6:llvm<i32> = g.poison
-//     %7:llvm<i32> = g.poison
+//     %3:llvm<i64> = g.iconst [4]
+//     %4:llvm<i32> = g.iconst [16]
+//     %5:llvm<i64> = g.iconst [8]
+//     %6:llvm<i32> = g.iconst [24]
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<i64> = g.iconst [4]
+//     %9:llvm<i64> = g.iconst [8]
+//     %10:llvm<i64> = g.iconst [12]
+//     %11:llvm<i32> = g.poison
+//     %12:llvm<i32> = g.poison
+//     %13:llvm<i32> = g.poison
 //     g.br
 //     > ^body %0
-//   ^body(%8:state):
+//   ^body(%14:state):
 //     %r:llvm<<4 x i8>> = g.bitcast %f
-//     %9:state = g.store [align=1] %r, %bytes_out, %8
-//     %10:llvm<i32> = g.lshr %f, %1
-//     %11:state = g.store [align=1] %10, %full, %9
-//     %12:llvm<i32> = g.lshr %f, %2
-//     %13:llvm<i64> = g.iconst [4]
-//     %14:llvm<ptr> = g.ptr_add %full, %13
-//     %15:state = g.store [align=1] %12, %14, %11
-//     %16:llvm<i32> = g.lshr %f, %3
-//     %17:llvm<i64> = g.iconst [8]
-//     %18:llvm<ptr> = g.ptr_add %full, %17
-//     %19:state = g.store [align=1] %16, %18, %15
-//     %20:llvm<i32> = g.lshr %f, %4
-//     %21:llvm<i64> = g.iconst [12]
-//     %22:llvm<ptr> = g.ptr_add %full, %21
-//     %23:state = g.store [align=1] %20, %22, %19
-//     %24:state = g.store [align=1] %f, %splat_out, %23
-//     %25:llvm<i64> = g.iconst [4]
-//     %26:llvm<ptr> = g.ptr_add %splat_out, %25
-//     %27:state = g.store [align=1] %f, %26, %24
-//     %28:llvm<i64> = g.iconst [8]
-//     %29:llvm<ptr> = g.ptr_add %splat_out, %28
-//     %30:state = g.store [align=1] %f, %29, %27
-//     %31:llvm<i64> = g.iconst [12]
-//     %32:llvm<ptr> = g.ptr_add %splat_out, %31
-//     %33:state = g.store [align=1] %f, %32, %30
+//     %15:state = g.store [align=1] %r, %bytes_out, %14
+//     %16:llvm<i32> = g.lshr %f, %1
+//     %17:state = g.store [align=1] %16, %full, %15
+//     %18:llvm<i32> = g.lshr %f, %2
+//     %19:llvm<ptr> = g.ptr_add %full, %3
+//     %20:state = g.store [align=1] %18, %19, %17
+//     %21:llvm<i32> = g.lshr %f, %4
+//     %22:llvm<ptr> = g.ptr_add %full, %5
+//     %23:state = g.store [align=1] %21, %22, %20
+//     %24:llvm<i32> = g.lshr %f, %6
+//     %25:llvm<ptr> = g.ptr_add %full, %7
+//     %26:state = g.store [align=1] %24, %25, %23
+//     %27:state = g.store [align=1] %f, %splat_out, %26
+//     %28:llvm<ptr> = g.ptr_add %splat_out, %8
+//     %29:state = g.store [align=1] %f, %28, %27
+//     %30:llvm<ptr> = g.ptr_add %splat_out, %9
+//     %31:state = g.store [align=1] %f, %30, %29
+//     %32:llvm<ptr> = g.ptr_add %splat_out, %10
+//     %33:state = g.store [align=1] %f, %32, %31
 //     %34:state = g.store [align=1] %f, %chosen, %33
 //     g.return
 //     > ^exit %34

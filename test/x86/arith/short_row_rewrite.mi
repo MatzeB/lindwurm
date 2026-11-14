@@ -143,18 +143,18 @@ func @index_only {
 //     %q:llvm<ptr> = g.ptr_add %p, %o
 //     %1:state = g.store [align=4] %j, %q, %0
 //     %two:llvm<i32> = g.iconst [2]
+//     %2:llvm<i64> = g.iconst [4]
+//     %3:llvm<i64> = g.iconst [8]
 //     g.br %c
 //     > ^taken %1
 //     > ^exit %1, %j
-//   ^taken(%2:state):
+//   ^taken(%4:state):
 //     %k:llvm<i32> = g.add [flags=("nsw")] %j, %two
-//     %3:llvm<i64> = g.sext %j
-//     %4:llvm<i64> = g.iconst [4]
-//     %5:llvm<i64> = g.mul %3, %4
-//     %6:llvm<ptr> = g.ptr_add %p, %5
-//     %7:llvm<i64> = g.iconst [8]
-//     %r:llvm<ptr> = g.ptr_add %6, %7
-//     %8:state = g.store [align=4] %k, %r, %2
+//     %5:llvm<i64> = g.sext %j
+//     %6:llvm<i64> = g.mul %5, %2
+//     %7:llvm<ptr> = g.ptr_add %p, %6
+//     %r:llvm<ptr> = g.ptr_add %7, %3
+//     %8:state = g.store [align=4] %k, %r, %4
 //     g.br
 //     > ^exit %8, %k
 //   ^exit(%9:state, %10:llvm<i32>):
@@ -186,15 +186,15 @@ func @index_shared {
 //     %wx:llvm<i64> = g.sext %x
 //     %q:llvm<ptr> = g.ptr_add %p, %wx
 //     %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
+//     %2:llvm<i64> = g.iconst [20]
 //     %twenty:llvm<i32> = g.iconst [20]
 //     g.br %c
 //     > ^taken %1
 //     > ^exit %1, %a
-//   ^taken(%2:state):
-//     %3:llvm<i64> = g.iconst [20]
-//     %4:llvm<i64> = g.add [flags=("nsw")] %wx, %3
+//   ^taken(%3:state):
+//     %4:llvm<i64> = g.add [flags=("nsw")] %wx, %2
 //     %r:llvm<ptr> = g.ptr_add %p, %4
-//     %b:llvm<i8>, %5:state = g.load [align=1] %r, %2
+//     %b:llvm<i8>, %5:state = g.load [align=1] %r, %3
 //     %s:llvm<i32> = g.trunc %4
 //     g.br
 //     > ^exit %5, %b

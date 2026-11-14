@@ -58,48 +58,48 @@ func @weighted_switch {
 //     %c:llvm<ptr> = g.global [@c]
 //     %d:llvm<ptr> = g.global [@d]
 //     %3:llvm<i32> = g.iconst [1000]
-//     %4:llvm<i32> = g.iconst [100]
-//     %5:llvm<i32> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1]
+//     %5:llvm<i32> = g.iconst [1000]
+//     %6:llvm<i32> = g.iconst [100]
+//     %7:llvm<i32> = g.iconst [1]
 //     g.br [probabilities=(0x73333334, 0x0ccccccc)] %2
 //     > ^switch7 %0
 //     > ^switch8 %0
-//   ^one(%6:state):
-//     %7:state = g.call [function_type=llvm<"void ()">] %a, %6
-//     g.br
-//     > ^done %7
-//   ^hundred(%8:state):
-//     %9:state = g.call [function_type=llvm<"void ()">] %b, %8
+//   ^one(%8:state):
+//     %9:state = g.call [function_type=llvm<"void ()">] %a, %8
 //     g.br
 //     > ^done %9
-//   ^thousand(%10:state):
-//     %11:state = g.call [function_type=llvm<"void ()">] %c, %10
+//   ^hundred(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %b, %10
 //     g.br
 //     > ^done %11
-//   ^other(%12:state):
-//     %13:state = g.call [function_type=llvm<"void ()">] %d, %12
+//   ^thousand(%12:state):
+//     %13:state = g.call [function_type=llvm<"void ()">] %c, %12
 //     g.br
 //     > ^done %13
-//   ^done(%14:state):
+//   ^other(%14:state):
+//     %15:state = g.call [function_type=llvm<"void ()">] %d, %14
+//     g.br
+//     > ^done %15
+//   ^done(%16:state):
 //     g.return
-//     > ^exit %14
-//   ^switch7(%15:state):
+//     > ^exit %16
+//   ^switch7(%17:state):
 //     g.br
-//     > ^hundred %15
-//   ^switch8(%16:state):
-//     %17:llvm<i32> = g.iconst [1000]
-//     %18:llvm<i1> = g.icmp [pred=$g.eq] %x, %17
-//     g.br [probabilities=(0x40000000, 0x40000000)] %18
-//     > ^switch9 %16
-//     > ^switch10 %16
-//   ^switch9(%19:state):
+//     > ^hundred %17
+//   ^switch8(%18:state):
+//     %19:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
+//     g.br [probabilities=(0x40000000, 0x40000000)] %19
+//     > ^switch9 %18
+//     > ^switch10 %18
+//   ^switch9(%20:state):
 //     g.br
-//     > ^thousand %19
-//   ^switch10(%20:state):
-//     %21:llvm<i32> = g.iconst [1]
-//     %22:llvm<i1> = g.icmp [pred=$g.eq] %x, %21
+//     > ^thousand %20
+//   ^switch10(%21:state):
+//     %22:llvm<i1> = g.icmp [pred=$g.eq] %x, %4
 //     g.br [probabilities=(0x19999992, 0x6666666e)] %22
-//     > ^switch11 %20
-//     > ^switch12 %20
+//     > ^switch11 %21
+//     > ^switch12 %21
 //   ^switch11(%23:state):
 //     g.br
 //     > ^one %23

@@ -6,13 +6,13 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import INVALID_BLOCK, Operation, OperationName
+from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import ConstantCSE, cse_constants
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.llvm2mir import llvm2mir
-from isel.rewrite_utils import as_value
+from isel.rewrite_utils import append_operation, as_value
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.types import IntegerType, PointerType, typ_double
 from llvm_parse.parser import parse
@@ -63,6 +63,15 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
     assert len(function.entry().operations) == count
 
 
+def _constant_in(block: Block, constant: ConstantInt) -> Value:
+    """`constant` defined in `block`, where the builders would put it into
+    the entry block."""
+    operation = Operation(ops.I_IConst, block, ops.IConstProperties(constant.value))
+    result = operation.add_result(LLVMValueType(constant.type))
+    append_operation(block, operation)
+    return result
+
+
 @pytest.mark.parametrize("dominating", [False, True])
 def test_constant_cse_obeys_dominance(dominating: bool) -> None:
     function = _function("""
@@ -73,10 +82,10 @@ def test_constant_cse_obeys_dominance(dominating: bool) -> None:
         }
     """)
     blocks = {get_value_name(block): block for block in function}
-    first = as_value(
+    first = _constant_in(
         blocks["entry" if dominating else "left"], ConstantInt(IntegerType(32), 42)
     )
-    second = as_value(blocks["right"], ConstantInt(IntegerType(32), 42))
+    second = _constant_in(blocks["right"], ConstantInt(IntegerType(32), 42))
     # Rewire the outgoing return edge, exercising SSA edge uses too.
     edge = blocks["right"].outs[0]
     edge.operands[1].set(second)

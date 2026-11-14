@@ -65,26 +65,26 @@ func @two_arms {
 //     %15:llvm<<4 x float>> = g.bitcast %14
 //     %16:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %15
 //     %17:llvm<i8> = g.trunc %16
-//     %18:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %18:llvm<i8> = g.iconst [1]
+//     %19:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^first %11
 //     > ^join %11
-//   ^first(%19:state):
-//     %20:llvm<i1> = g.trunc %17
-//     %y:llvm<i32> = g.zext %20
-//     %21:state = g.store [align=4] %y, %out, %19
+//   ^first(%20:state):
+//     %21:llvm<i1> = g.trunc %17
+//     %y:llvm<i32> = g.zext %21
+//     %22:state = g.store [align=4] %y, %out, %20
 //     g.br
-//     > ^join %21
-//   ^join(%22:state):
+//     > ^join %22
+//   ^join(%23:state):
 //     g.br [probabilities=(0x40000000, 0x40000000)] %d
-//     > ^second %22
-//     > ^done %22
-//   ^second(%23:state):
-//     %24:llvm<i8> = g.iconst [1]
-//     %25:llvm<i8> = g.lshr %17, %24
+//     > ^second %23
+//     > ^done %23
+//   ^second(%24:state):
+//     %25:llvm<i8> = g.lshr %17, %18
 //     %26:llvm<i1> = g.trunc %25
 //     %w:llvm<i32> = g.zext %26
-//     %27:state = g.store [align=4] %w, %p, %23
+//     %27:state = g.store [align=4] %w, %p, %24
 //     g.br
 //     > ^done %27
 //   ^done(%28:state):

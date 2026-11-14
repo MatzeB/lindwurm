@@ -697,21 +697,21 @@ func @wide_loop {
 //     %1:llvm<i32> = g.iconst [1]
 //     %2:llvm<i32> = g.iconst [0]
 //     %3:llvm<i64> = g.iconst [1]
-//     %4:llvm<i64> = g.iconst [1]
+//     %4:llvm<i1> = g.iconst [0]
+//     %5:llvm<i64> = g.iconst [1]
 //     g.br
 //     > ^loop %0, %v, %n
-//   ^loop(%5:state, %value:llvm<i128>, %i:llvm<i32>):
+//   ^loop(%6:state, %value:llvm<i128>, %i:llvm<i32>):
 //     %dec:llvm<i32> = g.sub %i, %1
 //     %more:llvm<i1> = g.icmp [pred=$g.ne] %dec, %2
-//     %6:llvm<i64> = g.extract_integer [indices=(0)] %value
-//     %7:llvm<i1> = g.iconst [0]
-//     %8:llvm<i64>, %9:llvm<i1> = g.add_carry %6, %3, %7
+//     %7:llvm<i64> = g.extract_integer [indices=(0)] %value
+//     %8:llvm<i64>, %9:llvm<i1> = g.add_carry %7, %3, %4
 //     %10:llvm<i64> = g.extract_integer [indices=(1)] %value
-//     %11:llvm<i64>, %12:llvm<i1> = g.add_carry %10, %4, %9
+//     %11:llvm<i64>, %12:llvm<i1> = g.add_carry %10, %5, %9
 //     %next:llvm<i128> = g.join_integers %8, %11
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %more
-//     > ^loop %5, %next, %dec
-//     > ^exit %5
+//     > ^loop %6, %next, %dec
+//     > ^exit %6
 //   ^exit(%13:state):
 //     g.return
 //     > ^abi_exit %13, %next

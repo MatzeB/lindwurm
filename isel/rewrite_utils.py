@@ -16,7 +16,10 @@ Generic MIR has no schedule, and nothing here needs one: an operation is
 correct wherever it stands in its block, a dump shows the definition order
 (mir/definition_order.py), and the passes that follow an order take that
 one. A new operation therefore goes to the end of its block, in front of
-the terminator, without a search for the place of what it replaces.
+the terminator, without a search for the place of what it replaces. A new
+constant goes to the entry block, where it dominates every use and where
+LLVM-to-MIR transfer puts the constants of the source; placement moves it
+to its uses (doc/placement.md, "Constants").
 
 Pure replacements forward state; replacement calls own ordinary state
 inputs/results and enter ABI planning. Builders accept MIR values,
@@ -53,7 +56,7 @@ from llvm_ir.types import (
     VectorType,
     typ_void,
 )
-from mir.mifunction import inherit_value_name
+from mir.mifunction import MIFunction, inherit_value_name
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, type_state
 
@@ -69,17 +72,27 @@ def emit_value(
     return emit(block, name, typ, operands, **attributes).results[0]
 
 
+def _constant_block(block: Block) -> Block:
+    """Where a constant for an operation of `block` goes: the entry block
+    of its function. Placement moves it to its uses (doc/placement.md,
+    "Constants")."""
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    return function.entry()
+
+
 def emit_iconst(block: Block, typ: IntegerType, value: int) -> Value:
-    """The integer `value` of type `typ`, defined in `block`."""
-    operation = Operation(ops.I_IConst, block, ops.IConstProperties(value))
+    """The integer `value` of type `typ`, for operations of `block`."""
+    entry = _constant_block(block)
+    operation = Operation(ops.I_IConst, entry, ops.IConstProperties(value))
     result = operation.add_result(LLVMValueType(typ))
-    append_operation(block, operation)
+    append_operation(entry, operation)
     return result
 
 
 def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value:
     """`value` in an integer type, or in every lane of an integer vector,
-    defined in `block`."""
+    for operations of `block`."""
     if isinstance(typ, IntegerType):
         return emit_iconst(block, typ, value)
     lane = typ.element_type
@@ -87,9 +100,10 @@ def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value
     constant = ConstantVector(
         typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
     )
-    operation = Operation(ops.I_Constant, block, LLVMSourceProperties(constant))
+    entry = _constant_block(block)
+    operation = Operation(ops.I_Constant, entry, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
-    append_operation(block, operation)
+    append_operation(entry, operation)
     return result
 
 
@@ -149,11 +163,12 @@ def as_value(block: Block, value: Value | Operation | Constant) -> Value:
     if isinstance(value, (Value, Operation)):
         return g.result_value(value)
     assert isinstance(value, Constant)
+    entry = _constant_block(block)
     operation = Operation(
-        constant_operation_name(value), block, constant_properties(value)
+        constant_operation_name(value), entry, constant_properties(value)
     )
     result = operation.add_result(LLVMValueType(value.type))
-    append_operation(block, operation)
+    append_operation(entry, operation)
     return result
 
 
