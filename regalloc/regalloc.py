@@ -115,16 +115,17 @@ DEBUG = False
 #   fills its registers by next use alone, not leaving out a value with a home
 #   in memory, or a recipe, that few of those successors read
 #   (_rarely_read_after_dispatch()).
-# - dispatch-read-frequency: the share of a dispatch's rounds that read a
-#   value counts each reading block by how often it runs in a round of its
-#   handler, not a handler as a whole for a read on any of its paths
+# - dispatch-counts-any-read: the share of a dispatch's rounds that read a
+#   value counts a handler as a whole for a read on any of its paths, not
+#   each reading block by how often it runs in a round of its handler
 #   (_dispatch_reads()).
-# - dispatch-drops-recipes: a dispatch leaves every value with a recipe out
-#   of its registers, whatever share of the rounds reads it
+# - dispatch-keeps-recipes: a value with a recipe competes for the
+#   registers of a dispatch by that share like one with a stack copy,
+#   rather than being left out whatever its share
 #   (_rarely_read_after_dispatch()).
-# - dispatch-use-share: whether an argument of a dispatch is lost before
-#   its use goes by the share of the rounds that read it, not by how often
-#   the nearest of its readers runs (_lost_before_use()).
+# - dispatch-nearest-reader: whether an argument of a dispatch is lost
+#   before its use goes by how often the nearest of its readers runs, not
+#   by the share of the rounds that read it (_lost_before_use()).
 # - keep-filled-stores: the spill stores stay that write what their slot
 #   holds on every path to them, which regalloc/filled_stores.py removes
 #   once allocation is complete.
@@ -145,9 +146,9 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
-        "dispatch-read-frequency",
-        "dispatch-drops-recipes",
-        "dispatch-use-share",
+        "dispatch-counts-any-read",
+        "dispatch-keeps-recipes",
+        "dispatch-nearest-reader",
         "keep-filled-stores",
         "store-on-edges",
     }
@@ -4362,7 +4363,7 @@ def _lost_before_use(
         return True
     use_weight = ahead.use_weight
     if (
-        "dispatch-use-share" in ctx.experiments
+        "dispatch-nearest-reader" not in ctx.experiments
         and len(block.outs) >= DISPATCH_SUCCESSORS
     ):
         # The nearest reader is one successor of many, and how often it
@@ -4738,17 +4739,17 @@ def _incoming_home(
 
 def _dispatch_reads(ctx: RegAllocContext, block: Block) -> dict[Value, float]:
     """For each value, the share of `block`'s outgoing edges, by frequency, from
-    which a path reads it before coming back to `block`. With
-    `dispatch-read-frequency` a successor counts by how often its round
-    reads the value, the frequencies of the reading blocks relative to the
-    successor's and at most one: a read on a path that hardly ever runs,
-    such as the comparison of a promoted indirect call in a deallocation,
-    weighs what that path does."""
+    which a path reads it before coming back to `block`. A successor counts
+    by how often its round reads the value, the frequencies of the reading
+    blocks relative to the successor's and at most one: a read on a path
+    that hardly ever runs, such as the comparison of a promoted indirect
+    call in a deallocation, weighs what that path does.
+    `dispatch-counts-any-read` counts the successor whole for any read."""
     known = ctx.dispatch_reads.get(block)
     if known is not None:
         return known
     total = sum(_edge_weight(ctx, edge) for edge in block.outs)
-    by_frequency = "dispatch-read-frequency" in ctx.experiments
+    by_frequency = "dispatch-counts-any-read" not in ctx.experiments
     shares: dict[Value, float] = {}
     for edge in block.outs:
         read: dict[Value, float] = {}
@@ -4802,7 +4803,7 @@ def _rarely_read_after_dispatch(
         for operand in operation.operands
     ):
         return False
-    if "dispatch-drops-recipes" in ctx.experiments and _is_rematerializable(value):
+    if "dispatch-keeps-recipes" not in ctx.experiments and _is_rematerializable(value):
         # Made again where it is read, it costs one instruction there, in
         # the rounds that read it; held here, it costs the register every
         # round and its recipe again behind every handler that lost it.

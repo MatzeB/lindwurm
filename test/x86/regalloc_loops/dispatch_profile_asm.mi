@@ -1,8 +1,9 @@
 // RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
 // run of dispatch_profile.ll through emission: an interpreter's dispatch
 // with a profile, more loop state than callee-saved registers, and the
-// address of @log compared on paths that hardly run. The address keeps a
-// register through the loop and three counters live in the frame.
+// address of @log compared on paths that hardly run. The address is made
+// where it is compared, and the counters stay in registers that the rare
+// calls save around themselves; the handlers read and write no frame slot.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -304,264 +305,263 @@ func @run scheduled {
 // 	leaq	log(%rip), %rbx
 // 	cmpq	%rbx, (%rsi)
 // 	je	.LBB0_31
-// 	movq	%r14, 48(%rsp)
-// 	.cfi_offset %r14, -32
+// 	movq	%r14, 24(%rsp)
+// 	.cfi_offset %r14, -56
 // 	leaq	run.targets(%rip), %r14
-// 	movl	$2, %edx
 // 	movl	$3, %r8d
 // 	movl	$4, %r9d
-// 	movq	%r15, 56(%rsp)
-// 	.cfi_offset %r15, -24
-// 	movq	%r13, 40(%rsp)
-// 	.cfi_offset %r13, -40
-// 	movq	%r12, 32(%rsp)
-// 	.cfi_offset %r12, -48
-// 	movq	%rbp, 24(%rsp)
-// 	.cfi_offset %rbp, -56
-// 	movq	%rdx, (%rsp)
-// 	movq	%r8, 8(%rsp)
-// 	movq	%r9, 16(%rsp)
-// 	movq	%rdi, %r15
-// 	movq	%rsi, %r13
-// 	xorl	%r12d, %r12d
-// 	movl	$1, %ebp
-// 	movzbl	(%r15), %eax
+// 	movq	%r15, 32(%rsp)
+// 	.cfi_offset %r15, -48
+// 	movq	%r13, 16(%rsp)
+// 	.cfi_offset %r13, -64
+// 	movq	%r12, 8(%rsp)
+// 	.cfi_offset %r12, -72
+// 	movq	%rbp, (%rsp)
+// 	.cfi_offset %rbp, -80
+// 	movq	%rdi, %rbx
+// 	movq	%rsi, %r15
+// 	xorl	%r13d, %r13d
+// 	movl	$1, %r12d
+// 	movl	$2, %ebp
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_2:
 // .LBA3_run_h0:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	1(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1000, %r14
 // 	je	.LBB0_28
 // .LBB0_3:
-// 	leaq	1(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	1(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	1(%rdx,%r14), %r14
-// 	incq	%r15
-// 	subq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	leaq	1(%r13,%r14), %r13
+// 	addq	%r14, %r12
+// 	leaq	1(%rbp,%r14), %rbp
+// 	addq	%r14, %r8
+// 	leaq	1(%r9,%r14), %r14
+// 	incq	%rbx
+// 	subq	$8, %r15
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_4:
 // .LBA3_run_h1:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	2(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1001, %r14
 // 	je	.LBB0_26
 // .LBB0_5:
-// 	addq	%r14, %r12
-// 	leaq	2(%rbp,%r14), %rbp
-// 	movq	(%rsp), %rax
-// 	addq	%r14, %rax
-// 	movq	8(%rsp), %rcx
-// 	leaq	2(%rcx,%r14), %rcx
-// 	addq	16(%rsp), %r14
-// 	addq	$2, %r15
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	addq	%r14, %r13
+// 	leaq	2(%r12,%r14), %r12
+// 	addq	%r14, %rbp
+// 	leaq	2(%r8,%r14), %r8
+// 	addq	%r9, %r14
+// 	addq	$2, %rbx
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_6:
 // .LBA3_run_h2:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	3(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1002, %r14
 // 	je	.LBB0_24
 // .LBB0_7:
-// 	leaq	3(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	3(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	3(%rdx,%r14), %r14
-// 	incq	%r15
-// 	addq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	leaq	3(%r13,%r14), %r13
+// 	addq	%r14, %r12
+// 	leaq	3(%rbp,%r14), %rbp
+// 	addq	%r14, %r8
+// 	leaq	3(%r9,%r14), %r14
+// 	incq	%rbx
+// 	addq	$8, %r15
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_8:
 // .LBA3_run_h3:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	4(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1003, %r14
 // 	je	.LBB0_22
 // .LBB0_9:
-// 	addq	%r14, %r12
-// 	leaq	4(%rbp,%r14), %rbp
-// 	movq	(%rsp), %rax
-// 	addq	%r14, %rax
-// 	movq	8(%rsp), %rcx
-// 	leaq	4(%rcx,%r14), %rcx
-// 	addq	16(%rsp), %r14
-// 	addq	$2, %r15
-// 	subq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	addq	%r14, %r13
+// 	leaq	4(%r12,%r14), %r12
+// 	addq	%r14, %rbp
+// 	leaq	4(%r8,%r14), %r8
+// 	addq	%r9, %r14
+// 	addq	$2, %rbx
+// 	subq	$8, %r15
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_10:
 // .LBA3_run_h4:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	5(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1004, %r14
 // 	je	.LBB0_20
 // .LBB0_11:
-// 	leaq	5(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	5(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	5(%rdx,%r14), %r14
-// 	incq	%r15
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	leaq	5(%r13,%r14), %r13
+// 	addq	%r14, %r12
+// 	leaq	5(%rbp,%r14), %rbp
+// 	addq	%r14, %r8
+// 	leaq	5(%r9,%r14), %r14
+// 	incq	%rbx
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_12:
 // .LBA3_run_h5:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	6(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1005, %r14
 // 	je	.LBB0_18
 // .LBB0_13:
-// 	addq	%r14, %r12
-// 	leaq	6(%rbp,%r14), %rbp
-// 	movq	(%rsp), %rax
-// 	addq	%r14, %rax
-// 	movq	8(%rsp), %rcx
-// 	leaq	6(%rcx,%r14), %rcx
-// 	addq	16(%rsp), %r14
-// 	addq	$2, %r15
-// 	addq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	addq	%r14, %r13
+// 	leaq	6(%r12,%r14), %r12
+// 	addq	%r14, %rbp
+// 	leaq	6(%r8,%r14), %r8
+// 	addq	%r9, %r14
+// 	addq	$2, %rbx
+// 	addq	$8, %r15
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_14:
 // .LBA3_run_h6:
-// 	movq	(%r13), %r14
+// 	movq	(%r15), %r14
 // 	leaq	7(%r14), %rdi
-// 	movq	%rdi, (%r13)
+// 	movq	%rdi, (%r15)
 // 	cmpq	$1006, %r14
 // 	je	.LBB0_16
 // .LBB0_15:
-// 	leaq	7(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	7(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	7(%rdx,%r14), %r14
-// 	incq	%r15
-// 	subq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	leaq	7(%r13,%r14), %r13
+// 	addq	%r14, %r12
+// 	leaq	7(%rbp,%r14), %rbp
+// 	addq	%r14, %r8
+// 	leaq	7(%r9,%r14), %r14
+// 	incq	%rbx
+// 	subq	$8, %r15
+// 	movq	%r14, %r9
 // 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
+// 	movzbl	(%rbx), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // .LBB0_16:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_15
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_15
 // .LBB0_18:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_13
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_13
 // .LBB0_20:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_11
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_11
 // .LBB0_22:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_9
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_9
 // .LBB0_24:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_7
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_7
 // .LBB0_26:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_5
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_5
 // .LBB0_28:
-// 	cmpq	%rbx, %rdi
+// 	leaq	log(%rip), %rax
+// 	cmpq	%rax, %rdi
 // 	jne	.LBB0_3
 // 	movq	%r14, %rsi
+// 	movq	%r8, 40(%rsp)
+// 	movq	%r9, 48(%rsp)
 // 	callq	note@PLT
+// 	movq	48(%rsp), %r9
+// 	movq	40(%rsp), %r8
 // 	jmp	.LBB0_3
 // .LBB0_30:
 // .LBA3_run_h7:
-// 	movzbl	(%r15), %r15d
-// 	addq	%r12, %r15
-// 	addq	%rbp, %r15
-// 	addq	(%rsp), %r15
-// 	addq	8(%rsp), %r15
-// 	movq	%r15, %rax
-// 	addq	16(%rsp), %rax
-// 	addq	(%r13), %rax
-// 	movq	24(%rsp), %rbp
-// 	movq	32(%rsp), %r12
-// 	movq	40(%rsp), %r13
-// 	movq	48(%rsp), %r14
-// 	movq	56(%rsp), %r15
+// 	movzbl	(%rbx), %ebx
+// 	addq	%r13, %rbx
+// 	addq	%r12, %rbx
+// 	addq	%rbp, %rbx
+// 	addq	%r8, %rbx
+// 	leaq	(%rbx,%r9), %rax
+// 	addq	(%r15), %rax
+// 	movq	(%rsp), %rbp
+// 	movq	8(%rsp), %r12
+// 	movq	16(%rsp), %r13
+// 	movq	24(%rsp), %r14
+// 	movq	32(%rsp), %r15
 // 	addq	$64, %rsp
 // 	.cfi_def_cfa_offset 16
 // 	popq	%rbx

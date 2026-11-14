@@ -456,25 +456,30 @@ A loop entry with many successors is a dispatch: next use ranks a live-in by
 the successor that reads it soonest, however few do, so an interpreter would
 restore before every round a value that one handler in a hundred needs.
 `_rarely_read_after_dispatch()` leaves out of the registers such a block fills
-a value with a stack copy or a recipe that successors holding less than a
-quarter of the dispatch's outgoing frequency read before the dispatch runs
-again. A value the block itself reads, or an argument without a home in memory,
-is not touched, and the handlers that do read it reload it themselves
+a value with a stack copy that less than a quarter of the dispatch's rounds
+read before the dispatch runs again, and every value with a recipe: made
+again where it is read, it costs an instruction in the rounds that read
+it, where holding it costs the register every round and the recipe again
+behind every handler that lost it. A value the block itself reads, or an
+argument without a home in memory, is not touched, and the handlers that
+do read a value left out reload it themselves
 (`test/x86/regalloc_loops/dispatch_rare.mi`). The experiment
 `dispatch-keeps-rare-reads` fills by next use alone
 (`test/x86/regalloc_loops/dispatch_keeps_rare_reads.mi`).
 
-Three experiments carry the same measure further, for the dispatch a
-profile makes of an interpreter (doc/regalloc_ideas.md, "Dispatches under
-a profile"; `test/x86/regalloc_loops/dispatch_profile*.mi`).
-`dispatch-read-frequency` counts a successor by how often its round reads
-the value, the frequencies of the reading blocks relative to the
-successor's, rather than whole for a read on any of its paths.
-`dispatch-drops-recipes` leaves every value with a recipe out, whatever
-its share. `dispatch-use-share` makes `_lost_before_use()` take the share
-of the rounds that read an argument of the dispatch for how often its next
-reads run, where it otherwise takes the weight of the nearest reader, one
-successor of many.
+The share of the rounds that read a value is `_dispatch_reads()`: each
+successor's frequency times how often a round through it reads the value,
+the frequencies of the reading blocks relative to the successor's and at
+most one. A read on a path that hardly runs, as the comparison of a
+promoted indirect call under a profile, weighs what that path does.
+`_lost_before_use()` takes the same share for how often the next reads of
+an argument of a dispatch run, where the lookahead only knows the weight
+of the nearest reader, one successor of many: an argument every round
+reads keeps its register, and the calls that clobber it save it around
+themselves. The off-switches `dispatch-counts-any-read`,
+`dispatch-keeps-recipes` and `dispatch-nearest-reader` restore the three
+earlier decisions (doc/regalloc_ideas.md, "Dispatches under a profile";
+`test/x86/regalloc_loops/dispatch_profile*.mi`).
 
 At joins inside loops, `_lost_before_use()` first checks whether the chosen
 register is clobbered in this block before the value's first instruction
@@ -1692,9 +1697,10 @@ of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
 the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
 fills the registers of a dispatch with values few of its successors read;
-`dispatch-read-frequency`, `dispatch-drops-recipes` and `dispatch-use-share`
-measure a dispatch's readers by frequency, drop its recipes and keep its
-arguments by the share of rounds that read them ("Choosing locations").
+`dispatch-counts-any-read` counts a successor whole for a read on any of
+its paths, `dispatch-keeps-recipes` lets values with a recipe compete for
+a dispatch's registers, and `dispatch-nearest-reader` judges an argument
+of a dispatch by its nearest reader ("Choosing locations").
 `keep-filled-stores` keeps the stores that write what their slot holds
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,

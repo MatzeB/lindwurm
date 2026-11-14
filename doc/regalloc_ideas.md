@@ -1013,58 +1013,74 @@ out and at least 0.82 for those kept, and 0.15 and 0.40 give the same code. Only
 these two functions, with 228 and 37 successors, change under the rule; a lower
 successor limit was not tried.
 
-## Dispatches under a profile: three experiments
+## Dispatches under a profile: readers by frequency, now the default
 
-With a profile and ThinLTO, CPython's evaluator loses the registers of its
+With a profile and ThinLTO, CPython's evaluator lost the registers of its
 dispatch again, on every workload (doc/benchmark_log.md, 2026-11-14). The
 profile inlines the callees of the handlers and promotes their indirect
 calls: a deallocation compares the type's function pointer with the
 address of the function the profile saw, and the evaluator ends up with
 several hundred such comparisons against a few dozen addresses, on paths
-that hardly run. Three things then go wrong at the one block all handlers
-jump to.
+that hardly run. Three things then went wrong at the one block all handlers
+jump to, and each has its rule now.
 
-- **Any read counts as a round that reads.** `_dispatch_reads()` adds a
+- **Any read counted as a round that reads.** `_dispatch_reads()` added a
   successor's whole frequency for a value read on any path from it. The
   compared addresses are read on some path of nearly every handler, so
-  their share is high and the rule of the section above keeps them. They
+  their share was high and the rule of the section above kept them. They
   have recipes, the handlers' calls clobber their registers, and every
-  handler makes them again in front of the dispatch. Experiment
-  `dispatch-read-frequency`: a successor counts by the frequencies of the
-  blocks that read the value, relative to its own, at most one.
+  handler made them again in front of the dispatch. Now a successor
+  counts by the frequencies of the blocks that read the value, relative
+  to its own, at most one.
 - **A recipe needs no register here at all.** Made where it is read, an
   address costs one instruction in the rounds that read it. Held at the
   dispatch it costs a register every round, and its recipe behind every
-  handler that lost it. Experiment `dispatch-drops-recipes`: no value with
-  a recipe takes a register of the dispatch. llc's code agrees: it makes
-  even the address of the dispatch table again in front of each jump.
-- **The nearest reader stands for all.** `_lost_before_use()` rejects the
+  handler that lost it. No value with a recipe takes a register of the
+  dispatch any more. llc's code agrees: it makes even the address of the
+  dispatch table again in front of each jump.
+- **The nearest reader stood for all.** `_lost_before_use()` rejects the
   register of an argument whose next reads run less than a quarter as
   often as the join, where a clobber may reach it first. The lookahead's
   weight is that of the nearest readers: at a dispatch one successor of
   hundreds. The instruction pointer and the frame, which every round
   reads, were demoted into slots that way: stored behind every handler and
-  loaded at the start of the next. Experiment `dispatch-use-share`: for a
-  dispatch, the share of the rounds that read the argument says how often
-  its next reads run. The argument keeps its register, and the calls that
-  clobber it, on paths that the profile says are rare, save it around
-  themselves.
+  loaded at the start of the next. For a dispatch, the share of the rounds
+  that read the argument now says how often its next reads run. The
+  argument keeps its register, and the calls that clobber it, on paths
+  that the profile says are rare, save it around themselves.
 
+The three were the experiments `dispatch-read-frequency`,
+`dispatch-drops-recipes` and `dispatch-use-share`; the off-switches
+`dispatch-counts-any-read`, `dispatch-keeps-recipes` and
+`dispatch-nearest-reader` restore the earlier decisions one by one.
 `test/x86/regalloc_loops/dispatch_profile.ll` has the shape in small:
 seven handlers alike and a rare one, more loop state than callee-saved
 registers, and an address compared on a path taken once in 100,000
-rounds. `dispatch_profile_asm.mi` holds today's code,
-`dispatch_profile_recipes_asm.mi` and `dispatch_profile_shares_asm.mi`
-that of the experiments.
+rounds. `dispatch_profile_asm.mi` holds its code,
+`dispatch_profile_before_asm.mi` that with all three switches, and
+`dispatch_profile_recipes_asm.mi` that with the rule for recipes alone.
+
+The ledger, the three rules against the same checkout without them
+(doc/benchmark_log.md, 2026-11-14, has the numbers): the LLVM suite of
+every size, the SPEC subset, zstd and the function kernels compile to the
+same assembly, file for file, so the rules reach no dispatch of theirs.
+Only CPython changes. With a profile and without, every one of its
+workloads executes fewer instructions and its evaluator is shorter in
+each; none takes more cycles than its code offsets vary by. The functions
+that execute more are the dict and set lookups whose path through the
+table follows the executable's path and environment, a few thousand
+instructions each, as in the ledger of the section above. Compile time
+does not move.
+
 
 Not tried: a dispatch block also stores an argument it keeps in a
 register into its slot every round where some handler's call needs the
 copy, which a store in front of those calls would replace; and a value
 without a recipe or a stack copy that few rounds read still keeps the
-register it arrives in.
-
-All three wait for the ledger of "Regression safety" before any becomes a
-default; their reach is the dispatch blocks the section above names.
+register it arrives in. A fourth experiment, filling registers with
+values in memory whose next use lies behind the loop where enough rounds
+read them, was worse: the loop tree is right about those, they are the
+callee-saved values that only the return reads.
 
 ## Mandel: invariant residency and scalar spill carriers
 
