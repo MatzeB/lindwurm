@@ -50,7 +50,7 @@ of the pinned core was busy. Unless an entry says otherwise:
 Laptop (i5-1340P), DynamoRIO instruction counts only (`-e ''`),
 `--march native`, llc 23.1.0, compilerbench `cpython`, shared default
 state, frozen worktrees. llpc fable52 8a9e69cd (`new`) and the scratch
-branch fable52_dispatch 6e6d6094, whose experiments ac9f149f has (`exp`:
+branch fable52_dispatch_scratch 6e6d6094, whose experiments ac9f149f has (`exp`:
 `dispatch-read-frequency`, `dispatch-drops-recipes`,
 `dispatch-use-share`). Scripts, logs and JSON in
 `~/bench_reports_keep/fable52_cpython` (`run.sh`, `run_plain.sh`,
