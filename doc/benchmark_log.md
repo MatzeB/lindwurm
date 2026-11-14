@@ -45,6 +45,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 12:38 UTC: CPython on Genoa, the three dispatch rules (cycles)
+
+codex11 on vultr-1 (EPYC Genoa), frozen ac9f149f: base against the three
+experiments of the dispatch block together (`dispatch-read-frequency`,
+`dispatch-drops-recipes`, `dispatch-use-share`, since the default of
+a2b749ab), all 26 CPython workloads, `--march native`, forced timing,
+offsets 0/16/32/48, three runs each, DynamoRIO counts. Report in
+`~/bench_reports_keep/codex11_lead_fixes_timing` (CPython section). No
+WRONG or BUILD.
+
+- PGO+ThinLTO: cycles over llc 1.0886 to 1.0172 (-6.56%), executed
+  instructions 1.1608 to 1.0366 (-10.7%). unpack-tuple 1.234 to 1.001,
+  unpack-list 1.248 to 1.111, scimark-sor 1.153 to 1.059, generators,
+  nbody -11%, chaos and fannkuch -8.5% or better. Only unpickle is slower
+  (+0.59%).
+- Plain: cycles 1.0071 to 0.9906 (-1.64%), instructions 1.0220 to 0.9791.
+  unpack-tuple -11.4%, unpack-list -10.0%, scimark-sor -3.8%. Over 1%
+  slower: regex_effbot +2.24% (instructions equal), json_loads +1.52%
+  (instructions -0.3%); the laptop (offsets 0/16/32/48, three runs) put
+  json_loads at 1.008 and no workload over 1% slower, so both read as
+  placement, not instruction selection.
+- Still behind llc under PGO+ThinLTO: unpack-list 1.111 with fewer
+  executed instructions than llc (0.952), deltablue 1.041, generators
+  1.043, scimark-sor 1.059, nbody 1.043, richards 1.025.
+
 ## 2026-11-14 11:25 UTC: the rewrite builders' constants back in their blocks
 
 Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
