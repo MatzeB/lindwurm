@@ -464,6 +464,18 @@ is not touched, and the handlers that do read it reload it themselves
 `dispatch-keeps-rare-reads` fills by next use alone
 (`test/x86/regalloc_loops/dispatch_keeps_rare_reads.mi`).
 
+Three experiments carry the same measure further, for the dispatch a
+profile makes of an interpreter (doc/regalloc_ideas.md, "Dispatches under
+a profile"; `test/x86/regalloc_loops/dispatch_profile*.mi`).
+`dispatch-read-frequency` counts a successor by how often its round reads
+the value, the frequencies of the reading blocks relative to the
+successor's, rather than whole for a read on any of its paths.
+`dispatch-drops-recipes` leaves every value with a recipe out, whatever
+its share. `dispatch-use-share` makes `_lost_before_use()` take the share
+of the rounds that read an argument of the dispatch for how often its next
+reads run, where it otherwise takes the weight of the nearest reader, one
+successor of many.
+
 At joins inside loops, `_lost_before_use()` first checks whether the chosen
 register is clobbered in this block before the value's first instruction
 read. Such a register cannot carry the incoming value to a use: restoring it
@@ -1679,7 +1691,10 @@ follows ("Original identities and current representatives");
 of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
 the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
-fills the registers of a dispatch with values few of its successors read.
+fills the registers of a dispatch with values few of its successors read;
+`dispatch-read-frequency`, `dispatch-drops-recipes` and `dispatch-use-share`
+measure a dispatch's readers by frequency, drop its recipes and keep its
+arguments by the share of rounds that read them ("Choosing locations").
 `keep-filled-stores` keeps the stores that write what their slot holds
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,

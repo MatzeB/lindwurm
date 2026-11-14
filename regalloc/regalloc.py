@@ -115,6 +115,16 @@ DEBUG = False
 #   fills its registers by next use alone, not leaving out a value with a home
 #   in memory, or a recipe, that few of those successors read
 #   (_rarely_read_after_dispatch()).
+# - dispatch-read-frequency: the share of a dispatch's rounds that read a
+#   value counts each reading block by how often it runs in a round of its
+#   handler, not a handler as a whole for a read on any of its paths
+#   (_dispatch_reads()).
+# - dispatch-drops-recipes: a dispatch leaves every value with a recipe out
+#   of its registers, whatever share of the rounds reads it
+#   (_rarely_read_after_dispatch()).
+# - dispatch-use-share: whether an argument of a dispatch is lost before
+#   its use goes by the share of the rounds that read it, not by how often
+#   the nearest of its readers runs (_lost_before_use()).
 # - keep-filled-stores: the spill stores stay that write what their slot
 #   holds on every path to them, which regalloc/filled_stores.py removes
 #   once allocation is complete.
@@ -135,6 +145,9 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
+        "dispatch-read-frequency",
+        "dispatch-drops-recipes",
+        "dispatch-use-share",
         "keep-filled-stores",
         "store-on-edges",
     }
@@ -4347,7 +4360,17 @@ def _lost_before_use(
     # regardless of how often a later block is expected to read the value.
     if _clobbered(ahead.local_before_use, register):
         return True
-    if 4 * ahead.use_weight >= _weight(ctx, block):
+    use_weight = ahead.use_weight
+    if (
+        "dispatch-use-share" in ctx.experiments
+        and len(block.outs) >= DISPATCH_SUCCESSORS
+    ):
+        # The nearest reader is one successor of many, and how often it
+        # runs says nothing of the others: the rounds that read the value
+        # do (_dispatch_reads()).
+        share = _dispatch_reads(ctx, block).get(value, 0.0)
+        use_weight = max(use_weight, share * _weight(ctx, block))
+    if 4 * use_weight >= _weight(ctx, block):
         return False
     if _header_keeps(ctx, block, loop, value, register):
         return False
@@ -4715,14 +4738,21 @@ def _incoming_home(
 
 def _dispatch_reads(ctx: RegAllocContext, block: Block) -> dict[Value, float]:
     """For each value, the share of `block`'s outgoing edges, by frequency, from
-    which a path reads it before coming back to `block`."""
+    which a path reads it before coming back to `block`. With
+    `dispatch-read-frequency` a successor counts by how often its round
+    reads the value, the frequencies of the reading blocks relative to the
+    successor's and at most one: a read on a path that hardly ever runs,
+    such as the comparison of a promoted indirect call in a deallocation,
+    weighs what that path does."""
     known = ctx.dispatch_reads.get(block)
     if known is not None:
         return known
     total = sum(_edge_weight(ctx, edge) for edge in block.outs)
+    by_frequency = "dispatch-read-frequency" in ctx.experiments
     shares: dict[Value, float] = {}
     for edge in block.outs:
-        read: set[Value] = set()
+        read: dict[Value, float] = {}
+        entry = _weight(ctx, edge.dest)
         seen = {block}
         pending = [edge.dest]
         while pending:
@@ -4730,16 +4760,22 @@ def _dispatch_reads(ctx: RegAllocContext, block: Block) -> dict[Value, float]:
             if current in seen:
                 continue
             seen.add(current)
-            for operation in current.operations:
-                read.update(
-                    _origin(ctx, operand.value) for operand in operation.operands
-                )
+            values = {
+                _origin(ctx, operand.value)
+                for operation in current.operations
+                for operand in operation.operands
+            }
             for out in current.outs:
-                read.update(_origin(ctx, operand.value) for operand in out.operands)
+                values.update(_origin(ctx, operand.value) for operand in out.operands)
                 pending.append(out.dest)
+            reads = 1.0
+            if by_frequency and entry > 0:
+                reads = min(_weight(ctx, current) / entry, 1.0)
+            for value in values:
+                read[value] = min(read.get(value, 0.0) + reads, 1.0)
         share = _edge_weight(ctx, edge) / total if total else 0.0
-        for value in read:
-            shares[value] = shares.get(value, 0.0) + share
+        for value, reads in read.items():
+            shares[value] = shares.get(value, 0.0) + share * reads
     ctx.dispatch_reads[block] = shares
     return shares
 
@@ -4766,6 +4802,11 @@ def _rarely_read_after_dispatch(
         for operand in operation.operands
     ):
         return False
+    if "dispatch-drops-recipes" in ctx.experiments and _is_rematerializable(value):
+        # Made again where it is read, it costs one instruction there, in
+        # the rounds that read it; held here, it costs the register every
+        # round and its recipe again behind every handler that lost it.
+        return True
     return 4 * _dispatch_reads(ctx, block).get(value, 0.0) < 1.0
 
 
