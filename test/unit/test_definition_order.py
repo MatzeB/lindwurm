@@ -11,7 +11,7 @@ import pytest
 from ir.ir import Operation
 from mir.definition_order import definition_order, sort_into_definition_order
 from mir.mifunction import SCHEDULED, MIFunction
-from mir.print import print_function
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 

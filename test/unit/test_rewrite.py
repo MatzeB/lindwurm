@@ -53,8 +53,8 @@ from llvm_ir.instructions import FLAG_NSW
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
-from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_file
 from test.mir.fixtures import transfer_to_mir
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.lower_generic import x86_fast_sqrt

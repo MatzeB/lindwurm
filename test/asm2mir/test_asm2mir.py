@@ -24,8 +24,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
-from mir.print import print_function
 from mir.registers import Register
+from mir_print.print import print_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function

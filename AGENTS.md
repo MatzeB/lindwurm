@@ -28,8 +28,9 @@ the task complete.
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
 | `llvm_transform/` | Transformations of LLVM IR before transfer: loop strength reduction (`strength_reduction.py`, with `lsr_formula.py`'s formulas, costs and target policy interface and `lsr_expand.py`'s expander), LoopSimplify form and LCSSA (`loop_simplify.py`), and the fixed counter rewrites used without a policy (`induction.py`); the x86 policy is `x86/strength_reduction.py` |
-| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions with the registers assigned to values and liveness stepped across an operation (`registers.py`), symbol references (`symbol.py`), `verify.py`, `print.py`, the CFG analyses `--print-analysis` prints (`cfg_analyses.py`), the order dumps of unscheduled MIR show and order-sensitive passes take (`definition_order.py`) |
+| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions with the registers assigned to values and liveness stepped across an operation (`registers.py`), symbol references (`symbol.py`), `verify.py`, the CFG analyses `--print-analysis` prints (`cfg_analyses.py`), the order dumps of unscheduled MIR show and order-sensitive passes take (`definition_order.py`) |
 | `mir_parse/` | MIR text frontend (doc/mir_syntax.md): `scan.py` → `parse.py`, whose `ParseContext` hooks let a target read its operations, registers and properties (`x86/parse.py`) |
+| `mir_print/` | Prints MIR (`print.py`): the module's data, functions and their operand constraints, through `ir/print.py`'s walk |
 | `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, shared known-bit, demanded-bit, unsigned-bound and carried-value queries (`generic_analysis/`), LLVM-style operations and shared typed properties (`generic_ops.py`), target-independent extension operations (`generic_ext_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrite rules and their runners (`rewrite.py`), their statistics, limits and contract check (`rewrite_debug.py`), the builders those rules use (`rewrite_utils.py`), calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
 | `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo`; `analyses.py` prints the allocator's analyses for `--print-analysis` |
@@ -452,9 +453,9 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   identifies a block by its region position without importing MIR naming.
 - **Printing is two layers** the same way: `ir/print.py` does the walk and calls
   out through `value_names`, `print_type` and `print_operand_type`;
-  `mir/print.py` supplies register constraints and the function's own value
-  names. The format lives entirely in the generic half, so both projects print
-  alike.
+  `mir_print/print.py` supplies register constraints and the function's own
+  value names. The format lives entirely in the generic half, so both projects
+  print alike.
 - **LLVM constants are normalized by the parser**: a `ConstantInt` holds the
   signed value of its width (`i8 255` is -1; `i1` stays 0 or 1), a `ConstantFP`
   holds the encoding of its value in its own type's format rather than a

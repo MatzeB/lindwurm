@@ -22,9 +22,9 @@ from mir.mifunction import (
 from mir.mioperation import ControlFlowShape, MIOperationName
 from mir.mistack import FRAME_SETUP, StackObject, frame_setup
 from mir.mistate import StateType
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
+from mir_print.print import print_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.callee_saves import PUSH_ORDER, callee_saves

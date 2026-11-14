@@ -26,10 +26,10 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
-from mir.print import print_function
 from mir.state_join import STATE_JOIN, join_states
 from mir.traits import NO_CODE, UNSCHEDULED
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from regalloc.flow import compute_flow
 from regalloc.liveness import compute_liveness
 from regalloc.nextuse import compute_next_uses

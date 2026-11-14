@@ -142,7 +142,7 @@ class ParseContext:
 
 @dataclass(slots=True)
 class Parser:
-    """Reads back what `mir/print.py` writes.
+    """Reads back what `mir_print/print.py` writes.
 
     Everything per-function is reset by `_begin_function()`: names are only
     unique within a function, and so are the deferred references.

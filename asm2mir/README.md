@@ -24,8 +24,9 @@ with open("input.s", encoding="utf-8") as stream:
 ```
 
 Every returned function passes the MIR verifier and has `scheduled` and
-`registers_assigned` set. It can be printed with `mir.print.print_function`,
-read back with `x86.parse.parse_mir`, and emitted with `x86_emit_function`.
+`registers_assigned` set. It can be printed with
+`mir_print.print.print_function`, read back with `x86.parse.parse_mir`, and
+emitted with `x86_emit_function`.
 Instruction order and physical assignments come from the assembly. This is
 an import of already allocated code; rerunning scheduling or allocation is
 not part of this milestone.

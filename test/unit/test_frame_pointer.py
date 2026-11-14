@@ -16,9 +16,9 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistack import StackObject
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.combine import operand_value, result
 from x86.frame import stack_addresses, x86_layout_frame

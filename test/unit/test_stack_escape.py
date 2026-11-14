@@ -9,8 +9,8 @@ import pytest
 from ir.ir import Block
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
-from mir.print import print_function
 from mir_parse.parse import ParseError
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.gen.registers import CLS_GR64, CLS_VR128
 from x86.mutate import make_spill_slot

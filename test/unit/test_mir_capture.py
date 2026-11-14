@@ -17,8 +17,8 @@ from cg_test import (
 )
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
-from mir.print import print_file
 from mir_parse.parse import ParseError
+from mir_print.print import print_file
 from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.passes import pipeline_stages

@@ -20,9 +20,9 @@ from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION

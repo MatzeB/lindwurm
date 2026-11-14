@@ -16,9 +16,9 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties, add_mi_operand
 from mir.mistack import FRAME_SETUP, StackObject, frame_setup
 from mir.mistate import type_state
-from mir.print import print_function
 from mir.traits import UNSCHEDULED
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment

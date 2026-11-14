@@ -13,9 +13,9 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import operand_constraints
 from mir.mistack import StackObject
-from mir.print import print_function
 from mir.stack_model import StackContentsType, StackModel
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from regalloc.liveness_query import SSALivenessQuery
 from regalloc.stack_ssa import remove_stack_contents
 from test.mir.fixtures import parse_mir_fragment

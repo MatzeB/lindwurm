@@ -11,10 +11,10 @@ from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
-from mir.print import format_successor_probabilities
-from mir.print import print_context as mir_print_context
 from mir.registers import RegisterClass
 from mir_parse.scan import quote_string
+from mir_print.print import format_successor_probabilities
+from mir_print.print import print_context as mir_print_context
 
 from .fp80_expression import ExpressionProgram
 from .inline_asm import InlineAsmProperties, asm_operands_text

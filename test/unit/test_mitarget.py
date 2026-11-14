@@ -14,8 +14,8 @@ from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
-from mir.print import print_file
 from mir_parse.parse import ParseError
+from mir_print.print import print_file
 from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.print import print_context

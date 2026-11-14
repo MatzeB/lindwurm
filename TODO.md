@@ -1931,10 +1931,11 @@ investigation in doc/benchmark_log.md.
 - Have `make generated` run `ruff format` on what the generators write
   (`x86/gen/`, `asm2mir/gen/`), so that formatting the tree does not change
   generated files and they come out the same way every time.
-- Let targets register their MIR printers and have `mir/print.py` select one
-  through a target reference on each `MIFunction` or a future `MIModule`.
-  Functions for different targets should coexist and print correctly without
-  replacing the global hooks installed by `setup_dunder_str()`.
+- Let targets register their MIR printers and have `mir_print/print.py`
+  select one through a target reference on each `MIFunction` or a future
+  `MIModule`. Functions for different targets should coexist and print
+  correctly without replacing the global hooks installed by
+  `setup_dunder_str()`.
 - ELF `-fno-plt` now covers `nonlazybind` declarations and, with
   "RtLibUseGOT", library calls introduced by lowering, including tail jumps
   and invokes. Local callees keep direct branches (doc/x86_isel.md).

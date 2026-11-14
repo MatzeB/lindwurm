@@ -25,8 +25,8 @@ from mir.jump_table import (
     set_block_jump_table,
 )
 from mir.mioperation import new_mi_operation
-from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_file
 from passes.run import PassRunContext
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment

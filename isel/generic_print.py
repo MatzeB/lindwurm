@@ -41,16 +41,16 @@ from llvm_print.print import print_type_and_value
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
-from mir.print import (
+from mir_parse.scan import (
+    quote_string,
+)
+from mir_print.print import (
     format_probabilities,
     format_register_type,
     format_successor_probabilities,
 )
-from mir.print import print_context as mir_print_context
-from mir.print import print_type as mir_print_type
-from mir_parse.scan import (
-    quote_string,
-)
+from mir_print.print import print_context as mir_print_context
+from mir_print.print import print_type as mir_print_type
 
 OMIT_FIELDS = frozenset(
     (

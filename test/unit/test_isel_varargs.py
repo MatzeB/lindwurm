@@ -12,7 +12,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from mir.print import print_function
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy

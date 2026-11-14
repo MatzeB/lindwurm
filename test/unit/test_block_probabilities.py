@@ -19,8 +19,8 @@ from mir.mifunction import (
     successor_probabilities,
 )
 from mir.mioperation import MIOperationProperties
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 

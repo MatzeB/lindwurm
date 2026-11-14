@@ -20,12 +20,9 @@ from llvm_ir.globals import GlobalVariable
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_global_variable, print_type_and_value
-from mir.registers import Register, RegisterClass
-from mir_parse.scan import quote_name, quote_string
-
-from .exceptions import ClauseKind, LandingPadActions
-from .jump_table import jump_tables
-from .mifunction import (
+from mir.exceptions import ClauseKind, LandingPadActions
+from mir.jump_table import jump_tables
+from mir.mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIBlockProperties,
     MIFunction,
@@ -40,18 +37,20 @@ from .mifunction import (
     prepare_value_names,
     printed_operations,
 )
-from .mimodule import MIModule
-from .mioperation import (
+from mir.mimodule import MIModule
+from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     RegisterClassOperand,
     RegisterClassResult,
     operand_constraints,
 )
-from .mistate import StateType
-from .mitarget import MITarget
-from .module_data import data_block
-from .stack_model import StackContentsType, StackModel
+from mir.mistate import StateType
+from mir.mitarget import MITarget
+from mir.module_data import data_block
+from mir.registers import Register, RegisterClass
+from mir.stack_model import StackContentsType, StackModel
+from mir_parse.scan import quote_name, quote_string
 
 
 def format_register(register: Register) -> str:

@@ -11,8 +11,8 @@ from ir.ir import INVALID_VALUE, Block, Operation, OperationName
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
-from mir.print import print_function, setup_dunder_str
 from mir_parse.parse import ParseError
+from mir_print.print import print_function, setup_dunder_str
 from test.mir.fixtures import parse_mir_fragment
 from x86.gen.instructions import I_MOV32ri
 from x86.isel.lowering import lower_to_x86

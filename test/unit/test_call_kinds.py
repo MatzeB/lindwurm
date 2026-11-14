@@ -27,9 +27,9 @@ from llvm_ir.instructions import FLAG_NNAN, CallBase, TailCallKind
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
 from mir.mioperation import MIOperationName
-from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
+from mir_print.print import print_file
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 from x86.isel._isel_inline_asm import InlineAsmError
 from x86.parse import parse_mir

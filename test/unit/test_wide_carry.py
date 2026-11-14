@@ -16,8 +16,8 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.print import print_context

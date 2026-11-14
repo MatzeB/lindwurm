@@ -51,8 +51,8 @@ from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
 from mir.mistate import type_state
 from mir.mitarget import MITarget
-from mir.print import print_function
 from mir.state_join import STATE_JOIN
+from mir_print.print import print_function
 
 SUFFIX = ".simplified"
 DIVISIONS = frozenset((ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem))

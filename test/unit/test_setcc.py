@@ -15,8 +15,8 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.late_combine import x86_late_combine
 from x86.print import print_context

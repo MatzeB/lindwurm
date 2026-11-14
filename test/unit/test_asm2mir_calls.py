@@ -10,9 +10,9 @@ from asm2mir.matcher import match_instruction
 from asm2mir.operands import AssemblyError
 from ir.ir import OpOperand
 from mir.mioperation import ClobberProperties, FixedRegisterResult
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
+from mir_print.print import print_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.calling_convention import GR_CALLEE_SAVED, GR_PARAMETER_REGS

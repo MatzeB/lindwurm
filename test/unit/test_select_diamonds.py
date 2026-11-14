@@ -25,8 +25,8 @@ from mir.mifunction import (
     has_no_edge_hoist,
     successor_probabilities,
 )
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
 from x86.isel.lower_selects import lower_x86_selects

@@ -25,7 +25,6 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import type_state
-from mir.print import format_register_class
 from mir.registers import Register, RegisterClass
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
@@ -49,6 +48,7 @@ from mir_parse.scan import (
     OperandIndex,
     QuotedName,
 )
+from mir_print.print import format_register_class
 from x86.lifetime import LIFETIME_CONTENTS, LIFETIME_MARKERS
 
 from . import fp80_call, generic_ops

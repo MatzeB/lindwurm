@@ -14,9 +14,9 @@ import pytest
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistack import StackObject
-from mir.print import print_function
 from mir.stack_model import StackModel
 from mir.verify import MIVerifyContext, check_function
+from mir_print.print import print_function
 from regalloc.stack_coloring import color_stack_objects
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment

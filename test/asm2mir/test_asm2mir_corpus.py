@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from asm2mir import parse_assembly
-from mir.print import print_function
+from mir_print.print import print_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function

@@ -27,9 +27,9 @@ from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import MIOperationName
 from mir.mistack import ReferencesFrame
-from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
+from mir_print.print import print_function
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.combine import x86_combine
