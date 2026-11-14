@@ -28,7 +28,7 @@ from isel.generic_ops import (
 )
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite_utils import as_value
+from isel.rewrite_utils import emit_constant
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -180,7 +180,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert g.value_type(operand) == IntegerType(32)
         assert g.payload(operand) is operand
         # Scratch builders use the same representation as frontend transfer.
-        scratch = as_value(function.entry(), constant_class(IntegerType(32)))
+        scratch = emit_constant(function, constant_class(IntegerType(32)))
         assert isinstance(scratch.owner, Operation)
         assert scratch.owner.name is name
         assert type(scratch.owner.properties) is MIOperationProperties

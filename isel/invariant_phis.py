@@ -45,13 +45,14 @@ import operator
 
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block, Operation, OpOperand, Value, value_block
+from isel.rewrite_utils import emit_constant, function_of
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 
 from . import generic_ops as ops
 from . import matchers as g
 from .generic_analysis.demanded_bits import signed_low_bits
-from .rewrite_utils import append_operation, as_value
+from .rewrite_utils import append_operation
 
 _DUPLICABLE = frozenset(
     (
@@ -179,7 +180,9 @@ def duplicate_over_invariant_phi(
             operands.append(value)
         constant = _folded(operation, operands)
         if constant is not None:
-            edge.operands[argument.number].set(as_value(source, constant))
+            edge.operands[argument.number].set(
+                emit_constant(function_of(source), constant)
+            )
             continue
         copy = Operation(
             operation.name,

@@ -57,14 +57,15 @@ from isel.calls import (
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import (
-    as_value,
     declare_function,
     emit,
+    emit_constant,
+    emit_fconst,
     emit_value,
+    function_of,
     move_operation,
 )
 from isel.split_block import BlockNames, split_after
-from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void
 from mir.arbitrary import arbitrary_state
@@ -102,7 +103,7 @@ def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
     function_type = FunctionType(typ, (typ,), False)
     declaration = declare_function(call, intrinsic, function_type)
     (argument,) = g.call_arguments(call)
-    target = as_value(call.block, declaration)
+    target = emit_constant(function_of(call), declaration)
     operation = emit(
         call.block,
         ops.I_Call,
@@ -123,7 +124,7 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     join, state = split_after(call, names, f"{get_value_name(block)}.split")
     fast = _instruction(call, typ, intrinsic).results[0]
     (argument,) = g.call_arguments(call)
-    zero = as_value(block, ConstantFP(typ, bits=0))
+    zero = emit_fconst(function_of(block), typ, 0)
     condition = emit_value(
         call.block, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
     )
@@ -157,7 +158,9 @@ def rewrite_sqrt_libcall(
         return False
     if not call_writes_memory(call):
         function_type = g.call_properties(call).function_type
-        target = as_value(call.block, declare_function(call, intrinsic, function_type))
+        target = emit_constant(
+            function_of(call), declare_function(call, intrinsic, function_type)
+        )
         call.operands[0].set(target)
         specialize_call(call)
     elif intrinsic.startswith("llvm.sqrt.") and fast_sqrt(typ):

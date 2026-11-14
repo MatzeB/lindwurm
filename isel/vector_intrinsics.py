@@ -47,13 +47,18 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, replace_pure
+from isel.rewrite_utils import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_undef,
+    function_of,
+    replace_pure,
+)
 from llvm_ir.constants import (
-    Constant,
     ConstantAggregateZero,
     ConstantInt,
     ConstantVector,
-    UndefValue,
 )
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
@@ -85,7 +90,7 @@ def _ordered_reduction(operation: Operation) -> Operation:
             operation.block,
             ops.I_ExtractElement,
             element,
-            (vector, ConstantInt(IntegerType(64), n)),
+            (vector, emit_iconst(function_of(operation), IntegerType(64), n)),
         )
         result = emit(
             operation.block, step, element, (start if result is None else result, lane)
@@ -117,7 +122,11 @@ def _first_set_lane(operation: Operation) -> Operation:
         operation.block,
         ops.I_Select,
         counts_type,
-        (arguments[0], counts, ConstantAggregateZero(counts_type)),
+        (
+            arguments[0],
+            emit_constant(function_of(operation), counts),
+            emit_constant(function_of(operation), ConstantAggregateZero(counts_type)),
+        ),
     )
     reduction_type = FunctionType(typ, (counts_type,), False)
     reduction = declare_function(
@@ -127,12 +136,17 @@ def _first_set_lane(operation: Operation) -> Operation:
         operation.block,
         ops.I_BuiltinCall,
         typ,
-        (reduction, selected),
+        (emit_constant(function_of(operation), reduction), selected),
         function_type=reduction_type,
         num_arguments=1,
         argument_attributes=(),
     )
-    return emit(operation.block, ops.I_Sub, typ, (ConstantInt(typ, lanes), maximum))
+    return emit(
+        operation.block,
+        ops.I_Sub,
+        typ,
+        (emit_iconst(function_of(operation), typ, lanes), maximum),
+    )
 
 
 def _count_mask_bits(
@@ -146,7 +160,7 @@ def _count_mask_bits(
     lanes = mask_type.num_elements
     bits: Operation = emit(operation.block, ops.I_BitCast, IntegerType(lanes), (mask,))
     count_type = IntegerType(max(lanes, 32))
-    flag: Value | ConstantInt = zero_is_poison
+    flag = zero_is_poison
     if lanes < 32:
         bits = emit(operation.block, ops.I_ZExt, count_type, (bits,))
         if g.int_constant(zero_is_poison) != 1:
@@ -154,9 +168,9 @@ def _count_mask_bits(
                 operation.block,
                 ops.I_Or,
                 count_type,
-                (bits, ConstantInt(count_type, 1 << lanes)),
+                (bits, emit_iconst(function_of(operation), count_type, 1 << lanes)),
             )
-        flag = ConstantInt(IntegerType(1), 1)
+        flag = emit_iconst(function_of(operation), IntegerType(1), 1)
     function_type = FunctionType(count_type, (count_type, IntegerType(1)), False)
     function = declare_function(
         operation, f"llvm.cttz.i{count_type.bits}", function_type
@@ -165,7 +179,7 @@ def _count_mask_bits(
         operation.block,
         ops.I_BuiltinCall,
         count_type,
-        (function, bits, flag),
+        (emit_constant(function_of(operation), function), bits, flag),
         function_type=function_type,
         num_arguments=2,
         argument_attributes=(),
@@ -193,9 +207,17 @@ def _last_active_lane(operation: Operation) -> Operation:
     result: Value | Operation = fallback
     for n in range(typ.num_elements):
         index = ConstantInt(IntegerType(64), n)
-        lane = emit(operation.block, ops.I_ExtractElement, element, (vector, index))
+        lane = emit(
+            operation.block,
+            ops.I_ExtractElement,
+            element,
+            (vector, emit_constant(function_of(operation), index)),
+        )
         active = emit(
-            operation.block, ops.I_ExtractElement, IntegerType(1), (mask, index)
+            operation.block,
+            ops.I_ExtractElement,
+            IntegerType(1),
+            (mask, emit_constant(function_of(operation), index)),
         )
         result = emit(operation.block, ops.I_Select, element, (active, lane, result))
     assert isinstance(result, Operation)
@@ -239,7 +261,9 @@ def _with_overflow(operation: Operation) -> None:
             overflow = _compare(operation, Predicate.ULT, a, b)
         else:
             below = _compare(operation, Predicate.SLT, result, a)
-            zero = ConstantAggregateZero(vector_type)
+            zero = emit_constant(
+                function_of(operation), ConstantAggregateZero(vector_type)
+            )
             sign = _compare(
                 operation, Predicate.SLT if kind == "sadd" else Predicate.SGT, b, zero
             )
@@ -261,7 +285,7 @@ def _with_overflow(operation: Operation) -> None:
             operation.block,
             ops.I_InsertValue,
             typ,
-            (UndefValue(typ), result),
+            (emit_undef(function_of(operation), typ), result),
             indices=(0,),
         )
         replace_pure(
@@ -303,7 +327,7 @@ def _compare(
     anchor: Operation,
     predicate: Predicate,
     left: Value | Operation,
-    right: Value | Operation | Constant,
+    right: Value | Operation,
 ) -> Operation:
     typ = g.value_type(g.result_value(left))
     assert isinstance(typ, VectorType)
@@ -337,14 +361,27 @@ def _wide_product(
         anchor.block,
         ops.I_Trunc,
         typ,
-        (emit(anchor.block, ops.I_LShr, wide, (product, shift)),),
+        (
+            emit(
+                anchor.block,
+                ops.I_LShr,
+                wide,
+                (product, emit_constant(function_of(anchor), shift)),
+            ),
+        ),
     )
     if not signed:
-        return low, _compare(anchor, Predicate.NE, high, ConstantAggregateZero(typ))
+        zero = emit_constant(function_of(anchor), ConstantAggregateZero(typ))
+        return low, _compare(anchor, Predicate.NE, high, zero)
     sign_shift = ConstantVector(
         typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
     )
-    sign = emit(anchor.block, ops.I_AShr, typ, (low, sign_shift))
+    sign = emit(
+        anchor.block,
+        ops.I_AShr,
+        typ,
+        (low, emit_constant(function_of(anchor), sign_shift)),
+    )
     return low, _compare(anchor, Predicate.NE, high, sign)
 
 
@@ -361,8 +398,8 @@ def _lane_products(
     function_type = FunctionType(pair, (element, element), False)
     stem = name.rsplit(".", 1)[0]
     function = declare_function(anchor, f"{stem}.i{element.bits}", function_type)
-    result: Operation | Constant = UndefValue(typ)
-    overflow: Operation | Constant = UndefValue(mask_type)
+    result: Value | Operation = emit_undef(function_of(anchor), typ)
+    overflow: Value | Operation = emit_undef(function_of(anchor), mask_type)
     for n in range(typ.num_elements):
         index = ConstantInt(IntegerType(64), n)
         call = emit(
@@ -370,9 +407,19 @@ def _lane_products(
             ops.I_BuiltinCall,
             pair,
             (
-                function,
-                emit(anchor.block, ops.I_ExtractElement, element, (a, index)),
-                emit(anchor.block, ops.I_ExtractElement, element, (b, index)),
+                emit_constant(function_of(anchor), function),
+                emit(
+                    anchor.block,
+                    ops.I_ExtractElement,
+                    element,
+                    (a, emit_constant(function_of(anchor), index)),
+                ),
+                emit(
+                    anchor.block,
+                    ops.I_ExtractElement,
+                    element,
+                    (b, emit_constant(function_of(anchor), index)),
+                ),
             ),
             function_type=function_type,
             num_arguments=2,
@@ -380,9 +427,17 @@ def _lane_products(
         )
         lane = emit(anchor.block, ops.I_ExtractValue, element, (call,), indices=(0,))
         bit = emit(anchor.block, ops.I_ExtractValue, flag, (call,), indices=(1,))
-        result = emit(anchor.block, ops.I_InsertElement, typ, (result, lane, index))
+        result = emit(
+            anchor.block,
+            ops.I_InsertElement,
+            typ,
+            (result, lane, emit_constant(function_of(anchor), index)),
+        )
         overflow = emit(
-            anchor.block, ops.I_InsertElement, mask_type, (overflow, bit, index)
+            anchor.block,
+            ops.I_InsertElement,
+            mask_type,
+            (overflow, bit, emit_constant(function_of(anchor), index)),
         )
     assert isinstance(result, Operation) and isinstance(overflow, Operation)
     return result, overflow

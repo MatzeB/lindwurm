@@ -10,7 +10,7 @@ from ir.ir import Operation
 from isel import generic_ops
 from isel import matchers as g
 from isel.lower_memops import memory_intrinsic_routine
-from isel.rewrite_utils import emit
+from isel.rewrite_utils import emit, emit_constant, function_of
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 
@@ -55,7 +55,7 @@ def expand_memory_intrinsic(
         value.block,
         generic_ops.I_Call,
         function_type.return_type,
-        (function, destination, source, length),
+        (emit_constant(function_of(value), function), destination, source, length),
         function_type=function_type,
         num_arguments=3,
         tail_kind=TailCallKind.NONE,

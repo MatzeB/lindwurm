@@ -860,8 +860,9 @@ single-input queries take SSA values only. `data_inputs()` takes an operation
 and returns its non-state operands. Operation callers pass explicit data results
 to value queries; void calls use their function type for the return type.
 `isel/rewrite_utils.py` owns construction and
-mutation helpers. Its builders accept LLVM constants for convenience, wrapping
-them in MIR definitions before adding operands. Opaque LLVM constants/globals
+mutation helpers. Their operands are MIR values: an LLVM constant becomes
+one through its definition, which `emit_constant()` and the builders of
+the native constants make. Opaque LLVM constants/globals
 and retained non-SSA attributes remain frontend payloads; their instruction
 operands and use lists are never the selection graph. Expansions build native generic operations in the input CFG
 before selection, so ordinary legalization and ABI planning see their results.
@@ -1659,10 +1660,13 @@ to the context of every later run, so a rule reads the same target in
 whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
-`isel/rewrite_utils.py` are plain functions of an anchor or a block.
-`emit()` makes an operation in a block, `emit_value()` the one value
-of a pure operation, and `emit_iconst()` and `emit_splat()` make
-integer constants. The type of a result is its LLVM type throughout.
+`isel/rewrite_utils.py` are plain functions of a block or a function.
+`emit()` makes an operation in a block and `emit_value()` the one value
+of a pure operation. `emit_iconst()`, `emit_fconst()`, `emit_splat()`,
+`emit_undef()`, `emit_poison()` and, for any other LLVM constant,
+`emit_constant()` make constants of a function, in its entry block:
+placement puts them where they are used (doc/placement.md). The type of
+a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
 a call. A replacement takes the name of the value it replaces unless it has
 one of its own, so a dump after lowering still says `%sum`; a number is not

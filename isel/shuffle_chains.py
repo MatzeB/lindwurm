@@ -34,14 +34,20 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import as_value, emit, replace_pure
+from isel.rewrite_utils import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    function_of,
+    replace_pure,
+)
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
     ConstantInt,
     ConstantVector,
-    PoisonValue,
     UndefValue,
 )
 from llvm_ir.types import IntegerType, VectorType
@@ -80,14 +86,18 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         [lane if isinstance(lane, Constant) else UndefValue(element) for lane in lanes],
     )
     if scalar is None:
-        replacement: Value | Operation = as_value(shuffle.block, constant)
+        replacement: Value | Operation = emit_constant(function_of(shuffle), constant)
     else:
         index = IntegerType(32)
         inserted = emit(
             shuffle.block,
             ops.I_InsertElement,
             typ,
-            (PoisonValue(typ), scalar, ConstantInt(IntegerType(64), 0)),
+            (
+                emit_poison(function_of(shuffle), typ),
+                scalar,
+                emit_iconst(function_of(shuffle), IntegerType(64), 0),
+            ),
         )
         splat = emit(
             shuffle.block,
@@ -95,8 +105,11 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
             typ,
             (
                 inserted,
-                PoisonValue(typ),
-                ConstantAggregateZero(VectorType(index, typ.num_elements)),
+                emit_poison(function_of(shuffle), typ),
+                emit_constant(
+                    function_of(shuffle),
+                    ConstantAggregateZero(VectorType(index, typ.num_elements)),
+                ),
             ),
         )
         replacement = splat
@@ -115,8 +128,11 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 typ,
                 (
                     splat,
-                    constant,
-                    ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
+                    emit_constant(function_of(shuffle), constant),
+                    emit_constant(
+                        function_of(shuffle),
+                        ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
+                    ),
                 ),
             )
     inputs = [operand.value for operand in shuffle.operands]

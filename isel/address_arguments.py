@@ -15,8 +15,7 @@ from isel import matchers as g
 from isel.address_uses import only_addressed
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
-from isel.rewrite_utils import as_value, emit_value
-from llvm_ir.constants import ConstantInt
+from isel.rewrite_utils import emit_iconst, emit_value, function_of
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 
@@ -87,8 +86,7 @@ def factor_address_arguments(function: MIFunction) -> bool:
                 use.set(pointer)
             argument.type = LLVMValueType(integer)
             for edge, offset in zip(block.ins, offsets, strict=True):
-                anchor = edge.source.operations[-1]
-                constant = as_value(anchor.block, ConstantInt(integer, offset))
+                constant = emit_iconst(function_of(block), integer, offset)
                 edge.operands[argument.number].set(constant)
             changed = True
     return changed

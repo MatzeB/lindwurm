@@ -17,7 +17,7 @@ from isel.generic_ops import (
     CallProperties,
     InlineAsmCallProperties,
 )
-from isel.rewrite_utils import as_value, emit
+from isel.rewrite_utils import emit, emit_constant, function_of
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
@@ -204,7 +204,7 @@ def test_builder_can_reuse_a_callee_value() -> None:
     assert source is not None
     function = transfer_to_mir(source.functions[-1])
     anchor = function.entry().terminator()
-    target = as_value(anchor.block, source.functions[0])
+    target = emit_constant(function_of(anchor), source.functions[0])
     arguments = (target, function.entry().arguments[1])
     for _ in range(2):
         call = emit(

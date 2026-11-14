@@ -56,7 +56,14 @@ from isel.gather import form_gather
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
-from isel.rewrite_utils import as_value, declare_function, emit
+from isel.rewrite_utils import (
+    declare_function,
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    function_of,
+)
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,
@@ -65,7 +72,6 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantPointerNull,
     ConstantVector,
-    PoisonValue,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
@@ -239,10 +245,6 @@ def _zero(typ: Type) -> Constant:
     return ConstantFP(typ, bits=0)
 
 
-def _constant(block: Block, constant: object) -> Value:
-    return as_value(block, constant)  # ty: ignore[invalid-argument-type]
-
-
 class _Lanes:
     """Emits the accesses of one masked call's lanes, each where it is put."""
 
@@ -271,15 +273,15 @@ class _Lanes:
         assert isinstance(vector_type, VectorType)
         element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return _constant(block, PoisonValue(element_type))
+            return emit_poison(function_of(block), element_type)
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
-            return _constant(block, element)
+            return emit_constant(function_of(block), element)
         if isinstance(payload, ConstantAggregateZero):
-            return _constant(block, _zero(element_type))
-        index = _constant(block, ConstantInt(IntegerType(32), number))
+            return emit_constant(function_of(block), _zero(element_type))
+        index = emit_iconst(function_of(block), IntegerType(32), number)
         return emit(
             block,
             ops.I_ExtractElement,
@@ -302,7 +304,7 @@ class _Lanes:
             typ = g.value_type(address)
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
-            index = _constant(block, ConstantInt(IntegerType(bits), offset))
+            index = emit_iconst(function_of(block), IntegerType(bits), offset)
             address = emit(block, I_PtrAdd, typ, [address, index]).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
@@ -338,11 +340,11 @@ class _Lanes:
         typ: VectorType | None = None,
     ) -> Value:
         typ = typ or self.typ
-        result = _constant(block, PoisonValue(typ))
+        result = emit_poison(function_of(block), typ)
         for number, lane in enumerate(lanes):
             if g.matches(lane, ops.I_PoisonValue):
                 continue
-            index = _constant(block, ConstantInt(IntegerType(32), number))
+            index = emit_iconst(function_of(block), IntegerType(32), number)
             result = emit(
                 block,
                 ops.I_InsertElement,
@@ -575,8 +577,6 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
         if lanes is None and not undefined:
             _expand_variable(call, _Lanes(call, layout), blocks)
             continue
-        block = call.block
-        assert block is not INVALID_BLOCK
         bits = IntegerType(_lane_bits(typ, layout))
         integer = ConstantVector(
             VectorType(bits, typ.num_elements),
@@ -585,7 +585,7 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
                 for active in (lanes or [False] * typ.num_elements)
             ],
         )
-        set_masked_mask(call, _constant(block, integer))
+        set_masked_mask(call, emit_constant(function, integer))
     for block in function:
         for call in list(block.operations):
             if masked_kind(call) is not MaskedKind.GATHER:

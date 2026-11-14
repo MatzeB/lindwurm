@@ -27,7 +27,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_value, replace_pure
+from isel.rewrite_utils import emit, emit_iconst, emit_value, function_of, replace_pure
 from isel.unread_loads import remove_unread_loads, unordered_load
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -248,7 +248,7 @@ def _combine(
             operation.block,
             I_PtrAdd,
             pointer_type,
-            (pointer, ConstantInt(IntegerType(bits), offset)),
+            (pointer, emit_iconst(function_of(operation), IntegerType(bits), offset)),
         )
     original = state_result(last)
     users = tuple(original.uses)

@@ -13,8 +13,7 @@ from isel import matchers as g
 from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.lower_switch import lower_switches
-from isel.rewrite_utils import as_value
-from llvm_ir.constants import ConstantInt
+from isel.rewrite_utils import emit_iconst, function_of
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.jump_table import block_jump_table
@@ -187,10 +186,10 @@ def test_repeated_destinations_preserve_each_edges_arguments(
     # Rewrites may give repeated edges different arguments even though LLVM
     # requires equal phi inputs for a repeated predecessor.
     for edge, value in zip(entry.outs, (10, 20, 30), strict=True):
-        edge.operands[1].set(as_value(entry, ConstantInt(IntegerType(32), value)))
+        edge.operands[1].set(emit_iconst(function_of(entry), IntegerType(32), value))
     assert unsigned_upper_bound(join.arguments[1]) == 30
     entry.terminator().operands[0].set(
-        as_value(entry, ConstantInt(IntegerType(32), selector))
+        emit_iconst(function_of(entry), IntegerType(32), selector)
     )
     policy = replace(POLICY, allow_constant_results=False)
     assert lower_switches(function, policy)

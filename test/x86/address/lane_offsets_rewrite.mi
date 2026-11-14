@@ -439,21 +439,21 @@ func @multiples {
 //     %5:llvm<i64> = g.iconst [4]
 //     %6:llvm<i64> = g.iconst [1024]
 //     %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
-//     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
+//     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 49380, i64 49380, i64 49380, i64 49380>"]
+//     %9:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
 //     g.br
 //     > ^loop %0, %1, %2, %3
-//   ^loop(%9:state, %i:llvm<i64>, %v:llvm<<4 x i64>>, %m:llvm<<4 x i64>>):
+//   ^loop(%10:state, %i:llvm<i64>, %v:llvm<<4 x i64>>, %m:llvm<<4 x i64>>):
 //     %lsr.shl:llvm<i64> = g.shl %i, %4
 //     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
-//     %10:state = g.store [align=8] %m, %scevgep, %9
+//     %11:state = g.store [align=8] %m, %scevgep, %10
 //     %i.next:llvm<i64> = g.add %i, %5
 //     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %6
 //     %v.next:llvm<<4 x i64>> = g.add %v, %7
-//     %11:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 49380, i64 49380, i64 49380, i64 49380>"]
-//     %12:llvm<<4 x i64>> = g.add %m, %11
+//     %12:llvm<<4 x i64>> = g.add %m, %8
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %c
-//     > ^exit %10
-//     > ^loop %10, %i.next, %v.next, %12
+//     > ^exit %11
+//     > ^loop %11, %i.next, %v.next, %12
 //   ^exit(%13:state):
 //     g.return
 //     > ^abi_exit %13

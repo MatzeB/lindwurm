@@ -34,11 +34,10 @@ from isel.memory_disambiguate import (
     address_difference,
     memory_address,
 )
-from isel.rewrite_utils import emit
+from isel.rewrite_utils import emit, emit_constant, emit_iconst, function_of
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import (
     ConstantAggregateZero,
-    ConstantInt,
     ConstantPointerNull,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
@@ -281,7 +280,8 @@ def _merge(parts: list[_Store]) -> None:
             replace_uses_with(state_result(part.operation), input_state(part.operation))
             invalidate_operation(part.operation)
     if size > 8:
-        value = ConstantAggregateZero(VectorType(IntegerType(64), size // 8))
+        zero = ConstantAggregateZero(VectorType(IntegerType(64), size // 8))
+        value = emit_constant(function_of(last), zero)
     else:
         bits = 0
         for part in parts:
@@ -289,7 +289,7 @@ def _merge(parts: list[_Store]) -> None:
             bits |= part.bits << (8 * (part.offset - parts[0].offset))
         if bits >> (8 * size - 1):
             bits -= 1 << (8 * size)
-        value = ConstantInt(IntegerType(8 * size), bits)
+        value = emit_iconst(function_of(last), IntegerType(8 * size), bits)
     merged = emit(
         last.block,
         ops.I_Store,

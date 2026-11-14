@@ -30,6 +30,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
 from isel.generic_ops import CompareProperties
+from isel.rewrite_utils import function_of
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_i1
 
@@ -133,7 +134,7 @@ def _fold_bound(operation: Operation) -> bool:
             operation.block,
             ops.I_ICmp,
             typ_i1,
-            (value, emit_iconst(operation.block, typ, 0)),
+            (value, emit_iconst(function_of(operation), typ, 0)),
             pred=Predicate.EQ,
         )
         extended = emit_value(operation.block, ops.I_ZExt, typ, (zero,))
@@ -143,14 +144,14 @@ def _fold_bound(operation: Operation) -> bool:
             operation.block,
             ops.I_AShr,
             typ,
-            (value, emit_iconst(operation.block, typ, typ.bits - 1)),
+            (value, emit_iconst(function_of(operation), typ, typ.bits - 1)),
         )
         if predicate is Predicate.SGT:
             sign = emit_value(
                 operation.block,
                 ops.I_Xor,
                 typ,
-                (sign, emit_iconst(operation.block, typ, -1)),
+                (sign, emit_iconst(function_of(operation), typ, -1)),
             )
         result = emit_value(operation.block, ops.I_And, typ, (value, sign))
     else:
@@ -207,10 +208,12 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
-            amount = emit_iconst(operation.block, typ, magnitude.bit_length() - 1)
+            amount = emit_iconst(
+                function_of(operation), typ, magnitude.bit_length() - 1
+            )
             term = emit_value(operation.block, ops.I_Shl, typ, (term, amount))
         else:
-            factor = emit_iconst(operation.block, typ, magnitude)
+            factor = emit_iconst(function_of(operation), typ, magnitude)
             term = emit_value(operation.block, ops.I_Mul, typ, (term, factor))
     base = _signed(base, bits)
     if difference > 0:
@@ -219,14 +222,14 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
                 operation.block,
                 ops.I_Add,
                 typ,
-                (term, emit_iconst(operation.block, typ, base)),
+                (term, emit_iconst(function_of(operation), typ, base)),
             )
     else:
         term = emit_value(
             operation.block,
             ops.I_Sub,
             typ,
-            (emit_iconst(operation.block, typ, base), term),
+            (emit_iconst(function_of(operation), typ, base), term),
         )
     replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:

@@ -14,7 +14,13 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import declare_function, emit, replace_pure
+from isel.rewrite_utils import (
+    declare_function,
+    emit,
+    emit_constant,
+    function_of,
+    replace_pure,
+)
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from x86.gen.features import X86Feature
@@ -223,7 +229,7 @@ def _combine_word_product(
         operation.block,
         ops.I_Call,
         typ,
-        (target, a[0], a[1]),
+        (emit_constant(function_of(operation), target), a[0], a[1]),
         function_type=function_type,
         num_arguments=2,
         argument_attributes=(),
@@ -301,7 +307,7 @@ def _combine_word_high_product(
         operation.block,
         ops.I_Call,
         typ,
-        (target, a, b),
+        (emit_constant(function_of(operation), target), a, b),
         function_type=function_type,
         num_arguments=2,
         argument_attributes=(),

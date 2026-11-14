@@ -41,11 +41,7 @@ from isel.calls import library_function
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    as_value,
-    declare_function,
-    emit,
-)
+from isel.rewrite_utils import declare_function, emit, emit_constant, function_of
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector
@@ -164,7 +160,7 @@ class _Builder:
     def value(self, item: Value | Constant) -> Value:
         if isinstance(item, Value):
             return item
-        return as_value(self.block, item)
+        return emit_constant(function_of(self.block), item)
 
     def op(
         self,
@@ -182,8 +178,8 @@ class _Builder:
         function_type = FunctionType(
             typ, tuple(g.value_type(a) for a in arguments), False
         )
-        target = self.value(
-            as_value(self.block, declare_function(self.call, name, function_type))
+        target = emit_constant(
+            function_of(self.block), declare_function(self.call, name, function_type)
         )
         operation = emit(
             self.block,

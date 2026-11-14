@@ -14,7 +14,12 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import cse_constants
 from isel.llvm2mir import llvm2mir
-from isel.rewrite_utils import as_value
+from isel.rewrite_utils import (
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    function_of,
+)
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -44,7 +49,6 @@ from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
-    PoisonValue,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, typ_double
@@ -81,7 +85,7 @@ def _function(switch: Operation) -> MIFunction:
 
 
 def _set_operand(operation: Operation, index: int, constant: Constant) -> None:
-    operation.operands[index].set(as_value(operation.block, constant))
+    operation.operands[index].set(emit_constant(function_of(operation), constant))
 
 
 def _dispatch(
@@ -386,7 +390,7 @@ def test_shared_destination_with_equal_constant_bindings(
         duplicate = ConstantFP(typ_double, 1 << 63)
     else:
         duplicate = ConstantPointerNull(g.value_type(first))
-    switch.block.outs[2].operands[1].set(as_value(switch.block, duplicate))
+    switch.block.outs[2].operands[1].set(emit_constant(function_of(switch), duplicate))
     second = switch.block.outs[2].operands[1].value
     assert first is not second
     cse_constants(_function(switch))
@@ -402,7 +406,7 @@ def test_shared_destination_with_equal_constant_bindings(
     # MIR permits edges to the same block with different bindings. They must
     # remain separate even though the destination is identical.
     switch.block.outs[2].operands[1].set(
-        as_value(switch.block, PoisonValue(type=g.value_type(first)))
+        emit_poison(function_of(switch), g.value_type(first))
     )
     distinct = _check(switch, policy)
     assert not isinstance(distinct.root, BitTests)
@@ -422,7 +426,7 @@ def test_equivalent_default_binding_is_redundant() -> None:
     plan = _check(switch, COMPARISONS)
     assert isinstance(plan.root, Transfer)
     switch.block.outs[1].operands[1].set(
-        as_value(switch.block, ConstantInt(type=IntegerType(32), value=43))
+        emit_iconst(function_of(switch), IntegerType(32), 43)
     )
     assert isinstance(_check(switch, COMPARISONS).root, If)
 
@@ -670,7 +674,9 @@ def test_floating_point_table_preserves_encodings_and_other_phis() -> None:
     assert isinstance(phi.owner, Block)
     for edge in phi.owner.ins:
         edge.operands[phi.number].set(
-            as_value(edge.source, ConstantFP(type=typ_double, bits=encodings[4]))
+            emit_constant(
+                function_of(edge.source), ConstantFP(type=typ_double, bits=encodings[4])
+            )
         )
     constant_plan = _check(switch, policy)
     assert isinstance(constant_plan.root, ComputeValues)
@@ -835,7 +841,7 @@ def test_unhandled_phi_input_retains_its_original_edge() -> None:
     assert isinstance(phi.owner, Block)
     edge = phi.owner.ins[0]
     edge.operands[phi.number].set(
-        as_value(edge.source, PoisonValue(type=g.value_type(phi)))
+        emit_poison(function_of(edge.source), g.value_type(phi))
     )
     _check(switch)
 

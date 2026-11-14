@@ -43,7 +43,15 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import declare_function, emit, emit_value, replace_pure
+from isel.rewrite_utils import (
+    declare_function,
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_value,
+    function_of,
+    replace_pure,
+)
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
@@ -339,7 +347,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         second = (
             _byte_lanes(anchor, second)
             if second is not None
-            else ConstantAggregateZero(typ)
+            else emit_constant(function_of(anchor), ConstantAggregateZero(typ))
         )
         mask_type = VectorType(IntegerType(1), typ.num_elements)
         masks.append(
@@ -359,7 +367,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         IntegerType(1),
         (
             emit(anchor.block, ops.I_BitCast, bits, (mask,)),
-            ConstantInt(bits, -1),
+            emit_iconst(function_of(anchor), bits, -1),
         ),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
@@ -402,7 +410,12 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         anchor.block,
         ops.I_BuiltinCall,
         element,
-        (declare_function(anchor, name, signature), a),
+        (
+            emit_constant(
+                function_of(anchor), declare_function(anchor, name, signature)
+            ),
+            a,
+        ),
         function_type=signature,
         num_arguments=1,
         argument_attributes=((),),
@@ -411,7 +424,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         anchor.block,
         ops.I_ICmp,
         IntegerType(1),
-        (reduction, ConstantInt(element, 0)),
+        (reduction, emit_iconst(function_of(anchor), element, 0)),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
     inputs = list(g.data_inputs(anchor))

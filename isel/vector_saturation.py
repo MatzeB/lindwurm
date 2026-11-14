@@ -20,9 +20,15 @@ from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
-from isel.rewrite_utils import declare_function, emit, replace_pure
+from isel.rewrite_utils import (
+    declare_function,
+    emit,
+    emit_constant,
+    emit_splat,
+    function_of,
+    replace_pure,
+)
 from llvm_ir.constants import (
-    Constant,
     ConstantAggregateZero,
     ConstantInt,
     ConstantVector,
@@ -88,20 +94,21 @@ def _lane_constant(value: Value) -> int | None:
     return None
 
 
-def _splat(typ: VectorType, value: int) -> ConstantVector:
+def _splat(function: MIFunction, typ: VectorType, value: int) -> Value:
+    """`value`, as the signed value of the lane width, in every lane."""
     element = typ.element_type
     assert isinstance(element, IntegerType)
     value &= (1 << element.bits) - 1
     if value >= 1 << (element.bits - 1):
         value -= 1 << element.bits
-    return ConstantVector(typ, [ConstantInt(element, value)] * typ.num_elements)
+    return emit_splat(function, typ, value)
 
 
 def _call(
     anchor: Operation,
     stem: str,
     typ: VectorType,
-    arguments: list[Value | Operation | Constant],
+    arguments: list[Value | Operation],
 ) -> Operation:
     """A call of the lane-wise intrinsic `llvm.{stem}` on `typ`, without
     state, as the other expansions make them."""
@@ -111,7 +118,7 @@ def _call(
         anchor.block,
         ops.I_BuiltinCall,
         typ,
-        (callee, *arguments),
+        (emit_constant(function_of(anchor), callee), *arguments),
         function_type=function_type,
         num_arguments=len(arguments),
         argument_attributes=((),) * len(arguments),
@@ -266,16 +273,22 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
     limit = (1 << bits) - 1
     source = _operation(y, ops.I_ZExt)
     constant = _lane_constant(y)
-    bound: Value | Operation | Constant
+    # A constant bound is made for each user, a value read by all of them.
+    bound: Value | Operation | None = None
+    lanes: int | None = None
     if source is not None and g.value_type(source.operands[0].value) == typ:
         bound = source.operands[0].value
     elif constant is not None:
         wide_bits = wide.element_type.bits  # ty: ignore[unresolved-attribute]
-        bound = _splat(typ, min(constant & ((1 << wide_bits) - 1), limit))
+        lanes = min(constant & ((1 << wide_bits) - 1), limit)
     else:
-        clamped = _call(operation, "umin", wide, [y, _splat(wide, limit)])
+        limits = _splat(function_of(operation), wide, limit)
+        clamped = _call(operation, "umin", wide, [y, limits])
         bound = emit(operation.block, ops.I_Trunc, typ, (clamped,), flags=0)
     for user in users:
+        if lanes is not None:
+            bound = _splat(function_of(user), typ, lanes)
+        assert bound is not None
         narrowed = _call(user, "usub.sat", typ, [narrow, bound])
         replace_pure(user, narrowed)
     # Only its state is still read; it passes the state on.
@@ -331,21 +344,34 @@ def expand_saturating_arithmetic(
         difference = emit(operation.block, ops.I_Sub, typ, (a, b))
         borrow = emit(operation.block, ops.I_ICmp, mask, (a, b), pred=Predicate.UGT)
         return emit(
-            operation.block, ops.I_Select, typ, (borrow, difference, _splat(typ, 0))
+            operation.block,
+            ops.I_Select,
+            typ,
+            (borrow, difference, _splat(function_of(operation), typ, 0)),
         )
     if kind == "uadd":
         if policy.native_minmax("umin", typ):
             constant = _lane_constant(g.result_value(b))
             inverse = (
-                _splat(typ, ~constant)
+                _splat(function_of(operation), typ, ~constant)
                 if constant is not None
-                else emit(operation.block, ops.I_Xor, typ, (b, _splat(typ, -1)))
+                else emit(
+                    operation.block,
+                    ops.I_Xor,
+                    typ,
+                    (b, _splat(function_of(operation), typ, -1)),
+                )
             )
             minimum = _call(operation, "umin", typ, [a, inverse])
             return emit(operation.block, ops.I_Add, typ, (minimum, b))
         total = emit(operation.block, ops.I_Add, typ, (a, b))
         carry = emit(operation.block, ops.I_ICmp, mask, (a, total), pred=Predicate.UGT)
-        return emit(operation.block, ops.I_Select, typ, (carry, _splat(typ, -1), total))
+        return emit(
+            operation.block,
+            ops.I_Select,
+            typ,
+            (carry, _splat(function_of(operation), typ, -1), total),
+        )
     add = kind == "sadd"
     result = emit(operation.block, ops.I_Add if add else ops.I_Sub, typ, (a, b))
     below = emit(operation.block, ops.I_ICmp, mask, (result, a), pred=Predicate.SLT)
@@ -353,10 +379,20 @@ def expand_saturating_arithmetic(
         operation.block,
         ops.I_ICmp,
         mask,
-        (b, _splat(typ, 0)),
+        (b, _splat(function_of(operation), typ, 0)),
         pred=Predicate.SLT if add else Predicate.SGT,
     )
     overflow = emit(operation.block, ops.I_Xor, mask, (below, side))
-    sign = emit(operation.block, ops.I_AShr, typ, (result, _splat(typ, bits - 1)))
-    bound = emit(operation.block, ops.I_Xor, typ, (sign, _splat(typ, 1 << (bits - 1))))
+    sign = emit(
+        operation.block,
+        ops.I_AShr,
+        typ,
+        (result, _splat(function_of(operation), typ, bits - 1)),
+    )
+    bound = emit(
+        operation.block,
+        ops.I_Xor,
+        typ,
+        (sign, _splat(function_of(operation), typ, 1 << (bits - 1))),
+    )
     return emit(operation.block, ops.I_Select, typ, (overflow, bound, result))

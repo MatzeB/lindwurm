@@ -57,8 +57,11 @@ from isel.generic_ops import (
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite_utils import (
-    as_value,
     emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    function_of,
     replace_pure,
 )
 from llvm_ir.constants import (
@@ -573,7 +576,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    return as_value(anchor.block, constant)
+    return emit_constant(function_of(anchor), constant)
 
 
 def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
@@ -3048,7 +3051,12 @@ def _shift_abs(operation: Operation) -> Operation:
     count = ConstantVector(
         typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
     )
-    sign = emit(operation.block, ops.I_AShr, typ, (x, count))
+    sign = emit(
+        operation.block,
+        ops.I_AShr,
+        typ,
+        (x, emit_constant(function_of(operation), count)),
+    )
     flipped = emit(operation.block, ops.I_Xor, typ, (x, sign))
     return emit(operation.block, ops.I_Sub, typ, (flipped, sign))
 
@@ -3115,7 +3123,13 @@ def _shuffle_reduction(
                     operation.block,
                     ops.I_ShuffleVector,
                     half,
-                    (value, PoisonValue(typ), _lane_range(start, width)),
+                    (
+                        value,
+                        emit_poison(function_of(operation), typ),
+                        emit_constant(
+                            function_of(operation), _lane_range(start, width)
+                        ),
+                    ),
                 )
                 for start in (0, width)
             )
@@ -3134,7 +3148,11 @@ def _shuffle_reduction(
                 operation.block,
                 ops.I_ShuffleVector,
                 typ,
-                (value, PoisonValue(typ), mask),
+                (
+                    value,
+                    emit_poison(function_of(operation), typ),
+                    emit_constant(function_of(operation), mask),
+                ),
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
@@ -3146,7 +3164,7 @@ def _shuffle_reduction(
                 operation.block,
                 ops.I_BuiltinCall,
                 typ,
-                (target, value, upper),
+                (emit_constant(function_of(operation), target), value, upper),
                 function_type=signature,
                 num_arguments=2,
                 argument_attributes=((), ()),
@@ -3157,7 +3175,7 @@ def _shuffle_reduction(
         operation.block,
         ops.I_ExtractElement,
         typ.element_type,
-        (value, ConstantInt(IntegerType(64), 0)),
+        (value, emit_iconst(function_of(operation), IntegerType(64), 0)),
     )
 
 

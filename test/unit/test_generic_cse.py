@@ -12,7 +12,13 @@ from isel import matchers as g
 from isel.cse import ConstantCSE, cse_constants
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.llvm2mir import llvm2mir
-from isel.rewrite_utils import append_operation, as_value
+from isel.rewrite_utils import (
+    append_operation,
+    emit_constant,
+    emit_fconst,
+    emit_iconst,
+    function_of,
+)
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.types import IntegerType, PointerType, typ_double
 from llvm_parse.parser import parse
@@ -47,8 +53,8 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
     calls = [op for block in function for op in block if op.name is ops.I_Call]
     # Rewriters can create separate MIR definitions even though parsing
     # already shares the underlying LLVM literals.
-    calls[1].operands[2].set(as_value(calls[1].block, ConstantInt(IntegerType(32), 17)))
-    calls[1].operands[3].set(as_value(calls[1].block, ConstantFP(typ_double, 1 << 63)))
+    calls[1].operands[2].set(emit_iconst(function, IntegerType(32), 17))
+    calls[1].operands[3].set(emit_fconst(function, typ_double, 1 << 63))
     before = len(function.entry().operations)
     cse_constants(function)
     _verify(function)
@@ -105,7 +111,7 @@ def test_exact_scalar_types_and_encodings() -> None:
         ConstantFP(typ_double, 0x7FF8000000000001),
         ConstantFP(typ_double, 0x7FF8000000000002),
     ]
-    values = [as_value(block, constant) for constant in constants]
+    values = [emit_constant(function_of(block), constant) for constant in constants]
     policy = ConstantCSE()
     keys = []
     for value in values:
@@ -113,7 +119,9 @@ def test_exact_scalar_types_and_encodings() -> None:
         assert operation is not None
         keys.append(policy.key(operation))
     assert len(set(keys)) == len(values)
-    duplicate = as_value(block, ConstantFP(typ_double, 0x7FF8000000000001))
+    duplicate = emit_constant(
+        function_of(block), ConstantFP(typ_double, 0x7FF8000000000001)
+    )
     operation = g.defining_op(duplicate)
     assert operation is not None
     assert policy.key(operation) == keys[-2]

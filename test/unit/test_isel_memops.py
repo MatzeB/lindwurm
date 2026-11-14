@@ -22,8 +22,7 @@ from isel.lower_memops import (
     lower_memory_intrinsics,
     plan_memory_accesses,
 )
-from isel.rewrite_utils import as_value
-from llvm_ir.constants import ConstantInt
+from isel.rewrite_utils import emit_iconst, function_of
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.metadata import MDTuple
@@ -326,7 +325,7 @@ def test_expansion_uses_current_mir_operands() -> None:
     function = llvm2mir(_function(module))
     call = next(op for op in function.entry() if op.name is ops.I_BuiltinCall)
     destination, source, length, _volatile = g.call_arguments(call)
-    replacement = as_value(call.block, ConstantInt(IntegerType(64), 3))
+    replacement = emit_iconst(function_of(call), IntegerType(64), 3)
     for operand in call.operands:
         if operand.value is length:
             operand.set(replacement)

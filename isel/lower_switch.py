@@ -25,7 +25,7 @@ from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
-from isel.rewrite_utils import as_value, emit
+from isel.rewrite_utils import emit, emit_fconst, emit_iconst, function_of
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -47,7 +47,6 @@ from isel.switch import (
     Unreachable,
     plan_switch,
 )
-from llvm_ir.constants import ConstantFP, ConstantInt
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, typ_i1, typ_void
 from mir.jump_table import MIJumpTable, set_block_jump_table
@@ -148,7 +147,7 @@ def _constant(block: Block, bits: int, value: int) -> Value:
     value &= (1 << bits) - 1
     if bits > 1 and value >= 1 << (bits - 1):
         value -= 1 << bits
-    return as_value(block, ConstantInt(IntegerType(bits), value))
+    return emit_iconst(function_of(block), IntegerType(bits), value)
 
 
 def _cast(ctx: SwitchContext, block: Block, value: Value, bits: int) -> Value:
@@ -313,7 +312,7 @@ def _expression(
     if isinstance(expr, ConstantResult):
         if isinstance(expr.result_type, IntegerType):
             return _constant(block, expr.result_type.bits, expr.value)
-        return as_value(block, ConstantFP(expr.result_type, expr.value))
+        return emit_fconst(function_of(block), expr.result_type, expr.value)
     index = _cast(ctx, block, index, 64)
     if isinstance(expr, AffineResult):
         value = _binary(ctx, block, ops.I_Mul, index, expr.multiplier)
@@ -522,7 +521,7 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     for operand in switch.operands[1:]:
         integer = g.int_constant(operand.value)
         assert integer is not None
-        case = as_value(switch.block, ConstantInt(wide, integer & ((1 << bits) - 1)))
+        case = emit_iconst(function_of(switch), wide, integer & ((1 << bits) - 1))
         operand.set(case)
         cases.append(case)
     return cases

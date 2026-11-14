@@ -50,14 +50,19 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
-from isel.rewrite_utils import as_value, emit, replace_pure
+from isel.rewrite_utils import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    function_of,
+    replace_pure,
+)
 from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
     ConstantExprOpcode,
-    ConstantInt,
-    PoisonValue,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
@@ -109,7 +114,7 @@ def _constant(anchor: Operation, value: int) -> Value:
     value &= (1 << 64) - 1
     if value >= 1 << 63:
         value -= 1 << 64
-    return as_value(anchor.block, ConstantInt(I64, value))
+    return emit_iconst(function_of(anchor), I64, value)
 
 
 def _emit(
@@ -260,14 +265,14 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         if not layout.little_endian:
             raise ValueError("Wide integer/vector bitcasts require little endian")
         if isinstance(constant, ConstantExpr):
-            source = as_value(block, operand)
+            source = emit_constant(function_of(block), operand)
             assert isinstance(source.owner, Operation)
             pending.append(source.owner)
         else:
             source = operation.operands[0].value
         if to_vector:
             low, high = _parts(operation, source)
-            result = as_value(block, PoisonValue(words))
+            result = emit_poison(function_of(block), words)
             for index, part in enumerate((low, high)):
                 result = _emit(
                     operation,
@@ -374,7 +379,7 @@ def _carry_chain(
             words.append(b)
             continue
         if carry is None:
-            carry = as_value(operation.block, ConstantInt(I1, 0))
+            carry = emit_iconst(function_of(operation), I1, 0)
         link = emit(operation.block, name, I64, (a, b, carry))
         carry = link.add_result(LLVMValueType(I1))
         words.append(link.results[0])

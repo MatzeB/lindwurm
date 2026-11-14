@@ -63,7 +63,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import as_value, emit
+from isel.rewrite_utils import emit, emit_constant, function_of
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -451,7 +451,7 @@ def _emit(
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    return as_value(anchor.block, constant)
+    return emit_constant(function_of(anchor), constant)
 
 
 def _splat(anchor: Operation, lanes: int, bits: int, number: int) -> Value:

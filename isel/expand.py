@@ -12,8 +12,14 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
-from isel.rewrite_utils import declare_function, emit
-from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, ConstantInt
+from isel.rewrite_utils import (
+    declare_function,
+    emit,
+    emit_constant,
+    emit_iconst,
+    function_of,
+)
+from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
@@ -58,7 +64,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         value.block,
         generic_ops.I_Call,
         wide,
-        (callee, operand),
+        (emit_constant(function_of(value), callee), operand),
         function_type=signature,
         num_arguments=1,
         argument_attributes=((),),
@@ -67,7 +73,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         value.block,
         generic_ops.I_LShr,
         wide,
-        (reversed_, ConstantInt(wide, width - typ.bits)),
+        (reversed_, emit_iconst(function_of(value), wide, width - typ.bits)),
     )
     return emit(value.block, generic_ops.I_Trunc, typ, (shifted,))
 
@@ -120,14 +126,25 @@ def _population_count(
     result = operand
     shift = 1
     while shift < typ.bits:
-        mask = ConstantInt(
-            typ, sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
+        mask = sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
+        upper = emit(
+            anchor.block,
+            generic_ops.I_LShr,
+            typ,
+            (result, emit_iconst(function_of(anchor), typ, shift)),
+        )
+        lower = emit(
+            anchor.block,
+            generic_ops.I_And,
+            typ,
+            (result, emit_iconst(function_of(anchor), typ, mask)),
         )
         upper = emit(
-            anchor.block, generic_ops.I_LShr, typ, (result, ConstantInt(typ, shift))
+            anchor.block,
+            generic_ops.I_And,
+            typ,
+            (upper, emit_iconst(function_of(anchor), typ, mask)),
         )
-        lower = emit(anchor.block, generic_ops.I_And, typ, (result, mask))
-        upper = emit(anchor.block, generic_ops.I_And, typ, (upper, mask))
         result = emit(anchor.block, generic_ops.I_Add, typ, (lower, upper))
         shift *= 2
     return result
@@ -171,7 +188,12 @@ def expand_deposit_extract(value: Operation) -> Operation | None:
 
 
 def _not(anchor: Operation, operand: Operation, typ: IntegerType) -> Operation:
-    return emit(anchor.block, generic_ops.I_Xor, typ, (operand, ConstantInt(typ, -1)))
+    return emit(
+        anchor.block,
+        generic_ops.I_Xor,
+        typ,
+        (operand, emit_iconst(function_of(anchor), typ, -1)),
+    )
 
 
 def _binary(
@@ -181,7 +203,9 @@ def _binary(
     rhs: Operation | int,
     typ: IntegerType,
 ) -> Operation:
-    operand = ConstantInt(typ, rhs) if isinstance(rhs, int) else rhs
+    operand = (
+        emit_iconst(function_of(anchor), typ, rhs) if isinstance(rhs, int) else rhs
+    )
     return emit(anchor.block, name, typ, (lhs, operand))
 
 
@@ -255,10 +279,10 @@ def _deposit_bits(
 def _select(
     anchor: Operation,
     predicate: Predicate,
-    lhs: Operation | Constant,
-    rhs: Operation | Constant,
-    chosen: Operation | Constant,
-    other: Operation | Constant,
+    lhs: Operation | Value,
+    rhs: Operation | Value,
+    chosen: Operation | Value,
+    other: Operation | Value,
     typ: IntegerType,
 ) -> Operation:
     """`lhs predicate rhs ? chosen : other`."""
@@ -280,12 +304,10 @@ def _saturating(
         # The sum wrapped if it is below an operand, the difference if the
         # subtrahend exceeds the minuend.
         if adding:
-            return _select(
-                anchor, Predicate.ULT, result, lhs, ConstantInt(typ, -1), result, typ
-            )
-        return _select(
-            anchor, Predicate.ULT, lhs, rhs, ConstantInt(typ, 0), result, typ
-        )
+            minus_one = emit_iconst(function_of(anchor), typ, -1)
+            return _select(anchor, Predicate.ULT, result, lhs, minus_one, result, typ)
+        zero = emit_iconst(function_of(anchor), typ, 0)
+        return _select(anchor, Predicate.ULT, lhs, rhs, zero, result, typ)
     # Overflow if the operands' signs agree (for a sum) or differ (for a
     # difference) and the result's sign differs from the first operand's.
     flipped = emit(anchor.block, generic_ops.I_Xor, typ, (lhs, result))
@@ -299,17 +321,19 @@ def _saturating(
     # The bound on the first operand's side: its sign smeared, the largest
     # value flipped by it.
     sign = emit(
-        anchor.block, generic_ops.I_AShr, typ, (lhs, ConstantInt(typ, bits - 1))
+        anchor.block,
+        generic_ops.I_AShr,
+        typ,
+        (lhs, emit_iconst(function_of(anchor), typ, bits - 1)),
     )
     bound = emit(
         anchor.block,
         generic_ops.I_Xor,
         typ,
-        (sign, ConstantInt(typ, (1 << (bits - 1)) - 1)),
+        (sign, emit_iconst(function_of(anchor), typ, (1 << (bits - 1)) - 1)),
     )
-    return _select(
-        anchor, Predicate.SLT, overflow, ConstantInt(typ, 0), bound, result, typ
-    )
+    zero = emit_iconst(function_of(anchor), typ, 0)
+    return _select(anchor, Predicate.SLT, overflow, zero, bound, result, typ)
 
 
 def expand_constant_expression(value: Operation) -> Operation | None:
@@ -348,14 +372,14 @@ def expand_constant_expression(value: Operation) -> Operation | None:
             value.block,
             casts[constant.opcode],
             g.value_type(value.results[0]),
-            (operands[0],),
+            (emit_constant(function_of(value), operands[0]),),
             flags=flags,
         )
     return emit(
         value.block,
         binary[constant.opcode],
         g.value_type(value.results[0]),
-        operands,
+        [emit_constant(function_of(value), operand) for operand in operands],
         flags=flags,
     )
 
@@ -510,22 +534,33 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
         return None
     wide = IntegerType(32)
     high = emit(value.block, generic_ops.I_ZExt, wide, (first,))
-    high = emit(value.block, generic_ops.I_Shl, wide, (high, ConstantInt(wide, 8)))
+    high = emit(
+        value.block,
+        generic_ops.I_Shl,
+        wide,
+        (high, emit_iconst(function_of(value), wide, 8)),
+    )
     low = emit(value.block, generic_ops.I_ZExt, wide, (second,))
     both = emit(value.block, generic_ops.I_Or, wide, (high, low))
     constant = g.int_constant(count)
-    amount: Operation | Constant
+    amount: Operation | Value
     if constant is not None:
-        amount = ConstantInt(wide, constant & 7)
+        amount = emit_iconst(function_of(value), wide, constant & 7)
     else:
         amount = emit(value.block, generic_ops.I_ZExt, wide, (count,))
         amount = emit(
-            value.block, generic_ops.I_And, wide, (amount, ConstantInt(wide, 7))
+            value.block,
+            generic_ops.I_And,
+            wide,
+            (amount, emit_iconst(function_of(value), wide, 7)),
         )
     if name == "llvm.fshl.i8":
         shifted = emit(value.block, generic_ops.I_Shl, wide, (both, amount))
         shifted = emit(
-            value.block, generic_ops.I_LShr, wide, (shifted, ConstantInt(wide, 8))
+            value.block,
+            generic_ops.I_LShr,
+            wide,
+            (shifted, emit_iconst(function_of(value), wide, 8)),
         )
     else:
         shifted = emit(value.block, generic_ops.I_LShr, wide, (both, amount))
@@ -542,11 +577,12 @@ def _compare(
     anchor: Operation, predicate: Predicate, lhs: Operation, bound: int
 ) -> Operation:
     typ = g.value_type(lhs.results[0])
+    assert isinstance(typ, IntegerType)
     return emit(
         anchor.block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs, ConstantInt(typ, bound)),
+        (lhs, emit_iconst(function_of(anchor), typ, bound)),
         pred=predicate,
     )
 
@@ -554,7 +590,13 @@ def _compare(
 def _in_range(anchor: Operation, value: Operation, low: int, high: int) -> Operation:
     """`low <= value < high`, unsigned, as one comparison."""
     typ = g.value_type(value.results[0])
-    shifted = emit(anchor.block, generic_ops.I_Sub, typ, (value, ConstantInt(typ, low)))
+    assert isinstance(typ, IntegerType)
+    shifted = emit(
+        anchor.block,
+        generic_ops.I_Sub,
+        typ,
+        (value, emit_iconst(function_of(anchor), typ, low)),
+    )
     return _compare(anchor, Predicate.ULT, shifted, high - low)
 
 
@@ -584,7 +626,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
         value.block,
         generic_ops.I_And,
         integer,
-        (pattern, ConstantInt(integer, (1 << (bits - 1)) - 1)),
+        (pattern, emit_iconst(function_of(value), integer, (1 << (bits - 1)) - 1)),
     )
 
     tests: list[Operation] = []
@@ -621,7 +663,10 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
         tests.append(test)
     if not tests:
         return emit(
-            value.block, generic_ops.I_Freeze, boolean, (ConstantInt(boolean, 0),)
+            value.block,
+            generic_ops.I_Freeze,
+            boolean,
+            (emit_iconst(function_of(value), boolean, 0),),
         )
     result = tests[0]
     for test in tests[1:]:
@@ -682,7 +727,7 @@ def expand_abs_difference(value: Operation) -> Operation | None:
         IntegerType(1),
         (
             reverse,
-            ConstantInt(typ, 0),
+            emit_iconst(function_of(value), typ, 0),
         ),
         pred=Predicate.SLT,
     )

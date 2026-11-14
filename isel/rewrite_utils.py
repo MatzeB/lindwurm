@@ -1,12 +1,14 @@
 """Build replacements in generic MIR before legalization and selection.
 
 These are the builders that rule bodies and expansion passes call. None of
-them needs a rewrite context: an anchor or a block says where the new
-operation goes, and the function is found from there.
+them needs a rewrite context: a block says where the new operation goes,
+the function where a new constant goes.
 
 - `emit()` makes an operation in a block, `emit_value()` the one value of
-  a pure operation; `emit_iconst()` and `emit_splat()` make integer
-  constants.
+  a pure operation; their operands are MIR values or operations.
+- `emit_iconst()`, `emit_fconst()`, `emit_splat()`, `emit_undef()` and
+  `emit_poison()` make the constants of generic MIR, `emit_constant()`
+  that of any LLVM constant: a vector, an aggregate, a global.
 - `replace_pure()` and `replace_call()` retire the old operation.
 
 Which rule runs on what is isel/rewrite.py's business; the queries of state
@@ -22,10 +24,9 @@ LLVM-to-MIR transfer puts the constants of the source; placement moves it
 to its uses (doc/placement.md, "Constants").
 
 Pure replacements forward state; replacement calls own ordinary state
-inputs/results and enter ABI planning. Builders accept MIR values,
-result-producing operations, or LLVM constants. `as_value()` wraps constants
-in generic definitions before they become operands; no raw LLVM value enters
-the MIR graph or the selection queues.
+inputs/results and enter ABI planning. No raw LLVM value enters the MIR
+graph or the selection queues: an LLVM constant becomes an operand through
+its definition.
 """
 
 from __future__ import annotations
@@ -65,46 +66,77 @@ def emit_value(
     block: Block,
     name: OperationName,
     typ: Type,
-    operands: Iterable[Value | Operation | Constant],
+    operands: Iterable[Value | Operation],
     **attributes: Any,
 ) -> Value:
     """The value of a pure operation made by `emit()`."""
     return emit(block, name, typ, operands, **attributes).results[0]
 
 
-def _constant_block(block: Block) -> Block:
-    """Where a constant for an operation of `block` goes: the entry block
-    of its function. Placement moves it to its uses (doc/placement.md,
-    "Constants")."""
-    function = block.parent
+def function_of(where: Block | Operation) -> MIFunction:
+    """The function that holds a block or an operation."""
+    function = (where if isinstance(where, Block) else where.block).parent
     assert isinstance(function, MIFunction)
-    return function.entry()
+    return function
 
 
-def emit_iconst(block: Block, typ: IntegerType, value: int) -> Value:
-    """The integer `value` of type `typ`, for operations of `block`."""
-    entry = _constant_block(block)
-    operation = Operation(ops.I_IConst, entry, ops.IConstProperties(value))
+def _emit_constant(
+    function: MIFunction, name: OperationName, typ: Type, properties: object
+) -> Value:
+    """A constant of `function`, in its entry block: the constants of the
+    source are there too, it dominates every use, and placement moves it
+    to its uses (doc/placement.md, "Constants")."""
+    entry = function.entry()
+    operation = Operation(name, entry, properties)
     result = operation.add_result(LLVMValueType(typ))
     append_operation(entry, operation)
     return result
 
 
-def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value:
-    """`value` in an integer type, or in every lane of an integer vector,
-    for operations of `block`."""
+def emit_constant(function: MIFunction, constant: Constant) -> Value:
+    """The LLVM constant `constant`, by the opcode that defines it
+    (`constant_operation_name()`): I_IConst, I_FConst, I_UndefValue,
+    I_PoisonValue, I_Global, I_ThreadLocal or I_Constant."""
+    return _emit_constant(
+        function,
+        constant_operation_name(constant),
+        constant.type,
+        constant_properties(constant),
+    )
+
+
+def emit_iconst(function: MIFunction, typ: IntegerType, value: int) -> Value:
+    """The integer `value` of type `typ`."""
+    return _emit_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
+
+
+def emit_fconst(function: MIFunction, typ: Type, bits: int) -> Value:
+    """The floating-point value of type `typ` that `bits` encode."""
+    return _emit_constant(function, ops.I_FConst, typ, ops.FConstProperties(bits))
+
+
+def emit_splat(
+    function: MIFunction, typ: IntegerType | VectorType, value: int
+) -> Value:
+    """`value` in an integer type, or in every lane of an integer vector."""
     if isinstance(typ, IntegerType):
-        return emit_iconst(block, typ, value)
+        return emit_iconst(function, typ, value)
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     constant = ConstantVector(
         typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
     )
-    entry = _constant_block(block)
-    operation = Operation(ops.I_Constant, entry, LLVMSourceProperties(constant))
-    result = operation.add_result(LLVMValueType(typ))
-    append_operation(entry, operation)
-    return result
+    return _emit_constant(function, ops.I_Constant, typ, LLVMSourceProperties(constant))
+
+
+def emit_undef(function: MIFunction, typ: Type) -> Value:
+    """An undefined value of type `typ`."""
+    return _emit_constant(function, ops.I_UndefValue, typ, MIOperationProperties())
+
+
+def emit_poison(function: MIFunction, typ: Type) -> Value:
+    """A poison value of type `typ`."""
+    return _emit_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
 
 
 def _makes_call_properties(name: OperationName) -> bool:
@@ -158,25 +190,11 @@ def replace_call(original: Operation, call: Operation) -> None:
     invalidate_operation(original)
 
 
-def as_value(block: Block, value: Value | Operation | Constant) -> Value:
-    """Get a MIR result, creating a definition for an LLVM constant if needed."""
-    if isinstance(value, (Value, Operation)):
-        return g.result_value(value)
-    assert isinstance(value, Constant)
-    entry = _constant_block(block)
-    operation = Operation(
-        constant_operation_name(value), entry, constant_properties(value)
-    )
-    result = operation.add_result(LLVMValueType(value.type))
-    append_operation(entry, operation)
-    return result
-
-
 def emit(
     block: Block,
     name: OperationName,
     typ: Type,
-    operands: Iterable[Value | Operation | Constant],
+    operands: Iterable[Value | Operation],
     *,
     state: Value | None = None,
     source: object = None,
@@ -211,7 +229,7 @@ def emit(
         assert isinstance(properties, name.properties_type), name.name
     operation = Operation(name, block, properties)
     for value in operands:
-        operation.add_operand(as_value(block, value))
+        operation.add_operand(g.result_value(value))
     if typ is not typ_void:
         operation.add_result(LLVMValueType(typ))
     if state is not None:
@@ -224,11 +242,11 @@ def emit(
 
 
 def set_operand(
-    value: Value | Operation, index: int, operand: Value | Operation | Constant
+    value: Value | Operation, index: int, operand: Value | Operation
 ) -> None:
     operation = g.defining_op(value)
     assert operation is not None
-    operation.operands[index].set(as_value(operation.block, operand))
+    operation.operands[index].set(g.result_value(operand))
 
 
 def append_operation(block: Block, operation: Operation) -> None:

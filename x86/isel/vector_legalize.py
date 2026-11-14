@@ -23,6 +23,9 @@ from isel.rewrite_utils import (
     append_operation,
     declare_function,
     emit,
+    emit_constant,
+    emit_poison,
+    function_of,
     replace_pure,
 )
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
@@ -379,7 +382,12 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
             operation.block,
             ops.I_BuiltinCall,
             IntegerType(32),
-            (declare_function(operation, name, signature), vector),
+            (
+                emit_constant(
+                    function_of(operation), declare_function(operation, name, signature)
+                ),
+                vector,
+            ),
             function_type=signature,
             num_arguments=1,
             argument_attributes=((),),
@@ -1742,7 +1750,7 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
             narrowed = [
                 emit(user.block, ops.I_Trunc, typ, (value,), flags=0)
                 if constant is None
-                else constant
+                else emit_constant(function_of(user), constant)
                 for value, constant in zip(inputs, constants, strict=True)
             ]
         replace_pure(user, emit(user.block, operation.name, typ, narrowed, flags=0))
@@ -1783,7 +1791,14 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         [ConstantInt(index, 2 * i) for i in range(lanes)],
     )
     shuffle = emit(
-        operation.block, ops.I_ShuffleVector, typ, (cast, PoisonValue(dwords), mask)
+        operation.block,
+        ops.I_ShuffleVector,
+        typ,
+        (
+            cast,
+            emit_poison(function_of(operation), dwords),
+            emit_constant(function_of(operation), mask),
+        ),
     )
     replace_pure(operation, shuffle)
     return True
