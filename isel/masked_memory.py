@@ -47,7 +47,7 @@ from enum import Enum
 from functools import partial
 from math import gcd
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -56,7 +56,7 @@ from isel.gather import form_gather
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
-from isel.rewrite_utils import as_value, declare_function, emit, memory_attributes
+from isel.rewrite_utils import as_value, declare_function, emit
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,
@@ -231,27 +231,6 @@ def set_masked_mask(call: Operation, mask: Value) -> None:
     call.properties = callee_properties(target, properties)
 
 
-def _emit(
-    block: Block,
-    anchor: Operation,
-    name: OperationName,
-    typ: Type,
-    inputs: list[Value],
-    *,
-    state: Value | None = None,
-    align: int | None = None,
-) -> Operation:
-    return emit(
-        block,
-        name,
-        typ,
-        inputs,
-        state=state,
-        source=anchor,
-        **memory_attributes(align),
-    )
-
-
 def _zero(typ: Type) -> Constant:
     if isinstance(typ, IntegerType):
         return ConstantInt(typ, 0)
@@ -301,9 +280,8 @@ class _Lanes:
         if isinstance(payload, ConstantAggregateZero):
             return _constant(block, _zero(element_type))
         index = _constant(block, ConstantInt(IntegerType(32), number))
-        return _emit(
+        return emit(
             block,
-            self.call,
             ops.I_ExtractElement,
             element_type,
             [value, index],
@@ -325,30 +303,26 @@ class _Lanes:
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
             index = _constant(block, ConstantInt(IntegerType(bits), offset))
-            address = _emit(block, self.call, I_PtrAdd, typ, [address, index]).results[
-                0
-            ]
+            address = emit(block, I_PtrAdd, typ, [address, index]).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
             element = self.lane(block, self.stored, number)
-            store = _emit(
+            store = emit(
                 block,
-                self.call,
                 ops.I_Store,
                 typ_void,
                 [element, address],
                 state=state,
-                align=align,
+                properties=ops.StoreProperties(align=align),
             )
             return store.results[0], None
-        load = _emit(
+        load = emit(
             block,
-            self.call,
             ops.I_Load,
             self.typ.element_type,
             [address],
             state=state,
-            align=align,
+            properties=ops.LoadProperties(align=align),
         )
         return load.results[1], load.results[0]
 
@@ -369,9 +343,8 @@ class _Lanes:
             if g.matches(lane, ops.I_PoisonValue):
                 continue
             index = _constant(block, ConstantInt(IntegerType(32), number))
-            result = _emit(
+            result = emit(
                 block,
-                self.call,
                 ops.I_InsertElement,
                 typ,
                 [result, lane, index],
@@ -438,16 +411,24 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
         return
     if all(mask) and not lanes.scattered:
         # The whole vector: legalization splits it as any other.
-        inputs = [lanes.stored] if lanes.stored is not None else []
-        access = _emit(
-            block,
-            call,
-            ops.I_Store if lanes.stored is not None else ops.I_Load,
-            typ_void if lanes.stored is not None else lanes.typ,
-            [*inputs, lanes.pointer],
-            state=state,
-            align=lanes.align,
-        )
+        if lanes.stored is not None:
+            access = emit(
+                block,
+                ops.I_Store,
+                typ_void,
+                [lanes.stored, lanes.pointer],
+                state=state,
+                properties=ops.StoreProperties(align=lanes.align),
+            )
+        else:
+            access = emit(
+                block,
+                ops.I_Load,
+                lanes.typ,
+                [lanes.pointer],
+                state=state,
+                properties=ops.LoadProperties(align=lanes.align),
+            )
         _finish(
             call,
             access.results[-1],
@@ -486,13 +467,13 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
         )
         access = blocks.new(f"masked.lane{number}")
         bit = lanes.lane(current, lanes.mask, number)
-        bit = _emit(current, call, ops.I_Freeze, typ_i1, [bit]).results[0]
-        _emit(current, call, ops.I_Br, typ_void, [bit])
+        bit = emit(current, ops.I_Freeze, typ_i1, [bit]).results[0]
+        emit(current, ops.I_Br, typ_void, [bit])
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))
         current.add_successor(join, (state, *skipped))
         lane_state, loaded = lanes.access(access, number, access.arguments[0])
-        _emit(access, call, ops.I_Br, typ_void, [])
+        emit(access, ops.I_Br, typ_void, [])
         access.add_successor(
             join, (lane_state, *([loaded] if loaded is not None else []))
         )

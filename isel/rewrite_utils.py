@@ -28,7 +28,7 @@ the MIR graph or the selection queues.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any, TypedDict
+from typing import Any
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -54,7 +54,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import inherit_value_name
-from mir.mioperation import MIOperationName
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, type_state
 
 
@@ -165,12 +165,14 @@ def emit(
     *,
     state: Value | None = None,
     source: object = None,
+    properties: MIOperationProperties | None = None,
     **attributes: Any,
 ) -> Operation:
     """Make an operation in `block`.
 
     `typ` is the LLVM type of the result; `typ_void` makes none. Its
-    properties are those `attributes` state and the defaults of its opcode.
+    properties are `properties`, a record of its opcode's properties type,
+    or else those `attributes` state and the defaults of its opcode.
     `source` is an operation whose record the new one starts from where
     both have the same opcode, `attributes` replacing its fields: for the
     pieces an operation is split into, and for a call of the builtin that
@@ -178,15 +180,20 @@ def emit(
     from the operation a new one replaces or stands next to: its flags,
     predicate, range or alignment describe its own value.
     """
-    properties = (
-        build_call_properties(
-            name,
-            attributes,
-            source.properties if isinstance(source, Operation) else source,
+    if properties is None:
+        properties = (
+            build_call_properties(
+                name,
+                attributes,
+                source.properties if isinstance(source, Operation) else source,
+            )
+            if _makes_call_properties(name)
+            else generic_properties(name, attributes, source)
         )
-        if _makes_call_properties(name)
-        else generic_properties(name, attributes, source)
-    )
+    else:
+        assert source is None and not attributes, name.name
+        assert isinstance(name, MIOperationName), name.name
+        assert isinstance(properties, name.properties_type), name.name
     operation = Operation(name, block, properties)
     for value in operands:
         operation.add_operand(as_value(block, value))
@@ -266,16 +273,3 @@ def declare_function(
     if data is not None and existing is None:
         data.add_global(declaration)
     return declaration
-
-
-class MemoryAttributes(TypedDict, total=False):
-    align: int
-    volatile: bool
-    ordering: None
-
-
-def memory_attributes(align: int | None) -> MemoryAttributes:
-    """Attributes of an ordinary memory access, empty for a pure operation."""
-    return (
-        {} if align is None else {"align": align, "volatile": False, "ordering": None}
-    )

@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from math import gcd
+from typing import Any
 
 from analysis.block_frequency import compute_block_frequencies
 from graph.loops import Loop, compute_loopinfo
@@ -58,7 +59,6 @@ from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_sig
 from isel.rewrite_utils import (
     as_value,
     emit,
-    memory_attributes,
     replace_pure,
 )
 from llvm_ir.constants import (
@@ -96,6 +96,7 @@ from llvm_ir.types import (
 from llvm_ir.values import Value as LLVMValue
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import join_states, optional_input_state, state_result, type_state
 
 from .rewrite_utils import declare_function
@@ -589,19 +590,28 @@ def _emit(
     state: Value | None = None,
     align: int | None = None,
     attributes: dict[str, object] | None = None,
+    properties: MIOperationProperties | None = None,
 ) -> Operation:
-    # Attributes describe the new instruction; LLVM source is provenance.
-    attrs: dict[str, object] = dict(attributes or {})
-    attrs.update(memory_attributes(align))
-    operation = emit(
-        anchor.block,
-        name,
-        typ,
-        inputs,
-        state=state,
-        source=anchor,
-        **attrs,
-    )
+    """An operation in the block of `anchor`. Its record is `properties`, or
+    else `anchor`'s where it has the same opcode, as for a piece of a load
+    or store split apart, with `align` and `attributes` replacing fields."""
+    if properties is not None:
+        operation = emit(
+            anchor.block, name, typ, inputs, state=state, properties=properties
+        )
+    else:
+        attrs: dict[str, Any] = dict(attributes or {})
+        if align is not None:
+            attrs["align"] = align
+        operation = emit(
+            anchor.block,
+            name,
+            typ,
+            inputs,
+            state=state,
+            source=anchor,
+            **attrs,
+        )
     if state is not None:
         ctx.states.setdefault(anchor, []).append(state_result(operation))
     return operation
@@ -2264,7 +2274,7 @@ def _stack_slot(ctx: Context, typ: VectorType) -> tuple[Value, int]:
         ops.I_Alloca,
         PointerType(ctx.layout.alloca_address_space),
         [_integer(anchor, 1)],
-        attributes={"align": align, "allocated_type": typ},
+        properties=ops.AllocaProperties(allocated_type=typ, align=align),
     ).results[0]
     return slot, align
 

@@ -33,7 +33,6 @@ from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import (
     as_value,
     emit,
-    memory_attributes,
 )
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
@@ -267,16 +266,10 @@ def _emit(
     operands: tuple[Value, ...],
     *,
     state: Value | None = None,
-    align: int | None = None,
+    properties: ops.MemoryAccessProperties | None = None,
 ) -> Operation:
     return emit(
-        ctx.anchor.block,
-        name,
-        typ,
-        operands,
-        state=state,
-        source=ctx.anchor.properties,
-        **memory_attributes(align),
+        ctx.anchor.block, name, typ, operands, state=state, properties=properties
     )
 
 
@@ -397,7 +390,7 @@ def _expand(
                 access.type,
                 (_address(ctx, source, offset),),
                 state=incoming if parallel_loads else state,
-                align=gcd(source_alignment, offset),
+                properties=ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
             value, state = load.results
             values.append(value)
@@ -418,7 +411,7 @@ def _expand(
                 access.type,
                 (_address(ctx, source, offset),),
                 state=state,
-                align=gcd(source_alignment, offset),
+                properties=ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
             value, state = load.results
         elif routine == "memset":
@@ -431,7 +424,7 @@ def _expand(
             typ_void,
             (value, _address(ctx, destination, offset)),
             state=state,
-            align=gcd(destination_alignment, offset),
+            properties=ops.StoreProperties(align=gcd(destination_alignment, offset)),
         )
         state = store.results[0]
         writes.append(state)
