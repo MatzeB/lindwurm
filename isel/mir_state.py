@@ -32,8 +32,14 @@ from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.mifunction import MIFunction
-from mir.mistate import optional_input_state, state_operand, state_result, type_state
-from mir.state_join import STATE_JOIN, join_states
+from mir.mistate import (
+    STATE_JOIN,
+    join_states,
+    optional_input_state,
+    state_operand,
+    state_result,
+    type_state,
+)
 
 # What stands nowhere: placeholders and the joins of states.
 _NO_STANDING = (ARBITRARY, ARBITRARY_STATE, STATE_JOIN)

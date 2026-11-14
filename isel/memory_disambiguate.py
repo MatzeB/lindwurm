@@ -61,8 +61,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, optional_input_state
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, input_state, optional_input_state
 
 
 @dataclass(slots=True, frozen=True)

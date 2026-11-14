@@ -17,8 +17,7 @@ from isel.memory_disambiguate import (
 )
 from llvm_parse.parser import parse
 from mir.arbitrary import arbitrary_state
-from mir.mistate import state_operand, state_result
-from mir.state_join import join_states
+from mir.mistate import join_states, state_operand, state_result
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
 from x86.parse import parse_mir

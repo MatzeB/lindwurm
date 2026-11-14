@@ -80,8 +80,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
-from mir.mistate import state_operand, state_result
-from mir.state_join import join_states
+from mir.mistate import join_states, state_operand, state_result
 
 
 class MaskedKind(Enum):

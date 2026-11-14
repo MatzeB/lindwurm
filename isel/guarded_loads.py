@@ -39,8 +39,14 @@ from isel.rewrite_utils import move_operation
 from isel.unread_loads import unordered_load
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
-from mir.mistate import StateType, input_state, state_operand, state_result
-from mir.state_join import STATE_JOIN, join_states
+from mir.mistate import (
+    STATE_JOIN,
+    StateType,
+    input_state,
+    join_states,
+    state_operand,
+    state_result,
+)
 
 
 def _frontier(

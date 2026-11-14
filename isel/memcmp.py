@@ -63,8 +63,7 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, type_state
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states, type_state
 
 I8 = IntegerType(8)
 I32 = IntegerType(32)

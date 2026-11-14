@@ -16,8 +16,7 @@ from llvm_ir.types import IntegerType, VectorType, typ_double
 from llvm_parse.parser import parse
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction, get_value_name
-from mir.mistate import type_state
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION

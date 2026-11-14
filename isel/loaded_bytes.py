@@ -33,8 +33,7 @@ from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, state_result, type_state
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states, state_result, type_state
 
 # None inside a byte sequence means known zero; None for the whole query
 # means unknown. A loaded byte names its original access and memory offset.

@@ -26,8 +26,7 @@ from isel.rewrite_utils import emit, replace_pure
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float
-from mir.mistate import optional_input_state, state_result, type_state
-from mir.state_join import join_states
+from mir.mistate import join_states, optional_input_state, state_result, type_state
 
 
 def _window_inputs(operation: Operation, lanes: int) -> tuple[Value, Value] | None:

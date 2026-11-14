@@ -32,8 +32,7 @@ from llvm_ir.types import IntegerType, VectorType
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature

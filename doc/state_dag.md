@@ -10,7 +10,7 @@ and folding hazards are in [x86_state_dag.md](x86_state_dag.md).
 
 ## Implemented foundation
 
-`mir/state_join.py` defines `STATE_JOIN` and
+`mir/mistate.py` defines `STATE_JOIN` and
 `join_states(block, states, *, fallback=None)`. The helper returns a state value,
 flattens same-block joins, deduplicates inputs in encounter order and avoids
 creating singleton joins. An empty input list needs an explicit state fallback.
@@ -222,11 +222,12 @@ input. Recognizing them as transparent in the planner can follow later.
 
 ## MIR operation and downstream integration
 
-Put the implementation in `mir/state_join.py`: putting a machine operation
-definition directly in `mistate.py` would introduce an import cycle with
-`mioperation.py`. Use an `MIOperationName` with ordinary operand constraints,
-a single `WriteState` result, and dynamically appended `type_state` operands
-through `add_mi_operand()`. No fixed operand specs are needed for its inputs.
+The implementation is in `mir/mistate.py`, next to the state type. It
+defines a machine operation, so `mistate.py` imports `mioperation.py`, which
+names `StateType` in annotations only and imports it under `TYPE_CHECKING`.
+Use an `MIOperationName` with ordinary operand constraints, a single
+`WriteState` result, and dynamically appended `type_state` operands through
+`add_mi_operand()`. No fixed operand specs are needed for its inputs.
 
 This avoids a plain `OperationName` with operands: `operand_constraints()`
 returns an empty list for non-machine operations, while pressure measurement

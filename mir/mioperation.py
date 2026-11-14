@@ -20,11 +20,12 @@ from ir.mutate import remove_operands
 from ir.print import format_operation_name
 from mir.protocols import implements
 
-from .mistate import StateType
 from .stack_model import StackContentsType
 
 if TYPE_CHECKING:
-    # Annotations only: mir/registers.py imports this module.
+    # Annotations only: mir/mistate.py and mir/registers.py import this
+    # module.
+    from .mistate import StateType
     from .registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 type MIOperation = Operation

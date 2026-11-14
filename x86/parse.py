@@ -24,9 +24,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import FRAME_SETUP, StackObject
-from mir.mistate import type_state
+from mir.mistate import STATE_JOIN, type_state
 from mir.registers import Register, RegisterClass
-from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import (

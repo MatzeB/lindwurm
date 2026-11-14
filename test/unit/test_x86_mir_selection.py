@@ -29,8 +29,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.mistate import type_state
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.instructions import (

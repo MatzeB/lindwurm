@@ -159,10 +159,15 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
+from mir.mistate import (
+    STATE_JOIN,
+    input_state,
+    optional_input_state,
+    state_result,
+    type_state,
+)
 from mir.mistate import StateType as StateType
-from mir.mistate import input_state, optional_input_state, state_result, type_state
 from mir.registers import Register, RegisterClass, assigned_register
-from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
 from x86 import fp80_call
 from x86.division import I_DIV64r_FAST32

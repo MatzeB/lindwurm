@@ -84,8 +84,7 @@ from mir.mifunction import (
 )
 from mir.mimodule import MIModule
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import type_state
-from mir.state_join import join_states
+from mir.mistate import join_states, type_state
 
 from . import generic_ops as ops
 from .generic_ops import LLVMSourceProperties, LLVMValueType

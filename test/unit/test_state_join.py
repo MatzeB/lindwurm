@@ -25,8 +25,7 @@ from mir.mioperation import (
     mioperation_name,
     operand_constraints,
 )
-from mir.mistate import type_state
-from mir.state_join import STATE_JOIN, join_states
+from mir.mistate import STATE_JOIN, join_states, type_state
 from mir.traits import NO_CODE, UNSCHEDULED
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function

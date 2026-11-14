@@ -15,8 +15,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
 from mir.dead_arguments import remove_unused_block_arguments
 from mir.mifunction import MIFunction
-from mir.mistate import input_state
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 

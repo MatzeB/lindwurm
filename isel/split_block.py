@@ -17,8 +17,7 @@ from ir.mutate import set_edge_source
 from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, move_successor_probabilities, set_value_name
-from mir.mistate import StateType, state_operand, state_result, type_state
-from mir.state_join import join_states
+from mir.mistate import StateType, join_states, state_operand, state_result, type_state
 
 
 class BlockNames:

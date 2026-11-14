@@ -22,8 +22,7 @@ from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, VectorType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, state_operand, state_result
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states, state_operand, state_result
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
 

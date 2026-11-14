@@ -33,8 +33,7 @@ from mir.mifunction import (
     set_successor_probabilities,
     set_value_name,
 )
-from mir.mistate import StateType, type_state
-from mir.state_join import join_states
+from mir.mistate import StateType, join_states, type_state
 from mir.traits import NO_CODE, UNSCHEDULED
 
 from . import generic_ops as ops

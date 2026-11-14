@@ -49,9 +49,8 @@ from mir.arbitrary import ARBITRARY
 from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
-from mir.mistate import type_state
+from mir.mistate import STATE_JOIN, type_state
 from mir.mitarget import MITarget
-from mir.state_join import STATE_JOIN
 from mir_print.print import print_function
 
 SUFFIX = ".simplified"

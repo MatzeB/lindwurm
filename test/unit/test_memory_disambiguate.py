@@ -19,8 +19,14 @@ from isel.mir_state import contract_load_state, sink_load_state
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
-from mir.mistate import input_state, state_operand, state_result, type_state
-from mir.state_join import STATE_JOIN, join_states
+from mir.mistate import (
+    STATE_JOIN,
+    input_state,
+    join_states,
+    state_operand,
+    state_result,
+    type_state,
+)
 from test.mir.fixtures import transfer_to_mir
 
 INPUT = Path(__file__).parents[1] / "x86/memory/memory_disambiguate.ll"

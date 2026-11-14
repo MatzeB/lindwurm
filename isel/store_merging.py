@@ -52,8 +52,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, state_result
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, input_state, state_result
 
 # Stores of a run taken together, which bounds the pairs of stores checked.
 _MAX_RUN = 64

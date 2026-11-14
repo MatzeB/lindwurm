@@ -20,8 +20,7 @@ from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import (
     I_CALL64m,

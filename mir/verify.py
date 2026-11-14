@@ -77,9 +77,8 @@ from .mioperation import (
     operand_constraints,
 )
 from .mistack import FRAME_SETUP, ReferencesFrame
-from .mistate import StateType
+from .mistate import STATE_JOIN, StateType
 from .stack_model import StackContentsType, StackModel
-from .state_join import STATE_JOIN
 from .traits import UNSCHEDULED
 from .verify_registers import assigned_register, check_register_lifetimes
 

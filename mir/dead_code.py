@@ -39,8 +39,7 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS, remove_mi_operands
 from mir.mistack import is_frame_ready
-from mir.mistate import AntiDependencyType, StateType
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, AntiDependencyType, StateType
 from mir.traits import UNSCHEDULED
 
 

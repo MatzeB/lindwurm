@@ -96,8 +96,7 @@ from llvm_ir.types import (
 from llvm_ir.values import Value as LLVMValue
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
-from mir.mistate import optional_input_state, state_result, type_state
-from mir.state_join import join_states
+from mir.mistate import join_states, optional_input_state, state_result, type_state
 
 from .rewrite_utils import declare_function
 from .vector_saturation import (

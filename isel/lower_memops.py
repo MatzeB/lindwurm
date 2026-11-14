@@ -47,8 +47,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, type_state
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states, type_state
 
 
 @dataclass(slots=True, frozen=True)

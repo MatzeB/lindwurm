@@ -50,8 +50,7 @@ from mir.mioperation import (
     new_mi_operation,
     operand_constraints,
 )
-from mir.mistate import StateType, type_state
-from mir.state_join import join_states
+from mir.mistate import StateType, join_states, type_state
 
 from .gen.instructions import (
     I_JCC_1,

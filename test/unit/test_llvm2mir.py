@@ -44,8 +44,7 @@ from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import get_value_name
 from mir.mioperation import MIOperationProperties
-from mir.mistate import StateType
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN, StateType
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir

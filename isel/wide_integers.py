@@ -64,8 +64,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, VectorType, typ_void
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
-from mir.mistate import input_state, type_state
-from mir.state_join import join_states
+from mir.mistate import input_state, join_states, type_state
 
 I1 = IntegerType(1)
 I64 = IntegerType(64)

@@ -31,7 +31,7 @@ from llvm_parse.parser import parse
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
-from mir.state_join import STATE_JOIN
+from mir.mistate import STATE_JOIN
 from passes.run import PassRunContext, pass_name
 from x86.cost import X86CostModel
 from x86.frame import stack_addresses
