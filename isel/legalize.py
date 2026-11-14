@@ -174,13 +174,13 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
     """`value` of carrier `typ` with the bits above its source type cleared,
     for an operation of `block`."""
     assert isinstance(typ.source_type, IntegerType)
-    function = function_of(block)
+    function_of(block)
     low_bits = (1 << typ.source_type.bits) - 1
     constant = g.int_constant(value)
     if constant is not None:
-        return emit_iconst(function, typ, constant & low_bits)
+        return emit_iconst(block, typ, constant & low_bits)
     carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
-    mask = emit_iconst(function, carrier, low_bits)
+    mask = emit_iconst(block, carrier, low_bits)
     return emit_value(
         block,
         ops.I_And,

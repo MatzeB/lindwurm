@@ -6,19 +6,13 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
+from ir.ir import INVALID_BLOCK, Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import ConstantCSE, cse_constants
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.llvm2mir import llvm2mir
-from isel.rewrite_utils import (
-    append_operation,
-    emit_constant,
-    emit_fconst,
-    emit_iconst,
-    function_of,
-)
+from isel.rewrite_utils import emit_constant, emit_fconst, emit_iconst
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.types import IntegerType, PointerType, typ_double
 from llvm_parse.parser import parse
@@ -53,8 +47,8 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
     calls = [op for block in function for op in block if op.name is ops.I_Call]
     # Rewriters can create separate MIR definitions even though parsing
     # already shares the underlying LLVM literals.
-    calls[1].operands[2].set(emit_iconst(function, IntegerType(32), 17))
-    calls[1].operands[3].set(emit_fconst(function, typ_double, 1 << 63))
+    calls[1].operands[2].set(emit_iconst(calls[1].block, IntegerType(32), 17))
+    calls[1].operands[3].set(emit_fconst(calls[1].block, typ_double, 1 << 63))
     before = len(function.entry().operations)
     cse_constants(function)
     _verify(function)
@@ -69,15 +63,6 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
     assert len(function.entry().operations) == count
 
 
-def _constant_in(block: Block, constant: ConstantInt) -> Value:
-    """`constant` defined in `block`, where the builders would put it into
-    the entry block."""
-    operation = Operation(ops.I_IConst, block, ops.IConstProperties(constant.value))
-    result = operation.add_result(LLVMValueType(constant.type))
-    append_operation(block, operation)
-    return result
-
-
 @pytest.mark.parametrize("dominating", [False, True])
 def test_constant_cse_obeys_dominance(dominating: bool) -> None:
     function = _function("""
@@ -88,10 +73,8 @@ def test_constant_cse_obeys_dominance(dominating: bool) -> None:
         }
     """)
     blocks = {get_value_name(block): block for block in function}
-    first = _constant_in(
-        blocks["entry" if dominating else "left"], ConstantInt(IntegerType(32), 42)
-    )
-    second = _constant_in(blocks["right"], ConstantInt(IntegerType(32), 42))
+    first = emit_iconst(blocks["entry" if dominating else "left"], IntegerType(32), 42)
+    second = emit_iconst(blocks["right"], IntegerType(32), 42)
     # Rewire the outgoing return edge, exercising SSA edge uses too.
     edge = blocks["right"].outs[0]
     edge.operands[1].set(second)
@@ -111,7 +94,7 @@ def test_exact_scalar_types_and_encodings() -> None:
         ConstantFP(typ_double, 0x7FF8000000000001),
         ConstantFP(typ_double, 0x7FF8000000000002),
     ]
-    values = [emit_constant(function_of(block), constant) for constant in constants]
+    values = [emit_constant(block, constant) for constant in constants]
     policy = ConstantCSE()
     keys = []
     for value in values:
@@ -119,9 +102,7 @@ def test_exact_scalar_types_and_encodings() -> None:
         assert operation is not None
         keys.append(policy.key(operation))
     assert len(set(keys)) == len(values)
-    duplicate = emit_constant(
-        function_of(block), ConstantFP(typ_double, 0x7FF8000000000001)
-    )
+    duplicate = emit_constant(block, ConstantFP(typ_double, 0x7FF8000000000001))
     operation = g.defining_op(duplicate)
     assert operation is not None
     assert policy.key(operation) == keys[-2]

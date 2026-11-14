@@ -1,14 +1,14 @@
 """Build replacements in generic MIR before legalization and selection.
 
 These are the builders that rule bodies and expansion passes call. None of
-them needs a rewrite context: a block says where the new operation goes,
-the function where a new constant goes.
+them needs a rewrite context: a block says where the new operation goes.
 
 - `emit()` makes an operation in a block, `emit_value()` the one value of
   a pure operation; their operands are MIR values or operations.
 - `emit_iconst()`, `emit_fconst()`, `emit_splat()`, `emit_undef()` and
   `emit_poison()` make the constants of generic MIR, `emit_constant()`
-  that of any LLVM constant: a vector, an aggregate, a global.
+  that of any LLVM constant: a vector, an aggregate, a global; each in the
+  block of the operation that reads it.
 - `replace_pure()` and `replace_call()` retire the old operation.
 
 Which rule runs on what is isel/rewrite.py's business; the queries of state
@@ -18,10 +18,15 @@ Generic MIR has no schedule, and nothing here needs one: an operation is
 correct wherever it stands in its block, a dump shows the definition order
 (mir/definition_order.py), and the passes that follow an order take that
 one. A new operation therefore goes to the end of its block, in front of
-the terminator, without a search for the place of what it replaces. A new
-constant goes to the entry block, where it dominates every use and where
-LLVM-to-MIR transfer puts the constants of the source; placement moves it
-to its uses (doc/placement.md, "Constants").
+the terminator, without a search for the place of what it replaces.
+
+A new constant stands in the block of the operation it is made for, not in
+the entry block where LLVM-to-MIR transfer puts the constants of the
+source. Placement moves it to its uses either way, but the earlier
+constant CSE (isel/cse.py) merges a constant into an equal one that
+dominates it: in the entry block, the constants of expansions in sibling
+blocks would become one, which placement does not always take apart
+again (doc/placement.md, "Constants").
 
 Pure replacements forward state; replacement calls own ordinary state
 inputs/results and enter ABI planning. No raw LLVM value enters the MIR
@@ -90,23 +95,19 @@ def function_of(where: Block | Operation) -> MIFunction:
 
 
 def _emit_constant(
-    function: MIFunction,
+    block: Block,
     name: OperationName,
     typ: Type | LegalizedScalarType,
     properties: object,
 ) -> Value:
-    """A constant of `function`, in its entry block: the constants of the
-    source are there too, it dominates every use, and placement moves it
-    to its uses (doc/placement.md, "Constants")."""
-    entry = function.entry()
-    operation = Operation(name, entry, properties)
+    operation = Operation(name, block, properties)
     result = operation.add_result(_result_type(typ))
-    append_operation(entry, operation)
+    append_operation(block, operation)
     return result
 
 
 def emit_constant(
-    function: MIFunction,
+    block: Block,
     constant: Constant,
     carrier: LegalizedScalarType | None = None,
 ) -> Value:
@@ -115,7 +116,7 @@ def emit_constant(
     I_PoisonValue, I_Global, I_ThreadLocal or I_Constant; of its own type,
     or in `carrier` after scalar legalization."""
     return _emit_constant(
-        function,
+        block,
         constant_operation_name(constant),
         constant.type if carrier is None else carrier,
         constant_properties(constant),
@@ -123,39 +124,37 @@ def emit_constant(
 
 
 def emit_iconst(
-    function: MIFunction, typ: IntegerType | LegalizedScalarType, value: int
+    block: Block, typ: IntegerType | LegalizedScalarType, value: int
 ) -> Value:
     """The integer `value` of type `typ`, or of a carrier of one."""
-    return _emit_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
+    return _emit_constant(block, ops.I_IConst, typ, ops.IConstProperties(value))
 
 
-def emit_fconst(function: MIFunction, typ: Type, bits: int) -> Value:
+def emit_fconst(block: Block, typ: Type, bits: int) -> Value:
     """The floating-point value of type `typ` that `bits` encode."""
-    return _emit_constant(function, ops.I_FConst, typ, ops.FConstProperties(bits))
+    return _emit_constant(block, ops.I_FConst, typ, ops.FConstProperties(bits))
 
 
-def emit_splat(
-    function: MIFunction, typ: IntegerType | VectorType, value: int
-) -> Value:
+def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value:
     """`value` in an integer type, or in every lane of an integer vector."""
     if isinstance(typ, IntegerType):
-        return emit_iconst(function, typ, value)
+        return emit_iconst(block, typ, value)
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     constant = ConstantVector(
         typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
     )
-    return _emit_constant(function, ops.I_Constant, typ, LLVMSourceProperties(constant))
+    return _emit_constant(block, ops.I_Constant, typ, LLVMSourceProperties(constant))
 
 
-def emit_undef(function: MIFunction, typ: Type) -> Value:
+def emit_undef(block: Block, typ: Type) -> Value:
     """An undefined value of type `typ`."""
-    return _emit_constant(function, ops.I_UndefValue, typ, MIOperationProperties())
+    return _emit_constant(block, ops.I_UndefValue, typ, MIOperationProperties())
 
 
-def emit_poison(function: MIFunction, typ: Type) -> Value:
+def emit_poison(block: Block, typ: Type) -> Value:
     """A poison value of type `typ`."""
-    return _emit_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
+    return _emit_constant(block, ops.I_PoisonValue, typ, MIOperationProperties())
 
 
 def _makes_call_properties(name: OperationName) -> bool:

@@ -314,10 +314,14 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   argument joining equivalent constant copies loses that knowledge. Accounting
   for this cost, or preserving rematerialization recipes through such joins,
   is needed before assuming every accepted plan improves final machine code.
-- **Constants where they are used.** LLVM-to-MIR transfer, the rewrite
-  builders (isel/rewrite_utils.py) and instruction selection still make
-  constants and addresses in the entry block; they no longer have to for
-  CSE.
+- **Constants where they are used.** LLVM-to-MIR transfer and
+  instruction selection still make constants and addresses in the entry
+  block; they no longer have to for CSE. The rewrite builders
+  (isel/rewrite_utils.py) make theirs in the block that reads them: the
+  constant CSE before placement merges equal constants by dominance, and
+  the constants of expansions in sibling blocks merged in the entry block
+  are not always split again (`_split_constant()`), as for the fill
+  constants of CPython's `memset` calls in `_pickle`.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
 - **Selection after replaced arguments.** What read a block argument was

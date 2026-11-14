@@ -12,7 +12,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import emit_iconst, emit_value, function_of, replace_pure
+from isel.rewrite_utils import emit_iconst, emit_value, replace_pure
 from llvm_ir.types import IntegerType, VectorType
 
 
@@ -89,7 +89,7 @@ def _shared_packed_signed_extracts(
     narrow = emit_value(anchor.block, ops.I_Trunc, IntegerType(32), (word,))
     lower = emit_value(anchor.block, ops.I_SExt, i64, (narrow,))
     upper = emit_value(
-        anchor.block, ops.I_AShr, i64, (word, emit_iconst(function_of(anchor), i64, 32))
+        anchor.block, ops.I_AShr, i64, (word, emit_iconst(anchor.block, i64, 32))
     )
     replace_pure(low, lower)
     replace_pure(high, upper)

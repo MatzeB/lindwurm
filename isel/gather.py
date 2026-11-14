@@ -46,7 +46,7 @@ from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
 from isel.generic_ops import CastProperties, GetElementPtrProperties, LLVMValueType
-from isel.rewrite_utils import append_operation, emit_constant, function_of
+from isel.rewrite_utils import append_operation, emit_constant
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -217,7 +217,7 @@ class _Emitter:
         return result
 
     def constant(self, constant: Constant) -> Value:
-        return emit_constant(function_of(self.block), constant)
+        return emit_constant(self.block, constant)
 
 
 def _extended(emitter: _Emitter, value: Value, bits: int) -> Value:

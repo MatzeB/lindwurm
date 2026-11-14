@@ -384,7 +384,7 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
             IntegerType(32),
             (
                 emit_constant(
-                    function_of(operation),
+                    operation.block,
                     declare_function(function_of(operation), name, signature),
                 ),
                 vector,
@@ -1751,7 +1751,7 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
             narrowed = [
                 emit(user.block, ops.I_Trunc, typ, (value,), flags=0)
                 if constant is None
-                else emit_constant(function_of(user), constant)
+                else emit_constant(user.block, constant)
                 for value, constant in zip(inputs, constants, strict=True)
             ]
         replace_pure(user, emit(user.block, operation.name, typ, narrowed, flags=0))
@@ -1797,8 +1797,8 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         typ,
         (
             cast,
-            emit_poison(function_of(operation), dwords),
-            emit_constant(function_of(operation), mask),
+            emit_poison(operation.block, dwords),
+            emit_constant(operation.block, mask),
         ),
     )
     replace_pure(operation, shuffle)

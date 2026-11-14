@@ -610,12 +610,6 @@ func @different_index_width {
 //     %6:llvm<i64> = g.zext %5
 //     %7:llvm<i64> = g.or [flags=("disjoint")] %2, %6
 //     %seed:llvm<ptr addrspace(1)> = g.inttoptr %7
-//     %8:llvm<i64> = g.iconst [-4294967296]
-//     %9:llvm<i32> = g.iconst [-4]
-//     %10:llvm<i64> = g.iconst [-4294967296]
-//     %11:llvm<i32> = g.iconst [4]
-//     %12:llvm<i64> = g.iconst [-4294967296]
-//     %13:llvm<i32> = g.iconst [4]
 //     %step:llvm<i64> = g.iconst [4]
 //     %eight:llvm<i64> = g.iconst [8]
 //     %zero:llvm<i64> = g.iconst [0]
@@ -623,29 +617,35 @@ func @different_index_width {
 //     > ^loop %state, %p, %seed
 //   ^loop(%s:state, %a:llvm<ptr addrspace(1)>, %b:llvm<ptr addrspace(1)>):
 //     %old:state = g.store [align=1] %v, %a, %s
-//     %14:llvm<i64> = g.ptrtoint %b
-//     %15:llvm<i64> = g.and %14, %8
-//     %16:llvm<i32> = g.trunc %14
-//     %17:llvm<i32> = g.add %16, %9
-//     %18:llvm<i64> = g.zext %17
-//     %19:llvm<i64> = g.or [flags=("disjoint")] %15, %18
-//     %addr:llvm<ptr addrspace(1)> = g.inttoptr %19
+//     %8:llvm<i64> = g.ptrtoint %b
+//     %9:llvm<i64> = g.iconst [-4294967296]
+//     %10:llvm<i64> = g.and %8, %9
+//     %11:llvm<i32> = g.trunc %8
+//     %12:llvm<i32> = g.iconst [-4]
+//     %13:llvm<i32> = g.add %11, %12
+//     %14:llvm<i64> = g.zext %13
+//     %15:llvm<i64> = g.or [flags=("disjoint")] %10, %14
+//     %addr:llvm<ptr addrspace(1)> = g.inttoptr %15
 //     %read:llvm<i32>, %done:state = g.load [align=1] %addr, %old
 //     %last:state = g.store [align=1] %read, %out, %done
 //     %false:llvm<i1> = g.iconst [0]
-//     %20:llvm<i64> = g.ptrtoint %a
-//     %21:llvm<i64> = g.and %20, %10
-//     %22:llvm<i32> = g.trunc %20
-//     %23:llvm<i32> = g.add %22, %11
-//     %24:llvm<i64> = g.zext %23
-//     %25:llvm<i64> = g.or [flags=("disjoint")] %21, %24
-//     %an:llvm<ptr addrspace(1)> = g.inttoptr %25
-//     %26:llvm<i64> = g.ptrtoint %b
-//     %27:llvm<i64> = g.and %26, %12
-//     %28:llvm<i32> = g.trunc %26
-//     %29:llvm<i32> = g.add %28, %13
+//     %16:llvm<i64> = g.ptrtoint %a
+//     %17:llvm<i64> = g.iconst [-4294967296]
+//     %18:llvm<i64> = g.and %16, %17
+//     %19:llvm<i32> = g.trunc %16
+//     %20:llvm<i32> = g.iconst [4]
+//     %21:llvm<i32> = g.add %19, %20
+//     %22:llvm<i64> = g.zext %21
+//     %23:llvm<i64> = g.or [flags=("disjoint")] %18, %22
+//     %an:llvm<ptr addrspace(1)> = g.inttoptr %23
+//     %24:llvm<i64> = g.ptrtoint %b
+//     %25:llvm<i64> = g.iconst [-4294967296]
+//     %26:llvm<i64> = g.and %24, %25
+//     %27:llvm<i32> = g.trunc %24
+//     %28:llvm<i32> = g.iconst [4]
+//     %29:llvm<i32> = g.add %27, %28
 //     %30:llvm<i64> = g.zext %29
-//     %31:llvm<i64> = g.or [flags=("disjoint")] %27, %30
+//     %31:llvm<i64> = g.or [flags=("disjoint")] %26, %30
 //     %bn:llvm<ptr addrspace(1)> = g.inttoptr %31
 //     %minus:llvm<i64> = g.iconst [-4]
 //     g.br %false

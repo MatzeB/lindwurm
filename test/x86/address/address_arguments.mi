@@ -39,20 +39,20 @@ func @field_phi {
 //     %1:llvm<i64> = g.iconst [48]
 //     %2:llvm<i64> = g.iconst [72]
 //     %3:llvm<i64> = g.iconst [48]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
 //     %4:llvm<i64> = g.iconst [72]
-//     %5:llvm<i64> = g.iconst [48]
-//     %a:llvm<ptr> = g.ptr_add %base, %5
-//     %6:llvm<i64> = g.iconst [72]
-//     %b:llvm<ptr> = g.ptr_add %base, %6
+//     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
 //     > ^left %0
 //     > ^right %0
-//   ^left(%7:state):
+//   ^left(%5:state):
+//     %6:llvm<i64> = g.iconst [48]
 //     g.br
-//     > ^join %7, %1
-//   ^right(%8:state):
+//     > ^join %5, %6
+//   ^right(%7:state):
+//     %8:llvm<i64> = g.iconst [72]
 //     g.br
-//     > ^join %8, %2
+//     > ^join %7, %8
 //   ^join(%9:state, %p:llvm<i64>):
 //     %10:llvm<ptr> = g.ptr_add %base, %p
 //     %v:llvm<i64>, %11:state = g.load [align=1] %10, %9
@@ -88,26 +88,26 @@ func @nested_field_phi {
 //   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
 //     %1:llvm<i64> = g.iconst [-8]
 //     %2:llvm<i64> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [8]
-//     %4:llvm<i64> = g.iconst [-8]
-//     %5:llvm<i64> = g.iconst [8]
-//     %6:llvm<i64> = g.iconst [-8]
-//     %a:llvm<ptr> = g.ptr_add %base, %6
-//     %7:llvm<i64> = g.iconst [8]
-//     %b:llvm<ptr> = g.ptr_add %base, %7
+//     %3:llvm<i64> = g.iconst [-8]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
+//     %4:llvm<i64> = g.iconst [8]
+//     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
 //     > ^left %0
 //     > ^right %0
-//   ^left(%8:state):
+//   ^left(%5:state):
+//     %6:llvm<i64> = g.iconst [-8]
 //     g.br
-//     > ^join %8, %1
-//   ^right(%9:state):
+//     > ^join %5, %6
+//   ^right(%7:state):
+//     %8:llvm<i64> = g.iconst [8]
 //     g.br
-//     > ^join %9, %2
-//   ^join(%10:state, %p:llvm<i64>):
-//     %11:llvm<ptr> = g.ptr_add %base, %p
-//     %q:llvm<ptr> = g.ptr_add %11, %3
-//     %v:llvm<i64>, %12:state = g.load [align=1] %q, %10
+//     > ^join %7, %8
+//   ^join(%9:state, %p:llvm<i64>):
+//     %10:llvm<ptr> = g.ptr_add %base, %p
+//     %11:llvm<i64> = g.iconst [8]
+//     %q:llvm<ptr> = g.ptr_add %10, %11
+//     %v:llvm<i64>, %12:state = g.load [align=1] %q, %9
 //     g.return
 //     > ^exit %12, %v
 //   ^exit(%13:state, %14:llvm<i64>):
@@ -142,22 +142,22 @@ func @loop_fields {
 //     %1:llvm<i64> = g.iconst [48]
 //     %2:llvm<i64> = g.iconst [0]
 //     %3:llvm<i64> = g.iconst [1]
-//     %4:llvm<i64> = g.iconst [72]
-//     %5:llvm<i64> = g.iconst [48]
-//     %a:llvm<ptr> = g.ptr_add %base, %5
-//     %6:llvm<i64> = g.iconst [72]
-//     %b:llvm<ptr> = g.ptr_add %base, %6
+//     %4:llvm<i64> = g.iconst [48]
+//     %a:llvm<ptr> = g.ptr_add %base, %4
+//     %5:llvm<i64> = g.iconst [72]
+//     %b:llvm<ptr> = g.ptr_add %base, %5
 //     g.br
 //     > ^loop %0, %1, %2, %2
-//   ^loop(%7:state, %p:llvm<i64>, %i:llvm<i64>, %sum:llvm<i64>):
-//     %8:llvm<ptr> = g.ptr_add %base, %p
-//     %v:llvm<i64>, %9:state = g.load [align=1] %8, %7
+//   ^loop(%6:state, %p:llvm<i64>, %i:llvm<i64>, %sum:llvm<i64>):
+//     %7:llvm<ptr> = g.ptr_add %base, %p
+//     %v:llvm<i64>, %8:state = g.load [align=1] %7, %6
 //     %next:llvm<i64> = g.add %i, %3
 //     %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+//     %9:llvm<i64> = g.iconst [72]
 //     %total:llvm<i64> = g.add %sum, %v
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %more
-//     > ^loop %9, %4, %next, %total
-//     > ^exit %9
+//     > ^loop %8, %9, %next, %total
+//     > ^exit %8
 //   ^exit(%10:state):
 //     g.return
 //     > ^abi_exit %10, %total
@@ -377,20 +377,20 @@ func @field_store {
 //     %1:llvm<i64> = g.iconst [48]
 //     %2:llvm<i64> = g.iconst [72]
 //     %3:llvm<i64> = g.iconst [48]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
 //     %4:llvm<i64> = g.iconst [72]
-//     %5:llvm<i64> = g.iconst [48]
-//     %a:llvm<ptr> = g.ptr_add %base, %5
-//     %6:llvm<i64> = g.iconst [72]
-//     %b:llvm<ptr> = g.ptr_add %base, %6
+//     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
 //     > ^left %0
 //     > ^right %0
-//   ^left(%7:state):
+//   ^left(%5:state):
+//     %6:llvm<i64> = g.iconst [48]
 //     g.br
-//     > ^join %7, %1
-//   ^right(%8:state):
+//     > ^join %5, %6
+//   ^right(%7:state):
+//     %8:llvm<i64> = g.iconst [72]
 //     g.br
-//     > ^join %8, %2
+//     > ^join %7, %8
 //   ^join(%9:state, %p:llvm<i64>):
 //     %10:llvm<ptr> = g.ptr_add %base, %p
 //     %11:state = g.store [align=1] %value, %10, %9

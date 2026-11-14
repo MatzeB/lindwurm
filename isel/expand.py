@@ -66,7 +66,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         block,
         generic_ops.I_Call,
         wide,
-        (emit_constant(function, callee), operand),
+        (emit_constant(block, callee), operand),
         function_type=signature,
         num_arguments=1,
         argument_attributes=((),),
@@ -75,7 +75,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         block,
         generic_ops.I_LShr,
         wide,
-        (reversed_, emit_iconst(function, wide, width - typ.bits)),
+        (reversed_, emit_iconst(block, wide, width - typ.bits)),
     )
     return emit(block, generic_ops.I_Trunc, typ, (shifted,))
 
@@ -117,7 +117,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
 
 
 def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Operation:
-    function = function_of(block)
+    function_of(block)
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     if width != typ.bits:
         wide = IntegerType(width)
@@ -132,19 +132,19 @@ def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Ope
             block,
             generic_ops.I_LShr,
             typ,
-            (result, emit_iconst(function, typ, shift)),
+            (result, emit_iconst(block, typ, shift)),
         )
         lower = emit(
             block,
             generic_ops.I_And,
             typ,
-            (result, emit_iconst(function, typ, mask)),
+            (result, emit_iconst(block, typ, mask)),
         )
         upper = emit(
             block,
             generic_ops.I_And,
             typ,
-            (upper, emit_iconst(function, typ, mask)),
+            (upper, emit_iconst(block, typ, mask)),
         )
         result = emit(block, generic_ops.I_Add, typ, (lower, upper))
         shift *= 2
@@ -193,7 +193,7 @@ def _not(block: Block, operand: Operation, typ: IntegerType) -> Operation:
         block,
         generic_ops.I_Xor,
         typ,
-        (operand, emit_iconst(function_of(block), typ, -1)),
+        (operand, emit_iconst(block, typ, -1)),
     )
 
 
@@ -204,7 +204,7 @@ def _binary(
     rhs: Operation | int,
     typ: IntegerType,
 ) -> Operation:
-    operand = emit_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
+    operand = emit_iconst(block, typ, rhs) if isinstance(rhs, int) else rhs
     return emit(block, name, typ, (lhs, operand))
 
 
@@ -292,7 +292,7 @@ def _select(
 def _saturating(
     block: Block, stem: str, lhs: Operation, rhs: Operation, typ: IntegerType
 ) -> Operation:
-    function = function_of(block)
+    function_of(block)
     signed = stem.startswith("llvm.s")
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
@@ -302,9 +302,9 @@ def _saturating(
         # The sum wrapped if it is below an operand, the difference if the
         # subtrahend exceeds the minuend.
         if adding:
-            minus_one = emit_iconst(function, typ, -1)
+            minus_one = emit_iconst(block, typ, -1)
             return _select(block, Predicate.ULT, result, lhs, minus_one, result, typ)
-        zero = emit_iconst(function, typ, 0)
+        zero = emit_iconst(block, typ, 0)
         return _select(block, Predicate.ULT, lhs, rhs, zero, result, typ)
     # Overflow if the operands' signs agree (for a sum) or differ (for a
     # difference) and the result's sign differs from the first operand's.
@@ -322,15 +322,15 @@ def _saturating(
         block,
         generic_ops.I_AShr,
         typ,
-        (lhs, emit_iconst(function, typ, bits - 1)),
+        (lhs, emit_iconst(block, typ, bits - 1)),
     )
     bound = emit(
         block,
         generic_ops.I_Xor,
         typ,
-        (sign, emit_iconst(function, typ, (1 << (bits - 1)) - 1)),
+        (sign, emit_iconst(block, typ, (1 << (bits - 1)) - 1)),
     )
-    zero = emit_iconst(function, typ, 0)
+    zero = emit_iconst(block, typ, 0)
     return _select(block, Predicate.SLT, overflow, zero, bound, result, typ)
 
 
@@ -370,14 +370,14 @@ def expand_constant_expression(value: Operation) -> Operation | None:
             value.block,
             casts[constant.opcode],
             g.value_type(value.results[0]),
-            (emit_constant(function_of(value), operands[0]),),
+            (emit_constant(value.block, operands[0]),),
             flags=flags,
         )
     return emit(
         value.block,
         binary[constant.opcode],
         g.value_type(value.results[0]),
-        [emit_constant(function_of(value), operand) for operand in operands],
+        [emit_constant(value.block, operand) for operand in operands],
         flags=flags,
     )
 
@@ -520,7 +520,7 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     second byte from the bottom. A rotate, of the same value twice, stays
     for `rol`/`ror`."""
     block = value.block
-    function = function_of(block)
+    function_of(block)
     name = value.props(BuiltinCallProperties).callee_name
     if name not in ("llvm.fshl.i8", "llvm.fshr.i8"):
         return None
@@ -538,21 +538,21 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
         block,
         generic_ops.I_Shl,
         wide,
-        (high, emit_iconst(function, wide, 8)),
+        (high, emit_iconst(block, wide, 8)),
     )
     low = emit(block, generic_ops.I_ZExt, wide, (second,))
     both = emit(block, generic_ops.I_Or, wide, (high, low))
     constant = g.int_constant(count)
     amount: Operation | Value
     if constant is not None:
-        amount = emit_iconst(function, wide, constant & 7)
+        amount = emit_iconst(block, wide, constant & 7)
     else:
         amount = emit(block, generic_ops.I_ZExt, wide, (count,))
         amount = emit(
             block,
             generic_ops.I_And,
             wide,
-            (amount, emit_iconst(function, wide, 7)),
+            (amount, emit_iconst(block, wide, 7)),
         )
     if name == "llvm.fshl.i8":
         shifted = emit(block, generic_ops.I_Shl, wide, (both, amount))
@@ -560,7 +560,7 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
             block,
             generic_ops.I_LShr,
             wide,
-            (shifted, emit_iconst(function, wide, 8)),
+            (shifted, emit_iconst(block, wide, 8)),
         )
     else:
         shifted = emit(block, generic_ops.I_LShr, wide, (both, amount))
@@ -582,7 +582,7 @@ def _compare(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs, emit_iconst(function_of(block), typ, bound)),
+        (lhs, emit_iconst(block, typ, bound)),
         pred=predicate,
     )
 
@@ -595,7 +595,7 @@ def _in_range(block: Block, value: Operation, low: int, high: int) -> Operation:
         block,
         generic_ops.I_Sub,
         typ,
-        (value, emit_iconst(function_of(block), typ, low)),
+        (value, emit_iconst(block, typ, low)),
     )
     return _compare(block, Predicate.ULT, shifted, high - low)
 
@@ -607,7 +607,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
     sign bit where a class is tested for one sign only."""
     block = value.block
-    function = function_of(block)
+    function_of(block)
     name = value.props(BuiltinCallProperties).callee_name
     if name not in ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"):
         return None
@@ -628,7 +628,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
         block,
         generic_ops.I_And,
         integer,
-        (pattern, emit_iconst(function, integer, (1 << (bits - 1)) - 1)),
+        (pattern, emit_iconst(block, integer, (1 << (bits - 1)) - 1)),
     )
 
     tests: list[Operation] = []
@@ -668,7 +668,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
             block,
             generic_ops.I_Freeze,
             boolean,
-            (emit_iconst(function, boolean, 0),),
+            (emit_iconst(block, boolean, 0),),
         )
     result = tests[0]
     for test in tests[1:]:
@@ -704,7 +704,7 @@ def expand_abs_difference(value: Operation) -> Operation | None:
     reverse = emit(block, generic_ops.I_Sub, typ, (rhs, lhs))
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
-    zero = emit_iconst(function_of(block), typ, 0)
+    zero = emit_iconst(block, typ, 0)
     condition = emit(
         block, generic_ops.I_ICmp, IntegerType(1), (reverse, zero), pred=Predicate.SLT
     )

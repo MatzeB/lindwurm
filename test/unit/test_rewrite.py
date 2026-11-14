@@ -44,7 +44,6 @@ from isel.rewrite_utils import (
     emit_iconst,
     emit_splat,
     emit_value,
-    function_of,
     replace_call,
     replace_pure,
 )
@@ -252,7 +251,7 @@ class Recreate:
             call.block,
             ops.I_Call,
             I64,
-            (emit_constant(function_of(call), callee), *g.call_arguments(call)),
+            (emit_constant(call.block, callee), *g.call_arguments(call)),
             function_type=call.props(ops.CallProperties).function_type,
             num_arguments=1,
         )
@@ -448,7 +447,7 @@ class Retarget:
         name = callee_name(call)
         self.visited.append(name)
         if name == "foo":
-            call.operands[0].set(emit_constant(function_of(call), self.target))
+            call.operands[0].set(emit_constant(call.block, self.target))
         else:
             replace_pure(call, g.call_arguments(call)[0])
         return True
@@ -628,11 +627,11 @@ def test_builders_append_to_the_block() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
     lhs, rhs = g.data_inputs(add)
-    seven = emit_iconst(function_of(add), I64, 7)
+    seven = emit_iconst(add.block, I64, 7)
     assert g.int_constant(seven) == 7
-    lanes = emit_splat(function_of(add), VectorType(I64, 2), 3)
+    lanes = emit_splat(add.block, VectorType(I64, 2), 3)
     assert g.value_type(lanes) == VectorType(I64, 2)
-    scalar = emit_splat(function_of(add), I64, 3)
+    scalar = emit_splat(add.block, I64, 3)
     assert g.int_constant(scalar) == 3
     difference = emit_value(add.block, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
     assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW

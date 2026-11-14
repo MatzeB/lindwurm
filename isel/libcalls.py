@@ -58,7 +58,7 @@ def expand_memory_intrinsic(
         block,
         generic_ops.I_Call,
         function_type.return_type,
-        (emit_constant(function_of(value), function), destination, source, length),
+        (emit_constant(value.block, function), destination, source, length),
         function_type=function_type,
         num_arguments=3,
         tail_kind=TailCallKind.NONE,

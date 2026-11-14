@@ -45,6 +45,30 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 11:25 UTC: the rewrite builders' constants back in their blocks
+
+Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
+--offsets 1 -r 1 -e '' --core any`), shared default state, the CPython
+suite's `pickle` and `unpickle` workloads. `base` is c718aa0a, the
+series of the rewrite builders before its constants moved into the entry
+block, `new` e65d9033, which moved them; both in scratch worktrees.
+
+- `pickle`: 4,627,716,587 to 4,639,222,954 (+0.25%), 4.5M of it in
+  `save` (724.4M to 728.9M). The fill constants of the `memset` calls of
+  `_pickle`, made in the entry block, became one definition in constant
+  CSE, which placement did not split again: `save` materializes it in
+  16 places instead of 14, and the registers behind them, in `save`,
+  `save_global`, `save_unicode` and `save_set`, are other ones.
+- `unpickle`: 6,018,983,119 and 6,018,988,440.
+
+With the constants of the builders in the block of the operation that
+reads them again (claude_3_pickle_constants), the 213 units of the plain
+build and the 213 of the PGO and ThinLTO build of the dispatch ledger
+(work/run-qtxfozct, work/run-ngmwize2) compile at 2813207f to the same
+assembly as at 1c4dcb20, before the series, byte for byte: the code of
+`_pickle` and the order of the constant pools of the other units are
+those of before.
+
 ## 2026-11-14 09:15 UTC: ledger of the dispatch rules, which become the default
 
 Laptop (i5-1340P), llc out of it: fable52 cdc2951a (f91f7fc2 rebased from

@@ -56,25 +56,25 @@ func @field_loop {
 //     %4:llvm<i64> = g.iconst [1]
 //     %5:llvm<i32> = g.iconst [1073741823]
 //     %6:llvm<i64> = g.iconst [30]
-//     %7:llvm<i64> = g.iconst [4294967295]
 //     g.br
 //     > ^loop %0, %1, %2
-//   ^loop(%8:state, %i:llvm<i64>, %sum:llvm<i32>):
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
 //     %lsr.shl:llvm<i64> = g.shl %i, %3
 //     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
-//     %v:llvm<i64>, %9:state = g.load [align=8, volatile=true] %scevgep, %8
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
 //     %next:llvm<i64> = g.add %i, %4
 //     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
 //     %low:llvm<i32> = g.trunc %v
 //     %masked:llvm<i32> = g.and %low, %5
 //     %subtotal:llvm<i32> = g.add %sum, %masked
 //     %shifted:llvm<i64> = g.lshr %v, %6
-//     %10:llvm<i64> = g.and %shifted, %7
+//     %9:llvm<i64> = g.iconst [4294967295]
+//     %10:llvm<i64> = g.and %shifted, %9
 //     %field:llvm<i32> = g.trunc %10
 //     %added:llvm<i32> = g.add %subtotal, %field
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %again
-//     > ^loop %9, %next, %added
-//     > ^done %9
+//     > ^loop %8, %next, %added
+//     > ^done %8
 //   ^done(%11:state):
 //     g.return
 //     > ^exit %11, %added
@@ -122,25 +122,25 @@ func @signed_field_loop {
 //     %4:llvm<i64> = g.iconst [1]
 //     %5:llvm<i32> = g.iconst [1073741823]
 //     %6:llvm<i64> = g.iconst [30]
-//     %7:llvm<i64> = g.iconst [4294967295]
 //     g.br
 //     > ^loop %0, %1, %2
-//   ^loop(%8:state, %i:llvm<i64>, %sum:llvm<i32>):
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
 //     %lsr.shl:llvm<i64> = g.shl %i, %3
 //     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
-//     %v:llvm<i64>, %9:state = g.load [align=8, volatile=true] %scevgep, %8
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
 //     %next:llvm<i64> = g.add %i, %4
 //     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
 //     %low:llvm<i32> = g.trunc %v
 //     %masked:llvm<i32> = g.and %low, %5
 //     %subtotal:llvm<i32> = g.add %sum, %masked
 //     %shifted:llvm<i64> = g.ashr %v, %6
-//     %10:llvm<i64> = g.and %shifted, %7
+//     %9:llvm<i64> = g.iconst [4294967295]
+//     %10:llvm<i64> = g.and %shifted, %9
 //     %field:llvm<i32> = g.trunc %10
 //     %added:llvm<i32> = g.add %subtotal, %field
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %again
-//     > ^loop %9, %next, %added
-//     > ^done %9
+//     > ^loop %8, %next, %added
+//     > ^done %8
 //   ^done(%11:state):
 //     g.return
 //     > ^exit %11, %added

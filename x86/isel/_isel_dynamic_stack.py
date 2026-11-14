@@ -55,7 +55,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.rewrite_utils import emit_iconst, emit_value, function_of, set_operand
+from isel.rewrite_utils import emit_iconst, emit_value, set_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from mir.mifunction import DYNAMIC_STACK, MIFunction
@@ -139,7 +139,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
                 raise ValueError("Alloca size exceeds a signed 32-bit immediate")
-            size = emit_iconst(function_of(alloca), _I64, total)
+            size = emit_iconst(alloca.block, _I64, total)
         else:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
@@ -154,7 +154,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                     _I64,
                     (
                         count,
-                        emit_iconst(function_of(alloca), _I64, element_size),
+                        emit_iconst(alloca.block, _I64, element_size),
                     ),
                 )
             rounded = emit_value(
@@ -163,7 +163,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                 _I64,
                 (
                     count,
-                    emit_iconst(function_of(alloca), _I64, STACK_ALIGNMENT - 1),
+                    emit_iconst(alloca.block, _I64, STACK_ALIGNMENT - 1),
                 ),
             )
             size = emit_value(
@@ -172,7 +172,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                 _I64,
                 (
                     rounded,
-                    emit_iconst(function_of(alloca), _I64, -STACK_ALIGNMENT),
+                    emit_iconst(alloca.block, _I64, -STACK_ALIGNMENT),
                 ),
             )
         set_operand(alloca, 0, size)

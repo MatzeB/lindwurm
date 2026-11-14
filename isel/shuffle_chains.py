@@ -58,7 +58,7 @@ _DEPTH = 16
 
 def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
     block = shuffle.block
-    function = function_of(block)
+    function_of(block)
     typ = g.value_type(shuffle.results[0])
     mask = g.vector_mask(shuffle.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or mask is None:
@@ -88,7 +88,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         [lane if isinstance(lane, Constant) else UndefValue(element) for lane in lanes],
     )
     if scalar is None:
-        replacement: Value | Operation = emit_constant(function, constant)
+        replacement: Value | Operation = emit_constant(block, constant)
     else:
         index = IntegerType(32)
         inserted = emit(
@@ -96,9 +96,9 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
             ops.I_InsertElement,
             typ,
             (
-                emit_poison(function, typ),
+                emit_poison(block, typ),
                 scalar,
-                emit_iconst(function, IntegerType(64), 0),
+                emit_iconst(block, IntegerType(64), 0),
             ),
         )
         splat = emit(
@@ -107,9 +107,9 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
             typ,
             (
                 inserted,
-                emit_poison(function, typ),
+                emit_poison(block, typ),
                 emit_constant(
-                    function,
+                    block,
                     ConstantAggregateZero(VectorType(index, typ.num_elements)),
                 ),
             ),
@@ -130,9 +130,9 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 typ,
                 (
                     splat,
-                    emit_constant(function, constant),
+                    emit_constant(block, constant),
                     emit_constant(
-                        function,
+                        block,
                         ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
                     ),
                 ),

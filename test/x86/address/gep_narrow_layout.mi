@@ -157,24 +157,24 @@ func @index32_loop {
 //   ^entry(%0:state, %p:llvm<ptr>, %count:llvm<i32>):
 //     %1:llvm<i32> = g.iconst [0]
 //     %2:llvm<i32> = g.iconst [1]
-//     %3:llvm<i64> = g.iconst [-4294967296]
-//     %4:llvm<i32> = g.iconst [1]
-//     %5:llvm<i64> = g.iconst [1]
+//     %3:llvm<i64> = g.iconst [1]
 //     g.br
 //     > ^loop %0, %1, %p
-//   ^loop(%6:state, %i:llvm<i32>, %address:llvm<ptr>):
+//   ^loop(%4:state, %i:llvm<i32>, %address:llvm<ptr>):
 //     %next:llvm<i32> = g.add %i, %2
 //     %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
-//     %7:llvm<i64> = g.ptrtoint %address
-//     %8:llvm<i64> = g.and %7, %3
-//     %9:llvm<i32> = g.trunc %7
-//     %10:llvm<i32> = g.add %9, %4
+//     %5:llvm<i64> = g.ptrtoint %address
+//     %6:llvm<i64> = g.iconst [-4294967296]
+//     %7:llvm<i64> = g.and %5, %6
+//     %8:llvm<i32> = g.trunc %5
+//     %9:llvm<i32> = g.iconst [1]
+//     %10:llvm<i32> = g.add %8, %9
 //     %11:llvm<i64> = g.zext %10
-//     %12:llvm<i64> = g.or [flags=("disjoint")] %8, %11
+//     %12:llvm<i64> = g.or [flags=("disjoint")] %7, %11
 //     %q:llvm<ptr> = g.inttoptr %12
 //     g.br [probabilities=(0x7c000000, 0x04000000)] %more
-//     > ^loop %6, %next, %q
-//     > ^exit %6
+//     > ^loop %4, %next, %q
+//     > ^exit %4
 //   ^exit(%13:state):
 //     g.return
 //     > ^abi_exit %13, %q

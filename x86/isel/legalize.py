@@ -138,8 +138,8 @@ def _legalize_float_constant(
         # +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
         return False
     entry = _float_pool_entry(function, typ, bits)
-    pointer = emit_constant(function, entry, LegalizedScalarType(PointerType(0), 64))
     block = operation.block
+    pointer = emit_constant(block, entry, LegalizedScalarType(PointerType(0), 64))
     arbitrary = Operation(ARBITRARY_STATE, block, MIOperationProperties())
     state = arbitrary.add_result(type_state)
     append_operation(block, arbitrary)

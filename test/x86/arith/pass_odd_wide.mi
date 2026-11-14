@@ -272,29 +272,29 @@ func @loop65 {
 //   ^entry(%0:state, %start:llvm<i65>, %count:llvm<i32>):
 //     %1:llvm<i32> = g.iconst [0]
 //     %2:llvm<i64> = g.iconst [1]
-//     %3:llvm<i1> = g.iconst [0]
-//     %4:llvm<i64> = g.iconst [1]
-//     %5:llvm<i64> = g.iconst [0]
-//     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i32> = g.iconst [1]
+//     %3:llvm<i64> = g.iconst [0]
+//     %4:llvm<i32> = g.iconst [1]
 //     g.br
 //     > ^loop %0, %start, %count
-//   ^loop(%8:state, %x:llvm<i65>, %n:llvm<i32>):
+//   ^loop(%5:state, %x:llvm<i65>, %n:llvm<i32>):
 //     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-//     > ^exit %8
-//     > ^body %8
-//   ^body(%9:state):
-//     %10:llvm<i64> = g.extract_integer [indices=(0)] %x
-//     %11:llvm<i64>, %12:llvm<i1> = g.add_carry %10, %2, %3
-//     %13:llvm<i64> = g.extract_integer [indices=(1)] %x
-//     %14:llvm<i64> = g.and %13, %4
-//     %15:llvm<i64>, %16:llvm<i1> = g.add_carry %14, %5, %12
-//     %17:llvm<i64> = g.and %15, %6
-//     %next:llvm<i65> = g.join_integers %11, %17
-//     %dec:llvm<i32> = g.sub %n, %7
+//     > ^exit %5
+//     > ^body %5
+//   ^body(%6:state):
+//     %7:llvm<i64> = g.extract_integer [indices=(0)] %x
+//     %8:llvm<i1> = g.iconst [0]
+//     %9:llvm<i64>, %10:llvm<i1> = g.add_carry %7, %2, %8
+//     %11:llvm<i64> = g.extract_integer [indices=(1)] %x
+//     %12:llvm<i64> = g.iconst [1]
+//     %13:llvm<i64> = g.and %11, %12
+//     %14:llvm<i64>, %15:llvm<i1> = g.add_carry %13, %3, %10
+//     %16:llvm<i64> = g.iconst [1]
+//     %17:llvm<i64> = g.and %14, %16
+//     %next:llvm<i65> = g.join_integers %9, %17
+//     %dec:llvm<i32> = g.sub %n, %4
 //     g.br
-//     > ^loop %9, %next, %dec
+//     > ^loop %6, %next, %dec
 //   ^exit(%18:state):
 //     g.return
 //     > ^abi_exit %18, %x

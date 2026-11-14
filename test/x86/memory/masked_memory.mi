@@ -54,132 +54,132 @@ func @load_first_v8i32 {
 //     %7:llvm<i1> = g.extract_element %m, %6
 //     %8:llvm<i1> = g.freeze %7
 //     %9:llvm<i32> = g.iconst [-1]
-//     %10:llvm<i32> = g.iconst [1]
-//     %11:llvm<i32> = g.iconst [-2]
-//     %12:llvm<i64> = g.iconst [4]
-//     %13:llvm<i32> = g.iconst [2]
-//     %14:llvm<i32> = g.iconst [-3]
-//     %15:llvm<i64> = g.iconst [8]
-//     %16:llvm<i32> = g.iconst [3]
-//     %17:llvm<i32> = g.iconst [-4]
-//     %18:llvm<i64> = g.iconst [12]
-//     %19:llvm<i32> = g.iconst [4]
-//     %20:llvm<i32> = g.iconst [-5]
-//     %21:llvm<i64> = g.iconst [16]
-//     %22:llvm<i32> = g.iconst [5]
-//     %23:llvm<i32> = g.iconst [-6]
-//     %24:llvm<i64> = g.iconst [20]
-//     %25:llvm<i32> = g.iconst [6]
-//     %26:llvm<i32> = g.iconst [-7]
-//     %27:llvm<i64> = g.iconst [24]
-//     %28:llvm<i32> = g.iconst [7]
-//     %29:llvm<i32> = g.iconst [-8]
-//     %30:llvm<i64> = g.iconst [28]
-//     %31:llvm<<8 x i32>> = g.poison
-//     %32:llvm<i32> = g.iconst [0]
-//     %33:llvm<i32> = g.iconst [1]
-//     %34:llvm<i32> = g.iconst [2]
-//     %35:llvm<i32> = g.iconst [3]
-//     %36:llvm<i32> = g.iconst [4]
-//     %37:llvm<i32> = g.iconst [5]
-//     %38:llvm<i32> = g.iconst [6]
-//     %39:llvm<i32> = g.iconst [7]
-//     %40:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -2, i32 -3, i32 -4, i32 -5, i32 -6, i32 -7, i32 -8>"]
-//     %41:llvm<i32> = g.iconst [4]
+//     %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -2, i32 -3, i32 -4, i32 -5, i32 -6, i32 -7, i32 -8>"]
+//     %11:llvm<i32> = g.iconst [4]
 //     g.br %8
 //     > ^masked.lane0 %0
 //     > ^masked.next0 %0, %9
-//   ^masked.lane0(%42:state):
-//     %43:llvm<i32>, %44:state = g.load [align=4] %p, %42
+//   ^masked.lane0(%12:state):
+//     %13:llvm<i32>, %14:state = g.load [align=4] %p, %12
 //     g.br
-//     > ^masked.next0 %44, %43
-//   ^masked.next0(%45:state, %46:llvm<i32>):
-//     %47:llvm<i1> = g.extract_element %m, %10
-//     %48:llvm<i1> = g.freeze %47
-//     g.br %48
-//     > ^masked.lane1 %45
-//     > ^masked.next1 %45, %11
-//   ^masked.lane1(%49:state):
-//     %50:llvm<ptr> = g.ptr_add %p, %12
-//     %51:llvm<i32>, %52:state = g.load [align=4] %50, %49
+//     > ^masked.next0 %14, %13
+//   ^masked.next0(%15:state, %16:llvm<i32>):
+//     %17:llvm<i32> = g.iconst [1]
+//     %18:llvm<i1> = g.extract_element %m, %17
+//     %19:llvm<i1> = g.freeze %18
+//     %20:llvm<i32> = g.iconst [-2]
+//     g.br %19
+//     > ^masked.lane1 %15
+//     > ^masked.next1 %15, %20
+//   ^masked.lane1(%21:state):
+//     %22:llvm<i64> = g.iconst [4]
+//     %23:llvm<ptr> = g.ptr_add %p, %22
+//     %24:llvm<i32>, %25:state = g.load [align=4] %23, %21
 //     g.br
-//     > ^masked.next1 %52, %51
-//   ^masked.next1(%53:state, %54:llvm<i32>):
-//     %55:llvm<i1> = g.extract_element %m, %13
-//     %56:llvm<i1> = g.freeze %55
-//     g.br %56
-//     > ^masked.lane2 %53
-//     > ^masked.next2 %53, %14
-//   ^masked.lane2(%57:state):
-//     %58:llvm<ptr> = g.ptr_add %p, %15
-//     %59:llvm<i32>, %60:state = g.load [align=4] %58, %57
+//     > ^masked.next1 %25, %24
+//   ^masked.next1(%26:state, %27:llvm<i32>):
+//     %28:llvm<i32> = g.iconst [2]
+//     %29:llvm<i1> = g.extract_element %m, %28
+//     %30:llvm<i1> = g.freeze %29
+//     %31:llvm<i32> = g.iconst [-3]
+//     g.br %30
+//     > ^masked.lane2 %26
+//     > ^masked.next2 %26, %31
+//   ^masked.lane2(%32:state):
+//     %33:llvm<i64> = g.iconst [8]
+//     %34:llvm<ptr> = g.ptr_add %p, %33
+//     %35:llvm<i32>, %36:state = g.load [align=4] %34, %32
 //     g.br
-//     > ^masked.next2 %60, %59
-//   ^masked.next2(%61:state, %62:llvm<i32>):
-//     %63:llvm<i1> = g.extract_element %m, %16
-//     %64:llvm<i1> = g.freeze %63
-//     g.br %64
-//     > ^masked.lane3 %61
-//     > ^masked.next3 %61, %17
-//   ^masked.lane3(%65:state):
-//     %66:llvm<ptr> = g.ptr_add %p, %18
-//     %67:llvm<i32>, %68:state = g.load [align=4] %66, %65
+//     > ^masked.next2 %36, %35
+//   ^masked.next2(%37:state, %38:llvm<i32>):
+//     %39:llvm<i32> = g.iconst [3]
+//     %40:llvm<i1> = g.extract_element %m, %39
+//     %41:llvm<i1> = g.freeze %40
+//     %42:llvm<i32> = g.iconst [-4]
+//     g.br %41
+//     > ^masked.lane3 %37
+//     > ^masked.next3 %37, %42
+//   ^masked.lane3(%43:state):
+//     %44:llvm<i64> = g.iconst [12]
+//     %45:llvm<ptr> = g.ptr_add %p, %44
+//     %46:llvm<i32>, %47:state = g.load [align=4] %45, %43
 //     g.br
-//     > ^masked.next3 %68, %67
-//   ^masked.next3(%69:state, %70:llvm<i32>):
-//     %71:llvm<i1> = g.extract_element %m, %19
-//     %72:llvm<i1> = g.freeze %71
-//     g.br %72
-//     > ^masked.lane4 %69
-//     > ^masked.next4 %69, %20
-//   ^masked.lane4(%73:state):
-//     %74:llvm<ptr> = g.ptr_add %p, %21
-//     %75:llvm<i32>, %76:state = g.load [align=4] %74, %73
+//     > ^masked.next3 %47, %46
+//   ^masked.next3(%48:state, %49:llvm<i32>):
+//     %50:llvm<i32> = g.iconst [4]
+//     %51:llvm<i1> = g.extract_element %m, %50
+//     %52:llvm<i1> = g.freeze %51
+//     %53:llvm<i32> = g.iconst [-5]
+//     g.br %52
+//     > ^masked.lane4 %48
+//     > ^masked.next4 %48, %53
+//   ^masked.lane4(%54:state):
+//     %55:llvm<i64> = g.iconst [16]
+//     %56:llvm<ptr> = g.ptr_add %p, %55
+//     %57:llvm<i32>, %58:state = g.load [align=4] %56, %54
 //     g.br
-//     > ^masked.next4 %76, %75
-//   ^masked.next4(%77:state, %78:llvm<i32>):
-//     %79:llvm<i1> = g.extract_element %m, %22
-//     %80:llvm<i1> = g.freeze %79
-//     g.br %80
-//     > ^masked.lane5 %77
-//     > ^masked.next5 %77, %23
-//   ^masked.lane5(%81:state):
-//     %82:llvm<ptr> = g.ptr_add %p, %24
-//     %83:llvm<i32>, %84:state = g.load [align=4] %82, %81
+//     > ^masked.next4 %58, %57
+//   ^masked.next4(%59:state, %60:llvm<i32>):
+//     %61:llvm<i32> = g.iconst [5]
+//     %62:llvm<i1> = g.extract_element %m, %61
+//     %63:llvm<i1> = g.freeze %62
+//     %64:llvm<i32> = g.iconst [-6]
+//     g.br %63
+//     > ^masked.lane5 %59
+//     > ^masked.next5 %59, %64
+//   ^masked.lane5(%65:state):
+//     %66:llvm<i64> = g.iconst [20]
+//     %67:llvm<ptr> = g.ptr_add %p, %66
+//     %68:llvm<i32>, %69:state = g.load [align=4] %67, %65
 //     g.br
-//     > ^masked.next5 %84, %83
-//   ^masked.next5(%85:state, %86:llvm<i32>):
-//     %87:llvm<i1> = g.extract_element %m, %25
-//     %88:llvm<i1> = g.freeze %87
-//     g.br %88
-//     > ^masked.lane6 %85
-//     > ^masked.next6 %85, %26
-//   ^masked.lane6(%89:state):
-//     %90:llvm<ptr> = g.ptr_add %p, %27
-//     %91:llvm<i32>, %92:state = g.load [align=4] %90, %89
+//     > ^masked.next5 %69, %68
+//   ^masked.next5(%70:state, %71:llvm<i32>):
+//     %72:llvm<i32> = g.iconst [6]
+//     %73:llvm<i1> = g.extract_element %m, %72
+//     %74:llvm<i1> = g.freeze %73
+//     %75:llvm<i32> = g.iconst [-7]
+//     g.br %74
+//     > ^masked.lane6 %70
+//     > ^masked.next6 %70, %75
+//   ^masked.lane6(%76:state):
+//     %77:llvm<i64> = g.iconst [24]
+//     %78:llvm<ptr> = g.ptr_add %p, %77
+//     %79:llvm<i32>, %80:state = g.load [align=4] %78, %76
 //     g.br
-//     > ^masked.next6 %92, %91
-//   ^masked.next6(%93:state, %94:llvm<i32>):
-//     %95:llvm<i1> = g.extract_element %m, %28
-//     %96:llvm<i1> = g.freeze %95
-//     g.br %96
-//     > ^masked.lane7 %93
-//     > ^masked.end %93, %29
-//   ^masked.lane7(%97:state):
-//     %98:llvm<ptr> = g.ptr_add %p, %30
-//     %99:llvm<i32>, %100:state = g.load [align=4] %98, %97
+//     > ^masked.next6 %80, %79
+//   ^masked.next6(%81:state, %82:llvm<i32>):
+//     %83:llvm<i32> = g.iconst [7]
+//     %84:llvm<i1> = g.extract_element %m, %83
+//     %85:llvm<i1> = g.freeze %84
+//     %86:llvm<i32> = g.iconst [-8]
+//     g.br %85
+//     > ^masked.lane7 %81
+//     > ^masked.end %81, %86
+//   ^masked.lane7(%87:state):
+//     %88:llvm<i64> = g.iconst [28]
+//     %89:llvm<ptr> = g.ptr_add %p, %88
+//     %90:llvm<i32>, %91:state = g.load [align=4] %89, %87
 //     g.br
-//     > ^masked.end %100, %99
-//   ^masked.end(%101:state, %102:llvm<i32>):
-//     %103:llvm<<8 x i32>> = g.insert_element %31, %46, %32
-//     %104:llvm<<8 x i32>> = g.insert_element %103, %54, %33
-//     %105:llvm<<8 x i32>> = g.insert_element %104, %62, %34
-//     %106:llvm<<8 x i32>> = g.insert_element %105, %70, %35
-//     %107:llvm<<8 x i32>> = g.insert_element %106, %78, %36
-//     %108:llvm<<8 x i32>> = g.insert_element %107, %86, %37
-//     %109:llvm<<8 x i32>> = g.insert_element %108, %94, %38
-//     %110:llvm<<8 x i32>> = g.insert_element %109, %102, %39
-//     %111:state = g.store [align=4] %110, %out, %101
+//     > ^masked.end %91, %90
+//   ^masked.end(%92:state, %93:llvm<i32>):
+//     %94:llvm<<8 x i32>> = g.poison
+//     %95:llvm<i32> = g.iconst [0]
+//     %96:llvm<<8 x i32>> = g.insert_element %94, %16, %95
+//     %97:llvm<i32> = g.iconst [1]
+//     %98:llvm<<8 x i32>> = g.insert_element %96, %27, %97
+//     %99:llvm<i32> = g.iconst [2]
+//     %100:llvm<<8 x i32>> = g.insert_element %98, %38, %99
+//     %101:llvm<i32> = g.iconst [3]
+//     %102:llvm<<8 x i32>> = g.insert_element %100, %49, %101
+//     %103:llvm<i32> = g.iconst [4]
+//     %104:llvm<<8 x i32>> = g.insert_element %102, %60, %103
+//     %105:llvm<i32> = g.iconst [5]
+//     %106:llvm<<8 x i32>> = g.insert_element %104, %71, %105
+//     %107:llvm<i32> = g.iconst [6]
+//     %108:llvm<<8 x i32>> = g.insert_element %106, %82, %107
+//     %109:llvm<i32> = g.iconst [7]
+//     %110:llvm<<8 x i32>> = g.insert_element %108, %93, %109
+//     %111:state = g.store [align=4] %110, %out, %92
 //     g.return
 //     > ^exit %111
 //   ^exit(%112:state):
@@ -217,119 +217,119 @@ func @store_first_v8i32 {
 //     %7:llvm<i32> = g.iconst [0]
 //     %8:llvm<i1> = g.extract_element %m, %7
 //     %9:llvm<i1> = g.freeze %8
-//     %10:llvm<i32> = g.iconst [0]
-//     %11:llvm<i32> = g.iconst [1]
-//     %12:llvm<i32> = g.iconst [1]
-//     %13:llvm<i64> = g.iconst [4]
-//     %14:llvm<i32> = g.iconst [2]
-//     %15:llvm<i32> = g.iconst [2]
-//     %16:llvm<i64> = g.iconst [8]
-//     %17:llvm<i32> = g.iconst [3]
-//     %18:llvm<i32> = g.iconst [3]
-//     %19:llvm<i64> = g.iconst [12]
-//     %20:llvm<i32> = g.iconst [4]
-//     %21:llvm<i32> = g.iconst [4]
-//     %22:llvm<i64> = g.iconst [16]
-//     %23:llvm<i32> = g.iconst [5]
-//     %24:llvm<i32> = g.iconst [5]
-//     %25:llvm<i64> = g.iconst [20]
-//     %26:llvm<i32> = g.iconst [6]
-//     %27:llvm<i32> = g.iconst [6]
-//     %28:llvm<i64> = g.iconst [24]
-//     %29:llvm<i32> = g.iconst [7]
-//     %30:llvm<i32> = g.iconst [7]
-//     %31:llvm<i64> = g.iconst [28]
-//     %32:llvm<i32> = g.iconst [4]
+//     %10:llvm<i32> = g.iconst [4]
 //     g.br %9
 //     > ^masked.lane0 %1
 //     > ^masked.next0 %1
-//   ^masked.lane0(%33:state):
-//     %34:llvm<i32> = g.extract_element %v, %10
-//     %35:state = g.store [align=4] %34, %p, %33
+//   ^masked.lane0(%11:state):
+//     %12:llvm<i32> = g.iconst [0]
+//     %13:llvm<i32> = g.extract_element %v, %12
+//     %14:state = g.store [align=4] %13, %p, %11
 //     g.br
-//     > ^masked.next0 %35
-//   ^masked.next0(%36:state):
-//     %37:llvm<i1> = g.extract_element %m, %11
+//     > ^masked.next0 %14
+//   ^masked.next0(%15:state):
+//     %16:llvm<i32> = g.iconst [1]
+//     %17:llvm<i1> = g.extract_element %m, %16
+//     %18:llvm<i1> = g.freeze %17
+//     g.br %18
+//     > ^masked.lane1 %15
+//     > ^masked.next1 %15
+//   ^masked.lane1(%19:state):
+//     %20:llvm<i32> = g.iconst [1]
+//     %21:llvm<i32> = g.extract_element %v, %20
+//     %22:llvm<i64> = g.iconst [4]
+//     %23:llvm<ptr> = g.ptr_add %p, %22
+//     %24:state = g.store [align=4] %21, %23, %19
+//     g.br
+//     > ^masked.next1 %24
+//   ^masked.next1(%25:state):
+//     %26:llvm<i32> = g.iconst [2]
+//     %27:llvm<i1> = g.extract_element %m, %26
+//     %28:llvm<i1> = g.freeze %27
+//     g.br %28
+//     > ^masked.lane2 %25
+//     > ^masked.next2 %25
+//   ^masked.lane2(%29:state):
+//     %30:llvm<i32> = g.iconst [2]
+//     %31:llvm<i32> = g.extract_element %v, %30
+//     %32:llvm<i64> = g.iconst [8]
+//     %33:llvm<ptr> = g.ptr_add %p, %32
+//     %34:state = g.store [align=4] %31, %33, %29
+//     g.br
+//     > ^masked.next2 %34
+//   ^masked.next2(%35:state):
+//     %36:llvm<i32> = g.iconst [3]
+//     %37:llvm<i1> = g.extract_element %m, %36
 //     %38:llvm<i1> = g.freeze %37
 //     g.br %38
-//     > ^masked.lane1 %36
-//     > ^masked.next1 %36
-//   ^masked.lane1(%39:state):
-//     %40:llvm<i32> = g.extract_element %v, %12
-//     %41:llvm<ptr> = g.ptr_add %p, %13
-//     %42:state = g.store [align=4] %40, %41, %39
+//     > ^masked.lane3 %35
+//     > ^masked.next3 %35
+//   ^masked.lane3(%39:state):
+//     %40:llvm<i32> = g.iconst [3]
+//     %41:llvm<i32> = g.extract_element %v, %40
+//     %42:llvm<i64> = g.iconst [12]
+//     %43:llvm<ptr> = g.ptr_add %p, %42
+//     %44:state = g.store [align=4] %41, %43, %39
 //     g.br
-//     > ^masked.next1 %42
-//   ^masked.next1(%43:state):
-//     %44:llvm<i1> = g.extract_element %m, %14
-//     %45:llvm<i1> = g.freeze %44
-//     g.br %45
-//     > ^masked.lane2 %43
-//     > ^masked.next2 %43
-//   ^masked.lane2(%46:state):
-//     %47:llvm<i32> = g.extract_element %v, %15
-//     %48:llvm<ptr> = g.ptr_add %p, %16
-//     %49:state = g.store [align=4] %47, %48, %46
+//     > ^masked.next3 %44
+//   ^masked.next3(%45:state):
+//     %46:llvm<i32> = g.iconst [4]
+//     %47:llvm<i1> = g.extract_element %m, %46
+//     %48:llvm<i1> = g.freeze %47
+//     g.br %48
+//     > ^masked.lane4 %45
+//     > ^masked.next4 %45
+//   ^masked.lane4(%49:state):
+//     %50:llvm<i32> = g.iconst [4]
+//     %51:llvm<i32> = g.extract_element %v, %50
+//     %52:llvm<i64> = g.iconst [16]
+//     %53:llvm<ptr> = g.ptr_add %p, %52
+//     %54:state = g.store [align=4] %51, %53, %49
 //     g.br
-//     > ^masked.next2 %49
-//   ^masked.next2(%50:state):
-//     %51:llvm<i1> = g.extract_element %m, %17
-//     %52:llvm<i1> = g.freeze %51
-//     g.br %52
-//     > ^masked.lane3 %50
-//     > ^masked.next3 %50
-//   ^masked.lane3(%53:state):
-//     %54:llvm<i32> = g.extract_element %v, %18
-//     %55:llvm<ptr> = g.ptr_add %p, %19
-//     %56:state = g.store [align=4] %54, %55, %53
+//     > ^masked.next4 %54
+//   ^masked.next4(%55:state):
+//     %56:llvm<i32> = g.iconst [5]
+//     %57:llvm<i1> = g.extract_element %m, %56
+//     %58:llvm<i1> = g.freeze %57
+//     g.br %58
+//     > ^masked.lane5 %55
+//     > ^masked.next5 %55
+//   ^masked.lane5(%59:state):
+//     %60:llvm<i32> = g.iconst [5]
+//     %61:llvm<i32> = g.extract_element %v, %60
+//     %62:llvm<i64> = g.iconst [20]
+//     %63:llvm<ptr> = g.ptr_add %p, %62
+//     %64:state = g.store [align=4] %61, %63, %59
 //     g.br
-//     > ^masked.next3 %56
-//   ^masked.next3(%57:state):
-//     %58:llvm<i1> = g.extract_element %m, %20
-//     %59:llvm<i1> = g.freeze %58
-//     g.br %59
-//     > ^masked.lane4 %57
-//     > ^masked.next4 %57
-//   ^masked.lane4(%60:state):
-//     %61:llvm<i32> = g.extract_element %v, %21
-//     %62:llvm<ptr> = g.ptr_add %p, %22
-//     %63:state = g.store [align=4] %61, %62, %60
-//     g.br
-//     > ^masked.next4 %63
-//   ^masked.next4(%64:state):
-//     %65:llvm<i1> = g.extract_element %m, %23
-//     %66:llvm<i1> = g.freeze %65
-//     g.br %66
-//     > ^masked.lane5 %64
 //     > ^masked.next5 %64
-//   ^masked.lane5(%67:state):
-//     %68:llvm<i32> = g.extract_element %v, %24
-//     %69:llvm<ptr> = g.ptr_add %p, %25
-//     %70:state = g.store [align=4] %68, %69, %67
+//   ^masked.next5(%65:state):
+//     %66:llvm<i32> = g.iconst [6]
+//     %67:llvm<i1> = g.extract_element %m, %66
+//     %68:llvm<i1> = g.freeze %67
+//     g.br %68
+//     > ^masked.lane6 %65
+//     > ^masked.next6 %65
+//   ^masked.lane6(%69:state):
+//     %70:llvm<i32> = g.iconst [6]
+//     %71:llvm<i32> = g.extract_element %v, %70
+//     %72:llvm<i64> = g.iconst [24]
+//     %73:llvm<ptr> = g.ptr_add %p, %72
+//     %74:state = g.store [align=4] %71, %73, %69
 //     g.br
-//     > ^masked.next5 %70
-//   ^masked.next5(%71:state):
-//     %72:llvm<i1> = g.extract_element %m, %26
-//     %73:llvm<i1> = g.freeze %72
-//     g.br %73
-//     > ^masked.lane6 %71
-//     > ^masked.next6 %71
-//   ^masked.lane6(%74:state):
-//     %75:llvm<i32> = g.extract_element %v, %27
-//     %76:llvm<ptr> = g.ptr_add %p, %28
-//     %77:state = g.store [align=4] %75, %76, %74
-//     g.br
-//     > ^masked.next6 %77
-//   ^masked.next6(%78:state):
-//     %79:llvm<i1> = g.extract_element %m, %29
-//     %80:llvm<i1> = g.freeze %79
-//     g.br %80
-//     > ^masked.lane7 %78
-//     > ^masked.end %78
-//   ^masked.lane7(%81:state):
-//     %82:llvm<i32> = g.extract_element %v, %30
-//     %83:llvm<ptr> = g.ptr_add %p, %31
-//     %84:state = g.store [align=4] %82, %83, %81
+//     > ^masked.next6 %74
+//   ^masked.next6(%75:state):
+//     %76:llvm<i32> = g.iconst [7]
+//     %77:llvm<i1> = g.extract_element %m, %76
+//     %78:llvm<i1> = g.freeze %77
+//     g.br %78
+//     > ^masked.lane7 %75
+//     > ^masked.end %75
+//   ^masked.lane7(%79:state):
+//     %80:llvm<i32> = g.iconst [7]
+//     %81:llvm<i32> = g.extract_element %v, %80
+//     %82:llvm<i64> = g.iconst [28]
+//     %83:llvm<ptr> = g.ptr_add %p, %82
+//     %84:state = g.store [align=4] %81, %83, %79
 //     g.br
 //     > ^masked.end %84
 //   ^masked.end(%85:state):
@@ -362,68 +362,68 @@ func @load_positive_v4f64 {
 //     %4:llvm<i1> = g.extract_element %m, %3
 //     %5:llvm<i1> = g.freeze %4
 //     %6:llvm<double> = g.fconst [0x0p+0]
-//     %7:llvm<i32> = g.iconst [1]
-//     %8:llvm<double> = g.fconst [0x0p+0]
-//     %9:llvm<i64> = g.iconst [8]
-//     %10:llvm<i32> = g.iconst [2]
-//     %11:llvm<double> = g.fconst [0x0p+0]
-//     %12:llvm<i64> = g.iconst [16]
-//     %13:llvm<i32> = g.iconst [3]
-//     %14:llvm<double> = g.fconst [0x0p+0]
-//     %15:llvm<i64> = g.iconst [24]
-//     %16:llvm<<4 x double>> = g.poison
-//     %17:llvm<i32> = g.iconst [0]
-//     %18:llvm<i32> = g.iconst [1]
-//     %19:llvm<i32> = g.iconst [2]
-//     %20:llvm<i32> = g.iconst [3]
-//     %21:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
-//     %22:llvm<i32> = g.iconst [8]
+//     %7:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+//     %8:llvm<i32> = g.iconst [8]
 //     g.br %5
 //     > ^masked.lane0 %1
 //     > ^masked.next0 %1, %6
-//   ^masked.lane0(%23:state):
-//     %24:llvm<double>, %25:state = g.load [align=8] %p, %23
+//   ^masked.lane0(%9:state):
+//     %10:llvm<double>, %11:state = g.load [align=8] %p, %9
 //     g.br
-//     > ^masked.next0 %25, %24
-//   ^masked.next0(%26:state, %27:llvm<double>):
-//     %28:llvm<i1> = g.extract_element %m, %7
-//     %29:llvm<i1> = g.freeze %28
-//     g.br %29
-//     > ^masked.lane1 %26
-//     > ^masked.next1 %26, %8
-//   ^masked.lane1(%30:state):
-//     %31:llvm<ptr> = g.ptr_add %p, %9
-//     %32:llvm<double>, %33:state = g.load [align=8] %31, %30
+//     > ^masked.next0 %11, %10
+//   ^masked.next0(%12:state, %13:llvm<double>):
+//     %14:llvm<i32> = g.iconst [1]
+//     %15:llvm<i1> = g.extract_element %m, %14
+//     %16:llvm<i1> = g.freeze %15
+//     %17:llvm<double> = g.fconst [0x0p+0]
+//     g.br %16
+//     > ^masked.lane1 %12
+//     > ^masked.next1 %12, %17
+//   ^masked.lane1(%18:state):
+//     %19:llvm<i64> = g.iconst [8]
+//     %20:llvm<ptr> = g.ptr_add %p, %19
+//     %21:llvm<double>, %22:state = g.load [align=8] %20, %18
 //     g.br
-//     > ^masked.next1 %33, %32
-//   ^masked.next1(%34:state, %35:llvm<double>):
-//     %36:llvm<i1> = g.extract_element %m, %10
-//     %37:llvm<i1> = g.freeze %36
-//     g.br %37
-//     > ^masked.lane2 %34
-//     > ^masked.next2 %34, %11
-//   ^masked.lane2(%38:state):
-//     %39:llvm<ptr> = g.ptr_add %p, %12
-//     %40:llvm<double>, %41:state = g.load [align=8] %39, %38
+//     > ^masked.next1 %22, %21
+//   ^masked.next1(%23:state, %24:llvm<double>):
+//     %25:llvm<i32> = g.iconst [2]
+//     %26:llvm<i1> = g.extract_element %m, %25
+//     %27:llvm<i1> = g.freeze %26
+//     %28:llvm<double> = g.fconst [0x0p+0]
+//     g.br %27
+//     > ^masked.lane2 %23
+//     > ^masked.next2 %23, %28
+//   ^masked.lane2(%29:state):
+//     %30:llvm<i64> = g.iconst [16]
+//     %31:llvm<ptr> = g.ptr_add %p, %30
+//     %32:llvm<double>, %33:state = g.load [align=8] %31, %29
 //     g.br
-//     > ^masked.next2 %41, %40
-//   ^masked.next2(%42:state, %43:llvm<double>):
-//     %44:llvm<i1> = g.extract_element %m, %13
-//     %45:llvm<i1> = g.freeze %44
-//     g.br %45
-//     > ^masked.lane3 %42
-//     > ^masked.end %42, %14
-//   ^masked.lane3(%46:state):
-//     %47:llvm<ptr> = g.ptr_add %p, %15
-//     %48:llvm<double>, %49:state = g.load [align=8] %47, %46
+//     > ^masked.next2 %33, %32
+//   ^masked.next2(%34:state, %35:llvm<double>):
+//     %36:llvm<i32> = g.iconst [3]
+//     %37:llvm<i1> = g.extract_element %m, %36
+//     %38:llvm<i1> = g.freeze %37
+//     %39:llvm<double> = g.fconst [0x0p+0]
+//     g.br %38
+//     > ^masked.lane3 %34
+//     > ^masked.end %34, %39
+//   ^masked.lane3(%40:state):
+//     %41:llvm<i64> = g.iconst [24]
+//     %42:llvm<ptr> = g.ptr_add %p, %41
+//     %43:llvm<double>, %44:state = g.load [align=8] %42, %40
 //     g.br
-//     > ^masked.end %49, %48
-//   ^masked.end(%50:state, %51:llvm<double>):
-//     %52:llvm<<4 x double>> = g.insert_element %16, %27, %17
-//     %53:llvm<<4 x double>> = g.insert_element %52, %35, %18
-//     %54:llvm<<4 x double>> = g.insert_element %53, %43, %19
-//     %55:llvm<<4 x double>> = g.insert_element %54, %51, %20
-//     %56:state = g.store [align=8] %55, %out, %50
+//     > ^masked.end %44, %43
+//   ^masked.end(%45:state, %46:llvm<double>):
+//     %47:llvm<<4 x double>> = g.poison
+//     %48:llvm<i32> = g.iconst [0]
+//     %49:llvm<<4 x double>> = g.insert_element %47, %13, %48
+//     %50:llvm<i32> = g.iconst [1]
+//     %51:llvm<<4 x double>> = g.insert_element %49, %24, %50
+//     %52:llvm<i32> = g.iconst [2]
+//     %53:llvm<<4 x double>> = g.insert_element %51, %35, %52
+//     %54:llvm<i32> = g.iconst [3]
+//     %55:llvm<<4 x double>> = g.insert_element %53, %46, %54
+//     %56:state = g.store [align=8] %55, %out, %45
 //     g.return
 //     > ^exit %56
 //   ^exit(%57:state):

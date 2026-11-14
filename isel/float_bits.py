@@ -18,7 +18,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties, SelectProperties
-from isel.rewrite_utils import emit, emit_iconst, function_of
+from isel.rewrite_utils import emit, emit_iconst
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 
 
@@ -52,7 +52,7 @@ def select_float_constant_bits(operation: Operation) -> bool:
     for bits in (true_bits, false_bits):
         if bits >> (integer.bits - 1):
             bits -= 1 << integer.bits
-        arms.append(emit_iconst(function_of(operation), integer, bits))
+        arms.append(emit_iconst(operation.block, integer, bits))
     hints = operation.props(SelectProperties)
     block = operation.block
     select = emit(
@@ -122,6 +122,6 @@ def store_float_constant_bits(operation: Operation, immediate_bits: int) -> bool
         bits -= 1 << width
     if not -(1 << (immediate_bits - 1)) <= bits < 1 << (immediate_bits - 1):
         return False
-    constant = emit_iconst(function_of(operation), IntegerType(width), bits)
+    constant = emit_iconst(operation.block, IntegerType(width), bits)
     operation.operands[0].set(constant)
     return True

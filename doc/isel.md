@@ -1660,13 +1660,16 @@ to the context of every later run, so a rule reads the same target in
 whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
-`isel/rewrite_utils.py` are plain functions of a block or a function.
+`isel/rewrite_utils.py` are plain functions of a block.
 `emit()` makes an operation in a block and `emit_value()` the one value
 of a pure operation. `emit_iconst()`, `emit_fconst()`, `emit_splat()`,
 `emit_undef()`, `emit_poison()` and, for any other LLVM constant,
-`emit_constant()` make constants of a function, in its entry block:
-placement puts them where they are used (doc/placement.md). The type of
-a result is its LLVM type throughout.
+`emit_constant()` make constants, in the block of the operation that reads
+them. Placement puts them where they are used (doc/placement.md), but the
+constant CSE before it merges a constant into an equal one that dominates
+it: made in the entry block, the constants of expansions in sibling blocks
+would be one value before placement, which does not always take such a
+value apart again. The type of a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
 a call. A replacement takes the name of the value it replaces unless it has
 one of its own, so a dump after lowering still says `%sum`; a number is not
