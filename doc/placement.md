@@ -40,7 +40,8 @@ saves execution; it never introduces repeated execution on one path.
 2. **CSE** (`cse_function()`, see `doc/cse.md`). Operations with the same
    opcode, properties and operands have now been hoisted into the same block,
    wherever they came from, so this is the moment to find every common
-   subexpression of the function. Before merging, predict where each operation
+   subexpression of the function. Equal constants always merge
+   (see [Constants](#constants)). For the rest, predict where each operation
    would sink separately and where their combined uses would put the survivor.
    Reject a merge if its frequency exceeds the sum of the separate frequencies,
    multiplied by `cse_frequency_factor` (default 1.0), or, without such an
@@ -55,9 +56,9 @@ saves execution; it never introduces repeated execution on one path.
    the edge. Every block on the tree path from where the operation is now down
    to that one is legal; it goes to the one with the lowest block frequency
    (`analysis/block_frequency.py`), the lowest one on a tie. An operation
-   nothing uses is removed. A constant that would go to the common
-   dominator itself may get copies below it instead (see
-   [Constants](#constants)).
+   nothing uses is removed. A constant gets a copy for each group of its
+   uses where one definition above them would run on a path that needs
+   none (see [Constants](#constants)).
 
 4. **Optional demand placement**, within the users-first sink traversal. For
    eligible computations, use the convex hull of demand blocks on the CFG with
@@ -97,56 +98,106 @@ path. Preserving demand placement through that tradeoff is separate work.
 
 ### Constants
 
-A constant, an operation without operands, that sinks to the common
-dominator of its uses runs on every path through that block, also on the
-paths that need it nowhere. A shared zero is the common case: the earlier
-constant CSE, or placement's own, gives a `return 0` on an early exit and a
-cold call's zero argument one definition, and its common dominator is the
-entry, where the fast path computes the zero for nothing. The register
-allocator rematerializes the return's zero in the return register anyway,
-since the call wanted it in another; LLVM materializes constants in each
-block that uses them.
+A constant, an operation without operands, is not a computation that
+placement has to keep single. A copy costs what the original costs, each
+copy can stand right above its uses, and the register allocator recreates
+a constant anyway wherever keeping it would cost a register. What
+placement decides for a constant is two things at once: which of its uses
+share a definition, and where each definition runs.
 
-`_split_constant()` divides the uses by the child of the common dominator
-whose dominator subtree holds them. Each group gets a copy, in the cheapest
-block from the child down to the common dominator of the group's uses (a
-loop invariant still leaves the loop). The split is taken if no path from
-one copy reaches a copy again, itself included, before it comes back to the
-dominator or ends (`_exclusive()`). Each copy then runs at most once each
-time the dominator runs, whatever the branch probabilities: never more often
-than the single definition, and less often where a path needs none. As with
-CSE's speculation check, a path leaving the dominator's region can only
-return through the dominator, and a budget bounds the searches.
+**How it arrived says nothing.** Instruction selection makes every
+machine constant in the entry block, and hoisting would take it there
+anyway. How many definitions an equal constant arrives as is an accident
+of the passes before: the early constant CSE (doc/cse.md) merges a
+constant into an equal one that dominates it, so the constants of the
+source, which LLVM-to-MIR transfer makes in the entry block, are one
+definition each, and those an expansion makes in the block it expands are
+one for each block. Placement's CSE therefore merges equal constants
+without its preview of the cost (`_PlacementCSE.constants`): every use of
+a constant reads one definition when the sites are chosen, and the choice
+is made for all of them together.
 
-Estimated frequencies alone do not decide. A cold call with a zero argument
-that loops back to a fast test whose result is another zero
-(`sqlite3BtreeDataSize`) would run both copies on that path; the estimate
-puts them below the entry, but splitting by the estimate also took apart a
-zero of zstd's `ZSTD_decompressSequences` in four, and the allocation of
-its hot loop got worse (doc/benchmark_log.md).
+It used to be made twice, with opposite leanings. CSE refused a merge
+whose definition could run on a path that needs neither of the two, and a
+split refused copies of which some path could run two. Where both
+objections held, a constant stayed as it came: one definition if it came
+as one, apart if it came apart. The constants of expansions in sibling
+blocks stayed apart, each next to its use, and a constant of the source in
+the same position stayed in the common dominator of its uses, on every
+path, for the allocator to recreate at each use behind a call. Making the
+expansions' constants in the entry block, where the constants of the
+source are, moved them from the first group to the second.
 
-A copy that is at the common dominator of its own uses is divided again the
-same way, so the uses that need a constant on one side only get it there.
-A use in the dominator itself keeps the copy there. Only a constant whose
-single definition would sit at the common dominator is considered: one
-hoisted above it, out of a loop, already runs less often than any copy
-below.
+**The sites** (`_constant_sites()`). A definition has to dominate its
+uses, so the candidates are the blocks on the dominator tree's paths from
+the entry down to the uses. Going from the uses up, a block on these
+paths either holds a definition for everything below it or leaves the
+definitions below it where they are:
 
-A constant kept at the common dominator because a path runs two of its
-uses may lose all but one of them at allocation, which rematerializes it
-where its register was taken in between: behind a call, in a loop. What
-is left then runs on every path for the use of one edge.
-`hoist_edge_moves()` puts such a definition into the edge's block after
-allocation where that edge is rare (`_sink_constants()`,
-doc/block_layout.md).
+- A block that uses the constant holds it: nothing below can do without.
+- A block with one path below it holds the definition if it runs less
+  often than what is below: a loop invariant leaves its loop, as any
+  other operation does, and otherwise the definition stays down, next to
+  its use.
+- A block where the paths to several definitions part holds one for all
+  of them if every path from it needs the constant and some path would
+  run two of the copies: if it runs less often than the definitions below
+  together, by the estimated block frequencies, and no path from it
+  reaches none of them before it comes back to the block or ends
+  (`_avoidable()`). Otherwise each part keeps its own.
+
+Below the block where its paths part, a definition therefore runs on no
+path that needs none, whatever the branch probabilities. That is the rule
+CSE has for every other operation, which must not be merged into a block
+that runs where neither of the two did (doc/cse.md, "Placement
+profitability"), and for the same reason: the static probabilities make
+error paths look likely, and a definition above a hot path and a cold one
+is paid on the hot path whatever the estimate said of the cold one. The
+search stays inside the dominance region of the block, as CSE's does, and
+a budget shared by the whole placement bounds it; once spent, the
+estimate decides alone.
+
+The cases, by what the paths below a block do:
+
+- The two sides of a branch that both need the constant get a copy each;
+  together they run exactly as often as the block above them, and each
+  holds its register for a shorter time.
+- A constant needed on an early exit and on the long path, or by a cold
+  call only, leaves the paths that need none. The shared zero is the
+  common case: a `return 0` and a cold call's zero argument had their
+  definition in the entry, where the fast path computed it for nothing.
+- Uses that follow each other on every path keep one definition above
+  the first; copies would both run.
+- Where one definition would run on some path that needs none and of the
+  copies some path would run two, the copies win. A second copy on a path
+  costs an instruction where the path uses the constant anyway, and often
+  nothing: across a call the allocator would have recreated the one
+  definition for the second use. A definition on a path that needs none
+  costs the same instruction where nothing was needed, a register down
+  to the uses, and a recreation wherever that register is taken on the
+  way. This is the one case where the earlier rules disagreed and left
+  the constant as it came.
+
+**What the allocator repairs and what it does not.** A definition far
+above its uses is not lost once it is there: the allocator drops a
+constant at no cost when it needs the register, recreates it in front of
+the next use, and removes a definition every use of which got its own
+(doc/regalloc.md, "Removing what allocation left unread"). It does not
+move a definition down. One that some path still reads directly keeps
+running on every path through its block, and where the paths join again
+the edges that lost the constant recreate it for a successor that may not
+read it, as often as the allocator's own estimate allows.
+`hoist_edge_moves()` puts such a leftover into a rare edge's block after
+allocation (`_sink_constants()`, doc/block_layout.md). The general case
+is placement's to get right; the allocator's recreations are the second
+line, and they cost an instruction each time they act.
 
 Each copy dominates its uses, so no block argument joins them, and each
 stays an operand-free definition the allocator can rematerialize. That is
-the difference from demand placement, which joins copies in block arguments
-and therefore stays off by default. Placement's CSE still merges equal
-constants where that costs no more, and the split takes them apart again
-where they are needed separately.
-`place_operations(..., split_constants=False)` keeps one definition.
+the difference from demand placement, which joins copies in block
+arguments and therefore stays off by default.
+`place_operations(..., split_constants=False)` keeps the earlier single
+definition: CSE merges equal constants only where its preview allows.
 
 Critical edges are split before placement, so an edge from a block with
 several successors to one with several predecessors starts in a block of its
@@ -314,14 +365,28 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   argument joining equivalent constant copies loses that knowledge. Accounting
   for this cost, or preserving rematerialization recipes through such joins,
   is needed before assuming every accepted plan improves final machine code.
-- **Constants where they are used.** LLVM-to-MIR transfer and
-  instruction selection still make constants and addresses in the entry
-  block; they no longer have to for CSE. The rewrite builders
-  (isel/rewrite_utils.py) make theirs in the block that reads them: the
-  constant CSE before placement merges equal constants by dominance, and
-  the constants of expansions in sibling blocks merged in the entry block
-  are not always split again (`_split_constant()`), as for the fill
-  constants of CPython's `memset` calls in `_pickle`.
+- **Constants read from memory.** A load from the constant pool or the
+  GOT has an operand, the ARBITRARY state, and is placed as one operation:
+  CSE merges two of them only where its preview allows, and what is one
+  load stays one. For these, how many definitions arrive still decides,
+  and a copy is not free of cost to judge by executions alone: next to
+  its only reader the load becomes that reader's memory operand
+  (doc/x86_placement.md), in a register it serves several.
+- **Uses on edges.** Passing a constant to a block argument takes an
+  instruction on that edge in any case, a definition made for the edge or
+  a copy of a shared one, which the allocator makes by recreating the
+  constant; so does a read in a fixed register. Such a use could leave the
+  decision to the reads that share a register, and take a definition of
+  its own where none stands above it. Measured, that moves much more code
+  than the rule above, in both directions (doc/benchmark_log.md).
+- **The price of a register.** That a definition above its uses holds a
+  register on the way down enters only where a block's paths part. A
+  constant kept across a call is recreated behind it, so one definition
+  for uses that follow each other with a call between them runs as often
+  as the copies would.
+- **The rewrite builders** (isel/rewrite_utils.py) make their constants in
+  the block that reads them, which they did for the sake of the split
+  that is gone; nothing here depends on it any more.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
 - **Selection after replaced arguments.** What read a block argument was
@@ -342,8 +407,9 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.
 - `test/x86/loops/placement_constants.mi`: zeros on both sides of an early
-  exit, one zero for a cold path that loops back, a constant every path
-  needs after a first use, and a copy split again below two exits.
+  exit, copies for a cold path that loops back, a constant every path
+  needs after a first use, copies below two exits, and one definition for
+  a constant that arrives as two.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
 - `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and

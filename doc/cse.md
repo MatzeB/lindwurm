@@ -90,9 +90,11 @@ frequency(merged placement)
 
 `place_operations()` accepts `cse_frequency_factor`, default 1.0. Equal cost
 allows CSE to save code size; larger finite factors permit extra execution
-when a caller favors size. A merged constant whose uses lie on separate
-paths below its block is copied again when it sinks
-([placement](placement.md#constants)). Factors below 1.0 are rejected. A relative tolerance
+when a caller favors size. Equal constants, operations without operands,
+merge without this check: a constant is copied again when it sinks, to
+the definitions that suit all its uses, and how many definitions it had
+before must not decide that ([placement](placement.md#constants)).
+Factors below 1.0 are rejected. A relative tolerance
 of 1e-9 handles rounding at equality. Frequencies come from the same CFG
 analysis used for sinking, computed once before CSE. It currently predicts
 branch probabilities; the comparison can also consume measured frequencies

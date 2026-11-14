@@ -8,11 +8,12 @@ though: anywhere on the path of the dominator tree from the deepest definition
 among its operands down to the nearest common dominator of its uses. This is
 the global code motion of Click's "Global Code Motion / Global Value
 Numbering": hoist everything as far as it goes, then sink it to the best block
-that is still above all uses. A constant, an operation without operands, gets
-a copy for each group of uses below the common dominator of its uses instead,
-where no path runs two copies before reaching that dominator again. When
-enabled, bounded demand placement may make copies on exclusive paths of other
-operations too, when this reduces estimated execution count.
+that is still above all uses. A constant, an operation without operands, is
+one definition for all its uses after CSE, however many it came as, and gets
+a copy for each group of its uses instead, wherever one definition above
+several groups would run on a path that needs none. When enabled, bounded
+demand placement may make copies on exclusive paths of other operations too,
+when this reduces estimated execution count.
 
 `schedule_function()` orders the operations within their blocks afterwards.
 The reasons, what is pinned and what is left to do are in doc/placement.md.
@@ -20,7 +21,6 @@ The reasons, what is pinned and what is left to do are in doc/placement.md.
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections.abc import Callable, Hashable, Iterator
 from copy import copy
 from dataclasses import dataclass, field, fields
@@ -350,6 +350,10 @@ class _PlacementCSE:
     registers: frozenset[Register]
     factor: float
     parked: frozenset[Operation] = frozenset()
+    # Whether equal constants merge without the preview: `_sink()` chooses
+    # their definitions for all their uses together (`_constant_sites()`),
+    # which must not depend on how many definitions they came as.
+    constants: bool = False
     blocks: dict[Operation, Block | None] = field(default_factory=dict, repr=False)
     # For each operation in `blocks` that sinks: the nearest common dominator
     # of its uses' blocks and whether a use needs an unspillable register.
@@ -436,6 +440,9 @@ class _PlacementCSE:
             operations.extend(_defining_operations(operation))
 
     def merge(self, existing: Operation, new: Operation) -> Operation | None:
+        if self.constants and _is_constant(existing) and _is_constant(new):
+            self.survivor_moved = False
+            return self.policy.merge(existing, new)
         first, second = self._predict(existing), self._predict(new)
         separate = sum(
             self.frequencies.frequency(block)
@@ -518,14 +525,14 @@ def _sink(
     that one will do. It goes to the one that runs least often, and to the
     lowest of several that do. As late as possible would be the wrong aim by
     itself: it takes what a loop leaves unchanged into the loop. A constant
-    that would go to the common dominator itself may be copied below it
-    instead (`_split_constant()`).
+    gets a definition for each group of its uses that one definition above
+    would not serve on every path (`_constant_sites()`).
 
     An operation nothing uses is removed; whatever is not pinned has no effect
     but its results.
     """
     visited: set[Operation] = set()
-    split_budget = [SPLIT_SEARCH_BUDGET]
+    site_budget = [SITE_SEARCH_BUDGET]
     for start_block in reversed(tree.preorder):
         for start in reversed(list(start_block.operations)):
             if start in visited:
@@ -563,23 +570,15 @@ def _sink(
                     for result in operation.results
                 )
                 best = _sink_below(early, late, unspillable, tree, frequencies)
-                if (
-                    split_constants
-                    and best is late
-                    and not unspillable
-                    and _is_constant(operation)
-                ):
-                    copies = _split_constant(
-                        operation,
-                        late,
-                        tree,
-                        frequencies,
-                        split_budget,
-                        clone_properties,
-                    )
-                    if copies is not None:
-                        visited.update(copies)
-                        continue
+                if split_constants and not unspillable and _is_constant(operation):
+                    sites = _constant_sites(operation, tree, frequencies, site_budget)
+                    if len(sites) == 1:
+                        best = sites[0][0]
+                    elif sites:
+                        copies = _copy_constant(operation, sites, clone_properties)
+                        if copies is not None:
+                            visited.update(copies)
+                            continue
                 if demand_index is not None:
                     copies = _place_demands(
                         operation,
@@ -603,11 +602,16 @@ def _sink(
                     _move(operation, best)
 
 
-# Blocks the exclusivity searches of constant splitting may visit together.
-# Beyond this, constants keep a single definition.
-SPLIT_SEARCH_BUDGET = 1_000_000
+type _Uses = list[Operand]
 
-type _Uses = list[tuple[Operand, Block]]
+# How much less often than the definitions below it a block has to run to
+# hold one definition for them: sums of estimated frequencies that describe
+# the same paths differ by rounding.
+_SITE_TOLERANCE = 1e-9
+
+# Blocks the searches for a path without a definition may visit in one
+# placement. Beyond this, the estimated frequencies decide alone.
+SITE_SEARCH_BUDGET = 1_000_000
 
 
 def _is_constant(operation: Operation) -> bool:
@@ -626,120 +630,126 @@ def _is_constant(operation: Operation) -> bool:
     )
 
 
-def _split_constant(
+def _constant_sites(
     operation: Operation,
-    late: Block,
     tree: DominatorTree[Block],
     frequencies: BlockFrequencyInfo[Block],
     budget: list[int],
-    clone_properties: CloneProperties,
-) -> list[Operation] | None:
-    """Copy a constant into the subtrees below `late`, the common dominator of
-    its uses, where that does not make it run more often; move it into the
-    first of them and return the copies, or None to leave it alone.
+) -> list[tuple[Block, _Uses]]:
+    """The blocks to define constant `operation` in, each with the uses its
+    definition serves, in preorder of the dominator tree; none if a use is
+    unreachable.
 
-    Each subtree of the dominator tree below a block that has uses gets a copy,
-    in the cheapest block between the subtree's root and the common dominator
-    of those uses, if no path runs two of the copies before it reaches the
-    block again (`_exclusive()`): then they never run more often than one
-    copy in the block, whatever the branch probabilities. A copy at the
-    common dominator of its uses is split again the same way. Copies need no
-    block arguments, since each dominates its uses, and stay rematerializable
-    for register allocation, which a join of copies would not.
+    Below the block of `operation`, only the blocks on the dominator tree's
+    paths to the uses matter. From the uses up, each either holds a
+    definition for everything below it or leaves the definitions below where
+    they are:
+
+    - a block that uses the constant holds it;
+    - a block with one path below it holds the definition if it runs less
+      often, as any operation leaves a loop, and otherwise leaves it down;
+    - a block where the paths to several definitions part holds one for all
+      of them if it runs less often than they do together and no path from
+      it avoids them all (`_avoidable()`): if every path needs the constant
+      and some path would run two of the copies.
+
+    A definition then runs on no path that needs none, below the block where
+    the paths part, whatever the branch probabilities: the rule CSE has for
+    every other operation (`_speculates()`). `budget` bounds the searches.
     """
-    uses: _Uses = []
+    early = operation.block
+    own: dict[Block, _Uses] = {}
+    children: dict[Block, list[Block]] = {}
+    linked: set[Block] = set()
     for result in operation.results:
         for use in result.uses:
             block = _use_block(use)
             if not tree.is_reachable(block):
-                return None
-            uses.append((use, block))
-    final: list[tuple[Block, _Uses]] = []
-    work = [(late, uses)]
-    while work:
-        top, top_uses = work.pop()
-        split = _split_sites(top, top_uses, tree, frequencies, budget)
-        if split is None:
-            final.append((top, top_uses))
-            continue
-        for site, site_late, site_uses in split:
-            if site is site_late:
-                work.append((site, site_uses))
-            else:
-                final.append((site, site_uses))
-    if len(final) == 1:
-        return None
-    properties_copies = [clone_properties(operation) for _ in final[1:]]
-    if any(properties is None for properties in properties_copies):
-        return None
-    if final[0][0] is not operation.block:
-        _move(operation, final[0][0])
-    copies: list[Operation] = []
-    for (site, site_uses), properties in zip(final[1:], properties_copies, strict=True):
-        assert isinstance(properties, MIOperationProperties)
-        clone = _clone(operation, site, properties)
-        copies.append(clone)
-        for use, _ in site_uses:
-            use.set(clone.results[use.value.number])
-    if DEBUG:
-        print(
-            f"Split {_describe(operation)}: "
-            + ", ".join(get_value_name(site) or "<unnamed>" for site, _ in final)
-        )
-    return copies
-
-
-def _split_sites(
-    top: Block,
-    uses: _Uses,
-    tree: DominatorTree[Block],
-    frequencies: BlockFrequencyInfo[Block],
-    budget: list[int],
-) -> list[tuple[Block, Block, _Uses]] | None:
-    """The blocks below `top` to copy a constant with `uses` into, one for each
-    child of `top` in the dominator tree with uses below it: the cheapest from
-    the child down to the common dominator of those uses, that common
-    dominator, and the uses. None where a copy at `top` is better."""
-    children = tree.nodes[top].children
-    starts = [child.pre for child in children]
-    groups: dict[Block, _Uses] = {}
-    for use, block in uses:
-        if block is top:
-            return None
-        child = children[bisect_right(starts, tree.nodes[block].pre) - 1]
-        groups.setdefault(child.node, []).append((use, block))
-    if len(groups) < 2:
-        return None
-    sites: list[tuple[Block, Block, _Uses]] = []
-    for child, child_uses in groups.items():
-        child_late = _common_dominator([block for _, block in child_uses], tree)
-        site = _sink_below(child, child_late, False, tree, frequencies)
-        sites.append((site, child_late, child_uses))
-    if _exclusive(top, [site for site, _, _ in sites], tree, budget):
-        return sites
-    return None
-
-
-def _exclusive(
-    top: Block, sites: list[Block], tree: DominatorTree[Block], budget: list[int]
-) -> bool:
-    """Whether no path from one of `sites`, which `top` dominates, reaches one
-    of them again, itself included, before `top` or the function's end: then
-    copies at the sites run at most once for each time `top` runs. False once
-    `budget` is spent.
-
-    A path that leaves the dominance region of `top` can only come back
-    through `top`, so the search stays inside that region."""
-    targets = set(sites)
-    seen: set[Block] = set()
-    stack = list(sites)
+                return []
+            if block in own:
+                own[block].append(use)
+                continue
+            own[block] = [use]
+            while block is not early and block not in linked:
+                linked.add(block)
+                parent = tree.immediate_dominator(block)
+                assert parent is not None
+                children.setdefault(parent, []).append(block)
+                block = parent
+    # Preorder, with the children as the dominator tree has them, whatever
+    # order the uses came in.
+    order: list[Block] = []
+    stack = [early]
     while stack:
         block = stack.pop()
-        for successor in successor_blocks(block):
+        order.append(block)
+        below = children.get(block)
+        if below is not None:
+            below.sort(key=lambda child: tree.nodes[child].pre, reverse=True)
+            stack.extend(below)
+    cost: dict[Block, float] = {}
+    holds: set[Block] = set()
+    for block in reversed(order):
+        frequency = frequencies.frequency(block)
+        if block in own:
+            cost[block] = frequency
+            holds.add(block)
+            continue
+        below = children[block]
+        copies = sum(cost[child] for child in below)
+        if frequency < copies * (1.0 - _SITE_TOLERANCE) and (
+            len(below) == 1
+            or not _avoidable(block, _sites_below(block, children, holds), tree, budget)
+        ):
+            cost[block] = frequency
+            holds.add(block)
+        else:
+            cost[block] = copies
+    sites: list[tuple[Block, _Uses]] = []
+    for block in order:
+        # In preorder, what a site serves follows it directly.
+        if sites and tree.dominates(sites[-1][0], block):
+            sites[-1][1].extend(own.get(block, ()))
+        elif block in holds:
+            sites.append((block, list(own.get(block, ()))))
+    return sites
+
+
+def _sites_below(
+    top: Block, children: dict[Block, list[Block]], holds: set[Block]
+) -> list[Block]:
+    """The highest blocks below `top` that hold a definition."""
+    sites: list[Block] = []
+    stack = list(children[top])
+    while stack:
+        block = stack.pop()
+        if block in holds:
+            sites.append(block)
+        else:
+            stack.extend(children[block])
+    return sites
+
+
+def _avoidable(
+    top: Block, sites: list[Block], tree: DominatorTree[Block], budget: list[int]
+) -> bool:
+    """Whether a path from `top`, which dominates `sites`, reaches none of
+    them before `top` again or the function's end: whether a definition at
+    `top` would run where none of those at `sites` does. False once `budget`
+    is spent.
+
+    A path that leaves the dominance region of `top` can only come back
+    through `top`, so leaving it already decides."""
+    seen = {top, *sites}
+    stack = [top]
+    while stack:
+        block = stack.pop()
+        successors = successor_blocks(block)
+        if not successors:
+            return True
+        for successor in successors:
             if successor is top or not tree.dominates(top, successor):
-                continue
-            if successor in targets:
-                return False
+                return True
             if successor in seen:
                 continue
             budget[0] -= 1
@@ -747,7 +757,40 @@ def _exclusive(
                 return False
             seen.add(successor)
             stack.append(successor)
-    return True
+    return False
+
+
+def _copy_constant(
+    operation: Operation,
+    sites: list[tuple[Block, _Uses]],
+    clone_properties: CloneProperties,
+) -> list[Operation] | None:
+    """Move constant `operation` to the first of `sites`, several blocks
+    with the uses to serve from each, and make a copy for each of the
+    others; the copies, or None if the target declines to copy it.
+
+    Copies need no block arguments, since each dominates its uses, and stay
+    rematerializable for register allocation, which a join of copies would
+    not.
+    """
+    properties_copies = [clone_properties(operation) for _ in sites[1:]]
+    if any(properties is None for properties in properties_copies):
+        return None
+    if sites[0][0] is not operation.block:
+        _move(operation, sites[0][0])
+    copies: list[Operation] = []
+    for (site, uses), properties in zip(sites[1:], properties_copies, strict=True):
+        assert isinstance(properties, MIOperationProperties)
+        clone = _clone(operation, site, properties)
+        copies.append(clone)
+        for use in uses:
+            use.set(clone.results[use.value.number])
+    if DEBUG:
+        print(
+            f"Split {_describe(operation)}: "
+            + ", ".join(get_value_name(site) or "<unnamed>" for site, _ in sites)
+        )
+    return copies
 
 
 def _clone(
@@ -999,6 +1042,7 @@ def place_operations(
             unspillable_registers,
             cse_frequency_factor,
             parked=parked,
+            constants=split_constants,
             reconsider=reconsider,
         )
         cse_function(
