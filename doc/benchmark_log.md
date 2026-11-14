@@ -45,6 +45,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 09:15 UTC: ledger of the dispatch rules, which become the default
+
+Laptop (i5-1340P), llc out of it: fable52 cdc2951a (f91f7fc2 rebased from
+ac9f149f) in a frozen worktree, `base=llpc` against
+`exp=llpc@--regalloc-experiment=dispatch-read-frequency@...=dispatch-drops-recipes@...=dispatch-use-share`,
+`--march native`, shared default state. 14a8a297 makes `exp` the default.
+Scripts, logs, JSON and the per-function listings in
+`~/bench_reports_keep/fable52_dispatch_ledger` (`ledger.sh`, `counts.sh`,
+`timed_cpython.sh`, `sum.py`, `cycles.py`).
+
+Unchanged programs:
+
+- llvm-test-suite, every size, compiled and checked: all 290 programs
+  pass with both, and their 1,643 assembly files are the same byte for
+  byte. They were not timed against themselves. Compile time summed
+  7,051 s and 7,113 s (+0.9%, the largest units ClamAV 490 and 531,
+  tramp3d 400 and 378, sqlite3 335 and 344, under varying load).
+- SPEC subset train (403.gcc, 445.gobmk's eight, 456.hmmer,
+  462.libquantum; 11 workloads): the same executables, 543,794,811,000
+  executed instructions with both.
+- zstd's four workloads and the function kernels (43 workloads): the same
+  executables, 1,259,048,730,481 executed instructions with both.
+
+CPython, all 26 workloads, outputs checked, all ok:
+
+- Executed instructions (DynamoRIO), without a profile: 189.387G to
+  181.058G (-4.40%), every workload fewer, from unpickle -0.07% to
+  unpack-tuple -10.37%. With `--pgo train --lto thin`: 185.820G to
+  164.306G (-11.58%), from unpickle -0.23% to unpack-tuple -23.44%.
+- `_PyEval_EvalFrameDefault` is shorter in every workload: -9.1% to
+  -15.0% without a profile, -1.9% to -27.3% with. Of 214,344 function
+  and workload pairs, 236 execute more without a profile, 56,260
+  instructions in sum, and 213 with, 26,561 in sum: dict and set lookups
+  (`unicodekeys_lookup_unicode` +10,021 of 27M at most, `PyDict_SetItem`
+  +3,369 of 10M), which follow the executable's path.
+- Cycles, `perf stat` on a pinned performance core, offsets 0/16/32/48,
+  three runs each, quiet machine (other agents held): without a profile
+  geomean exp/base 0.972 (instructions 0.958, branch misses 1.002); 16
+  workloads below 0.99, the others within 1%: json_loads 1.008, unpickle
+  1.004, pickle 1.004, regex_dna 1.001 at the top, unpack-tuple 0.833,
+  unpack-list 0.872, scimark-sor 0.937 at the bottom. With
+  `--pgo train --lto thin` geomean 0.914 (instructions 0.894, branch
+  misses 0.984); 20 below 0.99, the others within 1%: unpickle 1.002 at
+  the top, scimark-sor 0.804, richards 0.822, go 0.845, unpack-tuple
+  0.849 at the bottom. unpack-list moves most with the offset: 0.967
+  with the profile at 0.772 of the instructions.
+- No workload is more than 1% slower in either mode.
+
 ## 2026-11-14 01:31 UTC: CPython's dispatch under PGO and ThinLTO, three allocator experiments
 
 Laptop (i5-1340P), DynamoRIO instruction counts only (`-e ''`),

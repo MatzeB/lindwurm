@@ -22,17 +22,6 @@ both targets, frozen addresses and the ordering/sharing boundaries. The
 dated round-leads entry in `doc/benchmark_log.md` records the instruction
 evidence and the separate `_sre` build blocker.
 
-- **Dispatch inputs needed by only some handlers, medium/large effort.**
-  Before each indirect jump, llpc reloads the tagged None/True/False values
-  from frame slots, rematerializes `_PyRuntime` and `_PyEval_ConversionFuncs`
-  with LEA, and zeroes a register. The hot STORE_FAST_STORE_FAST path needs
-  none of these values. The llc loop does not perform that dispatch setup.
-  Inspect demand placement and per-target value delivery before changing
-  eviction costs: eagerly satisfying the union of handler inputs is the
-  problem, and these RBP-relative accesses are actual frame-slot reads.
-  Avoid globally hoisting every constant or treating LEA as inherently worse
-  than ADD; replacing one arithmetic instruction with another does not
-  remove the extra executions.
 - **Dispatch copy `mov r32,eax; mov rax,rsi`, small effort.** The Genoa
   round of the plain build (`codex11_cpython_leads`) found 69 sites in the
   evaluator where the zero-extended opcode goes through EAX into RSI before
@@ -42,8 +31,10 @@ evidence and the separate `_sre` build blocker.
   changes layout; check local placement before calling it a gain. Other
   single-site controls (DEC for ADD -1, float spill width, digit-load
   order, memo addressing) were neutral, so do not expect the evaluator's
-  extra instructions to be cycles. scimark-sor stays 6% slower at every
-  offset without a local cause found.
+  extra instructions to be cycles. scimark-sor was 6% slower at every
+  offset there; the dispatch rules of 2026-11-14 (doc/regalloc_ideas.md,
+  "Dispatches under a profile") take that much off its cycles on the
+  laptop, and Genoa has to confirm.
 - **Decode-to-dispatch copies, medium effort.** After loading the next
   opcode, llpc copies the shifted argument through one register and uses
   another temporary to exchange the argument and Python-stack-pointer
@@ -3812,9 +3803,12 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
 ## PGO and ThinLTO: where llpc loses more than llc (2026-11-13)
 
 Under `--pgo train --lto thin` llc gains more than llpc on CPython and Doom
-(doc/benchmark_log.md, "PGO and ThinLTO against llc on Genoa"). Leads: the
-frame loads, stores and LEAs of `_PyEval_EvalFrameDefault` after the larger
-inlining (CPython unpack-tuple, unpack-list, scimark-sor, go), ackermann's
+(doc/benchmark_log.md, "PGO and ThinLTO against llc on Genoa"). The frame
+loads, stores and LEAs of `_PyEval_EvalFrameDefault` were its dispatch
+(doc/regalloc_ideas.md, "Dispatches under a profile"); what is left
+there: the dispatch block stores an argument it keeps in a register into
+its slot every round, where a store in front of the calls that need the
+copy would do, and the cycles on Genoa are to be measured. Leads: ackermann's
 argument stored and reloaded around its recursive call where llc keeps the
 decremented value in a callee-saved register (one instruction and a
 store-to-load forward per call are left), pathfinder (1.41 against 1.02
