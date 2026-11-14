@@ -1046,6 +1046,40 @@ Also left from this comparison:
   the CPU has `TuningFastImm16` or the function is optimized for size; a
   `pmovmskb` result is extended already.
 
+## Round leads: llvm-test-suite programs behind llc
+
+From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
+`doc/benchmark_log.md`). Ordered by cycles lost; the first two are cheap.
+
+- **Load before the memory-add in min-plus cells, small effort.**
+  Polybench `floyd-warshall`: llpc orders load A, add-memory, load B, compare,
+  cmov, store; llc issues the independent load B first. Swapping them in a
+  copy of the binary gains 9% with equal layout. Add a latency-aware
+  ready-load tie-break to `scheduler/schedule.py` and keep it through
+  `scheduler/pressure.py` under the same pressure budget. The reducer
+  `min_plus` of the report shows the order; test aliasing among the three
+  pointers and the store order.
+- **Independent divide started late, small effort.** `Misc/flops-7`: the
+  scalar FMA/divide independent of the packed reduction starts after it;
+  starting it first recovers 1.2% of 6.4%. Give divide latency to the
+  ready-operation choice without reassociating, keeping the flops-6/8
+  pressure guards. The rest of the gap is open (see "FMA ties versus
+  scheduling" below).
+- **ZMM work split into YMM, large effort.** IRSmk, JM `lencod` (gather
+  packing, narrow-lane preparation) and PAQ8p `Mixer::p` (widen, multiply,
+  pack expansion): native 512-bit arithmetic and memory legalization where
+  the target has it, not spills alone.
+- **Equal-instruction losses, unproven causes.** ReedSolomon (`rsdec_204`
+  remainder and table-update chain; do not undo the multiply combine for
+  instruction count), SIBsim4 (packed fields extracted early into the
+  scalar reject path, with `link_msps`), siod (branch folding in `envlookup`
+  against `leval_if` save traffic), 8b10b (caller overhead and boolean
+  selection), enc-3des (repeated table bases, byte extraction copies).
+- **Masks.** TSVC Searching-dbl: two movemask halves plus shift/or/test
+  where a k-mask test would do; Expansion s253 and nbench `DoAssignIteration`
+  use the AVX2 maskmov fallback; CrossingThresholds scalar scatter keeps many
+  carried addresses live.
+
 ## Scheduling against a loop-carried register
 
 Misc/pi's loop carries a float in XMM0. Once its comparisons feed `sbb`

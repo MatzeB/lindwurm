@@ -45,6 +45,32 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 23:28 UTC: llvm-test-suite programs more than 2% behind llc, causes
+
+codex11 on vultr-1 (EPYC Genoa), llpc 1770b696 against llc 23.1.0, plain
+build, native march, offsets 0/16/32/48, three runs each. Report, CSVs and
+reducers in `~/bench_reports_keep/codex11_llvm_ts_leads`.
+
+- All 290 programs pass with both compilers. 68 are above 1.02 (36 clean at
+  every offset, 19 still flagged by load or SMT, 13 not above 1.02 at all
+  offsets); the 15 largest clean ones outside the documented topics got
+  per-function sampling, counters and dynamic/static diffs.
+- Observed extra cycles by cause (G, whole run, not a promise): scheduling
+  11.4 (floyd-warshall, flops-7); vector width and legalization 8.8 (IRSmk
+  1.231, lencod 1.181, paq8p 1.123); ReedSolomon dependency chain 1.0;
+  masked vector legalization 0.8 (TSVC Expansion, nbench); SIBsim4 packed
+  fields 0.7; CrossingThresholds scatter addresses 0.6; siod 0.25; 8b10b
+  0.23; enc-3des 0.22; Searching-dbl mask reduction 0.13.
+- Fixed-layout binary-copy controls (instructions, lengths, branch targets
+  fixed): floyd-warshall, an independent load issued before the memory-add
+  in 20 min-plus cells, -9.1% cycles at every offset (-8.6% to -9.5%), for
+  a program 1.168 over llc with instructions equal (1.0005). flops-7, the
+  independent FMA/divide started before the packed subtraction chain,
+  -1.2% of its 6.4% gap.
+- Not yet attributed: 36 further programs (lame 1.66, HACCKernels 1.50,
+  Puzzle 1.27, security-sha 1.22, Perm 1.21, cjpeg, mpeg2decode, puzzle,
+  gsm; most flagged provisional).
+
 ## 2026-11-14 22:29 UTC: the dispatch header's registers at the handler tails
 
 Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
