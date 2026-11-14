@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.abi_extensions import ABIExtension, ExtensionKind
@@ -254,11 +254,11 @@ def _constrain_result(
 
 
 def _extend_argument(
-    anchor: Operation, value: Value, extension: ABIExtension | None
+    block: Block, value: Value, extension: ABIExtension | None
 ) -> Value:
     if extension is None:
         return value
-    return extend_before(anchor, value, extension.kind, extension.extent_bits)
+    return extend_before(block, value, extension.kind, extension.extent_bits)
 
 
 def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
@@ -298,7 +298,7 @@ def _returns(function: MIFunction, plan: ABIPlan) -> bool:
     for edge in exit_block.ins:
         edge.operands[1].set(
             _extend_argument(
-                edge.source.terminator(),
+                edge.source,
                 edge.operands[1].value,
                 plan.return_extension,
             )
@@ -336,7 +336,7 @@ def _calls(plan: ABIPlan) -> None:
         ):
             assert isinstance(register, Register)
             operand = call.operands[index]
-            operand.set(_extend_argument(call, operand.value, extension))
+            operand.set(_extend_argument(call.block, operand.value, extension))
             constraints[index] = FixedRegisterOperand(register)
         if convention.return_values:
             assert call.results

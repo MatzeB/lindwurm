@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Block, Operation, OperationName, Value
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
@@ -39,7 +39,7 @@ from .rewrite import (
     rewrite_operation,
     rewrites_of,
 )
-from .rewrite_utils import append_operation
+from .rewrite_utils import emit_iconst, emit_value, function_of
 
 
 def legalize_scalar_types(
@@ -170,57 +170,40 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
     return False
 
 
-def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> Value:
+def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value:
+    """`value` of carrier `typ` with the bits above its source type cleared,
+    for an operation of `block`."""
     assert isinstance(typ.source_type, IntegerType)
-    block = anchor.block
+    function = function_of(block)
+    low_bits = (1 << typ.source_type.bits) - 1
     constant = g.int_constant(value)
     if constant is not None:
-        folded = Operation(
-            ops.I_IConst,
-            block,
-            ops.IConstProperties(constant & ((1 << typ.source_type.bits) - 1)),
-        )
-        result = folded.add_result(typ)
-        append_operation(block, folded)
-        return result
-    mask = Operation(
-        ops.I_IConst,
+        return emit_iconst(function, typ, constant & low_bits)
+    carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
+    mask = emit_iconst(function, carrier, low_bits)
+    return emit_value(
         block,
-        ops.IConstProperties((1 << typ.source_type.bits) - 1),
-    )
-    mask_result = mask.add_result(
-        LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
-    )
-    truncate = Operation(
         ops.I_And,
-        block,
-        ops.BinOpProperties(operation_bits=typ.carrier_bits),
+        typ,
+        (value, mask),
+        properties=ops.BinOpProperties(operation_bits=typ.carrier_bits),
     )
-    truncate.add_operand(value)
-    truncate.add_operand(mask_result)
-    normalized = truncate.add_result(typ)
-    append_operation(block, mask)
-    append_operation(block, truncate)
-    return normalized
 
 
-def extend_before(
-    anchor: Operation, value: Value, kind: ExtensionKind, width: int
-) -> Value:
+def extend_before(block: Block, value: Value, kind: ExtensionKind, width: int) -> Value:
+    """`value` extended by `kind` to `width` bits in `block`, unless its
+    bits above its type are known to be so already."""
     if known_extended(value, kind, width):
         return value
-    block = anchor.block
     name = ops.I_SExt if kind is ExtensionKind.SIGN else ops.I_ZExt
-    extension = Operation(
-        name,
-        block,
-        ops.CastProperties(operation_bits=width),
-    )
-    extension.add_operand(value)
     # Legalization has run: the result is a carrier of its own width.
-    result = extension.add_result(LegalizedScalarType(IntegerType(width), width))
-    append_operation(block, extension)
-    return result
+    return emit_value(
+        block,
+        name,
+        LegalizedScalarType(IntegerType(width), width),
+        (value,),
+        properties=ops.CastProperties(operation_bits=width),
+    )
 
 
 def _legalize_binary(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
@@ -279,7 +262,7 @@ def _legalize_compare(ctx: ScalarLegalizationContext, operation: Operation) -> b
             else ExtensionKind.ZERO
         )
         for operand in operation.operands:
-            operand.set(extend_before(operation, operand.value, kind, width))
+            operand.set(extend_before(operation.block, operand.value, kind, width))
     operation.properties = replace(properties, operation_bits=width)
     return True
 
@@ -331,7 +314,7 @@ def _legalize_store(ctx: ScalarLegalizationContext, operation: Operation) -> boo
             value, ExtensionKind.ZERO, width
         ):
             operation.operands[Store.OP_value].set(
-                _masked_value(operation, value, value_type)
+                _masked_value(operation.block, value, value_type)
             )
     operation.properties = replace(properties, memory_bits=width)
     return True

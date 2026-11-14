@@ -10,7 +10,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
     LegalizedScalarType,
-    LLVMSourceProperties,
 )
 from isel.legalize import (
     SCALAR_LEGALIZATION_RULES,
@@ -18,7 +17,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import append_operation
+from isel.rewrite_utils import append_operation, emit_constant
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -139,12 +138,10 @@ def _legalize_float_constant(
         # +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
         return False
     entry = _float_pool_entry(function, typ, bits)
+    pointer = emit_constant(function, entry, LegalizedScalarType(PointerType(0), 64))
     block = operation.block
-    address = Operation(ops.I_Global, block, LLVMSourceProperties(entry))
-    pointer = address.add_result(LegalizedScalarType(PointerType(0), 64))
     arbitrary = Operation(ARBITRARY_STATE, block, MIOperationProperties())
     state = arbitrary.add_result(type_state)
-    append_operation(block, address)
     append_operation(block, arbitrary)
     # Keep the data result identity, including its current type and uses.
     operation.name = ops.I_Load

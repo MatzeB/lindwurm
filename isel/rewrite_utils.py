@@ -40,6 +40,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
+    LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
     constant_operation_name,
@@ -62,10 +63,18 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, type_state
 
 
+def _result_type(
+    typ: Type | LegalizedScalarType,
+) -> LLVMValueType | LegalizedScalarType:
+    """The MIR type of a result of LLVM type `typ`; a carrier that scalar
+    legalization chose is one already."""
+    return typ if isinstance(typ, LegalizedScalarType) else LLVMValueType(typ)
+
+
 def emit_value(
     block: Block,
     name: OperationName,
-    typ: Type,
+    typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     **attributes: Any,
 ) -> Value:
@@ -81,32 +90,42 @@ def function_of(where: Block | Operation) -> MIFunction:
 
 
 def _emit_constant(
-    function: MIFunction, name: OperationName, typ: Type, properties: object
+    function: MIFunction,
+    name: OperationName,
+    typ: Type | LegalizedScalarType,
+    properties: object,
 ) -> Value:
     """A constant of `function`, in its entry block: the constants of the
     source are there too, it dominates every use, and placement moves it
     to its uses (doc/placement.md, "Constants")."""
     entry = function.entry()
     operation = Operation(name, entry, properties)
-    result = operation.add_result(LLVMValueType(typ))
+    result = operation.add_result(_result_type(typ))
     append_operation(entry, operation)
     return result
 
 
-def emit_constant(function: MIFunction, constant: Constant) -> Value:
+def emit_constant(
+    function: MIFunction,
+    constant: Constant,
+    carrier: LegalizedScalarType | None = None,
+) -> Value:
     """The LLVM constant `constant`, by the opcode that defines it
     (`constant_operation_name()`): I_IConst, I_FConst, I_UndefValue,
-    I_PoisonValue, I_Global, I_ThreadLocal or I_Constant."""
+    I_PoisonValue, I_Global, I_ThreadLocal or I_Constant; of its own type,
+    or in `carrier` after scalar legalization."""
     return _emit_constant(
         function,
         constant_operation_name(constant),
-        constant.type,
+        constant.type if carrier is None else carrier,
         constant_properties(constant),
     )
 
 
-def emit_iconst(function: MIFunction, typ: IntegerType, value: int) -> Value:
-    """The integer `value` of type `typ`."""
+def emit_iconst(
+    function: MIFunction, typ: IntegerType | LegalizedScalarType, value: int
+) -> Value:
+    """The integer `value` of type `typ`, or of a carrier of one."""
     return _emit_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
 
 
@@ -193,7 +212,7 @@ def replace_call(original: Operation, call: Operation) -> None:
 def emit(
     block: Block,
     name: OperationName,
-    typ: Type,
+    typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     *,
     state: Value | None = None,
@@ -203,7 +222,8 @@ def emit(
 ) -> Operation:
     """Make an operation in `block`.
 
-    `typ` is the LLVM type of the result; `typ_void` makes none. Its
+    `typ` is the LLVM type of the result, or after scalar legalization the
+    carrier of one (LegalizedScalarType); `typ_void` makes none. Its
     properties are `properties`, a record of its opcode's properties type,
     or else those `attributes` state and the defaults of its opcode.
     `source` is an operation whose record the new one starts from where
@@ -231,7 +251,7 @@ def emit(
     for value in operands:
         operation.add_operand(g.result_value(value))
     if typ is not typ_void:
-        operation.add_result(LLVMValueType(typ))
+        operation.add_result(_result_type(typ))
     if state is not None:
         operation.add_operand(state)
         operation.add_result(type_state)
