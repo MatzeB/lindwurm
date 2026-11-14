@@ -978,6 +978,7 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     benchmark = bench.Benchmark("input", ll)
     args = Namespace(build=state, events=("cycles",), repeat=3, remeasure_perf=False)
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
     perf_calls: list[int] = []
     profile_calls: list[int] = []
     disturbed = [0.01]
@@ -1065,6 +1066,7 @@ def test_failed_perf_is_not_cached(
     benchmark = bench.Benchmark("input", ll)
     args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
     monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0, True))
     with pytest.raises(bench.PerfUnavailableError):
         bench.cached_perf(benchmark, exe, args, "", None)
@@ -1087,6 +1089,7 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
     monkeypatch.setattr(bench, "git_version", lambda _root: commit[0])
     monkeypatch.setattr(bench, "compiler_identity", lambda _root: {"source": commit[0]})
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
 
     def compile_assembly(_config: object, _ll: Path, out: Path) -> None:
         compilations.append(commit[0])
@@ -1751,6 +1754,7 @@ def test_only_fresh_perf_holds_timing_lock(
     benchmark = bench.Benchmark("input", ll)
     args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
     calls = []
 
     def perf(*_args: object) -> tuple[list[dict[str, float]], float, bool]:
