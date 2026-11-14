@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from ir.ir import KEEP, Operation, Type, Value
+from ir.ir import KEEP, Operation, Value
 from mir.registers import Register
 
 from .arbitrary import arbitrary_state
@@ -19,11 +19,6 @@ from .mioperation import (
 from .mistate import type_state
 from .stack_model import StackModel
 from .traits import UNSCHEDULED
-
-
-@dataclass(slots=True)
-class StackAddressType(Type):
-    pass
 
 
 @dataclass(slots=True, eq=False)
