@@ -29,6 +29,7 @@ def expand_memory_intrinsic(
     spaces, or lengths wider than size_t; those require different lowering.
     The target must provide a C library implementing the named routine.
     """
+    block = value.block
     if value.name is not generic_ops.I_BuiltinCall:
         return None
     routine = memory_intrinsic_routine(value, size_type.bits)
@@ -43,16 +44,18 @@ def expand_memory_intrinsic(
 
     destination, source, length = arguments[:3]
     if routine == "memset" and int_type.bits > 8:
-        source = emit(value.block, generic_ops.I_ZExt, int_type, (source,))
+        source = emit(block, generic_ops.I_ZExt, int_type, (source,))
 
     if length_type.bits < size_type.bits:
-        length = emit(value.block, generic_ops.I_ZExt, size_type, (length,))
+        length = emit(block, generic_ops.I_ZExt, size_type, (length,))
 
     parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
-    function = declare_function(value, routine, function_type, pointer_type)
+    function = declare_function(
+        function_of(value), routine, function_type, pointer_type
+    )
     call = emit(
-        value.block,
+        block,
         generic_ops.I_Call,
         function_type.return_type,
         (emit_constant(function_of(value), function), destination, source, length),

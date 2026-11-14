@@ -272,12 +272,12 @@ def move_operation(operation: Value | Operation, block: Block) -> None:
 
 
 def declare_function(
-    anchor: Operation,
+    function: MIFunction,
     name: str,
     function_type: FunctionType,
     pointer_type: PointerType | None = None,
 ) -> Function:
-    """The external function `name` that a call made at `anchor` targets.
+    """The external function `name` that a call made in `function` targets.
 
     It is the declaration in the data of the module that holds the
     function, which gets one if it has none, so that the call names it in
@@ -285,8 +285,7 @@ def declare_function(
     such data, or where the data declares the name otherwise, it is a
     declaration of its own.
     """
-    function = anchor.block.parent
-    module = getattr(function, "module", None)
+    module = function.module
     data = module.data if module is not None else None
     existing = data.symbols.get(name) if data is not None else None
     if isinstance(existing, Function) and existing.value_type == function_type:

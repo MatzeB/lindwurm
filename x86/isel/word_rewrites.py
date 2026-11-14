@@ -158,6 +158,7 @@ def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
     at registration, separately. Selection retains its call-free loop cost
     gate so the register control word is hoisted without call preservation.
     """
+    block = operation.block
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType) or typ.bits != 32:
         return False
@@ -171,12 +172,12 @@ def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
     ):
         return False
     source, amount = g.data_inputs(g.operation(shifted))
-    if not _competing_word_mask(source, operation.block):
+    if not _competing_word_mask(source, block):
         return False
     start = g.int_constant(amount)
     if start is None or not 0 < start <= wide.bits - typ.bits:
         return False
-    loop = ctx.loops().node2loop.get(operation.block)
+    loop = ctx.loops().node2loop.get(block)
     if loop is None or loop.depth == 0:
         return False
     while loop.parent is not None and loop.parent.depth > 0:
@@ -184,8 +185,8 @@ def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if not _call_free_loop(loop):
         return False
     mask = emit_iconst(function_of(operation), wide, (1 << typ.bits) - 1)
-    field = emit_value(operation.block, ops.I_And, wide, (shifted, mask))
-    result = emit_value(operation.block, ops.I_Trunc, typ, (field,))
+    field = emit_value(block, ops.I_And, wide, (shifted, mask))
+    result = emit_value(block, ops.I_Trunc, typ, (field,))
     replace_pure(operation, result)
     return True
 

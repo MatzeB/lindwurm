@@ -57,6 +57,7 @@ def rewrite_load_window(
     operation: Operation, layout: DataLayout, policy: DisambiguationPolicy
 ) -> bool:
     """Replace a shifted packed input with a loaded lane-zero prefix."""
+    block = operation.block
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or typ.num_elements < 2:
         return False
@@ -75,8 +76,8 @@ def rewrite_load_window(
         or packed_load is None
         or not unordered_load(scalar_load)
         or not unordered_load(packed_load)
-        or scalar_load.block is not operation.block
-        or packed_load.block is not operation.block
+        or scalar_load.block is not block
+        or packed_load.block is not block
         or g.value_type(prefix) != element
         or g.value_type(packed) != typ
     ):
@@ -96,7 +97,7 @@ def rewrite_load_window(
     ):
         return False
     load = emit(
-        operation.block,
+        block,
         ops.I_Load,
         typ,
         (pointer,),
@@ -106,7 +107,7 @@ def rewrite_load_window(
     output = load.add_result(type_state)
     original = state_result(packed_load)
     users = tuple(original.uses)
-    joined = join_states(operation.block, (original, output))
+    joined = join_states(block, (original, output))
     for use in users:
         use.set(joined)
     replace_pure(operation, load.results[0])

@@ -422,14 +422,14 @@ def _widths(ctx: _Context, group: list[Value]) -> None:
 
 
 def _emit(
-    anchor: Operation,
+    block: Block,
     name: OperationName,
     typ: Type,
     inputs: list[Value],
     attributes: dict[str, object] | None = None,
 ) -> Value:
     attrs: dict[str, Any] = dict(attributes or {})
-    operation = emit(anchor.block, name, typ, inputs, **attrs)
+    operation = emit(block, name, typ, inputs, **attrs)
     properties = operation.properties
     if (
         isinstance(
@@ -450,22 +450,20 @@ def _emit(
     return operation.results[0]
 
 
-def _constant(anchor: Operation, constant: Constant) -> Value:
-    return emit_constant(function_of(anchor), constant)
+def _constant(block: Block, constant: Constant) -> Value:
+    return emit_constant(function_of(block), constant)
 
 
-def _splat(anchor: Operation, lanes: int, bits: int, number: int) -> Value:
+def _splat(block: Block, lanes: int, bits: int, number: int) -> Value:
     element = IntegerType(bits)
     value = ConstantInt(element, number)
-    return _constant(
-        anchor, ConstantVector(VectorType(element, lanes), [value] * lanes)
-    )
+    return _constant(block, ConstantVector(VectorType(element, lanes), [value] * lanes))
 
 
-def _integer_constant(anchor: Operation, lanes: list[bool | None], bits: int) -> Value:
+def _integer_constant(block: Block, lanes: list[bool | None], bits: int) -> Value:
     element = IntegerType(bits)
     return _constant(
-        anchor,
+        block,
         ConstantVector(
             VectorType(element, len(lanes)),
             [
@@ -478,18 +476,18 @@ def _integer_constant(anchor: Operation, lanes: list[bool | None], bits: int) ->
     )
 
 
-def _at_definition(ctx: _Context, value: Value) -> Operation:
-    """An anchor in the block for what all readers of mask `value` share:
-    the one that defines its integer mask, which dominates every reader;
-    the block of the first reader need not dominate the others."""
-    return value_block(ctx.new[value]).terminator()
+def _at_definition(ctx: _Context, value: Value) -> Block:
+    """The block for what all readers of mask `value` share: the one that
+    defines its integer mask, which dominates every reader; the block of
+    the first reader need not dominate the others."""
+    return value_block(ctx.new[value])
 
 
-def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
+def _mask(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     """`value`, a mask of the group or a constant one, as `bits`-bit lanes."""
     lanes = _constant_mask(value) if _is_constant(value) else None
     if lanes is not None:
-        return _integer_constant(anchor, lanes, bits)
+        return _integer_constant(block, lanes, bits)
     key = (value, bits)
     if key in ctx.converted:
         return ctx.converted[key]
@@ -511,31 +509,31 @@ def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
     return result
 
 
-def _not(anchor: Operation, mask: Value) -> Value:
+def _not(block: Block, mask: Value) -> Value:
     typ = g.value_type(mask)
     assert isinstance(typ, VectorType)
     assert isinstance(typ.element_type, IntegerType)
-    ones = _splat(anchor, typ.num_elements, typ.element_type.bits, -1)
-    return _emit(anchor, ops.I_Xor, typ, [mask, ones])
+    ones = _splat(block, typ.num_elements, typ.element_type.bits, -1)
+    return _emit(block, ops.I_Xor, typ, [mask, ones])
 
 
-def _blend(anchor: Operation, mask: Value, a: Value, b: Value) -> Value:
+def _blend(block: Block, mask: Value, a: Value, b: Value) -> Value:
     """`(mask & a) | (~mask & b)`, with simpler forms for zero or all-ones
     operands."""
     typ = g.value_type(a)
     a_lanes = _constant_mask_int(a)
     b_lanes = _constant_mask_int(b)
     if b_lanes == "zero":
-        return _emit(anchor, ops.I_And, typ, [mask, a])
+        return _emit(block, ops.I_And, typ, [mask, a])
     if a_lanes == "zero":
-        return _emit(anchor, ops.I_And, typ, [_not(anchor, mask), b])
+        return _emit(block, ops.I_And, typ, [_not(block, mask), b])
     if a_lanes == "ones":
-        return _emit(anchor, ops.I_Or, typ, [mask, b])
+        return _emit(block, ops.I_Or, typ, [mask, b])
     if b_lanes == "ones":
-        return _emit(anchor, ops.I_Or, typ, [_not(anchor, mask), a])
-    taken = _emit(anchor, ops.I_And, typ, [mask, a])
-    other = _emit(anchor, ops.I_And, typ, [_not(anchor, mask), b])
-    return _emit(anchor, ops.I_Or, typ, [taken, other])
+        return _emit(block, ops.I_Or, typ, [_not(block, mask), a])
+    taken = _emit(block, ops.I_And, typ, [mask, a])
+    other = _emit(block, ops.I_And, typ, [_not(block, mask), b])
+    return _emit(block, ops.I_Or, typ, [taken, other])
 
 
 def _constant_mask_int(value: Value) -> str | None:
@@ -566,47 +564,47 @@ def _make(ctx: _Context, value: Value) -> None:
     name = owner.name
     inputs = g.data_inputs(owner)
     if name in (ops.I_ICmp, ops.I_FCmp):
-        ctx.new[value] = _emit(owner, ops.I_SExt, mask_type, [value])
+        ctx.new[value] = _emit(owner.block, ops.I_SExt, mask_type, [value])
         return
     ctx.dead.append(owner)
     if name is ops.I_Trunc:
         low = _emit(
-            owner,
+            owner.block,
             ops.I_And,
             mask_type,
-            [inputs[0], _splat(owner, typ.num_elements, width, 1)],
+            [inputs[0], _splat(owner.block, typ.num_elements, width, 1)],
         )
-        zero = _splat(owner, typ.num_elements, width, 0)
-        ctx.new[value] = _emit(owner, ops.I_Sub, mask_type, [zero, low])
+        zero = _splat(owner.block, typ.num_elements, width, 0)
+        ctx.new[value] = _emit(owner.block, ops.I_Sub, mask_type, [zero, low])
     elif name in _MASK_LOGIC:
-        operands = [_mask(ctx, owner, v, width) for v in inputs]
-        ctx.new[value] = _emit(owner, name, mask_type, operands)
+        operands = [_mask(ctx, owner.block, v, width) for v in inputs]
+        ctx.new[value] = _emit(owner.block, name, mask_type, operands)
     elif name is ops.I_Select:
-        c, a, b = (_mask(ctx, owner, v, width) for v in inputs)
-        ctx.new[value] = _blend(owner, c, a, b)
+        c, a, b = (_mask(ctx, owner.block, v, width) for v in inputs)
+        ctx.new[value] = _blend(owner.block, c, a, b)
     elif name is ops.I_ShuffleVector:
-        a, b = (_mask(ctx, owner, v, width) for v in inputs[:2])
-        ctx.new[value] = _emit(owner, name, mask_type, [a, b, inputs[2]])
+        a, b = (_mask(ctx, owner.block, v, width) for v in inputs[:2])
+        ctx.new[value] = _emit(owner.block, name, mask_type, [a, b, inputs[2]])
     elif name is ops.I_InsertElement:
-        element = _emit(owner, ops.I_SExt, IntegerType(width), [inputs[1]])
+        element = _emit(owner.block, ops.I_SExt, IntegerType(width), [inputs[1]])
         ctx.new[value] = _emit(
-            owner,
+            owner.block,
             name,
             mask_type,
-            [_mask(ctx, owner, inputs[0], width), element, inputs[2]],
+            [_mask(ctx, owner.block, inputs[0], width), element, inputs[2]],
         )
     else:
         raise AssertionError(f"no integer form for mask {name.name}")
 
 
-def _call(anchor: Operation, name: str, typ: Type, arguments: list[Value]) -> Value:
+def _call(block: Block, name: str, typ: Type, arguments: list[Value]) -> Value:
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
-    callee = declare_function(anchor, name, function_type)
+    callee = declare_function(function_of(block), name, function_type)
     return _emit(
-        anchor,
+        block,
         ops.I_BuiltinCall,
         typ,
-        [_constant(anchor, callee), *arguments],
+        [_constant(block, callee), *arguments],
         {
             "function_type": function_type,
             "num_arguments": len(arguments),
@@ -615,7 +613,7 @@ def _call(anchor: Operation, name: str, typ: Type, arguments: list[Value]) -> Va
     )
 
 
-def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
+def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     """An `iN` (N the lanes, at most 64) of the mask's lanes, lane 0 lowest,
     from the target's `movmsk` on each 128-bit chunk. Each pair of chunks
     joins in 32 bits first, `movmsk(lo) | movmsk(hi) << lanes`, the result
@@ -630,7 +628,7 @@ def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Val
     movmsk = ctx.target.movmsk(target_width)
     assert movmsk is not None
     name, operand_type = movmsk
-    mask = _mask(ctx, anchor, value, target_width)
+    mask = _mask(ctx, block, value, target_width)
     per_chunk = 128 // target_width
     result_type = IntegerType(bits)
     parts: list[Value] = []
@@ -643,72 +641,73 @@ def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Val
             for i in range(per_chunk)
         ]
         chunk = _emit(
-            anchor,
+            block,
             ops.I_ShuffleVector,
             VectorType(IntegerType(target_width), per_chunk),
             [
                 mask,
-                _constant(anchor, PoisonValue(g.value_type(mask))),
+                _constant(block, PoisonValue(g.value_type(mask))),
                 _constant(
-                    anchor,
+                    block,
                     ConstantVector(VectorType(IntegerType(32), per_chunk), indices),
                 ),
             ],
         )
         if g.value_type(chunk) != operand_type:
-            chunk = _emit(anchor, ops.I_BitCast, operand_type, [chunk])
-        part = _call(anchor, name, IntegerType(32), [chunk])
+            chunk = _emit(block, ops.I_BitCast, operand_type, [chunk])
+        part = _call(block, name, IntegerType(32), [chunk])
         if count < per_chunk:
             part = _emit(
-                anchor,
+                block,
                 ops.I_And,
                 IntegerType(32),
-                [part, _int(anchor, 32, (1 << count) - 1)],
+                [part, _int(block, 32, (1 << count) - 1)],
             )
         if first // per_chunk % 2:
             high = _emit(
-                anchor, ops.I_Shl, IntegerType(32), [part, _int(anchor, 32, per_chunk)]
+                block, ops.I_Shl, IntegerType(32), [part, _int(block, 32, per_chunk)]
             )
-            parts[-1] = _emit(anchor, ops.I_Or, IntegerType(32), [parts[-1], high])
+            parts[-1] = _emit(block, ops.I_Or, IntegerType(32), [parts[-1], high])
         else:
             parts.append(part)
     result: Value | None = None
     for n, part in enumerate(parts):
         if bits != 32:
             part = _emit(
-                anchor, ops.I_ZExt if bits > 32 else ops.I_Trunc, result_type, [part]
+                block, ops.I_ZExt if bits > 32 else ops.I_Trunc, result_type, [part]
             )
         if n:
             part = _emit(
-                anchor,
+                block,
                 ops.I_Shl,
                 result_type,
-                [part, _int(anchor, bits, 2 * per_chunk * n)],
+                [part, _int(block, bits, 2 * per_chunk * n)],
             )
         result = (
             part
             if result is None
-            else _emit(anchor, ops.I_Or, result_type, [result, part])
+            else _emit(block, ops.I_Or, result_type, [result, part])
         )
     assert result is not None
     return result
 
 
-def _int(anchor: Operation, bits: int, number: int) -> Value:
+def _int(block: Block, bits: int, number: int) -> Value:
     if number >= 1 << (bits - 1):
         number -= 1 << bits
-    return _constant(anchor, ConstantInt(IntegerType(bits), number))
+    return _constant(block, ConstantInt(IntegerType(bits), number))
 
 
 def _read(ctx: _Context, user: Operation, value: Value) -> None:
     """Replace `user`, reading mask `value` and making no mask; a masked
     access reads the integer mask instead."""
+    block = user.block
     name = user.name
     if name is ops.I_BuiltinCall and masked_kind(user) is not None:
         *_, typ = masked_parts(user)
         bits = _data_bits(ctx, typ)
         assert bits is not None
-        set_masked_mask(user, _mask(ctx, user, value, bits))
+        set_masked_mask(user, _mask(ctx, block, value, bits))
         return
     inputs = g.data_inputs(user)
     result = user.results[0]
@@ -721,21 +720,21 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         integer = VectorType(IntegerType(bits), typ.num_elements)
         a, b = inputs[1:]
         if typ != integer:
-            a = _emit(user, ops.I_BitCast, integer, [a])
-            b = _emit(user, ops.I_BitCast, integer, [b])
-        replacement = _blend(user, _mask(ctx, user, value, bits), a, b)
+            a = _emit(block, ops.I_BitCast, integer, [a])
+            b = _emit(block, ops.I_BitCast, integer, [b])
+        replacement = _blend(block, _mask(ctx, block, value, bits), a, b)
         if typ != integer:
-            replacement = _emit(user, ops.I_BitCast, typ, [replacement])
+            replacement = _emit(block, ops.I_BitCast, typ, [replacement])
     elif name in (ops.I_ZExt, ops.I_SExt):
         assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
         bits = typ.element_type.bits
-        replacement = _mask(ctx, user, value, bits)
+        replacement = _mask(ctx, block, value, bits)
         if name is ops.I_ZExt:
             replacement = _emit(
-                user,
+                block,
                 ops.I_And,
                 typ,
-                [replacement, _splat(user, typ.num_elements, bits, 1)],
+                [replacement, _splat(block, typ.num_elements, bits, 1)],
             )
     elif name is ops.I_ExtractElement:
         # The lane's sign bit from the mask's sign bits, which every extract
@@ -750,45 +749,48 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         assert index is not None
         if index:
             word = _emit(
-                user, ops.I_LShr, IntegerType(bits), [word, _int(user, bits, index)]
+                block,
+                ops.I_LShr,
+                IntegerType(bits),
+                [word, _int(block, bits, index)],
             )
-        replacement = _emit(user, ops.I_Trunc, typ_i1, [word])
+        replacement = _emit(block, ops.I_Trunc, typ_i1, [word])
     elif name is ops.I_BitCast:
         assert isinstance(typ, IntegerType)
-        replacement = _sign_bits(ctx, user, value, max(typ.bits, 8))
+        replacement = _sign_bits(ctx, block, value, max(typ.bits, 8))
         if g.value_type(replacement) != typ:
-            replacement = _emit(user, ops.I_Trunc, typ, [replacement])
+            replacement = _emit(block, ops.I_Trunc, typ, [replacement])
     else:
         assert name is ops.I_BuiltinCall
         kind = user.props(BuiltinCallProperties).callee_name.split(".")[3]
         vector = g.value_type(value)
         assert isinstance(vector, VectorType)
         lanes = vector.num_elements
-        folded = _fold_chunks(ctx, user, value, kind) if kind != "xor" else None
+        folded = _fold_chunks(ctx, block, value, kind) if kind != "xor" else None
         if folded is not None:
             value, lanes = folded
         bits = max(8, 1 << (lanes - 1).bit_length())
-        word = _sign_bits(ctx, user, value, bits)
+        word = _sign_bits(ctx, block, value, bits)
         word_type = IntegerType(bits)
         if kind == "or":
             replacement = _emit(
-                user,
+                block,
                 ops.I_ICmp,
                 typ_i1,
-                [word, _int(user, bits, 0)],
+                [word, _int(block, bits, 0)],
                 {"pred": Predicate.NE},
             )
         elif kind == "and":
             replacement = _emit(
-                user,
+                block,
                 ops.I_ICmp,
                 typ_i1,
-                [word, _int(user, bits, (1 << lanes) - 1)],
+                [word, _int(block, bits, (1 << lanes) - 1)],
                 {"pred": Predicate.EQ},
             )
         else:
-            count = _call(user, f"llvm.ctpop.i{bits}", word_type, [word])
-            replacement = _emit(user, ops.I_Trunc, typ_i1, [count])
+            count = _call(block, f"llvm.ctpop.i{bits}", word_type, [word])
+            replacement = _emit(block, ops.I_Trunc, typ_i1, [count])
     replace_uses_with(result, replacement)
     # A reduction orders nothing: what came after it follows what came before.
     states = [r for r in user.results if r.type is type_state]
@@ -800,7 +802,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
 
 
 def _fold_chunks(
-    ctx: _Context, anchor: Operation, value: Value, kind: str
+    ctx: _Context, block: Block, value: Value, kind: str
 ) -> tuple[Value, int] | None:
     """For an `or` or `and` reduction of a mask wider than a register: its
     128-bit chunks or-ed or and-ed together into one, whose sign bits answer
@@ -811,20 +813,20 @@ def _fold_chunks(
     per_chunk = 128 // width
     if typ.num_elements <= per_chunk or typ.num_elements % per_chunk:
         return None
-    mask = _mask(ctx, anchor, value, width)
+    mask = _mask(ctx, block, value, width)
     chunk_type = VectorType(IntegerType(width), per_chunk)
     index_type = IntegerType(32)
     result: Value | None = None
     for first in range(0, typ.num_elements, per_chunk):
         chunk = _emit(
-            anchor,
+            block,
             ops.I_ShuffleVector,
             chunk_type,
             [
                 mask,
-                _constant(anchor, PoisonValue(g.value_type(mask))),
+                _constant(block, PoisonValue(g.value_type(mask))),
                 _constant(
-                    anchor,
+                    block,
                     ConstantVector(
                         VectorType(index_type, per_chunk),
                         [ConstantInt(index_type, first + i) for i in range(per_chunk)],
@@ -836,7 +838,7 @@ def _fold_chunks(
             chunk
             if result is None
             else _emit(
-                anchor,
+                block,
                 ops.I_Or if kind == "or" else ops.I_And,
                 chunk_type,
                 [result, chunk],
@@ -844,7 +846,7 @@ def _fold_chunks(
         )
     assert result is not None
     # A new mask of the same width, for _sign_bits() to read.
-    folded = _emit(anchor, ops.I_Freeze, chunk_type, [result])
+    folded = _emit(block, ops.I_Freeze, chunk_type, [result])
     ctx.width[folded] = width
     ctx.new[folded] = folded
     return folded, per_chunk
@@ -876,13 +878,18 @@ def _constant_selects(ctx: _Context) -> bool:
                 integer = VectorType(IntegerType(bits), typ.num_elements)
                 x, y = a, b
                 if typ != integer:
-                    x = _emit(operation, ops.I_BitCast, integer, [x])
-                    y = _emit(operation, ops.I_BitCast, integer, [y])
+                    x = _emit(operation.block, ops.I_BitCast, integer, [x])
+                    y = _emit(operation.block, ops.I_BitCast, integer, [y])
                 replacement = _blend(
-                    operation, _integer_constant(operation, lanes, bits), x, y
+                    operation.block,
+                    _integer_constant(operation.block, lanes, bits),
+                    x,
+                    y,
                 )
                 if typ != integer:
-                    replacement = _emit(operation, ops.I_BitCast, typ, [replacement])
+                    replacement = _emit(
+                        operation.block, ops.I_BitCast, typ, [replacement]
+                    )
             replace_uses_with(operation.results[0], replacement)
             for operand in operation.operands:
                 operand.clear()
@@ -927,8 +934,7 @@ def lower_vector_masks(
         assert isinstance(argument.owner, Block)
         for edge in argument.owner.ins:
             passed = edge.operands[argument.number].value
-            anchor = edge.source.terminator()
-            edge.add_operand(_mask(ctx, anchor, passed, ctx.width[argument]))
+            edge.add_operand(_mask(ctx, edge.source, passed, ctx.width[argument]))
     readers: list[tuple[Operation, Value]] = []
     for value in members:
         for use in list(value.uses):

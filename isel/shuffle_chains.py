@@ -57,6 +57,8 @@ _DEPTH = 16
 
 
 def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
+    block = shuffle.block
+    function = function_of(block)
     typ = g.value_type(shuffle.results[0])
     mask = g.vector_mask(shuffle.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or mask is None:
@@ -86,28 +88,28 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         [lane if isinstance(lane, Constant) else UndefValue(element) for lane in lanes],
     )
     if scalar is None:
-        replacement: Value | Operation = emit_constant(function_of(shuffle), constant)
+        replacement: Value | Operation = emit_constant(function, constant)
     else:
         index = IntegerType(32)
         inserted = emit(
-            shuffle.block,
+            block,
             ops.I_InsertElement,
             typ,
             (
-                emit_poison(function_of(shuffle), typ),
+                emit_poison(function, typ),
                 scalar,
-                emit_iconst(function_of(shuffle), IntegerType(64), 0),
+                emit_iconst(function, IntegerType(64), 0),
             ),
         )
         splat = emit(
-            shuffle.block,
+            block,
             ops.I_ShuffleVector,
             typ,
             (
                 inserted,
-                emit_poison(function_of(shuffle), typ),
+                emit_poison(function, typ),
                 emit_constant(
-                    function_of(shuffle),
+                    function,
                     ConstantAggregateZero(VectorType(index, typ.num_elements)),
                 ),
             ),
@@ -123,14 +125,14 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 for n, lane in enumerate(lanes)
             ]
             replacement = emit(
-                shuffle.block,
+                block,
                 ops.I_ShuffleVector,
                 typ,
                 (
                     splat,
-                    emit_constant(function_of(shuffle), constant),
+                    emit_constant(function, constant),
                     emit_constant(
-                        function_of(shuffle),
+                        function,
                         ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
                     ),
                 ),

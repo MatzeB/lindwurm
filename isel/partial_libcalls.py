@@ -101,7 +101,7 @@ _INTRINSICS: dict[str, tuple[Type, str]] = {
 def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
     """The call of the square root intrinsic, ordered after nothing."""
     function_type = FunctionType(typ, (typ,), False)
-    declaration = declare_function(call, intrinsic, function_type)
+    declaration = declare_function(function_of(call), intrinsic, function_type)
     (argument,) = g.call_arguments(call)
     target = emit_constant(function_of(call), declaration)
     operation = emit(
@@ -159,7 +159,8 @@ def rewrite_sqrt_libcall(
     if not call_writes_memory(call):
         function_type = g.call_properties(call).function_type
         target = emit_constant(
-            function_of(call), declare_function(call, intrinsic, function_type)
+            function_of(call),
+            declare_function(function_of(call), intrinsic, function_type),
         )
         call.operands[0].set(target)
         specialize_call(call)

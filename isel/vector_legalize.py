@@ -1138,7 +1138,7 @@ def _masked_part(
     assert isinstance(part_type, VectorType)
     mask_piece = _get_piece(ctx, mask, number)
     name, function_type = masked_signature(anchor, part_type, g.value_type(mask_piece))
-    callee = declare_function(anchor, name, function_type)
+    callee = declare_function(function_of(anchor), name, function_type)
     address = _address(ctx, anchor, pointer, offset)
     arguments = (
         [_get_piece(ctx, stored, number), address] if stored is not None else [address]
@@ -1645,7 +1645,7 @@ def _scalar_call(
     if not lanewise:
         attributes["argument_attributes"] = ()
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
-    callee = declare_function(anchor, name, function_type)
+    callee = declare_function(function_of(anchor), name, function_type)
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
@@ -3039,26 +3039,27 @@ def _shift_abs(operation: Operation) -> Operation:
     has it where no min/max does. The input is frozen, as the three uses
     must see the same choice of an undefined lane. A minimum lane stays
     itself, which is right whether or not it is poison."""
+    block = operation.block
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
     argument = g.call_arguments(operation)[0]
     x: Value | Operation = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else emit(operation.block, ops.I_Freeze, typ, (argument,))
+        else emit(block, ops.I_Freeze, typ, (argument,))
     )
     bits = typ.element_type.bits
     count = ConstantVector(
         typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
     )
     sign = emit(
-        operation.block,
+        block,
         ops.I_AShr,
         typ,
         (x, emit_constant(function_of(operation), count)),
     )
-    flipped = emit(operation.block, ops.I_Xor, typ, (x, sign))
-    return emit(operation.block, ops.I_Sub, typ, (flipped, sign))
+    flipped = emit(block, ops.I_Xor, typ, (x, sign))
+    return emit(block, ops.I_Sub, typ, (flipped, sign))
 
 
 _MINMAX_PREDICATES = {
@@ -3075,6 +3076,7 @@ def _compare_select_minmax(operation: Operation) -> Operation:
     operation nor a cheaper equivalent is legal. Non-constant inputs are
     frozen, so that the compare and the select see the same choice of an
     undefined lane, as in the scalar expansion (`expand_minmax()`)."""
+    block = operation.block
     kind = operation.props(BuiltinCallProperties).callee_name.split(".")[1]
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
@@ -3083,16 +3085,16 @@ def _compare_select_minmax(operation: Operation) -> Operation:
         if g.matches(argument, ops.I_Constant):
             inputs.append(argument)
         else:
-            inputs.append(emit(operation.block, ops.I_Freeze, typ, (argument,)))
+            inputs.append(emit(block, ops.I_Freeze, typ, (argument,)))
     a, b = inputs
     condition = emit(
-        operation.block,
+        block,
         ops.I_ICmp,
         VectorType(IntegerType(1), typ.num_elements),
         (a, b),
         pred=_MINMAX_PREDICATES[kind],
     )
-    return emit(operation.block, ops.I_Select, typ, (condition, a, b))
+    return emit(block, ops.I_Select, typ, (condition, a, b))
 
 
 def _shuffle_reduction(
@@ -3105,6 +3107,8 @@ def _shuffle_reduction(
     apart into its halves, which the operation combines, as LLVM's type
     legalization splits the reduction (`SplitVecOp_VECREDUCE()`); the
     vectors of a legal type keep their width."""
+    block = operation.block
+    function = function_of(block)
     kind = operation.props(BuiltinCallProperties).callee_name.split(".")[3]
     (vector,) = g.call_arguments(operation)
     typ = g.value_type(vector)
@@ -3120,15 +3124,13 @@ def _shuffle_reduction(
             half = VectorType(typ.element_type, width)
             lower, upper = (
                 emit(
-                    operation.block,
+                    block,
                     ops.I_ShuffleVector,
                     half,
                     (
                         value,
-                        emit_poison(function_of(operation), typ),
-                        emit_constant(
-                            function_of(operation), _lane_range(start, width)
-                        ),
+                        emit_poison(function, typ),
+                        emit_constant(function, _lane_range(start, width)),
                     ),
                 )
                 for start in (0, width)
@@ -3145,37 +3147,39 @@ def _shuffle_reduction(
                 ],
             )
             upper = emit(
-                operation.block,
+                block,
                 ops.I_ShuffleVector,
                 typ,
                 (
                     value,
-                    emit_poison(function_of(operation), typ),
-                    emit_constant(function_of(operation), mask),
+                    emit_poison(function, typ),
+                    emit_constant(function, mask),
                 ),
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
             signature = FunctionType(typ, (typ, typ), False)
             target = declare_function(
-                operation, f"llvm.{kind}.v{lanes}i{typ.element_type.bits}", signature
+                function,
+                f"llvm.{kind}.v{lanes}i{typ.element_type.bits}",
+                signature,
             )
             value = emit(
-                operation.block,
+                block,
                 ops.I_BuiltinCall,
                 typ,
-                (emit_constant(function_of(operation), target), value, upper),
+                (emit_constant(function, target), value, upper),
                 function_type=signature,
                 num_arguments=2,
                 argument_attributes=((), ()),
             )
         else:
-            value = emit(operation.block, _REDUCTIONS[kind], typ, (value, upper))
+            value = emit(block, _REDUCTIONS[kind], typ, (value, upper))
     return emit(
-        operation.block,
+        block,
         ops.I_ExtractElement,
         typ.element_type,
-        (value, emit_iconst(function_of(operation), IntegerType(64), 0)),
+        (value, emit_iconst(function, IntegerType(64), 0)),
     )
 
 

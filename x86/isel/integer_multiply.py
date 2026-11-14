@@ -224,7 +224,7 @@ def _combine_word_product(
     name = (
         "llvm.x86.sse2.pmadd.wd" if typ.num_elements == 4 else "llvm.x86.avx2.pmadd.wd"
     )
-    target = declare_function(operation, name, function_type)
+    target = declare_function(function_of(operation), name, function_type)
     replacement = emit(
         operation.block,
         ops.I_Call,
@@ -299,7 +299,7 @@ def _combine_word_high_product(
     a, b, signed = factors
     function_type = FunctionType(typ, (typ, typ), False)
     target = declare_function(
-        operation,
+        function_of(operation),
         PMULH_INTRINSICS[signed, typ.num_elements],
         function_type,
     )

@@ -174,6 +174,8 @@ class GenericRewriteContext(RewriteContext):
 
 
 def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    block = operation.block
+    function = function_of(block)
     if operation.name is not ops.I_GetElementPtr:
         return False
     # The offset planner only needs typed indexes and GEP attributes.
@@ -203,11 +205,11 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
         if peeled:
             peeled_indices.append(original)
         if index.type.bits < bits and not peeled:
-            value = emit_value(operation.block, ops.I_SExt, index_type, (value,))
+            value = emit_value(block, ops.I_SExt, index_type, (value,))
         elif index.type.bits > bits:
-            value = emit_value(operation.block, ops.I_Trunc, index_type, (value,))
+            value = emit_value(block, ops.I_Trunc, index_type, (value,))
         if stride != 1:
-            constant = emit_iconst(function_of(operation), plan.index_type, stride)
+            constant = emit_iconst(function, plan.index_type, stride)
             # The flags describe the original index; without its constant,
             # the product may overflow where that one did not.
             flags = (
@@ -217,15 +219,15 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
                 | (FLAG_NUW if gep.nuw else 0)
             )
             value = emit_value(
-                operation.block, ops.I_Mul, index_type, (value, constant), flags=flags
+                block, ops.I_Mul, index_type, (value, constant), flags=flags
             )
-        base = emit_value(operation.block, I_PtrAdd, gep.type, (base, value))
+        base = emit_value(block, I_PtrAdd, gep.type, (base, value))
     total &= (1 << bits) - 1
     if total >= 1 << (bits - 1):
         total -= 1 << bits
     if total:
-        offset = emit_iconst(function_of(operation), plan.index_type, total)
-        base = emit_value(operation.block, I_PtrAdd, gep.type, (base, offset))
+        offset = emit_iconst(function, plan.index_type, total)
+        base = emit_value(block, I_PtrAdd, gep.type, (base, offset))
     replace_pure(operation, base)
     for value in peeled_indices:
         _remove_unread(value)
@@ -244,6 +246,8 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
     extension needs to be the index's alone: the original stays for its
     other readers, and the address gains an extension of `x` that others
     can share."""
+    block = operation.block
+    function = function_of(block)
     if operation.name is not I_PtrAdd:
         return False
     base, index = g.data_inputs(operation)
@@ -278,17 +282,17 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
         return False
     if scaled is not index:
         rest = emit_value(
-            operation.block,
+            block,
             ops.I_Mul,
             typ,
-            (rest, emit_iconst(function_of(operation), typ, scale)),
+            (rest, emit_iconst(function, typ, scale)),
         )
-    result = emit_value(operation.block, I_PtrAdd, pointer_type, (base, rest))
+    result = emit_value(block, I_PtrAdd, pointer_type, (base, rest))
     result = emit_value(
-        operation.block,
+        block,
         I_PtrAdd,
         pointer_type,
-        (result, emit_iconst(function_of(operation), typ, displacement)),
+        (result, emit_iconst(function, typ, displacement)),
     )
     replace_pure(operation, result)
     if scaled is not index and not index.uses:
@@ -307,6 +311,7 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     It must happen before address matching can absorb a PtrAdd into a native
     full-width memory operand or LEA.
     """
+    block = operation.block
     if operation.name is not I_PtrAdd:
         return False
     pointer_type = g.value_type(operation.results[0])
@@ -319,21 +324,21 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     base, offset = g.data_inputs(operation)
     index_type = IntegerType(bits)
     integer_type = IntegerType(pointer_bits)
-    address = emit_value(operation.block, ops.I_PtrToInt, integer_type, (base,))
-    low = emit_value(operation.block, ops.I_Trunc, index_type, (address,))
+    address = emit_value(block, ops.I_PtrToInt, integer_type, (base,))
+    low = emit_value(block, ops.I_Trunc, index_type, (address,))
     offset_type = g.value_type(offset)
     assert isinstance(offset_type, IntegerType)
     if offset_type.bits != bits:
         cast = ops.I_SExt if offset_type.bits < bits else ops.I_Trunc
-        offset = emit_value(operation.block, cast, index_type, (offset,))
-    low = emit_value(operation.block, ops.I_Add, index_type, (low, offset))
-    low = emit_value(operation.block, ops.I_ZExt, integer_type, (low,))
+        offset = emit_value(block, cast, index_type, (offset,))
+    low = emit_value(block, ops.I_Add, index_type, (low, offset))
+    low = emit_value(block, ops.I_ZExt, integer_type, (low,))
     mask = emit_iconst(function_of(operation), IntegerType(pointer_bits), -(1 << bits))
-    high = emit_value(operation.block, ops.I_And, integer_type, (address, mask))
+    high = emit_value(block, ops.I_And, integer_type, (address, mask))
     combined = emit_value(
-        operation.block, ops.I_Or, integer_type, (high, low), flags=FLAG_DISJOINT
+        block, ops.I_Or, integer_type, (high, low), flags=FLAG_DISJOINT
     )
-    result = emit_value(operation.block, ops.I_IntToPtr, pointer_type, (combined,))
+    result = emit_value(block, ops.I_IntToPtr, pointer_type, (combined,))
     replace_pure(operation, result)
     return True
 
@@ -388,6 +393,7 @@ def _peel_constant(
 def _rewrite_abs(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     # Read through the MIR attributes: vector legalization makes calls of
     # its own, one per lane of `llvm.abs.v8i32`.
+    block = operation.block
     if operation.name is not ops.I_BuiltinCall:
         return False
     function_type = g.call_properties(operation).function_type
@@ -408,19 +414,17 @@ def _rewrite_abs(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     ):
         return False
     input_value = arguments[0]
-    frozen = emit_value(operation.block, ops.I_Freeze, typ, (input_value,))
+    frozen = emit_value(block, ops.I_Freeze, typ, (input_value,))
     zero = emit_iconst(function_of(operation), typ, 0)
-    negative = emit_value(
-        operation.block, ops.I_ICmp, typ_i1, (frozen, zero), pred=Predicate.SLT
-    )
+    negative = emit_value(block, ops.I_ICmp, typ_i1, (frozen, zero), pred=Predicate.SLT)
     negated = emit_value(
-        operation.block,
+        block,
         ops.I_Sub,
         typ,
         (zero, frozen),
         flags=FLAG_NSW if poison else 0,
     )
-    result = emit_value(operation.block, ops.I_Select, typ, (negative, negated, frozen))
+    result = emit_value(block, ops.I_Select, typ, (negative, negated, frozen))
     if len(operation.results) > 1:
         assert isinstance(operation.results[-1].type, StateType)
         assert isinstance(operation.operands[-1].value.type, StateType)
@@ -462,6 +466,7 @@ def _bit_choice_immediate(value: Value) -> bool:
 
 def _parallel_bit_choice(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     # combine.xor.parallel-bit-choice (backend, target-dependent).
+    block = operation.block
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType) or typ.bits not in (32, 64):
         return False
@@ -488,12 +493,12 @@ def _parallel_bit_choice(_ctx: GenericRewriteContext, operation: Operation) -> b
             if not g.known_defined(mask):
                 # One observation shared by both arms, before selection splits
                 # undefined reads. An existing freeze stays at its definition.
-                mask = emit_value(operation.block, ops.I_Freeze, typ, (mask,))
+                mask = emit_value(block, ops.I_Freeze, typ, (mask,))
             ones = emit_iconst(function_of(operation), typ, -1)
-            complement = emit_value(operation.block, ops.I_Xor, typ, (mask, ones))
-            negative = emit_value(operation.block, ops.I_And, typ, (complement, base))
-            positive = emit_value(operation.block, ops.I_And, typ, (other, mask))
-            result = emit_value(operation.block, ops.I_Or, typ, (positive, negative))
+            complement = emit_value(block, ops.I_Xor, typ, (mask, ones))
+            negative = emit_value(block, ops.I_And, typ, (complement, base))
+            positive = emit_value(block, ops.I_And, typ, (other, mask))
+            result = emit_value(block, ops.I_Or, typ, (positive, negative))
             replace_pure(operation, result)
             return True
     return False
@@ -570,6 +575,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
     shifts also fold without an intermediate AND, with known bits trimming
     the high mask. Their fresh operations drop the original flags.
     """
+    function = function_of(operation)
     if operation.name not in (ops.I_Shl, ops.I_Mul):
         return False
     masked, amount = g.data_inputs(operation)
@@ -607,9 +613,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             field_type,
             (
                 source,
-                emit_iconst(
-                    function_of(operation), field_type, _signed(keep, field_type.bits)
-                ),
+                emit_iconst(function, field_type, _signed(keep, field_type.bits)),
             ),
         )
         if extension is not None:
@@ -645,9 +649,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             field_type,
             (
                 source,
-                emit_iconst(
-                    function_of(operation), field_type, _signed(mask_value, field_bits)
-                ),
+                emit_iconst(function, field_type, _signed(mask_value, field_bits)),
             ),
         )
         remaining = scale - shift
@@ -657,7 +659,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             operation.block,
             ops.I_LShr,
             field_type,
-            (source, emit_iconst(function_of(operation), field_type, shift - scale)),
+            (source, emit_iconst(function, field_type, shift - scale)),
         )
         value = emit_value(
             operation.block,
@@ -665,9 +667,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             field_type,
             (
                 value,
-                emit_iconst(
-                    function_of(operation), field_type, ((1 << width) - 1) << scale
-                ),
+                emit_iconst(function, field_type, ((1 << width) - 1) << scale),
             ),
         )
         remaining = 0
@@ -686,7 +686,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             operation.block,
             ops.I_Shl,
             typ,
-            (value, emit_iconst(function_of(operation), typ, remaining)),
+            (value, emit_iconst(function, typ, remaining)),
             flags=operation.props(ops.BinOpProperties).flags,
         )
     replace_pure(operation, value)
@@ -738,6 +738,7 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     mask. The count must be in range for the new narrow shift.
     LLVM gets there by narrowing the demanded bits; DES's S-box indices
     `(x >> 26) & 63` become one `shrl $26`."""
+    block = operation.block
     narrow = ctx.policy.free_narrow_bits
     if operation.name is not ops.I_And or not narrow:
         return False
@@ -757,14 +758,14 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     if shift is None or not 0 <= shift < narrow or shift + width != narrow:
         return False
     narrow_type = IntegerType(narrow)
-    low = emit_value(operation.block, ops.I_Trunc, narrow_type, (source,))
+    low = emit_value(block, ops.I_Trunc, narrow_type, (source,))
     value = emit_value(
-        operation.block,
+        block,
         ops.I_LShr,
         narrow_type,
         (low, emit_iconst(function_of(operation), narrow_type, shift)),
     )
-    replace_pure(operation, emit_value(operation.block, ops.I_ZExt, typ, (value,)))
+    replace_pure(operation, emit_value(block, ops.I_ZExt, typ, (value,)))
     invalidate_operation(shift_operation)
     return True
 
@@ -840,6 +841,8 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     as in LLVM's x86 combineMul: two LEAs or a LEA and a shift beat `imul`,
     and an address scales away the shift. GEP strides such as 24 for a
     three-pointer struct become `lea (%r,%r,2)` and an index scaled by 8."""
+    block = operation.block
+    function = function_of(block)
     if operation.name is not ops.I_Mul or not ctx.policy.cheap_factors:
         return False
     value, amount = g.data_inputs(operation)
@@ -855,24 +858,24 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
         return False
     first, rest = split
     product = emit_value(
-        operation.block,
+        block,
         ops.I_Mul,
         typ,
-        (value, emit_iconst(function_of(operation), typ, first)),
+        (value, emit_iconst(function, typ, first)),
     )
     if rest & (rest - 1) == 0:
         result = emit_value(
-            operation.block,
+            block,
             ops.I_Shl,
             typ,
-            (product, emit_iconst(function_of(operation), typ, rest.bit_length() - 1)),
+            (product, emit_iconst(function, typ, rest.bit_length() - 1)),
         )
     else:
         result = emit_value(
-            operation.block,
+            block,
             ops.I_Mul,
             typ,
-            (product, emit_iconst(function_of(operation), typ, rest)),
+            (product, emit_iconst(function, typ, rest)),
         )
     replace_pure(operation, result)
     return True
@@ -1203,6 +1206,7 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
     logical `and` or `or` becomes bitwise with its second value frozen,
     which the select kept from mattering when the first decided. Pointers
     compare with null as integers."""
+    block = operation.block
     logic = _logic_of_comparisons(operation)
     if logic is None:
         return False
@@ -1227,8 +1231,8 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
         if predicate not in (Predicate.EQ, Predicate.NE):
             return False
         typ = IntegerType(ctx.layout.pointer_size_bits(typ.address_space_id))
-        x = emit_value(operation.block, ops.I_PtrToInt, typ, (x,))
-        y = emit_value(operation.block, ops.I_PtrToInt, typ, (y,))
+        x = emit_value(block, ops.I_PtrToInt, typ, (x,))
+        y = emit_value(block, ops.I_PtrToInt, typ, (y,))
     elif not isinstance(typ, IntegerType) or typ.bits > 64:
         return False
     masked = _common_mask(x, y)
@@ -1239,12 +1243,12 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
         # The select kept a poison `y` from mattering when the first
         # comparison decided; the join reads it always (doc/isel.md, "Poison
         # in generic MIR").
-        y = emit_value(operation.block, ops.I_Freeze, typ, (y,))
-    joined = emit_value(operation.block, join, typ, (x, y))
+        y = emit_value(block, ops.I_Freeze, typ, (y,))
+    joined = emit_value(block, join, typ, (x, y))
     if masked is not None:
-        joined = emit_value(operation.block, ops.I_And, typ, (joined, masked[2]))
+        joined = emit_value(block, ops.I_And, typ, (joined, masked[2]))
     compared = emit_value(
-        operation.block,
+        block,
         ops.I_ICmp,
         typ_i1,
         (joined, emit_iconst(function_of(operation), typ, constant)),
@@ -1301,6 +1305,7 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
     This is a target choice: it replaces two separately materialized booleans
     with word operations, allowing the zero-test consumer to use their flags.
     """
+    block = operation.block
     logic = _logic_of_comparisons(operation)
     if logic is None or not logic[0]:
         return False
@@ -1315,9 +1320,7 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
     # Keep this a local condition rewrite, not a word-residency change across
     # blocks or calls: a comparison ready in front of a call the other one
     # waits for would have its operands carried across instead of its bit.
-    if any(
-        g.operation(value).block is not operation.block for value in (first, second)
-    ):
+    if any(g.operation(value).block is not block for value in (first, second)):
         return False
     waited = [_calls_waited_for(g.operation(value)) for value in (first, second)]
     if waited[0] is None or waited[0] != waited[1]:
@@ -1339,23 +1342,21 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
                 or ctx.layout.pointer_size_bits(space) != typ.bits
             ):
                 continue
-            a = emit_value(operation.block, ops.I_PtrToInt, typ, (a,))
-            b = emit_value(operation.block, ops.I_PtrToInt, typ, (b,))
+            a = emit_value(block, ops.I_PtrToInt, typ, (a,))
+            b = emit_value(block, ops.I_PtrToInt, typ, (b,))
         elif compared_type != typ:
             continue
-        difference = emit_value(operation.block, ops.I_Xor, typ, (a, b))
+        difference = emit_value(block, ops.I_Xor, typ, (a, b))
         if operation.name is ops.I_Select:
             # The second comparison is ignored when the first is false.
             # Freeze only that term before making its evaluation unconditional.
             if equality is second:
-                difference = emit_value(
-                    operation.block, ops.I_Freeze, typ, (difference,)
-                )
+                difference = emit_value(block, ops.I_Freeze, typ, (difference,))
             else:
-                tested = emit_value(operation.block, ops.I_Freeze, typ, (tested,))
-        combined = emit_value(operation.block, ops.I_Or, typ, (difference, tested))
+                tested = emit_value(block, ops.I_Freeze, typ, (tested,))
+        combined = emit_value(block, ops.I_Or, typ, (difference, tested))
         result = emit_value(
-            operation.block,
+            block,
             ops.I_ICmp,
             typ_i1,
             (combined, emit_iconst(function_of(operation), typ, 0)),
@@ -1734,6 +1735,7 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     Keep the access at its original state position. Do not follow arithmetic:
     changing its high input bits could introduce poison through wrap flags.
     """
+    block = operation.block
     if (
         operation.name is not ops.I_Load
         or not ctx.layout.little_endian
@@ -1762,14 +1764,14 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     drop_poison_flags(flagged)
     narrow = Operation(
         ops.I_Load,
-        operation.block,
+        block,
         ops.LoadProperties(align=operation.props(ops.LoadProperties).align),
     )
     for operand in operation.operands:
         narrow.add_operand(operand.value)
     value = narrow.add_result(LLVMValueType(IntegerType(bits)))
-    append_operation(operation.block, narrow)
-    extended = emit_value(operation.block, ops.I_ZExt, typ, (value,))
+    append_operation(block, narrow)
+    extended = emit_value(block, ops.I_ZExt, typ, (value,))
     for result in operation.results:
         replacement = (
             narrow.add_result(result.type)
@@ -1929,6 +1931,7 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
     is `x`, its narrower extension, or its truncation. DAGCombiner folds
     these; expansions and legalization make them (`movsbl` and `movslq`
     where `movsbq` does)."""
+    block = operation.block
     if operation.name not in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
         return False
     inner = operation.operands[0].value
@@ -1951,18 +1954,16 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
             replacement = source
         elif result_type.bits > source_type.bits:
             replacement = emit_value(
-                operation.block, inner_operation.name, result_type, (source,)
+                block, inner_operation.name, result_type, (source,)
             )
         else:
-            replacement = emit_value(
-                operation.block, ops.I_Trunc, result_type, (source,)
-            )
+            replacement = emit_value(block, ops.I_Trunc, result_type, (source,))
     else:
         name = ops.I_ZExt if inner_operation.name is ops.I_ZExt else operation.name
         if operation.name is ops.I_ZExt and inner_operation.name is ops.I_SExt:
             # zext(sext x) keeps the sign bits only up to the inner width.
             return False
-        replacement = emit_value(operation.block, name, result_type, (source,))
+        replacement = emit_value(block, name, result_type, (source,))
     replace_pure(operation, replacement)
     if not inner.uses:
         invalidate_operation(inner_operation)

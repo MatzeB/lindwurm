@@ -32,6 +32,7 @@ def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
 
 def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     """Replace a relative-load call with pointer adds and a stateful i32 load."""
+    block = call.block
     if call.name is not ops.I_BuiltinCall:
         return False
     target_name = call.props(BuiltinCallProperties).callee_name
@@ -54,10 +55,10 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     index_type = IntegerType(layout.index_size_bits())
     pointer_type = g.value_type(base)
     address = emit(
-        call.block, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
+        block, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
     )
     load = emit(
-        call.block,
+        block,
         ops.I_Load,
         IntegerType(32),
         (address.results[0],),
@@ -66,7 +67,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     load.add_operand(input_state(call))
     state = load.add_result(type_state)
     result = emit_value(
-        call.block,
+        block,
         I_PtrAdd,
         pointer_type,
         (base, _index(call, load.results[0], index_type)),

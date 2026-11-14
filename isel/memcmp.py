@@ -179,7 +179,8 @@ class _Builder:
             typ, tuple(g.value_type(a) for a in arguments), False
         )
         target = emit_constant(
-            function_of(self.block), declare_function(self.call, name, function_type)
+            function_of(self.block),
+            declare_function(function_of(self.call), name, function_type),
         )
         operation = emit(
             self.block,

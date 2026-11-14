@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from math import gcd
 from typing import Any
 
-from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -110,32 +110,30 @@ def _limbs(typ: IntegerType) -> int:
     return max(128, 1 << (typ.bits - 1).bit_length()) // 64
 
 
-def _constant(anchor: Operation, value: int) -> Value:
+def _constant(block: Block, value: int) -> Value:
     value &= (1 << 64) - 1
     if value >= 1 << 63:
         value -= 1 << 64
-    return emit_iconst(function_of(anchor), I64, value)
+    return emit_iconst(function_of(block), I64, value)
 
 
 def _emit(
-    anchor: Operation,
+    block: Block,
     name: OperationName,
     *inputs: Value,
     typ: Type = I64,
     **attrs: Any,
 ) -> Value:
-    folded = _fold(anchor, name, inputs) if typ is I64 else None
+    folded = _fold(block, name, inputs) if typ is I64 else None
     if folded is not None:
         return folded
-    operation = emit(anchor.block, name, typ, inputs, **attrs)
+    operation = emit(block, name, typ, inputs, **attrs)
     # A word does not inherit the wide operation's flags or value facts.
     operation.properties = ops.generic_properties(name, attrs)
     return operation.results[0]
 
 
-def _fold(
-    anchor: Operation, name: OperationName, inputs: tuple[Value, ...]
-) -> Value | None:
+def _fold(block: Block, name: OperationName, inputs: tuple[Value, ...]) -> Value | None:
     """A limb operation with a zero or all-ones constant operand, which the
     limbs above a value's width and extensions make common: nothing after
     this pass simplifies them."""
@@ -150,7 +148,7 @@ def _fold(
     if name is ops.I_Mul:
         # The cross products with the zero limbs of an extended factor.
         if a == 0 or b == 0:
-            return _constant(anchor, 0)
+            return _constant(block, 0)
         if b == 1:
             return left
         if a == 1:
@@ -164,7 +162,7 @@ def _fold(
         return right
     if name is ops.I_And:
         if a == 0 or b == 0:
-            return _constant(anchor, 0)
+            return _constant(block, 0)
         if b == -1:
             return left
         if a == -1:
@@ -172,7 +170,7 @@ def _fold(
     return None
 
 
-def _parts(anchor: Operation, value: Value) -> list[Value]:
+def _parts(block: Block, value: Value) -> list[Value]:
     """The limbs of a wide value, low first, with the bits above its width
     zero: those of a join, or extracted from a boundary value, whose upper
     bits are unspecified."""
@@ -182,40 +180,40 @@ def _parts(anchor: Operation, value: Value) -> list[Value]:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType) and typ.bits > 64
     words = [
-        _emit(anchor, I_ExtractInteger, value, indices=(index,))
+        _emit(block, I_ExtractInteger, value, indices=(index,))
         for index in range(_limbs(typ))
     ]
-    return _mask_top(anchor, words, typ)
+    return _mask_top(block, words, typ)
 
 
-def _mask_top(anchor: Operation, words: list[Value], typ: IntegerType) -> list[Value]:
+def _mask_top(block: Block, words: list[Value], typ: IntegerType) -> list[Value]:
     """Clear the bits above `typ`'s width: in the limb holding its top bit,
     and every limb above, which the promotion to a power of two added."""
     top, used = divmod(typ.bits, 64)
     words = list(words)
     if used:
         words[top] = _emit(
-            anchor, ops.I_And, words[top], _constant(anchor, (1 << used) - 1)
+            block, ops.I_And, words[top], _constant(block, (1 << used) - 1)
         )
         top += 1
     for index in range(top, len(words)):
-        words[index] = _constant(anchor, 0)
+        words[index] = _constant(block, 0)
     return words
 
 
-def _signed_top(anchor: Operation, words: list[Value], value: Value) -> list[Value]:
+def _signed_top(block: Block, words: list[Value], value: Value) -> list[Value]:
     """The limbs of `value` sign-extended over the bits above its width."""
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType) and typ.bits > 64
     top, used = divmod(typ.bits - 1, 64)
     words = list(words)
     if used != 63:
-        count = _constant(anchor, 63 - used)
+        count = _constant(block, 63 - used)
         words[top] = _emit(
-            anchor, ops.I_AShr, _emit(anchor, ops.I_Shl, words[top], count), count
+            block, ops.I_AShr, _emit(block, ops.I_Shl, words[top], count), count
         )
     if top + 1 < len(words):
-        sign = _emit(anchor, ops.I_AShr, words[top], _constant(anchor, 63))
+        sign = _emit(block, ops.I_AShr, words[top], _constant(block, 63))
         words[top + 1 :] = [sign] * (len(words) - top - 1)
     return words
 
@@ -224,7 +222,9 @@ def _join(anchor: Operation, words: list[Value]) -> Value:
     typ = g.value_type(anchor.results[0])
     assert isinstance(typ, IntegerType) and typ.bits > 64
     assert len(words) == _limbs(typ)
-    return _emit(anchor, I_JoinIntegers, *_mask_top(anchor, words, typ), typ=typ)
+    return _emit(
+        anchor.block, I_JoinIntegers, *_mask_top(anchor.block, words, typ), typ=typ
+    )
 
 
 def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
@@ -271,28 +271,28 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         else:
             source = operation.operands[0].value
         if to_vector:
-            low, high = _parts(operation, source)
+            low, high = _parts(operation.block, source)
             result = emit_poison(function_of(block), words)
             for index, part in enumerate((low, high)):
                 result = _emit(
-                    operation,
+                    operation.block,
                     ops.I_InsertElement,
                     result,
                     part,
-                    _constant(operation, index),
+                    _constant(operation.block, index),
                     typ=words,
                 )
             if typ != words:
-                result = _emit(operation, ops.I_BitCast, result, typ=typ)
+                result = _emit(operation.block, ops.I_BitCast, result, typ=typ)
         else:
             if source_type != words:
-                source = _emit(operation, ops.I_BitCast, source, typ=words)
+                source = _emit(operation.block, ops.I_BitCast, source, typ=words)
             parts = [
                 _emit(
-                    operation,
+                    operation.block,
                     ops.I_ExtractElement,
                     source,
-                    _constant(operation, index),
+                    _constant(operation.block, index),
                 )
                 for index in range(2)
             ]
@@ -302,22 +302,21 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     return changed
 
 
-def _cmp(anchor: Operation, pred: Predicate, lhs: Value, rhs: Value) -> Value:
-    return _emit(anchor, ops.I_ICmp, lhs, rhs, typ=I1, pred=pred)
+def _cmp(block: Block, pred: Predicate, lhs: Value, rhs: Value) -> Value:
+    return _emit(block, ops.I_ICmp, lhs, rhs, typ=I1, pred=pred)
 
 
-def _select(anchor: Operation, cond: Value, yes: Value, no: Value) -> Value:
-    return _emit(anchor, ops.I_Select, cond, yes, no)
+def _select(block: Block, cond: Value, yes: Value, no: Value) -> Value:
+    return _emit(block, ops.I_Select, cond, yes, no)
 
 
 def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
+    block = operation.block
     return _join(
         operation,
         [
-            _emit(operation, operation.name, left, right)
-            for left, right in zip(
-                _parts(operation, lhs), _parts(operation, rhs), strict=True
-            )
+            _emit(block, operation.name, left, right)
+            for left, right in zip(_parts(block, lhs), _parts(block, rhs), strict=True)
         ],
     )
 
@@ -329,18 +328,19 @@ def _add_sub(
     carry or borrow comes from an unsigned comparison, the incoming one is
     added to the next limb; or, as the policy allows, the target's carry
     operations."""
+    block = operation.block
     name = operation.name
     add = name is ops.I_Add
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, IntegerType)
     # The limbs above the one with the top bit keep nothing (_join()).
     count = (typ.bits - 1) // 64 + 1
-    left, right = _parts(operation, lhs), _parts(operation, rhs)
+    left, right = _parts(block, lhs), _parts(block, rhs)
     if policy.carry_operations:
         words = _carry_chain(operation, left[:count], right[:count], add)
         return _join(operation, words + left[count:])
     sums = [
-        _emit(operation, name, a, b)
+        _emit(block, name, a, b)
         for a, b in zip(left[:count], right[:count], strict=True)
     ]
     words = [sums[0]]
@@ -349,16 +349,16 @@ def _add_sub(
         a, b, before = left[index - 1], right[index - 1], sums[index - 1]
         # Out of the previous limb: of its own two operands, then of
         # adding (subtracting) the carry it received.
-        out = _cmp(operation, Predicate.ULT, before if add else a, a if add else b)
+        out = _cmp(block, Predicate.ULT, before if add else a, a if add else b)
         if carry is not None:
             through = (
-                _cmp(operation, Predicate.ULT, words[-1], before)
+                _cmp(block, Predicate.ULT, words[-1], before)
                 if add
-                else _cmp(operation, Predicate.ULT, before, carry)
+                else _cmp(block, Predicate.ULT, before, carry)
             )
-            out = _emit(operation, ops.I_Or, out, through, typ=I1)
-        carry = _emit(operation, ops.I_ZExt, out)
-        words.append(_emit(operation, name, sums[index], carry))
+            out = _emit(block, ops.I_Or, out, through, typ=I1)
+        carry = _emit(block, ops.I_ZExt, out)
+        words.append(_emit(block, name, sums[index], carry))
     return _join(operation, words + left[count:])
 
 
@@ -387,6 +387,7 @@ def _carry_chain(
 
 
 def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
+    block = operation.block
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, IntegerType)
     if _limbs(typ) != 2:
@@ -394,15 +395,15 @@ def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
             f"Unsupported i{typ.bits} multiplication: wide integers multiply "
             "only up to 128 bits (TODO.md, wide integers)"
         )
-    lo, hi = _parts(operation, lhs)
-    rlo, rhi = _parts(operation, rhs)
-    low = _emit(operation, ops.I_Mul, lo, rlo)
+    lo, hi = _parts(block, lhs)
+    rlo, rhi = _parts(block, rhs)
+    low = _emit(block, ops.I_Mul, lo, rlo)
     # Only the low 128 bits matter: the high*high product falls outside.
-    high = _emit(operation, I_UMulHigh, lo, rlo)
-    cross1 = _emit(operation, ops.I_Mul, lo, rhi)
-    cross2 = _emit(operation, ops.I_Mul, hi, rlo)
-    high = _emit(operation, ops.I_Add, high, cross1)
-    high = _emit(operation, ops.I_Add, high, cross2)
+    high = _emit(block, I_UMulHigh, lo, rlo)
+    cross1 = _emit(block, ops.I_Mul, lo, rhi)
+    cross2 = _emit(block, ops.I_Mul, hi, rlo)
+    high = _emit(block, ops.I_Add, high, cross1)
+    high = _emit(block, ops.I_Add, high, cross2)
     return _join(operation, [low, high])
 
 
@@ -413,16 +414,17 @@ def _shift_limbs(
     ExpandShiftWithUnknownAmountBit: whether the count reaches the low
     half picks between the halves shifted by the rest of it, each shift
     of a half expanded the same way down to single limbs."""
+    block = operation.block
     if len(words) == 1:
-        return [_emit(operation, name, words[0], count)]
+        return [_emit(block, name, words[0], count)]
     half = len(words) // 2
     bits = 64 * half
-    zero = _constant(operation, 0)
-    small = _cmp(operation, Predicate.ULT, count, _constant(operation, bits))
-    within = _emit(operation, ops.I_And, count, _constant(operation, bits - 1))
-    inverse = _emit(operation, ops.I_Sub, zero, within)
-    inverse = _emit(operation, ops.I_And, inverse, _constant(operation, bits - 1))
-    nonzero = _cmp(operation, Predicate.NE, within, zero)
+    zero = _constant(block, 0)
+    small = _cmp(block, Predicate.ULT, count, _constant(block, bits))
+    within = _emit(block, ops.I_And, count, _constant(block, bits - 1))
+    inverse = _emit(block, ops.I_Sub, zero, within)
+    inverse = _emit(block, ops.I_And, inverse, _constant(block, bits - 1))
+    nonzero = _cmp(block, Predicate.NE, within, zero)
     left = name is ops.I_Shl
     low, high = words[:half], words[half:]
     outgoing = low if left else high
@@ -437,17 +439,22 @@ def _shift_limbs(
         operation, ops.I_LShr if left else ops.I_Shl, outgoing, inverse
     )
     joined = [
-        _emit(operation, ops.I_Or, word, _select(operation, nonzero, cross, zero))
+        _emit(
+            block,
+            ops.I_Or,
+            word,
+            _select(block, nonzero, cross, zero),
+        )
         for word, cross in zip(shifted_in, crossed, strict=True)
     ]
     fill = (
-        _emit(operation, ops.I_AShr, high[-1], _constant(operation, 63))
+        _emit(block, ops.I_AShr, high[-1], _constant(block, 63))
         if name is ops.I_AShr
         else zero
     )
-    out = [_select(operation, small, word, fill) for word in shifted_out]
+    out = [_select(block, small, word, fill) for word in shifted_out]
     into = [
-        _select(operation, small, word, other)
+        _select(block, small, word, other)
         for word, other in zip(joined, shifted_out, strict=True)
     ]
     return out + into if left else into + out
@@ -482,8 +489,9 @@ def _shift_by_constant(
     out the carried bits that lie above them: the test of one bit of a
     packed mask, `trunc i1 (lshr i256 %mask, 191)`, is a shift of one limb
     and no pair for a double shift."""
+    block = operation.block
     limbs, bits = divmod(count, 64)
-    zero = _constant(operation, 0)
+    zero = _constant(block, 0)
     if name is ops.I_Shl:
         # Below the limbs, zeros come in.
         extended = [zero] * len(words) + words
@@ -491,7 +499,7 @@ def _shift_by_constant(
         step = -1
     else:
         fill = (
-            _emit(operation, ops.I_AShr, words[-1], _constant(operation, 63))
+            _emit(block, ops.I_AShr, words[-1], _constant(block, 63))
             if name is ops.I_AShr
             else zero
         )
@@ -504,28 +512,35 @@ def _shift_by_constant(
         if bits:
             neighbor = extended[base + index + step]
             if name is ops.I_Shl:
-                word = _emit(operation, ops.I_Shl, word, _constant(operation, bits))
+                word = _emit(block, ops.I_Shl, word, _constant(block, bits))
                 carried = _emit(
-                    operation, ops.I_LShr, neighbor, _constant(operation, 64 - bits)
+                    block,
+                    ops.I_LShr,
+                    neighbor,
+                    _constant(block, 64 - bits),
                 )
             else:
-                word = _emit(operation, ops.I_LShr, word, _constant(operation, bits))
+                word = _emit(block, ops.I_LShr, word, _constant(block, bits))
                 if demanded <= 64 * index + 64 - bits:
                     # The neighbor's bits come in above what is read.
                     result.append(word)
                     continue
                 carried = _emit(
-                    operation, ops.I_Shl, neighbor, _constant(operation, 64 - bits)
+                    block,
+                    ops.I_Shl,
+                    neighbor,
+                    _constant(block, 64 - bits),
                 )
-            word = _emit(operation, ops.I_Or, word, carried)
+            word = _emit(block, ops.I_Or, word, carried)
         result.append(word)
     return result
 
 
 def _shift(operation: Operation, value: Value, amount: Value) -> Value:
-    words = _parts(operation, value)
+    block = operation.block
+    words = _parts(block, value)
     if operation.name is ops.I_AShr:
-        words = _signed_top(operation, words, value)
+        words = _signed_top(block, words, value)
     constant = _wide_constant(amount)
     if constant is not None:
         # A count beyond the width makes poison, so may do anything.
@@ -536,20 +551,27 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
             _shift_by_constant(operation, operation.name, words, count, demanded),
         )
     # Counts outside the type's width make poison, so may do anything.
-    count = _parts(operation, amount)[0]
+    count = _parts(block, amount)[0]
     count = _emit(
-        operation, ops.I_And, count, _constant(operation, 64 * len(words) - 1)
+        block,
+        ops.I_And,
+        count,
+        _constant(block, 64 * len(words) - 1),
     )
     return _join(operation, _shift_limbs(operation, operation.name, words, count))
 
 
 def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
+    block = operation.block
     typ = g.value_type(lhs)
     assert isinstance(typ, IntegerType)
     # The limbs above the one with the top bit are zero, or copies of the
     # sign once restored, and decide nothing.
     used = -(-typ.bits // 64)
-    left, right = _parts(operation, lhs)[:used], _parts(operation, rhs)[:used]
+    left, right = (
+        _parts(block, lhs)[:used],
+        _parts(block, rhs)[:used],
+    )
     pred = operation.props(CompareProperties).pred
     if pred in (Predicate.EQ, Predicate.NE):
         # As LLVM: the differences of the limbs or-ed together, compared
@@ -557,17 +579,15 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
         # selection folds loads into it alike).
         difference: Value | None = None
         for a, b in zip(left, right, strict=True):
-            word = _emit(operation, ops.I_Xor, a, b)
+            word = _emit(block, ops.I_Xor, a, b)
             difference = (
-                word
-                if difference is None
-                else _emit(operation, ops.I_Or, difference, word)
+                word if difference is None else _emit(block, ops.I_Or, difference, word)
             )
         assert difference is not None
-        return _cmp(operation, pred, difference, _constant(operation, 0))
+        return _cmp(block, pred, difference, _constant(block, 0))
     if pred in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE):
-        left = _signed_top(operation, left, lhs)
-        right = _signed_top(operation, right, rhs)
+        left = _signed_top(block, left, lhs)
+        right = _signed_top(block, right, rhs)
     strict = {
         Predicate.SLT: Predicate.SLT,
         Predicate.SLE: Predicate.SLT,
@@ -593,17 +613,17 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
     decisions = []
     for index in range(len(left) - 1, 0, -1):
         decided = _cmp(
-            operation,
+            block,
             strict if index == len(left) - 1 else unsigned_strict,
             left[index],
             right[index],
         )
-        equal = _cmp(operation, Predicate.EQ, left[index], right[index])
+        equal = _cmp(block, Predicate.EQ, left[index], right[index])
         decisions.append((decided, equal))
-    result = _cmp(operation, unsigned, left[0], right[0])
+    result = _cmp(block, unsigned, left[0], right[0])
     for decided, equal in reversed(decisions):
-        tied = _emit(operation, ops.I_And, equal, result, typ=I1)
-        result = _emit(operation, ops.I_Or, decided, tied, typ=I1)
+        tied = _emit(block, ops.I_And, equal, result, typ=I1)
+        result = _emit(block, ops.I_Or, decided, tied, typ=I1)
     return result
 
 
@@ -625,6 +645,7 @@ def _split_memory(
     With `parallel_loads`, the pieces of a load that is not volatile read in
     parallel, from the load's own state, so that each may fold into its
     reader."""
+    block = operation.block
     inputs = g.data_inputs(operation)
     load = operation.name is ops.I_Load
     typ = g.value_type(operation.results[0] if load else inputs[0])
@@ -636,7 +657,7 @@ def _split_memory(
     if not layout.little_endian:
         raise ValueError("Wide integer memory legalization requires little endian")
     pointer = inputs[0] if load else inputs[1]
-    words = None if load else _parts(operation, inputs[0])
+    words = None if load else _parts(block, inputs[0])
     state = incoming = input_state(operation)
     parallel = (
         parallel_loads and load and not operation.props(MemoryAccessProperties).volatile
@@ -658,10 +679,10 @@ def _split_memory(
             pointer
             if offset == 0
             else _emit(
-                operation,
+                block,
                 I_PtrAdd,
                 pointer,
-                _constant(operation, offset),
+                _constant(block, offset),
                 typ=g.value_type(pointer),
             )
         )
@@ -671,12 +692,12 @@ def _split_memory(
             assert words is not None
             word = words[index]
             if shift:
-                word = _emit(operation, ops.I_LShr, word, _constant(operation, shift))
+                word = _emit(block, ops.I_LShr, word, _constant(block, shift))
             if piece_type != I64:
-                word = _emit(operation, ops.I_Trunc, word, typ=piece_type)
+                word = _emit(block, ops.I_Trunc, word, typ=piece_type)
             operands = [word, address, state]
         part = emit(
-            operation.block,
+            block,
             operation.name,
             piece_type if load else typ_void,
             operands,
@@ -690,23 +711,23 @@ def _split_memory(
         if load:
             word = part.results[0]
             if piece_type != I64:
-                word = _emit(operation, ops.I_ZExt, word)
+                word = _emit(block, ops.I_ZExt, word)
             if shift:
-                word = _emit(operation, ops.I_Shl, word, _constant(operation, shift))
+                word = _emit(block, ops.I_Shl, word, _constant(block, shift))
             previous = results[index]
             results[index] = (
-                word if previous is None else _emit(operation, ops.I_Or, previous, word)
+                word if previous is None else _emit(block, ops.I_Or, previous, word)
             )
         offset += piece_size
     if not load:
         return None, state
     if parallel:
-        state = join_states(operation.block, reads)
+        state = join_states(block, reads)
     words = [word for word in results if word is not None]
     assert len(words) == len(results)
     # The limbs the promotion to a power of two adds are zero.
     if len(words) < _limbs(typ):
-        words += [_constant(operation, 0)] * (_limbs(typ) - len(words))
+        words += [_constant(block, 0)] * (_limbs(typ) - len(words))
     return words, state
 
 
@@ -736,6 +757,7 @@ def _rewrite(
     policy: WideIntegerPolicy,
     parallel_loads: bool,
 ) -> None:
+    block = operation.block
     name = operation.name
     inputs = g.data_inputs(operation)
     if (typ := _too_wide(operation)) is not None:
@@ -772,14 +794,14 @@ def _rewrite(
         result = _join(
             operation,
             [
-                _constant(operation, constant >> shift)
+                _constant(block, constant >> shift)
                 for shift in range(0, 64 * _limbs(typ), 64)
             ],
         )
     elif name in (ops.I_UndefValue, ops.I_PoisonValue):
         typ = g.value_type(operation.results[0])
         assert isinstance(typ, IntegerType)
-        result = _join(operation, [_constant(operation, 0)] * _limbs(typ))
+        result = _join(operation, [_constant(block, 0)] * _limbs(typ))
     elif name in (ops.I_And, ops.I_Or, ops.I_Xor):
         result = _bitwise(operation, *inputs)
     elif name in (ops.I_Add, ops.I_Sub):
@@ -796,47 +818,54 @@ def _rewrite(
         result = _join(
             operation,
             [
-                _select(operation, cond, a, b)
+                _select(block, cond, a, b)
                 for a, b in zip(
-                    _parts(operation, yes), _parts(operation, no), strict=True
+                    _parts(block, yes),
+                    _parts(block, no),
+                    strict=True,
                 )
             ],
         )
     elif name is ops.I_Freeze:
         result = _join(
             operation,
-            [_emit(operation, name, word) for word in _parts(operation, inputs[0])],
+            [_emit(block, name, word) for word in _parts(block, inputs[0])],
         )
     elif name in (ops.I_ZExt, ops.I_SExt, ops.I_PtrToInt, ops.I_PtrToAddr):
         typ = g.value_type(operation.results[0])
         assert isinstance(typ, IntegerType)
         if _wide(inputs[0]):
-            words = _parts(operation, inputs[0])
+            words = _parts(block, inputs[0])
             if name is ops.I_SExt:
-                words = _signed_top(operation, words, inputs[0])
+                words = _signed_top(block, words, inputs[0])
         else:
             words = [
                 inputs[0]
                 if name in (ops.I_ZExt, ops.I_SExt) and g.value_type(inputs[0]) == I64
-                else _emit(operation, name, inputs[0])
+                else _emit(block, name, inputs[0])
             ]
         if len(words) < _limbs(typ):
             fill = (
-                _emit(operation, ops.I_AShr, words[-1], _constant(operation, 63))
+                _emit(
+                    block,
+                    ops.I_AShr,
+                    words[-1],
+                    _constant(block, 63),
+                )
                 if name is ops.I_SExt
-                else _constant(operation, 0)
+                else _constant(block, 0)
             )
             words += [fill] * (_limbs(typ) - len(words))
         result = _join(operation, words)
     elif name in (ops.I_Trunc, ops.I_IntToPtr):
-        words = _parts(operation, inputs[0])
+        words = _parts(block, inputs[0])
         typ = g.value_type(operation.results[0])
         if _wide(operation.results[0]):
             assert isinstance(typ, IntegerType)
             result = _join(operation, words[: _limbs(typ)])
         else:
             low = words[0]
-            result = low if typ == I64 else _emit(operation, name, low, typ=typ)
+            result = low if typ == I64 else _emit(block, name, low, typ=typ)
     elif name is ops.I_GetElementPtr:
         raise ValueError(
             "A wide GEP index: rewrite_generic_mir lowers GEPs, truncating "

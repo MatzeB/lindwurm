@@ -191,7 +191,7 @@ def _reduce_without_permutation(_ctx: RewriteContext, operation: Operation) -> b
             (
                 emit_constant(
                     function_of(operation),
-                    declare_function(operation, reduced, signature),
+                    declare_function(function_of(operation), reduced, signature),
                 ),
                 source,
             ),

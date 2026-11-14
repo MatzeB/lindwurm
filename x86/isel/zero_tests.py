@@ -37,7 +37,7 @@ same shapes in X86ISelLowering's `MatchVectorAllEqualTest()` and
 
 from __future__ import annotations
 
-from ir.ir import INVALID_BLOCK, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -326,48 +326,48 @@ def _xor_leaves(value: Value) -> list[tuple[Value, Value | None]]:
     return [(value, None)]
 
 
-def _byte_lanes(anchor: Operation, value: Value) -> Value:
+def _byte_lanes(block: Block, value: Value) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     lanes = VectorType(IntegerType(8), element_bits(typ) * typ.num_elements // 8)
     if typ == lanes:
         return value
-    return emit_value(anchor.block, ops.I_BitCast, lanes, (value,))
+    return emit_value(block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     """Test whether all lanes are equal, by the `and` of the pairs' byte
     equality masks bitcast to an integer and compared with all ones."""
+    block = anchor.block
+    function = function_of(block)
     pairs = [(a, b)] if b is not None else _xor_leaves(a)
     masks = []
     for first, second in pairs:
-        first = _byte_lanes(anchor, first)
+        first = _byte_lanes(block, first)
         typ = g.value_type(first)
         assert isinstance(typ, VectorType)
         second = (
-            _byte_lanes(anchor, second)
+            _byte_lanes(block, second)
             if second is not None
-            else emit_constant(function_of(anchor), ConstantAggregateZero(typ))
+            else emit_constant(function, ConstantAggregateZero(typ))
         )
         mask_type = VectorType(IntegerType(1), typ.num_elements)
         masks.append(
-            emit_value(
-                anchor.block, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ
-            )
+            emit_value(block, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ)
         )
     mask = masks[0]
     for other in masks[1:]:
-        mask = emit_value(anchor.block, ops.I_And, g.value_type(mask), (mask, other))
+        mask = emit_value(block, ops.I_And, g.value_type(mask), (mask, other))
     mask_type = g.value_type(mask)
     assert isinstance(mask_type, VectorType)
     bits = IntegerType(mask_type.num_elements)
     test = emit(
-        anchor.block,
+        block,
         ops.I_ICmp,
         IntegerType(1),
         (
-            emit(anchor.block, ops.I_BitCast, bits, (mask,)),
-            emit_iconst(function_of(anchor), bits, -1),
+            emit(block, ops.I_BitCast, bits, (mask,)),
+            emit_iconst(function, bits, -1),
         ),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
@@ -376,7 +376,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
     _remove_unused(inputs)
 
 
-def _integer_lanes(anchor: Operation, value: Value) -> Value:
+def _integer_lanes(block: Block, value: Value) -> Value:
     """`value` as a vector of integer lanes, bitcast to i64 lanes if it
     has others; a mask sign-extended to its compare's lanes."""
     typ = g.value_type(value)
@@ -385,21 +385,23 @@ def _integer_lanes(anchor: Operation, value: Value) -> Value:
         bits = _mask_bits(value)
         assert bits is not None
         lanes = VectorType(IntegerType(bits), typ.num_elements)
-        return emit_value(anchor.block, ops.I_SExt, lanes, (value,))
+        return emit_value(block, ops.I_SExt, lanes, (value,))
     if isinstance(typ.element_type, IntegerType):
         return value
     lanes = VectorType(IntegerType(64), element_bits(typ) * typ.num_elements // 64)
-    return emit_value(anchor.block, ops.I_BitCast, lanes, (value,))
+    return emit_value(block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
+    block = anchor.block
+    function = function_of(block)
     if b is not None and _is_zero(a):
         a, b = b, None
     if b is not None and not _is_zero(b):
-        a = _integer_lanes(anchor, a)
-        b = _integer_lanes(anchor, b)
-        a = emit_value(anchor.block, ops.I_Xor, g.value_type(a), (a, b))
-    a = _integer_lanes(anchor, a)
+        a = _integer_lanes(block, a)
+        b = _integer_lanes(block, b)
+        a = emit_value(block, ops.I_Xor, g.value_type(a), (a, b))
+    a = _integer_lanes(block, a)
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     element = typ.element_type
@@ -407,12 +409,13 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     signature = FunctionType(element, (typ,), False)
     name = f"llvm.vector.reduce.or.v{typ.num_elements}i{element.bits}"
     reduction = emit(
-        anchor.block,
+        block,
         ops.I_BuiltinCall,
         element,
         (
             emit_constant(
-                function_of(anchor), declare_function(anchor, name, signature)
+                function,
+                declare_function(function, name, signature),
             ),
             a,
         ),
@@ -421,10 +424,10 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         argument_attributes=((),),
     )
     test = emit(
-        anchor.block,
+        block,
         ops.I_ICmp,
         IntegerType(1),
-        (reduction, emit_iconst(function_of(anchor), element, 0)),
+        (reduction, emit_iconst(function, element, 0)),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
     inputs = list(g.data_inputs(anchor))

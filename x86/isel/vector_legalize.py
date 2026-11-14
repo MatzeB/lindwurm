@@ -384,7 +384,8 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
             IntegerType(32),
             (
                 emit_constant(
-                    function_of(operation), declare_function(operation, name, signature)
+                    function_of(operation),
+                    declare_function(function_of(operation), name, signature),
                 ),
                 vector,
             ),

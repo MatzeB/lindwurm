@@ -116,6 +116,8 @@ def _fold_bound(operation: Operation) -> bool:
     """A select that bounds a value by 0 or 1, as min/max expand to,
     without the select: `umax(x, 1)` is `x + zext(x == 0)`, `smax(x, 0)`
     is `x & ~(x >>s n-1)` and `smin(x, 0)` is `x & (x >>s n-1)`."""
+    block = operation.block
+    function = function_of(block)
     condition, if_true, if_false = g.data_inputs(operation)
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType) or not g.matches(condition, ops.I_ICmp):
@@ -131,29 +133,29 @@ def _fold_bound(operation: Operation) -> bool:
     value = lhs
     if predicate is Predicate.UGT and bound == 1:
         zero = emit_value(
-            operation.block,
+            block,
             ops.I_ICmp,
             typ_i1,
-            (value, emit_iconst(function_of(operation), typ, 0)),
+            (value, emit_iconst(function, typ, 0)),
             pred=Predicate.EQ,
         )
-        extended = emit_value(operation.block, ops.I_ZExt, typ, (zero,))
-        result = emit_value(operation.block, ops.I_Add, typ, (value, extended))
+        extended = emit_value(block, ops.I_ZExt, typ, (zero,))
+        result = emit_value(block, ops.I_Add, typ, (value, extended))
     elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
         sign = emit_value(
-            operation.block,
+            block,
             ops.I_AShr,
             typ,
-            (value, emit_iconst(function_of(operation), typ, typ.bits - 1)),
+            (value, emit_iconst(function, typ, typ.bits - 1)),
         )
         if predicate is Predicate.SGT:
             sign = emit_value(
-                operation.block,
+                block,
                 ops.I_Xor,
                 typ,
-                (sign, emit_iconst(function_of(operation), typ, -1)),
+                (sign, emit_iconst(function, typ, -1)),
             )
-        result = emit_value(operation.block, ops.I_And, typ, (value, sign))
+        result = emit_value(block, ops.I_And, typ, (value, sign))
     else:
         return False
     replace_pure(operation, result)
@@ -165,6 +167,8 @@ def _fold_bound(operation: Operation) -> bool:
 def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
     """Rewrite `operation` if it selects between two integer constants in a
     form the module docstring lists, multiplying only by `cheap` factors."""
+    block = operation.block
+    function = function_of(block)
     if operation.name is not ops.I_Select:
         return False
     if _fold_bound(operation):
@@ -196,7 +200,7 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
     if inverse is not None:
         inverted, predicate = inverse
         condition = emit_value(
-            operation.block,
+            block,
             inverted.name,
             typ_i1,
             tuple(g.data_inputs(inverted)),
@@ -204,32 +208,30 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
             pred=predicate,
         )
         base, difference = true_value, -difference
-    term = emit_value(operation.block, ops.I_ZExt, typ, (condition,))
+    term = emit_value(block, ops.I_ZExt, typ, (condition,))
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
-            amount = emit_iconst(
-                function_of(operation), typ, magnitude.bit_length() - 1
-            )
-            term = emit_value(operation.block, ops.I_Shl, typ, (term, amount))
+            amount = emit_iconst(function, typ, magnitude.bit_length() - 1)
+            term = emit_value(block, ops.I_Shl, typ, (term, amount))
         else:
-            factor = emit_iconst(function_of(operation), typ, magnitude)
-            term = emit_value(operation.block, ops.I_Mul, typ, (term, factor))
+            factor = emit_iconst(function, typ, magnitude)
+            term = emit_value(block, ops.I_Mul, typ, (term, factor))
     base = _signed(base, bits)
     if difference > 0:
         if base:
             term = emit_value(
-                operation.block,
+                block,
                 ops.I_Add,
                 typ,
-                (term, emit_iconst(function_of(operation), typ, base)),
+                (term, emit_iconst(function, typ, base)),
             )
     else:
         term = emit_value(
-            operation.block,
+            block,
             ops.I_Sub,
             typ,
-            (emit_iconst(function_of(operation), typ, base), term),
+            (emit_iconst(function, typ, base), term),
         )
     replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:

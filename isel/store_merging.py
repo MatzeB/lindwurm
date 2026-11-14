@@ -444,6 +444,7 @@ def _merge_copy(
     """Merge `second` and the store before it, each storing a load of the
     same field type, into one copy of the two fields as a vector, if both
     the loads and the stores are adjacent in one order."""
+    block = second.block
     if not _ordinary(second):
         return False
     state = input_state(second)
@@ -456,7 +457,7 @@ def _merge_copy(
     if (
         not isinstance(first, Operation)
         or first.name is not ops.I_Store
-        or first.block is not second.block
+        or first.block is not block
         or not _ordinary(first)
     ):
         return False
@@ -516,7 +517,7 @@ def _merge_copy(
     for operation in replaced:
         replace_uses_with(state_result(operation), input_state(operation))
     copy = emit(
-        second.block,
+        block,
         ops.I_Load,
         vector_type,
         (source_load.operands[0].value,),
@@ -524,7 +525,7 @@ def _merge_copy(
         align=source_load.props(MemoryAccessProperties).align,
     )
     merged = emit(
-        second.block,
+        block,
         ops.I_Store,
         typ_void,
         (copy.results[0], target_store.operands[1].value),

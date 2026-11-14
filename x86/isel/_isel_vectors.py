@@ -3858,6 +3858,7 @@ def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
     can erase the instruction saving. The truth table is independent of lane
     type; only AVX-512F+VL register forms are needed for XMM/YMM values.
     """
+    block = value.block
     features = ctx.policy.features
     if (
         X86Feature.FeatureAVX512 not in features
@@ -3871,11 +3872,11 @@ def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
             not isinstance(nested.owner, Operation)
             or nested.owner.name not in _BOOLEAN_OPERATIONS
             or len(nested.uses) != 1
-            or nested.owner.block is not value.block
+            or nested.owner.block is not block
         ):
             continue
         inner = nested.owner
-        if all(value_block(leaf) is not value.block for leaf in g.data_inputs(inner)):
+        if all(value_block(leaf) is not block for leaf in g.data_inputs(inner)):
             continue  # Do not hide an operation placement can hoist out.
         leaves = (*g.data_inputs(inner), other)
         if len(set(leaves)) != 3:
@@ -3885,7 +3886,7 @@ def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
         for tied in leaves:
             if (
                 g.payload(tied) is not tied
-                or value_block(tied) is not value.block
+                or value_block(tied) is not block
                 or not all(
                     isinstance(use, OpOperand) and use.owner in (inner, value)
                     for use in tied.uses

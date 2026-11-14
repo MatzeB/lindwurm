@@ -233,7 +233,7 @@ def set_masked_mask(call: Operation, mask: Value) -> None:
     call.operands[_mask_index(call)].set(mask)
     properties = call.props(BuiltinCallProperties)
     properties.function_type = function_type
-    target = declare_function(call, name, function_type)
+    target = declare_function(function_of(call), name, function_type)
     call.properties = callee_properties(target, properties)
 
 
@@ -269,19 +269,20 @@ class _Lanes:
     def lane(self, block: Block, value: Value, number: int) -> Value:
         # A constant's lane is a constant: Queens' stored ones, pass-through
         # values.
+        function = function_of(block)
         vector_type = g.value_type(value)
         assert isinstance(vector_type, VectorType)
         element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return emit_poison(function_of(block), element_type)
+            return emit_poison(function, element_type)
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
-            return emit_constant(function_of(block), element)
+            return emit_constant(function, element)
         if isinstance(payload, ConstantAggregateZero):
-            return emit_constant(function_of(block), _zero(element_type))
-        index = emit_iconst(function_of(block), IntegerType(32), number)
+            return emit_constant(function, _zero(element_type))
+        index = emit_iconst(function, IntegerType(32), number)
         return emit(
             block,
             ops.I_ExtractElement,

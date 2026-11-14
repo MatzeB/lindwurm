@@ -7,7 +7,7 @@ low or high halves. Selection recognizes all four shuffles independently.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import GenericRewriteContext
@@ -19,7 +19,7 @@ from x86.isel.vector import element_bits
 
 
 def _shuffle(
-    anchor: Operation,
+    block: Block,
     first: Value,
     second: Value,
     typ: VectorType,
@@ -30,10 +30,10 @@ def _shuffle(
         VectorType(i32, len(mask)), [ConstantInt(i32, i) for i in mask]
     )
     operation = emit(
-        anchor.block,
+        block,
         ops.I_ShuffleVector,
         typ,
-        (first, second, emit_constant(function_of(anchor), constant)),
+        (first, second, emit_constant(function_of(block), constant)),
     )
     return operation.results[0]
 
@@ -86,7 +86,7 @@ def _shared_ymm_interleaves(_ctx: GenericRewriteContext, operation: Operation) -
     if companion is None:
         return False
     low, high = (operation, companion) if mask == low_mask else (companion, operation)
-    anchor = min((low, high), key=operation.block.operations.index)
+    block = operation.block
     unpack_low = tuple(
         lane
         for start in (0, half)
@@ -94,11 +94,11 @@ def _shared_ymm_interleaves(_ctx: GenericRewriteContext, operation: Operation) -
         for lane in (i, lanes + i)
     )
     unpack_high = tuple(lane + half // 2 for lane in unpack_low)
-    left = _shuffle(anchor, first, second, typ, unpack_low)
-    right = _shuffle(anchor, first, second, typ, unpack_high)
+    left = _shuffle(block, first, second, typ, unpack_low)
+    right = _shuffle(block, first, second, typ, unpack_high)
     concatenate = tuple(range(half)) + tuple(range(lanes, lanes + half))
-    lower = _shuffle(anchor, left, right, typ, concatenate)
-    upper = _shuffle(anchor, left, right, typ, tuple(i + half for i in concatenate))
+    lower = _shuffle(block, left, right, typ, concatenate)
+    upper = _shuffle(block, left, right, typ, tuple(i + half for i in concatenate))
     replace_pure(low, lower)
     replace_pure(high, upper)
     return True

@@ -108,6 +108,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
 
     The loads exactly tile the low 2, 4 or 8 bytes of the result.
     """
+    block = root.block
     typ = g.value_type(root.results[0])
     if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
         return None
@@ -117,10 +118,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
     leaves: dict[int, Operation] = {}
     while pending:
         value = pending.pop()
-        if (
-            not isinstance(value.owner, Operation)
-            or value.owner.block is not root.block
-        ):
+        if not isinstance(value.owner, Operation) or value.owner.block is not block:
             return None
         if value is not root.results[0] and len(value.uses) != 1:
             return None
@@ -143,7 +141,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
             if not isinstance(value.owner, Operation) or len(value.uses) != 1:
                 return None
             op = value.owner
-        if op.name is not ops.I_ZExt or op.block is not root.block:
+        if op.name is not ops.I_ZExt or op.block is not block:
             return None
         nodes.append(op)
         part = op.operands[0].value
@@ -158,7 +156,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
         ):
             return None
         load = g.operation(part)
-        if load.block is not root.block or not _simple(load):
+        if load.block is not block or not _simple(load):
             return None
         leaves[shift] = load
     count = 0
@@ -192,6 +190,7 @@ def _load_state(loads: list[Operation]) -> Value | None:
 
 
 def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
+    block = root.block
     match = _load_tree(root)
     if match is None:
         return False
@@ -220,7 +219,7 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     typ = IntegerType(8 * count)
     # The combined load owns its access attributes, without an origin chain.
     load = emit(
-        root.block,
+        block,
         ops.I_Load,
         typ,
         (pointer,),
@@ -232,10 +231,10 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     output = load.add_result(type_state)
     value = load.results[0]
     if swapped:
-        value = emit_value(root.block, ops.I_BSwap, typ, (value,))
+        value = emit_value(block, ops.I_BSwap, typ, (value,))
     result_type = g.value_type(root.results[0])
     if result_type != typ:
-        value = emit_value(root.block, ops.I_ZExt, result_type, (value,))
+        value = emit_value(block, ops.I_ZExt, result_type, (value,))
     replace_uses_with(root.results[0], value)
     for node in nodes:
         invalidate_operation(node)

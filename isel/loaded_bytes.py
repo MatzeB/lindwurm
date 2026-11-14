@@ -201,6 +201,7 @@ def _combine(
     policy: DisambiguationPolicy,
     max_bytes: int,
 ) -> bool:
+    block = operation.block
     sources = _bytes(operation, max_bytes)
     if sources is None or not sources or any(byte is None for byte in sources):
         return False
@@ -217,7 +218,7 @@ def _combine(
         if distance is None or distance + byte != offset + number:
             return False
     loads = {load for load, _ in loaded}
-    if any(load.block is not operation.block for load in loads):
+    if any(load.block is not block for load in loads):
         return False
     last = _last_reader(loaded, loads, layout, policy)
     if last is None:
@@ -237,7 +238,7 @@ def _combine(
         owner = g.defining_op(value)
         if owner in loads:
             return False
-        if owner is not None and owner.block is operation.block:
+        if owner is not None and owner.block is block:
             pending.extend(operand.value for operand in owner.operands)
     typ = g.value_type(operation.results[0])
     if offset:
@@ -245,7 +246,7 @@ def _combine(
         assert isinstance(pointer_type, PointerType)
         bits = layout.index_size_bits(pointer_type.address_space_id)
         pointer = emit_value(
-            operation.block,
+            block,
             I_PtrAdd,
             pointer_type,
             (pointer, emit_iconst(function_of(operation), IntegerType(bits), offset)),
@@ -253,7 +254,7 @@ def _combine(
     original = state_result(last)
     users = tuple(original.uses)
     replacement = emit(
-        operation.block,
+        block,
         ops.I_Load,
         typ,
         (pointer,),
@@ -261,7 +262,7 @@ def _combine(
     )
     replacement.add_operand(state)
     output = replacement.add_result(type_state)
-    joined = join_states(operation.block, (original, output))
+    joined = join_states(block, (original, output))
     for user in users:
         user.set(joined)
     replace_pure(operation, replacement.results[0])

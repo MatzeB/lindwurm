@@ -262,7 +262,7 @@ def _leads_to(load: Operation, state: Value) -> bool:
 def _match_word(
     low: Value,
     high: Value,
-    anchor: Operation,
+    block: Block,
     layout: DataLayout,
     policy: DisambiguationPolicy,
     max_bytes: int,
@@ -270,7 +270,7 @@ def _match_word(
     bits = _half_bits(low)
     if bits is None or bits // 4 > max_bytes or g.value_type(high) != g.value_type(low):
         return None
-    match = _Match(layout, policy, anchor.block, bits)
+    match = _Match(layout, policy, block, bits)
     plan = _match_pair(match, low, high)
     # Without a pair of loads there is no access to combine; other rules
     # see the arithmetic as such.
@@ -290,40 +290,38 @@ def _match_word(
 
 
 def _emit(
-    anchor: Operation,
+    block: Block,
     name: OperationName,
     typ: IntegerType,
     operands: tuple[Value, ...],
     **attributes: Any,
 ) -> Value:
-    """A new operation before `anchor` with only the given attributes: it
-    copies no flags from an operation of its opcode."""
-    operation = emit(anchor.block, name, typ, operands, **attributes)
+    """A new operation in `block` with only the given attributes: it copies
+    no flags from an operation of its opcode."""
+    operation = emit(block, name, typ, operands, **attributes)
     return operation.results[0]
 
 
-def _build(match: _Match, plan: _Plan, anchor: Operation) -> Value:
+def _build(match: _Match, plan: _Plan, block: Block) -> Value:
     typ = IntegerType(2 * match.bits)
     if isinstance(plan, _WordConstant):
-        return _emit(anchor, ops.I_IConst, typ, (), value=plan.value)
+        return _emit(block, ops.I_IConst, typ, (), value=plan.value)
     if isinstance(plan, _Word):
         return plan.value
     if isinstance(plan, _WordLoad):
-        return _load_word(match, plan, typ, anchor)
-    left = _build(match, plan.left, anchor)
-    right = _build(match, plan.right, anchor)
-    return _emit(anchor, plan.name, typ, (left, right))
+        return _load_word(match, plan, typ, block)
+    left = _build(match, plan.left, block)
+    right = _build(match, plan.right, block)
+    return _emit(block, plan.name, typ, (left, right))
 
 
-def _load_word(
-    match: _Match, plan: _WordLoad, typ: IntegerType, anchor: Operation
-) -> Value:
+def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
     """Load the word at the later load's state. The later load's state
     output becomes the word load's; the earlier one's, which leads there,
     is bypassed."""
     first = plan.low if match.layout.little_endian else plan.high
     load = emit(
-        anchor.block,
+        block,
         ops.I_Load,
         typ,
         (first.operands[0].value,),
@@ -397,11 +395,11 @@ def combine_halves(
     if halves is None:
         return False
     low, high, joins = halves
-    found = _match_word(low, high, operation, layout, policy, max_bytes)
+    found = _match_word(low, high, operation.block, layout, policy, max_bytes)
     if found is None:
         return False
     match, plan = found
-    _finish(operation, _build(match, plan, operation), joins + match.nodes)
+    _finish(operation, _build(match, plan, operation.block), joins + match.nodes)
     return True
 
 
@@ -422,6 +420,7 @@ def combine_half_test(
     max_bytes: int,
 ) -> bool:
     """Test the word for zero or all ones instead of the join of its halves."""
+    block = operation.block
     if operation.name is not ops.I_ICmp:
         return False
     joined, constant = g.data_inputs(operation)
@@ -433,19 +432,19 @@ def combine_half_test(
         or join is None
         or (predicate, join.name, value) not in _HALF_TESTS
         or len(joined.uses) != 1
-        or join.block is not operation.block
+        or join.block is not block
     ):
         return False
     a, b = g.data_inputs(join)
     for low, high in ((a, b), (b, a)):
-        found = _match_word(low, high, operation, layout, policy, max_bytes)
+        found = _match_word(low, high, block, layout, policy, max_bytes)
         if found is None:
             continue
         match, plan = found
-        word = _build(match, plan, operation)
+        word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
-        bound = _emit(operation, ops.I_IConst, typ, (), value=value)
-        test = _emit(operation, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
+        bound = _emit(block, ops.I_IConst, typ, (), value=value)
+        test = _emit(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
         _finish(operation, test, [join, *match.nodes])
         return True
     return False
