@@ -51,7 +51,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_iconst
+from isel.rewrite_utils import emit, emit_iconst, function_of
 from isel.unread_loads import unordered_load
 from llvm_ir.constant_pool import signed_integer
 from llvm_ir.data_layout import DataLayout, LayoutError
@@ -305,7 +305,7 @@ def _emit(
 def _build(match: _Match, plan: _Plan, block: Block) -> Value:
     typ = IntegerType(2 * match.bits)
     if isinstance(plan, _WordConstant):
-        return emit_iconst(block, typ, plan.value)
+        return emit_iconst(function_of(block), typ, plan.value)
     if isinstance(plan, _Word):
         return plan.value
     if isinstance(plan, _WordLoad):
@@ -443,7 +443,7 @@ def combine_half_test(
         match, plan = found
         word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
-        bound = emit_iconst(block, typ, value)
+        bound = emit_iconst(function_of(block), typ, value)
         test = _emit(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
         _finish(operation, test, [join, *match.nodes])
         return True

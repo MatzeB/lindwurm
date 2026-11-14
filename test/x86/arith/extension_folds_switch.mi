@@ -55,33 +55,33 @@ func @tag {
 //     %a:llvm<ptr> = g.global [@a]
 //     %b:llvm<ptr> = g.global [@b]
 //     %c:llvm<ptr> = g.global [@c]
-//     %7:llvm<i16> = g.iconst [1]
-//     %8:llvm<i16> = g.iconst [4]
-//     %9:llvm<i16> = g.iconst [3]
+//     %7:llvm<i32> = g.iconst [1]
+//     %8:llvm<i16> = g.iconst [1]
+//     %9:llvm<i16> = g.iconst [4]
+//     %10:llvm<i16> = g.iconst [3]
 //     g.br %6
 //     > ^switch5 %1
 //     > ^switch6 %1
-//   ^x(%10:state):
-//     %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+//   ^x(%11:state):
+//     %12:state = g.call [function_type=llvm<"void ()">] %a, %11
 //     g.return
-//     > ^exit %11
-//   ^y(%12:state):
-//     %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+//     > ^exit %12
+//   ^y(%13:state):
+//     %14:state = g.call [function_type=llvm<"void ()">] %b, %13
 //     g.return
-//     > ^exit %13
-//   ^d(%14:state):
-//     %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+//     > ^exit %14
+//   ^d(%15:state):
+//     %16:state = g.call [function_type=llvm<"void ()">] %c, %15
 //     g.return
-//     > ^exit %15
-//   ^switch5(%16:state):
+//     > ^exit %16
+//   ^switch5(%17:state):
 //     g.br
-//     > ^x %16
-//   ^switch6(%17:state):
-//     %18:llvm<i32> = g.iconst [1]
-//     %19:llvm<i1> = g.icmp [pred=$g.eq] %2, %18
+//     > ^x %17
+//   ^switch6(%18:state):
+//     %19:llvm<i1> = g.icmp [pred=$g.eq] %2, %7
 //     g.br %19
-//     > ^switch7 %17
-//     > ^switch8 %17
+//     > ^switch7 %18
+//     > ^switch8 %18
 //   ^switch7(%20:state):
 //     g.br
 //     > ^y %20
@@ -132,33 +132,33 @@ func @around_zero {
 //     %a:llvm<ptr> = g.global [@a]
 //     %b:llvm<ptr> = g.global [@b]
 //     %c:llvm<ptr> = g.global [@c]
-//     %7:llvm<i8> = g.iconst [9]
-//     %8:llvm<i8> = g.iconst [0]
-//     %9:llvm<i8> = g.iconst [-1]
+//     %7:llvm<i32> = g.iconst [9]
+//     %8:llvm<i8> = g.iconst [9]
+//     %9:llvm<i8> = g.iconst [0]
+//     %10:llvm<i8> = g.iconst [-1]
 //     g.br %6
 //     > ^switch5 %1
 //     > ^switch6 %1
-//   ^x(%10:state):
-//     %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+//   ^x(%11:state):
+//     %12:state = g.call [function_type=llvm<"void ()">] %a, %11
 //     g.return
-//     > ^exit %11
-//   ^y(%12:state):
-//     %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+//     > ^exit %12
+//   ^y(%13:state):
+//     %14:state = g.call [function_type=llvm<"void ()">] %b, %13
 //     g.return
-//     > ^exit %13
-//   ^d(%14:state):
-//     %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+//     > ^exit %14
+//   ^d(%15:state):
+//     %16:state = g.call [function_type=llvm<"void ()">] %c, %15
 //     g.return
-//     > ^exit %15
-//   ^switch5(%16:state):
+//     > ^exit %16
+//   ^switch5(%17:state):
 //     g.br
-//     > ^x %16
-//   ^switch6(%17:state):
-//     %18:llvm<i32> = g.iconst [9]
-//     %19:llvm<i1> = g.icmp [pred=$g.eq] %2, %18
+//     > ^x %17
+//   ^switch6(%18:state):
+//     %19:llvm<i1> = g.icmp [pred=$g.eq] %2, %7
 //     g.br %19
-//     > ^switch7 %17
-//     > ^switch8 %17
+//     > ^switch7 %18
+//     > ^switch8 %18
 //   ^switch7(%20:state):
 //     g.br
 //     > ^y %20

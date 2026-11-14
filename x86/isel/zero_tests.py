@@ -339,7 +339,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
     """Test whether all lanes are equal, by the `and` of the pairs' byte
     equality masks bitcast to an integer and compared with all ones."""
     block = anchor.block
-    function_of(block)
+    function = function_of(block)
     pairs = [(a, b)] if b is not None else _xor_leaves(a)
     masks = []
     for first, second in pairs:
@@ -349,7 +349,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         second = (
             _byte_lanes(block, second)
             if second is not None
-            else emit_constant(block, ConstantAggregateZero(typ))
+            else emit_constant(function, ConstantAggregateZero(typ))
         )
         mask_type = VectorType(IntegerType(1), typ.num_elements)
         masks.append(
@@ -367,7 +367,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         IntegerType(1),
         (
             emit(block, ops.I_BitCast, bits, (mask,)),
-            emit_iconst(block, bits, -1),
+            emit_iconst(function, bits, -1),
         ),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
@@ -414,7 +414,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         element,
         (
             emit_constant(
-                block,
+                function,
                 declare_function(function, name, signature),
             ),
             a,
@@ -427,7 +427,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         block,
         ops.I_ICmp,
         IntegerType(1),
-        (reduction, emit_iconst(block, element, 0)),
+        (reduction, emit_iconst(function, element, 0)),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
     inputs = list(g.data_inputs(anchor))

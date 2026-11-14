@@ -160,7 +160,7 @@ class _Builder:
     def value(self, item: Value | Constant) -> Value:
         if isinstance(item, Value):
             return item
-        return emit_constant(self.block, item)
+        return emit_constant(function_of(self.block), item)
 
     def op(
         self,
@@ -179,7 +179,7 @@ class _Builder:
             typ, tuple(g.value_type(a) for a in arguments), False
         )
         target = emit_constant(
-            self.block,
+            function_of(self.block),
             declare_function(function_of(self.call), name, function_type),
         )
         operation = emit(

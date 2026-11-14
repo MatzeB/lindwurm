@@ -269,20 +269,20 @@ class _Lanes:
     def lane(self, block: Block, value: Value, number: int) -> Value:
         # A constant's lane is a constant: Queens' stored ones, pass-through
         # values.
-        function_of(block)
+        function = function_of(block)
         vector_type = g.value_type(value)
         assert isinstance(vector_type, VectorType)
         element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return emit_poison(block, element_type)
+            return emit_poison(function, element_type)
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
-            return emit_constant(block, element)
+            return emit_constant(function, element)
         if isinstance(payload, ConstantAggregateZero):
-            return emit_constant(block, _zero(element_type))
-        index = emit_iconst(block, IntegerType(32), number)
+            return emit_constant(function, _zero(element_type))
+        index = emit_iconst(function, IntegerType(32), number)
         return emit(
             block,
             ops.I_ExtractElement,
@@ -305,7 +305,7 @@ class _Lanes:
             typ = g.value_type(address)
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
-            index = emit_iconst(block, IntegerType(bits), offset)
+            index = emit_iconst(function_of(block), IntegerType(bits), offset)
             address = emit(block, I_PtrAdd, typ, [address, index]).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
@@ -341,11 +341,11 @@ class _Lanes:
         typ: VectorType | None = None,
     ) -> Value:
         typ = typ or self.typ
-        result = emit_poison(block, typ)
+        result = emit_poison(function_of(block), typ)
         for number, lane in enumerate(lanes):
             if g.matches(lane, ops.I_PoisonValue):
                 continue
-            index = emit_iconst(block, IntegerType(32), number)
+            index = emit_iconst(function_of(block), IntegerType(32), number)
             result = emit(
                 block,
                 ops.I_InsertElement,
@@ -586,7 +586,7 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
                 for active in (lanes or [False] * typ.num_elements)
             ],
         )
-        set_masked_mask(call, emit_constant(call.block, integer))
+        set_masked_mask(call, emit_constant(function, integer))
     for block in function:
         for call in list(block.operations):
             if masked_kind(call) is not MaskedKind.GATHER:

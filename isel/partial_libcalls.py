@@ -103,7 +103,7 @@ def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
     function_type = FunctionType(typ, (typ,), False)
     declaration = declare_function(function_of(call), intrinsic, function_type)
     (argument,) = g.call_arguments(call)
-    target = emit_constant(call.block, declaration)
+    target = emit_constant(function_of(call), declaration)
     operation = emit(
         call.block,
         ops.I_Call,
@@ -124,7 +124,7 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     join, state = split_after(call, names, f"{get_value_name(block)}.split")
     fast = _instruction(call, typ, intrinsic).results[0]
     (argument,) = g.call_arguments(call)
-    zero = emit_fconst(block, typ, 0)
+    zero = emit_fconst(function_of(block), typ, 0)
     condition = emit_value(
         call.block, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
     )
@@ -159,7 +159,7 @@ def rewrite_sqrt_libcall(
     if not call_writes_memory(call):
         function_type = g.call_properties(call).function_type
         target = emit_constant(
-            call.block,
+            function_of(call),
             declare_function(function_of(call), intrinsic, function_type),
         )
         call.operands[0].set(target)

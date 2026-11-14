@@ -18,6 +18,7 @@ from isel.rewrite_utils import (
     append_operation,
     emit_iconst,
     emit_value,
+    function_of,
     replace_pure,
 )
 from llvm_ir.types import IntegerType
@@ -88,7 +89,7 @@ def _widen_masked_rmw(ctx: GenericRewriteContext, store: Operation) -> bool:
         store.block,
         ops.I_And,
         wide,
-        (result, emit_iconst(store.block, wide, mask)),
+        (result, emit_iconst(function_of(store), wide, mask)),
     )
     store.operands[0].set(replacement)
     replace_uses_with(state_result(load), state)
@@ -183,7 +184,7 @@ def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
         loop = loop.parent
     if not _call_free_loop(loop):
         return False
-    mask = emit_iconst(operation.block, wide, (1 << typ.bits) - 1)
+    mask = emit_iconst(function_of(operation), wide, (1 << typ.bits) - 1)
     field = emit_value(block, ops.I_And, wide, (shifted, mask))
     result = emit_value(block, ops.I_Trunc, typ, (field,))
     replace_pure(operation, result)

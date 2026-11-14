@@ -86,7 +86,7 @@ def factor_address_arguments(function: MIFunction) -> bool:
                 use.set(pointer)
             argument.type = LLVMValueType(integer)
             for edge, offset in zip(block.ins, offsets, strict=True):
-                constant = emit_iconst(edge.source, integer, offset)
+                constant = emit_iconst(function, integer, offset)
                 edge.operands[argument.number].set(constant)
             changed = True
     return changed

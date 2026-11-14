@@ -34,7 +34,7 @@ from isel.memory_disambiguate import (
     address_difference,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_constant, emit_iconst
+from isel.rewrite_utils import emit, emit_constant, emit_iconst, function_of
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -281,7 +281,7 @@ def _merge(parts: list[_Store]) -> None:
             invalidate_operation(part.operation)
     if size > 8:
         zero = ConstantAggregateZero(VectorType(IntegerType(64), size // 8))
-        value = emit_constant(last.block, zero)
+        value = emit_constant(function_of(last), zero)
     else:
         bits = 0
         for part in parts:
@@ -289,7 +289,7 @@ def _merge(parts: list[_Store]) -> None:
             bits |= part.bits << (8 * (part.offset - parts[0].offset))
         if bits >> (8 * size - 1):
             bits -= 1 << (8 * size)
-        value = emit_iconst(last.block, IntegerType(8 * size), bits)
+        value = emit_iconst(function_of(last), IntegerType(8 * size), bits)
     merged = emit(
         last.block,
         ops.I_Store,

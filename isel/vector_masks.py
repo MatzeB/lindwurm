@@ -451,7 +451,7 @@ def _emit(
 
 
 def _constant(block: Block, constant: Constant) -> Value:
-    return emit_constant(block, constant)
+    return emit_constant(function_of(block), constant)
 
 
 def _splat(block: Block, lanes: int, bits: int, number: int) -> Value:

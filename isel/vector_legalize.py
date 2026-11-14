@@ -576,7 +576,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    return emit_constant(anchor.block, constant)
+    return emit_constant(function_of(anchor), constant)
 
 
 def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
@@ -3056,7 +3056,7 @@ def _shift_abs(operation: Operation) -> Operation:
         block,
         ops.I_AShr,
         typ,
-        (x, emit_constant(operation.block, count)),
+        (x, emit_constant(function_of(operation), count)),
     )
     flipped = emit(block, ops.I_Xor, typ, (x, sign))
     return emit(block, ops.I_Sub, typ, (flipped, sign))
@@ -3129,8 +3129,8 @@ def _shuffle_reduction(
                     half,
                     (
                         value,
-                        emit_poison(block, typ),
-                        emit_constant(block, _lane_range(start, width)),
+                        emit_poison(function, typ),
+                        emit_constant(function, _lane_range(start, width)),
                     ),
                 )
                 for start in (0, width)
@@ -3152,8 +3152,8 @@ def _shuffle_reduction(
                 typ,
                 (
                     value,
-                    emit_poison(block, typ),
-                    emit_constant(block, mask),
+                    emit_poison(function, typ),
+                    emit_constant(function, mask),
                 ),
             )
         if kind in _MINMAX_REDUCTIONS:
@@ -3168,7 +3168,7 @@ def _shuffle_reduction(
                 block,
                 ops.I_BuiltinCall,
                 typ,
-                (emit_constant(block, target), value, upper),
+                (emit_constant(function, target), value, upper),
                 function_type=signature,
                 num_arguments=2,
                 argument_attributes=((), ()),
@@ -3179,7 +3179,7 @@ def _shuffle_reduction(
         block,
         ops.I_ExtractElement,
         typ.element_type,
-        (value, emit_iconst(block, IntegerType(64), 0)),
+        (value, emit_iconst(function, IntegerType(64), 0)),
     )
 
 

@@ -153,7 +153,7 @@ def _emit_runtime_call(
         block,
         ops.I_Call,
         typ,
-        (emit_constant(block, target), *arguments),
+        (emit_constant(function_of(block), target), *arguments),
         function_type=function_type,
         num_arguments=len(arguments),
         tail_kind=TailCallKind.NONE,
@@ -366,7 +366,7 @@ def _zero(typ: Type) -> Constant:
 
 
 def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
-    function_of(operation)
+    function = function_of(operation)
     layout = ctx.function.data_layout
     constant = g.payload(operation.results[0])
     assert isinstance(constant, Constant)
@@ -382,7 +382,7 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
     ):
         # The lanes of a GEP of a vector of indices, or of a vector base, are
         # the GEPs of each lane's operands: scalar constants like any other.
-        result: Value | Operation = emit_undef(operation.block, typ)
+        result: Value | Operation = emit_undef(function, typ)
         for index in range(typ.num_elements):
             result = emit(
                 operation.block,
@@ -390,8 +390,8 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                 typ,
                 (
                     result,
-                    emit_constant(operation.block, constant_lane(constant, index)),
-                    emit_iconst(operation.block, IntegerType(32), index),
+                    emit_constant(function, constant_lane(constant, index)),
+                    emit_iconst(function, IntegerType(32), index),
                 ),
             )
         replace_pure(operation, result)
@@ -405,7 +405,7 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                     ops.I_GetElementPtr,
                     typ,
                     tuple(
-                        emit_constant(operation.block, _constant_operand(v))
+                        emit_constant(function, _constant_operand(v))
                         for v in constant.operands
                     ),
                     source_element_type=constant.source_element_type,
@@ -416,13 +416,12 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                 replace_pure(operation, replacement)
                 return True
             operands = (
-                emit_constant(operation.block, _constant_operand(constant.operands[0])),
-                emit_iconst(operation.block, plan.index_type, plan.constant),
+                emit_constant(function, _constant_operand(constant.operands[0])),
+                emit_iconst(function, plan.index_type, plan.constant),
             )
         else:
             operands = tuple(
-                emit_constant(operation.block, _constant_operand(v))
-                for v in constant.operands
+                emit_constant(function, _constant_operand(v)) for v in constant.operands
             )
         replace_pure(operation, emit(operation.block, I_PtrAdd, typ, operands))
         return True
@@ -434,13 +433,13 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
             if isinstance(constant, ConstantStruct)
             else tuple(_zero(t) for t in typ.contained_types)
         )
-        result: Value | Operation = emit_undef(operation.block, typ)
+        result: Value | Operation = emit_undef(function, typ)
         for index, element in enumerate(elements):
             result = emit(
                 operation.block,
                 ops.I_InsertValue,
                 typ,
-                (result, emit_constant(operation.block, element)),
+                (result, emit_constant(function, element)),
                 indices=(index,),
             )
         replace_pure(operation, result)
@@ -515,7 +514,7 @@ R_LOWER_I128_RUNTIME = RewriteRule(
 
 def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
     block = operation.block
-    function_of(block)
+    function = function_of(block)
     if operation.name is ops.I_BuiltinCall and g.call_properties(operation).bundles:
         return False
     typ = (
@@ -530,7 +529,7 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             block,
             I_FloatNeg,
             typ,
-            (operand, emit_fconst(block, typ, bits)),
+            (operand, emit_fconst(function, typ, bits)),
         )
     elif callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
@@ -545,7 +544,7 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             block,
             I_FloatAbs,
             typ,
-            (arguments[0], emit_fconst(block, typ, bits)),
+            (arguments[0], emit_fconst(function, typ, bits)),
         )
     elif callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
         arguments = g.call_arguments(operation)
@@ -560,13 +559,13 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             block,
             I_FloatAbs,
             typ,
-            (arguments[0], emit_fconst(block, typ, sign - 1)),
+            (arguments[0], emit_fconst(function, typ, sign - 1)),
         )
         sign_bit = emit(
             block,
             I_FloatSign,
             typ,
-            (arguments[1], emit_fconst(block, typ, sign)),
+            (arguments[1], emit_fconst(function, typ, sign)),
         )
         result = emit(block, I_FloatOr, typ, (magnitude, sign_bit))
     elif (
@@ -581,7 +580,7 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             block,
             I_FPToUI64,
             typ,
-            (operand, emit_fconst(block, source_type, bits)),
+            (operand, emit_fconst(function, source_type, bits)),
         )
     else:
         return False
@@ -639,7 +638,7 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
     ids = exception_type_ids(landing_pads(function))
     # A type info no landing pad names gets the next number, as in LLVM.
     number = ids.get(type_info, len(ids) + 1)
-    replace_pure(operation, emit_iconst(operation.block, IntegerType(32), number))
+    replace_pure(operation, emit_iconst(function, IntegerType(32), number))
     return True
 
 
@@ -662,7 +661,7 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         entry,
         ops.I_Alloca,
         PointerType(0),
-        (emit_iconst(entry, IntegerType(32), 1),),
+        (emit_iconst(function_of(entry), IntegerType(32), 1),),
         allocated_type=typ,
         align=0,
     )
@@ -688,7 +687,7 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         block,
         ops.I_InsertValue,
         pair_type,
-        (emit_poison(operation.block, pair_type), call),
+        (emit_poison(function_of(operation), pair_type), call),
         indices=(0,),
     )
     pair = emit(block, ops.I_InsertValue, pair_type, (pair, load), indices=(1,))
@@ -758,7 +757,7 @@ def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bo
         block,
         ops.I_InsertValue,
         pair_type,
-        (emit_poison(block, pair_type), narrow),
+        (emit_poison(function_of(block), pair_type), narrow),
         indices=(0,),
     )
     pair = emit(block, ops.I_InsertValue, pair_type, (pair, overflow), indices=(1,))
@@ -826,7 +825,7 @@ def _piece_address(block: Block, address: Value, offset: int) -> Value:
         block,
         I_PtrAdd,
         g.value_type(address),
-        (address, emit_iconst(block, IntegerType(64), offset)),
+        (address, emit_iconst(function_of(block), IntegerType(64), offset)),
     )
 
 
@@ -839,7 +838,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     store size, `i28` through `i32`, `i36` through `i40`: the load truncates
     to it, the store zero-extends from it, as LLVM promotes them."""
     block = operation.block
-    function_of(block)
+    function = function_of(block)
     loading = operation.name is ops.I_Load
     original = g.value_type(
         operation.results[0] if loading else operation.operands[0].value
@@ -881,7 +880,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                     block,
                     ops.I_Shl,
                     typ,
-                    (part, emit_iconst(block, typ, offset * 8)),
+                    (part, emit_iconst(function, typ, offset * 8)),
                 )
             value = part if value is None else emit(block, ops.I_Or, typ, (value, part))
         else:
@@ -891,7 +890,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                     block,
                     ops.I_LShr,
                     typ,
-                    (stored, emit_iconst(block, typ, offset * 8)),
+                    (stored, emit_iconst(function, typ, offset * 8)),
                 )
             stored = emit(block, ops.I_Trunc, piece_type, (stored,))
             piece = emit(
@@ -931,7 +930,7 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     if not isinstance(typ, StructType):
         return False
     condition, chosen, other = g.data_inputs(operation)
-    result: Value | Operation = emit_poison(operation.block, typ)
+    result: Value | Operation = emit_poison(function_of(operation), typ)
     for index, member in enumerate(typ.contained_types):
         sides = [
             emit(block, ops.I_ExtractValue, member, (side,), indices=(index,))
@@ -1000,7 +999,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             integer,
             (
                 pattern,
-                emit_constant(block, _splat(integer, bits, sign)),
+                emit_constant(function, _splat(integer, bits, sign)),
             ),
         )
         offset_bits = emit(
@@ -1009,7 +1008,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             integer,
             (
                 sign_bits,
-                emit_constant(block, _splat(integer, bits, _BELOW_HALF[bits])),
+                emit_constant(function, _splat(integer, bits, _BELOW_HALF[bits])),
             ),
         )
         offset = emit(block, ops.I_BitCast, typ, (offset_bits,))
@@ -1018,13 +1017,13 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             block,
             I_FloatSign,
             typ,
-            (x, emit_fconst(block, typ, sign)),
+            (x, emit_fconst(function, typ, sign)),
         )
         offset = emit(
             block,
             I_FloatOr,
             typ,
-            (sign_bit, emit_fconst(block, typ, _BELOW_HALF[bits])),
+            (sign_bit, emit_fconst(function, typ, _BELOW_HALF[bits])),
         )
     total = emit(block, ops.I_FAdd, typ, (x, offset))
     assert isinstance(operation.properties, BuiltinCallProperties)
@@ -1081,9 +1080,7 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
                 for pattern in (bits, divisor_bits)
             ):
                 continue
-            negative = emit_fconst(
-                division.block, typ, divisor_bits ^ (1 << (fmt.bits - 1))
-            )
+            negative = emit_fconst(function, typ, divisor_bits ^ (1 << (fmt.bits - 1)))
             division.operands[1].set(negative)
             operation.name = ops.I_FAdd
             operation.operands[0].set(quotient)

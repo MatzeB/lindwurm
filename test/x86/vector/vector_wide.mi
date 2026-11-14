@@ -2000,34 +2000,34 @@ func @loop_v8i32 {
 //     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %4:llvm<i64> = g.iconst [2]
-//     %5:llvm<i64> = g.iconst [8]
-//     %6:llvm<i64> = g.iconst [32]
+//     %5:llvm<i64> = g.iconst [16]
+//     %6:llvm<i64> = g.iconst [8]
+//     %7:llvm<i64> = g.iconst [32]
+//     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+//     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+//     %10:llvm<i64> = g.iconst [16]
 //     g.br
 //     > ^loop %0, %1, %2, %3
-//   ^loop(%7:state, %i:llvm<i64>, %8:llvm<<4 x i32>>, %9:llvm<<4 x i32>>):
+//   ^loop(%11:state, %i:llvm<i64>, %12:llvm<<4 x i32>>, %13:llvm<<4 x i32>>):
 //     %lsr.shl:llvm<i64> = g.shl %i, %4
 //     %scevgep:llvm<ptr> = g.ptr_add %in, %lsr.shl
-//     %10:llvm<<4 x i32>>, %11:state = g.load [align=1] %scevgep, %7
-//     %12:llvm<i64> = g.iconst [16]
-//     %13:llvm<ptr> = g.ptr_add %scevgep, %12
-//     %14:llvm<<4 x i32>>, %15:state = g.load [align=1] %13, %7
-//     %16:state = g.state_join %11:state, %15:state
-//     %i.next:llvm<i64> = g.add %i, %5
-//     %c:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %6
-//     %17:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
-//     %18:llvm<<4 x i32>> = g.mul %10, %17
-//     %19:llvm<<4 x i32>> = g.add %8, %18
-//     %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
-//     %21:llvm<<4 x i32>> = g.mul %14, %20
-//     %22:llvm<<4 x i32>> = g.add %9, %21
+//     %14:llvm<<4 x i32>>, %15:state = g.load [align=1] %scevgep, %11
+//     %16:llvm<ptr> = g.ptr_add %scevgep, %5
+//     %17:llvm<<4 x i32>>, %18:state = g.load [align=1] %16, %11
+//     %19:state = g.state_join %15:state, %18:state
+//     %i.next:llvm<i64> = g.add %i, %6
+//     %c:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %7
+//     %20:llvm<<4 x i32>> = g.mul %14, %8
+//     %21:llvm<<4 x i32>> = g.add %12, %20
+//     %22:llvm<<4 x i32>> = g.mul %17, %9
+//     %23:llvm<<4 x i32>> = g.add %13, %22
 //     g.br %c
-//     > ^loop %16, %i.next, %19, %22
-//     > ^done %16
-//   ^done(%23:state):
-//     %24:state = g.store [align=1] %19, %out, %23
-//     %25:llvm<i64> = g.iconst [16]
-//     %26:llvm<ptr> = g.ptr_add %out, %25
-//     %27:state = g.store [align=1] %22, %26, %24
+//     > ^loop %19, %i.next, %21, %23
+//     > ^done %19
+//   ^done(%24:state):
+//     %25:state = g.store [align=1] %21, %out, %24
+//     %26:llvm<ptr> = g.ptr_add %out, %10
+//     %27:state = g.store [align=1] %23, %26, %25
 //     g.return
 //     > ^exit %27
 //   ^exit(%28:state):

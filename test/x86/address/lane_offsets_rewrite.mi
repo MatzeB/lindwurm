@@ -121,113 +121,113 @@ func @column {
 //   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %col:llvm<i64>):
 //     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<i64> = g.iconst [8]
-//     %3:llvm<i64> = g.iconst [3]
-//     %4:llvm<i64> = g.iconst [4]
-//     %5:llvm<i64> = g.iconst [1024]
-//     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [2]
+//     %3:llvm<i64> = g.iconst [16000]
+//     %4:llvm<i64> = g.iconst [16000]
+//     %5:llvm<i64> = g.iconst [16000]
+//     %6:llvm<i64> = g.iconst [32000]
+//     %7:llvm<i64> = g.iconst [16000]
+//     %8:llvm<i64> = g.iconst [48000]
+//     %9:llvm<i64> = g.iconst [16000]
+//     %10:llvm<i64> = g.iconst [64000]
+//     %11:llvm<i64> = g.iconst [16000]
+//     %12:llvm<i64> = g.iconst [80000]
+//     %13:llvm<i64> = g.iconst [16000]
+//     %14:llvm<i64> = g.iconst [96000]
+//     %15:llvm<i64> = g.iconst [16000]
+//     %16:llvm<i64> = g.iconst [112000]
+//     %17:llvm<i64> = g.iconst [3]
+//     %18:llvm<i64> = g.iconst [4]
+//     %19:llvm<i64> = g.iconst [1024]
+//     %20:llvm<i64> = g.iconst [1]
+//     %21:llvm<i64> = g.iconst [2]
 //     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
+//     %22:llvm<i64> = g.iconst [1]
+//     %23:llvm<i64> = g.iconst [2]
+//     %24:llvm<i64> = g.iconst [3]
+//     %25:llvm<i64> = g.iconst [5]
+//     %26:llvm<i64> = g.iconst [6]
+//     %27:llvm<i64> = g.iconst [7]
 //     g.br
 //     > ^loop %0, %1, %1
-//   ^loop(%8:state, %i:llvm<i64>, %9:llvm<i64>):
-//     %10:llvm<i64> = g.iconst [16000]
-//     %11:llvm<i64> = g.mul %9, %10
-//     %12:llvm<ptr> = g.ptr_add %a, %11
-//     %13:llvm<i64> = g.mul %col, %2
-//     %14:llvm<ptr> = g.ptr_add %12, %13
-//     %15:llvm<double>, %16:state = g.load [align=8] %14, %8
-//     %17:llvm<i64> = g.iconst [16000]
-//     %18:llvm<i64> = g.mul %9, %17
-//     %19:llvm<i64> = g.iconst [16000]
-//     %20:llvm<i64> = g.add %18, %19
-//     %21:llvm<ptr> = g.ptr_add %a, %20
-//     %22:llvm<i64> = g.mul %col, %2
-//     %23:llvm<ptr> = g.ptr_add %21, %22
-//     %24:llvm<double>, %25:state = g.load [align=8] %23, %8
-//     %26:llvm<i64> = g.iconst [16000]
-//     %27:llvm<i64> = g.mul %9, %26
-//     %28:llvm<i64> = g.iconst [32000]
-//     %29:llvm<i64> = g.add %27, %28
-//     %30:llvm<ptr> = g.ptr_add %a, %29
-//     %31:llvm<i64> = g.mul %col, %2
-//     %32:llvm<ptr> = g.ptr_add %30, %31
-//     %33:llvm<double>, %34:state = g.load [align=8] %32, %8
-//     %35:llvm<i64> = g.iconst [16000]
-//     %36:llvm<i64> = g.mul %9, %35
-//     %37:llvm<i64> = g.iconst [48000]
-//     %38:llvm<i64> = g.add %36, %37
+//   ^loop(%28:state, %i:llvm<i64>, %29:llvm<i64>):
+//     %30:llvm<i64> = g.iconst [16000]
+//     %31:llvm<i64> = g.mul %29, %30
+//     %32:llvm<ptr> = g.ptr_add %a, %31
+//     %33:llvm<i64> = g.mul %col, %2
+//     %34:llvm<ptr> = g.ptr_add %32, %33
+//     %35:llvm<double>, %36:state = g.load [align=8] %34, %28
+//     %37:llvm<i64> = g.mul %29, %3
+//     %38:llvm<i64> = g.add %37, %4
 //     %39:llvm<ptr> = g.ptr_add %a, %38
 //     %40:llvm<i64> = g.mul %col, %2
 //     %41:llvm<ptr> = g.ptr_add %39, %40
-//     %42:llvm<double>, %43:state = g.load [align=8] %41, %8
-//     %44:state = g.state_join %16:state, %25:state, %34:state, %43:state
-//     %45:llvm<i64> = g.iconst [16000]
-//     %46:llvm<i64> = g.mul %9, %45
-//     %47:llvm<i64> = g.iconst [64000]
-//     %48:llvm<i64> = g.add %46, %47
-//     %49:llvm<ptr> = g.ptr_add %a, %48
-//     %50:llvm<i64> = g.mul %col, %2
-//     %51:llvm<ptr> = g.ptr_add %49, %50
-//     %52:llvm<double>, %53:state = g.load [align=8] %51, %44
-//     %54:llvm<i64> = g.iconst [16000]
-//     %55:llvm<i64> = g.mul %9, %54
-//     %56:llvm<i64> = g.iconst [80000]
-//     %57:llvm<i64> = g.add %55, %56
-//     %58:llvm<ptr> = g.ptr_add %a, %57
-//     %59:llvm<i64> = g.mul %col, %2
-//     %60:llvm<ptr> = g.ptr_add %58, %59
-//     %61:llvm<double>, %62:state = g.load [align=8] %60, %44
-//     %63:llvm<i64> = g.iconst [16000]
-//     %64:llvm<i64> = g.mul %9, %63
-//     %65:llvm<i64> = g.iconst [96000]
-//     %66:llvm<i64> = g.add %64, %65
-//     %67:llvm<ptr> = g.ptr_add %a, %66
-//     %68:llvm<i64> = g.mul %col, %2
-//     %69:llvm<ptr> = g.ptr_add %67, %68
-//     %70:llvm<double>, %71:state = g.load [align=8] %69, %44
-//     %72:llvm<i64> = g.iconst [16000]
-//     %73:llvm<i64> = g.mul %9, %72
-//     %74:llvm<i64> = g.iconst [112000]
-//     %75:llvm<i64> = g.add %73, %74
-//     %76:llvm<ptr> = g.ptr_add %a, %75
-//     %77:llvm<i64> = g.mul %col, %2
-//     %78:llvm<ptr> = g.ptr_add %76, %77
-//     %79:llvm<double>, %80:state = g.load [align=8] %78, %44
-//     %81:state = g.state_join %53:state, %62:state, %71:state, %80:state
-//     %82:llvm<<2 x double>> = g.poison
-//     %83:llvm<i32> = g.iconst [0]
-//     %84:llvm<<2 x double>> = g.insert_element %82, %15, %83
-//     %85:llvm<i32> = g.iconst [1]
-//     %86:llvm<<2 x double>> = g.insert_element %84, %24, %85
-//     %87:llvm<<2 x double>> = g.poison
-//     %88:llvm<<2 x double>> = g.insert_element %87, %52, %83
-//     %89:llvm<<2 x double>> = g.insert_element %88, %61, %85
-//     %90:llvm<<2 x double>> = g.fadd %86, %89
-//     %lsr.shl:llvm<i64> = g.shl %i, %3
+//     %42:llvm<double>, %43:state = g.load [align=8] %41, %28
+//     %44:llvm<i64> = g.mul %29, %5
+//     %45:llvm<i64> = g.add %44, %6
+//     %46:llvm<ptr> = g.ptr_add %a, %45
+//     %47:llvm<i64> = g.mul %col, %2
+//     %48:llvm<ptr> = g.ptr_add %46, %47
+//     %49:llvm<double>, %50:state = g.load [align=8] %48, %28
+//     %51:llvm<i64> = g.mul %29, %7
+//     %52:llvm<i64> = g.add %51, %8
+//     %53:llvm<ptr> = g.ptr_add %a, %52
+//     %54:llvm<i64> = g.mul %col, %2
+//     %55:llvm<ptr> = g.ptr_add %53, %54
+//     %56:llvm<double>, %57:state = g.load [align=8] %55, %28
+//     %58:state = g.state_join %36:state, %43:state, %50:state, %57:state
+//     %59:llvm<i64> = g.mul %29, %9
+//     %60:llvm<i64> = g.add %59, %10
+//     %61:llvm<ptr> = g.ptr_add %a, %60
+//     %62:llvm<i64> = g.mul %col, %2
+//     %63:llvm<ptr> = g.ptr_add %61, %62
+//     %64:llvm<double>, %65:state = g.load [align=8] %63, %58
+//     %66:llvm<i64> = g.mul %29, %11
+//     %67:llvm<i64> = g.add %66, %12
+//     %68:llvm<ptr> = g.ptr_add %a, %67
+//     %69:llvm<i64> = g.mul %col, %2
+//     %70:llvm<ptr> = g.ptr_add %68, %69
+//     %71:llvm<double>, %72:state = g.load [align=8] %70, %58
+//     %73:llvm<i64> = g.mul %29, %13
+//     %74:llvm<i64> = g.add %73, %14
+//     %75:llvm<ptr> = g.ptr_add %a, %74
+//     %76:llvm<i64> = g.mul %col, %2
+//     %77:llvm<ptr> = g.ptr_add %75, %76
+//     %78:llvm<double>, %79:state = g.load [align=8] %77, %58
+//     %80:llvm<i64> = g.mul %29, %15
+//     %81:llvm<i64> = g.add %80, %16
+//     %82:llvm<ptr> = g.ptr_add %a, %81
+//     %83:llvm<i64> = g.mul %col, %2
+//     %84:llvm<ptr> = g.ptr_add %82, %83
+//     %85:llvm<double>, %86:state = g.load [align=8] %84, %58
+//     %87:state = g.state_join %65:state, %72:state, %79:state, %86:state
+//     %88:llvm<<2 x double>> = g.poison
+//     %89:llvm<i32> = g.iconst [0]
+//     %90:llvm<<2 x double>> = g.insert_element %88, %35, %89
+//     %91:llvm<i32> = g.iconst [1]
+//     %92:llvm<<2 x double>> = g.insert_element %90, %42, %91
+//     %93:llvm<<2 x double>> = g.poison
+//     %94:llvm<<2 x double>> = g.insert_element %93, %64, %89
+//     %95:llvm<<2 x double>> = g.insert_element %94, %71, %91
+//     %96:llvm<<2 x double>> = g.fadd %92, %95
+//     %lsr.shl:llvm<i64> = g.shl %i, %17
 //     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
-//     %91:state = g.store [align=8] %90, %scevgep, %81
-//     %92:llvm<<2 x double>> = g.poison
-//     %93:llvm<<2 x double>> = g.insert_element %92, %33, %83
-//     %94:llvm<<2 x double>> = g.insert_element %93, %42, %85
-//     %95:llvm<<2 x double>> = g.poison
-//     %96:llvm<<2 x double>> = g.insert_element %95, %70, %83
-//     %97:llvm<<2 x double>> = g.insert_element %96, %79, %85
-//     %98:llvm<<2 x double>> = g.fadd %94, %97
-//     %99:llvm<i64> = g.iconst [16]
-//     %100:llvm<ptr> = g.ptr_add %scevgep, %99
-//     %101:state = g.store [align=8] %98, %100, %91
-//     %i.next:llvm<i64> = g.add %i, %4
-//     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %5
-//     %102:llvm<i64> = g.add %9, %2
-//     %103:llvm<i64> = g.iconst [1]
-//     %104:llvm<i64> = g.iconst [2]
-//     %105:llvm<i64> = g.iconst [3]
-//     %106:llvm<i64> = g.iconst [5]
-//     %107:llvm<i64> = g.iconst [6]
-//     %108:llvm<i64> = g.iconst [7]
+//     %97:state = g.store [align=8] %96, %scevgep, %87
+//     %98:llvm<<2 x double>> = g.poison
+//     %99:llvm<<2 x double>> = g.insert_element %98, %49, %89
+//     %100:llvm<<2 x double>> = g.insert_element %99, %56, %91
+//     %101:llvm<<2 x double>> = g.poison
+//     %102:llvm<<2 x double>> = g.insert_element %101, %78, %89
+//     %103:llvm<<2 x double>> = g.insert_element %102, %85, %91
+//     %104:llvm<<2 x double>> = g.fadd %100, %103
+//     %105:llvm<i64> = g.iconst [16]
+//     %106:llvm<ptr> = g.ptr_add %scevgep, %105
+//     %107:state = g.store [align=8] %104, %106, %97
+//     %i.next:llvm<i64> = g.add %i, %18
+//     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %19
+//     %108:llvm<i64> = g.add %29, %2
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %c
-//     > ^exit %101
-//     > ^loop %101, %i.next, %102
+//     > ^exit %107
+//     > ^loop %107, %i.next, %108
 //   ^exit(%109:state):
 //     g.return
 //     > ^abi_exit %109
@@ -294,55 +294,55 @@ func @apart {
 //   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %start:llvm<i64>):
 //     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<i64> = g.iconst [3]
-//     %3:llvm<i64> = g.iconst [4]
-//     %4:llvm<i64> = g.iconst [1024]
-//     %5:llvm<i64> = g.iconst [8]
-//     %6:llvm<i64> = g.iconst [9]
-//     %7:llvm<i64> = g.iconst [1]
+//     %3:llvm<i64> = g.iconst [16000]
+//     %4:llvm<i64> = g.iconst [16000]
+//     %5:llvm<i64> = g.iconst [4]
+//     %6:llvm<i64> = g.iconst [1024]
+//     %7:llvm<i64> = g.iconst [8]
+//     %8:llvm<i64> = g.iconst [9]
+//     %9:llvm<i64> = g.iconst [1]
 //     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
+//     %10:llvm<i64> = g.iconst [1]
 //     g.br
 //     > ^loop %0, %1, %1, %start, %2
-//   ^loop(%8:state, %i:llvm<i64>, %9:llvm<i64>, %10:llvm<i64>, %11:llvm<i64>):
-//     %12:llvm<i64> = g.iconst [16000]
-//     %13:llvm<i64> = g.mul %9, %12
-//     %14:llvm<ptr> = g.ptr_add %a, %13
-//     %15:llvm<double>, %16:state = g.load [align=8] %14, %8
-//     %17:llvm<i64> = g.iconst [16000]
-//     %18:llvm<i64> = g.mul %9, %17
-//     %19:llvm<i64> = g.iconst [16000]
-//     %20:llvm<i64> = g.add %18, %19
-//     %21:llvm<ptr> = g.ptr_add %a, %20
-//     %22:llvm<double>, %23:state = g.load [align=8] %21, %8
-//     %24:llvm<i64> = g.mul %10, %12
-//     %25:llvm<ptr> = g.ptr_add %a, %24
-//     %26:llvm<double>, %27:state = g.load [align=8] %25, %8
-//     %28:llvm<i64> = g.mul %11, %12
-//     %29:llvm<ptr> = g.ptr_add %a, %28
-//     %30:llvm<double>, %31:state = g.load [align=8] %29, %8
-//     %32:state = g.state_join %16:state, %23:state, %27:state, %31:state
-//     %33:llvm<<2 x double>> = g.poison
-//     %34:llvm<i32> = g.iconst [0]
-//     %35:llvm<<2 x double>> = g.insert_element %33, %15, %34
-//     %36:llvm<i32> = g.iconst [1]
-//     %37:llvm<<2 x double>> = g.insert_element %35, %22, %36
+//   ^loop(%11:state, %i:llvm<i64>, %12:llvm<i64>, %13:llvm<i64>, %14:llvm<i64>):
+//     %15:llvm<i64> = g.iconst [16000]
+//     %16:llvm<i64> = g.mul %12, %15
+//     %17:llvm<ptr> = g.ptr_add %a, %16
+//     %18:llvm<double>, %19:state = g.load [align=8] %17, %11
+//     %20:llvm<i64> = g.mul %12, %3
+//     %21:llvm<i64> = g.add %20, %4
+//     %22:llvm<ptr> = g.ptr_add %a, %21
+//     %23:llvm<double>, %24:state = g.load [align=8] %22, %11
+//     %25:llvm<i64> = g.mul %13, %15
+//     %26:llvm<ptr> = g.ptr_add %a, %25
+//     %27:llvm<double>, %28:state = g.load [align=8] %26, %11
+//     %29:llvm<i64> = g.mul %14, %15
+//     %30:llvm<ptr> = g.ptr_add %a, %29
+//     %31:llvm<double>, %32:state = g.load [align=8] %30, %11
+//     %33:state = g.state_join %19:state, %24:state, %28:state, %32:state
+//     %34:llvm<<2 x double>> = g.poison
+//     %35:llvm<i32> = g.iconst [0]
+//     %36:llvm<<2 x double>> = g.insert_element %34, %18, %35
+//     %37:llvm<i32> = g.iconst [1]
+//     %38:llvm<<2 x double>> = g.insert_element %36, %23, %37
 //     %lsr.shl:llvm<i64> = g.shl %i, %2
 //     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
-//     %38:state = g.store [align=8] %37, %scevgep, %32
-//     %39:llvm<<2 x double>> = g.poison
-//     %40:llvm<<2 x double>> = g.insert_element %39, %26, %34
-//     %41:llvm<<2 x double>> = g.insert_element %40, %30, %36
-//     %42:llvm<i64> = g.iconst [16]
-//     %43:llvm<ptr> = g.ptr_add %scevgep, %42
-//     %44:state = g.store [align=8] %41, %43, %38
-//     %i.next:llvm<i64> = g.add %i, %3
-//     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %4
-//     %45:llvm<i64> = g.add %9, %5
-//     %46:llvm<i64> = g.add %10, %5
-//     %47:llvm<i64> = g.add %11, %6
-//     %48:llvm<i64> = g.iconst [1]
+//     %39:state = g.store [align=8] %38, %scevgep, %33
+//     %40:llvm<<2 x double>> = g.poison
+//     %41:llvm<<2 x double>> = g.insert_element %40, %27, %35
+//     %42:llvm<<2 x double>> = g.insert_element %41, %31, %37
+//     %43:llvm<i64> = g.iconst [16]
+//     %44:llvm<ptr> = g.ptr_add %scevgep, %43
+//     %45:state = g.store [align=8] %42, %44, %39
+//     %i.next:llvm<i64> = g.add %i, %5
+//     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %6
+//     %46:llvm<i64> = g.add %12, %7
+//     %47:llvm<i64> = g.add %13, %7
+//     %48:llvm<i64> = g.add %14, %8
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %c
-//     > ^exit %44
-//     > ^loop %44, %i.next, %45, %46, %47
+//     > ^exit %45
+//     > ^loop %45, %i.next, %46, %47, %48
 //   ^exit(%49:state):
 //     g.return
 //     > ^abi_exit %49
@@ -439,21 +439,21 @@ func @multiples {
 //     %5:llvm<i64> = g.iconst [4]
 //     %6:llvm<i64> = g.iconst [1024]
 //     %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
-//     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
+//     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 49380, i64 49380, i64 49380, i64 49380>"]
+//     %9:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
 //     g.br
 //     > ^loop %0, %1, %2, %3
-//   ^loop(%9:state, %i:llvm<i64>, %v:llvm<<4 x i64>>, %m:llvm<<4 x i64>>):
+//   ^loop(%10:state, %i:llvm<i64>, %v:llvm<<4 x i64>>, %m:llvm<<4 x i64>>):
 //     %lsr.shl:llvm<i64> = g.shl %i, %4
 //     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
-//     %10:state = g.store [align=8] %m, %scevgep, %9
+//     %11:state = g.store [align=8] %m, %scevgep, %10
 //     %i.next:llvm<i64> = g.add %i, %5
 //     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %6
 //     %v.next:llvm<<4 x i64>> = g.add %v, %7
-//     %11:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 49380, i64 49380, i64 49380, i64 49380>"]
-//     %12:llvm<<4 x i64>> = g.add %m, %11
+//     %12:llvm<<4 x i64>> = g.add %m, %8
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %c
-//     > ^exit %10
-//     > ^loop %10, %i.next, %v.next, %12
+//     > ^exit %11
+//     > ^loop %11, %i.next, %v.next, %12
 //   ^exit(%13:state):
 //     g.return
 //     > ^abi_exit %13

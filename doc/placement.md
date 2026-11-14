@@ -105,28 +105,29 @@ a constant anyway wherever keeping it would cost a register. What
 placement decides for a constant is two things at once: which of its uses
 share a definition, and where each definition runs.
 
-**How it arrived says nothing.** Instruction selection makes every
-machine constant in the entry block, and hoisting would take it there
-anyway. How many definitions an equal constant arrives as is an accident
-of the passes before: the early constant CSE (doc/cse.md) merges a
-constant into an equal one that dominates it, so the constants of the
-source, which LLVM-to-MIR transfer makes in the entry block, are one
-definition each, and those an expansion makes in the block it expands are
-one for each block. Placement's CSE therefore merges equal constants
-without its preview of the cost (`_PlacementCSE.constants`): every use of
-a constant reads one definition when the sites are chosen, and the choice
-is made for all of them together.
+**How it arrived says nothing.** Every constant is made in the entry
+block: by LLVM-to-MIR transfer, by the rewrite builders
+(isel/rewrite_utils.py) and by instruction selection, and hoisting would
+take it there anyway. How many definitions an equal constant arrives as
+is an accident of the passes before. The early constant CSE (doc/cse.md)
+makes one of those it finds; what a later pass or instruction selection
+makes comes on top, one definition each time. Placement's CSE therefore
+merges equal constants without its preview of the cost
+(`_PlacementCSE.constants`): every use of a constant reads one definition
+when the sites are chosen, and the choice is made for all of them
+together.
 
 It used to be made twice, with opposite leanings. CSE refused a merge
 whose definition could run on a path that needs neither of the two, and a
 split refused copies of which some path could run two. Where both
 objections held, a constant stayed as it came: one definition if it came
-as one, apart if it came apart. The constants of expansions in sibling
-blocks stayed apart, each next to its use, and a constant of the source in
-the same position stayed in the common dominator of its uses, on every
-path, for the allocator to recreate at each use behind a call. Making the
-expansions' constants in the entry block, where the constants of the
-source are, moved them from the first group to the second.
+as one, apart if it came apart. A constant of the source came as one and
+stayed in the common dominator of its uses, on every path, for the
+allocator to recreate at each use behind a call. The constants of an
+expansion stayed apart, each next to its use, as long as the builders
+made them in the block they expanded, where the early CSE, which merges
+by dominance, left siblings alone; made in the entry block, they came as
+one. Where a constant is built decides nothing any more.
 
 **The sites** (`_constant_sites()`). A definition has to dominate its
 uses, so the candidates are the blocks on the dominator tree's paths from
@@ -384,9 +385,6 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   constant kept across a call is recreated behind it, so one definition
   for uses that follow each other with a call between them runs as often
   as the copies would.
-- **The rewrite builders** (isel/rewrite_utils.py) make their constants in
-  the block that reads them, which they did for the sake of the split
-  that is gone; nothing here depends on it any more.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
 - **Selection after replaced arguments.** What read a block argument was
@@ -410,6 +408,9 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   exit, copies for a cold path that loops back, a constant every path
   needs after a first use, copies below two exits, and one definition for
   a constant that arrives as two.
+- `test/x86/memory/memset_fill_constants_asm.mi`: the fill constants of
+  expanded `memset` calls, made in the entry block, next to their stores
+  in the assembly, on two sides of a branch and one after the other.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
 - `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and

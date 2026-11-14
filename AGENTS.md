@@ -478,8 +478,7 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   transfer on; `I_Constant` keeps an LLVM payload only for the others
   (vectors, aggregates, null, constant expressions). Make constants with
   the builders of `isel/rewrite_utils.py` (`emit_iconst()`, `emit_fconst()`,
-  `emit_constant()`, ...), in the block of the operation that reads them, or
-  through
+  `emit_constant()`, ...), which put them into the entry block, or through
   `constant_operation_name()`/`constant_properties()`, and read them with
   `g.int_constant()`/`g.float_constant_bits()`; the parser and the verifier
   reject a scalar payload.

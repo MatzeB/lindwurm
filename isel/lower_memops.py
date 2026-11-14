@@ -30,7 +30,7 @@ from isel import matchers as g
 from isel.calls import builtin_name
 from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
-from isel.rewrite_utils import emit, emit_constant
+from isel.rewrite_utils import emit, emit_constant, function_of
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
     Constant,
@@ -271,7 +271,7 @@ def _emit(
 
 
 def _constant(ctx: Context, constant: Constant) -> Value:
-    return emit_constant(ctx.anchor.block, constant)
+    return emit_constant(function_of(ctx.anchor), constant)
 
 
 def _address(ctx: Context, base: Value, offset: int) -> Value:

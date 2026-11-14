@@ -94,14 +94,14 @@ def _lane_constant(value: Value) -> int | None:
     return None
 
 
-def _splat(block: Block, typ: VectorType, value: int) -> Value:
+def _splat(function: MIFunction, typ: VectorType, value: int) -> Value:
     """`value`, as the signed value of the lane width, in every lane."""
     element = typ.element_type
     assert isinstance(element, IntegerType)
     value &= (1 << element.bits) - 1
     if value >= 1 << (element.bits - 1):
         value -= 1 << element.bits
-    return emit_splat(block, typ, value)
+    return emit_splat(function, typ, value)
 
 
 def _call(
@@ -120,7 +120,7 @@ def _call(
         block,
         ops.I_BuiltinCall,
         typ,
-        (emit_constant(block, callee), *arguments),
+        (emit_constant(function_of(block), callee), *arguments),
         function_type=function_type,
         num_arguments=len(arguments),
         argument_attributes=((),) * len(arguments),
@@ -284,12 +284,12 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
         wide_bits = wide.element_type.bits  # ty: ignore[unresolved-attribute]
         lanes = min(constant & ((1 << wide_bits) - 1), limit)
     else:
-        limits = _splat(operation.block, wide, limit)
+        limits = _splat(function_of(operation), wide, limit)
         clamped = _call(operation.block, "umin", wide, [y, limits])
         bound = emit(operation.block, ops.I_Trunc, typ, (clamped,), flags=0)
     for user in users:
         if lanes is not None:
-            bound = _splat(user.block, typ, lanes)
+            bound = _splat(function_of(user), typ, lanes)
         assert bound is not None
         narrowed = _call(user.block, "usub.sat", typ, [narrow, bound])
         replace_pure(user, narrowed)
@@ -328,7 +328,7 @@ def expand_saturating_arithmetic(
     Non-constant operands are frozen: compares and arithmetic must see the
     same choice of an undefined lane."""
     block = operation.block
-    function_of(block)
+    function = function_of(block)
     kind = saturating_kind(operation)
     assert kind is not None
     typ = g.value_type(operation.results[0])
@@ -351,19 +351,19 @@ def expand_saturating_arithmetic(
             block,
             ops.I_Select,
             typ,
-            (borrow, difference, _splat(block, typ, 0)),
+            (borrow, difference, _splat(function, typ, 0)),
         )
     if kind == "uadd":
         if policy.native_minmax("umin", typ):
             constant = _lane_constant(g.result_value(b))
             inverse = (
-                _splat(block, typ, ~constant)
+                _splat(function, typ, ~constant)
                 if constant is not None
                 else emit(
                     block,
                     ops.I_Xor,
                     typ,
-                    (b, _splat(block, typ, -1)),
+                    (b, _splat(function, typ, -1)),
                 )
             )
             minimum = _call(block, "umin", typ, [a, inverse])
@@ -374,7 +374,7 @@ def expand_saturating_arithmetic(
             block,
             ops.I_Select,
             typ,
-            (carry, _splat(block, typ, -1), total),
+            (carry, _splat(function, typ, -1), total),
         )
     add = kind == "sadd"
     result = emit(block, ops.I_Add if add else ops.I_Sub, typ, (a, b))
@@ -383,7 +383,7 @@ def expand_saturating_arithmetic(
         block,
         ops.I_ICmp,
         mask,
-        (b, _splat(block, typ, 0)),
+        (b, _splat(function, typ, 0)),
         pred=Predicate.SLT if add else Predicate.SGT,
     )
     overflow = emit(block, ops.I_Xor, mask, (below, side))
@@ -391,12 +391,12 @@ def expand_saturating_arithmetic(
         block,
         ops.I_AShr,
         typ,
-        (result, _splat(block, typ, bits - 1)),
+        (result, _splat(function, typ, bits - 1)),
     )
     bound = emit(
         block,
         ops.I_Xor,
         typ,
-        (sign, _splat(block, typ, 1 << (bits - 1))),
+        (sign, _splat(function, typ, 1 << (bits - 1))),
     )
     return emit(block, ops.I_Select, typ, (overflow, bound, result))
