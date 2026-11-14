@@ -4052,6 +4052,56 @@ def assembly(
     return out
 
 
+def distinct_assembly(
+    benchmarks: list[Benchmark],
+    configs: list[Config],
+    irs: dict[str, list[Path] | str],
+    build: Path,
+) -> list[tuple[Config, Path, object]]:
+    """The assembly entries the run needs and the cache does not have, each
+    once, as `(configuration, IR, key)`.
+
+    The workloads of one program share its units (CPython's 26, a SPEC
+    program's inputs), and the store takes no locks: programs built side by
+    side would each compile the units the others are compiling."""
+    store = ArtifactStore(build)
+    hashes: dict[tuple[int, int], str] = {}
+    seen: set[Path] = set()
+    missing: list[tuple[Config, Path, object]] = []
+    for config in configs:
+        if config.kind == "gcc":
+            continue
+        base = assembly_key(config, Path(os.devnull))
+        for benchmark in benchmarks:
+            lls = irs[benchmark.name]
+            if isinstance(lls, str):
+                continue
+            for ll in lls:
+                status = ll.stat()
+                inode = status.st_dev, status.st_ino
+                if inode not in hashes:
+                    hashes[inode] = file_hash(ll)
+                key = {**base, "ir": hashes[inode]}
+                entry = store.path("s", key)
+                if entry not in seen:
+                    seen.add(entry)
+                    if not entry.exists():
+                        missing.append((config, ll, key))
+    return missing
+
+
+def compile_distinct(task: tuple[Config, Path, object], build: Path) -> None:
+    """Make one assembly entry. A unit that fails is left to the build of
+    its program, which reports the error."""
+    config, ll, key = task
+    try:
+        with ArtifactStore(build).file("s", key) as (path, reused):
+            if not reused:
+                compile_assembly(config, ll, path)
+    except RuntimeError:
+        pass
+
+
 def gcc_tool(name: str) -> str:
     return str(Path(str(GCC["store"])) / "bin" / name)
 
@@ -7576,11 +7626,24 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start
 
+    # Every distinct unit once, the largest first: the build of a program
+    # compiles its units one after the other.
+    missing = distinct_assembly(benchmarks, configs, irs, args.build)
+    missing.sort(key=lambda task: -task[1].stat().st_size)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(functools.partial(compile_distinct, build=args.build), missing))
     pairs = [(b, c) for b in benchmarks for c in configs]
     with ThreadPoolExecutor(args.jobs) as pool:
-        built = iter(list(pool.map(build, pairs)))
+        built = dict(
+            zip(
+                ((b.name, c.label) for b, c in pairs),
+                pool.map(build, pairs),
+                strict=True,
+            )
+        )
 
-    if args.events and not args.no_run and any(b.timed for b in benchmarks):
+    timing = bool(args.events) and not args.no_run and any(b.timed for b in benchmarks)
+    if timing:
         cpu, pmu = pick_cpu(args.core, args.cpu)
         print(describe_perf_cpu(cpu, pmu), file=sys.stderr)
     else:
@@ -7589,13 +7652,17 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
 
-    results: list[Result] = []
-    # The measured results with their assembly, for instruction profiling.
-    profiled: dict[str, list[tuple[Result, list[Path], int]]] = {}
-    for benchmark in benchmarks:
+    # The configurations of one program one after another: the first
+    # output is the reference of the others where the suite has none, and
+    # they run in the same directory.
+    def run_program(
+        benchmark: Benchmark,
+    ) -> tuple[list[Result], list[tuple[Result, list[Path], int]]]:
         expected = references.get(benchmark.name)
+        results: list[Result] = []
+        measured: list[tuple[Result, list[Path], int]] = []
         for config in configs:
-            asms, error, seconds = next(built)
+            asms, error, seconds = built[benchmark.name, config.label]
             if asms is None:
                 status = "SETUP" if benchmark.name in setup_errors else "BUILD"
                 results.append(Result(benchmark.name, config.label, status, error))
@@ -7626,9 +7693,26 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             results.append(result)
             if result.status == "ok" and output is not None:
                 returncode = int(output.rsplit("exit ", 1)[1])
-                profiled.setdefault(benchmark.name, []).append(
-                    (result, asms, returncode)
-                )
+                measured.append((result, asms, returncode))
+        return results, measured
+
+    # Timing runs one program at a time. Without it only linking and the
+    # output check are left, which programs do side by side, as profiling
+    # does below.
+    if timing:
+        outcomes = [run_program(benchmark) for benchmark in benchmarks]
+    else:
+        with ThreadPoolExecutor(args.jobs) as pool:
+            outcomes = list(pool.map(run_program, benchmarks))
+    results: list[Result] = []
+    # The measured results with their assembly, for instruction profiling.
+    profiled: dict[str, list[tuple[Result, list[Path], int]]] = {}
+    for benchmark, (program_results, measured) in zip(
+        benchmarks, outcomes, strict=True
+    ):
+        results.extend(program_results)
+        if measured:
+            profiled[benchmark.name] = measured
 
     if args.callgrind and not args.no_run:
         by_name = {benchmark.name: benchmark for benchmark in benchmarks}

@@ -1068,6 +1068,33 @@ the larger timed variant, use its displayed argument name, for example
 `bigfib@th_75000`; the `@` suffix joins arguments with underscores. Exact full
 names and final path components take precedence over substring matches.
 
+## What runs side by side
+
+`-j` bounds three pools. Compilation first makes every assembly entry the
+run needs and the cache lacks, each once, the largest units first
+(`distinct_assembly()`): the workloads of a program share its units, and
+since the store takes no locks, programs built side by side would
+otherwise each compile what the others are compiling. The programs'
+builds then find their units in the cache. Linking and the output check
+run one program at a time when anything is timed, so that nothing else
+runs beside a perf measurement; a run without timing (`-e ''`,
+`--no-run`, only `timed = false` entries) does them for `-j` programs at
+once, as profiling does. The configurations of one program always follow
+each other: they share its run directory, and the first output is the
+reference of the others where the suite supplies none.
+
+A comparison of an experiment with its base costs least when:
+
+- the base is a checkout that stays as it is (`-c base=llpc:PATH`, a
+  frozen worktree of main) rather than the snapshot the experiment was
+  committed to. Assembly keys hash the compiler's code, so every commit
+  that touches the compiler recompiles its base, while the frozen one
+  comes from the cache from its second run on;
+- one variant is measured at a time, chosen on small inputs first; each
+  configuration compiles every unit;
+- timing is left out (`-e ''`) until the counts name the programs worth
+  timing.
+
 ## Code size
 
 `--code-bytes` measures how large the code is and how large the code that
