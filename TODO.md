@@ -39,10 +39,26 @@ evidence and the separate `_sre` build blocker.
   opcode, llpc copies the shifted argument through one register and uses
   another temporary to exchange the argument and Python-stack-pointer
   assignments. llc decodes into its persistent argument register and reloads
-  the Python stack pointer directly into its persistent register. Examine
-  outgoing affinities and the order of copy/load assignment at this join;
-  do not apply an assembly text peephole that ignores live edge values or
-  the high bits of partial-register writes.
+  the Python stack pointer directly into its persistent register. Do not
+  apply an assembly text peephole that ignores live edge values or the
+  high bits of partial-register writes. The cause (doc/benchmark_log.md,
+  2026-11-14, "a constant's definitions"): the handler tails pass their
+  values to the latch all handlers jump to, a join without an entry state
+  while they are allocated, and the loop header's registers reach its
+  arguments only through `_allocated_header_preferences()`, which
+  `_join_register_conflicts()` empties as soon as one allocated edge
+  brings another argument in the wanted register. That guard is meant for
+  the small joins whose arguments take the registers their values arrive
+  in; among the latch's hundreds of edges one always deviates, and the
+  tails then take free registers in their fixed order, right or wrong by
+  which registers the header happens to hold. With the hint kept for that
+  join the store of two locals that the unpack workloads run loses its
+  exchange, and the function 15% to 30% of the moves in front of its
+  jumps to the latch. Next: an experiment that keeps the hint where the join
+  does not choose among incoming registers (or weighs the deviating edges
+  by frequency), with the ledger; the PGO and ThinLTO build is the one to
+  watch, where the placement of constants moved the header's registers
+  and unpack-list and unpack-tuple lost 5% by this.
 
 ## Round leads: scaled bignum carry masks
 
@@ -607,7 +623,14 @@ doc/regalloc_ideas.md, "Regression safety":
    allocated function predicts its executed count on the ledgers' data.
    Without that no plan can be accepted by cost; a second allocation seeded
    from the first lost for that reason (benchmark log, 2026-10-29, "header
-   homes from back edges").
+   homes from back edges"). First target: `ZSTD_decompressSequences`,
+   where which values the loop header finds in registers is what the code
+   in front of the loop happened to keep. The last eviction of the
+   preheader turns out a value by its own next use, not by the reads in
+   the loop, and a constant defined before the loop and never read there
+   decided which (benchmark log, 2026-11-14, "a constant's definitions").
+   Residents chosen by their reads in the loop should bring zstd's
+   decompression back without the definition that only shaped allocation.
 
 Not now: planning call regions (llpc leads there and four experiments
 lost), costs in bytes before it is known which bytes cost sqlite3 its
@@ -794,25 +817,34 @@ Left to do:
   default: a block argument joining copies of a constant loses the
   allocator's rematerialization (doc/placement.md, "Ideas and what is
   left").
-- Instruction selection still makes constants and addresses in the entry
-  block. It no longer has to for the sake of CSE and could make them where
-  they are used.
-- Constants are copied below the common dominator of their uses only where
-  no path runs two copies (doc/placement.md, "Constants"). Left out:
-  - Copies a cold path may run twice. sqlite3BtreeDataSize's zero for a
-    cold call stays in the entry, on its fast path, because the restore
-    path loops back to the fast test, which returns another zero. Splitting
-    by the estimated frequencies fixed that, but took apart a zero of
-    zstd's ZSTD_decompressSequences and the allocation of its hot loop got
-    worse (doc/benchmark_log.md, 2026-10-28); try again once that
-    allocation is less sensitive, or with a cold-path criterion stronger
-    than the estimate.
+- A constant's definitions are chosen for all its uses, however many
+  definitions it arrives as and wherever they were built: copies wherever
+  one definition above several uses would run on a path that needs none
+  (doc/placement.md, "Constants"). Left:
+  - zstd's sequence decoders lose by it through allocation
+    (doc/benchmark_log.md, 2026-11-14): a zero that only block arguments
+    and an overwritten operand take is recreated by the allocator at each
+    use and its definition removed, with one definition as with four
+    copies, but while it is allocated the one definition holds a register
+    in front of the hot loop, and another value is turned out there. The
+    loop keeps what the code before it left in registers. That is the
+    allocator's to fix, step 4 below "Register allocation: direction and
+    next steps"; a rule that leaves constants which are only passed on
+    under the earlier split restores zstd and gives up what CPython gains
+    (same entry).
+  - A use on an edge or in a fixed register takes an instruction of its
+    own wherever the definition is. Leaving such uses out of the decision
+    and giving them a definition of their own moves far more code than the
+    rule that went in, with gains and losses of several percent in single
+    programs (linpack, fannkuch, mandel, fasta; same entry): to pick up
+    once the allocator depends less on which values exist.
   - Constants with operands of the ARBITRARY state, such as constant-pool
-    loads, stay single.
-  - The allocator's assignment around a hot loop shifts with any split
-    elsewhere: ZSTD_decompressSequences gained a three-register cycle in
-    its back edge's parallel copy, seidel-2d an index register that needs
-    a three-byte VEX prefix (the same entry).
+    loads, are still placed as one operation each, merged only where CSE's
+    preview allows.
+  - The first copy's register often still holds the constant where a path
+    runs two copies (`test/x86/memory/memset_fill_constants_asm.mi`, the
+    second `movabs` of `row`): the allocator could know two definitions
+    of one constant as one value.
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
 - Loop constants that a call separates from their loop (FLOPS-3; Misc/pi

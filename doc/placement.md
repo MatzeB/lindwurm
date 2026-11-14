@@ -193,6 +193,24 @@ allocation (`_sink_constants()`, doc/block_layout.md). The general case
 is placement's to get right; the allocator's recreations are the second
 line, and they cost an instruction each time they act.
 
+**A definition that only shapes allocation.** Some constants are never
+read where they are: every use passes them on, to a block argument, into
+a fixed register, or as the operand its instruction overwrites. The
+allocator serves each such use with a new instance and removes a
+definition nobody read after all. One definition or a copy at each use
+then leaves the same instructions in the same places, and the choice
+still has an effect: until the allocator first needs its register, the
+one definition holds it, and what is turned out for it, or kept because
+of it, is different. Which values a loop finds in registers at its
+header is what the code in front of the loop left there
+(doc/regalloc.md, "Choosing loop-entry values"), so a definition that
+never reaches the final code can decide what a hot loop keeps in memory.
+zstd's sequence decoders had the better residents with it and lose them
+with the copies, while other functions gain the same way
+(doc/benchmark_log.md has both). Placement cannot tell the cases apart,
+and should not have to: the loop's residents are for the allocator to
+choose by their reads in the loop (TODO.md).
+
 Each copy dominates its uses, so no block argument joins them, and each
 stays an operand-free definition the allocator can rematerialize. That is
 the difference from demand placement, which joins copies in block

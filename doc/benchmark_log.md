@@ -45,6 +45,114 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 18:12 UTC: a constant's definitions chosen for all its uses
+
+Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
+--offsets 1 -r 1 -e '' --core any`, no timing), shared default state.
+`base` is main 1770b696's behaviour, `new` the placement of 6702120d
+with the builders' constants in the entry block (8a802e3b); both were
+measured from frozen scratch worktrees whose assembly the commits
+reproduce. Scripts, JSON and per-function tables in
+`~/bench_reports_keep/fable52_entry_constants`.
+
+What it replaces: with the constants of the rewrite builders in the entry
+block and main's placement, `save` of `_pickle` materializes its fill
+constant in 16 places against 14 (the entry of 11:25 UTC); the new sites
+leave it at 14 wherever the constants are built.
+
+- **Where the builders make their constants no longer matters.** With
+  the new placement, the builders making constants in the entry block or
+  in the reader's block gives the same assembly for the 664 test inputs
+  that compile, byte for byte, the same executed counts in all 126
+  programs of the default set, and for the 426 units of the two CPython
+  builds of the dispatch ledger 402 identical files and 24 that differ
+  in the order of their constant pools only.
+- **Default set**, 126 programs, all ok: 1,055,209,373,993 instructions,
+  -0.011%. 18 programs run fewer, 2 more (by 2 and 6 instructions), none
+  by over 0.3%. spirit -0.84%, Towers -2.14%, Treesort -1.76%.
+- **CPython, plain build**, 26 workloads, all lower: 181,058,170,370 to
+  180,815,544,682 (-0.134%). pickle -0.714% (`save` -2.50%, `memo_put`
+  -2.70%), json_dumps -0.485%, unpickle -0.116% (`load` +3.10%). Static:
+  54 of 213 units identical, instructions -0.110%.
+- **CPython, PGO and ThinLTO**, 26 workloads: 164,305,239,421, -0.371%;
+  21 lower, 5 higher. regex_dna -5.98% (`sre_search` -14.6%,
+  `sre_ucs1_match` -4.05%), regex_effbot -5.53%, pickle -1.74% (`save`
+  -2.93%, `memo_put` -10.0%), unpickle -1.03%, scimark-sor -0.81%,
+  json_dumps and generators -0.77%. Higher: unpack-tuple +4.92%,
+  unpack-list +4.72%, nbody +0.54%, scimark-fft +0.16%, spectral_norm
+  +0.08%, all in `_PyEval_EvalFrameDefault`. Static: 47 of 213 units
+  identical, instructions -0.357%.
+- **The unpack workloads** lose three instructions in each of the 200M
+  runs of one handler tail of `_PyEval_EvalFrameDefault` (the store of
+  two locals): the argument and the Python stack pointer of the next
+  instruction are computed into each other's registers and exchanged
+  through a third in front of the dispatch. No constant is placed
+  differently in that block. The registers in which the dispatch block
+  holds its values are other ones than on main, since the allocation in
+  front of the loop differs, and the handler tails choose registers for
+  what they pass on without knowing them: the loop header's hint reaches
+  a join in front of it only while no other argument arrives in the
+  wanted register on any allocated edge (`_join_register_conflicts()`),
+  and the latch all handlers jump to has 244 edges, so the first handler
+  that deviates takes the hint from all later ones. The tails then take
+  the free callee-saved registers in their fixed order, which matched
+  main's homes in this handler and does not match the new ones. With the
+  hint kept for that join (a monkeypatched allocator, not part of the
+  branch) the tail comes out without a copy under either placement, two
+  instructions shorter than on main and five shorter than here, and the
+  register moves in front of the 244 jumps to the latch go from 459 to
+  389 with main's placement and from 424 to 296 with the new one
+  (static). nbody, scimark-fft and spectral_norm lose in the same
+  function. This is TODO.md's lead "Decode-to-dispatch copies", now with
+  its cause; it is the allocator's and has to go through the ledger.
+- **SPEC 2006 subset**, train, 11 runs, none higher: 543,794,811,000,
+  -0.154%. 403.gcc -0.30%, the eight 445.gobmk runs -0.23% to -0.39%
+  (`approxlib` -2.85%, `fastlib` -1.64%, `is_suicide` +2.35%), 456.hmmer
+  and 462.libquantum unchanged.
+- **zstd**, the one suite that loses: decompress +1.31%, ref +0.40%,
+  train +0.25%, test +0.07%; the 39 function kernels unchanged. Of the
+  decompression's loss, `ZSTD_decompressSequences` has +648.6M (+2.08%)
+  and `ZSTD_decompressSequencesSplitLitBuffer` +7.09%. Static survey of
+  the suite: 507 functions, 358 unchanged, 107 with fewer instructions,
+  42 with more.
+- **The cause in zstd** is not an instruction the constant costs. The
+  zero of `ZSTD_decompressSequences` is read by three block-argument
+  edges and one overwritten operand; the final code has four `xor` with
+  one definition as with four, since the allocator recreates the constant
+  at each use and removes the single definition. While it is allocated
+  the single definition holds a register in front of the sequence loop:
+  the last eviction of the preheader turns out another value, and with
+  the copies the loop header keeps a value in memory that it had in a
+  register, two instructions more in the header and two on the back
+  edge. One definition per loop instead of per use did not bring it back
+  (estimated cost of the function 957 against 920 for main and 970 for
+  the rule that went in).
+
+Variants measured and not taken, default set unless said otherwise:
+
+- Keeping CSE's preview for constants (no unconditional merge): +0.008%,
+  spirit +0.65%.
+- Deciding the remaining case, where neither answer is as good on every
+  path, by the estimate alone without the test for a path that avoids
+  every copy: -0.006%, random +1.22%.
+- Uses on edges and in fixed registers taking definitions of their own:
+  -0.065%, 42 programs fewer and 27 more, 5 of them by over 0.3% (mandel
+  +2.86%, hash2 +1.17%, Queens +0.75%, hash +0.43%, stepanov_vector
+  +0.41%; linpack -5.11%, fannkuch -1.76%). Such uses not counting in
+  the decision without copies of their own: -0.025%, fasta +2.23%,
+  Queens +0.75%.
+- Constants that are only passed on (block arguments, fixed registers,
+  overwritten operands) left under the earlier split: default set
+  -0.010% (12 fewer, 16 more); zstd decompress +0.09%, ref +0.08%, train
+  +0.10%, test +0.13%; CPython pickle +0.005%, unpickle +0.070% against
+  base. It takes back zstd's loss and what CPython gains.
+- The allocator's `recipe-join-cost` experiment with the rule that went
+  in: default set -0.030% against -0.025% without it under the same
+  placement variant; nothing changes in `save`.
+
+Compile time: `place_operations` takes 0.94 s of the 97 s of `_pickle`
+against 1.01 s on main (cProfile), the choice of sites 0.05 s.
+
 ## 2026-11-14 12:38 UTC: CPython on Genoa, the three dispatch rules (cycles)
 
 codex11 on vultr-1 (EPYC Genoa), frozen ac9f149f: base against the three
