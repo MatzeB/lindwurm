@@ -45,6 +45,52 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-14 22:29 UTC: the dispatch header's registers at the handler tails
+
+Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
+--offsets 1 -r 1 -e '' --core any`, no timing), shared default state,
+frozen 1bd62917 (main e1ebf13b and the two experiments): the default
+against `join-hint-plurality` and `join-hint-claims`
+(doc/regalloc_ideas.md, "Dispatch latch"). Scripts and JSON in
+`~/bench_reports_keep/fable52_latch_hints`. These are the first counts,
+not the ledger.
+
+| Suite | Default | plurality | claims |
+|---|---:|---:|---:|
+| CPython, PGO and ThinLTO, 26 | 163,621,975,221 | -3.897% | -3.988% |
+| CPython, plain, 26 | 180,815,544,682 | -1.292% | -1.281% |
+| Default set, 126 | 1,055,090,988,007 | 0 | 0 |
+
+- **PGO and ThinLTO**: all 26 lower under both. unpack-tuple -8.59% and
+  -8.91%, unpack-list -8.23% and -8.53%, which the constant sites of the
+  entry above had put up by 4.9% and 4.7%; go -6.72% and -6.80%, richards
+  -6.42% and -6.77%, scimark-sor -5.80% and -5.93%, chaos -5.12% and
+  -5.14%; least json_loads -0.25%, regex_dna -0.27%, pickle, pidigits.
+  With `join-hint-plurality` four functions change at all and
+  `_PyEval_EvalFrameDefault` has -6,376,210,796 of the total; the other
+  three rise by 3,554 instructions together. `join-hint-claims` takes
+  -6,522,893,347 off the evaluator and changes 111 other functions by
+  little: 55 higher by 717,761 together (`save` +569,955), 56 lower by
+  3.4M.
+- **Plain**: the evaluator -2,316,179,316 under both, up to 2.6% of a
+  workload (go; richards -2.38%, unpack-list and unpack-tuple -2.06%).
+  They differ in `sre_ucs1_match`:
+  -7.9M under `join-hint-plurality`, +11.6M under `join-hint-claims`
+  (regex_dna +37.9M, +0.40% of the function, regex_effbot -25.8M), which
+  makes regex_dna the one workload that rises, by 0.09%.
+- **Default set**: no program changes by one instruction under either.
+- **Statically** in the evaluator of the profiled build, the register
+  moves in front of the 244 jumps to the latch: 424 by default, 302 and
+  296; the copy of the opcode in the latch, which every round ran, is
+  gone. Compile time of the function to the end of allocation: 248.8 s,
+  249.7 s and 248.8 s; the first version without the kept sums took
+  393 s.
+- Left in the handler tails: the jump handlers compute the next
+  instruction pointer while the old one waits for its store into the
+  frame, so it cannot take the register of the old one, and exchange it
+  with the next argument through a third register. That is the order of
+  the block, not a hint.
+
 ## 2026-11-14 18:12 UTC: a constant's definitions chosen for all its uses
 
 Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native

@@ -58,7 +58,19 @@ evidence and the separate `_sre` build blocker.
   does not choose among incoming registers (or weighs the deviating edges
   by frequency), with the ledger; the PGO and ThinLTO build is the one to
   watch, where the placement of constants moved the header's registers
-  and unpack-list and unpack-tuple lost 5% by this.
+  and unpack-list and unpack-tuple lost 5% by this. The experiments
+  `join-hint-plurality` and `join-hint-claims` do that
+  (doc/regalloc_ideas.md, "Dispatch latch"; first counts in
+  doc/benchmark_log.md, 2026-11-14); the ledger decides between them.
+- **Jump handlers exchange the instruction pointer and the argument,
+  small to medium effort.** With the header's registers at the tails,
+  the handlers that jump still end in three moves: the next instruction
+  pointer is an `lea` of the old one and the argument, and the old one
+  is stored into the frame after it, so the new one cannot take its
+  register and takes the argument's, which the next argument then wants.
+  Storing first frees the register. See whether the scheduler can order a
+  last use in a store before the definition that wants its register, or
+  whether the allocator should exchange at the definition.
 
 ## Round leads: scaled bignum carry masks
 
