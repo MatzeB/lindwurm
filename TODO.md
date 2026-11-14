@@ -3875,8 +3875,10 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
   over llc's table jump); a regression test on the range-encoder switch.
 - zstd `ZSTD_compressBlock_lazy2_row` (+1.5 points on train: more `mov`, more
   unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
-- An LLVM-independent regression test for the xxh64 byte-load combine
-  (originally written IR, not from doom or zstd).
+- The xxh64 byte-load combine has independent original-IR regression coverage
+  in `hash_byte_composition.ll` / `.mi`, including disjoint ADD fields and
+  overlap/volatile rejection. Keep this hash advantage separate from codec
+  and renderer performance.
 
 ## PGO and ThinLTO: where llpc loses more than llc (2026-11-13)
 

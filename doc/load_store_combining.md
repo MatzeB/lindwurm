@@ -13,9 +13,14 @@ Except where a bullet says otherwise, these run on generic MIR within
 with x86's limits (8 bytes, 16 for zero vectors and field copies).
 
 - **Byte compositions** (`isel/byte_combine.py`, doc/isel.md "Combining
-  byte accesses"): an OR tree of zero-extended loads, shifted by multiples
+  byte accesses"): an OR/ADD tree of zero-extended loads, shifted by multiples
   of eight, that tiles 2, 4 or 8 bytes becomes one load, with a byte swap
-  for the reversed order. Stores of the byte slices of one integer become
+  for the reversed order. Every leaf must tile a distinct complete byte
+  field; this also proves that additions cannot carry into another field.
+  Overlaps, holes, volatile accesses and unsupported access widths are rejected.
+  `hash_byte_composition.mi` protects the original unaligned hash-style
+  reconstruction and its additive spelling without benchmark-source inputs.
+  Stores of the byte slices of one integer become
   one store. A complete vector built from the slices of one integer is a
   bitcast.
 - **Constant stores** (`isel/store_merging.py`, doc/isel.md "Store

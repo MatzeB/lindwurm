@@ -1,6 +1,6 @@
 """Combine exact byte accesses and integer fields before scalar legalization.
 
-A target opts in with the largest profitable unaligned access. OR trees of
+A target opts in with the largest profitable unaligned access. OR/ADD trees of
 zero-extended loads tiling the bytes of a value become a wide load, optionally
 BSwap and ZExt. A leaf may already be 2 or 4 bytes wide, as when the middle
 end merged two bytes of a composition into an i16 load.
@@ -123,7 +123,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
         if value is not root.results[0] and len(value.uses) != 1:
             return None
         op = value.owner
-        if op.name is ops.I_Or:
+        if op.name in (ops.I_Or, ops.I_Add):
             assert len(op.operands) == 2
             nodes.append(op)
             pending.extend(g.data_inputs(op))
@@ -159,6 +159,8 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
         if load.block is not block or not _simple(load):
             return None
         leaves[shift] = load
+    # Exact tiling also proves ADD nodes cannot carry into another field:
+    # every zero-extended leaf occupies disjoint bits of the result.
     count = 0
     loads = []
     for shift in sorted(leaves):
@@ -394,7 +396,7 @@ def combine_byte_accesses(function: MIFunction, max_bytes: int) -> bool:
     for block in function:
         # Visit outer roots first so a 64-bit composition is not split in half.
         for op in reversed(tuple(block.operations)):
-            if op.name is ops.I_Or:
+            if op.name in (ops.I_Or, ops.I_Add):
                 changed |= _combine_load(op, layout, max_bytes)
             elif op.name is ops.I_Store:
                 stores = [op]

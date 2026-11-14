@@ -1,3 +1,13 @@
+## 2026-11-14: byte reconstruction regression coverage and disjoint ADD fields
+
+Native Genoa, based on 1770b696. The existing xxh64 advantage is retained,
+not newly introduced: the historical Doom/zstd driver comparison measured
+wide-load composition against LLVM byte reconstruction. Original 64-bit OR
+and ADD fixtures now guard exact unaligned byte tiling; overlapping-field
+addition and volatile reads remain separate. The additive spelling extends
+`isel/byte_combine.py`; the observed OR spelling was already supported.
+Counts and binary-identity validation are recorded in the branch report.
+
 # Benchmark log
 
 Measurements taken when a change went in, newest first. They describe the
