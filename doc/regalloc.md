@@ -223,7 +223,12 @@ there on most of the allocated edges by frequency
 (`_join_register_claimed()`): the join gives a register to the argument
 that mostly arrives in it, so an edge that deviates pays its own transfer
 whatever the hint does, and a join of hundreds of edges, the latch of an
-interpreter's dispatch loop, always has one. Candidates remain free
+interpreter's dispatch loop, always has one. `join-hint-claims` also
+takes another argument that feeds an allocated header itself to claim
+that header's register and no other (`_join_claims()`): the header's vote
+decides the join for it as well, so where it arrives on the edges
+allocated so far, which may be one rare edge, says nothing. Candidates
+remain free
 registers already present on incoming edges; the vote cannot evict a live-in, restore a
 memory-only argument, or bypass the rare-use admission check. Live-through
 values still take one predecessor's complete placement rather than separate
@@ -1711,9 +1716,10 @@ of a dispatch by its nearest reader ("Choosing locations").
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
-slots"). `join-hint-plurality` is a proposal, not a replaced default: it
-lets a loop header's register reach the join in front of it unless
-another argument mostly arrives there ("Choosing locations").
+slots"). `join-hint-plurality` and `join-hint-claims` are proposals, not
+replaced defaults: they let a loop header's register reach the join in
+front of it unless another argument mostly arrives there, or, for the
+second, has no header of its own to go by ("Choosing locations").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

@@ -1109,12 +1109,26 @@ so after the first few handlers no tail gets a hint. The tails then take
 free registers in their fixed order, and whether that is the header's
 register is chance.
 
-**Mechanism** (`join-hint-plurality`). The register is withheld only
-where another argument arrives in it on most of the allocated edges, by
-frequency (`_join_register_claimed()`): that argument is the one the
-join will give the register to. An edge that deviates from the rest pays
-its own transfer whatever the hint does. For a join of two edges, of
-which one is allocated, nothing changes.
+**Mechanism.** The register is withheld only where the join is expected
+to give it to another argument (`_join_register_claimed()`), in two
+variants:
+
+- `join-hint-plurality`: another argument arrives in it on most of the
+  allocated edges, by frequency. An edge that deviates from the rest
+  pays its own transfer whatever the hint does. For a join of two edges,
+  of which one is allocated, nothing changes; and neither does anything
+  where the deviating handler is the first to be allocated, which the
+  order of the blocks decides.
+- `join-hint-claims`: in addition, another argument that feeds an
+  allocated header itself claims that header's register and no other.
+  The header's vote carries the back edge's frequency, all that flows
+  through the join, so it decides the join for that argument too; the
+  registers it arrives in on the edges allocated so far do not predict
+  where the join holds it. Arguments without a header go by their edges
+  as in the first variant. The test `latch_header_hint_asm.mi`
+  (test/x86/regalloc_loops) has the case the first variant misses: a
+  handler that swaps two carried values and is allocated before the
+  others.
 
 **Expected effect.** Handler tails decode into the dispatch's registers:
 fewer moves in front of the jump to the latch, and none in the latch.

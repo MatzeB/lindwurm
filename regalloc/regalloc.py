@@ -137,6 +137,9 @@ DEBUG = False
 #   withheld from the join that feeds it only where another argument of the
 #   join arrives in that register on most of its allocated edges by
 #   frequency, not on any one of them (_join_register_conflicts()).
+# - join-hint-claims: as join-hint-plurality, and another argument that
+#   feeds an allocated loop header itself counts for that header's
+#   register, not for the registers it arrives in (_join_claims()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -156,6 +159,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "keep-filled-stores",
         "store-on-edges",
         "join-hint-plurality",
+        "join-hint-claims",
     }
 )
 
@@ -5316,7 +5320,7 @@ def _join_register_conflicts(
     """
     block = argument.owner
     assert isinstance(block, Block)
-    if "join-hint-plurality" in ctx.experiments:
+    if ctx.experiments & _JOIN_HINT_EXPERIMENTS:
         return _join_register_claimed(ctx, block, argument, register)
     for edge in block.ins:
         boundary = ctx.exit_states.get(edge.source)
@@ -5331,23 +5335,24 @@ def _join_register_conflicts(
     return False
 
 
+_JOIN_HINT_EXPERIMENTS = frozenset({"join-hint-plurality", "join-hint-claims"})
+
+
 def _join_register_claimed(
     ctx: RegAllocContext, block: Block, argument: Value, register: Register
 ) -> bool:
-    """Whether another argument of `block` arrives in `register` more often
-    than in any other register, by the allocated incoming edges.
+    """Whether the join `block` will give `register` to another argument.
 
-    That argument is the one the join will give the register. An edge that
-    brings another argument there less often than its other edges bring it
-    elsewhere costs its own transfer whatever `argument` gets, and among
-    the hundreds of edges into the latch of an interpreter's dispatch loop
-    there always is one. The sums are kept until another block is
-    allocated: every definition in front of the join asks.
+    An edge that brings another argument there, while the join holds that
+    argument elsewhere, costs its own transfer whatever `argument` gets,
+    and among the hundreds of edges into the latch of an interpreter's
+    dispatch loop there always is one. The claims are kept until another
+    block is allocated: every definition in front of the join asks.
     """
-    allocated = len(ctx.exit_states)
+    stamp = len(ctx.exit_states)
     cached = ctx.join_claims.get(block)
-    if cached is None or cached[0] != allocated:
-        cached = allocated, _join_claims(ctx, block)
+    if cached is None or cached[0] != stamp:
+        cached = stamp, _join_claims(ctx, block)
         ctx.join_claims[block] = cached
     for other, units in cached[1].items():
         if other is not argument and _clobbered(units, register):
@@ -5356,8 +5361,17 @@ def _join_register_claimed(
 
 
 def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnits]:
-    """Per argument of `block`, the units of the registers it arrives in on
-    the allocated edges with the greatest frequency together."""
+    """Per argument of `block`, the units of the registers the join is
+    expected to hold it in.
+
+    Those are the registers it arrives in on the allocated edges with the
+    greatest frequency together. Under `join-hint-claims` an argument that
+    feeds allocated loop headers claims their registers instead, wherever
+    it arrives: the header's vote decides the join for it too, and an edge
+    that brings it elsewhere, the first one allocated or a rare one, would
+    otherwise keep every argument of the join from its header's register.
+    """
+    by_header = "join-hint-claims" in ctx.experiments
     arriving: dict[Value, dict[Register, float]] = {}
     for edge in block.ins:
         boundary = ctx.exit_states.get(edge.source)
@@ -5371,13 +5385,44 @@ def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnit
                 by_register[home] = by_register.get(home, 0.0) + weight
     claims: dict[Value, RegisterUnits] = {}
     for argument, by_register in arriving.items():
-        most = max(by_register.values())
         units: RegisterUnits = 0
-        for home, weight in by_register.items():
-            if weight == most:
+        if by_header:
+            for home, _ in _header_registers(ctx, argument):
                 units |= home.register_units
+        if not units:
+            most = max(by_register.values())
+            for home, weight in by_register.items():
+                if weight == most:
+                    units |= home.register_units
         claims[argument] = units
     return claims
+
+
+def _header_registers(
+    ctx: RegAllocContext, argument: Value
+) -> list[tuple[Register, float]]:
+    """The registers of the allocated loop headers that `argument` feeds on
+    back edges, each with its edge's frequency."""
+    assert ctx.flow is not None
+    found: list[tuple[Register, float]] = []
+    for use in argument.uses:
+        if not isinstance(use, BlockEdgeOperand):
+            continue
+        edge = use.owner
+        boundary = ctx.entry_states.get(edge.dest)
+        if boundary is None:
+            continue
+        loop = ctx.flow.loops.node2loop[edge.dest]
+        if (
+            loop.depth == 0
+            or loop.members[0] is not edge.dest
+            or edge.source not in ctx.loop_members[loop]
+        ):
+            continue
+        register = boundary.register.get(edge.dest.arguments[use.number])
+        if register is not None:
+            found.append((register, _edge_weight(ctx, edge)))
+    return found
 
 
 def _allocated_header_preferences(
@@ -5398,28 +5443,11 @@ def _allocated_header_preferences(
         # A header's own carried value must not become a preference for its
         # preheader definition. This query describes an ordinary join only.
         return ()
-    hints: list[Hint] = []
-    for use in argument.uses:
-        if not isinstance(use, BlockEdgeOperand):
-            continue
-        edge = use.owner
-        boundary = ctx.entry_states.get(edge.dest)
-        if boundary is None:
-            continue
-        loop = ctx.flow.loops.node2loop[edge.dest]
-        if (
-            loop.depth == 0
-            or loop.members[0] is not edge.dest
-            or edge.source not in ctx.loop_members[loop]
-        ):
-            continue
-        target = edge.dest.arguments[use.number]
-        register = boundary.register.get(target)
-        if register is not None and not _join_register_conflicts(
-            ctx, argument, register
-        ):
-            hints.append(Hint(register, 0, _edge_weight(ctx, edge)))
-    return tuple(hints)
+    return tuple(
+        Hint(register, 0, weight)
+        for register, weight in _header_registers(ctx, argument)
+        if not _join_register_conflicts(ctx, argument, register)
+    )
 
 
 def _argument_register(

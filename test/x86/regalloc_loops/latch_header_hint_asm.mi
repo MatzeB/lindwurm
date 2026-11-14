@@ -1,0 +1,106 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=join-hint-claims
+// An interpreter loop whose handlers jump to one latch in front of the
+// dispatch. `swap`, allocated first, brings each of the two carried values
+// in the other's register. With join-hint-claims `fetch` still loads its
+// two new values into the registers the dispatch holds them in; without,
+// the first edge keeps the header's registers from the latch's arguments
+// and `fetch` loads them in the order of the free registers and exchanges
+// them through a third.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @run(ptr, ptr)
+}
+g = import generic
+x = import x86
+func @run scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.JMP_1
+    > ^dispatch %0, %1, %10, %11
+  ^exit.0(%12:state):
+    %13:x.gr64, %14:x.eflags = x.SUB64rr %18:x.gr64, %19:x.gr64
+    x.RET64
+    > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
+  ^switch13(%15:state):
+    x.JMP_1
+    > ^exit.0 %15
+  ^dispatch(%16:state, %17:x.gr64, %18:x.gr64, %19:x.gr64):
+    %20:state, %21:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %16:state, %17:x.gr64
+    %22:x.eflags = x.TEST8rr %21:x.gr64<sub_8bit>, %21:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x54b64ceb, 0x2b49b315)] %22:x.eflags
+    > ^switch8 %20
+    > ^switch9 %20
+  ^switch11(%23:state):
+    %24:x.eflags = x.CMP8ri [1] %21:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x745d1778, 0x0ba2e888)] %24:x.eflags
+    > ^switch12 %23
+    > ^switch13 %23
+  ^switch12(%25:state):
+    x.JMP_1
+    > ^swap %25
+  ^switch9(%26:state):
+    %27:x.eflags = x.CMP8ri [2] %21:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x7d3e9f50, 0x02c160b0)] %27:x.eflags
+    > ^switch10 %26
+    > ^switch11 %26
+  ^switch10(%28:state):
+    x.JMP_1
+    > ^fetch %28
+  ^latch(%29:state, %30:x.gr64, %31:x.gr64):
+    %32:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+    x.JMP_1
+    > ^dispatch %29, %32, %30, %31
+  ^switch8(%33:state):
+    x.JMP_1
+    > ^step %33
+  ^step(%34:state):
+    %35:x.gr64 = x.LEA64r [3(#0)] %18:x.gr64
+    %36:x.gr64, %37:x.eflags = x.XOR64ri32 [5] %19:x.gr64
+    x.JMP_1
+    > ^latch %34, %35, %36
+  ^swap(%38:state):
+    x.JMP_1
+    > ^latch %38, %19, %18
+  ^fetch(%39:state):
+    %40:state, %41:x.gr64 = x.MOV64rm [(#1)] %39:state, %2:x.gr64
+    %42:state, %43:x.gr64 = x.MOV64rm [8(#1)] %39:state, %2:x.gr64
+    %44:state = g.state_join %40:state, %42:state
+    x.JMP_1
+    > ^latch %44, %43, %41
+  ^exit(%45:state, %46:x.rax, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+}
+// ```output
+// run:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$1, %ecx
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	addq	$3, %rax
+// 	xorq	$5, %rcx
+// .LBB0_2:
+// 	incq	%rdi
+// .LBB0_3:
+// 	movzbl	(%rdi), %edx
+// 	testb	%dl, %dl
+// 	je	.LBB0_1
+// 	cmpb	$2, %dl
+// 	jne	.LBB0_6
+// 	movq	(%rsi), %rcx
+// 	movq	8(%rsi), %rax
+// 	jmp	.LBB0_2
+// .LBB0_6:
+// 	cmpb	$1, %dl
+// 	jne	.LBB0_8
+// 	movq	%rcx, %rdx
+// 	movq	%rax, %rcx
+// 	movq	%rdx, %rax
+// 	jmp	.LBB0_2
+// .LBB0_8:
+// 	subq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
