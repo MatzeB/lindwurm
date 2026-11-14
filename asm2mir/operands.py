@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from mir.register import Register, SubRegIndex, get_recursive_sub_register
+from mir.registers import Register, SubRegIndex, get_recursive_sub_register
 from mir.symbol import SymbolName
 from x86.gen import registers
 from x86.gen.registers import CLS_GR64, R_EFLAGS, X86SubReg

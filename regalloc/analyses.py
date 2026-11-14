@@ -28,8 +28,7 @@ from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.notes import Notes
-from mir.register import RegisterClass
-from mir.registers import assigned_register
+from mir.registers import RegisterClass, assigned_register
 from mir.traits import UNSCHEDULED
 from regalloc.flow import Summary, compute_flow
 from regalloc.liveness import compute_liveness, liveness_step_backward

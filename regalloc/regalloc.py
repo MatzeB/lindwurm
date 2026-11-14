@@ -66,8 +66,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
-from mir.register import Register, RegisterClass, RegisterUnits
-from mir.registers import assigned_register
+from mir.registers import Register, RegisterClass, RegisterUnits, assigned_register
 from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
 from .check import Transfer as ValueTransfer

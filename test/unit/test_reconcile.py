@@ -15,8 +15,7 @@ import pytest
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
-from mir.register import Register, RegisterClass
-from mir.registers import assigned_register
+from mir.registers import Register, RegisterClass, assigned_register
 from regalloc.regalloc import (
     AllocState,
     CommutationInfo,

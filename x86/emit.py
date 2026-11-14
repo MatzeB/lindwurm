@@ -50,7 +50,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.register import (
+from mir.registers import (
     Register,
     SubRegIndex,
     get_recursive_sub_register,

@@ -29,7 +29,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.register import Register
+from mir.registers import Register
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
 from scheduler.adjacency import (

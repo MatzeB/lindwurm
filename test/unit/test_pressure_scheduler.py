@@ -25,7 +25,7 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from scheduler.pressure import (
     PressureScheduleOptions,
     PressureScheduleStatistics,

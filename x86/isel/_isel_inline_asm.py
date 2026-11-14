@@ -39,7 +39,7 @@ from mir.mioperation import (
     new_mi_operation,
     operand_constraints,
 )
-from mir.register import Register, RegisterClass, get_recursive_sub_register
+from mir.registers import Register, RegisterClass, get_recursive_sub_register
 
 from .. import isel
 from ..gen.registers import CLS_GR64, CLS_VR128, X86SubReg

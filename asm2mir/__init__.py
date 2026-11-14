@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TextIO
 
 from mir.mifunction import MIFunction
-from mir.register import Register
+from mir.registers import Register
 from x86.gen.registers import R_RAX
 
 from .parser import read_assembly

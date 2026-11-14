@@ -36,8 +36,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.register import Register, RegisterClass
-from mir.registers import assigned_register
+from mir.registers import Register, RegisterClass, assigned_register
 
 from .gen import instructions as ins
 from .gen.features import X86Feature

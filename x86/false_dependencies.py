@@ -46,13 +46,13 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.register import (
+from mir.registers import (
     Register,
     RegisterUnits,
+    assigned_register,
     get_recursive_sub_register,
     outer_register,
 )
-from mir.registers import assigned_register
 from regalloc.liveness import LivenessInfo, compute_liveness, liveness_step_backward
 from scheduler.false_dependencies import (
     break_false_dependencies,

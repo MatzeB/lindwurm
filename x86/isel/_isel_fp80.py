@@ -29,7 +29,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
-from mir.register import Register
+from mir.registers import Register
 from x86 import fp80 as opcodes
 from x86 import fp80_expression, isel
 from x86.gen import instructions as ins

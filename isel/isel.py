@@ -46,7 +46,7 @@ from mir.mioperation import (
     RegisterValueType,
 )
 from mir.mistate import type_state
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 
 from .calling_convention import CallingConvention
 

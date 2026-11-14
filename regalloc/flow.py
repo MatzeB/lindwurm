@@ -41,7 +41,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.register import Register, RegisterClass, RegisterUnits
+from mir.registers import Register, RegisterClass, RegisterUnits
 from mir.traits import NO_CODE
 
 from .liveness import LivenessInfo

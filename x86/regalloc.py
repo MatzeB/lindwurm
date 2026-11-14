@@ -17,7 +17,7 @@ from mir.mioperation import (
     stand_in_type,
 )
 from mir.mistack import StackObject
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness

@@ -29,7 +29,7 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
-from mir.register import RegisterClass, RegisterUnits
+from mir.registers import RegisterClass, RegisterUnits
 
 type MakeCopy = Callable[[Operation, Value, RegisterClass | None], Value]
 type CopyRegisterClass = Callable[[Value], RegisterClass | None]

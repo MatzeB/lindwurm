@@ -8,7 +8,7 @@ from enum import Enum
 
 from ir.ir import Operation
 from mir.mioperation import MIOperationProperties
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from x86.operands import AddressProperties, ConstantAddress
 
 

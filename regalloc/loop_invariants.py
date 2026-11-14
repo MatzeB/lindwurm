@@ -46,7 +46,7 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from regalloc.liveness import compute_liveness
 
 

@@ -27,7 +27,7 @@ from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import type_state
 from mir.parse import ParseContext, Parser, parse_file
 from mir.print import format_register_class
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from mir.scan import (
     AT,
     COLON,

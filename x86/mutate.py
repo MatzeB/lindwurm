@@ -42,7 +42,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup, is_frame_ready
 from mir.mistate import type_state
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from regalloc.check import (

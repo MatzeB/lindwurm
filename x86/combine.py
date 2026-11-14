@@ -54,7 +54,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from scheduler.schedule import block_rpo
 
 from .extension import x86_extension_rule

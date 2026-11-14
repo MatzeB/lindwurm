@@ -31,7 +31,7 @@ from mir.mioperation import (
     mioperation_name,
     remapped_operand_index,
 )
-from mir.register import Register, RegisterClass, RegisterUnits
+from mir.registers import Register, RegisterClass, RegisterUnits
 
 from .gen import registers
 from .gen.registers import CLS_GR64, R_DF, R_EFLAGS, R_FPSW, X86SubReg

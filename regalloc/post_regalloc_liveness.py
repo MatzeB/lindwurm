@@ -14,8 +14,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import clobbered_register_units
-from mir.register import Register, RegisterUnits
-from mir.registers import assigned_register, step_backward
+from mir.registers import Register, RegisterUnits, assigned_register, step_backward
 
 
 @dataclass(slots=True)

@@ -54,8 +54,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.register import RegisterClass, RegisterUnits
-from mir.registers import assigned_register
+from mir.registers import RegisterClass, RegisterUnits, assigned_register
 from regalloc.check import Move
 from regalloc.liveness import compute_liveness
 from x86.mutate import classify_transfer, operand_bits, value_bits

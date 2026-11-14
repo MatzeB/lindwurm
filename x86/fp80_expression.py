@@ -20,7 +20,7 @@ from mir.mioperation import (
     mioperation_name,
     remapped_operand_index,
 )
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from x86.fp80 import COMPARE, ScratchProperties
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from x86.operands import AddressOperand

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from ir.ir import KEEP, Operation, Type, Value
-from mir.register import Register
+from mir.registers import Register
 
 from .arbitrary import arbitrary_state
 from .mifunction import FRAME_LOWERED, MIFunction

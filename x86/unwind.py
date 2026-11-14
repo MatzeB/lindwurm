@@ -49,8 +49,7 @@ from mir.mioperation import (
     clobbered_register_units,
 )
 from mir.notes import Notes
-from mir.register import Register
-from mir.registers import assigned_register
+from mir.registers import Register, assigned_register
 from mir.traits import UNSCHEDULED
 
 from .callee_saves import PUSH_ORDER

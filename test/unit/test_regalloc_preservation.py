@@ -26,7 +26,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.mistate import type_state
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers, get_register

@@ -64,8 +64,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.register import Register, RegisterUnits
-from mir.registers import assigned_register, step_backward
+from mir.registers import Register, RegisterUnits, assigned_register, step_backward
 from passes.run import PassRunContext, pass_name
 from regalloc.check import Move
 from regalloc.liveness import LivenessInfo, compute_liveness

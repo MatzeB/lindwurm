@@ -16,8 +16,7 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
-from mir.register import Register
-from mir.registers import assigned_register, step_backward
+from mir.registers import Register, assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 LOW = Register("low", 1, "low", {})

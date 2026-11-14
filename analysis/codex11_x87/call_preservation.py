@@ -25,8 +25,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.register import Register
-from mir.registers import assigned_register
+from mir.registers import Register, assigned_register
 from x86.gen.registers import R_R12, R_R13, R_R14, R_R15, R_RBP, R_RBX
 from x86.operands import CallTargetOperand
 

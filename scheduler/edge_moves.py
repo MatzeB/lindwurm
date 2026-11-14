@@ -82,8 +82,7 @@ from mir.mioperation import (
     clobbered_register_units,
 )
 from mir.mistate import StateType
-from mir.register import RegisterUnits
-from mir.registers import assigned_register, step_backward
+from mir.registers import RegisterUnits, assigned_register, step_backward
 from mir.traits import DISTINCT, NO_CODE, UNSCHEDULED
 from scheduler.adjacency import ShouldScheduleAdjacent, adjacent, requested_pairs
 

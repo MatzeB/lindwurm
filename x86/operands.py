@@ -45,7 +45,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from mir.symbol import SymbolName
 
 from .gen.registers import (

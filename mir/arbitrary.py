@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from ir.ir import KEEP, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 
 from .mioperation import MIOperationProperties, RegisterClassResult, mioperation_name
 from .mistate import type_state

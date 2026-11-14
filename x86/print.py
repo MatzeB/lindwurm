@@ -13,7 +13,7 @@ from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
 from mir.print import format_successor_probabilities
 from mir.print import print_context as mir_print_context
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from mir.scan import quote_string
 
 from .fp80_expression import ExpressionProgram

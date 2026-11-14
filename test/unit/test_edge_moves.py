@@ -19,8 +19,7 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
-from mir.register import Register, RegisterUnits
-from mir.registers import assigned_register, step_backward
+from mir.registers import Register, RegisterUnits, assigned_register, step_backward
 from mir.verify import MIVerifyContext, check_function
 from scheduler import edge_moves
 from test.mir.fixtures import parse_mir_fragment

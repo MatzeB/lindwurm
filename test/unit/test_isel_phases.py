@@ -32,7 +32,7 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, RegisterValueType, operand_constraints
 from mir.mistate import StateType
-from mir.register import Register
+from mir.registers import Register
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.registers import R_RAX, R_RDI, R_RSI

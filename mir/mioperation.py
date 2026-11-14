@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ir.ir import (
     INVALID_VALUE,
@@ -19,10 +19,13 @@ from ir.ir import (
 from ir.mutate import remove_operands
 from ir.print import format_operation_name
 from mir.protocols import implements
-from mir.register import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
 from .stack_model import StackContentsType
+
+if TYPE_CHECKING:
+    # Annotations only: mir/registers.py imports this module.
+    from .registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 type MIOperation = Operation
 

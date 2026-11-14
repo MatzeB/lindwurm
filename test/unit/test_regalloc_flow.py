@@ -28,7 +28,7 @@ from mir.mioperation import (
     mioperation_name,
     operand_constraints,
 )
-from mir.register import Register, RegisterClass, RegisterUnits
+from mir.registers import Register, RegisterClass, RegisterUnits
 from regalloc.flow import FlowInfo, compute_flow
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import (

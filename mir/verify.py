@@ -36,7 +36,7 @@ from ir.verify import (
 )
 from isel.generic_verify import check_generic_properties
 from mir.protocols import implements
-from mir.register import (
+from mir.registers import (
     Register,
     RegisterClass,
     SubRegIndex,

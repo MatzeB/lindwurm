@@ -12,7 +12,7 @@ from ir.ir import Block, Operation, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import type_state
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
 from test.unit.test_reconcile import ALL_REGISTERS, STUB_OP
 

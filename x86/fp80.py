@@ -25,7 +25,7 @@ from mir.mioperation import (
     WriteState,
     mioperation_name,
 )
-from mir.register import RegisterClass
+from mir.registers import RegisterClass
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS, R_ST0, R_ST1
 from x86.operands import AddressOperand, AddressProperties
 from x86.traits import MAY_LOAD, MAY_STORE

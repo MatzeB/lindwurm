@@ -30,8 +30,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from mir.mifunction import MIFunction
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
-from mir.register import Register
-from mir.registers import assigned_register
+from mir.registers import Register, assigned_register
 
 from .combine import operand_value, result
 from .gen.instructions import I_MOV64mr, I_MOV64rm, I_MOV64rr

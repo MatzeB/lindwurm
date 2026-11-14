@@ -15,7 +15,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
-from mir.register import Register, RegisterUnits
+from mir.registers import Register, RegisterUnits
 
 from .gen.registers import (
     CLS_GR64,

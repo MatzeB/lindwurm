@@ -35,7 +35,7 @@ from llvm_ir.types import (
 from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
-from mir.register import Register
+from mir.registers import Register
 
 from ..calling_convention import decide_calling_conv
 from .legalize import X86_SCALAR_LEGALIZATION

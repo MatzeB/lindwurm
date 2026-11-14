@@ -161,7 +161,7 @@ from __future__ import annotations
 
 from enum import IntEnum
 
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 
 """
     )

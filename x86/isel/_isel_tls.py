@@ -15,7 +15,7 @@ from llvm_ir.thread_local import ThreadLocalMode
 from mir.mioperation import MIOperationName, add_mi_operand, new_mi_operation
 from mir.mistack import frame_setup
 from mir.mistate import type_state
-from mir.register import RegisterUnits
+from mir.registers import RegisterUnits
 from mir.symbol import SymbolName
 from x86 import generic_ops as xg
 

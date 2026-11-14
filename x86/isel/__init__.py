@@ -161,8 +161,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
 from mir.mistate import input_state, optional_input_state, state_result, type_state
-from mir.register import Register, RegisterClass
-from mir.registers import assigned_register
+from mir.registers import Register, RegisterClass, assigned_register
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
 from x86 import fp80_call

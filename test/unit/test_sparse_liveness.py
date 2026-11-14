@@ -10,7 +10,7 @@ from ir.ir import Block, Operation, OperationName, Type, Value
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import FixedRegisterOperand
-from mir.register import Register
+from mir.registers import Register
 from regalloc.liveness import compute_liveness
 from regalloc.liveness_query import SSALivenessQuery
 

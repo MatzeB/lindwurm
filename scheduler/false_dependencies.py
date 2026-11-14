@@ -36,8 +36,7 @@ from mir.mifunction import (
     MIFunction,
     get_value_name,
 )
-from mir.register import Register, RegisterUnits
-from mir.registers import assigned_register
+from mir.registers import Register, RegisterUnits, assigned_register
 from mir.traits import NO_CODE, UNSCHEDULED
 
 DEBUG = False

@@ -21,7 +21,7 @@ from mir.mioperation import (
     mioperation_name,
     operand_constraints,
 )
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 
 

@@ -20,7 +20,7 @@ from llvm_ir.globals import GlobalVariable
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_global_variable, print_type_and_value
-from mir.register import Register, RegisterClass
+from mir.registers import Register, RegisterClass
 
 from .exceptions import ClauseKind, LandingPadActions
 from .jump_table import jump_tables

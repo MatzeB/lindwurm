@@ -24,7 +24,7 @@ from typing import cast
 
 from ir.ir import Block, Operation, OpOperand, Value, successor_blocks
 from ir.verify import VerifyContext, context_block, context_operation
-from mir.register import Register
+from mir.registers import Register
 from mir.registers import assigned_register as assigned_register
 
 from .arbitrary import is_arbitrary
