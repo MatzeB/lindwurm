@@ -141,11 +141,24 @@ pass, 12 change, none by more than +0.25%.
 Functions that rise: SIBsim4 `link_msps` +35,607,738 (+0.28%, timed above);
 paq8p `Encoder::code` +2,619,998 (+2.92%) and `compress` +1,474,586
 (+1.67%), the same one-word load of the coder's `x1`, `x2` pair, a copy
-and a move to the vector register more per call, not timed; miniGMG
+and a move to the vector register more per call (timed below); miniGMG
 `restriction_betas` +988; aha `main` +8. Executed stack accesses rise in
 miniGMG `residual`, +352,800 of 46,505,540 while its instructions fall by
 2,551,360, and in `restriction_betas`, +92: register allocation of loops
 whose masks changed, not a change to the allocator.
+
+**paq8p**, timed for those two functions (a private catalog enables
+its timing; same command): no difference that the run-to-run spread of up
+to 2% within one configuration and offset would show. The two functions
+are 0.2% of the program's instructions.
+
+| Offset | Base cycles | Branch cycles | Branch/base |
+|---|---:|---:|---:|
+| 0 | 44,184,731,305 | 44,645,095,672 | 1.01042 |
+| 16 | 44,231,201,201 | 44,876,540,311 | 1.01459 |
+| 32 | 44,525,422,455 | 44,360,233,380 | 0.99629 |
+| 48 | 44,306,383,455 | 44,256,871,218 | 0.99888 |
+| mean | 44,311,934,604 | 44,534,685,145 | 1.00503 |
 
 8b10b was left as it is (TODO.md, "Round leads").
 
