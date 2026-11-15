@@ -68,77 +68,77 @@ func @range_command_switch {
 //     %command_three:llvm<ptr> = g.global [@command_three]
 //     %command_four:llvm<ptr> = g.global [@command_four]
 //     %command_invalid:llvm<ptr> = g.global [@command_invalid]
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<i32> = g.iconst [1]
-//     %5:llvm<i32> = g.iconst [2]
+//     %3:llvm<i32> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [4]
+//     %5:llvm<i32> = g.iconst [0]
 //     %6:llvm<i32> = g.iconst [3]
 //     %7:llvm<i32> = g.iconst [4]
+//     %8:llvm<i32> = g.iconst [0]
+//     %9:llvm<i32> = g.iconst [1]
+//     %10:llvm<i32> = g.iconst [2]
+//     %11:llvm<i32> = g.iconst [3]
+//     %12:llvm<i32> = g.iconst [4]
 //     g.br [probabilities=(0x35555556, 0x4aaaaaaa)] %2
 //     > ^switch8 %0
 //     > ^switch9 %0
-//   ^zero(%8:state):
-//     %9:state = g.call [function_type=llvm<"void (ptr)">] %command_zero, %state, %8
+//   ^zero(%13:state):
+//     %14:state = g.call [function_type=llvm<"void (ptr)">] %command_zero, %state, %13
 //     g.return
-//     > ^exit %9
-//   ^one(%10:state):
-//     %11:state = g.call [function_type=llvm<"void (ptr)">] %command_one, %state, %10
+//     > ^exit %14
+//   ^one(%15:state):
+//     %16:state = g.call [function_type=llvm<"void (ptr)">] %command_one, %state, %15
 //     g.return
-//     > ^exit %11
-//   ^two(%12:state):
-//     %13:state = g.call [function_type=llvm<"void (ptr)">] %command_two, %state, %12
+//     > ^exit %16
+//   ^two(%17:state):
+//     %18:state = g.call [function_type=llvm<"void (ptr)">] %command_two, %state, %17
 //     g.return
-//     > ^exit %13
-//   ^three(%14:state):
-//     %15:state = g.call [function_type=llvm<"void (ptr)">] %command_three, %state, %14
+//     > ^exit %18
+//   ^three(%19:state):
+//     %20:state = g.call [function_type=llvm<"void (ptr)">] %command_three, %state, %19
 //     g.return
-//     > ^exit %15
-//   ^four(%16:state):
-//     %17:state = g.call [function_type=llvm<"void (ptr)">] %command_four, %state, %16
+//     > ^exit %20
+//   ^four(%21:state):
+//     %22:state = g.call [function_type=llvm<"void (ptr)">] %command_four, %state, %21
 //     g.return
-//     > ^exit %17
-//   ^invalid(%18:state):
-//     %19:state = g.call [function_type=llvm<"void (ptr)">] %command_invalid, %state, %18
+//     > ^exit %22
+//   ^invalid(%23:state):
+//     %24:state = g.call [function_type=llvm<"void (ptr)">] %command_invalid, %state, %23
 //     g.return
-//     > ^exit %19
-//   ^switch8(%20:state):
-//     %21:llvm<i32> = g.iconst [1]
-//     %22:llvm<i1> = g.icmp [pred=$g.slt] %command, %21
-//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %22
-//     > ^switch10 %20
-//     > ^switch11 %20
-//   ^switch9(%23:state):
-//     %24:llvm<i32> = g.iconst [4]
-//     %25:llvm<i1> = g.icmp [pred=$g.slt] %command, %24
-//     g.br [probabilities=(0x49249249, 0x36db6db7)] %25
-//     > ^switch14 %23
-//     > ^switch15 %23
-//   ^switch10(%26:state):
-//     %27:llvm<i32> = g.iconst [0]
-//     %28:llvm<i1> = g.icmp [pred=$g.eq] %command, %27
-//     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %28
-//     > ^switch12 %26
-//     > ^switch13 %26
-//   ^switch11(%29:state):
+//     > ^exit %24
+//   ^switch8(%25:state):
+//     %26:llvm<i1> = g.icmp [pred=$g.slt] %command, %3
+//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %26
+//     > ^switch10 %25
+//     > ^switch11 %25
+//   ^switch9(%27:state):
+//     %28:llvm<i1> = g.icmp [pred=$g.slt] %command, %4
+//     g.br [probabilities=(0x49249249, 0x36db6db7)] %28
+//     > ^switch14 %27
+//     > ^switch15 %27
+//   ^switch10(%29:state):
+//     %30:llvm<i1> = g.icmp [pred=$g.eq] %command, %5
+//     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %30
+//     > ^switch12 %29
+//     > ^switch13 %29
+//   ^switch11(%31:state):
 //     g.br
-//     > ^one %29
-//   ^switch12(%30:state):
+//     > ^one %31
+//   ^switch12(%32:state):
 //     g.br
-//     > ^zero %30
-//   ^switch13(%31:state):
+//     > ^zero %32
+//   ^switch13(%33:state):
 //     g.br
-//     > ^invalid %31
-//   ^switch14(%32:state):
-//     %33:llvm<i32> = g.iconst [3]
-//     %34:llvm<i1> = g.icmp [pred=$g.slt] %command, %33
-//     g.br [probabilities=(0x40000000, 0x40000000)] %34
-//     > ^switch16 %32
-//     > ^switch17 %32
-//   ^switch15(%35:state):
-//     %36:llvm<i32> = g.iconst [4]
-//     %37:llvm<i1> = g.icmp [pred=$g.eq] %command, %36
+//     > ^invalid %33
+//   ^switch14(%34:state):
+//     %35:llvm<i1> = g.icmp [pred=$g.slt] %command, %6
+//     g.br [probabilities=(0x40000000, 0x40000000)] %35
+//     > ^switch16 %34
+//     > ^switch17 %34
+//   ^switch15(%36:state):
+//     %37:llvm<i1> = g.icmp [pred=$g.eq] %command, %7
 //     g.br [probabilities=(0x55555556, 0x2aaaaaaa)] %37
-//     > ^switch18 %35
-//     > ^switch19 %35
+//     > ^switch18 %36
+//     > ^switch19 %36
 //   ^switch16(%38:state):
 //     g.br
 //     > ^two %38
