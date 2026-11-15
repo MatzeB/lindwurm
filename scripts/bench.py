@@ -32,7 +32,7 @@ bench.toml metadata. RUN specifies the executable, arguments, working directory
 and stdin; explicit diff/fpcmp checks and zstd decompression verify raw output.
 All external runs require exit zero; VERIFY-EXIT-STATUS explicitly selects
 self-checking programs, otherwise absent VERIFY warns. Missing references
-fail. BENCH: lines supply optional TOML metadata such as timed = false;
+fail. BENCH: lines supply optional TOML metadata such as untimed = "why";
 bench.toml entries override it. Without positional names, --external selects
 its unskipped workloads instead of the LLVM default set. Sources, headers and
 runtime data are hashed by contents, including ignored files; no Git checkout
@@ -178,7 +178,8 @@ configuration.
 
 `--profile` runs each checked program under DynamoRIO after timing and reports
 executed instructions as `Ir`. Empty perf events (`-e ''`) imply --profile;
---no-run suppresses both measurements. `timed = false` suppresses perf only.
+--no-run suppresses both measurements. `untimed = "why"` suppresses perf
+only, and a run that asked for timing says why each such program has none.
 These runs need no quiet machine and go in parallel (`-j`). Select one
 argument variant by its full name, such as `bigfib@th_75000`; a source path
 selects all its variants.
@@ -658,8 +659,9 @@ class Benchmark:
     reference: Path | None = None
     # Lines of generated numbers to feed on stdin instead of a file.
     numbers: int = 0
-    # Skip perf timing: too short, or kept for its reference. Profiling is OK.
-    timed: bool = True
+    # Why perf does not time it: too short, mostly library code, never
+    # measured. Checks and profiling still run.
+    untimed: str | None = None
     # Skip the uninstrumented probe for programs known to fork or exec.
     profile_processes: bool = False
     # Why the default set leaves it out; LLVM opt-ins need --include-unsuitable.
@@ -725,6 +727,11 @@ class Benchmark:
     @property
     def is_ll(self) -> bool:
         return self.source.suffix == ".ll"
+
+    @property
+    def timed(self) -> bool:
+        """Whether perf times it: no reason says otherwise."""
+        return self.untimed is None
 
 
 # How the llc configuration compiles; part of its assembly cache key.
@@ -1243,7 +1250,7 @@ ENTRY_KEYS = {
     "path",
     "args",
     "stdin",
-    "timed",
+    "untimed",
     "flags",
     "skipped",
     "layout_sensitive",
@@ -1286,11 +1293,55 @@ def process_profile_hint(entry: dict[str, object]) -> bool:
     return value
 
 
+# What a suite's old `timed = false` says, where that spelling still counts.
+LEGACY_UNTIMED = "its suite says timed = false, without a reason"
+
+
+def untimed_reason(
+    where: str, entry: dict[str, object], *, legacy: bool = False
+) -> str | None:
+    """Why perf does not time the program of `entry`, its `untimed = "why"`,
+    or None for one that is timed; `untimed = false` says so explicitly,
+    for a bench.toml that overrides a workload's own metadata. `timed`,
+    which said the same without a reason, is an error, except with
+    `legacy` in the metadata of external suites, which may be older than
+    this."""
+    if "timed" in entry:
+        if not legacy:
+            fail(f'{where}: timed is gone; give the reason, untimed = "why"')
+        if "untimed" in entry:
+            fail(f"{where}: timed and untimed together; keep untimed")
+        if not isinstance(entry["timed"], bool):
+            fail(f"{where}: timed is true or false")
+        return None if entry["timed"] else LEGACY_UNTIMED
+    reason = entry.get("untimed")
+    if reason is None or reason is False:
+        return None
+    if not isinstance(reason, str) or not reason.strip():
+        fail(f'{where}: untimed is the reason, a string (or false for "timed")')
+    return reason
+
+
+def describe_untimed(benchmarks: list[Benchmark]) -> list[str]:
+    """What a run that asked for timing says about the programs it does not
+    time: one line for each reason, with the programs' names where they are
+    few."""
+    reasons: dict[str, list[str]] = {}
+    for benchmark in benchmarks:
+        if benchmark.untimed is not None:
+            reasons.setdefault(benchmark.untimed, []).append(benchmark.name)
+    lines = []
+    for reason, names in reasons.items():
+        who = ", ".join(names) if len(names) <= 4 else f"{len(names)} programs"
+        lines.append(f"not timed: {who}: {reason}")
+    return lines
+
+
 def suite_benchmark(
     suite: Path, relative: str, entry: dict[str, object] | None = None
 ) -> Benchmark:
     """A test-suite program, with the options of its scripts/benchmarks.toml
-    entry: `args`, `stdin = { numbers = N }`, `timed`, `flags`, `skipped`
+    entry: `args`, `stdin = { numbers = N }`, `untimed`, `flags`, `skipped`
     and `layout_sensitive`. `suite_settings` uses CMake's sources, flags,
     runtime data and lit output check instead of the raw-source defaults.
     A program without an entry was never measured for layout sensitivity."""
@@ -1301,7 +1352,7 @@ def suite_benchmark(
             fail(f"{relative}: layout_sensitive is true or false")
         layout_sensitive = marked
     entry = entry or {}
-    unknown = set(entry) - ENTRY_KEYS
+    unknown = set(entry) - ENTRY_KEYS - {"timed"}
     if unknown:
         fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
     source = suite / "SingleSource" / "Benchmarks" / relative
@@ -1314,13 +1365,11 @@ def suite_benchmark(
     args = entry.get("args", [])
     flags = entry.get("flags", [])
     stdin = entry.get("stdin", {})
-    timed = entry.get("timed", True)
+    untimed = untimed_reason(relative, entry)
     if not isinstance(args, list) or not isinstance(flags, list):
         fail(f"{relative}: args and flags are lists of strings")
     if not isinstance(stdin, dict) or set(stdin) - {"numbers"}:
         fail(f"{relative}: stdin is {{ numbers = N }}")
-    if not isinstance(timed, bool):
-        fail(f"{relative}: timed is true or false")
     skipped = entry.get("skipped")
     if skipped is not None and not isinstance(skipped, str):
         fail(f"{relative}: skipped is the reason, a string")
@@ -1360,7 +1409,7 @@ def suite_benchmark(
         args=tuple(str(arg) for arg in args),
         environment=entry_environment(entry),
         numbers=numbers,
-        timed=timed,
+        untimed=untimed,
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=layout_sensitive,
@@ -1709,7 +1758,7 @@ def multisource_benchmark(
     database, how it runs from the test's RUN line, and how its output is
     checked from its VERIFY lines. `target` names the program where the
     directory has several."""
-    unknown = set(entry) - ENTRY_KEYS
+    unknown = set(entry) - ENTRY_KEYS - {"timed"}
     if unknown:
         fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
     return configured_benchmark(suite_build(suite), suite / relative, relative, entry)
@@ -1768,11 +1817,11 @@ def configured_benchmark(
     code_size = str(entry.get("code_size", "medium"))
     if code_size not in CODE_SIZES:
         fail(f"{relative}: code_size is one of {', '.join(CODE_SIZES)}")
-    timed = entry.get("timed", True)
+    untimed = untimed_reason(relative, entry)
     skipped = entry.get("skipped")
     marked = entry.get("layout_sensitive")
-    if not isinstance(timed, bool) or not (skipped is None or isinstance(skipped, str)):
-        fail(f"{relative}: timed is true or false, skipped a string")
+    if not (skipped is None or isinstance(skipped, str)):
+        fail(f"{relative}: skipped is the reason, a string")
     libraries, post_build = _link_steps(build).get(f"{relative}/{program}", ((), None))
     # What the program's build depends on besides its objects, such as
     # generated inputs, and then its data files.
@@ -1792,7 +1841,7 @@ def configured_benchmark(
         setup_lock=build.with_suffix(".suite_build.lock"),
         stdin=directory / stdin if stdin else None,
         reference=reference,
-        timed=timed,
+        untimed=untimed,
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=marked if isinstance(marked, bool) else None,
@@ -1893,15 +1942,16 @@ def external_verification(
 
 def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
     """Validate workload metadata from BENCH lines or a bench.toml override."""
-    unknown = set(entry) - ENTRY_KEYS
+    unknown = set(entry) - ENTRY_KEYS - {"timed"}
     if unknown:
         fail(f"{test}: unknown keys {', '.join(sorted(unknown))}")
     entry_environment(entry)
     if set(entry) & {"args", "flags", "stdin", "suite_settings"}:
         fail(f"{test}: external args/stdin belong in RUN and flags in CMake")
-    for key in ("timed", "layout_sensitive", "profile_processes"):
+    for key in ("layout_sensitive", "profile_processes"):
         if key in entry and not isinstance(entry[key], bool):
             fail(f"{test}: {key} is true or false")
+    untimed_reason(str(test), entry, legacy=True)
     skipped = entry.get("skipped")
     if skipped is not None and not isinstance(skipped, str):
         fail(f"{test}: skipped is the reason, a string")
@@ -2058,7 +2108,7 @@ def external_benchmark(
         verify_commands=verify_commands,
         verify_inputs=verify_inputs,
         exit_status_only=not verifies,
-        timed=entry.get("timed", True) is True,
+        untimed=untimed_reason(str(test), entry, legacy=True),
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=(entry["layout_sensitive"] is True)
@@ -2467,7 +2517,7 @@ def catalog_benchmark(suite: Path, path: str, entry: dict[str, object]) -> Bench
     the setup diagnostic for an explicit opt-in; no compiler consumes them.
     """
     if path.startswith(("Bitcode/", "MicroBenchmarks/")):
-        unknown = set(entry) - {"path", "target", "skipped", "timed", "code_size"}
+        unknown = set(entry) - {"path", "target", "skipped", "untimed", "code_size"}
         if unknown:
             fail(f"{path}: unsupported exclusion keys {', '.join(sorted(unknown))}")
         reason = entry.get("skipped")
@@ -2477,15 +2527,14 @@ def catalog_benchmark(suite: Path, path: str, entry: dict[str, object]) -> Bench
         if not isinstance(target, str):
             fail(f"{path}: target is a string")
         size = entry.get("code_size", "medium")
-        timed = entry.get("timed", False)
-        if size not in CODE_SIZES or not isinstance(timed, bool):
-            fail(f"{path}: invalid code_size or timed setting")
+        if size not in CODE_SIZES:
+            fail(f"{path}: invalid code_size")
         return Benchmark(
             name=path if target == Path(path).name else f"{path}/{target}",
             source=suite / path,
             skipped=reason,
             unavailable=reason,
-            timed=timed,
+            untimed=untimed_reason(path, entry) or reason,
             code_size=str(size),
         )
     if path.startswith("MultiSource/"):
@@ -2613,7 +2662,7 @@ def suitable_benchmarks(
     """Filter LLVM workloads by upstream membership and TOML skip reasons.
 
     Local IR and external suites keep their own selection contracts. A short
-    workload marked timed=false can still be useful for instruction analysis;
+    workload marked untimed can still be useful for instruction analysis;
     duration alone is not an additional automatic exclusion here.
     """
     if include_unsuitable:
@@ -7752,6 +7801,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         )
 
     timing = bool(args.events) and not args.no_run and any(b.timed for b in benchmarks)
+    if args.events and not args.no_run:
+        for line in describe_untimed(benchmarks):
+            print(line, file=sys.stderr)
     if timing:
         cpu, pmu = pick_cpu(args.core, args.cpu)
         print(describe_perf_cpu(cpu, pmu), file=sys.stderr)

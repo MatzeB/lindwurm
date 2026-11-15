@@ -333,9 +333,35 @@ The additional TOML exclusions are:
 
 Existing skip reasons for the large strcat variants and generated-input sumcol
 remain: library/input overhead dominates their useful compiler comparison.
-`timed = false` alone still means build/check and optional instruction profiling,
+`untimed = "why"` alone still means build/check and optional instruction profiling,
 without perf timing. In particular, gesummv, hbd and employ remain short-workload
 review candidates, not automatic exclusions: they still perform real work.
+
+### Why a program is not timed
+
+An entry of `scripts/benchmarks.toml` is timed unless it gives a reason,
+`untimed = "why"`; there is no marker without one. A run that asks for
+timing prints the reasons of the programs it does not time, by name where
+a reason has few programs and as a count otherwise (`describe_untimed()`).
+The reasons in use:
+
+- too short: the fixed size runs for well under a billion cycles, or under
+  200 million with llc for the first MultiSource set; where a program takes
+  a size, a larger variant is timed and the default kept as a check;
+- most of its cycles in libm or libc, with the share where it was measured;
+- input it is not given, or only start-up and output left after clang
+  folded the work away;
+- `not measured: runtime and layout sensitivity unknown`, for the entries
+  that the inventories of 2026-10-04, -17 and -18 added in bulk and only
+  checked. This is no finding about the program. Measuring one, its
+  runtime, its spread between runs and over four code offsets, either
+  removes the reason or replaces it by one of those above.
+
+`timed = false`, which said the same without a reason, is an error in the
+catalog. The metadata of external suites may still carry it, since a suite
+can be older than the harness; it then reads as a reason that says so.
+`untimed = false` states that an entry is timed, for a `bench.toml` that
+overrides a workload's own `BENCH:` line.
 XSBench remains eligible because its CMake `VERIFICATION` define selects a
 fixed seed. The suite replaces nbench's stopwatch with constants and uses fixed
 iteration counts; its original calibration comments do not describe timed work.
@@ -567,7 +593,7 @@ Each `BENCH:` line contains a TOML assignment; the lines form one TOML
 document, so duplicate keys are errors. For example:
 
 ```text
-BENCH: timed = false
+BENCH: untimed = "test input: too short to time"
 RUN: cd %S ; %S/SELF_CHECKING_PROGRAM
 VERIFY-EXIT-STATUS
 ```
@@ -596,7 +622,7 @@ override file; its keys take precedence over the same keys in BENCH lines:
 ```toml
 [[benchmark]]
 path = "program/test.test"
-timed = false
+untimed = "test input: too short to time"
 
 [[benchmark]]
 path = "program/train.test"
@@ -608,12 +634,12 @@ path = "program/ref.test"
 skipped = "run explicitly when the large input is wanted"
 ```
 
-Defaults are `timed = true`, unknown layout sensitivity (counts as moving),
+Defaults are timed (no `untimed` reason), unknown layout sensitivity (counts as moving),
 `code_size = "medium"`, `profile_processes = false`, no skip. Both metadata
 forms use `ENTRY_KEYS` and the same value validation. The optional file uses the
 same `[[benchmark]]` shape as `benchmarks.toml`;
 unknown keys, invalid values, duplicate paths and nonexistent `.test` paths
-are rejected. `timed`, `skipped`, `layout_sensitive`, `code_size`,
+are rejected. `untimed`, `skipped`, `layout_sensitive`, `code_size`,
 `profile_processes`, `target` and `pgo_train` (the training workload of
 `--pgo`, doc/bench_pgo.md) are supported. `args`, `stdin`, `flags`, and
 `suite_settings` are rejected for external entries: RUN and CMake already
@@ -1060,7 +1086,7 @@ link to the cached profile and rows, which `bench_diff.py dynamic` reads too.
 `-e ''` disables perf and implies `--profile`, so it reports `Ir` rather
 than only static counts. `--no-run` suppresses both measurements while
 retaining build/output checks. An explicit `--profile` profiles every
-successfully checked input, including entries with `timed = false`; that
+successfully checked input, including `untimed` entries; that
 setting only suppresses perf. Console, HTML and JSON retain those Ir counts.
 
 A source path selects all configured variants of that source. To select only
@@ -1078,7 +1104,7 @@ otherwise each compile what the others are compiling. The programs'
 builds then find their units in the cache. Linking and the output check
 run one program at a time when anything is timed, so that nothing else
 runs beside a perf measurement; a run without timing (`-e ''`,
-`--no-run`, only `timed = false` entries) does them for `-j` programs at
+`--no-run`, only `untimed` entries) does them for `-j` programs at
 once, as profiling does. The configurations of one program always follow
 each other: they share its run directory, and the first output is the
 reference of the others where the suite supplies none.

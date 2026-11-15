@@ -165,12 +165,51 @@ flags = ["-DX"]
 [[benchmark]]
 path = "Shootout/fib2.c"
 args = ["30"]
-timed = false
+untimed = "too short"
 
 [[benchmark]]
 path = "Shootout/sieve.c"
 stdin = { numbers = 3 }
 """
+
+
+def test_untimed_takes_a_reason(tmp_path: Path) -> None:
+    """An entry is timed unless it says why not; the old marker without a
+    reason is an error that names its replacement."""
+    suite = _suite(tmp_path)
+    assert bench.suite_benchmark(suite, "Shootout/fib2.c", {}).timed
+    explicit = bench.suite_benchmark(suite, "Shootout/fib2.c", {"untimed": False})
+    assert explicit.timed and explicit.untimed is None
+    for entry, message in (
+        ({"timed": False}, 'timed is gone; give the reason, untimed = "why"'),
+        ({"timed": True}, "timed is gone"),
+        ({"untimed": True}, "untimed is the reason, a string"),
+        ({"untimed": " "}, "untimed is the reason, a string"),
+    ):
+        with pytest.raises(SystemExit, match=message):
+            bench.suite_benchmark(suite, "Shootout/fib2.c", entry)
+
+
+def test_untimed_programs_are_described() -> None:
+    """A run that asked for timing says why programs have none: by name
+    where a reason has few, else how many."""
+    source = Path("unused.ll")
+    benchmarks = [
+        bench.Benchmark("timed", source),
+        bench.Benchmark("short", source, untimed="too short"),
+        *(bench.Benchmark(f"new{n}", source, untimed="not measured") for n in range(5)),
+    ]
+    assert bench.describe_untimed(benchmarks) == [
+        "not timed: short: too short",
+        "not timed: 5 programs: not measured",
+    ]
+
+
+def test_catalog_entries_say_why_they_are_untimed() -> None:
+    entries = bench.benchmark_entries(None)
+    assert entries and not any("timed" in entry for entry in entries)
+    reasons = [entry["untimed"] for entry in entries if "untimed" in entry]
+    assert reasons and all(isinstance(r, str) and r.strip() for r in reasons)
 
 
 def test_names_select_benchmarks(tmp_path: Path) -> None:
@@ -195,7 +234,7 @@ def test_names_select_benchmarks(tmp_path: Path) -> None:
     assert fib2.reference is not None and fib2.stdin is None and fib2.timed
     # Other arguments than the suite's own have no reference output.
     assert fib2_30.args == ("30",) and fib2_30.reference is None
-    assert not fib2_30.timed
+    assert not fib2_30.timed and fib2_30.untimed == "too short"
     # The name a report shows selects the same program.
     (shown,) = bench.select(
         ["SingleSource/Benchmarks/Shootout/fib2@30"], suite, listing
@@ -426,7 +465,7 @@ def test_suitability_filters_targets_and_argument_variants(
     excluded_source = bench.Benchmark("excluded", missing)
     directory = tmp_path / "MultiSource" / "group"
     directory.mkdir(parents=True)
-    kept = bench.Benchmark("input", source, timed=False)
+    kept = bench.Benchmark("input", source, untimed="too short")
     variant = bench.Benchmark("input@2", source, args=("2",))
     target = bench.Benchmark("MultiSource/group/kept", directory)
     removed = bench.Benchmark("MultiSource/group/removed", directory)
@@ -626,7 +665,7 @@ def test_singlesource_suite_settings(
     benchmark = bench.suite_benchmark(
         suite,
         "Shootout/fib2.c",
-        {"suite_settings": True, "target": "Shootout-fib2", "timed": False},
+        {"suite_settings": True, "target": "Shootout-fib2", "untimed": "short"},
     )
     assert benchmark.name == "Shootout/fib2" and benchmark.code_size == "small"
     assert benchmark.source == source and not benchmark.timed
@@ -2516,7 +2555,7 @@ def test_untimed_inputs_are_instruction_profiled(
 ) -> None:
     source = tmp_path / "untimed.ll"
     source.write_text("IR", encoding="utf-8")
-    benchmark = bench.Benchmark("untimed", source, timed=False)
+    benchmark = bench.Benchmark("untimed", source, untimed="too short")
     monkeypatch.setattr(bench, "select", lambda *_args: [benchmark])
     monkeypatch.setattr(bench, "prepare_benchmark", lambda *_args: None)
     monkeypatch.setattr(

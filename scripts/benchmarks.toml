@@ -11,7 +11,9 @@
 #                               unless --code-size says otherwise
 #   args  = ["12"]              arguments to pass
 #   stdin = { numbers = N }     N generated lines of numbers as input
-#   timed = false               build and check only
+#   untimed = "why"             build, check and count, but no perf timing:
+#                               the reason, which a run that asks for
+#                               timing prints
 #   flags = ["-std=c17"]        extra compile flags
 #   skipped = "why"             requires --include-unsuitable for LLVM workloads
 #   layout_sensitive = true     cycles move with the position of the code:
@@ -27,17 +29,23 @@
 # against the suite's reference output; other variants against the first
 # configuration.
 #
-# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-17. New
-# inventory entries are checked only until their runtime and layout
-# sensitivity are measured.
+# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-17.
+#
+# An entry is timed unless it says why not. The reasons in use: too short
+# (timed entries run for about a billion cycles or more), most of the
+# cycles in libm or libc, input it is not given, start-up only, and "not
+# measured" for the inventory entries that were added in bulk and only
+# checked: nobody has looked at their runtime, their spread between runs
+# or their layout sensitivity. Measuring one replaces that reason by a
+# real one or removes it.
 #
 # Layout-sensitive entries took 3% or more (up to 25%) more cycles at one of
 # four code positions than at another, with our backend or with llc, in each
 # of three measurements (doc/benchmark_log.md, 2026-09-26); the others moved
 # by less than 2%.
 #
-# Timed entries run for at least about a billion cycles. Where the default
-# size is shorter, a larger variant is timed and the default kept as a check.
+# Where the default size is too short to time, a larger variant is timed
+# and the default kept as a check.
 
 # Long enough as the suite runs them.
 
@@ -95,7 +103,7 @@ code_size = "small"
 [[benchmark]]
 path = "Misc/evalloop.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Misc/flops-1.c"
@@ -228,7 +236,7 @@ layout_sensitive = true
 [[benchmark]]
 path = "Misc-C++/bigfib.cpp"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Misc-C++/bigfib.cpp"
@@ -238,7 +246,7 @@ args = ["th", "75000"]
 [[benchmark]]
 path = "Shootout/ackermann.c"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout/ackermann.c"
@@ -249,7 +257,7 @@ layout_sensitive = true
 [[benchmark]]
 path = "Shootout/strcat.c"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout/strcat.c"
@@ -260,7 +268,7 @@ skipped = "81% of the cycles in libc"
 [[benchmark]]
 path = "Shootout-C++/lists1.cpp"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout-C++/lists1.cpp"
@@ -270,7 +278,7 @@ args = ["3000000"]
 [[benchmark]]
 path = "Shootout-C++/strcat.cpp"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout-C++/strcat.cpp"
@@ -282,7 +290,7 @@ layout_sensitive = true
 [[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
@@ -293,7 +301,7 @@ skipped = "94% of the cycles in libstdc++ and libc"
 [[benchmark]]
 path = "Shootout-C++/wc.cpp"
 code_size = "small"
-timed = false
+untimed = "too short as the suite runs it; a larger size is timed or skipped"
 
 [[benchmark]]
 path = "Shootout-C++/wc.cpp"
@@ -308,42 +316,42 @@ layout_sensitive = true
 path = "Misc/lowercase.c"
 skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout-C++/hello.cpp"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout-C++/nestedloop.cpp"
 skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout-C++/objinst.cpp"
 skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout/hello.c"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout/nestedloop.c"
 skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
-timed = false
+untimed = "only start-up and output remain"
 
 [[benchmark]]
 path = "Shootout/objinst.c"
 skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 flags = ["-std=gnu17"]
-timed = false
+untimed = "only start-up and output remain"
 
 # Most of their cycles in libm (almabench 82%, fbench 70%) or libc (hash
 # 77%, hashing strings and allocating): checked only. mandel spends 59% in
@@ -352,18 +360,18 @@ timed = false
 [[benchmark]]
 path = "CoyoteBench/almabench.c"
 code_size = "small"
-timed = false
+untimed = "82% of its cycles in libm"
 
 [[benchmark]]
 path = "Misc/fbench.c"
 code_size = "small"
 flags = ["-Wno-implicit-int"]
-timed = false
+untimed = "70% of its cycles in libm"
 
 [[benchmark]]
 path = "Shootout/hash.c"
 code_size = "small"
-timed = false
+untimed = "77% of its cycles in libc, hashing strings and allocating"
 
 # Fixed sizes too short to time, or reading input they are not given (the
 # Shootout-C++ file readers): checked only. ary2 takes a size, but at one
@@ -372,67 +380,67 @@ timed = false
 [[benchmark]]
 path = "McGill/exptree.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "McGill/misr.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Shootout-C++/ary2.cpp"
 code_size = "small"
-timed = false
+untimed = "at a size long enough to time it measures memory bandwidth"
 
 [[benchmark]]
 path = "Shootout-C++/moments.cpp"
 code_size = "small"
-timed = false
+untimed = "reads input it is not given"
 
 [[benchmark]]
 path = "Shootout-C++/reversefile.cpp"
 code_size = "small"
-timed = false
+untimed = "reads input it is not given"
 
 [[benchmark]]
 path = "Shootout-C++/spellcheck.cpp"
 code_size = "small"
-timed = false
+untimed = "reads input it is not given"
 
 [[benchmark]]
 path = "Shootout-C++/wordfreq.cpp"
 code_size = "small"
-timed = false
+untimed = "reads input it is not given"
 
 [[benchmark]]
 path = "Stanford/Bubblesort.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Stanford/Perm.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Stanford/Quicksort.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Stanford/RealMM.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Stanford/Towers.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 [[benchmark]]
 path = "Stanford/Treesort.c"
 code_size = "small"
-timed = false
+untimed = "fixed size, too short to time"
 
 
 # MultiSource programs: code_size = "medium", run with --code-size medium or
@@ -467,12 +475,12 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/01-qbsort"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/03-testtrie"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/12-IOtest"
@@ -481,7 +489,7 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/15-trie"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/17-bintr"
@@ -490,17 +498,17 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/network-dijkstra"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/network-patricia"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/security-rijndael"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/telecomm-CRC32"
@@ -509,7 +517,7 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/telecomm-adpcm"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/bisort"
@@ -530,37 +538,37 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/NP"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/deriv1"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/deriv2"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/employ"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/family"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/fsm"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/garage"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/life"
@@ -569,12 +577,12 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/objects"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/office"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/primes"
@@ -583,37 +591,37 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/simul"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/trees"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/vcirc"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/allroots"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/fixoutput"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/loader"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/plot2fig"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Ptrdist/ft"
@@ -658,12 +666,12 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/adpcm/rawcaudio"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/adpcm/rawdaudio"
 code_size = "medium"
-timed = false
+untimed = "under 200 million cycles with llc"
 
 
 # Additional SingleSource programs verified on 2026-10-04.
@@ -671,285 +679,285 @@ timed = false
 [[benchmark]]
 path = "Adobe-C++/simple_types_constant_folding.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Adobe-C++/simple_types_loop_invariant.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Adobe-C++/stepanov_abstraction.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Adobe-C++/stepanov_vector.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "BenchmarkGame/Large/fasta.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "BenchmarkGame/puzzle.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "CoyoteBench/fftbench.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Misc-C++/Large/ray.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc-C++/Large/sphereflake.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc-C++/stepanov_container.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 # Prints to stderr, which only the suite's run collects.
 [[benchmark]]
 path = "Misc-C++-EH/spirit.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 # Throws and catches on purpose (doc/x86_unwind.md).
 [[benchmark]]
 path = "Shootout-C++/EH/except.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Misc/dt.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Misc/ffbench.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc/fp-convert.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Misc/himenobmtxpa.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc/whetstone.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Polybench/datamining/correlation/correlation.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/datamining/covariance/covariance.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/gemver/gemver.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/gesummv/gesummv.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/symm/symm.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/trmm/trmm.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/2mm/2mm.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/3mm/3mm.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/atax/atax.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/bicg/bicg.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/doitgen/doitgen.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/kernels/mvt/mvt.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/cholesky/cholesky.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/gramschmidt/gramschmidt.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/lu/lu.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/ludcmp/ludcmp.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/trisolv/trisolv.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/medley/deriche/deriche.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/medley/nussinov/nussinov.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/adi/adi.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/jacobi-1d/jacobi-1d.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/jacobi-2d/jacobi-2d.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/seidel-2d/seidel-2d.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Shootout-C++/ary.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout-C++/ary3.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout-C++/hash.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout-C++/hash2.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout-C++/matrix.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout/ary3.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Shootout/matrix.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "SmallPT/smallpt.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Stanford/FloatMM.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Stanford/IntMM.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 
 # Additional MultiSource programs verified on 2026-10-04.
@@ -957,22 +965,22 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Applications/Burg"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/minisat"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/aha"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/lemon"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/siod"
@@ -982,147 +990,147 @@ layout_sensitive = true
 [[benchmark]]
 path = "MultiSource/Applications/spiff"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/treecc"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/viterbi"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/BitBench/uudecode"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/BitBench/uuencode"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Fhourstones"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/fourinarow"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/pcompress2"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MallocBench/cfrac"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/09-vor"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/automotive-basicmath"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/automotive-bitcount"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/office-stringsearch"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/security-sha"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/telecomm-FFT"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/NPB-serial/is"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/perimeter"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/ocean"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/shapes"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/archie-client"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/assembler"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/bison"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/cdecl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/compiler"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/gnugo"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/simulator"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/unix-smail"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Ptrdist/anagram"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Ptrdist/bc"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/enc-3des"
@@ -1131,17 +1139,17 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/enc-pc1"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/netbench-crc"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/netbench-url"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/VersaBench/8b10b"
@@ -1151,17 +1159,17 @@ layout_sensitive = true
 [[benchmark]]
 path = "MultiSource/Benchmarks/VersaBench/dbms"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/g721/g721encode"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/sim"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 
 # Former vector fmuladd blockers verified on 2026-10-04.
@@ -1169,7 +1177,7 @@ timed = false
 [[benchmark]]
 path = "CoyoteBench/lpbench.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 # Linpack prints to stderr, which only the suite's run collects, and its
@@ -1178,148 +1186,148 @@ suite_settings = true
 [[benchmark]]
 path = "Linpack/linpack-pc.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc-C++/oopack_v1p8.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc/matmul_f64_4x4.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc/oourafft.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Misc/perlin.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "MultiSource/Applications/sgefa"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/ASC_Sequoia/CrystalMk"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/ASC_Sequoia/IRSmk"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/distray"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/04-bisect"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/05-eks"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/08-main"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/McCat/18-imp"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/power"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/tsp"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Rodinia/hotspot"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/SciMark2-C"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mafft"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/gemm/gemm.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/syr2k/syr2k.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/blas/syrk/syrk.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/linear-algebra/solvers/durbin/durbin.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/fdtd-2d/fdtd-2d.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/stencils/heat-3d/heat-3d.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Stanford/Oscar.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 # Additional SingleSource programs verified on 2026-10-17.
@@ -1327,25 +1335,25 @@ suite_settings = true
 [[benchmark]]
 path = "Adobe-C++/loop_unroll.cpp"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "BenchmarkGame/fannkuch.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "BenchmarkGame/partialsums.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "McGill/chomp.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
@@ -1356,25 +1364,25 @@ suite_settings = true
 [[benchmark]]
 path = "Misc/revertBits.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Polybench/medley/floyd-warshall/floyd-warshall.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Stanford/Puzzle.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 [[benchmark]]
 path = "Stanford/Queens.c"
 code_size = "small"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 suite_settings = true
 
 # Additional MultiSource programs verified on 2026-10-17.
@@ -1382,27 +1390,27 @@ suite_settings = true
 [[benchmark]]
 path = "MultiSource/Applications/ALAC/decode"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/ALAC/encode"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/ClamAV"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/JM/ldecod"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/JM/lencod"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/SIBsim4"
@@ -1411,421 +1419,421 @@ code_size = "medium"
 [[benchmark]]
 path = "MultiSource/Applications/SPASS"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/d"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/hbd"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/hexxagon"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/kimwitu++"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/lambda-0.1.3"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/lua"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Applications/obsequi"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/ASCI_Purple/SMG2000"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/ASC_Sequoia/AMGmk"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Bullet"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench"
 skipped = "time(NULL)-seeded inputs and sampling; configurations do not execute fixed work"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/analyzer"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/neural"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/FreeBench/pifft"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MallocBench/espresso"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MallocBench/gs"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/automotive-susan"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/consumer-jpeg"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/consumer-lame"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/consumer-typeset"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/office-ispell"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/security-blowfish"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/MiBench/telecomm-gsm"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/bh"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/health"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Olden/mst"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/PAQ8p"
 profile_processes = true
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/TimberWolfMC"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/agrep"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/football"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/unix-tbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C++/city"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Rodinia/srad"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/VersaBench/beamformer"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/gsm/toast"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/nbench"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/tramp3d-v4"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 # TSVC programs verified on 2026-10-17.
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/ControlFlow-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/ControlFlow-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/ControlLoops-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/ControlLoops-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/CrossingThresholds-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Equivalencing-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Equivalencing-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Expansion-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Expansion-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/IndirectAddressing-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/InductionVariable-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/InductionVariable-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LinearDependence-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LinearDependence-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LoopRerolling-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LoopRerolling-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/LoopRestructuring-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/NodeSplitting-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/NodeSplitting-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Packing-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Packing-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Recurrences-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Recurrences-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Reductions-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Reductions-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Searching-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Searching-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/StatementReordering-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/StatementReordering-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Symbolics-dbl"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/TSVC/Symbolics-flt"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 # Additional MultiSource programs verified on 2026-10-18: dynamic stack
 # allocation with llvm.stackrestore (7zip, SimpleMOC) and stack arguments
@@ -1834,19 +1842,19 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Applications/oggenc"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/7zip"
 skipped = "benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC"
 skipped = "time(NULL)-seeded tracking and solver work; configurations do not execute fixed work"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 
 # Inventory-only exclusions outside the configured LLVM suite groups.
 # --include-unsuitable reports the reason; these are not compilable entries.
@@ -1855,89 +1863,89 @@ timed = false
 path = "Bitcode/Benchmarks/Halide/bilateral_grid"
 target = "halide_bilateral_grid"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "bitcode input is not supported"
 
 [[benchmark]]
 path = "Bitcode/Benchmarks/Halide/blur"
 target = "halide_blur"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "bitcode input is not supported"
 
 [[benchmark]]
 path = "Bitcode/Benchmarks/Halide/local_laplacian"
 target = "halide_local_laplacian"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "bitcode input is not supported"
 
 [[benchmark]]
 path = "MicroBenchmarks/Builtins/Int128"
 target = "Builtins"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LCALS/SubsetBLambdaLoops"
 target = "lcalsBLambda"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LCALS/SubsetBRawLoops"
 target = "lcalsBRaw"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LCALS/SubsetCLambdaLoops"
 target = "lcalsCLambda"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LCALS/SubsetCRawLoops"
 target = "lcalsCRaw"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LoopInterchange"
 target = "LoopInterchange"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LoopVectorization"
 target = "LoopEpilogueVectorizationBenchmarks"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LoopVectorization"
 target = "LoopInterleavingBenchmarks"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/LoopVectorization"
 target = "LoopVectorizationBenchmarks"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"
 
 [[benchmark]]
 path = "MicroBenchmarks/SLPVectorization"
 target = "SLPVectorizationBenchmarks"
 code_size = "medium"
-timed = false
+untimed = "not measured: runtime and layout sensitivity unknown"
 skipped = "inline asm '=*r|m' constraint is future work"

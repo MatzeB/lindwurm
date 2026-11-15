@@ -86,6 +86,26 @@ skipped = "long workload"
     with pytest.raises(SystemExit, match="timed is true or false"):
         selected(external)
 
+    # The reason takes the place of `timed`; a suite older than that may
+    # still say `timed = false`, but not both.
+    def hello() -> bench.Benchmark:
+        benchmarks, _ = bench.select_external([f"example={external}"], [], None)
+        return next(b for b in benchmarks if b.name == "example/hello")
+
+    (external / "bench.toml").write_text(
+        '[[benchmark]]\npath="hello.test"\nuntimed="test input"\n'
+    )
+    assert hello().untimed == "test input" and not hello().timed
+    (external / "bench.toml").write_text(
+        '[[benchmark]]\npath="hello.test"\ntimed=false\n'
+    )
+    assert hello().untimed == bench.LEGACY_UNTIMED
+    (external / "bench.toml").write_text(
+        '[[benchmark]]\npath="hello.test"\ntimed=false\nuntimed="short"\n'
+    )
+    with pytest.raises(SystemExit, match="timed and untimed together"):
+        hello()
+
 
 def test_missing_reference_is_setup_error(external: Path, tmp_path: Path) -> None:
     (external / "hello.reference_output").unlink()
