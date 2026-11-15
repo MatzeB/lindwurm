@@ -45,6 +45,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 10:17 UTC: ledger of the header rule at loop entries, now the default
+
+The rule of the entry below ("loop entries, arguments the header turns
+out unread") as the default, 608ce313, against the allocator before it
+(frozen daa1a5bb with the experiment off, assembly from the cache);
+executed instructions, no timing, same setup.
+`~/bench_reports_keep/fable52_loop_residents`, the `_final` files;
+`ledger.py` lists the functions.
+
+| Suite | Before | Default |
+|---|---:|---:|
+| zstd, 4 workloads | 125,074,523,735 | -1.043% |
+| SPEC 2006 subset, train, 11 | 542,958,763,972 | -0.838% |
+| Test suite, every size, 290 | 2,238,686,686,910 | -254,659 |
+| Function kernels, 39 | 1,134,901,064,646 | 0 |
+
+No check fails and no program rises by 0.3%. CPython was not run again:
+the version of the entry below changed neither build, and this one
+admits every argument that one admitted.
+
+- zstd: as below, `ZSTD_decompressSequences` -2.8% to -2.9% in the four
+  workloads, the split-literal variant -6.3% to -7.1%; no function
+  rises, no more executed stack accesses anywhere.
+- SPEC: 456.hmmer's `P7Viterbi` -4,547,442,810 (-1.95%), eight times
+  what the earlier version took off it; 462.libquantum by 240
+  instructions; nothing rises.
+- Test suite, every size: six functions change. Rising: miniGMG
+  `restriction` +65,856 (+0.21%, executed stack accesses +67,200) and a
+  tramp3d-v4 mapper by 9 instructions. Falling: smg2000
+  `hypre_SMG3BuildRAPSym` -201,852, ldecod `decode_one_macroblock`
+  -116,584 (stack accesses +103,724), `hypre_SMG2BuildRAPSym` -1,085
+  (stack +9,419), sqlite3 `sqlite3VdbeMakeReady` -1,003.
+
+What the every-size run was for. With the version of the entry below
+as the default it came out even in total (+0.0002%, no program over
+0.3%) but with 21 functions up: SIBsim4 `align_get_dist` +35,849,366
+(+2.87%), lencod `dct_chroma` +6,721,492 (+1.25%, stack accesses
++6,161,477) and `dct_luma8x8` (stack +5,753,307), miniGMG
+`DoBufferCopy` +0.91%, smg2000 `hypre_SMG2BuildRAPSym` +1.03%, eight
+tramp3d-v4 kernels up to +1.8%. Their headers read values that live
+through the loop; counted as the header's need, they kept unread
+arguments out where the allocator had restored an invariant for its
+read instead, a load on a round against a store and a load. With only
+the header's own values and the arguments it reads counted, those
+functions are allocated as before, the default set's two small gains of
+the entry below (matrix, oourafft) are gone with them, and hmmer's is
+larger. The final four suites took 42 minutes.
+
+Not timed.
+
 ## 2026-11-15 08:18 UTC: loop entries, arguments the header turns out unread
 
 Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
@@ -53,8 +103,8 @@ The experiment `entry-header-budget` (doc/regalloc_ideas.md, "Loop
 entry: what the header turns out unread") against the same allocator
 without it, which is main 1a70ade4's; frozen worktrees, the base's
 assembly from the cache. `~/bench_reports_keep/fable52_loop_residents`
-has the scripts and JSON; the `_v3` files are the version that went in
-as e52c6cdb.
+has the scripts and JSON; the `_v3` files are the last version of this
+entry, which the entry above corrects once more.
 
 | Suite | Default | Experiment |
 |---|---:|---:|

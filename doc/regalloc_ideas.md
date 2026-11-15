@@ -1207,6 +1207,14 @@ allocator had kept the unread arguments and restored an invariant for
 its read, one load on a round where an argument kept out costs a store
 and a load.
 
+**Ledger** (doc/benchmark_log.md, 2026-11-15, two entries): zstd, the
+SPEC subset, the function kernels, the test suite at every size and both
+CPython builds, executed instructions against the allocator before the
+rule, with every function that rises and every function with more
+executed stack accesses. zstd's decoders and hmmer's `P7Viterbi` are
+what it gains; the test suite at every size is even, six functions
+changing by little.
+
 **Left.** An argument past the count still tries the exchange with a
 dormant resident before it goes to memory, and gets that register where
 the resident is cheaper in memory. The header takes it back all the
