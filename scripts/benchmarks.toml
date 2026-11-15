@@ -977,7 +977,7 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Applications/siod"
 code_size = "medium"
-timed = false
+layout_sensitive = true
 
 [[benchmark]]
 path = "MultiSource/Applications/spiff"
@@ -1127,7 +1127,6 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/enc-3des"
 code_size = "medium"
-timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/enc-pc1"
@@ -1147,7 +1146,7 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Benchmarks/VersaBench/8b10b"
 code_size = "medium"
-timed = false
+layout_sensitive = true
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/VersaBench/dbms"
@@ -1352,7 +1351,6 @@ suite_settings = true
 [[benchmark]]
 path = "Misc/ReedSolomon.c"
 code_size = "small"
-timed = false
 suite_settings = true
 
 [[benchmark]]
@@ -1409,7 +1407,6 @@ timed = false
 [[benchmark]]
 path = "MultiSource/Applications/SIBsim4"
 code_size = "medium"
-timed = false
 
 [[benchmark]]
 path = "MultiSource/Applications/SPASS"

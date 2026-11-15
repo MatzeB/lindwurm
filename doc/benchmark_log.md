@@ -45,6 +45,101 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 15:49 UTC: Intel controls for five unproven cycle losses
+
+Compiler main `9631ef34`, Core i5-1340P P-core 2, sibling 3 isolated,
+native AVX2, LLVM 23.1.0, plain shared IR, default shared state. No compiler
+changes. Four offsets (0/16/32/48), three repetitions, median at each
+offset then arithmetic mean. Pinned perf 7.2.9 from
+`/nix/store/4hsa0mw9y0mf3pq0yigfl0q4vw1804mi-perf-linux-7.2.9/bin/perf`
+throughout; no measurements use the earlier setup-only perf build.
+DynamoRIO supplies process Ir; no external suites or broad rounds.
+
+Command shape: `scripts/bench.py PROGRAM -c llpc -c llc --march native
+--code-size all --cpu 2 --offsets 4 --all-offsets -r 3 -j 1 --profile
+--profile-summary --code-bytes --remeasure-perf --no-gc`. A private catalog
+initially enabled timing; the committed catalog now does so. The dirty
+allowance covered only that metadata, not compiler changes. All ten native
+checks pass. Raw JSON, assembly controls, per-instruction comparisons and
+perf samples: `~/bench_reports_keep/codex2_unproven_losers/`.
+
+| Program | llpc cycles | llc cycles | Cycles llpc/llc | Process Ir llpc/llc |
+|---|---:|---:|---:|---:|
+| Misc/ReedSolomon | 6,892,962,023 | 6,599,373,928 | 1.04449 | 0.92321 |
+| SIBsim4 | 5,321,189,909 | 5,073,133,491 | 1.04890 | 1.05180 |
+| siod | 2,807,359,083 | 2,824,667,970 | 0.99387 | 0.91848 |
+| 8b10b | 10,885,581,290 | 9,610,079,197 | 1.13273 | 1.00084 |
+| enc-3des | 4,127,202,767 | 4,143,010,836 | 0.99618 | 1.08375 |
+
+The ratios compare the same target/IR; Genoa's earlier counts are not mixed
+into this round.
+
+**ReedSolomon:** cycle sampling puts 56.46% / 54.77% in `rsdec_204` and
+34.68% / 35.21% in `rsenc_204`. A 66-byte mask window widens 32-bit boolean
+lanes, ANDs wide masks and packs them back through twelve instructions.
+The control uses `vpand` on the two existing packed masks plus NOP fill.
+Every other .text byte and all code/data addresses are identical; output
+matches at each offset. Alternating base/control means: 6,886,375,758 /
+6,509,611,306 cycles, -5.47%, recovering the observed loss despite padding.
+One first control sample had 7.69% sibling activity; the other two at that
+offset agree and determine its median; all others are below 0.6%.
+A scalar remainder control replacing the three hottest `imul $255` sites
+with shifts/subtractions instead loses 0.75%; do not undo that combine.
+
+**SIBsim4:** `link_msps` has 12,648,126,150 / 11,839,523,885 instructions
+and 72.20% / 69.11% sampled cycles. The candidate loop executes 613,984,973
+times, but only 21,548,107 reach packed arithmetic. Keeping the pair of
+fields in GPRs rather than loading XMM/extracting before the scalar guards,
+and delaying vector work, is an equal-layout, output-checked control.
+Means: 5,306,447,513 / 5,164,808,563 cycles (-2.67%) despite NOP fill adding
+4.01% retired instructions. This proves a partial cause, with the residual
+unproven. A two-scalar-load variant helps only 0.83%. The accepted memory
+operand reads within the known allocated structure; a general compiler
+rewrite would need its own memory-width proof.
+
+**8b10b:** `calc` receives about 93.6% sampled cycles for both compilers.
+Whole-program counted branch misses: 256,565,106 / 211,695,711. The llpc
+join before the second table-bit test differs from llc's duplicated test.
+Controls reserve the same 512-byte slot for `calc`, preserving every
+outside .text byte/address between paired variants. Duplicating the test
+in an island lowers mean cycles 4.27%; also removing the hot join jump
+lowers 4.72% (10,929,414,845 -> 10,413,390,485), branch misses 6.44%, while
+retired instructions rise 0.30%. Results by offset are not uniform:
+
+| Offset | Duplicated test/base | Also remove join jump/base |
+|---|---:|---:|
+| 0 | 0.90900 | 0.90747 |
+| 16 | 1.00010 | 0.97931 |
+| 32 | 0.90883 | 0.91362 |
+| 48 | 1.01117 | 1.01122 |
+
+This proves branch-structure/placement contribution, not a universally
+profitable duplication rule. The residual and predictor aliasing/history
+versus frontend mechanism remain open; sampled branch misses skid and do
+not identify the exact mispredicting branch. The reserved slot changes
+addresses relative to the original executable, so attribute savings only
+against its matched baseline. No allocator change follows.
+
+**siod:** offset cycle ratios 0.88522 / 1.01349 / 1.03397 / 1.05452: aggregate
+near parity, sign changing with placement, not a stable local loss.
+`leval` has 6,016,919,236 / 6,592,727,301 instructions and `envlookup`
+3,661,274,275 / 3,923,614,751. **enc-3des:** all offset ratios stay between
+0.99591 and 0.99662; `des3_crypt` has 8.700G / 7.980G instructions. Its
+residency/extraction lead is not a demonstrated Intel cycle loss.
+
+Timing windows were coordinated with fable52. Baseline load was at most
+1.190 and sibling activity at most 3.68%. Control loads stayed below 1.156;
+one batch stopped before its next sample when load reached 1.212, and
+resumed missing samples once quiet. Besides the disclosed ReedSolomon
+first sample, controls stayed below 4.09% sibling activity. The full report
+keeps per-offset medians, noise and control limitations.
+
+The five old `timed=false` entries were inventory placeholders: siod,
+8b10b and enc-3des in `d23fd5524`, ReedSolomon in `0b870d2e2`, SIBsim4 in
+`cc608541d`, pending runtime/layout measurements. No specific unsuitability
+was recorded. Enable timing for all five at the user's request, and mark
+siod and 8b10b layout-sensitive; preserve all other exclusions.
+
 ## 2026-11-15 10:17 UTC: ledger of the header rule at loop entries, now the default
 
 The rule of the entry below ("loop entries, arguments the header turns

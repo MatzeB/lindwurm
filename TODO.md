@@ -1061,12 +1061,35 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   packing, narrow-lane preparation) and PAQ8p `Mixer::p` (widen, multiply,
   pack expansion): native 512-bit arithmetic and memory legalization where
   the target has it, not spills alone.
-- **Equal-instruction losses, unproven causes.** ReedSolomon (`rsdec_204`
-  remainder and table-update chain; do not undo the multiply combine for
-  instruction count), SIBsim4 (packed fields extracted early into the
-  scalar reject path, with `link_msps`), siod (branch folding in `envlookup`
-  against `leval_if` save traffic), 8b10b (caller overhead and boolean
-  selection), enc-3des (repeated table bases, byte extraction copies).
+- **ReedSolomon vector-mask round trip, medium effort.** Intel controls
+  confirm that `rsdec_204` widens an already packed predicate, combines it
+  with a wide mask and packs it again. A direct AND of the two existing
+  packed masks recovers the cycle loss with all other code addresses fixed.
+  Combine the mask conversions with lane-order and poison/freeze coverage;
+  do not undo the scalar multiply combine, whose equal-layout control loses.
+- **SIBsim4 packed/scalar boundary, medium effort.** In `link_msps`, llpc
+  loads a pair into XMM and extracts both scalar fields before rejecting
+  guards. Keeping the pair in a GPR and entering vector arithmetic only
+  after acceptance recovers part of the Intel loss with equal layout.
+  Packed subtract/absolute value already exists. The residual is unproven;
+  assess mixed-use profitability rather than changing register allocation.
+- **8b10b branch structure and placement, medium investigation.** Intel
+  reproduces the cycle loss with near-equal instruction counts. Duplicating
+  the second bit test by predecessor, with or without removing the join
+  jump, lowers cycles and branch misses at some offsets but slightly
+  regresses another. Keep that regression visible: precise predictor
+  aliasing/history versus frontend effects and the residual remain open.
+  Profile-aware tail duplication needs address sweeps and LBR evidence;
+  the current controls do not justify a default-on policy.
+- **siod and enc-3des: Genoa losses do not reproduce as stable Intel
+  aggregate losses.** siod changes sign across offsets, while enc-3des
+  stays near parity despite extra instructions. Keep siod's timing
+  layout-sensitive. The latter's table-base residency/extraction copies
+  remain instruction-count leads, not a proved local cycle regression.
+  All five workloads now enable timing: their old check-only metadata
+  recorded uncertainty pending measurements, not a demonstrated exclusion.
+  Intel controls and limits are in `doc/benchmark_log.md` and
+  `~/bench_reports_keep/codex2_unproven_losers/report.md`.
 - **Masks.** TSVC Searching-dbl: two movemask halves plus shift/or/test
   where a k-mask test would do; Expansion s253 and nbench `DoAssignIteration`
   use the AVX2 maskmov fallback; CrossingThresholds scalar scatter keeps many
