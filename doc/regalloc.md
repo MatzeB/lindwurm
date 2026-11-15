@@ -1246,17 +1246,24 @@ is pressure-neutral, so it uses up no budget.
 Values beyond either limit enter in memory, or are rematerialized at their uses.
 
 The budget is the loop's, and a value the loop reads is exempt from it.
-The header block is on every path, though, and what it needs is known:
-under the experiment `entry-header-budget` an argument the header block
-does not read is admitted only while the bank, less what the header
-block needs at once for the values it defines and the entering values it
-reads, has a register left (`LoopEntryBudget.header`,
-`_header_demand()`; values with a recipe do not count, and a header
-that clobbers registers has no such count). Past that it goes the way of a value only
-needed after the loop, the exchange above or memory: the header would
-turn it out before its first read, and every back edge would bring it
-back for that (doc/regalloc_ideas.md, "Loop entry: what the header turns
-out unread").
+The header block is on every path, though, and what it needs is known.
+An argument the header block does not read is admitted only while the
+bank, less what the header block needs at once, has a register left
+(`LoopEntryBudget.header`). That need is counted on the block
+(`_header_demand()`): the values it defines while they are live and the
+entering values it reads, each from the start of the block to its last
+read there or to the end if it lives on. A value with a recipe does not
+count, defined there or entering: it yields its register at no cost. A
+header that clobbers registers has no count and admits as the loop's
+budget says, since across a call the question is which registers
+survive. An argument past the count goes the way of a value only needed
+after the loop, the exchange above or memory: the header would turn it
+out before its first read, and every back edge would bring it back for
+that. zstd's sequence loop enters with eleven arguments, of which the
+header reads six and has no register to spare; how many of the other
+five were admitted used to be how many registers happened to be free at
+the entry (`entry-admits-unread` restores that; doc/regalloc_ideas.md,
+"Loop entry: what the header turns out unread").
 Without pressure banks, only the physical register limit applies. Bank-wide demand
 is an estimate: register subclasses and fixed constraints can still cause
 spills in the body.
@@ -1732,9 +1739,9 @@ brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
 slots"). `join-hint-any-edge` withholds a loop header's register from the
 join in front of it wherever another argument arrives in it on any edge
-("Choosing locations"). `entry-header-budget` is a proposal: it keeps an
-argument a loop header does not read out of the registers the header
-needs itself ("Choosing loop-entry values").
+("Choosing locations"). `entry-admits-unread` gives an argument a loop
+header does not read a register while one is free, also where the
+header block needs them all itself ("Choosing loop-entry values").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

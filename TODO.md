@@ -624,10 +624,10 @@ doc/regalloc_ideas.md, "Regression safety":
    its loop enters with eleven arguments, the header reads six and has no
    register to spare, and how many of the other five got a register was
    how many happened to be free at the entry; each one admitted is turned
-   out in the header before any read and reloaded on every back edge. The
-   experiment `entry-header-budget` keeps such arguments out by what the
-   header block itself needs (doc/regalloc_ideas.md, "Loop entry: what the
-   header turns out unread"; benchmark log, 2026-11-15). Left of the
+   out in the header before any read and reloaded on every back edge.
+   Done 2026-11-15: such arguments stay out by what the header block
+   itself needs (doc/regalloc_ideas.md, "Loop entry: what the header
+   turns out unread"; benchmark log, 2026-11-15). Left of the
    plan: the same question for residents and for arguments read in the
    header only after its peak, which needs to know when the header runs
    short, not only whether.
@@ -828,11 +828,11 @@ Left to do:
     copies, but while it is allocated the one definition holds a register
     in front of the hot loop, and with it one register less is free at the
     loop's entry. The loop then admitted one argument fewer that its
-    header turns out unread. That is the allocator's to fix, step 4 below
-    "Register allocation: direction and next steps", where the experiment
-    `entry-header-budget` does; a rule that leaves constants which are
-    only passed on under the earlier split restores zstd and gives up
-    what CPython gains (same entry).
+    header turns out unread. The allocator fixed that on 2026-11-15
+    (step 4 below "Register allocation: direction and next steps"), and
+    the decoders are ahead of where they were. A rule of placement that
+    leaves constants which are only passed on under the earlier split
+    had restored zstd too and gave up what CPython gains (same entry).
   - A use on an edge or in a fixed register takes an instruction of its
     own wherever the definition is. Leaving such uses out of the decision
     and giving them a definition of their own moves far more code than the

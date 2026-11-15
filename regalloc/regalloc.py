@@ -133,13 +133,12 @@ DEBUG = False
 #   block that has it, or an argument sharing its slot, in memory stores it
 #   on the edge, rather than recording that the slot is needed there and
 #   leaving the store to deferred placement (reconcile_edge()).
-# - entry-header-budget: an argument of a loop header that the header
-#   block does not read gets no register where the header's own peak
-#   demand and the entering values it does read leave none; it is
-#   exchanged with a dormant resident or enters in memory, like one only
-#   needed after the loop (_entry_state()). Otherwise the header turns it
-#   out before its first read, and every back edge brings it back into
-#   the register.
+# - entry-admits-unread: an argument of a loop header that the header
+#   block does not read gets a register while one is free, also where the
+#   header block needs them all for the values it defines and the entering
+#   values it reads (_header_demand()). The header then turns it out
+#   before its first read, and every back edge brings it back into the
+#   register.
 # - join-hint-any-edge: the register a loop header holds a value in is
 #   withheld from the join that feeds it wherever another argument of the
 #   join arrives in that register on any allocated edge, not only where
@@ -164,7 +163,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "keep-filled-stores",
         "store-on-edges",
         "join-hint-any-edge",
-        "entry-header-budget",
+        "entry-admits-unread",
     }
 )
 
@@ -4655,7 +4654,8 @@ class LoopEntryBudget:
     remaining: dict[str, int]
     # The registers the header block leaves for the arguments it does not
     # read, at the point where its temporaries and the entering values it
-    # reads need the most (experiment entry-header-budget).
+    # reads need the most. Empty under entry-admits-unread and for a header
+    # that clobbers registers.
     header: dict[str, int] = field(default_factory=dict)
 
     def header_fits(self, banks: list[PressureBank]) -> bool:
@@ -4705,7 +4705,7 @@ def _loop_entry_budgets(
         )
         internal = max(0, peak.get(bank.name, 0) - incoming)
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
-        if "entry-header-budget" in ctx.experiments:
+        if "entry-admits-unread" not in ctx.experiments:
             demand = _header_demand(ctx, block, bank, entries)
             if demand is not None:
                 budgets.header[bank.name] = len(bank.registers) - demand

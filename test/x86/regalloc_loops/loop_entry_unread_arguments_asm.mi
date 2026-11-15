@@ -1,12 +1,12 @@
-// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=entry-header-budget
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
 // zstd's sequence decoder. The sequence loop (bb36) enters with eleven
 // arguments, of which its header block reads six, the indices and bases of
 // the three tables, and has no register left beside its own temporaries.
-// With entry-header-budget the other five enter in memory: six arguments
-// of bb36 have registers and the back edge reloads four values. Without
-// it as many of the five get a register as happen to be free at the entry,
-// the header stores each before any read, and the back edge loads it back
-// for that, seven reloads in all.
+// The other five enter in memory: six arguments of bb36 have registers
+// and the back edge reloads four values. With entry-admits-unread as many
+// of the five get a register as happen to be free at the entry, the
+// header stores each before any read, and the back edge loads it back for
+// that, seven reloads in all.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

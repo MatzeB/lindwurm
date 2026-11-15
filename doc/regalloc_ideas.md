@@ -1148,7 +1148,7 @@ one waits for its store, which is the order of the block, not a hint.
 Compile time is kept by the sums per join, held until another block is
 allocated.
 
-## Loop entry: what the header turns out unread
+## Loop entry: what the header turns out unread, now the default
 
 **Evidence.** zstd's sequence decoders (`ZSTD_decompressSequences` and
 the variant with a split literal buffer). The sequence loop carries
@@ -1171,7 +1171,8 @@ peak over all blocks of the loop, which may be on a rare path
 every path. What it does to a value that enters in a register and is not
 read there is known before the loop is allocated.
 
-**Mechanism** (`entry-header-budget`). The registers left for the
+**Mechanism** (measured as `entry-header-budget`; `entry-admits-unread`
+restores the earlier admission). The registers left for the
 arguments the header does not read are the bank less what the header
 block needs at once, counted on the block (`_header_demand()`): the
 values it defines while they are live, and the entering values it reads,
