@@ -18,7 +18,7 @@ func @_indirect_argument {
 // func @_indirect_argument {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.gr64, %2:x.rdi, %10:state
+//     %11:state, %12:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.gr64, %2:x.rdi, %10:state
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -40,7 +40,7 @@ func @_virtual_call {
 //     %10:state, %11:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
 //     %12:state = g.state_join %0:state, %10:state
 //     %13:state = g.frame_setup %0:state
-//     %14:state, %15:x.rax = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %11:x.gr64, %1:x.rdi, %2:x.rsi, %13:state
+//     %14:state, %15:x.rax = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %12:state, %11:x.gr64, %1:x.rdi, %2:x.rsi, %13:state
 //     x.RET64
 //     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
@@ -65,7 +65,7 @@ func @_virtual_offset_call {
 //     %10:state, %11:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
 //     %12:state = g.state_join %0:state, %10:state
 //     %13:state = g.frame_setup %0:state
-//     %14:state, %15:x.rax = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %11:x.gr64, %1:x.rdi, %2:x.rsi, %13:state
+//     %14:state, %15:x.rax = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %12:state, %11:x.gr64, %1:x.rdi, %2:x.rsi, %13:state
 //     x.RET64
 //     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):

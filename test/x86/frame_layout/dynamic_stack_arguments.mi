@@ -72,7 +72,7 @@ func @vla_args {
 //     %31:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %32:state = g.arbitrary_state
 //     %33:state, %34:x.vr128 = x.MOVSDrm [@const.vla_args.f64.3fe0000000000000@RIPREL] %32:state
-//     %35:state, %36:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %26:x.rdi, %27:x.rsi, %28:x.rdx, %29:x.rcx, %30:x.r8, %31:x.r9, %34:x.xmm0, %25:state
+//     %35:state, %36:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %24:state, %26:x.rdi, %27:x.rsi, %28:x.rdx, %29:x.rcx, %30:x.r8, %31:x.r9, %34:x.xmm0, %25:state
 //     %37:x.rsp, %38:state = x.LEA64r [16(#0)] %20:x.gr64, %35:state
 //     %39:state, %40:x.gr64, %41:x.eflags = x.ADD64rm [(#2)] %38:state, %36:x.gr64, %17:x.gr64
 //     x.RET64
@@ -152,7 +152,7 @@ func @loop_args {
 //     %22:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %23:state = g.arbitrary_state
 //     %24:state, %25:x.vr128 = x.MOVSDrm [@const.loop_args.f64.3fe0000000000000@RIPREL] %23:state
-//     %26:state, %27:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %18:x.rsi, %19:x.rdx, %20:x.rcx, %21:x.r8, %22:x.r9, %25:x.xmm0, %9:state
+//     %26:state, %27:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %17:x.rdi, %18:x.rsi, %19:x.rdx, %20:x.rcx, %21:x.r8, %22:x.r9, %25:x.xmm0, %9:state
 //     %28:x.rsp, %29:state = x.LEA64r [16(#0)] %11:x.gr64, %26:state
 //     %30:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     x.JMP_1
@@ -168,7 +168,7 @@ func @loop_args {
 //     %47:x.rsp, %48:state = x.LEA64r [-16(#0)] %42:x.gr64, %46:state
 //     %49:state = x.MOV64mr [0(#2)] %48:state, %13:x.gr64, %47:x.gr64
 //     %50:state = x.MOV64mr [8(#2)] %49:state, %44:x.gr64, %47:x.gr64
-//     %51:state, %52:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %50:state, %32:x.rdi, %18:x.rsi, %19:x.rdx, %20:x.rcx, %21:x.r8, %22:x.r9, %25:x.xmm0, %9:state
+//     %51:state, %52:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %50:state, %32:x.rdi, %18:x.rsi, %19:x.rdx, %20:x.rcx, %21:x.r8, %22:x.r9, %25:x.xmm0, %9:state
 //     %53:x.rsp, %54:state = x.LEA64r [16(#0)] %47:x.gr64, %51:state
 //     %55:state, %56:x.gr64, %57:x.eflags = x.ADD64rm [(#2)] %54:state, %52:x.gr64, %44:x.gr64
 //     %58:x.rsp, %59:state = x.MOV64rr %35:x.gr64, %55:state

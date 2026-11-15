@@ -65,7 +65,7 @@ func @lea_flags {
 //     > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
 //   ^done(%14:state):
 //     %15:state, %16:x.gr64 = x.MOV64rm [(#1)] %14:state, %2:x.gr64
-//     %17:state, %18:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %2:x.gr64, %10:x.rdi, %11:state
+//     %17:state, %18:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %2:x.gr64, %10:x.rdi, %11:state
 //     x.RET64
 //     > ^exit %17, %10, %3, %4, %5, %6, %7, %8, %9
 //   ^store(%19:state):
@@ -76,7 +76,7 @@ func @lea_flags {
 //   ^loop(%23:state):
 //     %24:x.gr64 = g.arbitrary [x.gr64]
 //     %25:x.gr64 = g.arbitrary [x.gr64]
-//     %26:state, %27:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %2:x.gr64, %10:x.rdi, %11:state
+//     %26:state, %27:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %23:state, %2:x.gr64, %10:x.rdi, %11:state
 //     > ^latch %26
 //     > ^lpad.pad %26
 //   ^latch(%28:state):

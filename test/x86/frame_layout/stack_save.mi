@@ -65,7 +65,7 @@ func @loop {
 //     %19:x.gr64, %20:x.eflags = x.SUB64rr %14:x.gr64, %17:x.gr64
 //     %21:x.rsp, %22:state = x.MOV64rr %19:x.gr64, %15:state
 //     %23:x.gr64, %24:state = x.MOV64rr %21:x.gr64, %22:state
-//     %25:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %23:x.rdi, %10:state
+//     %25:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %24:state, %23:x.rdi, %10:state
 //     %26:x.rsp, %27:state = x.MOV64rr %14:x.gr64, %25:state
 //     %28:x.gr64 = x.LEA64r [1(#0)] %12:x.gr64
 //     %29:x.eflags = x.CMP64rr %28:x.gr64, %1:x.gr64
@@ -93,7 +93,7 @@ func @no_alloca {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64, %9:state = x.MOV64rr %1:x.gr64, %0:state
 //     %10:state = g.frame_setup %0:state
-//     %11:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %9:state, %10:state
+//     %11:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %9:state, %10:state
 //     %12:x.rsp, %13:state = x.MOV64rr %8:x.gr64, %11:state
 //     x.RET64
 //     > ^exit %13, %12, %2, %3, %4, %5, %6, %7
@@ -153,7 +153,7 @@ func @nested {
 //     %25:x.rsp, %26:state = x.MOV64rr %23:x.gr64, %19:state
 //     %27:x.gr64, %28:state = x.MOV64rr %25:x.gr64, %26:state
 //     %29:state = g.frame_setup %0:state
-//     %30:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %27:x.rdi, %29:state
+//     %30:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %28:state, %27:x.rdi, %29:state
 //     %31:x.rsp, %32:state = x.MOV64rr %18:x.gr64, %30:state
 //     %33:x.gr64 = x.MOV64rr %31:x.gr64
 //     %34:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
@@ -161,11 +161,11 @@ func @nested {
 //     %37:x.gr64, %38:x.eflags = x.SUB64rr %33:x.gr64, %35:x.gr64
 //     %39:x.rsp, %40:state = x.MOV64rr %37:x.gr64, %32:state
 //     %41:x.gr64, %42:state = x.MOV64rr %39:x.gr64, %40:state
-//     %43:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %41:x.rdi, %29:state
-//     %44:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %18:x.rdi, %29:state
+//     %43:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %42:state, %41:x.rdi, %29:state
+//     %44:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %43:state, %18:x.rdi, %29:state
 //     %45:state, %46:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %44:state, %18:x.gr64
 //     %47:x.rsp, %48:state = x.MOV64rr %9:x.gr64, %45:state
-//     %49:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %48:state, %29:state
+//     %49:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %48:state, %29:state
 //     x.RET64
 //     > ^exit %49, %46, %47, %3, %4, %5, %6, %7, %8
 //   ^exit(%50:state, %51:x.rax, %52:x.rsp, %53:x.rbx, %54:x.rbp, %55:x.r12, %56:x.r13, %57:x.r14, %58:x.r15):
@@ -216,13 +216,13 @@ func @elsewhere {
 //     %20:x.gr64, %21:x.eflags = x.SUB64rr %16:x.gr64, %18:x.gr64
 //     %22:x.rsp, %23:state = x.MOV64rr %20:x.gr64, %15:state
 //     %24:x.gr64, %25:state = x.MOV64rr %22:x.gr64, %23:state
-//     %26:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %24:x.rdi, %14:state
+//     %26:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %25:state, %24:x.rdi, %14:state
 //     %27:state, %28:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %26:state, %24:x.gr64
 //     x.JMP_1
 //     > ^done %27, %28
 //   ^done(%29:state, %30:x.gr64):
 //     %31:x.rsp, %32:state = x.MOV64rr %10:x.gr64, %29:state
-//     %33:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %32:state, %14:state
+//     %33:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %32:state, %14:state
 //     x.RET64
 //     > ^exit %33, %30, %31, %4, %5, %6, %7, %8, %9
 //   ^exit(%34:state, %35:x.rax, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):

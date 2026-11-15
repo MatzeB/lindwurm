@@ -439,6 +439,14 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for dest in ("SS", "SD")
         for form in ("rr", "rm")
     ]
+    # The compares into a mask register, whose 512-bit forms
+    # model_zmm_like_ymm() models like these.
+    evex_fp += [
+        f"VCMP{precision}{width}{form}"
+        for precision in ("PS", "PD")
+        for width in ("Z128", "Z256")
+        for form in ("rri", "rmi")
+    ]
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     # The 256-bit VEX forms: a Y in front of the operand kinds.
     ymm_fp = [

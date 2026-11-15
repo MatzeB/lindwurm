@@ -31,6 +31,7 @@ from mir.registers import Register, RegisterUnits
 from .gen.registers import (
     CLS_GR64,
     CLS_RST,
+    CLS_VK64,
     CLS_VR128,
     CLS_VR128X,
     CLS_VR256,
@@ -67,11 +68,13 @@ GR_CALLEE_SAVED_UNITS: RegisterUnits = 0
 for register in GR_CALLEE_SAVED:
     GR_CALLEE_SAVED_UNITS |= register.register_units
 
-# What a call of the C convention may change.
+# What a call of the C convention may change: the mask registers of
+# AVX-512 too, which no convention preserves.
 CALL_CLOBBERS: RegisterUnits = (
     (CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS)
     | R_EFLAGS.register_units
     | CLS_VR128X.register_units
+    | CLS_VK64.register_units
 )
 
 # preserve_none saves RBP alone (LLVM's CSR_64_NoneRegs): a call of it

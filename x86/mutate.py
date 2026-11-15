@@ -71,6 +71,9 @@ from .gen.instructions import (
     I_CRC32r64m64,
     I_CRC32r64r8,
     I_CRC32r64r64,
+    I_KMOVQkk,
+    I_KMOVQkm,
+    I_KMOVQmk,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32mr,
@@ -109,11 +112,26 @@ from .gen.instructions import (
 )
 from .gen.registers import (
     CLS_GR64,
+    CLS_VK1,
+    CLS_VK1WM,
+    CLS_VK2,
+    CLS_VK2WM,
+    CLS_VK4,
+    CLS_VK4WM,
+    CLS_VK8,
+    CLS_VK8WM,
+    CLS_VK16,
+    CLS_VK16WM,
+    CLS_VK32,
+    CLS_VK32WM,
+    CLS_VK64,
+    CLS_VK64WM,
     CLS_VR128,
     CLS_VR128X,
     CLS_VR256,
     CLS_VR256X,
     CLS_VR512,
+    CLS_VR512_0_15,
     R_EFLAGS,
     X86SubReg,
 )
@@ -332,6 +350,40 @@ def make_jump(block: Block) -> MIOperation:
     return new_mi_operation(I_JMP_1, block)
 
 
+# The classes of AVX-512's mask registers k0 to k7, by the lanes they hold,
+# and those of k1 to k7, which can be write masks.
+_MASK_CLASSES = frozenset(
+    (
+        CLS_VK1,
+        CLS_VK2,
+        CLS_VK4,
+        CLS_VK8,
+        CLS_VK16,
+        CLS_VK32,
+        CLS_VK64,
+        CLS_VK1WM,
+        CLS_VK2WM,
+        CLS_VK4WM,
+        CLS_VK8WM,
+        CLS_VK16WM,
+        CLS_VK32WM,
+        CLS_VK64WM,
+    )
+)
+
+
+def _is_mask(value: Value) -> bool:
+    """Whether `value` is in a mask register, which `kmovq` copies, spills to
+    eight bytes and reloads whatever lanes it holds."""
+    constraint = value.type
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register in CLS_VK64
+    return (
+        isinstance(constraint, RegisterClassResult)
+        and constraint.register_class in _MASK_CLASSES
+    )
+
+
 def _vector_bytes(value: Value) -> int:
     """The bytes of the vector register holding `value`: 16 for an XMM, 32
     for a YMM, 64 for a ZMM, 0 for a general purpose register."""
@@ -344,10 +396,12 @@ def _vector_bytes(value: Value) -> int:
         return 16 if constraint.register in CLS_VR128X else 0
     assert isinstance(constraint, RegisterClassResult)
     register_class = constraint.register_class
+    if register_class in _MASK_CLASSES:
+        return 0
     assert register_class in _MOVED_CLASSES or all(
         register in CLS_GR64 for register in register_class
-    )
-    if register_class is CLS_VR512:
+    ), register_class.name
+    if register_class in (CLS_VR512, CLS_VR512_0_15):
         return 64
     if register_class in (CLS_VR256, CLS_VR256X):
         return 32
@@ -365,6 +419,7 @@ _MOVED_CLASSES = (
     CLS_VR128X,
     CLS_VR256X,
     CLS_VR512,
+    CLS_VR512_0_15,
 )
 _EXTENDED_CLASSES = frozenset({CLS_VR128X, CLS_VR256X})
 
@@ -423,13 +478,13 @@ def copy_register_class(value: Value) -> RegisterClass | None:
     constraint = value.type
     if isinstance(constraint, RegisterClassResult):
         register_class = constraint.register_class
-        if register_class in _MOVED_CLASSES:
+        if register_class in _MOVED_CLASSES or register_class in _MASK_CLASSES:
             return register_class
         if all(register in CLS_GR64 for register in register_class):
             return register_class
         return None
     if isinstance(constraint, FixedRegisterResult):
-        for cls in (CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512):
+        for cls in (CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512, CLS_VK64):
             if constraint.register in cls:
                 return cls
     return None
@@ -449,6 +504,8 @@ def make_copy(
     own. A smaller class of the same registers becomes the copy's. One of
     XMM registers takes a YMM value's low half (`_copy_low_half()`): the
     move by the value's width would write a YMM register."""
+    if _is_mask(value):
+        return _copy_mask(before, value, register_class)
     if (
         register_class is not None
         and _vector_bytes(value) == 32
@@ -482,6 +539,31 @@ def make_copy(
 
     insert_before(before, operation)
 
+    return result
+
+
+def _mask_class(value: Value) -> RegisterClass:
+    """The class of the mask register of `value`."""
+    constraint = value.type
+    if isinstance(constraint, RegisterClassResult):
+        return constraint.register_class
+    return CLS_VK64
+
+
+def _copy_mask(
+    before: MIOperation, value: Value, register_class: RegisterClass | None
+) -> Value:
+    """`kmovq` of the mask register of `value`, in front of `before`, into
+    one of its class or of `register_class`."""
+    operation: MIOperation = Operation(
+        name=I_KMOVQkk, block=INVALID_BLOCK, properties=MIOperationProperties()
+    )
+    add_reg_op(operation, I_KMOVQkk.OP_src, value)
+    result = add_reg_res(operation, I_KMOVQkk.RES_dst)
+    result_type = result.type
+    assert isinstance(result_type, RegisterClassResult)
+    result_type.register_class = register_class or _mask_class(value)
+    insert_before(before, operation)
     return result
 
 
@@ -520,9 +602,14 @@ def swap(
 ) -> tuple[Value, Value] | None:
     """`xchg` of two general purpose registers in front of `before`: `first`
     comes out in the register of `second` and the other way round. None for
-    vector registers, which have no swap. Two narrow values, or `narrow`
-    ones, are swapped with `xchgl`."""
-    if _vector_bytes(first) or _vector_bytes(second):
+    vector and mask registers, which have no swap. Two narrow values, or
+    `narrow` ones, are swapped with `xchgl`."""
+    if (
+        _is_mask(first)
+        or _is_mask(second)
+        or _vector_bytes(first)
+        or _vector_bytes(second)
+    ):
         return None
     if narrow or (is_narrow(first) and is_narrow(second)):
         op = I_XCHG32rr
@@ -760,7 +847,11 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     op = _SPILLS[stack_address.size_bytes]
     if extended is not None:
         op = I_VMOVUPSYmr if extended is CLS_VR256X else I_VMOVUPSmr
-    assert (op in (I_MOV32mr, I_MOV64mr)) == (_vector_bytes(value) == 0)
+    if _is_mask(value):
+        op = I_KMOVQmk
+    assert (op in (I_MOV32mr, I_MOV64mr)) == (
+        _vector_bytes(value) == 0 and not _is_mask(value)
+    )
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -1449,6 +1540,9 @@ def reload(
     extended = register_class if register_class in _EXTENDED_CLASSES else None
     if extended is not None:
         op = I_VMOVUPSYrm if extended is CLS_VR256X else I_VMOVUPSrm
+    mask = register_class if register_class in _MASK_CLASSES else None
+    if mask is not None:
+        op = I_KMOVQkm
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -1464,16 +1558,46 @@ def reload(
     )
     _result_state = add_state_res(operation, op.RES_state)
     result_value = add_reg_res(operation, op.RES_dst)
-    _widen_moved(operation, extended)
+    _widen_moved(operation, extended or mask)
 
     insert_before(before, operation)
 
     return result_value
 
 
-_COPIES = frozenset({I_MOV32rr, I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr, I_VMOVAPSYrr})
-_SLOT_STORES = frozenset({I_MOV32mr, I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr, I_VMOVUPSYmr})
-_SLOT_LOADS = frozenset({I_MOV32rm, I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+_COPIES = frozenset(
+    {
+        I_MOV32rr,
+        I_MOV64rr,
+        I_MOVAPSrr,
+        I_VMOVAPSrr,
+        I_VMOVAPSYrr,
+        I_VMOVAPSZrr,
+        I_KMOVQkk,
+    }
+)
+_SLOT_STORES = frozenset(
+    {
+        I_MOV32mr,
+        I_MOV64mr,
+        I_MOVUPSmr,
+        I_VMOVUPSmr,
+        I_VMOVUPSYmr,
+        I_VMOVUPSZmr,
+        I_KMOVQmk,
+    }
+)
+_SLOT_LOADS = frozenset(
+    {
+        I_MOV32rm,
+        I_MOV64rm,
+        I_MOVUPSrm,
+        I_VMOVUPSrm,
+        I_VMOVUPSYrm,
+        I_VMOVUPSZrm,
+        I_KMOVQkm,
+    }
+)
 # The transfers that keep only the low 32 bits of a general purpose register.
 _NARROW_TRANSFERS = frozenset({I_MOV32rr, I_MOV32mr, I_MOV32rm, I_XCHG32rr})
 

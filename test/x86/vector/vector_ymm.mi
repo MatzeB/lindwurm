@@ -344,7 +344,7 @@ func @pressure_v8f32 {
 //     %89:state, %90:x.vr256 = x.VMULPSYrm [76(#2)] %0:state, %88:x.vr256, %2:x.gr64
 //     %91:state = g.state_join %11:state, %13:state, %15:state, %17:state, %19:state, %21:state, %23:state, %25:state, %27:state, %29:state, %31:state, %33:state, %35:state, %37:state, %39:state, %41:state, %43:state, %45:state, %47:state, %49:state, %51:state, %53:state, %55:state, %57:state, %59:state, %61:state, %63:state, %65:state, %67:state, %69:state, %71:state, %73:state, %75:state, %77:state, %79:state, %81:state, %83:state, %85:state, %87:state, %89:state
 //     %92:state = g.frame_setup %0:state
-//     %93:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %91:state, %92:state
+//     %93:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %91:state, %92:state
 //     %94:state, %95:x.vr256 = x.VMOVUPSYrm [(#1)] %93:state, %3:x.gr64
 //     %96:x.vr256 = x.VADDPSYrr %14:x.vr256, %95:x.vr256
 //     %97:x.vr256 = x.VADDPSYrr %18:x.vr256, %95:x.vr256
@@ -416,7 +416,7 @@ func @call_v4i64 {
 //     %13:state, %14:x.vr256 = x.VPADDQYrm [(#2)] %0:state, %12:x.vr256, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
 //     %16:state = g.frame_setup %0:state
-//     %17:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:state
+//     %17:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %16:state
 //     %18:x.vr256 = x.VPMULUDQYrr %14:x.vr256, %12:x.vr256
 //     %19:x.vr256 = x.VPSRLQYri [32] %12:x.vr256
 //     %20:x.vr256 = x.VPMULUDQYrr %14:x.vr256, %19:x.vr256

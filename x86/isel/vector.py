@@ -103,6 +103,17 @@ def zmm_halves(operation: Operation) -> str | None:
     return None
 
 
+# The intrinsics that take the sign bits of a 512-bit vector of integer
+# lanes, `vpmov*2m` into a mask register and `kmov` from it, by name: the
+# lane width and the integer they return. Mask lowering takes them for the
+# whole mask where ZMM registers may be used (`X86MaskTarget.whole_movmsk()`).
+MASK_BITS: dict[str, tuple[int, int]] = {
+    "llvm.x86.avx512.cvtq2mask.512": (64, 8),
+    "llvm.x86.avx512.cvtd2mask.512": (32, 16),
+    "llvm.x86.avx512.cvtb2mask.512": (8, 64),
+}
+
+
 # vector width: PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit
 # form: vectors of 512 bits are YMM pieces at most.
 CARRYLESS_MULTIPLY: dict[str, int] = {

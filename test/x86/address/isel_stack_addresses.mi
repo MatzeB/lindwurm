@@ -46,13 +46,13 @@ func @stack_copies {
 //     %9:x.gr64 = x.LEA64r [stack +8] %8:state
 //     %10:x.gr64 = x.LEA64r [stack.0 +8] %8:state
 //     %11:x.gr64 = x.LEA64r [local] %8:state
-//     %12:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %10:x.rsi, %11:x.rdx, %8:state
+//     %12:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %9:x.rdi, %10:x.rsi, %11:x.rdx, %8:state
 //     %13:state, %14:x.vr256 = x.VMOVUPSYrm [local] %12:state, %8:state
 //     %15:state = x.VMOVUPSYmr [stack.1] %13:state, %14:x.vr256, %8:state
-//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %8:state
+//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %8:state
 //     %18:state, %19:x.vr256 = x.VMOVUPSYrm [stack +8] %16:state, %8:state
 //     %20:state = x.VMOVUPSYmr [stack.2] %18:state, %19:x.vr256, %8:state
-//     %21:state, %22:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %8:state
+//     %21:state, %22:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %20:state, %8:state
 //     %23:x.vr128 = x.VSUBSSrr %17:x.vr128, %22:x.vr128
 //     %24:x.gr64 = x.LEA64r [stack] %8:state
 //     %25:x.gr64 = x.LEA64r [stack.0] %8:state
@@ -96,13 +96,13 @@ func @stack_copies_fp {
 //     %9:x.gr64 = x.LEA64r [stack +8] %8:state
 //     %10:x.gr64 = x.LEA64r [stack.0 +8] %8:state
 //     %11:x.gr64 = x.LEA64r [local] %8:state
-//     %12:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %10:x.rsi, %11:x.rdx, %8:state
+//     %12:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %9:x.rdi, %10:x.rsi, %11:x.rdx, %8:state
 //     %13:state, %14:x.vr256 = x.VMOVUPSYrm [local] %12:state, %8:state
 //     %15:state = x.VMOVUPSYmr [stack.1] %13:state, %14:x.vr256, %8:state
-//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %8:state
+//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %8:state
 //     %18:state, %19:x.vr256 = x.VMOVUPSYrm [stack +8] %16:state, %8:state
 //     %20:state = x.VMOVUPSYmr [stack.2] %18:state, %19:x.vr256, %8:state
-//     %21:state, %22:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %8:state
+//     %21:state, %22:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %20:state, %8:state
 //     %23:x.vr128 = x.VSUBSSrr %17:x.vr128, %22:x.vr128
 //     %24:x.gr64 = x.LEA64r [stack] %8:state
 //     %25:x.gr64 = x.LEA64r [stack.0] %8:state
@@ -164,7 +164,7 @@ func @dynamic_forward {
 //     %23:state = g.frame_setup %0:state
 //     %24:state, %25:x.vr256 = x.VMOVUPSYrm [stack +8] %22:state, %23:state
 //     %26:state = x.VMOVUPSYmr [0(#2)] %24:state, %25:x.vr256, %21:x.gr64
-//     %27:state, %28:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %23:state
+//     %27:state, %28:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %26:state, %23:state
 //     %29:x.rsp, %30:state = x.LEA64r [32(#0)] %21:x.gr64, %27:state
 //     %31:state, %32:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %30:state, %17:x.gr64
 //     %33:state, %34:x.gr64<sub_32bit> = x.MOVZX32rm8 [-1(#1,#2)] %31:state, %17:x.gr64, %1:x.gr64
@@ -205,10 +205,10 @@ func @ordinary_offset {
 //     %10:state, %11:x.vr256 = x.VMOVUPSYrm [0(#1)] %0:state, %9:x.gr64
 //     %12:state = g.frame_setup %0:state
 //     %13:state = x.VMOVUPSYmr [stack] %10:state, %11:x.vr256, %12:state
-//     %14:state, %15:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %12:state
+//     %14:state, %15:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %13:state, %12:state
 //     %16:state, %17:x.vr256 = x.VMOVUPSYrm [0(#1)] %14:state, %9:x.gr64
 //     %18:state = x.VMOVUPSYmr [stack.0] %16:state, %17:x.vr256, %12:state
-//     %19:state, %20:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %12:state
+//     %19:state, %20:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %18:state, %12:state
 //     %21:x.vr128 = x.VADDSSrr %15:x.vr128, %20:x.vr128
 //     x.RET64
 //     > ^exit %19, %21, %2, %3, %4, %5, %6, %7, %8

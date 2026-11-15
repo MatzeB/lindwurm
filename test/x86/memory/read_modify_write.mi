@@ -166,7 +166,7 @@ func @call_between {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
 //     %11:state = g.frame_setup %0:state
-//     %12:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %9:state, %11:state
+//     %12:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %9:state, %11:state
 //     %13:x.gr64<sub_32bit> = x.LEA64_32r [5(#0)] %10:x.gr64
 //     %14:state = x.MOV32mr [(#2)] %12:state, %13:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64

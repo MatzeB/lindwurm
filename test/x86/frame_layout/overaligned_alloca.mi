@@ -50,10 +50,10 @@ func @aligned {
 //     %26:state = x.MOV32mr [(#2)] %25:state, %1:x.gr64<sub_32bit>, %16:x.gr64
 //     %27:state = g.frame_setup %0:state
 //     %28:state = x.MOV32mr [c] %26:state, %1:x.gr64<sub_32bit>, %27:state
-//     %29:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %16:x.rdi, %27:state
-//     %30:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %24:x.rdi, %27:state
+//     %29:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %28:state, %16:x.rdi, %27:state
+//     %30:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %29:state, %24:x.rdi, %27:state
 //     %31:x.gr64 = x.LEA64r [c] %27:state
-//     %32:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %31:x.rdi, %27:state
+//     %32:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %30:state, %31:x.rdi, %27:state
 //     %33:state, %34:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %32:state, %16:x.gr64
 //     %35:state, %36:x.gr64<sub_32bit>, %37:x.eflags = x.ADD32rm [c] %33:state, %34:x.gr64<sub_32bit>, %27:state
 //     x.RET64
@@ -101,9 +101,9 @@ func @aligned_array {
 //     %27:x.rsp, %28:state = x.MOV64rr %25:x.gr64, %19:state
 //     %29:x.gr64, %30:state = x.MOV64rr %27:x.gr64, %28:state
 //     %31:state = g.frame_setup %0:state
-//     %32:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %29:x.rdi, %31:state
+//     %32:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %30:state, %29:x.rdi, %31:state
 //     %33:x.rsp, %34:state = x.MOV64rr %17:x.gr64, %32:state
-//     %35:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %17:x.rdi, %31:state
+//     %35:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %34:state, %17:x.rdi, %31:state
 //     %36:state, %37:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %35:state, %17:x.gr64
 //     x.RET64
 //     > ^exit %36, %37, %33, %4, %5, %6, %7, %8, %9
@@ -136,7 +136,7 @@ func @aligned_arguments {
 //     %24:x.rsp, %25:state = x.MOV64rr %22:x.gr64, %17:state
 //     %26:x.gr64, %27:state = x.MOV64rr %24:x.gr64, %25:state
 //     %28:state = x.MOV64mr [(#2)] %27:state, %18:x.gr64, %26:x.gr64
-//     %29:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.rdi, %14:state
+//     %29:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %28:state, %26:x.rdi, %14:state
 //     %30:state, %31:x.gr64 = x.MOV64rm [(#1)] %29:state, %26:x.gr64
 //     %32:x.gr64 = x.LEA64r [(#0,#1)] %31:x.gr64, %16:x.gr64
 //     x.RET64

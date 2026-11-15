@@ -100,12 +100,12 @@ from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
+    MASK_BITS,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
     element_bits,
     lane_only,
     require_vector_features,
-    zero_lane_insert,
     zmm_halves,
     zmm_registers,
 )
@@ -363,6 +363,22 @@ class X86MaskTarget(MaskTarget):
 
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         return _MOVMSKS.get(width)
+
+    def whole_movmsk(self, typ: VectorType) -> tuple[str, IntegerType] | None:
+        """`vpmovq2m`, `vpmovd2m` or `vpmovb2m` and a `kmov` for a mask of 512
+        bits where ZMM registers may be used: its graph decides that only
+        later, and `narrow_target_intrinsics()` takes it apart into the
+        `movmsk` of the pieces where it does not take them."""
+        if (
+            not zmm_registers(self.features)
+            or not isinstance(typ.element_type, IntegerType)
+            or element_bits(typ) * typ.num_elements != 512
+        ):
+            return None
+        for name, (width, bits) in MASK_BITS.items():
+            if width == element_bits(typ):
+                return name, IntegerType(bits)
+        return None
 
 
 _MOVMSKS = {
@@ -674,6 +690,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             # One of ZMM registers becomes two of YMM ones
             # (`narrow_target_intrinsics()`).
             return PMADD_INTRINSICS[target] in (8, 16)
+        if target in MASK_BITS:
+            return True  # The `movmsk` of its pieces.
         if target.startswith("llvm.vector.reduce."):
             # The halves added first (`_fold_halves()`), then as for 128.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -843,10 +861,26 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         # The others the policy unrolls (`_unroll()`).
         typ = g.value_type(operation.results[0])
         return isinstance(typ, VectorType) and element_bits(typ) in (16, 32, 64)
+    if name in (ops.I_ICmp, ops.I_FCmp):
+        # Into a mask register, the mask's lanes from there (`vpmovm2*`).
+        return _mask_compare(operation, features)
+    source = operation.operands[0].value.owner if operation.operands else None
+    if (
+        name is ops.I_SExt
+        and isinstance(source, Operation)
+        and _mask_compare(source, features)
+    ):
+        return True
     if name in _ZMM_CONVERSIONS:
         return _zmm_conversion(operation)
+    if name is ops.I_ExtractElement:
+        # A lane at a constant index from the 128 bits that hold it, at a
+        # variable one through a stack slot (OperationAction.STACK).
+        return True
     if name is ops.I_InsertElement:
-        return _zmm_broadcast_source(operation) or zero_lane_insert(operation)
+        # At a constant index into the 128 bits that hold the lane, at a
+        # variable one through a stack slot.
+        return True
     if name is ops.I_ShuffleVector:
         return _zmm_broadcast(operation) or zmm_halves(operation) is not None
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
@@ -860,9 +894,15 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             == element_bits(g.value_type(operation.operands[0].value))  # ty: ignore[invalid-argument-type]
         )
     if name is ops.I_BuiltinCall:
+        if masked_kind(operation) in (MaskedKind.LOAD, MaskedKind.STORE):
+            # Under a mask register as write mask; the policy keeps those of
+            # 32- and 64-bit lanes (`masked_memory_legality()`).
+            return True
         target = operation.props(BuiltinCallProperties).callee_name
         if target in PMADD_INTRINSICS:
             return PMADD_INTRINSICS[target] == 16
+        if target in MASK_BITS:
+            return True
         if target.startswith("llvm.vector.reduce."):
             # The upper half onto the lower one, then as for 256 bits.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -1544,13 +1584,117 @@ def narrow_target_intrinsics(
             is TypeAction.LEGAL
         )
         for operation in component:
-            if (
-                operation.name is ops.I_BuiltinCall
-                and operation.props(BuiltinCallProperties).callee_name
-                in PMADD_INTRINSICS
-            ):
+            if operation.name is not ops.I_BuiltinCall:
+                continue
+            name = operation.props(BuiltinCallProperties).callee_name
+            if name in PMADD_INTRINSICS:
                 changed |= narrow_word_intrinsic(operation, widest)
+            elif name in MASK_BITS and widest < 16:
+                _narrow_mask_bits(operation)
+                changed = True
     return changed
+
+
+def _chunk_bits(block: Block, mask: Value, width: int, first: int) -> Value:
+    """The `movmsk` of the 128 bits of the mask `mask` of `width`-bit lanes
+    from lane `first` on, an `i32`."""
+    movmsk, operand_type = _MOVMSKS[width]
+    function = function_of(block)
+    per_chunk = 128 // width
+    i32 = IntegerType(32)
+    indices = [ConstantInt(i32, first + i) for i in range(per_chunk)]
+    chunk = build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(IntegerType(width), per_chunk),
+        (
+            mask,
+            build_poison(function, g.value_type(mask)),
+            build_constant(
+                function, ConstantVector(VectorType(i32, per_chunk), indices)
+            ),
+        ),
+        MIOperationProperties(),
+    )
+    if g.value_type(chunk) != operand_type:
+        chunk = build_value(
+            block, ops.I_BitCast, operand_type, (chunk,), CastProperties()
+        )
+    function_type = FunctionType(i32, (operand_type,), False)
+    callee = declare_function(function, movmsk, function_type)
+    return build_call(
+        block,
+        i32,
+        (build_constant(function, callee), chunk),
+        build_call_properties(
+            ops.I_Call,
+            {
+                "attributes": UNORDERED_ATTRIBUTES,
+                "function_type": function_type,
+                "num_arguments": 1,
+                "argument_attributes": (),
+            },
+        ),
+    ).results[0]
+
+
+def _narrow_mask_bits(operation: Operation) -> None:
+    """The sign bits of a 512-bit mask (`MASK_BITS`) from the `movmsk` of
+    each 128-bit chunk, as mask lowering takes them (`_sign_bits()` in
+    isel/vector_masks.py), for a graph without ZMM pieces: each pair joined
+    in 32 bits first, `movmsk(lo) | movmsk(hi) << lanes`, which
+    `R_JOIN_MOVMSK_PAIRS` makes one `movmsk` of 256 bits where the graph
+    has YMM pieces, then the pairs shifted into place."""
+    name = operation.props(BuiltinCallProperties).callee_name
+    width, bits = MASK_BITS[name]
+    (mask,) = g.call_arguments(operation)
+    block = operation.block
+    function = function_of(block)
+    per_chunk = 128 // width
+    i32 = IntegerType(32)
+    result_type = IntegerType(bits)
+
+    result: Value | None = None
+    for pair, first in enumerate(range(0, 512 // width, 2 * per_chunk)):
+        high = build_value(
+            block,
+            ops.I_Shl,
+            i32,
+            (
+                _chunk_bits(block, mask, width, first + per_chunk),
+                build_iconst(function, i32, per_chunk),
+            ),
+            BinOpProperties(),
+        )
+        part = build_value(
+            block,
+            ops.I_Or,
+            i32,
+            (_chunk_bits(block, mask, width, first), high),
+            BinOpProperties(),
+        )
+        if bits != 32:
+            part = build_value(
+                block,
+                ops.I_ZExt if bits > 32 else ops.I_Trunc,
+                result_type,
+                (part,),
+                CastProperties(),
+            )
+        if pair:
+            shift = build_iconst(function, result_type, 2 * per_chunk * pair)
+            part = build_value(
+                block, ops.I_Shl, result_type, (part, shift), BinOpProperties()
+            )
+        result = (
+            part
+            if result is None
+            else build_value(
+                block, ops.I_Or, result_type, (result, part), BinOpProperties()
+            )
+        )
+    assert result is not None
+    replace_pure(operation, result)
 
 
 def _ymm_policy(

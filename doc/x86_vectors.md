@@ -985,12 +985,16 @@ saturating arithmetic, integer add/and/or/xor reductions, the conversions
 between dword and floating-point lanes and between floats and doubles,
 integer extensions from a vector of at most 256 bits (`vpmovsx`/`vpmovzx`,
 from memory where the source is a load only they read) and truncations to
-one, the 512-bit `pmaddwd` (below), a splat of a scalar (an insert into
+one, compares whose masks are extended to their lanes, lane extracts and
+inserts (at a constant index from the 128 bits that hold the lane,
+`vextracti32x4`, at a variable one through a stack slot), masked loads
+and stores, the 512-bit `pmaddwd` (below) and the sign bits of a mask
+(below), a splat of a scalar (an insert into
 lane 0 of an undefined vector that only splats read: `vpbroadcastd %ebp,
 %zmm0` from a general register, `vbroadcastsd` from an XMM register or
 memory), a scalar put into lane 0 of zeros, and the shuffles that join two
 256-bit vectors or take one apart. Anything else on a 512-bit vector, a
-compare or a shuffle across the halves, keeps the graph on YMM pieces.
+gather or a shuffle across the halves, keeps the graph on YMM pieces.
 
 Selection works on such an operation with `X86ISel.zmm` set, from the
 widest vector it reads or makes (`is_zmm_operation()`): `zmm_form()` takes
@@ -1046,6 +1050,49 @@ whatever they cost, one with one of 256 bits YMM pieces, so that only a
 graph that cannot narrows its intrinsics. PAQ8p's `Mixer::p` so takes
 `vpmaddwd` of ZMM registers on Zen 4, and two of YMM registers where the
 CPU prefers them.
+
+### Mask registers
+
+A compare of 512-bit vectors is one AVX-512 instruction into a mask
+register, `k0` to `k7`, a bit per lane: `vcmpps`/`vcmppd` with the
+predicate as immediate, which has every predicate, and `vpcmp`/`vpcmpu`
+for integer lanes (`compare_into_mask()`), with the second operand from
+memory where it is a load only the compare reads, or the first one with
+the predicate swapped. Masks stay what mask lowering makes of them
+(isel/vector_masks.py), integer lanes of the compare's width, so that a
+graph that takes no ZMM pieces gets what it got before; selection makes
+the mask register where its readers take it:
+
+- the sign bits of a mask of 512 bits, `bitcast <8 x i1> to i8` and what
+  the reductions and `cttz.elts` make of it, are one intrinsic of the
+  whole mask where ZMM registers may be used
+  (`X86MaskTarget.whole_movmsk()`, `MASK_BITS`): `kmov` of the compare's
+  mask register to a general register, or `vpmov*2m` of other lanes into
+  one. A graph that does not take ZMM pieces takes it apart into the
+  `movmsk` of each 128-bit chunk first (`narrow_target_intrinsics()`), as
+  mask lowering would have made it;
+- a test of those bits against zero is `kortest` of the mask register
+  (`zero_test_flags()`), so TSVC s332's search compares, tests and
+  branches in three instructions, as llc;
+- a blend under the mask of such a compare, of data of as many lanes in
+  any register, is `vpblendm*` with the mask register as write mask
+  (`_masked_blend()`), where the mask's lanes would take a `vpmovm2*`, a
+  truncation to the data's lanes and `vblendvps`;
+- a masked load or store of 512 bits, of 32- or 64-bit lanes, which
+  `masked_memory_legality()` keeps, is `vmovups`/`vmovupd` under the mask
+  register as write mask (`_masked_memory_zmm()`), which, like
+  `vmaskmov*`, leaves the memory of inactive lanes alone and does not
+  fault on it: a load zeroes those lanes, or merges into its pass-through
+  where that is neither zero nor undefined, without the blend `vmaskmov*`
+  needs; TSVC s253 so takes llc's loop;
+- other readers of the mask's lanes take them from the mask register with
+  `vpmovm2*`.
+
+Each compare makes its mask register once, in its own block
+(`X86ISel.mask_registers`): a test of any lane in a loop and the search
+for the first lane after it share it. Mask registers are of the classes
+`x.vk1` to `x.vk64`, by lanes; copies are `kmovq`, a spill slot holds 8
+bytes (x86/mutate.py), and calls clobber them all (`CALL_CLOBBERS`).
 
 ## Gathers
 

@@ -12,6 +12,9 @@ declare void @floats(ptr, ptr, ptr) #0
 declare void @spills(ptr, ptr) #0
 declare void @fma_chain_prefer256(ptr, ptr, ptr, ptr, ptr) #1
 declare void @reversed(ptr, ptr, ptr) #0
+declare void @from_scalars(i64, i64, i64, ptr, ptr) #0
+declare void @bit_select(ptr, ptr, ptr, ptr) #0
+declare void @start_across_call(ptr, i32, ptr) #0
 attributes #0 = { nounwind "target-cpu"="znver4" }
 attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
 }
@@ -251,6 +254,96 @@ func @reversed {
 // 	vmovups	%ymm0, (%rdx)
 // 	vpermpd	$27, %ymm1, %ymm1
 // 	vmovups	%ymm1, 32(%rdx)
+// 	vzeroupper
+// 	retq
+// ```
+func @from_scalars {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<8 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<8 x i64>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %v0:llvm<<8 x i64>> = g.insert_element %2, %a, %3
+    %4:llvm<i64> = g.iconst [3]
+    %v1:llvm<<8 x i64>> = g.insert_element %v0, %b, %4
+    %5:llvm<i64> = g.iconst [7]
+    %v2:llvm<<8 x i64>> = g.insert_element %v1, %c, %5
+    %s:llvm<<8 x i64>> = g.add %v2, %w
+    %6:state = g.store [align=8] %s, %out, %1
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// from_scalars:
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpinsrq	$0, %rdi, %xmm0, %xmm1
+// 	vpinsrq	$1, %rsi, %xmm0, %xmm2
+// 	vinserti32x4	$1, %xmm2, %zmm1, %zmm1
+// 	vpinsrq	$1, %rdx, %xmm0, %xmm0
+// 	vinserti32x4	$3, %xmm0, %zmm1, %zmm1
+// 	vpaddq	(%rcx), %zmm1, %zmm1
+// 	vmovups	%zmm1, (%r8)
+// 	vzeroupper
+// 	retq
+// ```
+func @bit_select {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %m:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %vm:llvm<<8 x i64>>, %1:state = g.load [align=8] %m, %0
+    %va:llvm<<8 x i64>>, %2:state = g.load [align=8] %a, %0
+    %vb:llvm<<8 x i64>>, %3:state = g.load [align=8] %b, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %t:llvm<<8 x i64>> = g.and %vm, %va
+    %5:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1>"]
+    %n:llvm<<8 x i64>> = g.xor %vm, %5
+    %f:llvm<<8 x i64>> = g.and %n, %vb
+    %r:llvm<<8 x i64>> = g.or %t, %f
+    %6:state = g.store [align=8] %r, %out, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// bit_select:
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vandnps	%zmm1, %zmm0, %zmm1
+// 	vmovups	(%rsi), %zmm2
+// 	vpternlogd	$234, %zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @start_across_call {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %out:llvm<ptr>):
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %1:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %v:llvm<<16 x i32>>, %2:state = g.load [align=4] %p, %1
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %4:llvm<i64> = g.iconst [0]
+    %start:llvm<<16 x i32>> = g.insert_element %3, %x, %4
+    %s:llvm<<16 x i32>> = g.add %start, %v
+    %5:state = g.store [align=4] %s, %out, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// start_across_call:
+// 	pushq	%rdx
+// 	subq	$16, %rsp
+// 	movl	%esi, (%rsp)
+// 	movq	%rdi, 8(%rsp)
+// 	callq	clobber@PLT
+// 	movl	(%rsp), %eax
+// 	vmovd	%eax, %xmm0
+// 	movq	8(%rsp), %rax
+// 	vpaddd	(%rax), %zmm0, %zmm0
+// 	movq	16(%rsp), %rax
+// 	vmovups	%zmm0, (%rax)
+// 	addq	$24, %rsp
 // 	vzeroupper
 // 	retq
 // ```

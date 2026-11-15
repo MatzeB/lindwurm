@@ -20,7 +20,9 @@ reads one of its masks has an integer form:
   (the lane's bit of the mask's sign bits, which all extracts of a mask
   share); by a `bitcast` to `iN` and the `or`, `and` and
   `xor` reductions, which take the mask's sign bits with the target's
-  `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk; by a
+  `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk, or
+  with one intrinsic of the whole mask where the target has it
+  (`MaskTarget.whole_movmsk()`); by a
   masked load or store the target keeps (isel/masked_memory.py), which
   then reads the mask at the data's lane width (`set_masked_mask()`).
 
@@ -119,6 +121,12 @@ class MaskTarget:
         a 128-bit mask of `width`-bit lanes, and the vector type it takes;
         None if there is none for the width."""
         raise NotImplementedError
+
+    def whole_movmsk(self, typ: VectorType) -> tuple[str, IntegerType] | None:
+        """An intrinsic that takes the sign bits of all lanes of a mask of
+        type `typ` at once, lane 0 lowest, and the integer it returns;
+        None where the chunks of `movmsk()` take them."""
+        return None
 
 
 def _is_mask(value: Value) -> bool:
@@ -794,6 +802,19 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     assert movmsk is not None
     name, operand_type = movmsk
     mask = _mask(ctx, block, value, target_width)
+    whole = ctx.target.whole_movmsk(g.value_type(mask))  # ty: ignore[invalid-argument-type]
+    if whole is not None:
+        whole_name, whole_type = whole
+        bits_of = _call(block, whole_name, whole_type, [mask])
+        if whole_type.bits == bits:
+            return bits_of
+        return build_value(
+            block,
+            ops.I_ZExt if bits > whole_type.bits else ops.I_Trunc,
+            LLVMValueType(IntegerType(bits)),
+            [bits_of],
+            CastProperties(),
+        )
     per_chunk = 128 // target_width
     result_type = LLVMValueType(IntegerType(bits))
     chunk_type = _integer_vector(target_width, per_chunk)

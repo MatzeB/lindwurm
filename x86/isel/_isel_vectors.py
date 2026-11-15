@@ -63,6 +63,7 @@ from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
+    MASK_BITS,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
     element_bits,
@@ -334,6 +335,26 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     assert isinstance(typ, VectorType)
     index = _index(instruction)
     block = isel_parent(ctx, instruction)
+    if vector_bits(typ) == 512:
+        # From the 128 bits that hold the lane (vextracti32x4).
+        lanes = typ.num_elements // 4
+        part = 0 if index is None else index // lanes
+        extract = ins.I_VEXTRACTI32X4Zrri
+        operation = new_mi_operation(extract, block, extract.properties_type(idx=part))
+        _reg_op(ctx, operation, extract.OP_src1, source)
+        quarter = add_reg_res(operation, extract.RES_dst)
+        outer = ctx.ymm, ctx.zmm
+        ctx.ymm = ctx.zmm = False
+        try:
+            return _extract_lane(
+                ctx,
+                block,
+                quarter,
+                VectorType(typ.element_type, lanes),
+                None if index is None else index % lanes,
+            )
+        finally:
+            ctx.ymm, ctx.zmm = outer
     if vector_bits(typ) == 256:
         # From the 128-bit half that holds the lane (vextracti128).
         lanes = typ.num_elements // 2
@@ -417,9 +438,9 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     if vector_bits(typ) == 512:
         if index is None:
             return constant_bits(ctx, 0, 512)
-        if not zero_lane_insert(instruction):
-            raise ValueError("Unsupported insert into a 512-bit vector")
-        return _zero_lane_zmm(ctx, block, scalar, typ)
+        if zero_lane_insert(instruction) and element_bits(typ) in (32, 64):
+            return _zero_lane_zmm(ctx, block, scalar, typ)
+        return _insert_zmm(ctx, block, instruction, typ)
     if vector_bits(typ) == 256:
         if index is None:
             return constant_bits(ctx, 0, 256)
@@ -570,6 +591,78 @@ def _insert_ymm(
             operation,
             put.OP_src2,
             half.source_value if isinstance(half, Forward) else half,
+        )
+        result = add_reg_res(operation, put.RES_dst)
+    assert result is not None
+    return result
+
+
+def _insert_zmm(
+    ctx: X86ISel, block: Block, instruction: Operation, typ: VectorType
+) -> Value:
+    """A chain of inserts into a 512-bit vector, inserts that only the next
+    one reads, as `_insert_ymm()` builds one of 256 bits: each 128-bit part
+    with lanes to set in an XMM register, from that part of the chain's
+    first vector (`vextracti32x4`) or from nothing, put into that vector or
+    a zeroed register (`vinserti32x4`)."""
+    lanes = typ.num_elements // 4
+    scalars: dict[int, Value] = {}
+    current = instruction.results[0]
+    while True:
+        operation = g.operation(current)
+        index = g.int_constant(operation.operands[-1].value)
+        assert index is not None
+        source, scalar, _ = g.data_inputs(operation)
+        scalars.setdefault(index, scalar)
+        if not (
+            g.matches(source, generic_ops.I_InsertElement)
+            and g.int_constant(g.operation(source).operands[-1].value) is not None
+            and len(g.data_uses(source)) == 1
+            and isel_parent(ctx, g.operation(source)) is block
+        ):
+            break
+        current = source
+    undefined = g.is_undef_or_poison(source)
+    result = constant_bits(ctx, 0, 512) if undefined else None
+    part_type = VectorType(typ.element_type, lanes)
+    for part in range(4):
+        indices = [i for i in scalars if i // lanes == part]
+        if not indices:
+            continue
+        outer = ctx.ymm, ctx.zmm
+        ctx.ymm = ctx.zmm = False
+        try:
+            if undefined:
+                quarter: Value | Forward = constant_bits(ctx, 0, 128)
+            else:
+                extract = ins.I_VEXTRACTI32X4Zrri
+                taken = new_mi_operation(
+                    extract, block, extract.properties_type(idx=part)
+                )
+                _reg_op(ctx, taken, extract.OP_src1, source)
+                quarter = add_reg_res(taken, extract.RES_dst)
+            for i in sorted(indices):
+                quarter = _insert_lane(
+                    ctx,
+                    block,
+                    quarter.source_value if isinstance(quarter, Forward) else quarter,
+                    scalars[i],
+                    part_type,
+                    i % lanes,
+                )
+        finally:
+            ctx.ymm, ctx.zmm = outer
+        put = ins.I_VINSERTI32X4Zrri
+        operation = new_mi_operation(put, block, put.properties_type(src3=part))
+        if result is None:
+            _reg_op(ctx, operation, put.OP_src1, source)
+        else:
+            add_reg_op(operation, put.OP_src1, result)
+        _reg_op(
+            ctx,
+            operation,
+            put.OP_src2,
+            quarter.source_value if isinstance(quarter, Forward) else quarter,
         )
         result = add_reg_res(operation, put.RES_dst)
     assert result is not None
@@ -2014,6 +2107,13 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     width = element_bits(typ)
     block = isel_parent(ctx, compare)
     predicate = compare.props(CompareProperties).pred
+    if vector_bits(typ) == 512:
+        # Into a mask register, its lanes from there.
+        mask = compare_into_mask(ctx, compare)
+        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
+        return isel._register_move(
+            ctx, block, getattr(ins, f"I_VPMOVM2{letter}Zrk"), mask
+        )
     if compare.name is generic_ops.I_FCmp:
         return _float_compare(ctx, block, predicate, a, b, width)
     equal = {
@@ -2075,6 +2175,143 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     if mask is None:
         mask = _binary(ctx, block, greater[width], a, b)
     return _not(ctx, block, mask) if negate else mask
+
+
+# The predicates of AVX-512's compares of floating-point lanes into a mask
+# register, as LLVM's X86 lowering takes them for each condition.
+_EVEX_FLOAT_PREDICATES: dict[LLVMPredicate, int] = {
+    LLVMPredicate.OEQ: 0x00,
+    LLVMPredicate.OLT: 0x01,
+    LLVMPredicate.OLE: 0x02,
+    LLVMPredicate.UNO: 0x03,
+    LLVMPredicate.UNE: 0x04,
+    LLVMPredicate.UGE: 0x05,
+    LLVMPredicate.UGT: 0x06,
+    LLVMPredicate.ORD: 0x07,
+    LLVMPredicate.UEQ: 0x08,
+    LLVMPredicate.ULT: 0x09,
+    LLVMPredicate.ULE: 0x0A,
+    LLVMPredicate.FCMP_FALSE: 0x0B,
+    LLVMPredicate.ONE: 0x0C,
+    LLVMPredicate.OGE: 0x0D,
+    LLVMPredicate.OGT: 0x0E,
+    LLVMPredicate.FCMP_TRUE: 0x0F,
+}
+
+# Those of integer lanes, `vpcmp` for signed ones and `vpcmpu` for unsigned.
+_EVEX_INTEGER_PREDICATES: dict[LLVMPredicate, tuple[int, bool]] = {
+    LLVMPredicate.EQ: (0, False),
+    LLVMPredicate.NE: (4, False),
+    LLVMPredicate.SLT: (1, False),
+    LLVMPredicate.SLE: (2, False),
+    LLVMPredicate.SGE: (5, False),
+    LLVMPredicate.SGT: (6, False),
+    LLVMPredicate.ULT: (1, True),
+    LLVMPredicate.ULE: (2, True),
+    LLVMPredicate.UGE: (5, True),
+    LLVMPredicate.UGT: (6, True),
+}
+
+
+def compare_into_mask(ctx: X86ISel, compare: Operation) -> Value:
+    """The mask register of a compare of 512-bit vectors, a bit per lane:
+    `vcmpps`/`vcmppd` or `vpcmp`/`vpcmpu` with the predicate as immediate.
+    Every predicate is one instruction, as no lane of the mask is needed but
+    its bit. It is made once, in the compare's block, which dominates every
+    reader: a test of any lane in a loop and the search for the first lane
+    after it share it, as LLVM's do (`X86ISel.mask_registers`)."""
+    known = ctx.mask_registers.get(compare)
+    if known is not None:
+        return known
+    mask = _compare_into_mask(ctx, isel_parent(ctx, compare), compare)
+    ctx.mask_registers[compare] = mask
+    return mask
+
+
+def _compare_into_mask(ctx: X86ISel, block: Block, compare: Operation) -> Value:
+    a, b = g.data_inputs(compare)
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    width = element_bits(typ)
+    predicate = compare.props(CompareProperties).pred
+    # The second operand from memory where it is a load only this reads; the
+    # first one so with the operands swapped.
+    match = _foldable_load(ctx, b, hoist_consumer=compare)
+    if match is None and (match := _foldable_load(ctx, a, hoist_consumer=compare)):
+        a, b = b, a
+        predicate = _SWAPPED_PREDICATES.get(predicate, predicate)
+    form = "rri" if match is None else "rmi"
+    if compare.name is generic_ops.I_FCmp:
+        op = getattr(ins, f"I_VCMPP{'S' if width == 32 else 'D'}Z{form}")
+        code = _EVEX_FLOAT_PREDICATES[predicate]
+    else:
+        code, unsigned = _EVEX_INTEGER_PREDICATES[predicate]
+        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
+        op = getattr(ins, f"I_VPCMP{'U' if unsigned else ''}{letter}Z{form}")
+    operation = new_mi_operation(op, block, op.properties_type(cc=code))
+    if match is not None:
+        load, address = match
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_reg_op(ctx, operation, op.OP_src1, a)
+        isel._isel_address_op(ctx, operation, op.OP_src2, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+    for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
+        if g.is_selected(value, ctx.function):
+            add_reg_op(operation, spec, value)
+        else:
+            isel._isel_reg_op(ctx, operation, spec, value)
+    return add_reg_res(operation, op.RES_dst)
+
+
+# The predicate that holds of the operands swapped where one holds.
+_SWAPPED_PREDICATES: dict[LLVMPredicate, LLVMPredicate] = {
+    LLVMPredicate.OLT: LLVMPredicate.OGT,
+    LLVMPredicate.OGT: LLVMPredicate.OLT,
+    LLVMPredicate.OLE: LLVMPredicate.OGE,
+    LLVMPredicate.OGE: LLVMPredicate.OLE,
+    LLVMPredicate.ULT: LLVMPredicate.UGT,
+    LLVMPredicate.UGT: LLVMPredicate.ULT,
+    LLVMPredicate.ULE: LLVMPredicate.UGE,
+    LLVMPredicate.UGE: LLVMPredicate.ULE,
+    LLVMPredicate.SLT: LLVMPredicate.SGT,
+    LLVMPredicate.SGT: LLVMPredicate.SLT,
+    LLVMPredicate.SLE: LLVMPredicate.SGE,
+    LLVMPredicate.SGE: LLVMPredicate.SLE,
+}
+
+
+def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
+    """The mask register with the sign bit of each lane of the 512-bit
+    vector `value`: that of the compare whose mask `value` is, made in the
+    mask register directly, else `vpmov*2m` of it."""
+    source = value
+    while g.matches(source, generic_ops.I_BitCast):
+        source = g.data_inputs(g.operation(source))[0]
+    typ, source_type = g.value_type(value), g.value_type(source)
+    assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
+    if g.matches(source, generic_ops.I_SExt) and element_bits(
+        source_type
+    ) == element_bits(typ):
+        compare = g.data_inputs(g.operation(source))[0].owner
+        if isinstance(compare, Operation) and compare.name in (
+            generic_ops.I_ICmp,
+            generic_ops.I_FCmp,
+        ):
+            return compare_into_mask(ctx, compare)
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[element_bits(typ)]
+    return isel._register_move(ctx, block, getattr(ins, f"I_VPMOV{letter}2MZkr"), value)
+
+
+def _mask_bits(ctx: X86ISel, block: Block, call: Operation) -> Value:
+    """`MASK_BITS`: the mask register of the vector, `kmov` to a general
+    register."""
+    name = call.props(BuiltinCallProperties).callee_name
+    (value,) = g.call_arguments(call)
+    _width, bits = MASK_BITS[name]
+    mask = _mask_register(ctx, block, value)
+    move = {8: ins.I_KMOVBrk, 16: ins.I_KMOVWrk, 64: ins.I_KMOVQrk}[bits]
+    return isel._register_move(ctx, block, move, mask)
 
 
 def _pack_lane_order(block: Block, packed: Value) -> Value:
@@ -3278,6 +3515,20 @@ def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
     `test` takes an `and` of scalars. None for any other value, or without
     SSE4.1."""
     if (
+        g.matches(value, generic_ops.I_BuiltinCall)
+        and (name := g.operation(value).props(BuiltinCallProperties).callee_name)
+        in MASK_BITS
+    ):
+        # The sign bits of a 512-bit mask: `kortest` of its mask register.
+        (vector,) = g.call_arguments(g.operation(value))
+        mask = _mask_register(ctx, block, vector)
+        _width, bits = MASK_BITS[name]
+        op = {8: ins.I_KORTESTBkk, 16: ins.I_KORTESTWkk, 64: ins.I_KORTESTQkk}[bits]
+        operation = new_mi_operation(op, block)
+        add_reg_op(operation, op.OP_src1, mask)
+        add_reg_op(operation, op.OP_src2, mask)
+        return add_reg_res(operation, op.RES_EFLAGS)
+    if (
         X86Feature.FeatureSSE41 not in ctx.policy.features
         or not g.matches(value, generic_ops.I_BuiltinCall)
         or not g.operation(value)
@@ -3585,6 +3836,8 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
                 ctx, isel_parent(ctx, call), ins.I_PMADDWDrr, arguments[0], arguments[1]
             )
         )
+    if name in MASK_BITS:
+        return _mask_bits(ctx, isel_parent(ctx, call), call)
     if name in TARGET_INSTRUCTIONS:
         return _target_instruction(ctx, call, name)
     if name in CARRYLESS_MULTIPLY:
@@ -3748,6 +4001,8 @@ def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | 
     stored, pointer, _, mask, passthru, typ = masked_parts(call)
     block = isel_parent(ctx, call)
     address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
+    if vector_bits(typ) == 512:
+        return _masked_memory_zmm(ctx, block, call, address, typ)
     op = _masked_move(ctx, typ, stored is not None)
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
@@ -3776,6 +4031,50 @@ def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | 
     add_reg_op(selection, blend.OP_src2, loaded)
     isel._isel_reg_op(ctx, selection, blend.OP_src3, mask)
     return state, add_reg_res(selection, blend.RES_dst)
+
+
+def _masked_memory_zmm(
+    ctx: X86ISel,
+    block: Block,
+    call: Operation,
+    address: AddressMatch,
+    typ: VectorType,
+) -> tuple[Value, Value | None]:
+    """A masked load or store of 512 bits: `vmovups`/`vmovupd` under the
+    mask register of the mask (`_mask_register()`) as write mask, which
+    leaves the memory of inactive lanes alone and does not fault on it, as
+    `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps the
+    pass-through's where it has one that is neither zero nor undefined."""
+    stored, _, _, mask, passthru, _ = masked_parts(call)
+    precision = "D" if element_bits(typ) == 64 else "S"
+    register = _mask_register(ctx, block, mask)
+    if stored is not None:
+        op = getattr(ins, f"I_VMOVUP{precision}Zmrk")
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+        add_reg_op(operation, op.OP_mask, register)
+        isel._isel_reg_op(ctx, operation, op.OP_src, stored)
+        isel._isel_address_op(ctx, operation, op.OP_dst, address)
+        state = add_state_res(operation, op.RES_state)
+        isel_map_state(ctx, call, state)
+        return state, None
+    assert passthru is not None
+    payload = (
+        g.payload(passthru) if g.matches(passthru, generic_ops.I_Constant) else None
+    )
+    zeroed = g.is_undef_or_poison(passthru) or isinstance(
+        payload, ConstantAggregateZero
+    )
+    op = getattr(ins, f"I_VMOVUP{precision}Zrmk{'z' if zeroed else ''}")
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    if not zeroed:
+        isel._isel_reg_op(ctx, operation, op.OP_src0, passthru)
+    add_reg_op(operation, op.OP_mask, register)
+    isel._isel_address_op(ctx, operation, op.OP_src if zeroed else op.OP_src1, address)
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, call, state)
+    return state, add_reg_res(operation, op.RES_dst)
 
 
 def _bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
@@ -3824,19 +4123,25 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         and src is typ_float
         and (dst is typ_double)
     ):
-        return isel._register_move(ctx, block, vector_form(ctx, ins.I_CVTPS2PDrr), source)
+        return isel._register_move(
+            ctx, block, vector_form(ctx, ins.I_CVTPS2PDrr), source
+        )
     if (
         instruction.name is generic_ops.I_FPTrunc
         and src is typ_double
         and (dst is typ_float)
     ):
-        return isel._register_move(ctx, block, vector_form(ctx, ins.I_CVTPD2PSrr), source)
+        return isel._register_move(
+            ctx, block, vector_form(ctx, ins.I_CVTPD2PSrr), source
+        )
     if instruction.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP):
         if src != IntegerType(32) or dst not in (typ_float, typ_double):
             raise ValueError(
                 "X86 vector integer-to-float conversion requires i32 lanes"
             )
-        convert = vector_form(ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr)
+        convert = vector_form(
+            ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr
+        )
         if (
             instruction.name is generic_ops.I_SIToFP
             or instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
@@ -4157,6 +4462,13 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                         return minmax
                     if X86Feature.FeatureSSE41 not in features:
                         return None
+                    masked = _masked_blend(ctx, block, m, a, b, typ)
+                    if masked is not None:
+                        return masked
+                    if ctx.zmm:
+                        # No variable blend of ZMM registers takes lanes:
+                        # the logic as it is, or `vpternlog`.
+                        return None
                     if X86Feature.FeatureAVX in features:
                         op = vector_form(ctx, vex)
                         operation = new_mi_operation(op, block)
@@ -4173,6 +4485,64 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                         isel._isel_reg_op(ctx, operation, spec, v)
                     return add_reg_res(operation, op.RES_dst)
     return None
+
+
+def _wide_compare_of(mask: Value, lanes: int) -> Operation | None:
+    """The compare of 512-bit vectors of `lanes` lanes whose mask `mask` is,
+    sign-extended, truncated or bitcast to lanes of another width; None for
+    any other mask."""
+    value = mask
+    for _ in range(4):
+        if g.matches(value, generic_ops.I_SExt):
+            source = g.input_value(value, 0)
+            source_type = g.value_type(source)
+            if not (
+                isinstance(source_type, VectorType)
+                and source_type.element_type == IntegerType(1)
+            ):
+                value = source
+                continue
+            compare = source.owner
+            if not (
+                isinstance(compare, Operation)
+                and compare.name in (generic_ops.I_ICmp, generic_ops.I_FCmp)
+            ):
+                return None
+            operand = g.value_type(compare.operands[0].value)
+            if (
+                isinstance(operand, VectorType)
+                and element_bits(operand) * operand.num_elements == 512
+                and operand.num_elements == lanes
+            ):
+                return compare
+            return None
+        if g.matches(value, generic_ops.I_Trunc, generic_ops.I_BitCast):
+            value = g.input_value(value, 0)
+            continue
+        return None
+    return None
+
+
+def _masked_blend(
+    ctx: X86ISel, block: Block, mask: Value, a: Value, b: Value, typ: VectorType
+) -> Value | None:
+    """`a` where `mask` is set, else `b`, as `vpblendm*` under the mask
+    register of the compare of 512-bit vectors that `mask` comes from
+    (`_wide_compare_of()`), as LLVM selects such a select with AVX-512: the
+    compare is one instruction into the mask register, where its lanes
+    would take another one, and a truncation to the data's lanes one more.
+    None for another mask."""
+    compare = _wide_compare_of(mask, typ.num_elements)
+    if compare is None:
+        return None
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[element_bits(typ)]
+    size = {128: "Z128", 256: "Z256", 512: "Z"}[vector_bits(typ)]
+    op = getattr(ins, f"I_VPBLENDM{letter}{size}rrk")
+    operation = new_mi_operation(op, block)
+    add_reg_op(operation, op.OP_mask, compare_into_mask(ctx, compare))
+    for spec, v in ((op.OP_src1, b), (op.OP_src2, a)):
+        isel._isel_reg_op(ctx, operation, spec, v)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _blended_abs(ctx: X86ISel, value: Operation) -> Value | None:

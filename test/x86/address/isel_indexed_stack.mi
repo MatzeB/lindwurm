@@ -272,7 +272,7 @@ func @dynamic_index {
 //     %19:state = x.MOV8mi [(#1), 5] %18:state, %17:x.gr64
 //     %20:state = g.frame_setup %0:state
 //     %21:x.gr64 = x.LEA64r [33(#0)] %1:x.gr64
-//     %22:state = x.CALL64pcrel32 [@touch_scratch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %17:x.rdi, %21:x.rsi, %20:state
+//     %22:state = x.CALL64pcrel32 [@touch_scratch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %19:state, %17:x.rdi, %21:x.rsi, %20:state
 //     %23:state, %24:x.gr64 = x.MOV64rm [stack +24(,#1,8)] %22:state, %1:x.gr64, %20:state
 //     %25:state, %26:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %23:state, %17:x.gr64
 //     %27:state, %28:x.gr64<sub_32bit> = x.MOVZX32rm8 [32(#1,#2)] %25:state, %17:x.gr64, %1:x.gr64

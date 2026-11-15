@@ -48,7 +48,7 @@ func @normal {
 // func @normal {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %12:x.gr64 = x.LEA64r [1(#0)] %11:x.gr64
 //     x.RET64
 //     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
@@ -150,7 +150,7 @@ func @tail_frame {
 // func @tail_frame {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %12:x.gr64 = x.LEA64r [(#0,#1)] %11:x.gr64, %1:x.gr64
 //     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %10:state, %12:x.rdi
 //     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
@@ -206,14 +206,14 @@ func @invoked {
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = g.arbitrary [x.gr64]
 //     %11:x.gr64 = g.arbitrary [x.gr64]
-//     %12:state, %13:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
+//     %12:state, %13:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
 //     > ^done %12, %13
 //     > ^unwind.pad %12, %10
 //   ^done(%14:state, %15:x.rax):
 //     x.RET64
 //     > ^exit %14, %15, %2, %3, %4, %5, %6, %7, %8
 //   ^unwind(%16:state, %17:x.gr64):
-//     %18:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %9:state
+//     %18:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %17:x.rdi, %9:state
 //     %19:state = x.TRAP_KEEP %18:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^unwind.pad(%20:state, %21:x.rax) landing_pad(cleanup):
 //     x.JMP_1

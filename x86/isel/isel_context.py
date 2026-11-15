@@ -55,6 +55,9 @@ class X86ISel(ISelContext):
     # Selecting an operation on 512-bit vectors: they take their EVEX forms
     # of ZMM registers (`_isel_vectors.zmm_form()`); `ymm` is off then.
     zmm: bool = False
+    # The mask register of each compare of 512-bit vectors, which the
+    # readers of its mask share (`_isel_vectors.compare_into_mask()`).
+    mask_registers: dict[Operation, Value] = field(default_factory=dict, repr=False)
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None
     # The argument a function defined with `sret` returns in RAX.

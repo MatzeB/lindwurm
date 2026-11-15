@@ -96,5 +96,40 @@ define void @reversed(ptr %a, ptr %b, ptr %out) #0 {
   ret void
 }
 
+; Lanes put together from scalars, 128 bits at a time.
+define void @from_scalars(i64 %a, i64 %b, i64 %c, ptr %p, ptr %out) #0 {
+  %v0 = insertelement <8 x i64> poison, i64 %a, i64 0
+  %v1 = insertelement <8 x i64> %v0, i64 %b, i64 3
+  %v2 = insertelement <8 x i64> %v1, i64 %c, i64 7
+  %w = load <8 x i64>, ptr %p, align 8
+  %s = add <8 x i64> %v2, %w
+  store <8 x i64> %s, ptr %out, align 8
+  ret void
+}
+
+; A blend under a mask that no compare makes: the logic itself.
+define void @bit_select(ptr %m, ptr %a, ptr %b, ptr %out) #0 {
+  %vm = load <8 x i64>, ptr %m, align 8
+  %va = load <8 x i64>, ptr %a, align 8
+  %vb = load <8 x i64>, ptr %b, align 8
+  %t = and <8 x i64> %vm, %va
+  %n = xor <8 x i64> %vm, <i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1>
+  %f = and <8 x i64> %n, %vb
+  %r = or <8 x i64> %t, %f
+  store <8 x i64> %r, ptr %out, align 8
+  ret void
+}
+
+; A scalar in lane 0 of zeros, read after a call: the move into the XMM
+; register waits until then.
+define void @start_across_call(ptr %p, i32 %x, ptr %out) #0 {
+  %start = insertelement <16 x i32> zeroinitializer, i32 %x, i64 0
+  call void @clobber()
+  %v = load <16 x i32>, ptr %p, align 4
+  %s = add <16 x i32> %start, %v
+  store <16 x i32> %s, ptr %out, align 4
+  ret void
+}
+
 attributes #0 = { nounwind "target-cpu"="znver4" }
 attributes #1 = { nounwind "target-cpu"="skylake-avx512" }

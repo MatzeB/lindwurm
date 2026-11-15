@@ -136,7 +136,7 @@ func @tail_after_call {
 // func @tail_after_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
 //     %14:state = g.frame_setup %0:state
-//     %15:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:state
+//     %15:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %14:state
 //     %16:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
 //     %17:x.gr64 = x.LEA64r [(#0,#1)] %3:x.gr64, %4:x.gr64
 //     %18:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %17:x.gr64
@@ -162,7 +162,7 @@ func @ordinary_modified {
 // func @ordinary_modified {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %12:x.gr64 = x.LEA64r [1(#0)] %11:x.gr64
 //     x.RET64
 //     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
@@ -182,7 +182,7 @@ func @ordinary_different {
 // func @ordinary_different {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [42]
 //     x.RET64
 //     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
@@ -202,7 +202,7 @@ func @ordinary_store {
 // func @ordinary_store {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %10:state
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %10:state
 //     %13:state = x.MOV64mr [(#2)] %11:state, %12:x.gr64, %2:x.gr64
 //     x.RET64
 //     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
@@ -222,7 +222,7 @@ func @ordinary_load {
 // func @ordinary_load {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %10:state
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@integer_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %10:state
 //     %13:state, %14:x.gr64 = x.MOV64rm [(#1)] %11:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
@@ -246,7 +246,7 @@ func @ordinary_alloca {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
 //     %9:state = x.MOV64mi32 [slot, 0] %0:state, %8:state
-//     %10:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %9:state, %8:state
+//     %10:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %9:state, %8:state
 //     x.RET64
 //     > ^exit %10, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
@@ -269,7 +269,7 @@ func @ordinary_byval {
 //     %9:state, %10:x.gr64 = x.MOV64rm [0(#1)] %0:state, %1:x.gr64
 //     %11:state = g.frame_setup %0:state
 //     %12:state = x.MOV64mr [stack] %9:state, %10:x.gr64, %11:state
-//     %13:state = x.CALL64pcrel32 [@byval_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %11:state
+//     %13:state = x.CALL64pcrel32 [@byval_sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %12:state, %11:state
 //     x.RET64
 //     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):

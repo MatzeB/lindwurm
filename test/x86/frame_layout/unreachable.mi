@@ -40,7 +40,7 @@ func @checked {
 //     > ^dead %0
 //     > ^live %0
 //   ^dead(%11:state):
-//     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %10:state
+//     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %11:state, %10:state
 //     %13:state = x.TRAP_KEEP %12:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^live(%14:state):
 //     x.RET64
@@ -97,19 +97,19 @@ func @pressure {
 // func @pressure {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %11:state
 //     %14:x.eflags = x.TEST32rr %13:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %14:x.eflags
 //     > ^dead %12
 //     > ^loop.preheader %12
 //   ^dead(%15:state):
-//     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
+//     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %11:state
 //     %17:state = x.TRAP_KEEP %16:state, %6:x.gr64, %10:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %5:x.gr64
 //   ^exit.0(%18:state):
 //     x.RET64
 //     > ^exit %18, %23, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%19:state, %20:x.gr64):
-//     %21:state, %22:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %20:x.rdi, %11:state
+//     %21:state, %22:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %19:state, %20:x.rdi, %11:state
 //     %23:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %22:x.gr64, %2:x.gr64
 //     %24:x.eflags = x.CMP32rr %23:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %24:x.eflags

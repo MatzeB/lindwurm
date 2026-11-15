@@ -22,6 +22,7 @@ from .gen.instructions import (
     FMA_FORMS,
     PACKED_MEMORY_FORMS,
     RELOAD_VECTOR_FORMS,
+    I_KMOVQmk,
     I_MOV8mi,
     I_MOV8mr,
     I_MOV8rm,
@@ -1141,4 +1142,6 @@ FULL_STORES: frozenset[MIOperationName] = MOVE_STORES | {
     I_MOV16mi,
     I_MOV32mi,
     I_MOV64mi32,
+    # A mask register's spill, all of its 64 bits.
+    I_KMOVQmk,
 }

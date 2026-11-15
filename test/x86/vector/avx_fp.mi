@@ -515,7 +515,7 @@ func @across_call {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
+//     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
 //     %13:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
 //     %14:x.vr128 = x.VADDSDrr %13:x.vr128, %12:x.vr128
 //     x.RET64

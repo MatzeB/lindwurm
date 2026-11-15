@@ -23,7 +23,7 @@ func @call_extend {
 //   attributes "frame-pointer"="all"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.CALL64pcrel32 [@callee@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@callee@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %11:x.gr64, %1:x.gr64
 //     %13:x.gr64<sub_32bit> = x.MOVSX32rr8 %12:x.gr64<sub_8bit>
 //     x.RET64

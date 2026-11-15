@@ -26,7 +26,7 @@ func @complex_square {
 // func @complex_square {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.xmm0, %13:x.xmm1 = x.CALL64pcrel32 [@__muldc3@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %1:x.xmm2, %2:x.xmm3, %10:state
+//     %11:state, %12:x.xmm0, %13:x.xmm1 = x.CALL64pcrel32 [@__muldc3@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %1:x.xmm2, %2:x.xmm3, %10:state
 //     %14:x.vr128 = x.ADDSDrr %12:x.vr128, %13:x.vr128
 //     x.RET64
 //     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
@@ -160,7 +160,7 @@ func @invoke_pair {
 //     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %11:x.gr64 = g.arbitrary [x.gr64]
 //     %12:x.gr64 = g.arbitrary [x.gr64]
-//     %13:state, %14:x.rax, %15:x.rdx = x.CALL64pcrel32_INVOKE [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %13:state, %14:x.rax, %15:x.rdx = x.CALL64pcrel32_INVOKE [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     > ^ok %13, %15
 //     > ^pad.pad %13
 //   ^ok(%16:state, %17:x.rdx):

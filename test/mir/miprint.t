@@ -14,7 +14,7 @@
       %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
       %12:state = g.frame_setup %0:state
       %13:x.gr64<sub_32bit> = x.MOV32ri [42]
-      %14:state, %15:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %13:x.rdi, %12:state
+      %14:state, %15:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %10:state, %13:x.rdi, %12:state
       %16:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %11:x.gr64
       %17:x.eflags = x.CMP32rr %16:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
       %18:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %17:x.eflags, %15:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>

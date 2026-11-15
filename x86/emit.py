@@ -475,17 +475,38 @@ def _begin_function(
     )
 
 
-ASSEMBLER_VARIANTS = re.compile(r"{(?P<variants>[^}]*)}")
-
-
-def _pick_att(match: re.Match[str]) -> str:
-    variants_str = match.group("variants")
-    variants = variants_str.split("|")
-    return variants[0]
-
-
 def _att_asmstring(asmstring: str) -> str:
-    return ASSEMBLER_VARIANTS.sub(_pick_att, asmstring)
+    """The AT&T variant of `asmstring`, the first of each `{...|...}`, as
+    LLVM's FlattenAsmStringVariants() takes it: a brace after `$` or `\\`
+    opens no variants, and braces nest within them, so that a masked
+    instruction's `${dst} {${mask}}` keeps its literal braces."""
+    result: list[str] = []
+    rest = asmstring
+    while rest:
+        start = next(
+            (
+                i
+                for i, char in enumerate(rest)
+                if char == "{" and (i == 0 or rest[i - 1] not in "$\\")
+            ),
+            None,
+        )
+        if start is None:
+            result.append(rest)
+            break
+        result.append(rest[:start])
+        depth, end = 1, start + 1
+        while end < len(rest):
+            if rest[end] == "}" and rest[end - 1] != "\\":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif rest[end] == "{":
+                depth += 1
+            end += 1
+        result.append(rest[start + 1 : end].split("|")[0])
+        rest = rest[end + 1 :]
+    return "".join(result)
 
 
 def _att_register(register: Register) -> str:
@@ -939,6 +960,7 @@ def _emit_operation(
                 OPERAND_TO_STR.get(operand_type, _invalid_op),
             )
             operand_string = operand_to_str(operation, operand_spec)
+        asmstring = asmstring.replace(f"${{{operand_name}}}", operand_string)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
     if (
         isinstance(operation.properties, fp80_expression.ExpressionProperties)

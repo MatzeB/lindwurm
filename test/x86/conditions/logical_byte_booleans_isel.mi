@@ -54,7 +54,7 @@ func @logical_and {
 //     x.RET64
 //     > ^exit %17, %3, %4, %5, %6, %7, %8, %9
 //   ^t(%18:state):
-//     %19:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %16:state
+//     %19:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %18:state, %16:state
 //     x.JMP_1
 //     > ^n %19
 //   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
@@ -104,7 +104,7 @@ func @nested {
 //     x.RET64
 //     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
 //   ^t(%23:state):
-//     %24:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %21:state
+//     %24:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %23:state, %21:state
 //     x.JMP_1
 //     > ^n %24
 //   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
@@ -260,7 +260,7 @@ func @split_or_of_ands {
 //     > ^t %26
 //     > ^n %26
 //   ^t(%27:state):
-//     %28:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %24:state
+//     %28:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %27:state, %24:state
 //     x.JMP_1
 //     > ^n %28
 //   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):

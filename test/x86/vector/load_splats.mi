@@ -262,7 +262,7 @@ func @call_double {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.vr256 = x.VBROADCASTSDYrm [(#1)] %0:state, %1:x.gr64
 //     %12:state = g.frame_setup %0:state
-//     %13:state = x.CALL64pcrel32 [@overwrite@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %1:x.rdi, %12:state
+//     %13:state = x.CALL64pcrel32 [@overwrite@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %10:state, %1:x.rdi, %12:state
 //     %14:state = x.VMOVUPSYmr [(#2)] %13:state, %11:x.vr256, %2:x.gr64
 //     %15:x.vr128 = x.VEXTRACTI128rri [0] %11:x.vr256
 //     x.RET64

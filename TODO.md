@@ -1260,10 +1260,10 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   recorded uncertainty pending measurements, not a demonstrated exclusion.
   Intel controls and limits are in `doc/benchmark_log.md` and
   `~/bench_reports_keep/codex2_unproven_losers/report.md`.
-- **Masks.** TSVC Searching-dbl: two movemask halves plus shift/or/test
-  where a k-mask test would do; Expansion s253 and nbench `DoAssignIteration`
-  use the AVX2 maskmov fallback; CrossingThresholds scalar scatter keeps many
-  carried addresses live.
+- **Masks.** TSVC Searching-dbl now tests a mask register with
+  `kortest` and blends under it, and Expansion s253 loads and stores under
+  it (item 25); CrossingThresholds scalar scatter keeps many carried
+  addresses live.
 
 ## Scheduling against a loop-carried register
 
@@ -2160,12 +2160,18 @@ for copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 `x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
 `isel/masked_memory.py:rewrite_masked_memory()` expands them lane by lane.
 ZMM pieces (doc/x86_vectors.md, "ZMM registers") cover lane-wise
-arithmetic, memory, conversions, splats, reductions and PMADDWD; a graph
-with a compare, a select, a gather, a masked access or a shuffle across
-the 256-bit halves of a 512-bit vector keeps YMM pieces: those need `k`
-masks, `vpermt2*`/`vshufi64x2` plans and EVEX gathers. A reduction reads
-the low 256 bits through `vextracti64x4 $0`, where LLVM reads the YMM
-register in place. Allocation uses
+arithmetic, memory, conversions, splats, reductions, PMADDWD and compares
+into mask registers, and masked loads and stores of 32- and 64-bit lanes
+under them; a graph with a gather or a shuffle across the 256-bit halves of
+a 512-bit vector keeps YMM pieces: those need EVEX gathers and
+`vpermt2*`/`vshufi64x2` plans, and masked accesses of byte and word lanes
+(`vmovdqu8/16` under a mask) still expand. Logic of masks (`and` of two compares) goes through their lanes,
+`vpmovm2*` and `vpand`, where `kandb` would do; a mask that an edge passes
+on is its lanes, which the block after it turns back into a mask register
+(`vpmovq2m`); the compare of a 256-bit or narrower vector still makes
+lanes, as without AVX-512. A reduction reads the low 256 bits through
+`vextracti64x4 $0`, and a lane extract the low 128 bits through
+`vextracti32x4 $0`, where LLVM reads the register in place. Allocation uses
 xmm16 to xmm31 for instructions with an EVEX form of the same operands
 (x86/evex.py, doc/x86_vectors.md "xmm16 to xmm31"), but not for block
 arguments, nor for instructions whose EVEX form has another name, and it

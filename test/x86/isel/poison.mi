@@ -58,7 +58,7 @@ func @undef_on_an_edge {
 //     x.RET64
 //     > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^then(%15:state):
-//     %16:state, %17:x.rax = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %2:x.rdi, %12:state
+//     %16:state, %17:x.rax = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %2:x.rdi, %12:state
 //     x.JMP_1
 //     > ^join %16, %17
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
