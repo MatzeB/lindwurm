@@ -5,7 +5,8 @@ computeKnownBits and ComputeNumSignBits.
 integer vector, are known zero and known one. It understands constants,
 the bitwise operations, extensions, truncation, shifts, `add`, `sub`,
 selects and PHIs; anything else is unknown. `num_sign_bits()` counts the
-top bits known to equal the sign bit. Like LLVM both stop at depth 6.
+top bits known to equal the sign bit, and follows the lanes of a
+`shufflevector` to its inputs as well. Like LLVM both stop at depth 6.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from isel.generic_ops import (
     I_Select,
     I_SExt,
     I_Shl,
+    I_ShuffleVector,
     I_Sub,
     I_Trunc,
     I_Xor,
@@ -37,7 +39,8 @@ from isel.simplify.context import (
     term_type,
 )
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
-from llvm_ir.types import IntegerType
+from llvm_ir.instructions import shuffle_mask
+from llvm_ir.types import IntegerType, VectorType
 
 MAX_DEPTH = 6
 _UNDERSTOOD = frozenset(
@@ -264,6 +267,27 @@ def num_sign_bits(term: Term, depth: int = 0) -> int:
     return max(first, from_known, 1)
 
 
+def _shuffle_sign_bits(operation: Operation, bits: int, depth: int) -> int:
+    """A lane of a shuffle is a lane of one of its inputs: the fewer sign
+    bits of the inputs its mask reads. A lane the mask leaves poison takes
+    part in nothing."""
+    operands = operation.operands
+    source = term_type(operands[0].value)
+    mask_constant = as_constant(operands[2].value)
+    if not isinstance(source, VectorType) or source.scalable or mask_constant is None:
+        return 1
+    mask = shuffle_mask(mask_constant)
+    if mask is None:
+        return 1
+    lanes = source.num_elements
+    result = bits
+    if any(index is not None and index < lanes for index in mask):
+        result = min(result, num_sign_bits(operands[0].value, depth + 1))
+    if any(index is not None and index >= lanes for index in mask):
+        result = min(result, num_sign_bits(operands[1].value, depth + 1))
+    return result
+
+
 def _operation_sign_bits(term: Term, bits: int, depth: int) -> int:
     if phi_block(term) is not None:
         values = [value for _source, value in incoming(term) if value is not term]
@@ -275,6 +299,9 @@ def _operation_sign_bits(term: Term, bits: int, depth: int) -> int:
     assert not isinstance(term, Constant)
     operation = term.owner
     name = operation.name
+    if name is I_ShuffleVector:
+        assert isinstance(operation, Operation)
+        return _shuffle_sign_bits(operation, bits, depth)
     if name not in _UNDERSTOOD:
         return 1
     assert isinstance(operation, Operation)

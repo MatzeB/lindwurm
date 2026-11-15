@@ -62,7 +62,10 @@ define void @wide_and(ptr %o, ptr %a, ptr %b, ptr %x, ptr %y, ptr %u, ptr %v) #0
 }
 
 ; Readers of both widths: neither width saves a conversion, and the mask
-; keeps the lanes of its first source, the qword compare.
+; keeps the lanes of its first source, the qword compare. Its lanes are all
+; sign bits, through the shuffles that split the widened dword mask into
+; pieces as well (`num_sign_bits()`), so the dword reader gets them through
+; `vpackssdw` and `vpermq`.
 define void @both_widths(ptr %o, ptr %o32, ptr %a, ptr %b, ptr %x, ptr %y, ptr %u, ptr %v) #0 {
   %va = load <8 x i32>, ptr %a, align 4
   %vb = load <8 x i32>, ptr %b, align 4

@@ -3,7 +3,9 @@
 // lanes that need the fewest conversions. `narrow_and` and `narrow_chain`
 // combine two dword masks with one `vandps` (the qword mask is packed for
 // the masked load anyway), `wide_and` widens the dword mask once, and
-// `both_widths` keeps the qword lanes of its first source.
+// `both_widths` keeps the qword lanes of its first source and narrows them
+// with a signed pack: the lanes of the widened dword mask, split into two
+// pieces by shuffles, are still known to be all sign bits.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -196,30 +198,25 @@ func @both_widths {
 // 	vmovups	(%rdx), %ymm0
 // 	vmovups	(%rcx), %ymm1
 // 	vmovups	(%r9), %ymm2
-// 	vmovups	32(%r9), %ymm3
 // 	vpcmpgtq	(%r8), %ymm2, %ymm2
-// 	vpcmpgtq	32(%r8), %ymm3, %ymm3
-// 	vpcmpgtd	%ymm0, %ymm1, %ymm4
-// 	vpmovsxdq	%xmm4, %ymm5
-// 	vorps	%ymm5, %ymm2, %ymm2
-// 	vextracti128	$1, %ymm4, %xmm4
-// 	vpmovsxdq	%xmm4, %ymm4
-// 	vorps	%ymm4, %ymm3, %ymm3
-// 	vpshufd	$136, %ymm2, %ymm4
-// 	vextracti128	$1, %ymm4, %xmm5
-// 	vpunpcklqdq	%xmm5, %xmm4, %xmm5
-// 	vpshufd	$136, %ymm3, %ymm4
-// 	vextracti128	$1, %ymm4, %xmm6
-// 	vpunpcklqdq	%xmm6, %xmm4, %xmm6
-// 	vinserti128	$1, %xmm6, %ymm5, %ymm4
-// 	vblendvps	%ymm4, %ymm0, %ymm1, %ymm1
+// 	vpcmpgtd	%ymm0, %ymm1, %ymm3
+// 	vpmovsxdq	%xmm3, %ymm4
+// 	vorps	%ymm4, %ymm2, %ymm2
+// 	vmovups	32(%r9), %ymm4
+// 	vpcmpgtq	32(%r8), %ymm4, %ymm4
+// 	vextracti128	$1, %ymm3, %xmm3
+// 	vpmovsxdq	%xmm3, %ymm3
+// 	vorps	%ymm3, %ymm4, %ymm4
+// 	vpackssdw	%ymm4, %ymm2, %ymm3
+// 	vpermq	$216, %ymm3, %ymm3
+// 	vblendvps	%ymm3, %ymm0, %ymm1, %ymm1
 // 	vmovups	(%rax), %ymm0
-// 	vmovups	(%r10), %ymm4
-// 	vblendvpd	%ymm2, %ymm0, %ymm4, %ymm4
+// 	vmovups	(%r10), %ymm3
+// 	vblendvpd	%ymm2, %ymm0, %ymm3, %ymm3
 // 	vmovups	32(%rax), %ymm0
 // 	vmovups	32(%r10), %ymm2
-// 	vblendvpd	%ymm3, %ymm0, %ymm2, %ymm2
-// 	vmovups	%ymm4, (%rdi)
+// 	vblendvpd	%ymm4, %ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm3, (%rdi)
 // 	vmovups	%ymm2, 32(%rdi)
 // 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
