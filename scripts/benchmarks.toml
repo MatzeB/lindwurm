@@ -1587,11 +1587,14 @@ path = "MultiSource/Benchmarks/Olden/mst"
 code_size = "medium"
 untimed = "not measured: runtime and layout sensitivity unknown"
 
+# Measured on 2026-11-15 (doc/benchmark_log.md): 44 billion cycles, no
+# difference between four code offsets beyond its spread between runs, which
+# is up to 2.5% in cycles at equal instructions. A fifth of its cycles wait
+# for memory, and that wait is what varies.
 [[benchmark]]
 path = "MultiSource/Benchmarks/PAQ8p"
 profile_processes = true
 code_size = "medium"
-untimed = "not measured: runtime and layout sensitivity unknown"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/TimberWolfMC"
