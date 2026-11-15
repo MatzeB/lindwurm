@@ -1061,18 +1061,30 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   packing, narrow-lane preparation) and PAQ8p `Mixer::p` (widen, multiply,
   pack expansion): native 512-bit arithmetic and memory legalization where
   the target has it, not spills alone.
-- **ReedSolomon vector-mask round trip, medium effort.** Intel controls
-  confirm that `rsdec_204` widens an already packed predicate, combines it
-  with a wide mask and packs it again. A direct AND of the two existing
-  packed masks recovers the cycle loss with all other code addresses fixed.
-  Combine the mask conversions with lane-order and poison/freeze coverage;
-  do not undo the scalar multiply combine, whose equal-layout control loses.
-- **SIBsim4 packed/scalar boundary, medium effort.** In `link_msps`, llpc
-  loads a pair into XMM and extracts both scalar fields before rejecting
-  guards. Keeping the pair in a GPR and entering vector arithmetic only
-  after acceptance recovers part of the Intel loss with equal layout.
-  Packed subtract/absolute value already exists. The residual is unproven;
-  assess mixed-use profitability rather than changing register allocation.
+- **Mask widths: what the conversion count leaves, small effort.**
+  ReedSolomon's round trip is gone: a mask made from masks takes the lane
+  width with the fewest conversions (`_settle_widths()`,
+  doc/vector_legalization.md). Left: masks that no compare or truncation
+  feeds keep 32-bit lanes whatever their readers take, because byte lanes
+  inserted one by one legalize worse than dword lanes truncated
+  (`llvm.smul.with.overflow.v2i64` with its flags stored as bytes, 13
+  instructions more); and the count treats every conversion alike, though
+  a qword mask of eight lanes is two registers and a narrowing two
+  instructions, a widening three. Do not undo the scalar multiply combine
+  in `rsdec_204`, whose equal-layout control loses.
+- **SIBsim4: the pair's vector load on every iteration, medium effort.**
+  `link_msps` now reads both fields of its `<2 x i32>` with scalar loads
+  for the rejecting guards (isel/extracted_lanes.py). The vector load of
+  the pair still runs in the hot block, for the subtraction on the few
+  iterations that pass. Sinking it there is load sinking for a dynamic
+  address past a join: the accepted block is no successor of the load's
+  block, and `sink_guarded_loads()` takes fixed globals into unique-entry
+  successors only (doc/placement.md). Here the address is live at the
+  destination anyway (it reads `20(%rbx)` there), which would be the
+  profitability rule: no address lifetime grows. It needs the state-merge
+  proof that pass leaves out. llc keeps the pair in a general register and
+  moves it to XMM on acceptance; with the fields in memory that is no
+  better than a second load.
 - **8b10b branch structure and placement, medium investigation.** Intel
   reproduces the cycle loss with near-equal instruction counts. Duplicating
   the second bit test by predecessor, with or without removing the join
@@ -1080,7 +1092,17 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   regresses another. Keep that regression visible: precise predictor
   aliasing/history versus frontend effects and the residual remain open.
   Profile-aware tail duplication needs address sweeps and LBR evidence;
-  the current controls do not justify a default-on policy.
+  the current controls do not justify a default-on policy. What llc does
+  in `calc`: its tail duplication before register allocation copies the
+  join between the two table tests, a store, a `test` and the conditional
+  branch, into both predecessors (three instructions, within the four of
+  `-O3`), and layout then lets each copy fall into one of the two
+  successors. Ours copies returns before allocation and two-instruction
+  blocks that jump on after layout (doc/tail_duplication.md, "Not done":
+  conditional tails). Copying this join needs its block arguments repaired
+  in both successors and a layout that uses the two copies, and our join
+  has five instructions, since placement hoists the `and` with 29 that
+  both successors share into it.
 - **siod and enc-3des: Genoa losses do not reproduce as stable Intel
   aggregate losses.** siod changes sign across offsets, while enc-3des
   stays near parity despite extra instructions. Keep siod's timing
