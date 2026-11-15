@@ -193,6 +193,45 @@ stopped after transfer already contains the never-taken exits and resumes at
 `x86_rewrite_libcalls`. Standalone MIR parsing leaves its input CFG as
 written.
 
+## The x86 pipeline
+
+`pipeline_stages()` runs, after parsing (`cg_test.py --list-passes` prints the
+names): `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
+[`x86_rewrite_libcalls` → `duplicate_returns_for_tail_calls` →
+`x86_rewrite_memory_calls`] → `legalize_x86_vectors` →
+[`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
+`lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
+[`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations` → `sink_guarded_loads`], then:
+
+`x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
+`x86_split_critical_edges` → `x86_duplicate_return_blocks` → `x86_place_operations` →
+`x86_convert_cmovs` →
+`x86_schedule` → `widen_setcc` →
+`x86_allocate_registers` → `x86_reconstruct_stack_contents` →
+`hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_duplicate_indirect_branches` → `x86_late_combine` →
+`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
+`x86_break_false_dependencies` → `x86_use_evex_forms`] → `x86_emit_function`
+
+The passes in brackets are merged passes, whose result is checked once,
+after the last of them (below); every other MIR pass result is checked by
+`check_function()` from `mir/verify.py`.
+
+`llvm2mir` separates ordinary, builtin and inline-assembly calls (including
+explicit builtin/assembly branch-call kinds), and normalizes infinite loops
+before returning; there is no separate normalization stage. The two stages
+in `x86/isel/call_rewrites.py` use `isel/rewrite.py:rewrite_calls` with
+separate registries: scalar libcalls then memcmp, followed by tail-return duplication,
+then memory intrinsics and masked accesses. Return duplication sees the cold
+sqrt calls and tail memory calls before expansion. Unread-load removal remains
+separate. `isel/rewrite.py` supplies ordered operation/callee rules
+and their runners, `apply_rewrites()` with optional whole-function fixpoint
+scans among them; `lower_x86_mir` runs `rewrite_generic_mir` with
+`x86_rewrites(policy)`, x86's lowering rules and the generic `R_*` rules
+in one registry (`rewrites_of()`), and the rule bodies build with
+`isel/rewrite_utils.py`. After whole-word memory and slice combining,
+`lower_x86_mir` runs the target's free-width demotion and its cast/comparison
+cleanup in a final fixpoint before instruction selection.
+
 ## Order before selection
 
 `pipeline_stages()` in `x86/passes.py` fixes the order of the MIR passes before
@@ -230,3 +269,81 @@ vectors wider than a register stay legitimately at function and call
 boundaries and in the values that feed them. `lower_to_x86()` lacked
 `lower_wide_integers` until that check found it; it still omits
 `cse_constants`. Building both pipelines from one list would end that drift.
+
+## After selection
+
+The surrounding passes and callee-save value model make allocation tractable:
+
+- **Critical edge splitting** gives each critical edge its own block. A
+  terminator with two targets otherwise has to set up both targets' block
+  arguments before branching, and those copies collide. It runs before placement, so a value
+  used on one edge only can sink into that edge's block. The algorithm is in
+  `ir/critical_edges.py`; `mir/critical_edges.py` supplies block naming, and
+  callers add jump instructions to the returned blocks.
+  `split_edge()` is usable on a single edge. After allocation, conflicting
+  transfers on noncritical edges also get a private block: even a destination
+  with one predecessor can need registers its sibling still reads.
+- **Code placement** decides the block of every operation that is free to
+  move: up to the deepest definition among its operands, CSE over the whole
+  function, then down to the cheapest block above all uses. Optional bounded
+  demand placement (disabled by default) may make copies on alternative paths
+  when that reduces execution frequency, with the single-definition result as
+  fallback. Instruction selection therefore need not care where it puts a
+  constant. Whatever threads state is pinned. A target can pass a `CSEPolicy`
+  that says which different instructions compute the same. An earlier generic
+  constant CSE pass shares scalar constants and globals before switch lowering.
+- **Cmov conversion** (`x86/cmov_conversion.py`, LLVM's X86CmovConversion)
+  turns CMOV groups of innermost loops into branches where that shortens the
+  loop's critical path by enough to pay for some mispredictions. It runs
+  after placement, whose CSE gives the CMOVs of one comparison one flags
+  value, and keeps critical edges split.
+- **Scheduling** orders each block for low register pressure with libfirm's
+  Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
+  block argument before computing the next one, and repairs flag lifetimes;
+  the pressure scheduler (`scheduler/pressure.py`) then reorders that result
+  by tracked liveness per register bank.
+- **Callee-saved registers** arrive as fixed-register entry arguments and feed
+  fixed-register operands on every return. They are ordinary SSA values: the
+  allocator spills them under pressure, carries their stack slots across
+  blocks, and reloads them into their original registers at the return.
+  A spill slot that only ever holds such a value becomes a push in the
+  prologue and pops in the epilogues (`x86/callee_saves.py`).
+- **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
+  a split edge block move in front of the predecessor's branch where that is
+  free to do, so that block layout can forward the emptied block.
+- **Frame layout** assigns rsp-relative offsets to the stack objects that
+  spilling created, decides which callee-saved registers the prologue pushes
+  (their slots go at the top of the frame), and the `sub rsp` for the rest.
+  Private spill slots and proven direct-access locals with noninterfering
+  contents share offsets by default;
+  `--no-stack-coloring` disables sharing in `cg_test.py` and `llpc`.
+  The most frequently accessed bytes go nearest the addressing register,
+  for one-byte displacements.
+- **Prologue/epilogue lowering** replaces `FrameSetup` with the pushes and a
+  `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
+  removing the spills and reloads they replace. With a frame pointer, RBP is
+  pushed first and set from RSP before other saves; the final epilogue pop
+  restores it. Dynamic-stack teardown finds the pushes from RBP. Their RSP,
+  EFLAGS, and state values participate in normal MIR verification and costing.
+- **Tail duplication** (`scheduler/tail_duplication.py`, LLVM's
+  TailDuplicator) copies small blocks that return into the predecessors
+  that jump to them: right after critical edge splitting the joins of
+  values, so each path returns its own values without join copies, and
+  again after the epilogue is in place, any return of at most two
+  instructions. After block layout, a jump to a block of two instructions
+  that jumps on, where layout left the jump taken, takes a copy of it.
+- **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
+  runs after frame layout as an in-place pass. It reorders the function blocks,
+  rewrites forwarding edges and their arguments, removes unreachable and safe
+  jump-only blocks, and sets `BLOCKS_LAYOUTED`. The emitter consumes that order
+  and inverts a conditional branch whose taken target comes next. Cost estimates
+  discount fallthroughs only once the property is set. Layout also aligns hot
+  loop blocks that are mostly entered by a jump, as LLVM does, through
+  `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
+- **False dependencies** (`scheduler/false_dependencies.py`, LLVM's
+  BreakFalseDeps) run last but one: an instruction writing only part of its
+  register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
+  register was written less than 64 instructions before on some path.
+- **EVEX registers** (`x86/evex.py`): on AVX-512 targets the operands of
+  instructions with an EVEX form may take xmm16 to xmm31 in allocation, and
+  the instructions given one of those take their EVEX opcodes last.
