@@ -1,0 +1,227 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// mask_widths.ll: a mask made from a qword and a dword compare takes the
+// lanes that need the fewest conversions. `narrow_and` and `narrow_chain`
+// combine two dword masks with one `vandps` (the qword mask is packed for
+// the masked load anyway), `wide_and` widens the dword mask once, and
+// `both_widths` keeps the qword lanes of its first source.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i32> @llvm.masked.load.v8i32.p0(ptr, <8 x i1>, <8 x i32>)
+declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, <8 x i1>)
+declare void @narrow_and(ptr, ptr, ptr, ptr) #0
+declare void @narrow_chain(ptr, ptr, ptr, ptr) #0
+declare void @wide_and(ptr, ptr, ptr, ptr, ptr, ptr, ptr) #0
+declare void @both_widths(ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @narrow_and {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %indexes:llvm<ptr>, %lasts:llvm<ptr>, %steps:llvm<ptr>):
+    %index:llvm<<8 x i64>>, %1:state = g.load [align=8] %indexes, %0
+    %last:llvm<<8 x i64>>, %2:state = g.load [align=8] %lasts, %0
+    %step:llvm<<8 x i32>>, %3:state = g.load [align=4] %steps, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %active:llvm<<8 x i1>> = g.icmp [pred=$g.ule] %index, %last
+    %5:llvm<<8 x i32>> = g.poison
+    %old:llvm<<8 x i32>>, %6:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=4, is_string=false)), (), ()), callee_name="llvm.masked.load.v8i32.p0", function_type=llvm<"<8 x i32> (ptr, <8 x i1>, <8 x i32>)">] %p, %active, %5, %4
+    %new:llvm<<8 x i32>> = g.add %old, %step
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %old, %7
+    %8:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %both:llvm<<8 x i1>> = g.select %active, %valid, %8
+    %9:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=4, is_string=false)), ()), callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, <8 x i1>)">] %new, %p, %both, %6
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// narrow_and:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	.Lconst.narrow_and.v256.8000000000000000800000000000000080000000000000008000000000000000(%rip), %ymm2
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm3
+// 	vxorps	%ymm2, %ymm3, %ymm3
+// 	vpcmpgtq	%ymm3, %ymm0, %ymm0
+// 	vmovups	32(%rdx), %ymm3
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm3, %ymm3
+// 	vpcmpgtq	%ymm3, %ymm1, %ymm1
+// 	vmovups	(%rcx), %ymm2
+// 	vpcmpeqd	%ymm3, %ymm3, %ymm3
+// 	vxorps	%ymm3, %ymm0, %ymm0
+// 	vxorps	%ymm3, %ymm1, %ymm1
+// 	vpackssdw	%ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpmaskmovd	(%rdi), %ymm0, %ymm1
+// 	vpaddd	%ymm2, %ymm1, %ymm2
+// 	vpcmpeqd	%ymm3, %ymm1, %ymm1
+// 	vxorps	%ymm3, %ymm1, %ymm1
+// 	vandps	%ymm1, %ymm0, %ymm0
+// 	vpmaskmovd	%ymm2, %ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.narrow_and.v256.8000000000000000800000000000000080000000000000008000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// ```
+func @narrow_chain {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %indexes:llvm<ptr>, %lasts:llvm<ptr>, %steps:llvm<ptr>):
+    %index:llvm<<8 x i64>>, %1:state = g.load [align=8] %indexes, %0
+    %last:llvm<<8 x i64>>, %2:state = g.load [align=8] %lasts, %0
+    %step:llvm<<8 x i32>>, %3:state = g.load [align=4] %steps, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %active:llvm<<8 x i1>> = g.icmp [pred=$g.ule] %index, %last
+    %5:llvm<<8 x i32>> = g.poison
+    %old:llvm<<8 x i32>>, %6:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=4, is_string=false)), (), ()), callee_name="llvm.masked.load.v8i32.p0", function_type=llvm<"<8 x i32> (ptr, <8 x i1>, <8 x i32>)">] %p, %active, %5, %4
+    %new:llvm<<8 x i32>> = g.add %old, %step
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %old, %7
+    %both:llvm<<8 x i1>> = g.and %active, %valid
+    %frozen:llvm<<8 x i1>> = g.freeze %both
+    %8:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=4, is_string=false)), ()), callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, <8 x i1>)">] %new, %p, %frozen, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// narrow_chain:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	.Lconst.narrow_chain.v256.8000000000000000800000000000000080000000000000008000000000000000(%rip), %ymm2
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm3
+// 	vxorps	%ymm2, %ymm3, %ymm3
+// 	vpcmpgtq	%ymm3, %ymm0, %ymm0
+// 	vmovups	32(%rdx), %ymm3
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm3, %ymm3
+// 	vpcmpgtq	%ymm3, %ymm1, %ymm1
+// 	vmovups	(%rcx), %ymm2
+// 	vpcmpeqd	%ymm3, %ymm3, %ymm3
+// 	vxorps	%ymm3, %ymm0, %ymm0
+// 	vxorps	%ymm3, %ymm1, %ymm1
+// 	vpackssdw	%ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpmaskmovd	(%rdi), %ymm0, %ymm1
+// 	vpaddd	%ymm2, %ymm1, %ymm2
+// 	vpcmpeqd	%ymm3, %ymm1, %ymm1
+// 	vxorps	%ymm3, %ymm1, %ymm1
+// 	vandps	%ymm1, %ymm0, %ymm0
+// 	vpmaskmovd	%ymm2, %ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.narrow_chain.v256.8000000000000000800000000000000080000000000000008000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// ```
+func @wide_and {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %u:llvm<ptr>, %v:llvm<ptr>):
+    %va:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
+    %vb:llvm<<8 x i32>>, %2:state = g.load [align=4] %b, %0
+    %vx:llvm<<8 x i64>>, %3:state = g.load [align=8] %x, %0
+    %vy:llvm<<8 x i64>>, %4:state = g.load [align=8] %y, %0
+    %vu:llvm<<8 x i64>>, %5:state = g.load [align=8] %u, %0
+    %vv:llvm<<8 x i64>>, %6:state = g.load [align=8] %v, %0
+    %7:state = g.state_join %1:state, %2:state, %3:state, %4:state, %5:state, %6:state
+    %narrow:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %va, %vb
+    %wide:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %vx, %vy
+    %both:llvm<<8 x i1>> = g.and %narrow, %wide
+    %r:llvm<<8 x i64>> = g.select %both, %vu, %vv
+    %8:state = g.store [align=8] %r, %o, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// wide_and:
+// 	movq	8(%rsp), %rax
+// 	vmovups	(%rdx), %ymm0
+// 	vpcmpgtd	(%rsi), %ymm0, %ymm0
+// 	vmovups	(%r8), %ymm1
+// 	vpcmpgtq	(%rcx), %ymm1, %ymm1
+// 	vpmovsxdq	%xmm0, %ymm2
+// 	vandps	%ymm1, %ymm2, %ymm2
+// 	vmovups	(%r9), %ymm1
+// 	vmovups	(%rax), %ymm3
+// 	vblendvpd	%ymm2, %ymm1, %ymm3, %ymm3
+// 	vmovups	32(%r8), %ymm1
+// 	vpcmpgtq	32(%rcx), %ymm1, %ymm1
+// 	vmovups	32(%r9), %ymm2
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpmovsxdq	%xmm0, %ymm0
+// 	vandps	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rax), %ymm1
+// 	vblendvpd	%ymm0, %ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm3, (%rdi)
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @both_widths {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %o:llvm<ptr>, %o32:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %u:llvm<ptr>, %v:llvm<ptr>):
+    %va:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
+    %vb:llvm<<8 x i32>>, %2:state = g.load [align=4] %b, %0
+    %vx:llvm<<8 x i64>>, %3:state = g.load [align=8] %x, %0
+    %vy:llvm<<8 x i64>>, %4:state = g.load [align=8] %y, %0
+    %vu:llvm<<8 x i64>>, %5:state = g.load [align=8] %u, %0
+    %vv:llvm<<8 x i64>>, %6:state = g.load [align=8] %v, %0
+    %7:state = g.state_join %1:state, %2:state, %3:state, %4:state, %5:state, %6:state
+    %wide:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %vx, %vy
+    %narrow:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %va, %vb
+    %both:llvm<<8 x i1>> = g.or %wide, %narrow
+    %r:llvm<<8 x i64>> = g.select %both, %vu, %vv
+    %8:state = g.store [align=8] %r, %o, %7
+    %r32:llvm<<8 x i32>> = g.select %both, %va, %vb
+    %9:state = g.store [align=4] %r32, %o32, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// both_widths:
+// 	movq	8(%rsp), %rax
+// 	movq	16(%rsp), %r10
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	(%rcx), %ymm1
+// 	vmovups	(%r9), %ymm2
+// 	vmovups	32(%r9), %ymm3
+// 	vpcmpgtq	(%r8), %ymm2, %ymm2
+// 	vpcmpgtq	32(%r8), %ymm3, %ymm3
+// 	vpcmpgtd	%ymm0, %ymm1, %ymm4
+// 	vpmovsxdq	%xmm4, %ymm5
+// 	vorps	%ymm5, %ymm2, %ymm2
+// 	vextracti128	$1, %ymm4, %xmm4
+// 	vpmovsxdq	%xmm4, %ymm4
+// 	vorps	%ymm4, %ymm3, %ymm3
+// 	vpshufd	$136, %ymm2, %ymm4
+// 	vextracti128	$1, %ymm4, %xmm5
+// 	vpunpcklqdq	%xmm5, %xmm4, %xmm5
+// 	vpshufd	$136, %ymm3, %ymm4
+// 	vextracti128	$1, %ymm4, %xmm6
+// 	vpunpcklqdq	%xmm6, %xmm4, %xmm6
+// 	vinserti128	$1, %xmm6, %ymm5, %ymm4
+// 	vblendvps	%ymm4, %ymm0, %ymm1, %ymm1
+// 	vmovups	(%rax), %ymm0
+// 	vmovups	(%r10), %ymm4
+// 	vblendvpd	%ymm2, %ymm0, %ymm4, %ymm4
+// 	vmovups	32(%rax), %ymm0
+// 	vmovups	32(%r10), %ymm2
+// 	vblendvpd	%ymm3, %ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm4, (%rdi)
+// 	vmovups	%ymm2, 32(%rdi)
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```

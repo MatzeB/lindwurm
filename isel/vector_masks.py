@@ -25,6 +25,9 @@ reads one of its masks has an integer form:
   then reads the mask at the data's lane width (`set_masked_mask()`).
 
 Masks of different widths meet through integer `sext`/`trunc` of the masks.
+A mask made from masks of different widths takes the width that needs the
+fewest such conversions, counting the widths its readers take it at
+(`_settle_widths()`); without a difference, that of its first source.
 A select under a constant mask takes the operand where all lanes agree, else
 blends under the mask as an integer constant. Each group is decided on its
 own. Groups with anything else stay `<N x i1>`, as do those with a mask in
@@ -419,6 +422,150 @@ def _widths(ctx: _Context, group: list[Value]) -> None:
     for value in group:
         # Only constants and masks without a compare: any width does.
         ctx.width.setdefault(value, 32)
+    _settle_widths(ctx, group)
+
+
+def _read_width(ctx: _Context, user: Operation) -> int | None:
+    """The lane width at which `user`, which makes no mask, reads one
+    (`_read()`); `None` where it takes the mask's sign bits at any width."""
+    name = user.name
+    if name is ops.I_BuiltinCall:
+        if masked_kind(user) is None:
+            return None
+        *_, typ = masked_parts(user)
+        return _data_bits(ctx, typ)
+    if name in (ops.I_Select, ops.I_ZExt, ops.I_SExt):
+        typ = g.value_type(user.results[0])
+        assert isinstance(typ, VectorType)
+        return _element_bits(typ.element_type)
+    return None
+
+
+def _settle_widths(ctx: _Context, group: list[Value]) -> None:
+    """Give the masks made from masks the lane widths that need the fewest
+    conversions.
+
+    `_widths()` gave each the width of its first source. A mask of 64-bit
+    compares combined with one of 32-bit compares for a masked store of
+    32-bit lanes would so be widened, combined and narrowed again, where
+    the narrowed first mask, which a masked load reads anyway, combines
+    with the second as it is. Conversions are counted as `_mask()` makes
+    them, one for each mask and width (`_conversions()`). First the masks
+    that mask operations join take one width together, then single masks
+    change theirs, each time only where that leaves strictly fewer
+    conversions, and to the narrowest such width: fewer pieces carry it.
+
+    Masks that no compare or truncation feeds, lanes inserted one by one or
+    constants, keep the default width: no mask arrives in lanes of its own
+    there, and what building byte lanes from scalars costs is not a count
+    of conversions."""
+    members = set(group)
+    made = [
+        value
+        for value in group
+        if isinstance(value.owner, Block)
+        or (
+            isinstance(value.owner, Operation)
+            and value.owner.name not in (ops.I_ICmp, ops.I_FCmp, ops.I_Trunc)
+        )
+    ]
+    if not made:
+        return
+    sources: dict[Value, list[Value]] = {}
+    for value in made:
+        owner = value.owner
+        if isinstance(owner, Block):
+            passed = [edge.operands[value.number].value for edge in owner.ins]
+        else:
+            assert isinstance(owner, Operation)
+            passed = [operand.value for operand in owner.operands]
+        sources[value] = list(dict.fromkeys(v for v in passed if v in members))
+    # The widths at which readers that make no mask take each mask.
+    taken: dict[Value, set[int]] = {}
+    for value in group:
+        widths: set[int] = set()
+        for use in value.uses:
+            if isinstance(use, BlockEdgeOperand):
+                continue
+            assert isinstance(use, OpOperand)
+            user = use.owner
+            if any(result in members for result in user.results):
+                continue
+            width = _read_width(ctx, user)
+            if width is not None:
+                widths.add(width)
+        taken[value] = widths
+    candidates = sorted({ctx.width[value] for value in group}.union(*taken.values()))
+    if len(candidates) < 2:
+        return
+    best = _conversions(ctx, sources, taken)
+    # The made masks that are sources of one another go together.
+    cluster_of: dict[Value, list[Value]] = {}
+    clusters: list[list[Value]] = []
+    for value in made:
+        cluster_of[value] = [value]
+        clusters.append(cluster_of[value])
+    for value in made:
+        for source in sources[value]:
+            other = cluster_of.get(source)
+            mine = cluster_of[value]
+            if other is not None and other is not mine:
+                other.extend(mine)
+                for member in mine:
+                    cluster_of[member] = other
+                mine.clear()
+    # Those with a source of a width of its own: a compare or a truncation.
+    settled = [
+        cluster
+        for cluster in clusters
+        if any(
+            source not in cluster_of for value in cluster for source in sources[value]
+        )
+    ]
+    for cluster in settled:
+        chosen = [ctx.width[value] for value in cluster]
+        for width in candidates:
+            for value in cluster:
+                ctx.width[value] = width
+            count = _conversions(ctx, sources, taken)
+            if count < best:
+                best, chosen = count, [width] * len(cluster)
+        for value, width in zip(cluster, chosen, strict=True):
+            ctx.width[value] = width
+    changed = True
+    while changed:
+        changed = False
+        for value in (value for cluster in settled for value in cluster):
+            chosen_width = ctx.width[value]
+            for width in candidates:
+                ctx.width[value] = width
+                count = _conversions(ctx, sources, taken)
+                if count < best:
+                    best, chosen_width, changed = count, width, True
+            ctx.width[value] = chosen_width
+
+
+def _conversions(
+    ctx: _Context,
+    sources: dict[Value, list[Value]],
+    taken: dict[Value, set[int]],
+) -> int:
+    """How many conversions of masks to other lane widths the widths of
+    `ctx` need: of the sources of each mask made from masks to its width,
+    and of each mask to the widths its readers take it at. Readers share
+    the conversion of a mask to a width."""
+    converted: set[tuple[Value, int]] = set()
+    for value, widths in taken.items():
+        own = ctx.width[value]
+        for width in widths:
+            if width != own:
+                converted.add((value, width))
+    for value, passed in sources.items():
+        width = ctx.width[value]
+        for source in passed:
+            if ctx.width[source] != width:
+                converted.add((source, width))
+    return len(converted)
 
 
 def _emit(

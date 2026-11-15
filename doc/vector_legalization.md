@@ -162,9 +162,17 @@ Masks are the one type whose promotion depends on what makes them. LLVM
 promotes by type and converts at each compare; we keep what
 `isel/vector_masks.py` does, which saves those conversions: a mask
 takes the lane width of its compare (`MaskTarget.compare_width()`), and
-masks joined by mask operations agree on one width
-(`isel/vector_masks.py`'s groups). That stays a pre-pass, deciding each
-group on its own (step 8). A group stays `<N x i1>` where it has an
+a mask made from other masks the width that needs the fewest conversions
+between widths (`_settle_widths()`): each `sext` or `trunc` of a mask
+counts once, whether a source has to be converted for the mask or the mask
+for a reader, and a conversion that a reader needs anyway is free for
+everyone else. The tail mask of a folded loop over qword indices, combined
+with a compare of the dwords a masked load read under it, so stays in
+dword lanes for the masked store that follows, rather than being widened
+for the `and` and narrowed again. Without a difference in that count a
+mask keeps the width of its first source, and masks that no compare or
+truncation feeds keep the default of 32 bits. That stays a pre-pass,
+deciding each group on its own (step 8). A group stays `<N x i1>` where it has an
 operation without an integer form, or where its compares' lanes are only
 extracted and nothing else in the graph is promoted, and where what its
 data readers make goes only to operations that unroll; vector
