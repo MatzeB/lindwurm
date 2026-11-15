@@ -133,6 +133,12 @@ DEBUG = False
 #   block that has it, or an argument sharing its slot, in memory stores it
 #   on the edge, rather than recording that the slot is needed there and
 #   leaving the store to deferred placement (reconcile_edge()).
+# - entry-header-budget: an argument of a loop header that the header
+#   block does not read gets no register once the values admitted before
+#   it fill what the header's own peak demand leaves; it is exchanged with
+#   a dormant resident or enters in memory, like one only needed after the
+#   loop (_entry_state()). Otherwise the header turns it out before its
+#   first read, and every back edge brings it back into the register.
 # - join-hint-any-edge: the register a loop header holds a value in is
 #   withheld from the join that feeds it wherever another argument of the
 #   join arrives in that register on any allocated edge, not only where
@@ -157,6 +163,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "keep-filled-stores",
         "store-on-edges",
         "join-hint-any-edge",
+        "entry-header-budget",
     }
 )
 
@@ -494,6 +501,10 @@ class RegAllocContext:
     # Each loop's peak demand per pressure bank, its nested loops included,
     # measured before allocation starts (libfirm's beloopana).
     loop_pressure: dict[Loop[Block], dict[str, int]] = field(
+        default_factory=dict, repr=False
+    )
+    # A loop header's own peak demand per pressure bank.
+    header_pressure: dict[Block, dict[str, int]] = field(
         default_factory=dict, repr=False
     )
     # Header arguments standing in for a value throughout a loop. They hold
@@ -1380,6 +1391,12 @@ def _prepare_loop_costs(
                 )
                 for bank in ctx.pressure_banks
             }
+            header = loop.members[0]
+            if isinstance(header, Block):
+                ctx.header_pressure[header] = {
+                    bank.name: pressure.blocks[header][bank.name].count
+                    for bank in ctx.pressure_banks
+                }
     # Once the outer loops' uses are known too (_has_room()), and inner
     # loops first: a value's first loop is the innermost one around it
     # (_assign_results()).
@@ -4018,7 +4035,14 @@ def _entry_state(
             continue
         assert isinstance(argument_type, RegisterClassResult)
         banks = [bank for bank in ctx.pressure_banks if bank.domain(argument.type)]
-        if loop_entry and not budgets.fits(banks, next_uses, argument):
+        if loop_entry and not (
+            budgets.fits(banks, next_uses, argument)
+            and (
+                budgets.header_fits(banks)
+                or argument.owner is not block
+                or _read_in_block(block, argument)
+            )
+        ):
             # A dormant resident's register leaves the loop's pressure as it
             # is: trade it where turning that value out costs less.
             exchanged = _exchange_dormant_live_in(
@@ -4636,6 +4660,12 @@ def _loop_entry_order(
 @dataclass(slots=True)
 class LoopEntryBudget:
     remaining: dict[str, int]
+    # What the header block's own peak leaves for the values that enter
+    # (experiment entry-header-budget).
+    header: dict[str, int] = field(default_factory=dict)
+
+    def header_fits(self, banks: list[PressureBank]) -> bool:
+        return all(self.header.get(bank.name, 1) > 0 for bank in banks)
 
     def fits(
         self, banks: list[PressureBank], next_uses: FlowCursor, value: Value
@@ -4647,6 +4677,16 @@ class LoopEntryBudget:
     def consume(self, banks: list[PressureBank]) -> None:
         for bank in banks:
             self.remaining[bank.name] -= 1
+            if bank.name in self.header:
+                self.header[bank.name] -= 1
+
+
+def _read_in_block(block: Block, value: Value) -> bool:
+    """Whether an operation of `block` reads `value`."""
+    for use in value.uses:
+        if isinstance(use, OpOperand) and use.owner.block is block:
+            return True
+    return False
 
 
 def _loop_entry_budgets(
@@ -4668,6 +4708,9 @@ def _loop_entry_budgets(
         )
         internal = max(0, peak.get(bank.name, 0) - incoming)
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
+        if "entry-header-budget" in ctx.experiments and block in ctx.header_pressure:
+            local = max(0, ctx.header_pressure[block][bank.name] - incoming)
+            budgets.header[bank.name] = max(0, len(bank.registers) - local)
     return budgets
 
 
