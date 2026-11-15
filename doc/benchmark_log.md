@@ -79,6 +79,22 @@ With that measured, `scripts/benchmarks.toml` times paq8p (d065eedd): about
 ten seconds a run, and differences under 1.5% are not resolvable with
 three runs.
 
+Address randomization is not what varies. The same binary, eight runs as
+it is timed (`randomize_va_space` 2) alternating with eight under
+`setarch -R`, load 0.8 to 1.3
+(`~/bench_reports_keep/fable52_codex2_leads/paq8p-aslr`):
+
+| | Median cycles | Lowest | Highest |
+|---|---:|---:|---:|
+| randomized | 44,284M | 44,243M | 44,545M |
+| fixed addresses | 44,324M | 44,188M | 46,238M |
+
+The medians are 0.09% apart. The fixed runs spread no less: 0.9% without
+the one run at 46,238M, against 0.7% randomized, and that one run has 5%
+more stall cycles on cache misses at the same number of misses, like the
+slow runs above. Stall cycles on third-level misses have the same median
+within 0.4%.
+
 ## 2026-11-15 18:26 UTC: mask widths and the one-word pair load (ReedSolomon, SIBsim4)
 
 Branch `fable52_codex2_leads` 9b6e4d83 against main 9b78086c, Core i5-1340P
