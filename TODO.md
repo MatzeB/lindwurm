@@ -39,29 +39,14 @@ evidence and the separate `_sre` build blocker.
   opcode, llpc copies the shifted argument through one register and uses
   another temporary to exchange the argument and Python-stack-pointer
   assignments. llc decodes into its persistent argument register and reloads
-  the Python stack pointer directly into its persistent register. Do not
-  apply an assembly text peephole that ignores live edge values or the
-  high bits of partial-register writes. The cause (doc/benchmark_log.md,
-  2026-11-14, "a constant's definitions"): the handler tails pass their
-  values to the latch all handlers jump to, a join without an entry state
-  while they are allocated, and the loop header's registers reach its
-  arguments only through `_allocated_header_preferences()`, which
-  `_join_register_conflicts()` empties as soon as one allocated edge
-  brings another argument in the wanted register. That guard is meant for
-  the small joins whose arguments take the registers their values arrive
-  in; among the latch's hundreds of edges one always deviates, and the
-  tails then take free registers in their fixed order, right or wrong by
-  which registers the header happens to hold. With the hint kept for that
-  join the store of two locals that the unpack workloads run loses its
-  exchange, and the function 15% to 30% of the moves in front of its
-  jumps to the latch. Next: an experiment that keeps the hint where the join
-  does not choose among incoming registers (or weighs the deviating edges
-  by frequency), with the ledger; the PGO and ThinLTO build is the one to
-  watch, where the placement of constants moved the header's registers
-  and unpack-list and unpack-tuple lost 5% by this. The experiments
-  `join-hint-plurality` and `join-hint-claims` do that
-  (doc/regalloc_ideas.md, "Dispatch latch"; first counts in
-  doc/benchmark_log.md, 2026-11-14); the ledger decides between them.
+  the Python stack pointer directly into its persistent register. Done
+  2026-11-15: the handler tails pass their values to the latch all
+  handlers jump to, and the loop header's registers did not reach the
+  latch's arguments once one of its hundreds of edges brought another
+  argument in the wanted register. The join now withholds a register
+  only for the argument it is expected to hold there
+  (doc/regalloc_ideas.md, "Dispatch latch"; doc/benchmark_log.md,
+  2026-11-14 and 2026-11-15).
 - **Jump handlers exchange the instruction pointer and the argument,
   small to medium effort.** With the header's registers at the tails,
   the handlers that jump still end in three moves: the next instruction

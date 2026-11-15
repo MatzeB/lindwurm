@@ -74,6 +74,73 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 01:08 UTC: ledger of the join hints, `join-hint-claims` the default
+
+The rest of the ledger of the entry of 2026-11-14 22:29 below ("the
+dispatch header's registers at the handler tails"), same setup and
+snapshot (1bd62917, counts only, no timing), and the switch of the
+default. `~/bench_reports_keep/fable52_latch_hints` has the scripts and
+JSON.
+
+| Suite | Default | plurality | claims |
+|---|---:|---:|---:|
+| CPython, PGO and ThinLTO, 26 | 163,621,975,221 | -3.897% | -3.988% |
+| CPython, plain, 26 | 180,815,544,682 | -1.292% | -1.281% |
+| SPEC 2006 subset, train, 11 | 542,958,934,823 | -14 | -170,851 |
+| zstd (4) and function kernels (39) | 1,259,975,588,381 | 0 | 0 |
+| Test suite, default set, 126 | 1,055,090,988,007 | 0 | 0 |
+| Test suite, every size, 290 | 2,238,672,113,906 | not run | -1,772,209 |
+
+No program of any suite fails its check under either. No program rises
+by 0.3%; the largest rise of a program is CPython's regex_dna without a
+profile, +0.09% under `join-hint-claims`.
+
+Every function that rises under `join-hint-claims`, summed over the
+workloads of its suite:
+
+- CPython, plain: `sre_ucs1_match` +11,630,064 (+0.09%), all of it
+  register moves: +37.9M in regex_dna and -25.8M in regex_effbot. The
+  matcher is a dispatch loop too, and a join of it now holds a value in
+  the header's register that the arms of one workload's patterns bring
+  elsewhere and those of the other's bring there. `_PyObject_Free`
+  +131,250 (+0.01%), `_Py_dict_lookup` +23,244, and 20 more functions
+  with under 10,000 each; 27 functions fall, the evaluator by
+  2,316,179,316 (-3.46%), `tok_get_normal_mode` -10.0M (-1.19%),
+  `optimize_load_fast` -1.6M (-1.45%).
+- CPython, PGO and ThinLTO: `save` +569,955 (+0.04%), `_Py_dict_lookup`
+  +53,439, `PyDict_Contains` +31,232, `PyDict_GetItemRef` +20,980,
+  `PyDict_SetItem` +15,951, and 50 more with under 6,000 each; 57 fall,
+  the evaluator by 6,522,893,347 (-7.92%), `PyMemoTable_Set` -1.4M,
+  `PyDict_GetItemWithError` -1.2M (-37.7%), `save_reduce` -0.8M
+  (-12.6%).
+- SPEC: `lex_number` +830, `finish_struct` +75 (403.gcc); the same
+  program's `output_asm_insn` -116,316 (-3.58%), `global_alloc` -22,470.
+- Test suite, every size: 5 programs rise, 8 fall. lua +1,054
+  (`symbexec`), AMGmk +200, miniAMR +105, consumer-lame +4,600
+  (`BF_BitstreamFrame`), dbms +37,449 (`partitionEntries`, +0.42% of the
+  function); SPASS -1,532,913 (`top_GetLiteralsForSplitting` -0.35%),
+  fourinarow -104,434, yacr2 -80,620, tramp3d-v4 -50,916 (one kernel
+  -73,840, another +25,200), netbench-url -36,658, typeset, hbd (-0.18%
+  of the program), kc.
+
+`join-hint-plurality` changes only CPython's evaluator, four functions
+of the profiled build in all, and one function of 403.gcc by 14
+instructions. It misses the handlers allocated after a deviating one
+that came first (the fixture `latch_header_hint_asm.mi`), which is where
+the 150M that `join-hint-claims` gains over it in the profiled evaluator
+are. `join-hint-claims` became the default; `join-hint-any-edge` is the
+earlier rule.
+
+The test suite with each as the default: `join-hint-plurality` changes
+no expectation; `join-hint-claims` changes one function, netbench's
+search (`regalloc_loop_search_spills.mi` and its assembly), whose join
+in front of the outer header now takes the header's register for the
+sum and loses the copy into it.
+
+Not timed. The counts of the evaluator are moves in front of an indirect
+jump, which need a cycles check before a number is claimed for them
+(the entry of 2026-11-14 12:38 has the last cycles of these workloads).
+
 ## 2026-11-14 23:28 UTC: llvm-test-suite programs more than 2% behind llc, causes
 
 codex11 on vultr-1 (EPYC Genoa), llpc 1770b696 against llc 23.1.0, plain

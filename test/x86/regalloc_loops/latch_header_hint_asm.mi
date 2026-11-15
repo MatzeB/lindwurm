@@ -1,11 +1,12 @@
-// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=join-hint-claims
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
 // An interpreter loop whose handlers jump to one latch in front of the
 // dispatch. `swap`, allocated first, brings each of the two carried values
-// in the other's register. With join-hint-claims `fetch` still loads its
-// two new values into the registers the dispatch holds them in; without,
-// the first edge keeps the header's registers from the latch's arguments
-// and `fetch` loads them in the order of the free registers and exchanges
-// them through a third.
+// in the other's register. `fetch` still loads its two new values into the
+// registers the dispatch holds them in: both arguments of the latch feed
+// the header and claim its registers, wherever one edge brings them. With
+// join-hint-any-edge that first edge keeps the header's registers from
+// the latch's arguments, and `fetch` loads its values in the order of the
+// free registers and exchanges them through a third.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

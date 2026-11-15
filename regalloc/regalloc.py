@@ -133,13 +133,11 @@ DEBUG = False
 #   block that has it, or an argument sharing its slot, in memory stores it
 #   on the edge, rather than recording that the slot is needed there and
 #   leaving the store to deferred placement (reconcile_edge()).
-# - join-hint-plurality: the register a loop header holds a value in is
-#   withheld from the join that feeds it only where another argument of the
-#   join arrives in that register on most of its allocated edges by
-#   frequency, not on any one of them (_join_register_conflicts()).
-# - join-hint-claims: as join-hint-plurality, and another argument that
-#   feeds an allocated loop header itself counts for that header's
-#   register, not for the registers it arrives in (_join_claims()).
+# - join-hint-any-edge: the register a loop header holds a value in is
+#   withheld from the join that feeds it wherever another argument of the
+#   join arrives in that register on any allocated edge, not only where
+#   the join is expected to hold that argument there
+#   (_join_register_conflicts()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -158,8 +156,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "dispatch-nearest-reader",
         "keep-filled-stores",
         "store-on-edges",
-        "join-hint-plurality",
-        "join-hint-claims",
+        "join-hint-any-edge",
     }
 )
 
@@ -460,8 +457,8 @@ class RegAllocContext:
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
     exit_states: dict[Block, AllocState] = field(default_factory=dict)
     join_preferences: dict[Value, Register] = field(default_factory=dict, repr=False)
-    # Per join, the registers its arguments mostly arrive in, with the number
-    # of exit states they were computed from (_join_register_claimed()).
+    # Per join, the registers its arguments are expected in, with the number
+    # of exit states they were computed from (_join_register_conflicts()).
     join_claims: dict[Block, tuple[int, dict[Value, RegisterUnits]]] = field(
         default_factory=dict, repr=False
     )
@@ -5311,17 +5308,39 @@ def _defined_registers(
 def _join_register_conflicts(
     ctx: RegAllocContext, argument: Value, register: Register
 ) -> bool:
-    """Whether another argument arrives in this register on any incoming edge.
+    """Whether the join of `argument` will give `register` to another of
+    its arguments.
 
     Moving several join arguments independently to their header homes can
-    turn their existing incoming placement into a register permutation.
-    Leave competing incoming homes alone rather than claiming one for a
-    backedge hint.
+    turn their existing incoming placement into a register permutation, so
+    a register another argument is expected in is not claimed for a
+    backedge hint. An edge that brings another argument there while the
+    join holds that argument elsewhere does not count: it costs its own
+    transfer whatever `argument` gets, and among the hundreds of edges into
+    the latch of an interpreter's dispatch loop there always is one. The
+    claims are kept until another block is allocated: every definition in
+    front of the join asks.
     """
     block = argument.owner
     assert isinstance(block, Block)
-    if ctx.experiments & _JOIN_HINT_EXPERIMENTS:
-        return _join_register_claimed(ctx, block, argument, register)
+    if "join-hint-any-edge" in ctx.experiments:
+        return _arrives_in_register(ctx, block, argument, register)
+    stamp = len(ctx.exit_states)
+    cached = ctx.join_claims.get(block)
+    if cached is None or cached[0] != stamp:
+        cached = stamp, _join_claims(ctx, block)
+        ctx.join_claims[block] = cached
+    for other, units in cached[1].items():
+        if other is not argument and _clobbered(units, register):
+            return True
+    return False
+
+
+def _arrives_in_register(
+    ctx: RegAllocContext, block: Block, argument: Value, register: Register
+) -> bool:
+    """Whether another argument of `block` arrives in `register` on any
+    allocated incoming edge."""
     for edge in block.ins:
         boundary = ctx.exit_states.get(edge.source)
         if boundary is None:
@@ -5335,43 +5354,18 @@ def _join_register_conflicts(
     return False
 
 
-_JOIN_HINT_EXPERIMENTS = frozenset({"join-hint-plurality", "join-hint-claims"})
-
-
-def _join_register_claimed(
-    ctx: RegAllocContext, block: Block, argument: Value, register: Register
-) -> bool:
-    """Whether the join `block` will give `register` to another argument.
-
-    An edge that brings another argument there, while the join holds that
-    argument elsewhere, costs its own transfer whatever `argument` gets,
-    and among the hundreds of edges into the latch of an interpreter's
-    dispatch loop there always is one. The claims are kept until another
-    block is allocated: every definition in front of the join asks.
-    """
-    stamp = len(ctx.exit_states)
-    cached = ctx.join_claims.get(block)
-    if cached is None or cached[0] != stamp:
-        cached = stamp, _join_claims(ctx, block)
-        ctx.join_claims[block] = cached
-    for other, units in cached[1].items():
-        if other is not argument and _clobbered(units, register):
-            return True
-    return False
-
-
 def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnits]:
     """Per argument of `block`, the units of the registers the join is
     expected to hold it in.
 
-    Those are the registers it arrives in on the allocated edges with the
-    greatest frequency together. Under `join-hint-claims` an argument that
-    feeds allocated loop headers claims their registers instead, wherever
-    it arrives: the header's vote decides the join for it too, and an edge
-    that brings it elsewhere, the first one allocated or a rare one, would
-    otherwise keep every argument of the join from its header's register.
+    An argument that feeds allocated loop headers claims their registers,
+    wherever it arrives: the header's vote carries all that flows through
+    the join and decides the join for it too, and an edge that brings it
+    elsewhere, the first one allocated or a rare one, would otherwise keep
+    every argument of the join from its header's register. Any other
+    argument claims the registers it arrives in on the allocated edges with
+    the greatest frequency together.
     """
-    by_header = "join-hint-claims" in ctx.experiments
     arriving: dict[Value, dict[Register, float]] = {}
     for edge in block.ins:
         boundary = ctx.exit_states.get(edge.source)
@@ -5386,9 +5380,8 @@ def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnit
     claims: dict[Value, RegisterUnits] = {}
     for argument, by_register in arriving.items():
         units: RegisterUnits = 0
-        if by_header:
-            for home, _ in _header_registers(ctx, argument):
-                units |= home.register_units
+        for home, _ in _header_registers(ctx, argument):
+            units |= home.register_units
         if not units:
             most = max(by_register.values())
             for home, weight in by_register.items():

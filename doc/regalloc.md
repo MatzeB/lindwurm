@@ -215,20 +215,21 @@ when an outgoing backedge passes it to that header argument
 The edge may originate in a later split block: a direct SSA edge use still
 identifies which header variable the join feeds. This complements the
 unallocated-backedge preferences below. A location clobbered during the
-argument's lifetime is ignored, as is a register that carries another
-argument on an incoming edge: independently moving several arguments into
-those homes can create a register permutation. The experiment
-`join-hint-plurality` ignores it only where that other argument arrives
-there on most of the allocated edges by frequency
-(`_join_register_claimed()`): the join gives a register to the argument
-that mostly arrives in it, so an edge that deviates pays its own transfer
-whatever the hint does, and a join of hundreds of edges, the latch of an
-interpreter's dispatch loop, always has one. `join-hint-claims` also
-takes another argument that feeds an allocated header itself to claim
-that header's register and no other (`_join_claims()`): the header's vote
-decides the join for it as well, so where it arrives on the edges
-allocated so far, which may be one rare edge, says nothing. Candidates
-remain free
+argument's lifetime is ignored, as is a register the join is expected to
+give to another argument (`_join_register_conflicts()`): independently
+moving several arguments into those homes can create a register
+permutation. Which register another argument is expected in
+(`_join_claims()`): one that feeds an allocated header itself claims that
+header's register and no other, since the header's vote carries all that
+flows through the join and decides the join for it as well; any other
+argument claims the registers it arrives in on most of the allocated
+edges, by frequency. An edge that brings an argument somewhere else pays
+its own transfer whatever the hint does. It used to withhold the register
+from every other argument (`join-hint-any-edge` still does), and a join
+of hundreds of edges, the latch of an interpreter's dispatch loop, always
+has such an edge: its handler tails then chose registers for the values
+they pass to the dispatch without knowing where the dispatch holds them.
+Candidates remain free
 registers already present on incoming edges; the vote cannot evict a live-in, restore a
 memory-only argument, or bypass the rare-use admission check. Live-through
 values still take one predecessor's complete placement rather than separate
@@ -1716,10 +1717,9 @@ of a dispatch by its nearest reader ("Choosing locations").
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
-slots"). `join-hint-plurality` and `join-hint-claims` are proposals, not
-replaced defaults: they let a loop header's register reach the join in
-front of it unless another argument mostly arrives there, or, for the
-second, has no header of its own to go by ("Choosing locations").
+slots"). `join-hint-any-edge` withholds a loop header's register from the
+join in front of it wherever another argument arrives in it on any edge
+("Choosing locations").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

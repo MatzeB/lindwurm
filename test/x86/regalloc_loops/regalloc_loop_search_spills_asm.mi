@@ -96,7 +96,7 @@ func @boyer_moore scheduled {
 // 	.cfi_startproc
 // 	movq	$-1, %rax
 // 	cmpl	%esi, %ecx
-// 	jg	.LBB0_10
+// 	jg	.LBB0_9
 // 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
@@ -127,37 +127,35 @@ func @boyer_moore scheduled {
 // 	movq	%rdi, %r15
 // 	movl	%ecx, %ebp
 // 	movq	%r8, %r13
-// 	jmp	.LBB0_5
+// 	jmp	.LBB0_4
 // 	.p2align	4
 // .LBB0_2:
 // 	addl	%r12d, %r10d
 // 	leal	(%r10,%rbp), %ecx
 // 	cmpl	%ebx, %ecx
-// 	jg	.LBB0_6
+// 	jg	.LBB0_5
 // 	movl	%r10d, %r12d
-// 	movl	%ecx, %eax
+// 	movl	%ecx, %r10d
 // .LBB0_4:
-// 	movl	%eax, %r10d
-// .LBB0_5:
 // 	movslq	%r10d, %r10
 // 	movzbl	-1(%r15,%r10), %r10d
 // 	movl	(%r13,%r10,4), %r10d
 // 	testl	%r10d, %r10d
 // 	jne	.LBB0_2
-// .LBB0_6:
+// .LBB0_5:
 // 	movslq	%r12d, %rax
 // 	leaq	(%r15,%rax), %rsi
 // 	movq	8(%rsp), %rdi
 // 	movq	%r14, %rdx
 // 	callq	bcmp@PLT
 // 	cmpl	%ebx, %r12d
-// 	jge	.LBB0_8
+// 	jge	.LBB0_7
 // 	testl	%eax, %eax
-// 	je	.LBB0_11
-// .LBB0_8:
+// 	je	.LBB0_10
+// .LBB0_7:
 // 	addl	(%rsp), %r12d
-// 	leal	(%r12,%rbp), %eax
-// 	cmpl	%ebx, %eax
+// 	leal	(%r12,%rbp), %r10d
+// 	cmpl	%ebx, %r10d
 // 	jle	.LBB0_4
 // 	movq	$-1, %rax
 // 	addq	$24, %rsp
@@ -175,7 +173,7 @@ func @boyer_moore scheduled {
 // 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_10:
+// .LBB0_9:
 // 	.cfi_restore %rbp
 // 	.cfi_restore %r15
 // 	.cfi_restore %r14
@@ -183,7 +181,7 @@ func @boyer_moore scheduled {
 // 	.cfi_restore %r12
 // 	.cfi_restore %rbx
 // 	retq
-// .LBB0_11:
+// .LBB0_10:
 // 	.cfi_def_cfa_offset 80
 // 	.cfi_offset %rbp, -16
 // 	.cfi_offset %r15, -24

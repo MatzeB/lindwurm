@@ -1082,7 +1082,7 @@ values in memory whose next use lies behind the loop where enough rounds
 read them, was worse: the loop tree is right about those, they are the
 callee-saved values that only the return reads.
 
-## Dispatch latch: the header's registers reach the handler tails
+## Dispatch latch: header registers at the handler tails, now the default
 
 **Evidence.** CPython's evaluator under a profile: every handler ends by
 decoding the next instruction and jumping to the latch, one block in
@@ -1110,37 +1110,43 @@ free registers in their fixed order, and whether that is the header's
 register is chance.
 
 **Mechanism.** The register is withheld only where the join is expected
-to give it to another argument (`_join_register_claimed()`), in two
-variants:
+to give it to another argument (`_join_claims()`):
 
-- `join-hint-plurality`: another argument arrives in it on most of the
-  allocated edges, by frequency. An edge that deviates from the rest
-  pays its own transfer whatever the hint does. For a join of two edges,
-  of which one is allocated, nothing changes; and neither does anything
-  where the deviating handler is the first to be allocated, which the
-  order of the blocks decides.
-- `join-hint-claims`: in addition, another argument that feeds an
-  allocated header itself claims that header's register and no other.
-  The header's vote carries the back edge's frequency, all that flows
-  through the join, so it decides the join for that argument too; the
-  registers it arrives in on the edges allocated so far do not predict
-  where the join holds it. Arguments without a header go by their edges
-  as in the first variant. The test `latch_header_hint_asm.mi`
-  (test/x86/regalloc_loops) has the case the first variant misses: a
-  handler that swaps two carried values and is allocated before the
-  others.
+- Another argument that feeds an allocated header itself claims that
+  header's register and no other. The header's vote carries the back
+  edge's frequency, all that flows through the join, so it decides the
+  join for that argument too; the registers it arrives in on the edges
+  allocated so far do not predict where the join holds it.
+- An argument without a header claims the registers it arrives in on
+  most of the allocated edges, by frequency. An edge that deviates from
+  the rest pays its own transfer whatever the hint does.
 
-**Expected effect.** Handler tails decode into the dispatch's registers:
-fewer moves in front of the jump to the latch, and none in the latch.
-The same should hold for the other interpreters with one latch (Lua's
-`luaV_execute`, sqlite3's `sqlite3VdbeExec`).
+Two variants were measured. The second rule alone for every argument
+(`join-hint-plurality`) changed nothing where the deviating handler is
+the first to be allocated, which the order of the blocks decides: the
+test `latch_header_hint_asm.mi` (test/x86/regalloc_loops) has a handler
+that swaps two carried values in front of the others. Both rules together
+(`join-hint-claims`) are what went in; `join-hint-any-edge` restores the
+earlier guard.
 
-**Risk.** A join of three or more edges whose arms disagree now gets the
-hint where the heavier arms leave the register free; the lighter arm's
-argument then needs a transfer it did not need, or the join argument
-changes register. The ledger has to show the joins of the SPEC programs
-and of zstd. Compile time: the weights are summed over all allocated
-edges of the join for each wish of a definition in front of it.
+**Effect.** Handler tails decode into the dispatch's registers: fewer
+moves in front of the jump to the latch, and none in the latch. Outside
+interpreters little changes: a join of two or three edges rarely has an
+edge that deviates before its other arms are allocated.
+
+**Ledger** (doc/benchmark_log.md, 2026-11-14 and 2026-11-15): CPython
+with and without a profile, the SPEC subset, zstd with the function
+kernels, and the test suite at every size, executed instructions of
+both variants against the earlier default; the test suite with each as
+the default. Every function that rises is listed there. The earlier
+variant changes only the evaluator; the one that went in also moves
+small joins elsewhere, by little in either direction.
+
+**Left.** The jump handlers still exchange the next instruction pointer
+with the next argument (TODO.md): the pointer is computed while the old
+one waits for its store, which is the order of the block, not a hint.
+Compile time is kept by the sums per join, held until another block is
+allocated.
 
 ## Mandel: invariant residency and scalar spill carriers
 
