@@ -627,7 +627,10 @@ doc/regalloc_ideas.md, "Regression safety":
    out in the header before any read and reloaded on every back edge.
    Done 2026-11-15: such arguments stay out by what the header block
    itself needs (doc/regalloc_ideas.md, "Loop entry: what the header
-   turns out unread"; benchmark log, 2026-11-15). Left of the
+   turns out unread"; benchmark log, 2026-11-15). Small and next: an
+   argument the header has no register for should not take a dormant
+   resident's register either, the header turns it out just the same
+   (same section, "Left"). Left of the
    plan: the same question for residents and for arguments read in the
    header only after its peak, which needs to know when the header runs
    short, not only whether.

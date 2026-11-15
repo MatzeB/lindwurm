@@ -1201,6 +1201,16 @@ and anything in a block that clobbers registers, where the question is
 which registers survive and not how many are left. Such a header has no
 count and admits as before.
 
+**Left.** An argument past the count still tries the exchange with a
+dormant resident before it goes to memory, and gets that register where
+the resident is cheaper in memory. The header takes it back all the
+same: the count had no register for the argument even with every
+dormant resident out. The fixture `loop_entry_unread_arguments_asm.mi`
+shows it, six of its nine unread arguments enter in the caller's
+callee-saved registers and are stored in the header. Memory at once
+would cost no more wherever the count is right; it widens what the rule
+changes and wants its own counts.
+
 **Risk.** The count is of the header block alone. An argument first read
 in the block behind the header, with the header short of registers for
 a few instructions, enters in memory and is reloaded where a register
