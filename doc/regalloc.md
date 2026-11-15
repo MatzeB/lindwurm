@@ -1244,6 +1244,17 @@ stored the previous list element, which changes on every round,
 into a stack slot instead. The cheapest resident goes first. The exchange
 is pressure-neutral, so it uses up no budget.
 Values beyond either limit enter in memory, or are rematerialized at their uses.
+
+The budget is the loop's, and a value the loop reads is exempt from it.
+The header block is on every path, though, and what it needs is known:
+under the experiment `entry-header-budget` an argument the header block
+does not read is admitted only while the bank, less the header's
+temporaries and the entering values it reads, has a register left
+(`LoopEntryBudget.header`). Past that it goes the way of a value only
+needed after the loop, the exchange above or memory: the header would
+turn it out before its first read, and every back edge would bring it
+back for that (doc/regalloc_ideas.md, "Loop entry: what the header turns
+out unread").
 Without pressure banks, only the physical register limit applies. Bank-wide demand
 is an estimate: register subclasses and fixed constraints can still cause
 spills in the body.
@@ -1719,7 +1730,9 @@ brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
 slots"). `join-hint-any-edge` withholds a loop header's register from the
 join in front of it wherever another argument arrives in it on any edge
-("Choosing locations").
+("Choosing locations"). `entry-header-budget` is a proposal: it keeps an
+argument a loop header does not read out of the registers the header
+needs itself ("Choosing loop-entry values").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

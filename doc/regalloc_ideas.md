@@ -1148,6 +1148,51 @@ one waits for its store, which is the order of the block, not a hint.
 Compile time is kept by the sums per join, held until another block is
 allocated.
 
+## Loop entry: what the header turns out unread
+
+**Evidence.** zstd's sequence decoders (`ZSTD_decompressSequences` and
+the variant with a split literal buffer). The sequence loop carries
+eleven values as arguments of its header. The header block reads six of
+them, the three table indices and the three table bases, and its own
+temporaries take every register of the bank: the other arguments it
+turns out before any read. Since the header's entry state has them in
+registers, every back edge has to bring them back, a load each round,
+and where the header turned out a value that changed, a store as well.
+The allocation depended on how many registers were free when the loop
+was entered: with one more, one more such argument was admitted. A
+constant defined in front of the loop and never read in it held that
+register before the sites of constants changed, and the decoders lost
+when it went (doc/benchmark_log.md, 2026-11-14).
+
+**Cause.** A value read inside the loop is admitted at the entry while a
+register is free, whatever the loop's budget says: the budget is the
+peak over all blocks of the loop, which may be on a rare path
+(doc/regalloc.md, "Choosing loop-entry values"). The header block is on
+every path. What it does to a value that enters in a register and is not
+read there is known before the loop is allocated.
+
+**Mechanism** (`entry-header-budget`). The header's own peak per bank is
+kept beside the loop's. The registers left for the arguments the header
+does not read are the bank, less the header's temporaries (its peak
+without the entering values), less the entering values the header reads.
+Such an argument takes one of them, and one that finds none takes the
+path of a value only needed after the loop: an exchange with a dormant
+resident, or memory, where the back edge stores it once instead of
+loading it for the header to store.
+
+Only arguments use up that count. A first version let every value
+admitted earlier use it up, the residents among them, and took registers
+from arguments in loops whose headers do not run short (zstd's
+compress loops): a resident yields to the header's temporaries more
+cheaply than an argument does, it has no store on the back edge.
+
+**Risk.** The count is of the header block alone. An argument first read
+in the block behind the header, with the header short of registers for
+a few instructions, enters in memory and is reloaded where a register
+might have survived; and an argument read late in a long header block
+counts as read although the block may turn it out before. Both need to
+know when a block runs short, which the peak does not say.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes

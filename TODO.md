@@ -620,14 +620,17 @@ doc/regalloc_ideas.md, "Regression safety":
    allocated function predicts its executed count on the ledgers' data.
    Without that no plan can be accepted by cost; a second allocation seeded
    from the first lost for that reason (benchmark log, 2026-10-29, "header
-   homes from back edges"). First target: `ZSTD_decompressSequences`,
-   where which values the loop header finds in registers is what the code
-   in front of the loop happened to keep. The last eviction of the
-   preheader turns out a value by its own next use, not by the reads in
-   the loop, and a constant defined before the loop and never read there
-   decided which (benchmark log, 2026-11-14, "a constant's definitions").
-   Residents chosen by their reads in the loop should bring zstd's
-   decompression back without the definition that only shaped allocation.
+   homes from back edges"). First target, `ZSTD_decompressSequences`:
+   its loop enters with eleven arguments, the header reads six and has no
+   register to spare, and how many of the other five got a register was
+   how many happened to be free at the entry; each one admitted is turned
+   out in the header before any read and reloaded on every back edge. The
+   experiment `entry-header-budget` keeps such arguments out by what the
+   header block itself needs (doc/regalloc_ideas.md, "Loop entry: what the
+   header turns out unread"; benchmark log, 2026-11-15). Left of the
+   plan: the same question for residents and for arguments read in the
+   header only after its peak, which needs to know when the header runs
+   short, not only whether.
 
 Not now: planning call regions (llpc leads there and four experiments
 lost), costs in bytes before it is known which bytes cost sqlite3 its
@@ -823,12 +826,13 @@ Left to do:
     and an overwritten operand take is recreated by the allocator at each
     use and its definition removed, with one definition as with four
     copies, but while it is allocated the one definition holds a register
-    in front of the hot loop, and another value is turned out there. The
-    loop keeps what the code before it left in registers. That is the
-    allocator's to fix, step 4 below "Register allocation: direction and
-    next steps"; a rule that leaves constants which are only passed on
-    under the earlier split restores zstd and gives up what CPython gains
-    (same entry).
+    in front of the hot loop, and with it one register less is free at the
+    loop's entry. The loop then admitted one argument fewer that its
+    header turns out unread. That is the allocator's to fix, step 4 below
+    "Register allocation: direction and next steps", where the experiment
+    `entry-header-budget` does; a rule that leaves constants which are
+    only passed on under the earlier split restores zstd and gives up
+    what CPython gains (same entry).
   - A use on an edge or in a fixed register takes an instruction of its
     own wherever the definition is. Leaving such uses out of the decision
     and giving them a definition of their own moves far more code than the
