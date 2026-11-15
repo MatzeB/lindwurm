@@ -71,6 +71,8 @@ from .gen.instructions import (
     I_AVX512_128_SETALLONES,
     I_AVX512_256_SET0,
     I_AVX512_256_SETALLONES,
+    I_AVX512_512_SET0,
+    I_AVX512_512_SETALLONES,
     I_AVX_SET0,
     I_V_SET0,
     I_V_SETALLONES,
@@ -809,6 +811,9 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_AVX512_256_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     I_AVX512_128_SETALLONES: _TERNLOG_ONES,
     I_AVX512_256_SETALLONES: _TERNLOG_ONES,
+    # The zero and all ones of ZMM registers.
+    I_AVX512_512_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    I_AVX512_512_SETALLONES: _TERNLOG_ONES,
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",

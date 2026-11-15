@@ -38,6 +38,7 @@ from x86.gen.instructions import (
     I_VMOVUPSYrm,
     I_VPMULLQZ128rr,
     I_VPMULLQZ256rr,
+    I_VPMULLQZrr,
 )
 from x86.latency import instruction_latency
 
@@ -69,9 +70,10 @@ def test_latency_keeps_load_and_manual_pseudo_estimates() -> None:
 
 
 def test_vector_and_fma_relations_use_opcodes() -> None:
-    assert RELOAD_VECTOR_FORMS[I_VPMULLQZ128rr, False] is I_VPMULLQZ128rr
-    assert RELOAD_VECTOR_FORMS[I_VPMULLQZ128rr, True] is I_VPMULLQZ256rr
-    assert (I_VFMADD213SSr, True) not in RELOAD_VECTOR_FORMS
+    assert RELOAD_VECTOR_FORMS[I_VPMULLQZ128rr, 128] is I_VPMULLQZ128rr
+    assert RELOAD_VECTOR_FORMS[I_VPMULLQZ128rr, 256] is I_VPMULLQZ256rr
+    assert RELOAD_VECTOR_FORMS[I_VPMULLQZ128rr, 512] is I_VPMULLQZrr
+    assert (I_VFMADD213SSr, 256) not in RELOAD_VECTOR_FORMS
     assert FMA_COMMUTED[I_VFMADD213PDr] is I_VFMADD231PDr
     assert FMA_COMMUTED[I_VFMADD231PDr] is I_VFMADD213PDr
     assert FMA_COMMUTED[I_VFMADD132PDm] is I_VFMADD231PDm

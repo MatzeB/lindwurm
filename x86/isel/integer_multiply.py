@@ -9,26 +9,32 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
-from isel.generic_build import build_constant, build_value, function_of
-from isel.generic_ops import BinOpProperties
+from isel.generic_build import build_constant, build_poison, build_value, function_of
+from isel.generic_ops import BinOpProperties, BuiltinCallProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
-from mir.mioperation import MIOperationName
+from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationName, MIOperationProperties
 from x86.gen.features import X86Feature
 from x86.gen.instructions import I_PMULDQrr, I_PMULUDQrr
+from x86.isel.vector import zmm_registers
 
 PMADD_INTRINSICS = {
     "llvm.x86.sse2.pmadd.wd": 4,
     "llvm.x86.avx2.pmadd.wd": 8,
+    "llvm.x86.avx512.pmaddw.d.512": 16,
 }
+
+# The PMADDWD intrinsic of each width, by the dword lanes of its result.
+_PMADD_BY_LANES = {lanes: name for name, lanes in PMADD_INTRINSICS.items()}
 
 
 # How deep the known-bits walks below look through operands.
@@ -199,20 +205,122 @@ def _discard_dead_products(pending: list[Value]) -> None:
         invalidate_operation(operation)
 
 
+def _widest_pmadd(features: X86Feature) -> int:
+    """The dword lanes of the widest PMADDWD of the target: that of ZMM
+    registers where vector legalization uses them, of YMM ones with AVX2."""
+    if zmm_registers(features):
+        return 16
+    return 8 if X86Feature.FeatureAVX2 in features else 4
+
+
+def _lanes_mask(function: MIFunction, lanes: range | list[int]) -> Value:
+    """The mask of a shuffle that takes `lanes`, an `<N x i32>` constant."""
+    lane = IntegerType(32)
+    indices = list(lanes)
+    return build_constant(
+        function,
+        ConstantVector(
+            VectorType(lane, len(indices)), [ConstantInt(lane, i) for i in indices]
+        ),
+    )
+
+
+def _half(block: Block, value: Value, upper: bool) -> Value:
+    """The lower or upper half of the lanes of `value`, by a shuffle."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    half = typ.num_elements // 2
+    function = function_of(block)
+    start = half if upper else 0
+    return build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, half),
+        (
+            value,
+            build_poison(function, typ),
+            _lanes_mask(function, range(start, start + half)),
+        ),
+        MIOperationProperties(),
+    )
+
+
+def _joined(block: Block, low: Value, high: Value) -> Value:
+    """The lanes of `low`, then those of `high`, by a shuffle."""
+    typ = g.value_type(low)
+    assert isinstance(typ, VectorType)
+    lanes = 2 * typ.num_elements
+    return build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, lanes),
+        (low, high, _lanes_mask(function_of(block), range(lanes))),
+        MIOperationProperties(),
+    )
+
+
+def _intrinsic(
+    block: Block, name: str, typ: VectorType, arguments: tuple[Value, ...]
+) -> Value:
+    """A call of the target intrinsic `name`, of result type `typ`."""
+    function = function_of(block)
+    function_type = FunctionType(typ, tuple(g.value_type(a) for a in arguments), False)
+    target = declare_function(function, name, function_type)
+    return build_call(
+        block,
+        typ,
+        (build_constant(function, target), *arguments),
+        build_call_properties(
+            ops.I_Call,
+            {
+                "attributes": UNORDERED_ATTRIBUTES,
+                "function_type": function_type,
+                "num_arguments": len(arguments),
+                "argument_attributes": (),
+            },
+        ),
+    ).results[0]
+
+
+def _pmadd(block: Block, a: Value, b: Value, lanes: int, widest: int) -> Value:
+    """PMADDWD of the words `a` and `b` into `lanes` dwords: one intrinsic
+    of at most `widest` lanes, or the halves of wider ones joined."""
+    if lanes <= widest:
+        return _intrinsic(
+            block,
+            _PMADD_BY_LANES[lanes],
+            VectorType(IntegerType(32), lanes),
+            (a, b),
+        )
+    halves = [
+        _pmadd(
+            block,
+            _half(block, a, upper),
+            _half(block, b, upper),
+            lanes // 2,
+            widest,
+        )
+        for upper in (False, True)
+    ]
+    return _joined(block, *halves)
+
+
 def _combine_word_product(
     _ctx: RewriteContext, operation: Operation, features: X86Feature
 ) -> bool:
     """Replace complementary even/odd signed word products with PMADDWD.
 
-    Only whole XMM/YMM shapes are matched. Unsupported shapes and zero
+    Whole XMM, YMM and ZMM shapes are matched, wider ones in pieces of the
+    widest form the target has (`_widest_pmadd()`), as LLVM's
+    `matchPMADDWD_2()` splits them. Unsupported shapes and zero
     extensions retain their original arithmetic and legalization.
     """
     typ = g.value_type(operation.results[0])
     if (
         not isinstance(typ, VectorType)
         or typ.element_type != IntegerType(32)
-        or typ.num_elements not in (4, 8)
-        or (typ.num_elements == 8 and X86Feature.FeatureAVX2 not in features)
+        or typ.num_elements < 4
+        or typ.num_elements & (typ.num_elements - 1)
     ):
         return False
     products = g.data_inputs(operation)
@@ -221,28 +329,26 @@ def _combine_word_product(
         return False
     if not ((a[0] is b[0] and a[1] is b[1]) or (a[0] is b[1] and a[1] is b[0])):
         return False
-    source_type = VectorType(IntegerType(16), 2 * typ.num_elements)
-    function_type = FunctionType(typ, (source_type, source_type), False)
-    name = (
-        "llvm.x86.sse2.pmadd.wd" if typ.num_elements == 4 else "llvm.x86.avx2.pmadd.wd"
-    )
-    target = declare_function(function_of(operation), name, function_type)
-    replacement = build_call(
-        operation.block,
-        typ,
-        (build_constant(function_of(operation), target), a[0], a[1]),
-        build_call_properties(
-            ops.I_Call,
-            {
-                "attributes": UNORDERED_ATTRIBUTES,
-                "function_type": function_type,
-                "num_arguments": 2,
-                "argument_attributes": (),
-            },
-        ),
+    replacement = _pmadd(
+        operation.block, a[0], a[1], typ.num_elements, _widest_pmadd(features)
     )
     replace_pure(operation, replacement)
     _discard_dead_products(list(products))
+    return True
+
+
+def narrow_word_intrinsic(operation: Operation, widest: int) -> bool:
+    """Split a PMADDWD intrinsic of more than `widest` dword lanes into
+    intrinsics of `widest`, the pieces of its operands in and those of its
+    result joined: for a graph that vector legalization gives narrower
+    pieces than the intrinsic's vectors, which a target intrinsic must not
+    have (`narrow_target_intrinsics()` in x86/isel/vector_legalize.py)."""
+    name = operation.props(BuiltinCallProperties).callee_name
+    lanes = PMADD_INTRINSICS.get(name)
+    if lanes is None or lanes <= widest:
+        return False
+    a, b = g.call_arguments(operation)
+    replace_pure(operation, _pmadd(operation.block, a, b, lanes, widest))
     return True
 
 

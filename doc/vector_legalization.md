@@ -477,8 +477,14 @@ so a target without it expands that too.
 A target preparation step may form a packed idiom before type legalization
 splits its inputs. On x86, `word_product_rule()` recognizes adjacent
 signed word products from even/odd shuffles and represents their dword sum
-with the SSE2 or AVX2 PMADDWD intrinsic. This keeps the original packed
-inputs visible to selection; unsupported shapes retain generic arithmetic.
+with the PMADDWD intrinsic of the widest vectors the target may use (of
+SSE2, AVX2 or AVX-512), wider sums by pieces of it joined by shuffles.
+This keeps the original packed inputs visible to selection; unsupported
+shapes retain generic arithmetic. The pieces of the graph are not decided
+yet, so a hook before the per-graph loop splits each PMADDWD wider than
+the pieces its graph takes into intrinsics of their width
+(`narrow_target_intrinsics()` in x86/isel/vector_legalize.py), as LLVM's
+type legalization would have split the operations it came from.
 After the intrinsics expand, `word_high_product_rule()` represents the
 high half of a product of extended words, `trunc(lshr(mul(ext, ext), 16))`,
 with PMULHW or PMULHUW, and the low halves of the same product with a word

@@ -47,12 +47,13 @@ from mir.mioperation import (
 from regalloc.liveness import LivenessInfo, compute_liveness
 
 from .gen.instructions import (
+    I_AVX512_512_SET0,
     I_AVX_SET0,
     I_VZEROALL,
     I_VZEROUPPER,
     I_VZEROUPPER_INTRINSIC,
 )
-from .gen.registers import CLS_VR256, CLS_VR256X
+from .gen.registers import CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15
 from .mutate import insert_before
 
 
@@ -75,21 +76,24 @@ def x86_insert_vzeroupper(function: MIFunction) -> None:
         )
 
 
+# The classes of values that may have nonzero bits above the low 128: YMM
+# registers, the 32 of EVEX instructions among them, and ZMM registers.
+_WIDE_CLASSES = (CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15)
+
+
 def _is_ymm(value: Value) -> bool:
     """Whether `value` may have a nonzero upper half: not a VEX instruction's
     XMM result serving as a 256-bit value (`sub_xmm`), which zeroes it. An
-    EVEX instruction's result has the class of all 32 YMM registers."""
+    EVEX instruction's result has the class of all 32 YMM registers; a ZMM
+    value dirties the upper halves of the YMM register inside too."""
     constraint = value.type
     return (
         isinstance(constraint, RegisterClassResult)
-        and (
-            constraint.register_class is CLS_VR256
-            or constraint.register_class is CLS_VR256X
-        )
+        and any(constraint.register_class is cls for cls in _WIDE_CLASSES)
         and constraint.subregister_index is None
     ) or (
         isinstance(constraint, FixedRegisterResult)
-        and constraint.register in CLS_VR256X
+        and (constraint.register in CLS_VR256X or constraint.register in CLS_VR512)
     )
 
 
@@ -103,8 +107,9 @@ def _cleans_ymm(operation: Operation) -> bool:
 
 def _dirties_ymm(operation: Operation) -> bool:
     """Whether `operation` writes the upper half of a YMM register with
-    anything but zero (the AVX_SET0 idiom zeroes the whole register)."""
-    if operation.name is I_AVX_SET0:
+    anything but zero (the AVX_SET0 and AVX512_512_SET0 idioms zero the whole
+    register)."""
+    if operation.name is I_AVX_SET0 or operation.name is I_AVX512_512_SET0:
         return False
     return any(_is_ymm(result) for result in operation.results)
 

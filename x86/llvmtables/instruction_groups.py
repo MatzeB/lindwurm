@@ -151,15 +151,22 @@ def _fusion_kinds() -> dict[str, str]:
     }
 
 
-def _vector_form(name: str, wide: bool, supported: set[str]) -> str | None:
+# The register widths of the packed forms: XMM, YMM and ZMM.
+_VECTOR_WIDTHS = (128, 256, 512)
+
+
+def _vector_form(name: str, bits: int, supported: set[str]) -> str | None:
+    """The VEX form of a 128-bit instruction (`bits` 128), its 256-bit form (a
+    `Y` before the operand kinds, `Z256` for `Z128` in an EVEX one) or its
+    512-bit EVEX form (`Z` in either place), where one exists."""
     stem = name.rstrip("rmi")
     form = name[len(stem) :]
     if stem.endswith("Z128"):
-        target = stem[:-4] + ("Z256" if wide else "Z128") + form
+        target = stem[:-4] + {128: "Z128", 256: "Z256", 512: "Z"}[bits] + form
     else:
         if not stem.startswith("V"):
             stem = "V" + stem
-        target = stem + ("Y" if wide else "") + form
+        target = stem + {128: "", 256: "Y", 512: "Z"}[bits] + form
     return target if target in supported else None
 
 
@@ -299,26 +306,26 @@ def write_instruction_groups(
     roots.update(name for forms in fma.values() for name in forms)
     roots.update(name for pair in fma_231.items() for name in pair)
     vector_forms = {
-        (name, wide): form
+        (name, bits): form
         for name in sorted(roots)
-        for wide in (False, True)
-        if (form := _vector_form(name, wide, supported)) is not None
+        for bits in _VECTOR_WIDTHS
+        if (form := _vector_form(name, bits, supported)) is not None
     }
     _emit_map(
         out,
         "RELOAD_VECTOR_FORMS",
-        "tuple[MIOperationName, bool], MIOperationName",
+        "tuple[MIOperationName, int], MIOperationName",
         (
-            (f"(I_{name}, {wide})", f"I_{target}")
-            for (name, wide), target in vector_forms.items()
+            (f"(I_{name}, {bits})", f"I_{target}")
+            for (name, bits), target in vector_forms.items()
         ),
     )
     swapped = {
         form
         for register, addend, _factor in fma.values()
         for base in (register, addend)
-        for wide in (False, True)
-        if (form := vector_forms.get((base, wide))) is not None
+        for bits in _VECTOR_WIDTHS
+        if (form := vector_forms.get((base, bits))) is not None
     }
     _emit_set(out, "FMA_SWAPPED_FACTORS", sorted(swapped))
     commuted: dict[str, str] = {}
@@ -326,10 +333,10 @@ def write_instruction_groups(
         for base in (register, factor):
             other = base.replace("213", "231").replace("132", "231")
             assert other in supported, other
-            for wide in (False, True):
+            for bits in _VECTOR_WIDTHS:
                 left, right = (
-                    vector_forms.get((base, wide)),
-                    vector_forms.get((other, wide)),
+                    vector_forms.get((base, bits)),
+                    vector_forms.get((other, bits)),
                 )
                 if left is not None and right is not None:
                     commuted[left], commuted[right] = right, left
@@ -382,12 +389,24 @@ def _write_vector_selection(out: TextIO, supported: set[str]) -> None:
         "VPRORVQZ128rm": "VPRORVQZ256rm",
     }
     ymm = {}
+    zmm = {}
     for name in sorted(supported):
         stem = name.rstrip("rmi")
         form = name[len(stem) :]
-        wide = f"{stem if stem.startswith('V') else 'V' + stem}Y{form}"
+        if stem.endswith("Z128"):
+            # An EVEX instruction: `Z256` and `Z` for `Z128`.
+            wide = f"{stem[:-4]}Z256{form}"
+            widest = f"{stem[:-4]}Z{form}"
+        else:
+            vex = stem if stem.startswith("V") else "V" + stem
+            wide = f"{vex}Y{form}"
+            widest = f"{vex}Z{form}"
         if wide in supported:
             ymm[name] = wide
+        if stem.endswith("Z") and stem.startswith("V"):
+            zmm[name] = name  # Selected for ZMM registers already.
+        elif widest in supported:
+            zmm[name] = widest
     ymm.update(overrides)
     assert all(op in supported for pair in ymm.items() for op in pair)
     _emit_map(
@@ -395,6 +414,31 @@ def _write_vector_selection(out: TextIO, supported: set[str]) -> None:
         "YMM_FORMS",
         "MIOperationName, MIOperationName",
         ((f"I_{op}", f"I_{wide}") for op, wide in sorted(ymm.items())),
+    )
+    # The integer logic of AVX-512 names its lane width, which does not
+    # matter here.
+    zmm.update(
+        {
+            "PANDrr": "VPANDQZrr",
+            "PANDrm": "VPANDQZrm",
+            "PANDNrr": "VPANDNQZrr",
+            "PANDNrm": "VPANDNQZrm",
+            "PORrr": "VPORQZrr",
+            "PORrm": "VPORQZrm",
+            "PXORrr": "VPXORQZrr",
+            "PXORrm": "VPXORQZrm",
+            "V_SET0": "AVX512_512_SET0",
+            "V_SETALLONES": "AVX512_512_SETALLONES",
+            "MOVUPSrm": "VMOVUPSZrm",
+            "MOVUPSmr": "VMOVUPSZmr",
+        }
+    )
+    assert all(op in supported for pair in zmm.items() for op in pair)
+    _emit_map(
+        out,
+        "ZMM_FORMS",
+        "MIOperationName, MIOperationName",
+        ((f"I_{op}", f"I_{wide}") for op, wide in sorted(zmm.items())),
     )
 
     _emit_form_pairs(

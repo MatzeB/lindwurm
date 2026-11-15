@@ -958,6 +958,95 @@ live upper halves remain unchanged. In particular, fhourstones' recursive
 `ab` needs a more general cut between YMM writes and calls inside loops;
 this bounded acyclic rule does not solve that placement problem.
 
+## ZMM registers
+
+With AVX-512 a graph takes 512-bit pieces in ZMM registers where the CPU
+uses them and every operation on vectors of 512 bits or more has a ZMM
+form (`_component_policy()` in x86/isel/vector_legalize.py, after
+`_ymm_policy()` has chosen between YMM and XMM pieces). The CPU uses them
+with AVX-512F, BW, DQ and VL, which every AVX-512 CPU since Skylake has,
+unless it is tuned to prefer 256-bit vectors (`zmm_registers()`): LLVM's
+`useAVX512Regs()` decides the same without a `min-legal-vector-width` above
+256, so Zen 4 and Zen 5 take them and Intel's server CPUs keep YMM
+registers, whose vectors clang's loop vectorizer writes for them anyway.
+The graph's vectors of 256 bits stay in YMM registers under the rules of
+the section before; ZMM pieces must be cheaper by `_cost()` than what that
+chose, which they are wherever a 512-bit vector would otherwise be two
+pieces.
+
+Unlike AVX2's 256-bit instructions, the AVX-512 forms selection takes work
+on the whole register, lane by lane, so `_zmm_operation()` lists what has
+one: lane-wise arithmetic and logic of floating-point lanes and of integer
+lanes of any width (the products of words, dwords and qwords: `vpmullw`,
+`vpmulld`, `vpmullq`), shifts of word, dword and qword lanes, loads and
+stores, bitcasts between vectors, the floating-point intrinsics `sqrt`,
+`fabs`, `fma` and `fmuladd`, integer min/max, `abs` and byte/word
+saturating arithmetic, integer add/and/or/xor reductions, the conversions
+between dword and floating-point lanes and between floats and doubles,
+integer extensions from a vector of at most 256 bits (`vpmovsx`/`vpmovzx`,
+from memory where the source is a load only they read) and truncations to
+one, the 512-bit `pmaddwd` (below), a splat of a scalar (an insert into
+lane 0 of an undefined vector that only splats read: `vpbroadcastd %ebp,
+%zmm0` from a general register, `vbroadcastsd` from an XMM register or
+memory), a scalar put into lane 0 of zeros, and the shuffles that join two
+256-bit vectors or take one apart. Anything else on a 512-bit vector, a
+compare or a shuffle across the halves, keeps the graph on YMM pieces.
+
+Selection works on such an operation with `X86ISel.zmm` set, from the
+widest vector it reads or makes (`is_zmm_operation()`): `zmm_form()` takes
+the EVEX name of what it would emit for 128 bits, a `V` in front and a `Z`
+before the operand kinds (`VADDPDZrr`, `VFMADD231PDZm`, `VPMOVSXWDZrm`),
+`Z` for `Z128` in an EVEX one (`VPTERNLOGDZrri`), and AVX-512's names of
+integer logic (`VPANDQZrr`). Constants repeat their 128 bits four times or
+take all 512 (64-byte pool entries), zero is `vpxord` and all ones
+`vpternlogd $255`. The forms that are not lane-wise in the 128-bit
+selection have their own: a truncation is one `vpmov*` (`vpmovdw`,
+`vpmovqb`, ...), and a clamp of dwords to the signed word range and a
+truncation one `vpmovsdw` (`_truncate_zmm()`), where the packs of 128 and
+256 bits would work in 128-bit parts; a reduction folds the upper 256 bits
+onto the lower ones (`vextracti64x4`) and goes on as for 256 bits; two
+256-bit vectors join by `vinserti64x4 $1` of the upper one into the ZMM
+register around the lower one (`x.vr256x<in x.vr512>`); a scalar in lane 0
+of zeros is the VEX move of it into an XMM register, `vmovd` or a blend
+with a zeroed register, which zeroes the rest of the ZMM register: selection
+puts it into zeros with `vinserti32x4 $0` and `x86_combine` makes the XMM
+result the 512-bit value itself, of class `x.vr512_0_15` written through
+`sub_xmm`, as it does for YMM registers.
+
+The generated tables have the EVEX forms of 512 bits with the memory
+operands `i512mem` and `f512mem`; no VEX form has ZMM registers, so each
+takes the implicit registers and memory effects of its 256-bit EVEX
+sibling, and with them the model of the VEX instruction: no MXCSR, the
+state of loads (`model_zmm_like_ymm()` in
+x86/llvmtables/make_instruction_defs.py). Their values are of class
+`x.vr512`, all 32 ZMM registers: a copy is `vmovaps` of ZMM registers, a
+spill slot holds 64 bytes, written and read by `vmovups` at the frame's
+16-byte alignment (x86/mutate.py). A ZMM register shares its units with the
+YMM and XMM registers inside, so a call, which clobbers the XMM registers,
+clobbers the value. A ZMM value dirties the upper halves of the YMM
+registers as a YMM value does, and `vzeroupper` goes in front of calls and
+returns after one (x86/vzeroupper.py).
+
+### Word products
+
+PMADDWD multiplies adjacent signed words and adds each pair into a dword.
+`word_product_rule()` (x86/isel/integer_multiply.py) makes it of the even
+and odd products a vectorized dot product of words has, before vector
+legalization splits them: the intrinsic of the widest form the target has
+(`_widest_pmadd()`), the 512-bit one where ZMM pieces may be used, and
+wider products in pieces of that form, their operands taken apart and the
+results joined by shuffles, as LLVM's `matchPMADDWD_2()` splits them.
+Whether the graph takes ZMM pieces is only known when vector legalization
+decides it, and a target intrinsic must have legal types: so before it
+does, `narrow_target_intrinsics()` splits a PMADDWD wider than the pieces
+its graph takes into those of their width, and the choice of the pieces
+counts a PMADDWD of ZMM registers as one YMM graphs can split. A graph
+with a target intrinsic of 512 bits that may take ZMM pieces takes them
+whatever they cost, one with one of 256 bits YMM pieces, so that only a
+graph that cannot narrows its intrinsics. PAQ8p's `Mixer::p` so takes
+`vpmaddwd` of ZMM registers on Zen 4, and two of YMM registers where the
+CPU prefers them.
+
 ## Gathers
 
 `isel/gather.py` forms the generic gather, vector legalization splits it,
@@ -1246,7 +1335,8 @@ Types, by width and element:
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register; LLVM widens them to 128 bits, which is what selection does in effect |
 | 256 bits with AVX2 | YMM pieces where the graph is cheaper so, shuffles of two pieces per result piece by a plan of cross-half permutes and steps within the halves (`plan_shuffle()`), the columns of a transpose as interleaves within the halves and `vperm2i128` across them (`_column_lanes()`, `interleave_lanes()`), operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
-| wider, or 256 bits without those features | split into the widest legal pieces |
+| 512 bits with AVX-512 where the CPU uses ZMM registers (`zmm_registers()`) | ZMM pieces where every operation on them has a ZMM form (`_zmm_operation()`) and the graph is cheaper so; LLVM makes them legal there |
+| wider, or 256 and 512 bits without those features | split into the widest legal pieces |
 | a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widened to the next legal width |
 | under 32 bits (`<2 x i8>`, `<2 x i16>`) | widened to 32 bits |
 | `<N x i1>` | promoted to the lane width of the compare that makes it, by the mask pass |
@@ -1258,7 +1348,7 @@ Operations on legal types are legal where selection has a packed form
 
 | Operation | Now | Next |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`), `pternlog` (`TERNARY_LOGIC`) and AES-NI with VAES (`AES_INSTRUCTIONS`) of 128 and 256 bits; the 512-bit PCLMUL and ternary logic calls split before vector legalization; `lddqu` becomes a load first (x86/isel/memops.py); a YMM form keeps their graph in YMM pieces | |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`), `pternlog` (`TERNARY_LOGIC`) and AES-NI with VAES (`AES_INSTRUCTIONS`) of 128 and 256 bits; the 512-bit PCLMUL and ternary logic calls split before vector legalization; `lddqu` becomes a load first (x86/isel/memops.py); a YMM form keeps their graph in YMM pieces; a PMADDWD wider than its graph's pieces is split into theirs first (`narrow_target_intrinsics()`) | others split the same way |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll; dword saturating arithmetic, and qword with SSE4.2, expanded | qword saturation without SSE4.2 through dword compares; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |

@@ -120,9 +120,10 @@ def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVaria
 def vector_pool_entry(
     function: MIFunction, bits: int, size: int = 128
 ) -> GlobalVariable:
-    """Intern `size` bits (128 or 256) in the MIR pool, aligned to their
-    size: 16 bytes for SSE loads, 32 for whole cache lines of YMM ones."""
-    assert size in (128, 256) and 0 <= bits < 1 << size
+    """Intern `size` bits (128, 256 or 512) in the MIR pool, aligned to their
+    size: 16 bytes for SSE loads, 32 and 64 for whole cache lines of YMM and
+    ZMM ones."""
+    assert size in (128, 256, 512) and 0 <= bits < 1 << size
     base = f"{pool_name_prefix(function.name)}v{size}.{bits:0{size // 4}x}"
     symbols = g.function_declaration(function).parent.symbols
     name, suffix = base, 0

@@ -94,12 +94,15 @@ from .gen.instructions import (
     I_TEST64rr,
     I_VMOVAPSrr,
     I_VMOVAPSYrr,
+    I_VMOVAPSZrr,
     I_VMOVSDrm,
     I_VMOVSSrm,
     I_VMOVUPSmr,
     I_VMOVUPSrm,
     I_VMOVUPSYmr,
     I_VMOVUPSYrm,
+    I_VMOVUPSZmr,
+    I_VMOVUPSZrm,
     I_XCHG32rr,
     I_XCHG64rr,
     MOV32riProperties,
@@ -110,6 +113,7 @@ from .gen.registers import (
     CLS_VR128X,
     CLS_VR256,
     CLS_VR256X,
+    CLS_VR512,
     R_EFLAGS,
     X86SubReg,
 )
@@ -330,9 +334,11 @@ def make_jump(block: Block) -> MIOperation:
 
 def _vector_bytes(value: Value) -> int:
     """The bytes of the vector register holding `value`: 16 for an XMM, 32
-    for a YMM, 0 for a general purpose register."""
+    for a YMM, 64 for a ZMM, 0 for a general purpose register."""
     constraint = value.type
     if isinstance(constraint, FixedRegisterResult):
+        if constraint.register in CLS_VR512:
+            return 64
         if constraint.register in CLS_VR256X:
             return 32
         return 16 if constraint.register in CLS_VR128X else 0
@@ -341,6 +347,8 @@ def _vector_bytes(value: Value) -> int:
     assert register_class in _MOVED_CLASSES or all(
         register in CLS_GR64 for register in register_class
     )
+    if register_class is CLS_VR512:
+        return 64
     if register_class in (CLS_VR256, CLS_VR256X):
         return 32
     return 16 if register_class in (CLS_VR128, CLS_VR128X) else 0
@@ -348,8 +356,16 @@ def _vector_bytes(value: Value) -> int:
 
 # The classes of the values make_copy(), spill() and reload() move; those of
 # xmm16 to xmm31 under AVX-512 (x86/evex.py) move with VEX opcodes in those
-# classes, which take their EVEX forms where a register needs it.
-_MOVED_CLASSES = (CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR128X, CLS_VR256X)
+# classes, which take their EVEX forms where a register needs it. ZMM values
+# move with the EVEX opcodes of all 32.
+_MOVED_CLASSES = (
+    CLS_GR64,
+    CLS_VR128,
+    CLS_VR256,
+    CLS_VR128X,
+    CLS_VR256X,
+    CLS_VR512,
+)
 _EXTENDED_CLASSES = frozenset({CLS_VR128X, CLS_VR256X})
 
 
@@ -401,7 +417,7 @@ def is_narrow(value: Value) -> bool:
 
 
 def copy_register_class(value: Value) -> RegisterClass | None:
-    """GPR/XMM/YMM locations supported by make_copy; flags cannot be
+    """GPR/XMM/YMM/ZMM locations supported by make_copy; flags cannot be
     preserved. A value narrowed to a smaller GPR class, such as one read as
     a high byte (`x.gr64_abcd`), stays in it."""
     constraint = value.type
@@ -413,7 +429,7 @@ def copy_register_class(value: Value) -> RegisterClass | None:
             return register_class
         return None
     if isinstance(constraint, FixedRegisterResult):
-        for cls in (CLS_GR64, CLS_VR128, CLS_VR256):
+        for cls in (CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512):
             if constraint.register in cls:
                 return cls
     return None
@@ -445,7 +461,9 @@ def make_copy(
     elif extended is not None:
         op = I_VMOVAPSYrr if extended is CLS_VR256X else I_VMOVAPSrr
     else:
-        op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
+        op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr, 64: I_VMOVAPSZrr}[
+            _vector_bytes(value)
+        ]
     properties = MIOperationProperties()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -594,7 +612,8 @@ def make_spill_slot(
     register and could read from the slot instead (folded_whole_reads()).
     """
     # Preserve the complete modeled register, including XMM upper lanes. A
-    # YMM slot keeps the frame's 16-byte alignment: vmovups needs no more.
+    # YMM or ZMM slot keeps the frame's 16-byte alignment: vmovups needs no
+    # more.
     narrow = (narrow or is_narrow(value)) and not whole
     size = _vector_bytes(value) or (4 if narrow else 8)
     return StackObject(
@@ -709,8 +728,20 @@ def _read_narrow(value: Value, candidates: set[Value]) -> bool:
 
 
 # The allocator's stores and loads, by the size of the slot.
-_SPILLS = {4: I_MOV32mr, 8: I_MOV64mr, 16: I_MOVUPSmr, 32: I_VMOVUPSYmr}
-_RELOADS = {4: I_MOV32rm, 8: I_MOV64rm, 16: I_MOVUPSrm, 32: I_VMOVUPSYrm}
+_SPILLS = {
+    4: I_MOV32mr,
+    8: I_MOV64mr,
+    16: I_MOVUPSmr,
+    32: I_VMOVUPSYmr,
+    64: I_VMOVUPSZmr,
+}
+_RELOADS = {
+    4: I_MOV32rm,
+    8: I_MOV64rm,
+    16: I_MOVUPSrm,
+    32: I_VMOVUPSYrm,
+    64: I_VMOVUPSZrm,
+}
 
 
 def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
@@ -1411,8 +1442,9 @@ def reload(
     function = block.parent
     assert isinstance(function, MIFunction)
 
-    # Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs
-    # or 32-byte YMMs, never user allocas. A 4-byte reload is a narrow value.
+    # Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs,
+    # 32-byte YMMs or 64-byte ZMMs, never user allocas. A 4-byte reload is a
+    # narrow value.
     op = _RELOADS[stack_address.size_bytes]
     extended = register_class if register_class in _EXTENDED_CLASSES else None
     if extended is not None:

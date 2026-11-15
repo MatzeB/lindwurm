@@ -52,6 +52,9 @@ class X86ISel(ISelContext):
     # Selecting an operation on 256-bit vectors: vector instructions take
     # their YMM forms (`_isel_vectors.ymm_form()`).
     ymm: bool = False
+    # Selecting an operation on 512-bit vectors: they take their EVEX forms
+    # of ZMM registers (`_isel_vectors.zmm_form()`); `ymm` is off then.
+    zmm: bool = False
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None
     # The argument a function defined with `sret` returns in RAX.

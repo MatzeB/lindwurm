@@ -5,9 +5,15 @@ MIR vector legalization and its target policy live in x86/isel/vector_legalize.p
 
 from __future__ import annotations
 
+from ir.ir import Operation
+from isel import generic_ops as ops
 from isel import matchers as g
 from llvm_ir.constants import (
+    ConstantAggregateZero,
+    ConstantFP,
     ConstantInt,
+    ConstantVector,
+    UndefValue,
 )
 from llvm_ir.function import Function
 from llvm_ir.types import (
@@ -24,6 +30,78 @@ from x86.gen.features import X86Feature
 from x86.gen.instructions import AES_INSTRUCTIONS as AES_INSTRUCTIONS
 from x86.gen.instructions import TARGET_INSTRUCTIONS as TARGET_INSTRUCTIONS
 from x86.policy import X86Policy
+
+
+def zmm_registers(features: X86Feature) -> bool:
+    """Whether vector legalization may give a graph 512-bit pieces in ZMM
+    registers: with AVX-512F, BW, DQ and VL, which every AVX-512 CPU since
+    Skylake has, on a CPU not tuned to prefer 256-bit vectors, as LLVM's
+    `useAVX512Regs()` decides without a `min-legal-vector-width` above 256
+    (Zen 4 and 5 use them, the Intel CPUs prefer YMM registers)."""
+    return (
+        all(
+            feature in features
+            for feature in (
+                X86Feature.FeatureAVX512,
+                X86Feature.FeatureBWI,
+                X86Feature.FeatureDQI,
+                X86Feature.FeatureVLX,
+            )
+        )
+        and X86Feature.TuningPrefer256Bit not in features
+    )
+
+
+def zero_lane_insert(operation: Operation) -> bool:
+    """Whether `operation` puts a scalar into lane 0 of a vector of zeros
+    (or undefined lanes): the vector a VEX move of the scalar into an XMM
+    register makes of the ZMM register around it."""
+    if operation.name is not ops.I_InsertElement:
+        return False
+    vector, _, index = g.data_inputs(operation)
+    if g.int_constant(index) != 0:
+        return False
+    if g.is_undef_or_poison(vector):
+        return True
+    constant = g.payload(vector)
+    if isinstance(constant, ConstantAggregateZero):
+        return True
+    return isinstance(constant, ConstantVector) and all(
+        isinstance(lane, UndefValue)
+        or (isinstance(lane, ConstantInt) and lane.value == 0)
+        or (isinstance(lane, ConstantFP) and lane.bits == 0)
+        for lane in constant.operands[1:]
+    )
+
+
+def zmm_halves(operation: Operation) -> str | None:
+    """`"join"` for a shuffle that puts two 256-bit vectors together into
+    one of 512 bits (`vinserti64x4`), `"low"` or `"high"` for one that takes
+    the lower or upper half of a 512-bit vector (its YMM register in place,
+    `vextracti64x4`), None for any other operation."""
+    if operation.name is not ops.I_ShuffleVector:
+        return None
+    a = g.data_inputs(operation)[0]
+    source, result = g.value_type(a), g.value_type(operation.results[0])
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(source, VectorType)
+        or not isinstance(result, VectorType)
+    ):
+        return None
+    lanes = source.num_elements
+    bits = element_bits(source) * lanes
+    if bits == 256 and len(mask) == 2 * lanes:
+        if all(lane is None or lane == i for i, lane in enumerate(mask)):
+            return "join"
+        return None
+    if bits == 512 and len(mask) == lanes // 2:
+        for half, name in ((0, "low"), (lanes // 2, "high")):
+            if all(lane is None or lane == half + i for i, lane in enumerate(mask)):
+                return name
+    return None
+
 
 # vector width: PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit
 # form: vectors of 512 bits are YMM pieces at most.
@@ -72,8 +150,9 @@ def lane_only(typ: VectorType) -> bool:
 def vector_bits(typ: Type) -> int:
     assert isinstance(typ, VectorType)
     bits = element_bits(typ) * typ.num_elements
-    # 256 bits only in the graphs vector legalization gave YMM pieces.
-    if bits not in (32, 64, 128, 256):
+    # 256 bits only in the graphs vector legalization gave YMM pieces, 512
+    # in those it gave ZMM pieces.
+    if bits not in (32, 64, 128, 256, 512):
         raise ValueError(f"X86 vector requires legalization: {bits} bits")
     return bits
 

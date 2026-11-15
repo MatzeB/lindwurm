@@ -1203,10 +1203,11 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   ready-operation choice without reassociating, keeping the flops-6/8
   pressure guards. The rest of the gap is open (see "FMA ties versus
   scheduling" below).
-- **ZMM work split into YMM, large effort.** IRSmk, JM `lencod` (gather
-  packing, narrow-lane preparation) and PAQ8p `Mixer::p` (widen, multiply,
-  pack expansion): native 512-bit arithmetic and memory legalization where
-  the target has it, not spills alone.
+- **ZMM work split into YMM, large effort.** IRSmk and PAQ8p `Mixer::p`
+  now take ZMM pieces (item 25); JM `lencod` is left: its hot loops are
+  128-bit gathers whose indices are four strided words, which llpc puts
+  together with `movzwl`/`vpinsrw` where llc takes them with a masked
+  `vmovdqu16` and `vpermt2w`.
 - **Mask widths: what the conversion count leaves, small effort.**
   ReedSolomon's round trip is gone: a mask made from masks takes the lane
   width with the fewest conversions (`_settle_widths()`,
@@ -2158,7 +2159,13 @@ for copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 **25. AVX-512 forms and expanded-mask compile time.**
 `x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
 `isel/masked_memory.py:rewrite_masked_memory()` expands them lane by lane.
-`x86/isel/vector_legalize.py` splits ZMM-sized arithmetic. Allocation uses
+ZMM pieces (doc/x86_vectors.md, "ZMM registers") cover lane-wise
+arithmetic, memory, conversions, splats, reductions and PMADDWD; a graph
+with a compare, a select, a gather, a masked access or a shuffle across
+the 256-bit halves of a 512-bit vector keeps YMM pieces: those need `k`
+masks, `vpermt2*`/`vshufi64x2` plans and EVEX gathers. A reduction reads
+the low 256 bits through `vextracti64x4 $0`, where LLVM reads the YMM
+register in place. Allocation uses
 xmm16 to xmm31 for instructions with an EVEX form of the same operands
 (x86/evex.py, doc/x86_vectors.md "xmm16 to xmm31"), but not for block
 arguments, nor for instructions whose EVEX form has another name, and it

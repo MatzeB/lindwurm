@@ -322,59 +322,23 @@ func @dot_split {
 //     %12:llvm<<8 x i16>>, %13:state = g.load [align=1] %11, %0
 //     %14:state = g.state_join %9:state, %13:state
 //     %15:state = g.state_join %7:state, %14:state
-//     %16:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
-//     %17:llvm<<8 x i16>> = g.shuffle_vector %1, %5, %16
-//     %18:llvm<<8 x i16>> = g.poison
-//     %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %20:llvm<<4 x i16>> = g.shuffle_vector %17, %18, %19
-//     %21:llvm<<4 x i32>> = g.sext %20
-//     %22:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
-//     %23:llvm<<8 x i16>> = g.shuffle_vector %8, %12, %22
-//     %24:llvm<<8 x i16>> = g.poison
+//     %16:llvm<<4 x i32>> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmadd.wd", function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %1, %8
+//     %17:state = g.store [align=1] %16, %out, %15
+//     %18:llvm<<4 x i32>> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmadd.wd", function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %5, %12
+//     %19:llvm<i64> = g.iconst [16]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:state = g.store [align=1] %18, %20, %17
+//     %22:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     %23:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     %24:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
 //     %25:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %26:llvm<<4 x i16>> = g.shuffle_vector %23, %24, %25
-//     %27:llvm<<4 x i32>> = g.sext %26
-//     %28:llvm<<4 x i32>> = g.mul %21, %27
-//     %29:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
-//     %30:llvm<<8 x i16>> = g.shuffle_vector %1, %5, %29
-//     %31:llvm<<8 x i16>> = g.poison
-//     %32:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %33:llvm<<4 x i16>> = g.shuffle_vector %30, %31, %32
-//     %34:llvm<<4 x i32>> = g.sext %33
-//     %35:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
-//     %36:llvm<<8 x i16>> = g.shuffle_vector %8, %12, %35
-//     %37:llvm<<8 x i16>> = g.poison
-//     %38:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %39:llvm<<4 x i16>> = g.shuffle_vector %36, %37, %38
-//     %40:llvm<<4 x i32>> = g.sext %39
-//     %41:llvm<<4 x i32>> = g.mul %34, %40
-//     %42:llvm<<4 x i32>> = g.add %28, %41
-//     %43:state = g.store [align=1] %42, %out, %15
-//     %44:llvm<<8 x i16>> = g.poison
-//     %45:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %46:llvm<<4 x i16>> = g.shuffle_vector %17, %44, %45
-//     %47:llvm<<4 x i32>> = g.sext %46
-//     %48:llvm<<8 x i16>> = g.poison
-//     %49:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %50:llvm<<4 x i16>> = g.shuffle_vector %23, %48, %49
-//     %51:llvm<<4 x i32>> = g.sext %50
-//     %52:llvm<<4 x i32>> = g.mul %47, %51
-//     %53:llvm<<8 x i16>> = g.poison
-//     %54:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %55:llvm<<4 x i16>> = g.shuffle_vector %30, %53, %54
-//     %56:llvm<<4 x i32>> = g.sext %55
-//     %57:llvm<<8 x i16>> = g.poison
-//     %58:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %59:llvm<<4 x i16>> = g.shuffle_vector %36, %57, %58
-//     %60:llvm<<4 x i32>> = g.sext %59
-//     %61:llvm<<4 x i32>> = g.mul %56, %60
-//     %62:llvm<<4 x i32>> = g.add %52, %61
-//     %63:llvm<i64> = g.iconst [16]
-//     %64:llvm<ptr> = g.ptr_add %out, %63
-//     %65:state = g.store [align=1] %62, %64, %43
+//     %26:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %27:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %28:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %29:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
 //     g.return
-//     > ^exit %65
-//   ^exit(%66:state):
+//     > ^exit %21
+//   ^exit(%30:state):
 // }
 // ```
 func @dot_escaping {

@@ -58,7 +58,7 @@ from mir.symbol import SymbolName
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.gen.registers import CLS_VR128, CLS_VR256, X86SubReg
+from x86.gen.registers import CLS_VR128, CLS_VR256, CLS_VR256X, CLS_VR512, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
@@ -68,6 +68,8 @@ from x86.isel.vector import (
     element_bits,
     lane_index,
     vector_bits,
+    zero_lane_insert,
+    zmm_halves,
 )
 
 from ..instruction_lists import PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
@@ -105,12 +107,12 @@ from .ymm_shuffle import (
 )
 
 
-def is_ymm_operation(operation: Operation) -> bool:
-    """Whether `operation` works on 256-bit vectors, which only graphs that
-    vector legalization gave YMM pieces have (`X86VectorLegalization`)."""
+def _widest_vector(operation: Operation) -> int:
+    """The bits of the widest vector of data `operation` defines or reads."""
     operands = [operand.value for operand in operation.operands]
     if operation.name is generic_ops.I_ShuffleVector:
         operands = operands[:2]  # The lane indices are no vector data.
+    widest = 0
     for value in (*operation.results, *operands):
         if value.type is type_state:
             continue
@@ -119,10 +121,24 @@ def is_ymm_operation(operation: Operation) -> bool:
             isinstance(typ, LLVMValueType)
             and isinstance(typ.llvm_type, VectorType)
             and typ.llvm_type.element_type != IntegerType(1)
-            and element_bits(typ.llvm_type) * typ.llvm_type.num_elements == 256
         ):
-            return True
-    return False
+            widest = max(
+                widest, element_bits(typ.llvm_type) * typ.llvm_type.num_elements
+            )
+    return widest
+
+
+def is_ymm_operation(operation: Operation) -> bool:
+    """Whether `operation` works on 256-bit vectors, which only graphs that
+    vector legalization gave YMM pieces have (`X86VectorLegalization`), and
+    none of 512 bits."""
+    return _widest_vector(operation) == 256
+
+
+def is_zmm_operation(operation: Operation) -> bool:
+    """Whether `operation` works on 512-bit vectors, which only graphs that
+    vector legalization gave ZMM pieces have (`X86VectorLegalization`)."""
+    return _widest_vector(operation) == 512
 
 
 def ymm_form(op: MIOperationName) -> MIOperationName:
@@ -136,7 +152,24 @@ def ymm_form(op: MIOperationName) -> MIOperationName:
     return wide
 
 
-def _form(ctx: X86ISel, op: MIOperationName) -> MIOperationName:
+def zmm_form(op: MIOperationName) -> MIOperationName:
+    """The AVX-512 form of a 128-bit vector instruction on ZMM registers:
+    `V` in front and `Z` before the operand kinds, or `Z` for `Z128` in an
+    EVEX name. Unlike the 256-bit forms of AVX2, those of AVX-512 that
+    selection takes here work on the whole register, lane by lane:
+    vector legalization gives ZMM pieces only to lane-wise operations
+    (`_zmm_operation()` in x86/isel/vector_legalize.py)."""
+    wide = ins.ZMM_FORMS.get(op)
+    if wide is None:
+        raise ValueError(f"No 512-bit form of {op.name}")
+    return wide
+
+
+def vector_form(ctx: X86ISel, op: MIOperationName) -> MIOperationName:
+    """The form of the 128-bit `op` for the registers of what is being
+    selected: ZMM (`zmm_form()`), YMM (`ymm_form()`) or `op` itself."""
+    if ctx.zmm:
+        return zmm_form(op)
     return ymm_form(op) if ctx.ymm else op
 
 
@@ -147,7 +180,7 @@ def _unary(
     value: Value,
     immediate: int | None = None,
 ) -> Value:
-    op = _form(ctx, op)
+    op = vector_form(ctx, op)
     properties = None if immediate is None else op.properties_type(src2=immediate)
     operation = new_mi_operation(op, block, properties)
     spec = op.OP_src if hasattr(op, "OP_src") else op.OP_src1
@@ -166,7 +199,7 @@ def _binary(
     b: Value,
     immediate: int | None = None,
 ) -> Value:
-    op = _form(ctx, op)
+    op = vector_form(ctx, op)
     properties = None if immediate is None else op.properties_type(src3=immediate)
     operation = new_mi_operation(op, block, properties)
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
@@ -177,33 +210,39 @@ def _binary(
     return add_reg_res(operation, op.RES_dst)
 
 
+def _register_bits(ctx: X86ISel) -> int:
+    """The width of the vector registers of the operation being selected."""
+    return 512 if ctx.zmm else 256 if ctx.ymm else 128
+
+
 def _bits(ctx: X86ISel, bits: int) -> Value:
-    """128 bits, in both halves of a YMM register when selecting for 256-bit
-    vectors (`ctx.ymm`)."""
+    """128 bits, in every 128-bit part of a YMM or ZMM register when
+    selecting for 256- or 512-bit vectors (`ctx.ymm`, `ctx.zmm`)."""
     bits &= (1 << 128) - 1
-    if ctx.ymm:
-        return constant_bits(ctx, bits | bits << 128, 256)
-    return constant_bits(ctx, bits, 128)
+    size = _register_bits(ctx)
+    return constant_bits(ctx, sum(bits << shift for shift in range(0, size, 128)), size)
 
 
 def _lane_bits(ctx: X86ISel, bits: int) -> Value:
-    """The lanes of a whole vector register, 128 or 256 bits as `ctx.ymm`
-    says, where `_bits()` repeats 128 bits in both halves."""
-    return constant_bits(ctx, bits, 256 if ctx.ymm else 128)
+    """The lanes of a whole vector register, 128, 256 or 512 bits as
+    `ctx.ymm` and `ctx.zmm` say, where `_bits()` repeats 128 bits."""
+    return constant_bits(ctx, bits, _register_bits(ctx))
 
 
 def constant_bits(ctx: X86ISel, bits: int, size: int) -> Value:
-    """`size` bits (128 or 256): zero and all ones by their idioms (`xorps`,
-    `pcmpeqd` of a register with itself), others loaded from the function's
-    constant pool."""
+    """`size` bits (128, 256 or 512): zero and all ones by their idioms
+    (`xorps`, `pcmpeqd` of a register with itself, `vpternlogd` for ZMM),
+    others loaded from the function's constant pool."""
     bits &= (1 << size) - 1
     if bits in (0, (1 << size) - 1):
         op = ins.I_V_SET0 if bits == 0 else ins.I_V_SETALLONES
         if size == 256:
             op = ymm_form(op)
+        elif size == 512:
+            op = zmm_form(op)
         return add_reg_res(new_mi_operation(op, ctx.entry), op.RES_dst)
     entry = vector_pool_entry(ctx.source, bits, size)
-    op = ins.I_MOVUPSrm if size == 128 else ins.I_VMOVUPSYrm
+    op = {128: ins.I_MOVUPSrm, 256: ins.I_VMOVUPSYrm, 512: ins.I_VMOVUPSZrm}[size]
     operation = new_mi_operation(op, ctx.entry)
     # ARBITRARY: the pool never changes, so placement may move the load.
     add_state_op(operation, op.OP_state, isel.isel_arbitrary_state(ctx))
@@ -230,7 +269,7 @@ def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
         return None
     vector_bits(typ)
     if isinstance(value, (ConstantAggregateZero, UndefValue)):
-        return constant_bits(ctx, 0, 256 if vector_bits(typ) == 256 else 128)
+        return constant_bits(ctx, 0, max(vector_bits(typ), 128))
     if not isinstance(value, ConstantVector):
         return None
     if isinstance(typ.element_type, PointerType):
@@ -247,7 +286,7 @@ def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
         else:
             raise ValueError("Unsupported vector constant element")
         bits |= (raw & ((1 << width) - 1)) << (lane * width)
-    return constant_bits(ctx, bits, 256 if vector_bits(typ) == 256 else 128)
+    return constant_bits(ctx, bits, max(vector_bits(typ), 128))
 
 
 def _index(instruction: Operation) -> int | None:
@@ -375,6 +414,12 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     assert isinstance(typ, VectorType)
     index = _index(instruction)
     block = isel_parent(ctx, instruction)
+    if vector_bits(typ) == 512:
+        if index is None:
+            return constant_bits(ctx, 0, 512)
+        if not zero_lane_insert(instruction):
+            raise ValueError("Unsupported insert into a 512-bit vector")
+        return _zero_lane_zmm(ctx, block, scalar, typ)
     if vector_bits(typ) == 256:
         if index is None:
             return constant_bits(ctx, 0, 256)
@@ -964,6 +1009,8 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     mask = g.vector_mask(instruction.results[0])
     assert mask is not None
     block = isel_parent(ctx, instruction)
+    if ctx.zmm:
+        return _zmm_shuffle(ctx, block, instruction, a, b, mask)
     if ctx.ymm:
         return _ymm_shuffle(ctx, block, instruction, a, b, mask)
     choices = [
@@ -1594,6 +1641,120 @@ def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Valu
     return add_reg_res(operation, extract.RES_dst)
 
 
+def _zmm_shuffle(
+    ctx: X86ISel,
+    block: Block,
+    instruction: Operation,
+    a: Value,
+    b: Value,
+    mask: tuple[int | None, ...],
+) -> Value:
+    """The shuffles of 512-bit vectors that vector legalization lets
+    through (`_zmm_operation()` in x86/isel/vector_legalize.py): broadcasts
+    of a scalar, two 256-bit vectors joined (`vinserti64x4 $1`, the lower
+    one read as the ZMM register around it), and a 256-bit half taken out
+    (`vextracti64x4`)."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    if (
+        all(lane in (None, 0) for lane in mask)
+        and g.matches(a, generic_ops.I_InsertElement)
+        and g.int_constant(g.input_value(a, 2)) == 0
+    ):
+        return _broadcast_zmm(ctx, block, a, typ)
+    halves = zmm_halves(instruction)
+    if halves == "join":
+        op = ins.I_VINSERTI64X4Zrri
+        operation = new_mi_operation(op, block, op.properties_type(src3=1))
+        for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
+            if g.is_selected(value, ctx.function):
+                add_reg_op(operation, spec, value)
+            else:
+                isel._isel_reg_op(ctx, operation, spec, value)
+        # The lower half is the YMM register inside the result's ZMM one.
+        constraint = operand_constraints(operation)[0]
+        assert isinstance(constraint, RegisterClassOperand)
+        constraint.register_class = CLS_VR256X
+        constraint.outer_class = CLS_VR512
+        return add_reg_res(operation, op.RES_dst)
+    if halves is not None:
+        return _extract_zmm_half(ctx, block, a, halves == "high")
+    raise ValueError("Unsupported shuffle of 512-bit vectors")
+
+
+def _extract_zmm_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
+    """The lower or upper 256 bits of the 512-bit `value`, `vextracti64x4`."""
+    extract = ins.I_VEXTRACTI64X4Zrri
+    operation = new_mi_operation(
+        extract, block, extract.properties_type(idx=int(upper))
+    )
+    if g.is_selected(value, ctx.function):
+        add_reg_op(operation, extract.OP_src1, value)
+    else:
+        isel._isel_reg_op(ctx, operation, extract.OP_src1, value)
+    return add_reg_res(operation, extract.RES_dst)
+
+
+def _broadcast_zmm(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Value:
+    """The scalar that `insert` puts into lane 0, in every lane of a ZMM
+    register: from memory where it is loaded, from its XMM register for
+    floating point, from its general register for integers, as LLVM's
+    `vpbroadcastd %ebp, %zmm0`."""
+    scalar = g.input_value(insert, 1)
+    width = element_bits(typ)
+    floating = typ.element_type in (typ_float, typ_double)
+    match = isel._match_load_address_operand(ctx, scalar)
+    if match is not None:
+        load, address = match
+        op = {
+            8: ins.I_VPBROADCASTBZrm,
+            16: ins.I_VPBROADCASTWZrm,
+            32: ins.I_VBROADCASTSSZrm if floating else ins.I_VPBROADCASTDZrm,
+            64: ins.I_VBROADCASTSDZrm if floating else ins.I_VPBROADCASTQZrm,
+        }[width]
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+    if floating:
+        op = ins.I_VBROADCASTSSZrr if width == 32 else ins.I_VBROADCASTSDZrr
+        return isel._register_move(ctx, block, op, scalar)
+    op = {
+        8: ins.I_VPBROADCASTBrZrr,
+        16: ins.I_VPBROADCASTWrZrr,
+        32: ins.I_VPBROADCASTDrZrr,
+        64: ins.I_VPBROADCASTQrZrr,
+    }[width]
+    return isel._register_move(ctx, block, op, scalar)
+
+
+def _zero_lane_zmm(ctx: X86ISel, block: Block, scalar: Value, typ: VectorType) -> Value:
+    """`scalar` in lane 0 of a 512-bit vector of zeros: a VEX move into an
+    XMM register, which zeroes the rest of the ZMM register, and that put
+    into a zeroed ZMM register (`vinserti32x4 $0`), which x86_combine
+    removes, as LLVM's SUBREG_TO_REG needs no instruction."""
+    width = element_bits(typ)
+    if typ.element_type in (typ_float, typ_double):
+        # The scalar's lane 0 into a zeroed XMM register.
+        zero = constant_bits(ctx, 0, 128)
+        op = ins.I_VBLENDPSrri if width == 32 else ins.I_VBLENDPDrri
+        operation = new_mi_operation(op, block, op.properties_type(src3=1))
+        add_reg_op(operation, op.OP_src1, zero)
+        isel._isel_reg_op(ctx, operation, op.OP_src2, scalar)
+        low = add_reg_res(operation, op.RES_dst)
+    elif width in (32, 64):
+        move = ins.I_VMOV64toPQIrr if width == 64 else ins.I_VMOVDI2PDIrr
+        low = isel._register_move(ctx, block, move, scalar)
+    else:
+        raise ValueError("Unsupported lane width for a 512-bit insert")
+    op = ins.I_VINSERTI32X4Zrri
+    operation = new_mi_operation(op, block, op.properties_type(src3=0))
+    add_reg_op(operation, op.OP_src1, constant_bits(ctx, 0, 512))
+    add_reg_op(operation, op.OP_src2, low)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _broadcast(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Value:
     """The scalar that `insert` puts into lane 0, in every lane of a YMM
     register: the only 256-bit shuffle legalization lets through
@@ -1812,7 +1973,7 @@ def _float_compare(
     code, swap = _FLOAT_PREDICATES[predicate]
     if swap:
         a, b = b, a
-    op = _form(ctx, op)
+    op = vector_form(ctx, op)
     operation = new_mi_operation(op, block, op.properties_type(cc=code))
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
         if g.is_selected(value, ctx.function):
@@ -2064,6 +2225,8 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         raise ValueError("Unsupported X86 vector integer cast")
     width, target_width = element_bits(source_type), element_bits(typ)
     block = isel_parent(ctx, instruction)
+    if vector_bits(source_type) == 512 and width > target_width:
+        return _truncate_zmm(ctx, block, instruction, width, target_width)
     if instruction.name is generic_ops.I_Trunc:
         saturated = _saturating_truncate(ctx, instruction)
         if saturated is not None:
@@ -2115,6 +2278,25 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     return result if g.is_selected(result, ctx.function) else Forward(result)
 
 
+def _truncate_zmm(
+    ctx: X86ISel,
+    block: Block,
+    instruction: Operation,
+    width: int,
+    target_width: int,
+) -> Value:
+    """A truncation of a 512-bit vector: one AVX-512 `vpmov*`, which keeps the
+    low bits of each lane; a clamp of dwords to the signed word range,
+    `vpmovsdw`, which saturates instead, as LLVM's `detectSSatPattern()`."""
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
+    source = instruction.operands[0].value
+    clamped = _signed_pack_source(instruction)
+    if clamped is not None and clamped is not source:
+        return _unary(ctx, block, ins.I_VPMOVSDWZrr, clamped)
+    op = getattr(ins, f"I_VPMOV{letter[width]}{letter[target_width]}Zrr")
+    return _unary(ctx, block, op, source)
+
+
 def _extend_load(
     ctx: X86ISel,
     instruction: Operation,
@@ -2140,7 +2322,7 @@ def _extend_load(
     if match is None:
         return None
     load, address = match
-    op = _form(ctx, op)
+    op = vector_form(ctx, op)
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
     isel._isel_address_op(ctx, operation, op.OP_src, address)
@@ -2519,7 +2701,16 @@ def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
     block = isel_parent(ctx, call)
     result: Value = source
     lanes = typ.num_elements
-    if vector_bits(typ) == 256:
+    if vector_bits(typ) == 512:
+        # The upper 256 bits onto the lower ones, then as for 256 bits.
+        high = _extract_zmm_half(ctx, block, source, True)
+        low = _extract_zmm_half(ctx, block, source, False)
+        ctx.zmm, ctx.ymm = False, True
+        result = _binary(ctx, block, op, low, high)
+        lanes //= 2
+        result = _fold_halves(ctx, block, op, result)
+        lanes //= 2
+    elif vector_bits(typ) == 256:
         # The upper half onto the lower one, which a 128-bit instruction
         # reads as the XMM register inside (`_low_half()`); the rest works
         # on 128 bits.
@@ -2877,7 +3068,7 @@ def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
         return _binary(ctx, block, op, a, b)
     a, b, mask = arguments
     if X86Feature.FeatureAVX in ctx.policy.features:
-        op = _form(ctx, ins.I_VPBLENDVBrrr)
+        op = vector_form(ctx, ins.I_VPBLENDVBrrr)
         operation = new_mi_operation(op, block)
         for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, mask)):
             isel._isel_reg_op(ctx, operation, spec, value)
@@ -2937,7 +3128,7 @@ def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
     if match is None:
         return _binary(ctx, block, ins.I_PCLMULQDQrri, a, b, immediate)
     load, address = match
-    op = _form(ctx, ins.I_PCLMULQDQrmi)
+    op = vector_form(ctx, ins.I_PCLMULQDQrmi)
     operation = new_mi_operation(op, block, op.properties_type(src3=immediate))
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
     isel._isel_reg_op(ctx, operation, op.OP_src1, first)
@@ -2989,7 +3180,7 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
             return _unary(ctx, block, register, vectors[0], immediate)
         return _binary(ctx, block, register, vectors[0], vectors[1])
     load, address = match
-    op = _form(ctx, memory)
+    op = vector_form(ctx, memory)
     properties = None if immediate is None else op.properties_type(src2=immediate)
     operation = new_mi_operation(op, block, properties)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
@@ -3155,7 +3346,7 @@ def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value
         op = ins.I_GF2P8AFFINEQBrmi
         if ctx.ymm or X86Feature.FeatureAVX in ctx.policy.features:
             op = ins.I_VGF2P8AFFINEQBrmi
-        op = _form(ctx, op)
+        op = vector_form(ctx, op)
         operation = new_mi_operation(op, block, op.properties_type(src3=0))
         add_state_op(operation, op.OP_state, isel.isel_arbitrary_state(ctx))
         _reg_op(ctx, operation, op.OP_src1, source)
@@ -3381,6 +3572,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             or any(g.value_type(arg) != typ for arg in arguments)
             or g.call_properties(call).function_type.variable_arguments
             or (lanes == 8 and X86Feature.FeatureAVX2 not in ctx.policy.features)
+            or (lanes == 16 and X86Feature.FeatureBWI not in ctx.policy.features)
         ):
             raise ValueError(f"Invalid or unsupported vector intrinsic: {name}")
         folded = _fold_binary_load(
@@ -3544,7 +3736,7 @@ def _masked_move(ctx: X86ISel, typ: VectorType, store: bool) -> MIOperationName:
         and X86Feature.FeatureAVX2 in ctx.policy.features
     )
     load_form, store_form = ins.MASKED_MOVE_FORMS[integer, wide]
-    return _form(ctx, store_form if store else load_form)
+    return vector_form(ctx, store_form if store else load_form)
 
 
 def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
@@ -3576,7 +3768,7 @@ def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | 
     )
     if g.is_undef_or_poison(passthru) or isinstance(payload, ConstantAggregateZero):
         return state, loaded
-    blend = _form(
+    blend = vector_form(
         ctx, ins.I_VBLENDVPDrrr if element_bits(typ) == 64 else ins.I_VBLENDVPSrrr
     )
     selection = new_mi_operation(blend, block)
@@ -3632,19 +3824,19 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         and src is typ_float
         and (dst is typ_double)
     ):
-        return isel._register_move(ctx, block, _form(ctx, ins.I_CVTPS2PDrr), source)
+        return isel._register_move(ctx, block, vector_form(ctx, ins.I_CVTPS2PDrr), source)
     if (
         instruction.name is generic_ops.I_FPTrunc
         and src is typ_double
         and (dst is typ_float)
     ):
-        return isel._register_move(ctx, block, _form(ctx, ins.I_CVTPD2PSrr), source)
+        return isel._register_move(ctx, block, vector_form(ctx, ins.I_CVTPD2PSrr), source)
     if instruction.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP):
         if src != IntegerType(32) or dst not in (typ_float, typ_double):
             raise ValueError(
                 "X86 vector integer-to-float conversion requires i32 lanes"
             )
-        convert = _form(ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr)
+        convert = vector_form(ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr)
         if (
             instruction.name is generic_ops.I_SIToFP
             or instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
@@ -3655,7 +3847,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             and X86Feature.FeatureVLX in ctx.policy.features
         ):
             op = ins.I_VCVTUDQ2PSZ128rr if dst is typ_float else ins.I_VCVTUDQ2PDZ128rr
-            return isel._register_move(ctx, block, _form(ctx, op), source)
+            return isel._register_move(ctx, block, vector_form(ctx, op), source)
         if dst is typ_double:
             # Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
             high = _unary(ctx, block, ins.I_PSRLDri, source, 31)
@@ -3697,7 +3889,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             )
         if instruction.name is generic_ops.I_FPToSI:
             op = ins.I_CVTTPS2DQrr if src is typ_float else ins.I_CVTTPD2DQrr
-            return isel._register_move(ctx, block, _form(ctx, op), source)
+            return isel._register_move(ctx, block, vector_form(ctx, op), source)
         if (
             X86Feature.FeatureAVX512 in ctx.policy.features
             and X86Feature.FeatureVLX in ctx.policy.features
@@ -3705,7 +3897,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             op = (
                 ins.I_VCVTTPS2UDQZ128rr if src is typ_float else ins.I_VCVTTPD2UDQZ128rr
             )
-            return isel._register_move(ctx, block, _form(ctx, op), source)
+            return isel._register_move(ctx, block, vector_form(ctx, op), source)
         # A valid u32 result fits signed i64. SSE2 only has scalar conversion
         # to i64, so extract lanes and repack their low dwords. Mask even poison
         # results, whose high bits must not affect neighboring valid lanes.
@@ -3766,7 +3958,7 @@ def _fold_rounding_load(
     if match is None:
         return None
     load, address = match
-    op = _form(ctx, ins.I_ROUNDPSmi if width == 32 else ins.I_ROUNDPDmi)
+    op = vector_form(ctx, ins.I_ROUNDPSmi if width == 32 else ins.I_ROUNDPDmi)
     operation = new_mi_operation(
         op, isel_parent(ctx, call), op.properties_type(src2=immediate)
     )
@@ -3821,7 +4013,7 @@ def _fold_binary_load(
         memory_bits = vector_bits(g.value_type(value.results[0]))
     if memory_form is None or memory_bits < 128:
         return None
-    memory_form = _form(ctx, memory_form)
+    memory_form = vector_form(ctx, memory_form)
     foldable = (
         partial(_foldable_load, hoist_consumer=value) if hoist else _foldable_load
     )
@@ -3966,7 +4158,7 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                     if X86Feature.FeatureSSE41 not in features:
                         return None
                     if X86Feature.FeatureAVX in features:
-                        op = _form(ctx, vex)
+                        op = vector_form(ctx, vex)
                         operation = new_mi_operation(op, block)
                         for spec, v in (
                             (op.OP_src1, b),
@@ -4004,7 +4196,7 @@ def _blended_abs(ctx: X86ISel, value: Operation) -> Value | None:
     zero = _lane_bits(ctx, 0)
     negated = _binary(ctx, block, ins.I_PSUBQrr, zero, x)
     if X86Feature.FeatureAVX in ctx.policy.features:
-        op = _form(ctx, ins.I_VBLENDVPDrrr)
+        op = vector_form(ctx, ins.I_VBLENDVPDrrr)
         operation = new_mi_operation(op, block)
         isel._isel_reg_op(ctx, operation, op.OP_src1, x)
         add_reg_op(operation, op.OP_src2, negated)
@@ -4116,10 +4308,10 @@ def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
             tables = dict(zip(ordered, (0xF0, 0xCC, 0xAA), strict=True))
             a, b, c = (tables[leaf] for leaf in leaves)
             immediate = _boolean_table(value.name, _boolean_table(inner.name, a, b), c)
-            if match is None:
-                op = ins.I_VPTERNLOGDZ256rri if ctx.ymm else ins.I_VPTERNLOGDZ128rri
-            else:
-                op = ins.I_VPTERNLOGDZ256rmi if ctx.ymm else ins.I_VPTERNLOGDZ128rmi
+            op = vector_form(
+                ctx,
+                ins.I_VPTERNLOGDZ128rri if match is None else ins.I_VPTERNLOGDZ128rmi,
+            )
             operation = new_mi_operation(
                 op, isel_parent(ctx, value), op.properties_type(src4=immediate)
             )

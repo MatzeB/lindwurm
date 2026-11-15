@@ -59,6 +59,7 @@ from .extension_analysis import (
     x86_extension_rule,
 )
 from .gen.instructions import (
+    I_AVX512_512_SET0,
     I_AVX_SET0,
     I_AND32ri,
     I_AND32rr,
@@ -100,6 +101,7 @@ from .gen.instructions import (
     I_SUB32rr,
     I_SUB64ri32,
     I_VEXTRACTI128rri,
+    I_VINSERTI32X4Zrri,
     I_VINSERTI128rri,
     I_VMOVPDI2DIrr,
     I_VMOVPQIto64rr,
@@ -111,6 +113,7 @@ from .gen.instructions import (
     MOV32riProperties,
     SETCCrProperties,
     VEXTRACTI128rriProperties,
+    VINSERTI32X4ZrriProperties,
     VINSERTI128rriProperties,
 )
 from .gen.registers import (
@@ -118,6 +121,7 @@ from .gen.registers import (
     CLS_GR64_NOREX,
     CLS_VR128,
     CLS_VR256,
+    CLS_VR512_0_15,
     X86SubReg,
 )
 from .instruction_lists import FULL_STORES, REGISTER_EXTENSIONS
@@ -580,13 +584,16 @@ def _owner(use: Operand) -> object:
     return use.owner if isinstance(use, OpOperand) else None
 
 
-def _read_low_half(use: Operand, value: Value) -> None:
-    """Let `use` read the low half of the 256-bit `value` in place; one that
-    reads the YMM register around its XMM value reads `value` whole."""
+def _read_low_half(
+    use: Operand, value: Value, wide_class: RegisterClass = CLS_VR256
+) -> None:
+    """Let `use` read the low 128 bits of the 256-bit `value` in place, or of
+    the 512-bit one with `wide_class` that of ZMM registers; one that reads
+    the YMM register around its XMM value reads `value` whole."""
     assert isinstance(use, OpOperand)
     constraint = operand_constraints(use.owner)[use.number]
     assert isinstance(constraint, RegisterClassOperand)
-    constraint.register_class = CLS_VR256
+    constraint.register_class = wide_class
     if constraint.outer_class is None:
         constraint.subregister_index = X86SubReg.sub_xmm
     constraint.outer_class = None
@@ -651,28 +658,34 @@ def _combine_low_half(operation: Operation) -> None:
             replace_uses_with(result(operation, I_VINSERTI128rri.RES_dst), whole)
             invalidate_operation(operation)
         return
-    if (
-        op is not I_VINSERTI128rri
-        or operation.props(VINSERTI128rriProperties).src3 != 0
+    if op is I_VINSERTI128rri and operation.props(VINSERTI128rriProperties).src3 == 0:
+        zero_op, wide_class = I_AVX_SET0, CLS_VR256
+    elif (
+        op is I_VINSERTI32X4Zrri
+        and operation.props(VINSERTI32X4ZrriProperties).src3 == 0
     ):
+        # The same of a ZMM register: a VEX instruction zeroes all of it
+        # above its XMM result. Its XMM register is one of xmm0 to xmm15.
+        zero_op, wide_class = I_AVX512_512_SET0, CLS_VR512_0_15
+    else:
         return
-    zero = operand_value(operation, I_VINSERTI128rri.OP_src1).owner
-    low = operand_value(operation, I_VINSERTI128rri.OP_src2)
+    zero = operand_value(operation, op.OP_src1).owner
+    low = operand_value(operation, op.OP_src2)
     if not (
         isinstance(zero, Operation)
-        and zero.name is I_AVX_SET0
+        and zero.name is zero_op
         and _zeroes_upper_half(low)
         and all(_reads_low_half(use) or _owner(use) is operation for use in low.uses)
     ):
         return
     for use in list(low.uses):
         if _owner(use) is not operation:
-            _read_low_half(use, low)
+            _read_low_half(use, low, wide_class)
     constraint = low.type
     assert isinstance(constraint, RegisterClassResult)
-    constraint.register_class = CLS_VR256
+    constraint.register_class = wide_class
     constraint.subregister_index = X86SubReg.sub_xmm
-    replace_uses_with(result(operation, I_VINSERTI128rri.RES_dst), low)
+    replace_uses_with(result(operation, op.RES_dst), low)
     invalidate_operation(operation)
 
 

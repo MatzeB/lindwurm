@@ -48,6 +48,7 @@ from isel.vector_legalize import (
     lane_intrinsic,
     legalize_vectors,
     rejects,
+    vector_components,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from isel.vector_saturation import saturating_kind
@@ -89,6 +90,7 @@ from x86.isel.integer_minmax import (
 )
 from x86.isel.integer_multiply import (
     PMADD_INTRINSICS,
+    narrow_word_intrinsic,
     word_high_product_rule,
     word_product_rule,
 )
@@ -103,6 +105,9 @@ from x86.isel.vector import (
     element_bits,
     lane_only,
     require_vector_features,
+    zero_lane_insert,
+    zmm_halves,
+    zmm_registers,
 )
 from x86.isel.vector_shifts import (
     funnel_shift_form,
@@ -265,8 +270,8 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     )
 
 
-def _legal_bits(bits: int, ymm: bool = False) -> bool:
-    return bits in (32, 64, 128) or (ymm and bits == 256)
+def _legal_bits(bits: int, ymm: bool = False, zmm: bool = False) -> bool:
+    return bits in (32, 64, 128) or (ymm and bits == 256) or (zmm and bits == 512)
 
 
 # Constant definitions, which take the form their users need.
@@ -666,7 +671,9 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         if target in PMADDUBSW_INTRINSICS:
             return PMADDUBSW_INTRINSICS[target][0] == 16
         if target in PMADD_INTRINSICS:
-            return target == "llvm.x86.avx2.pmadd.wd"
+            # One of ZMM registers becomes two of YMM ones
+            # (`narrow_target_intrinsics()`).
+            return PMADD_INTRINSICS[target] in (8, 16)
         if target.startswith("llvm.vector.reduce."):
             # The halves added first (`_fold_halves()`), then as for 128.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -689,6 +696,186 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     # stack slot, which takes the pieces whatever their width
     # (OperationAction.STACK).
     return name in (ops.I_InsertElement, ops.I_ExtractElement)
+
+
+# Lane-wise operations whose AVX-512 form works on ZMM registers lane by lane.
+_ZMM_LANEWISE = frozenset(
+    (
+        ops.I_Add,
+        ops.I_Sub,
+        ops.I_And,
+        ops.I_Or,
+        ops.I_Xor,
+        ops.I_FAdd,
+        ops.I_FSub,
+        ops.I_FMul,
+        ops.I_FDiv,
+        ops.I_FNeg,
+        ops.I_Freeze,
+        ops.I_Load,
+        ops.I_Store,
+        *_CONSTANTS,
+    )
+)
+
+# The lane-wise intrinsics that have such a form: floating-point ones, and
+# integer ones whose 128-bit form is one instruction.
+_ZMM_INTRINSICS = frozenset(
+    (
+        "fmuladd",
+        "fma",
+        "sqrt",
+        "fabs",
+        "smax",
+        "smin",
+        "umax",
+        "umin",
+        "abs",
+        "sadd",
+        "uadd",
+        "ssub",
+        "usub",
+    )
+)
+
+# Conversions between a vector of at most 256 bits and one of 512.
+_ZMM_CONVERSIONS = frozenset(
+    (
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_FPToSI,
+        ops.I_FPToUI,
+        ops.I_FPExt,
+        ops.I_FPTrunc,
+        ops.I_ZExt,
+        ops.I_SExt,
+        ops.I_Trunc,
+    )
+)
+
+
+def _zmm_conversion(operation: Operation) -> bool:
+    """Conversions with an AVX-512 form of ZMM registers: those between i32
+    and float or double lanes, float and double lanes (`vcvt*`), integer
+    extensions from a vector of at most 256 bits (`vpmovsx`, `vpmovzx`), and
+    truncations to one (`vpmov*`), each in one instruction."""
+    source = g.value_type(operation.operands[0].value)
+    result = g.value_type(operation.results[0])
+    if not isinstance(source, VectorType) or not isinstance(result, VectorType):
+        return False
+    if (
+        lane_only(source)
+        or lane_only(result)
+        or typ_i1 in (source.element_type, result.element_type)
+        or source.num_elements != result.num_elements
+    ):
+        return False
+    name = operation.name
+    s, r = source.element_type, result.element_type
+    if name in (ops.I_ZExt, ops.I_SExt):
+        return isinstance(s, IntegerType) and isinstance(r, IntegerType)
+    if name is ops.I_Trunc:
+        return isinstance(s, IntegerType) and isinstance(r, IntegerType)
+    if name is ops.I_FPExt:
+        return s is typ_float and r is typ_double
+    if name is ops.I_FPTrunc:
+        return s is typ_double and r is typ_float
+    if name in (ops.I_SIToFP, ops.I_UIToFP):
+        return s == IntegerType(32) and r in (typ_float, typ_double)
+    if name in (ops.I_FPToSI, ops.I_FPToUI):
+        return s in (typ_float, typ_double) and r == IntegerType(32)
+    return False
+
+
+def _zmm_broadcast_source(operation: Operation) -> bool:
+    """Whether `operation` puts a scalar into lane 0 of an undefined vector
+    of 512 bits that only splats of that lane read: the start of a splat,
+    which selection takes the scalar of (`vpbroadcast`)."""
+    if operation.name is not ops.I_InsertElement:
+        return False
+    vector, _, index = g.data_inputs(operation)
+    return (
+        g.is_undef_or_poison(vector)
+        and g.int_constant(index) == 0
+        and all(
+            isinstance(use, OpOperand) and _zmm_broadcast(use.owner)
+            for use in g.data_uses(operation.results[0])
+        )
+    )
+
+
+def _zmm_broadcast(operation: Operation) -> bool:
+    """Whether `operation` repeats lane 0 of such an insert in all lanes of
+    a 512-bit vector."""
+    if operation.name is not ops.I_ShuffleVector:
+        return False
+    source = g.data_inputs(operation)[0]
+    mask = g.vector_mask(operation.results[0])
+    insert = source.owner
+    return (
+        mask is not None
+        and all(lane in (None, 0) for lane in mask)
+        and isinstance(insert, Operation)
+        and insert.name is ops.I_InsertElement
+        and g.is_undef_or_poison(g.data_inputs(insert)[0])
+        and g.int_constant(g.data_inputs(insert)[2]) == 0
+    )
+
+
+def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` has a selection for ZMM pieces: what
+    `_ZMM_LANEWISE` lists, products of word, dword and qword lanes
+    (`vpmullw`, `vpmulld`, `vpmullq`), shifts of such lanes, bitcasts
+    between vectors, the lane-wise intrinsics of `_ZMM_INTRINSICS`, integer
+    add/and/or/xor reductions, conversions (`_zmm_conversion()`), splats of
+    a scalar, a scalar put into lane 0 of zeros, and the shuffles that join
+    or take apart 256-bit halves. The AVX-512 form of a lane-wise one works
+    on the whole register, lane by lane, so the 128-bit selection of the
+    operation means the same with it (`zmm_form()` in
+    x86/isel/_isel_vectors.py)."""
+    name = operation.name
+    if name in _ZMM_LANEWISE:
+        return not (
+            name in (ops.I_Load, ops.I_Store)
+            and operation.props(ops.MemoryAccessProperties).ordering is not None
+        )
+    if name in (ops.I_Mul, ops.I_Shl, ops.I_LShr, ops.I_AShr):
+        # The others the policy unrolls (`_unroll()`).
+        typ = g.value_type(operation.results[0])
+        return isinstance(typ, VectorType) and element_bits(typ) in (16, 32, 64)
+    if name in _ZMM_CONVERSIONS:
+        return _zmm_conversion(operation)
+    if name is ops.I_InsertElement:
+        return _zmm_broadcast_source(operation) or zero_lane_insert(operation)
+    if name is ops.I_ShuffleVector:
+        return _zmm_broadcast(operation) or zmm_halves(operation) is not None
+    if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
+        # Between vectors of qword lanes or of any lanes: the same register.
+        return all(
+            isinstance(g.value_type(v), VectorType)
+            for v in (operation.results[0], operation.operands[0].value)
+        ) and (
+            name is ops.I_BitCast
+            or element_bits(g.value_type(operation.results[0]))  # ty: ignore[invalid-argument-type]
+            == element_bits(g.value_type(operation.operands[0].value))  # ty: ignore[invalid-argument-type]
+        )
+    if name is ops.I_BuiltinCall:
+        target = operation.props(BuiltinCallProperties).callee_name
+        if target in PMADD_INTRINSICS:
+            return PMADD_INTRINSICS[target] == 16
+        if target.startswith("llvm.vector.reduce."):
+            # The upper half onto the lower one, then as for 256 bits.
+            return target.split(".")[3] in ("add", "and", "or", "xor") and all(
+                isinstance(g.value_type(v), VectorType)
+                and isinstance(g.value_type(v).element_type, IntegerType)  # ty: ignore[unresolved-attribute]
+                for v in g.call_arguments(operation)
+            )
+        return (
+            lane_intrinsic(target) is not None
+            and target.removeprefix("llvm.").split(".")[0] in _ZMM_INTRINSICS
+            and _native_intrinsic(operation, target, features)
+        )
+    return False
 
 
 def _column_lanes(operation: Operation, piece_bits: int) -> int | None:
@@ -898,12 +1085,16 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ("features", "ymm")
+    __slots__ = ("features", "ymm", "zmm")
 
-    def __init__(self, features: X86Feature, *, ymm: bool = False) -> None:
+    def __init__(
+        self, features: X86Feature, *, ymm: bool = False, zmm: bool = False
+    ) -> None:
         self.features = features
         # 256-bit pieces in YMM registers (`for_component()`).
-        self.ymm = ymm
+        self.ymm = ymm or zmm
+        # 512-bit pieces in ZMM registers, and 256-bit vectors in YMM ones.
+        self.zmm = zmm
 
     def for_component(
         self, component: list[Operation], arguments: list[Value], layout: DataLayout
@@ -1066,7 +1257,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 # result comes first.
                 if extension and number and chunk < 32:
                     continue
-                if not _legal_bits(chunk, self.ymm):
+                if not _legal_bits(chunk, self.ymm, self.zmm):
                     return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
             source = g.value_type(operation.operands[0].value)
@@ -1121,6 +1312,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         be one of its halves."""
         if not self.ymm:
             return None
+        if self.zmm and _widest_bits(operation) >= 512:
+            # ZMM pieces only for what has a 512-bit form (`_zmm_operation()`).
+            return None
         name = operation.name
         if not (
             name in _PACKED_LANEWISE
@@ -1164,9 +1358,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         return lanes
 
     def interleave_lanes(self, typ: VectorType) -> int:
-        """`vpunpck*` of YMM registers interleave each 128-bit half by
+        """`vpunpck*` of YMM and ZMM registers interleave each 128-bit part by
         itself."""
-        if element_bits(typ) * typ.num_elements == 256:
+        if element_bits(typ) * typ.num_elements in (256, 512):
             return 128 // element_bits(typ)
         return typ.num_elements
 
@@ -1202,15 +1396,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             # are those of the extension.
             return (typ,)
         bits = element_bits(typ)
-        if bits * typ.num_elements in (32, 64, 128) or (
-            self.ymm and bits * typ.num_elements == 256
-        ):
+        if _legal_bits(bits * typ.num_elements, self.ymm, self.zmm):
             return (typ,)
-        lanes = (256 if self.ymm else 128) // bits
+        lanes = (512 if self.zmm else 256 if self.ymm else 128) // bits
         parts = []
         for start in range(0, typ.num_elements, lanes):
             count = min(lanes, typ.num_elements - start)
-            while not _legal_bits(count * bits, self.ymm):
+            while not _legal_bits(count * bits, self.ymm, self.zmm):
                 count += 1  # Padding up to the next legal width.
             parts.append(VectorType(typ.element_type, count))
         return tuple(parts)
@@ -1260,7 +1452,108 @@ def _touches_wide_abi_vector(
     )
 
 
+def _widest_bits(operation: Operation) -> int:
+    """The bits of the widest vector of data `operation` defines or reads,
+    masks and vectors of lanes no register holds left out."""
+    return max(
+        (element_bits(t) * t.num_elements for t in _vector_types(operation)),
+        default=0,
+    )
+
+
 def _component_policy(
+    policy: X86VectorLegalization,
+    component: list[Operation],
+    arguments: list[Value],
+    layout: DataLayout,
+) -> X86VectorLegalization:
+    """The pieces of a graph: those of `_ymm_policy()`, or ZMM pieces where
+    the target has them (`zmm_registers()`), every operation on vectors of
+    512 bits or more has a ZMM form (`_zmm_operation()`) and those of 256
+    bits could take YMM pieces, and that costs less (`_cost()`)."""
+    chosen = _ymm_policy(policy, component, arguments, layout)
+    if policy.ymm or not zmm_registers(policy.features):
+        return chosen
+    # A target intrinsic of 512 bits needs them, whatever they cost.
+    forced = _target_intrinsic_bits(component) >= 512
+    zmm = X86VectorLegalization(policy.features, zmm=True)
+    ymm = X86VectorLegalization(policy.features, ymm=True)
+    wide = False
+    for operation in component:
+        for typ in _vector_types(operation):
+            bits = element_bits(typ) * typ.num_elements
+            if bits % 512 and not _legal_bits(bits, ymm=True):
+                return chosen
+        widest = _widest_bits(operation)
+        if widest >= 512:
+            wide = True
+            if not _zmm_operation(operation, policy.features) and not rejects(
+                zmm, operation, layout
+            ):
+                return chosen
+        elif (
+            widest == 256
+            and not _ymm_operation(operation, policy.features)
+            and ymm.narrow_lanes(operation, layout) is None
+            and not rejects(ymm, operation, layout)
+        ):
+            return chosen
+    if not wide or any(
+        rejects(zmm, op, layout) and not rejects(chosen, op, layout) for op in component
+    ):
+        return chosen
+    if not forced and _cost(zmm, component, layout) >= _cost(chosen, component, layout):
+        return chosen
+    return zmm
+
+
+def _target_intrinsic_bits(component: list[Operation]) -> int:
+    """The bits of the widest vector a target intrinsic of `component`
+    reads or makes, 0 without one: the pieces of the graph must hold it
+    whole (`_check_target_intrinsics()` in isel/vector_legalize.py)."""
+    return max(
+        (
+            _widest_bits(operation)
+            for operation in component
+            if operation.name is ops.I_BuiltinCall
+            and operation.props(BuiltinCallProperties).callee_name.startswith(
+                "llvm.x86."
+            )
+        ),
+        default=0,
+    )
+
+
+def narrow_target_intrinsics(
+    function: MIFunction, policy: X86VectorLegalization
+) -> bool:
+    """Split each PMADDWD intrinsic wider than the pieces vector
+    legalization gives its graph into intrinsics of their width
+    (`narrow_word_intrinsic()`): `word_product_rule()` makes the widest
+    form the target has, and a graph with an operation that has no form of
+    that width takes narrower pieces. A target intrinsic is otherwise legal
+    or an error."""
+    layout = function.data_layout
+    changed = False
+    for component, arguments in vector_components(function):
+        chosen = policy.for_component(component, arguments, layout)
+        widest = max(
+            lanes
+            for lanes in (4, 8, 16)
+            if chosen.type_action(VectorType(IntegerType(32), lanes), layout)
+            is TypeAction.LEGAL
+        )
+        for operation in component:
+            if (
+                operation.name is ops.I_BuiltinCall
+                and operation.props(BuiltinCallProperties).callee_name
+                in PMADD_INTRINSICS
+            ):
+                changed |= narrow_word_intrinsic(operation, widest)
+    return changed
+
+
+def _ymm_policy(
     policy: X86VectorLegalization,
     component: list[Operation],
     arguments: list[Value],
@@ -1311,7 +1604,8 @@ def _component_policy(
                 and not rejects(ymm, operation, layout)
             ):
                 return policy
-    if abi:
+    if abi or _target_intrinsic_bits(component) == 256:
+        # A target intrinsic of 256 bits needs them too.
         return ymm
     if not wide:
         return policy
@@ -1546,6 +1840,7 @@ def legalize_x86_vectors(
         exclude=_lane_bound_masks(function, vectors),
     )
     changed = lower_masked_memory_masks(function) or changed
+    changed = narrow_target_intrinsics(function, vectors) or changed
     changed = (
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )

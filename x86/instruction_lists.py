@@ -55,14 +55,26 @@ from .gen.instructions import (
     I_VMOVAPDrm,
     I_VMOVAPDYmr,
     I_VMOVAPDYrm,
+    I_VMOVAPDZmr,
+    I_VMOVAPDZrm,
     I_VMOVAPSmr,
     I_VMOVAPSrm,
     I_VMOVAPSYmr,
     I_VMOVAPSYrm,
+    I_VMOVAPSZmr,
+    I_VMOVAPSZrm,
+    I_VMOVDQA32Zmr,
+    I_VMOVDQA32Zrm,
+    I_VMOVDQA64Zmr,
+    I_VMOVDQA64Zrm,
     I_VMOVDQAmr,
     I_VMOVDQArm,
     I_VMOVDQAYmr,
     I_VMOVDQAYrm,
+    I_VMOVDQU32Zmr,
+    I_VMOVDQU32Zrm,
+    I_VMOVDQU64Zmr,
+    I_VMOVDQU64Zrm,
     I_VMOVDQUmr,
     I_VMOVDQUrm,
     I_VMOVDQUYmr,
@@ -75,10 +87,14 @@ from .gen.instructions import (
     I_VMOVUPDrm,
     I_VMOVUPDYmr,
     I_VMOVUPDYrm,
+    I_VMOVUPDZmr,
+    I_VMOVUPDZrm,
     I_VMOVUPSmr,
     I_VMOVUPSrm,
     I_VMOVUPSYmr,
     I_VMOVUPSYrm,
+    I_VMOVUPSZmr,
+    I_VMOVUPSZrm,
 )
 from .gen.instructions import FMA_SWAPPED_FACTORS as FMA_SWAPPED_FACTORS
 from .operands import ImmediateSource2Properties
@@ -978,11 +994,11 @@ def _reload_folds() -> dict[
         for register, memory in pairs
         if register is not None and memory is not None
     ]
-    # The generated VEX and 256-bit forms of the packed ones.
+    # The generated VEX, 256- and 512-bit forms of the packed ones.
     for register, memory in PACKED_MEMORY_FORMS.items():
         pairs += [
-            (_vector_form(register, wide), _vector_form(memory, wide))
-            for wide in (False, True)
+            (_vector_form(register, bits), _vector_form(memory, bits))
+            for bits in (128, 256, 512)
         ]
     folds: dict[tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]]
     folds = {
@@ -1000,7 +1016,10 @@ def _reload_folds() -> dict[
     fma = [
         forms
         for forms in FMA_FORMS.values()
-        for forms in (forms, tuple(_vector_form(op, True) for op in forms))
+        for forms in (
+            forms,
+            *(tuple(_vector_form(op, bits) for op in forms) for bits in (256, 512)),
+        )
     ]
     for register, addend, factor in fma:
         if register is None or addend is None or factor is None:
@@ -1010,7 +1029,10 @@ def _reload_folds() -> dict[
     for register, memory in _FMA_231_MEMORY_FORMS.items():
         for reg, mem in (
             (register, memory),
-            (_vector_form(register, True), _vector_form(memory, True)),
+            *(
+                (_vector_form(register, bits), _vector_form(memory, bits))
+                for bits in (256, 512)
+            ),
         ):
             if reg is not None and mem is not None:
                 folds[reg, "src3"] = (mem, {})
@@ -1018,9 +1040,10 @@ def _reload_folds() -> dict[
     return folds
 
 
-def _vector_form(op: MIOperationName | None, wide: bool) -> MIOperationName | None:
-    """The generated VEX/wider form needed by the reload-fold policy."""
-    return RELOAD_VECTOR_FORMS.get((op, wide)) if op is not None else None
+def _vector_form(op: MIOperationName | None, bits: int) -> MIOperationName | None:
+    """The generated VEX form (`bits` 128) or wider form needed by the
+    reload-fold policy."""
+    return RELOAD_VECTOR_FORMS.get((op, bits)) if op is not None else None
 
 
 # Instructions whose register operand, by name, can read a stack slot instead
@@ -1059,6 +1082,14 @@ MOVE_STORES: frozenset[MIOperationName] = frozenset(
         I_VMOVDQUYmr,
         I_VMOVDQAmr,
         I_VMOVDQAYmr,
+        I_VMOVUPSZmr,
+        I_VMOVAPSZmr,
+        I_VMOVUPDZmr,
+        I_VMOVAPDZmr,
+        I_VMOVDQU32Zmr,
+        I_VMOVDQU64Zmr,
+        I_VMOVDQA32Zmr,
+        I_VMOVDQA64Zmr,
     }
 )
 
@@ -1090,6 +1121,14 @@ MOVE_LOADS: frozenset[MIOperationName] = frozenset(
         I_VMOVDQUYrm,
         I_VMOVDQArm,
         I_VMOVDQAYrm,
+        I_VMOVUPSZrm,
+        I_VMOVAPSZrm,
+        I_VMOVUPDZrm,
+        I_VMOVAPDZrm,
+        I_VMOVDQU32Zrm,
+        I_VMOVDQU64Zrm,
+        I_VMOVDQA32Zrm,
+        I_VMOVDQA64Zrm,
     }
 )
 
