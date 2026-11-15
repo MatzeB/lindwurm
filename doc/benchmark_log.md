@@ -458,11 +458,16 @@ branch `codex11_zmm_masks_ledger`. Not integrated.
 - Counts above +0.3%: puzzle +5.87% and TSVC InductionVariable-flt +1.37%
   (s128 +479M: eight qword indices kept in ZMM, then extracted one by one for
   scalar stores).
-- Cycle slowdowns over 1% (all flagged provisional): ary3 +13.5%/+10.9%,
-  lpbench +8.2%, InductionVariable-flt +7.6%, linpack-pc +6.0%,
-  CrossingThresholds-flt +3.2%, ary +2.8%, puzzle +2.7% and others. Twenty-five
-  programs save instructions and lose cycles, among them ary3 and lpbench whose
-  Ir fell by 44% and 39%. Frequency or port-pressure causes are unproven.
+- Cycles, pinned correction (the first timings had no CPU pin and are
+  superseded; the 53 LLVM cycle workloads were re-timed from cached builds,
+  CPU 2): slowdowns over 1% are ary3 +14.6% and C++ ary3 +11.8% (both
+  provisional), CrossingThresholds-flt +12.2%, InductionVariable-flt +6.6%,
+  linpack-pc +5.5%, heat-3d +3.4%, lpbench +3.3%, deriche +3.1%, puzzle +1.8%
+  (provisional), GlobalDataFlow-flt +1.7%, LinearDependence-flt +1.6%,
+  Symbolics-flt +1.5%, Equivalencing-flt +1.5% (provisional),
+  InductionVariable-dbl +1.1%. Many of these programs save instructions
+  (ary3 Ir 0.56, lpbench 0.61) and still lose cycles; frequency or
+  port-pressure causes are unproven. Not integrated.
 
 ## 2026-11-15 07:05 UTC: Genoa cycles of the first lead batch (codex11_leads_1)
 
