@@ -45,6 +45,110 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 18:26 UTC: mask widths and the one-word pair load (ReedSolomon, SIBsim4)
+
+Branch `fable52_codex2_leads` 9b6e4d83 against main 9b78086c, Core i5-1340P
+P-core, native AVX2, LLVM 23.1.0, plain shared IR, default shared state.
+Cycles: `scripts/bench.py -c base=llpc:... -c new=llpc:... --march native
+--offsets 4 --all-offsets -r 3 --core p`, perf 7.2.9 from
+`/nix/store/4hsa0mw9y0mf3pq0yigfl0q4vw1804mi-perf-linux-7.2.9/bin/perf`,
+median at each offset, mean over the four; load at most 1.14, nothing else
+running. Counts: DynamoRIO, the test suite at every size, 290 programs.
+Scripts, controls and raw results: `~/bench_reports_keep/fable52_codex2_leads`.
+
+**ReedSolomon** (mask widths, c3f6fe27 and 1c991b04; the final head emits
+the assembly that was timed):
+
+| Offset | Base cycles | Branch cycles | Branch/base |
+|---|---:|---:|---:|
+| 0 | 6,979,043,018 | 6,612,589,743 | 0.94749 |
+| 16 | 6,847,428,878 | 6,483,856,003 | 0.94690 |
+| 32 | 6,866,204,613 | 6,500,487,560 | 0.94674 |
+| 48 | 6,873,182,016 | 6,495,625,372 | 0.94507 |
+| mean | 6,891,464,631 | 6,523,139,670 | 0.94655 |
+
+`rsdec_204` executes 416,539,470 instructions fewer (-3.08%). The mean is
+below the 6,599,373,928 cycles llc took in the entry below.
+
+**SIBsim4** went through two forms. Loading the two lanes of
+`link_msps`'s pair with scalar loads beside the vector load (761f1b86)
+lost at every offset:
+
+| Offset | Base cycles | Lane loads | Lane loads/base |
+|---|---:|---:|---:|
+| 0 | 5,299,800,686 | 5,646,141,246 | 1.06535 |
+| 16 | 5,296,998,691 | 5,642,048,616 | 1.06514 |
+| 32 | 5,321,153,492 | 5,623,882,336 | 1.05689 |
+| 48 | 5,312,868,593 | 5,624,225,337 | 1.05860 |
+| mean | 5,307,705,366 | 5,634,074,384 | 1.06149 |
+
+Controls on the base assembly of the entry below, every byte outside the
+edited windows in place and freed bytes as NOPs, alternating, three
+repeats per offset: lane loads with the pair's vector load kept in the hot
+block ("hot"), and with the pair read by the accepted path's subtraction
+instead ("deferred").
+
+| Offset | Base | Hot | Deferred | Hot/base | Deferred/base |
+|---|---:|---:|---:|---:|---:|
+| 0 | 5,292,401,347 | 5,535,386,847 | 5,266,954,299 | 1.04591 | 0.99519 |
+| 16 | 5,297,215,892 | 5,537,375,921 | 5,255,746,415 | 1.04534 | 0.99217 |
+| 32 | 5,322,625,650 | 5,530,882,310 | 5,265,731,007 | 1.03913 | 0.98931 |
+| 48 | 5,317,638,632 | 5,524,267,433 | 5,265,849,085 | 1.03886 | 0.99026 |
+| mean | 5,307,470,380 | 5,531,978,128 | 5,263,570,202 | 1.04230 | 0.99173 |
+
+One run each at offset 0: `mem_load_retired.fb_hit` 101,288,533 (base),
+482,559,267 (hot), 267,096,502 (deferred); `mem_load_retired.l1_miss`
+191,232,796, 218,892,758, 196,217,939. The pair's line usually misses the
+first-level cache, and every further load of it waits for the same fill;
+three loads of the line cost more than the two moves out of the vector
+register that they replace.
+
+The pair loaded once, as an i64 word into a general register, with the
+lanes shifted out of it and the vector made from it on the accepted path
+(9b6e4d83). Timed as the module with the rewrite written into its IR and
+compiled by the base compiler, so that nothing else differs; the rule's
+`link_msps` is that build's byte for byte:
+
+| Offset | Base cycles | One word | One word/base |
+|---|---:|---:|---:|
+| 0 | 5,294,184,944 | 5,169,867,880 | 0.97652 |
+| 16 | 5,293,868,380 | 5,158,748,275 | 0.97448 |
+| 32 | 5,320,983,264 | 5,143,643,355 | 0.96667 |
+| 48 | 5,320,059,170 | 5,145,573,192 | 0.96720 |
+| mean | 5,307,273,940 | 5,154,458,176 | 0.97121 |
+
+`link_msps` executes 35,607,738 instructions more (+0.28%): the move to the
+vector register on the accepted path.
+
+**Counts at every size**, 9b6e4d83 against 9b78086c: 2,238,686,432,251 to
+2,238,294,794,619 executed instructions (-0.0175%), all 290 programs
+pass, 12 change, none by more than +0.25%.
+
+| Program | Change | Of |
+|---|---:|---:|
+| Misc/ReedSolomon | -416,539,470 (-1.72%) | 24,154,081,980 |
+| sgefa | -2,709,000 (-1.28%) | 211,764,608 |
+| miniGMG | -4,245,092 (-0.26%) | 1,616,182,166 |
+| McCat/18-imp | -714,284 (-0.21%) | 342,471,892 |
+| Bullet | -7,091,600 (-0.05%) | 15,253,315,239 |
+| oggenc | -29,576 (-0.01%) | 301,217,031 |
+| nbench | -10,140 | 4,911,551,034 |
+| JM ldecod, lencod | -5 each | |
+| aha | +8 | 10,086,398,666 |
+| PAQ8p | +4,094,584 (+0.005%) | 88,679,645,679 |
+| SIBsim4 | +35,606,948 (+0.25%) | 14,309,742,207 |
+
+Functions that rise: SIBsim4 `link_msps` +35,607,738 (+0.28%, timed above);
+paq8p `Encoder::code` +2,619,998 (+2.92%) and `compress` +1,474,586
+(+1.67%), the same one-word load of the coder's `x1`, `x2` pair, a copy
+and a move to the vector register more per call, not timed; miniGMG
+`restriction_betas` +988; aha `main` +8. Executed stack accesses rise in
+miniGMG `residual`, +352,800 of 46,505,540 while its instructions fall by
+2,551,360, and in `restriction_betas`, +92: register allocation of loops
+whose masks changed, not a change to the allocator.
+
+8b10b was left as it is (TODO.md, "Round leads").
+
 ## 2026-11-15 15:49 UTC: Intel controls for five unproven cycle losses
 
 Compiler main `9631ef34`, Core i5-1340P P-core 2, sibling 3 isolated,
