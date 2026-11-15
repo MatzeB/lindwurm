@@ -1,8 +1,9 @@
 # Tests
 
 AGENTS.md has the rules for writing and updating tests; doc/mir_tests.md
-describes `.mi` tests. This file says where tests live and what the
-environment needs.
+describes `.mi` tests. This file says where tests live. How they run is
+explained where it happens: `scripts/test.sh`, `conftest.py`,
+`test/__init__.py` and the `timeout` of `pyproject.toml`.
 
 ## Directories
 
@@ -45,32 +46,3 @@ except `test/unit/`, so a new input anywhere is picked up. Python unit tests sta
 `ir/tests/`, and name inputs relative to `test/`. The target-neutral allocator
 reconciliation cases and their shared stub helpers live in
 `test/unit/test_reconcile.py`.
-
-## Running
-
-`scripts/test.sh` sets `PRYSK_SHELL="$(command -v bash)"`: the `.t` files are
-bash, and pytest-prysk would run them with `/bin/sh`, dash on Debian. Test
-paths among its arguments replace the default `test/ ir/tests/`, so `bash
-scripts/test.sh test/x86/conditions/cg.cmov_conversion.t
-test/x86/isel/pass_abs.mi` runs just those two; other arguments, such as `-k`
-or `--update-mi`, go to pytest as well. The full run, without arguments,
-passes `--require-prysk` and fails if no `.t` test ran.
-
-Every test has 300 seconds (`timeout` in `pyproject.toml`, from
-pytest-timeout), so a hang fails rather than holding up its worker and the
-run. For the same reason the IR classes of `ir/` and `llvm_ir/` keep their
-`repr` short: pytest takes the repr of whatever a failing test had in reach,
-and a generated dataclass repr that follows operands to their uses and back
-does not come to an end. A new field that links back or sideways needs
-`field(repr=False)`; `test/unit/test_repr.py` checks.
-
-## Environment
-
-Two traps of the environment, handled in the repository: pytest-prysk skips
-every `.t` file whose absolute path has a hidden directory, a checkout below
-`~/.local` for instance, so `conftest.py` collects those whose path inside
-the repository is not hidden; and `test/` is a regular package
-(`test/__init__.py`), since a namespace package loses to the standard
-library's `test` package that Nix's Python installs, and `test.mir.fixtures`
-would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
-/proc/cpuinfo` for CPU features), not `rg`.

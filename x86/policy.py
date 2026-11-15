@@ -239,7 +239,11 @@ def check_attributes(function: Function) -> None:
     """Refuse a function whose attributes ask for what we do not do.
 
     Attributes of the definition only; parameter and return attributes, and
-    those of called declarations, are not checked yet.
+    those of called declarations, are not checked yet. `x86_policy()` calls
+    this, so an attribute nobody has looked at, a stack protector for
+    instance, stops the compilation: add a new one to one of the lists above
+    with the reason, rather than dropping the check. `llpc` and
+    `scripts/bench.py` compile without hardening for this.
     """
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),

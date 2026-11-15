@@ -6,6 +6,19 @@ isel/generic_ext_ops.py and use the same generic dialect and shared properties.
 Register constraints and target instructions arrive in later phases. Semantic
 types and source records retain LLVM information required by those phases;
 SSA operands and control flow belong to MIR.
+
+Properties are typed. `Operation.properties` is `object`, so read it with
+`op.props(PropertiesType)`, which checks the class and returns the existing
+properties with the requested static type, instead of repeating a read and a
+narrowing assertion. Every generic opcode names its properties class where it
+is defined below (`properties_type=`); there are no dynamic property
+dictionaries and no origin chains. The classes reuse the LLVM model where it
+has one: `AtomicOrdering`, `Predicate`, the fast-math flag table, the names
+of RMW operations. An operation that its operands, result types and edges
+describe fully has plain `MIOperationProperties`, which rejects semantic
+attributes. Where opcode or trait dispatch establishes a field contract
+shared across generated property classes, cast to the narrow protocol in
+x86/operands.py or mir/mioperation.py, never to `Any`.
 """
 
 from __future__ import annotations
@@ -412,6 +425,12 @@ I_Or = _binop("or", llvm_instructions.Or)
 I_Xor = _binop("xor", llvm_instructions.Xor)
 
 
+# The native forms of constants, from LLVM-to-MIR transfer on. Make them
+# with the builders of isel/rewrite_utils.py (emit_iconst(), emit_fconst(),
+# emit_constant(), ...), which put them into the entry block, or through
+# constant_operation_name()/constant_properties() below; read them with
+# int_constant()/float_constant_bits() of isel/matchers.py. The parser and
+# the verifier reject a scalar payload in I_Constant.
 # Undef and poison have no payload; their result carries their type.
 I_UndefValue = _name("undef", properties_type=MIOperationProperties)
 I_PoisonValue = _name("poison", properties_type=MIOperationProperties)

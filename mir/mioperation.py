@@ -117,7 +117,9 @@ type ResultConstraintType = (
 # generic operands; not every MIOperationName carries this trait.
 MI_OPERATION = Trait("MI_OPERATION")
 # The operation overwrites the registers of its properties' `clobbers` mask
-# (clobbered_register_units()): calls, and inline assembly.
+# (clobbered_register_units()): calls, and inline assembly. Allocation,
+# scheduling, placement and the verifiers care about that. Clobbering and
+# calling are two traits: test whichever property the code depends on.
 MI_CLOBBERS = Trait("MI_CLOBBERS")
 # The operation calls other code: what a caller has to be for, beyond the
 # registers the call clobbers, such as an aligned stack, a return address
@@ -185,7 +187,10 @@ class ControlFlowShape(Enum):
     NORETURN = auto()
     """No edges: control does not continue after the instruction, as after a
     trap. Nothing is live behind it; a trap that keeps the callee-saved
-    values alive reads them as operands (x86's TRAP_KEEP)."""
+    values alive reads them as operands (x86's TRAP_KEEP). Not every block
+    therefore reaches the exit block: anything walking the CFG backwards has
+    to start from every block without successors, as `compute_liveness()`
+    does."""
     ALWAYS = auto()
     """Two edges: control always continues on `outs[0]`; `outs[1]` is never
     taken. It gives an infinite loop an end, where a trap keeps values that
@@ -310,6 +315,16 @@ def add_mi_operand(
     constraint: OperandConstraintType,
     value: Value = INVALID_VALUE,
 ) -> OpOperand:
+    """Add an operand together with its constraint.
+
+    Every MIR instruction operand has an entry in `operand_constraints()`.
+    Add and remove operands with this and `remove_mi_operands()`, never with
+    the raw `ir/` equivalents, or the two lists drift apart. A generic pass
+    in `ir/` that reshuffles operands takes an `OperandsRemapped` hook for
+    this reason; `remap_mi_operands()` is the MIR one. Edge operands take
+    their constraints from the destination's block arguments and need none
+    of this.
+    """
     operands = operation.operands
     constraints = operand_constraints(operation)
     assert len(operands) == len(constraints)

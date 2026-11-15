@@ -1,5 +1,10 @@
 """Print MIR with generic formatting and machine operand constraints.
 
+Printing is two layers, as verification is: `ir/print.py` does the walk and
+calls out through `value_names`, `print_type` and `print_operand_type`; this
+module supplies register constraints and the function's own value names. The
+format lives entirely in the generic half.
+
 setup_dunder_str() enables occasional debug printing with a fresh context per
 conversion; pass a target's print_context factory to include its attributes.
 Performance-sensitive callers should reuse a context with the print_* functions.

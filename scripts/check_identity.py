@@ -4,7 +4,9 @@ Python's symbol tables distinguish builtin id from shadowed names. Check both
 calls and references (including key=id and assigning aliases), imports of id,
 and qualified access through imported builtins aliases. Comments and strings
 are not code. An exception must say ``# id-ok: reason`` on the use's line or
-on the immediately preceding comment line. This is an accidental-use guard,
+on the immediately preceding comment line, and the reason explains what
+retains the objects or why the address is only diagnostic output. This is an
+accidental-use guard,
 not an attempt to prevent deliberately dynamic access through eval/getattr.
 """
 

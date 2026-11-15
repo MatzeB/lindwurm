@@ -13,7 +13,6 @@ sealed block's predecessors or externally remove arguments during construction.
 Attach returned values to IR uses before later sealing can replace them, or
 read them again afterwards. The helper updates its own cached values lazily.
 
-Adapted from pycompile's ir/ssa_construction.py for the BlockEdge model.
 See doc/ssa_construction.md for the algorithm and its limits.
 """
 

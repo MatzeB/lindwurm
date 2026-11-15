@@ -2,7 +2,13 @@
 
 Nothing here interprets debug info: a specialized node such as
 `!DIGlobalVariable(name: "x", line: 3)` is its name and its fields. That is
-enough to carry metadata through the parser and print it back.
+enough to carry metadata through the parser and print it back. Globals,
+functions, and instructions carry metadata attachments.
+
+Metadata objects compare and hash by identity and use `object.__repr__`;
+compare their explicit fields when content matters. The identity checks of
+test/unit/test_identity.py include metadata subclasses, so a dataclass
+cannot silently change this.
 """
 
 from __future__ import annotations

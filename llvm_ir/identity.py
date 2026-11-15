@@ -4,7 +4,9 @@ Use ordinary object keys for MIR/LLVM values, operations, blocks and slots.
 For unhashable or value-equal objects, ``identity_key(obj)`` is a hashable
 wrapper that compares its contents with ``is`` and keeps the object alive.
 It works in ordinary dictionaries, sets and composite keys without a separate
-container API. Never unwrap it to an integer address for storage.
+container API. Never unwrap it to an integer address for storage: a raw
+``id(obj)`` does not retain the object, so its address can be reused while a
+stale key survives. scripts/check_identity.py, which lint runs, rejects it.
 """
 
 from __future__ import annotations

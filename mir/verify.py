@@ -1,3 +1,18 @@
+"""Verify MIR: the walk over a function, with the machine checks.
+
+Verification is two layers. `ir/verify.py` checks structure only (links,
+numbering, use lists, terminator placement) and knows nothing about
+machines. This module owns the walk and interleaves the MIR checks (register
+constraints, ties, state types) with the generic ones. It also checks that
+every definition dominates its uses, and once the function is scheduled
+that it comes before them within a block. doc/mir_verify.md has the rules.
+
+A verifier message names an opcode with `describe_operation()` and a block
+with `ctx.block_name(block)`. Other MIR diagnostics use
+`get_value_name(block)`; the generic `describe_block()` identifies a block
+by its region position without importing MIR naming.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable

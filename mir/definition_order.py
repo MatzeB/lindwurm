@@ -25,7 +25,11 @@ into it, and printing that again gives the same text. A pass whose result
 follows the order in which it visits operations, as the rewrite runners'
 and the scheduler's do, puts the lists into it first
 (`sort_into_definition_order()`), so that it does the same before and
-after a dump was read back.
+after a dump was read back. A use list is no order either: it holds the
+order its uses were made in, so a pass that walks one for more than
+membership sorts what it finds by position.
+test/mir/test_mir_roundtrip.py compiles every input once more with the dump
+read back after each pass and fails if the assembly differs.
 """
 
 from __future__ import annotations

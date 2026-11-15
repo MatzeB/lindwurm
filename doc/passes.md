@@ -195,26 +195,12 @@ written.
 
 ## The x86 pipeline
 
-`pipeline_stages()` runs, after parsing (`cg_test.py --list-passes` prints the
-names): `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
-[`x86_rewrite_libcalls` → `duplicate_returns_for_tail_calls` →
-`x86_rewrite_memory_calls`] → `legalize_x86_vectors` →
-[`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
-`lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
-[`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations` → `sink_guarded_loads`], then:
-
-`x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
-`x86_split_critical_edges` → `x86_duplicate_return_blocks` → `x86_place_operations` →
-`x86_convert_cmovs` →
-`x86_schedule` → `widen_setcc` →
-`x86_allocate_registers` → `x86_reconstruct_stack_contents` →
-`hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_duplicate_indirect_branches` → `x86_late_combine` →
-`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
-`x86_break_false_dependencies` → `x86_use_evex_forms`] → `x86_emit_function`
-
-The passes in brackets are merged passes, whose result is checked once,
-after the last of them (below); every other MIR pass result is checked by
-`check_function()` from `mir/verify.py`.
+`_PIPELINE` in `x86/passes.py` is the list of passes, in order, and
+`cg_test.py --list-passes` prints it. A `merged(...)` group there is a merged
+pass, whose result is checked once, after the last of its passes (above);
+every other MIR pass result is checked by `check_function()` from
+`mir/verify.py`. "Order before selection" below goes through the passes on
+generic MIR one by one, "After selection" through the rest.
 
 `llvm2mir` separates ordinary, builtin and inline-assembly calls (including
 explicit builtin/assembly branch-call kinds), and normalizes infinite loops

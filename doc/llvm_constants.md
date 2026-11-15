@@ -24,6 +24,16 @@ The pool preserves literal representation. An explicit zero vector and
 constants. The reader also preserves constant expressions instead of folding
 them. This keeps printed LLVM IR independent of the allocation policy.
 
+## What the parser normalizes
+
+A `ConstantInt` holds the signed value of its width (`i8 255` is -1; `i1`
+stays 0 or 1). A `ConstantFP` holds the encoding of its value in its own
+type's format rather than a Python `float`. `zeroinitializer` of a scalar
+becomes that scalar's zero (`ConstantInt` 0, `ConstantPointerNull`,
+`ConstantFP` +0.0), so only aggregates yield `ConstantAggregateZero`.
+`_parse_constant()` checks every constant against the type it is expected to
+have, the way LLVM's `convertValIDToValue()` does.
+
 ## Uses and mutation
 
 A canonical constant has one combined incoming-use list. Each actual user

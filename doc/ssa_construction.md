@@ -1,8 +1,7 @@
 # SSA construction
 
 `ir/ssa_construction.py` constructs SSA lazily for logical variables identified
-by nonnegative integer indices. It adapts the helper from
-`pycompile/ir/ssa_construction.py` to this repository's explicit block edges.
+by nonnegative integer indices, with block arguments and explicit block edges.
 Experimental [demand placement](placement.md) uses this utility to merge
 definitions copied onto alternative CFG paths. The
 [assembly importer](../asm2mir/README.md) also uses it for register SSA, while
@@ -144,9 +143,6 @@ construction state. This utility constructs the dataflow selected by a client;
 it does not choose placements or infer reaching definitions from arbitrary
 existing instructions. See [demand-driven placement](demand_placement.md) for
 that separate analysis problem.
-
-The port deliberately remains local while pycompile uses `BlockOperand`.
-Copying it back requires porting pycompile's IR and callers to explicit edges.
 
 ## Tests
 

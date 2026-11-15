@@ -22,9 +22,9 @@ the task complete.
 
 ## Map
 
-Packages, in the order code flows through them (README.md has the table
-with the files of each): `llvm_parse/` reads `.ll` into the `llvm_ir/`
-model and `llvm_print/` prints it; `llvm_analysis/` and `llvm_transform/`
+Packages, in the order code flows through them (a module's docstring says
+what it holds): `llvm_parse/` reads `.ll` into the `llvm_ir/` model and
+`llvm_print/` prints it; `llvm_analysis/` and `llvm_transform/`
 work on LLVM IR (loop strength reduction); `isel/` transfers it to generic
 MIR, legalizes and rewrites that; `mir/` is the machine IR, built on the
 generic `ir/`, with its text form in `mir_parse/` and `mir_print/`;
@@ -59,8 +59,8 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
 ## Documentation
 
 `doc/` has one design document per topic: what a pass does, why it is shaped
-the way it is, and what is left. `doc/README.md` indexes them (`head -1
-doc/*.md` prints the titles); read the one of an area before changing it.
+the way it is, and what is left. `head -1 doc/*.md` prints their titles;
+read the one of an area before changing it.
 
 - A module's docstring states its interface and requirements; the document
   behind it holds the algorithm, the reasoning and the ideas. Keep both in
@@ -142,8 +142,8 @@ doc/*.md` prints the titles); read the one of an area before changing it.
 
 ## Non-obvious conventions
 
-doc/conventions.md has the long form of each: the reasons, the details and
-where the code enforces it.
+Each is the rule; the reasons and details are in the docstring or document
+it names, next to the code that enforces it.
 
 - **Op identity**: `OperationName`, `Value` and `Block` use
   `object.__eq__`/`__hash__` — always compare with `is`, never `==`
@@ -165,10 +165,11 @@ where the code enforces it.
   `BlockEdgeOperand`s feed the destination's block arguments; edge uses
   occur after the source terminator's results are defined.
   `ControlFlowShape` on an opcode describes its ordered outgoing edges;
-  branch targets are implicit. A `NORETURN` terminator has no edge, so a
-  backwards CFG walk starts from every block without successors.
+  branch targets are implicit (`mir/mioperation.py`). A `NORETURN`
+  terminator has no edge, so a backwards CFG walk starts from every block
+  without successors.
 - **Block arguments, no phis**: an LLVM `Phi` is a `Block.arguments` entry
-  fed by operands on the incoming edges.
+  fed by operands on the incoming edges (doc/isel.md).
 - **IR mutation**: use the helpers of `ir/mutate.py` (`replace_uses_with`,
   ...) or `Operand.set()`/`clear()`, never `value` and use lists directly.
   Unresolved or cleared operands hold `INVALID_VALUE`, detached operations
@@ -200,12 +201,12 @@ where the code enforces it.
   pass that reshuffles operands takes an `OperandsRemapped` hook
   (`remap_mi_operands()`). An operand named by `MIOperandSpec.operand_index`
   can never move; indices held per operation are remapped through
-  `ReferencesOperands`.
+  `ReferencesOperands`. All of these are in `mir/mioperation.py`.
 - **Clobbers and calls are two traits**: `MI_CLOBBERS` (overwrites the
   registers of its `clobbers` mask, read with `clobbered_register_units()`)
   and `IS_CALL` (calls other code: aligned frame, return address,
-  `vzeroupper`, unwinding). Calls have both, inline assembly only clobbers;
-  test the one the code depends on.
+  `vzeroupper`, unwinding), both in `mir/mioperation.py`. Calls have both,
+  inline assembly only clobbers; test the one the code depends on.
 - **Constants**: the parser normalizes LLVM constants (`ConstantInt` holds
   the signed value of its width, `ConstantFP` the encoding in its type's
   format, a scalar `zeroinitializer` becomes that scalar's zero). Create
@@ -225,25 +226,21 @@ where the code enforces it.
   See doc/x86_isel.md.
 - **Flags cannot be copied or spilled** (`UNSPILLABLE_REGISTERS` in
   `x86/regalloc.py`): flag lifetimes must not overlap. The scheduler moves
-  or rematerializes flag definitions (`x86/flags.py`); what it cannot
-  recover is rejected.
+  or rematerializes flag definitions (`x86/flags.py`,
+  `scheduler/flag_repair_design.md`); what it cannot recover is rejected.
 - **Verification and printing are two layers each**: `ir/verify.py` and
   `ir/print.py` know structure and format only; `mir/verify.py` and
   `mir_print/print.py` add the machine side (constraints, ties, state,
-  dominance, value names). In verifier messages use `describe_operation()`
-  and `ctx.block_name(block)`; other MIR diagnostics use
-  `get_value_name(block)`.
-- **`ir/` is shared with the pycompile project**: a file there is meant to
-  be byte-identical in both or absent from one, so keep changes portable.
-  `ir.py`, `mutate.py`, `verify.py`, `print.py` and `ssa_construction.py`
-  currently differ: do not copy them across in either direction without
-  reconciling both sides and their users.
+  dominance, value names; doc/mir_verify.md). In verifier messages use
+  `describe_operation()` and `ctx.block_name(block)`; other MIR diagnostics
+  use `get_value_name(block)`.
 - **Function attributes are checked**: `x86_policy()` refuses a function
   with an attribute it does not know (`check_attributes()` in
   `x86/policy.py`). Add a new attribute to one of its lists with the
   reason, rather than dropping the check.
-- **Metadata** is carried, not interpreted; its objects compare and hash by
-  identity, so compare explicit fields when content matters.
+- **Metadata** is carried, not interpreted (`llvm_ir/metadata.py`); its
+  objects compare and hash by identity, so compare explicit fields when
+  content matters.
 - **Symbolic addresses**: wrap decoded global symbol names in `SymbolName`
   (`mir/symbol.py`) at parser and LLVM-to-MIR boundaries.
 - **Generated files**: `x86/gen/`, `asm2mir/gen/` and `llvm_ir/gen/` come
