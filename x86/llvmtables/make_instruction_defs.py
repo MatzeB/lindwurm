@@ -130,6 +130,12 @@ OPERAND_TYPES = {
     "f256mem": OperandType(
         "AddressOperand", "256", "AddressProperties", variable_operands=True
     ),
+    "i512mem": OperandType(
+        "AddressOperand", "512", "AddressProperties", variable_operands=True
+    ),
+    "f512mem": OperandType(
+        "AddressOperand", "512", "AddressProperties", variable_operands=True
+    ),
     "f32mem": OperandType(
         "AddressOperand", "32", "AddressProperties", variable_operands=True
     ),
@@ -497,15 +503,16 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for name in (f"{stem}mr", f"{stem}Ymr"):
             data[name]["mayStore"] = 1
 
-    # Vector instructions whose memory form reads a whole 128- or 256-bit
-    # operand load it; LLVM knows from their patterns.
+    # Vector instructions whose memory form reads a whole 128-, 256- or
+    # 512-bit operand load it; LLVM knows from their patterns.
     for name, instance in data.items():
         args = instance.get("InOperandList", {}).get("args", ())
         if not re.search(r"rm[i0r]?$", name) or instance.get("mayStore") == 1:
             continue
         if any(
             isinstance(arg, dict)
-            and arg.get("def") in ("i128mem", "f128mem", "i256mem", "f256mem")
+            and arg.get("def")
+            in ("i128mem", "f128mem", "i256mem", "f256mem", "i512mem", "f512mem")
             for arg, _ in args
         ):
             instance["mayLoad"] = 1
@@ -1014,6 +1021,25 @@ def model_evex_like_vex(data: dict) -> None:
             evex[key] = copy.deepcopy(vex[key])
 
 
+def model_zmm_like_ymm(data: dict) -> None:
+    """Give each 512-bit EVEX form (`Z` before the operand kinds) the
+    implicit registers and memory effects of its 256-bit one (`Z256`),
+    which model_evex_like_vex() has made those of the VEX form: no VEX form
+    has ZMM registers, and the instruction is the same on wider operands."""
+    for name, instance in data.items():
+        if not isinstance(instance, dict) or "Z256" in name:
+            continue
+        stem = name.rstrip("rmikz_bBN")
+        if not stem.endswith("Z"):
+            continue
+        ymm = data.get(stem + "256" + name[len(stem) :])
+        if not isinstance(ymm, dict):
+            continue
+        for key in ("Uses", "Defs", "mayLoad", "mayStore", "hasSideEffects"):
+            if key in ymm:
+                instance[key] = copy.deepcopy(ymm[key])
+
+
 def _main() -> None:
     out = sys.stdout
 
@@ -1025,6 +1051,7 @@ def _main() -> None:
     stderr.write("writing...\n")
     adjust(data, flags)
     model_evex_like_vex(data)
+    model_zmm_like_ymm(data)
 
     out.write(
         """\
