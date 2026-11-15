@@ -15,6 +15,7 @@ declare void @reversed(ptr, ptr, ptr) #0
 declare void @from_scalars(i64, i64, i64, ptr, ptr) #0
 declare void @bit_select(ptr, ptr, ptr, ptr) #0
 declare void @start_across_call(ptr, i32, ptr) #0
+declare void @byte_quarters(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="znver4" }
 attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
 }
@@ -344,6 +345,36 @@ func @start_across_call {
 // 	movq	16(%rsp), %rax
 // 	vmovups	%zmm0, (%rax)
 // 	addq	$24, %rsp
+// 	vzeroupper
+// 	retq
+// ```
+func @byte_quarters {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<64 x i8>>, %1:state = g.load [align=1] %p, %0
+    %a:llvm<<64 x i8>> = g.add %v, %v
+    %e:llvm<<64 x i32>> = g.zext %a
+    %2:state = g.store [align=4] %e, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// byte_quarters:
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddb	%zmm0, %zmm0, %zmm0
+// 	vextracti32x4	$0, %zmm0, %xmm1
+// 	vpmovzxbd	%xmm1, %zmm1
+// 	vmovups	%zmm1, (%rsi)
+// 	vextracti32x4	$1, %zmm0, %xmm1
+// 	vpmovzxbd	%xmm1, %zmm1
+// 	vmovups	%zmm1, 64(%rsi)
+// 	vextracti32x4	$2, %zmm0, %xmm1
+// 	vpmovzxbd	%xmm1, %zmm1
+// 	vmovups	%zmm1, 128(%rsi)
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vpmovzxbd	%xmm0, %zmm0
+// 	vmovups	%zmm0, 192(%rsi)
 // 	vzeroupper
 // 	retq
 // ```

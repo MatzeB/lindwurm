@@ -131,5 +131,15 @@ define void @start_across_call(ptr %p, i32 %x, ptr %out) #0 {
   ret void
 }
 
+; An extension of 64 bytes: its chunks are the 128-bit parts of a ZMM
+; register, which vector legalization takes apart.
+define void @byte_quarters(ptr %p, ptr %out) #0 {
+  %v = load <64 x i8>, ptr %p, align 1
+  %a = add <64 x i8> %v, %v
+  %e = zext <64 x i8> %a to <64 x i32>
+  store <64 x i32> %e, ptr %out, align 4
+  ret void
+}
+
 attributes #0 = { nounwind "target-cpu"="znver4" }
 attributes #1 = { nounwind "target-cpu"="skylake-avx512" }

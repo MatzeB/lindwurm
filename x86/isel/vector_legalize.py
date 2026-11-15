@@ -106,8 +106,8 @@ from x86.isel.vector import (
     element_bits,
     lane_only,
     require_vector_features,
-    zmm_halves,
     zmm_registers,
+    zmm_subvector,
 )
 from x86.isel.vector_shifts import (
     funnel_shift_form,
@@ -882,7 +882,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         # variable one through a stack slot.
         return True
     if name is ops.I_ShuffleVector:
-        return _zmm_broadcast(operation) or zmm_halves(operation) is not None
+        return _zmm_broadcast(operation) or zmm_subvector(operation) is not None
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.
         return all(

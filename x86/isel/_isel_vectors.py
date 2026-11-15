@@ -66,11 +66,12 @@ from x86.isel.vector import (
     MASK_BITS,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
+    ZMM_JOIN,
     element_bits,
     lane_index,
     vector_bits,
     zero_lane_insert,
-    zmm_halves,
+    zmm_subvector,
 )
 
 from ..instruction_lists import PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
@@ -1755,8 +1756,8 @@ def _zmm_shuffle(
         and g.int_constant(g.input_value(a, 2)) == 0
     ):
         return _broadcast_zmm(ctx, block, a, typ)
-    halves = zmm_halves(instruction)
-    if halves == "join":
+    first = zmm_subvector(instruction)
+    if first == ZMM_JOIN:
         op = ins.I_VINSERTI64X4Zrri
         operation = new_mi_operation(op, block, op.properties_type(src3=1))
         for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
@@ -1770,9 +1771,26 @@ def _zmm_shuffle(
         constraint.register_class = CLS_VR256X
         constraint.outer_class = CLS_VR512
         return add_reg_res(operation, op.RES_dst)
-    if halves is not None:
-        return _extract_zmm_half(ctx, block, a, halves == "high")
-    raise ValueError("Unsupported shuffle of 512-bit vectors")
+    if first is None:
+        raise ValueError("Unsupported shuffle of 512-bit vectors")
+    width = element_bits(typ)
+    if width * len(mask) == 256:
+        return _extract_zmm_half(ctx, block, a, first != 0)
+    part = 128 // width
+    extract = ins.I_VEXTRACTI32X4Zrri
+    operation = new_mi_operation(
+        extract, block, extract.properties_type(idx=first // part)
+    )
+    _reg_op(ctx, operation, extract.OP_src1, a)
+    quarter = add_reg_res(operation, extract.RES_dst)
+    if not first % part:
+        return quarter
+    outer = ctx.ymm, ctx.zmm
+    ctx.ymm = ctx.zmm = False
+    try:
+        return _shift(ctx, block, quarter, first % part * width // 8)
+    finally:
+        ctx.ymm, ctx.zmm = outer
 
 
 def _extract_zmm_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:

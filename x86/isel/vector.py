@@ -74,32 +74,44 @@ def zero_lane_insert(operation: Operation) -> bool:
     )
 
 
-def zmm_halves(operation: Operation) -> str | None:
-    """`"join"` for a shuffle that puts two 256-bit vectors together into
-    one of 512 bits (`vinserti64x4`), `"low"` or `"high"` for one that takes
-    the lower or upper half of a 512-bit vector (its YMM register in place,
-    `vextracti64x4`), None for any other operation."""
+# What `zmm_subvector()` returns for two 256-bit vectors joined.
+ZMM_JOIN = -1
+
+
+def zmm_subvector(operation: Operation) -> int | None:
+    """`ZMM_JOIN` for a shuffle that puts two 256-bit vectors together into
+    one of 512 bits (`vinserti64x4`); for one that takes lanes of a 512-bit
+    vector apart, the first of them, where they are its lower or upper half
+    (`vextracti64x4`) or lie within one 128-bit part (`vextracti32x4` and a
+    shift within it), as vector legalization takes the chunks of an
+    operation apart; None for any other operation."""
     if operation.name is not ops.I_ShuffleVector:
         return None
     a = g.data_inputs(operation)[0]
-    source, result = g.value_type(a), g.value_type(operation.results[0])
+    source = g.value_type(a)
     mask = g.vector_mask(operation.results[0])
-    if (
-        mask is None
-        or not isinstance(source, VectorType)
-        or not isinstance(result, VectorType)
-    ):
+    if mask is None or not isinstance(source, VectorType):
         return None
     lanes = source.num_elements
-    bits = element_bits(source) * lanes
-    if bits == 256 and len(mask) == 2 * lanes:
-        if all(lane is None or lane == i for i, lane in enumerate(mask)):
-            return "join"
+    width = element_bits(source)
+    defined = [(i, lane) for i, lane in enumerate(mask) if lane is not None]
+    if not defined:
         return None
-    if bits == 512 and len(mask) == lanes // 2:
-        for half, name in ((0, "low"), (lanes // 2, "high")):
-            if all(lane is None or lane == half + i for i, lane in enumerate(mask)):
-                return name
+    bits = width * lanes
+    if bits == 256 and len(mask) == 2 * lanes:
+        if all(lane == i for i, lane in defined):
+            return ZMM_JOIN
+        return None
+    if bits != 512:
+        return None
+    first = defined[0][1] - defined[0][0]
+    if first < 0 or any(lane != first + i for i, lane in defined):
+        return None
+    part = 128 // width
+    if width * len(mask) == 256:
+        return first if first in (0, lanes // 2) else None
+    if width * len(mask) <= 128 and first % part + len(mask) <= part:
+        return first
     return None
 
 
