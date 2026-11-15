@@ -4090,14 +4090,32 @@ def distinct_assembly(
     return missing
 
 
+# The seconds this run spent compiling a unit, by configuration and IR
+# file: every program that has the unit reports them (unit_seconds()).
+UNIT_SECONDS: dict[tuple[str, int, int], float] = {}
+
+
+def unit_identity(config: Config, ll: Path) -> tuple[str, int, int]:
+    status = ll.stat()
+    return config.label, status.st_dev, status.st_ino
+
+
+def unit_seconds(config: Config, lls: list[Path]) -> float:
+    """What compiling these units took in this run, zero for those the
+    cache had."""
+    return sum(UNIT_SECONDS.get(unit_identity(config, ll), 0.0) for ll in lls)
+
+
 def compile_distinct(task: tuple[Config, Path, object], build: Path) -> None:
     """Make one assembly entry. A unit that fails is left to the build of
     its program, which reports the error."""
     config, ll, key = task
+    start = time.monotonic()
     try:
         with ArtifactStore(build).file("s", key) as (path, reused):
             if not reused:
                 compile_assembly(config, ll, path)
+                UNIT_SECONDS[unit_identity(config, ll)] = time.monotonic() - start
     except RuntimeError:
         pass
 
@@ -7622,6 +7640,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     assembly(benchmark, config, ll, args.build, args.work_name)
                     for ll in lls
                 ]
+                # The units were compiled before, each once for all the
+                # programs that share it.
+                start -= unit_seconds(config, lls)
             return asms, "", time.monotonic() - start
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start
