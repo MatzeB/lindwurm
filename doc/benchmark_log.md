@@ -1,32 +1,3 @@
-## 2026-11-14: infer disjoint OR from known bits
-
-Generic MIR now records the disjoint flag when the shared known-bits query
-proves nonoverlapping integer fields. On the original scalar reducer,
-`(x & 7) | (y << 3)` changes from move/mask/shift/OR/return to
-mask/LEA/return; the i32 scaled-field spelling is covered too. The flag
-feeds the existing x86 selector; no allocator, dispatch or constant-placement
-policy changes are involved. Dynamic default-set and motivating-suite
-counts, including any increases above 0.3%, are recorded in the branch report.
-
-## 2026-11-14: guard small command switches with direct comparisons
-
-The existing x86 switch policy retains its direct comparison tree on an
-original five-command range-encoder-shaped fixture. This protects the
-previous xz control result: direct fast paths saved 1.45% of whole-suite
-cycles versus LLVM table dispatch, without claiming a new compiler gain.
-All command values and invalid signed selectors have a runtime check.
-Current instruction-count and binary-identity evidence is in the branch report.
-
-## 2026-11-14: byte reconstruction regression coverage and disjoint ADD fields
-
-Native Genoa, based on 1770b696. The existing xxh64 advantage is retained,
-not newly introduced: the historical Doom/zstd driver comparison measured
-wide-load composition against LLVM byte reconstruction. Original 64-bit OR
-and ADD fixtures now guard exact unaligned byte tiling; overlapping-field
-addition and volatile reads remain separate. The additive spelling extends
-`isel/byte_combine.py`; the observed OR spelling was already supported.
-Counts and binary-identity validation are recorded in the branch report.
-
 # Benchmark log
 
 Measurements taken when a change went in, newest first. They describe the
@@ -140,6 +111,35 @@ sum and loses the copy into it.
 Not timed. The counts of the evaluator are moves in front of an indirect
 jump, which need a cycles check before a number is claimed for them
 (the entry of 2026-11-14 12:38 has the last cycles of these workloads).
+
+## 2026-11-14: infer disjoint OR from known bits
+
+Generic MIR now records the disjoint flag when the shared known-bits query
+proves nonoverlapping integer fields. On the original scalar reducer,
+`(x & 7) | (y << 3)` changes from move/mask/shift/OR/return to
+mask/LEA/return; the i32 scaled-field spelling is covered too. The flag
+feeds the existing x86 selector; no allocator, dispatch or constant-placement
+policy changes are involved. Dynamic default-set and motivating-suite
+counts, including any increases above 0.3%, are recorded in the branch report.
+
+## 2026-11-14: guard small command switches with direct comparisons
+
+The existing x86 switch policy retains its direct comparison tree on an
+original five-command range-encoder-shaped fixture. This protects the
+previous xz control result: direct fast paths saved 1.45% of whole-suite
+cycles versus LLVM table dispatch, without claiming a new compiler gain.
+All command values and invalid signed selectors have a runtime check.
+Current instruction-count and binary-identity evidence is in the branch report.
+
+## 2026-11-14: byte reconstruction regression coverage and disjoint ADD fields
+
+Native Genoa, based on 1770b696. The existing xxh64 advantage is retained,
+not newly introduced: the historical Doom/zstd driver comparison measured
+wide-load composition against LLVM byte reconstruction. Original 64-bit OR
+and ADD fixtures now guard exact unaligned byte tiling; overlapping-field
+addition and volatile reads remain separate. The additive spelling extends
+`isel/byte_combine.py`; the observed OR spelling was already supported.
+Counts and binary-identity validation are recorded in the branch report.
 
 ## 2026-11-14 23:28 UTC: llvm-test-suite programs more than 2% behind llc, causes
 
