@@ -45,6 +45,29 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 07:05 UTC: Genoa cycles of the first lead batch (codex11_leads_1)
+
+Frozen base 1770b696 against leads_1 (compiler code as 23103525: byte
+reconstruction through ADD, small command switch guard, disjoint OR from known
+bits), both against llc. Genoa (vultr-1), plain native builds, four offsets,
+three repetitions, 163 workloads (default 126, CPython 26, zstd 4, xz 5, doom
+2), initial losses above 1% re-timed once (latest attempt kept). Report:
+`bench_reports/codex11_leads_1/` on branch `codex11_leads_1`.
+
+- No WRONG/BUILD failures; executed instructions equal in all 126 default
+  programs, cycles/llc geomean default 1.0017 -> 1.0004, CPython 0.9893 ->
+  0.9889, zstd and xz binaries byte-identical (their shifts bound the noise),
+  doom 0.9161 -> 0.9180 (two programs, +0.38% and +0.05%).
+- Cycle losses above 1%: CPython generators +1.31% (changed code, offset range
+  -0.83% to +4.09%, not explained), Polybench ludcmp +1.84% on a byte-identical
+  binary (a timing control, not the compiler).
+- Largest CPython gains: scimark-sor -2.26%, richards -1.23%; the audit of 213
+  CPython units found equal evaluator and GIL assembly, changes only in
+  string-search helpers and `force_instrument_lock_held`, so these are placement
+  effects, not evidence of a gain.
+- The leads are count- and cycle-neutral on these programs; they guard the
+  motivating checksum and range-encoder functions rather than speed up the set.
+
 ## 2026-11-15 01:08 UTC: ledger of the join hints, `join-hint-claims` the default
 
 The rest of the ledger of the entry of 2026-11-14 22:29 below ("the
