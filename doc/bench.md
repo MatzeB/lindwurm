@@ -1700,3 +1700,28 @@ process segment rejects a successful execveat run instead of publishing a
 partial profile; fexecve implementations using execveat have the same limit.
 This is an explicit compatibility limit until upstream execveat following
 is available. Ordinary exec-family libc wrappers that reach execve work.
+
+### Archived ratio history
+
+`scripts/ratio_history.py` collects saved llpc/llc cycle and executed-instruction
+comparisons from `~/bench_reports_keep` and dated entries in
+`doc/benchmark_log.md`. It writes `ratio_history/ratios.json`, `ratios.csv`,
+`coverage.md`, and `ratio_history.html`. It reads summary files only and does
+not open benchmark state, compiler inputs, assembly, or raw profiler files.
+
+The embedded-data page provides a workload/run pivot and a timeline. Filters
+keep machines, compiler configurations, build modes and toolchains distinct;
+the parity heatmap and timeline use geometric means. The timeline can restrict
+suite comparisons to common workloads. Its run-window control limits the
+initial view, with the full history available through the filters. The page
+loads pinned jQuery, jQuery UI and PivotTable.js releases from a CDN; publication
+is a separate step.
+
+Ratios always mean llpc divided by llc. Process Ir, image instruction counts
+and per-function counts have separate scopes; hardware retired instructions
+are not substituted for profiler Ir. Failed checks retain their statuses and
+have no ratios. Dates record their provenance, and file modification times
+are labelled as archive timestamps rather than measurement dates. Unknown
+metadata and unsupported formats appear in the coverage report. Duplicate
+exports prefer complete paired measurements. Workload-name aliases live in
+the script and reuse the benchmark catalog for flattened archive names.
