@@ -45,6 +45,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 18:51 UTC: paq8p's spread between runs, and its timing enabled
+
+The base build of paq8p (main 9b78086c, the binary of the entry below at
+offset 0), eight runs in a row on P-core 4, user-mode counters, perf 7.2.9;
+load 1.3 to 1.55, of which the run itself is one. Transparent huge pages are
+`madvise` only and none were allocated, so its tables are in 4 KiB pages.
+Raw counts: `~/bench_reports_keep/fable52_codex2_leads/paq8p-spread`.
+
+| Counter | Lowest | Highest | Spread | Correlation with cycles |
+|---|---:|---:|---:|---:|
+| cycles | 44,293M | 44,821M | 1.19% | |
+| instructions | 88,992M | 89,062M | 0.08% | +0.55 |
+| cycles / ref-cycles | 1.6862 | 1.6869 | 0.04% | |
+| `cycle_activity.stalls_l3_miss` | 9,187M | 9,549M | 3.94% | +0.95 |
+| `cycle_activity.stalls_l2_miss` | 10,184M | 10,592M | 4.01% | +0.98 |
+| `mem_load_retired.l3_miss` | 64.2M | 65.3M | 1.66% | +0.38 |
+| `mem_load_retired.l2_miss` | 168.0M | 169.4M | 0.84% | +0.90 |
+| `dtlb_load_misses.walk_active` | 2,030M | 2,054M | 1.18% | +0.48 |
+| page faults | equal | | 0.01% | |
+
+The slowest run takes 528M cycles more than the fastest, and 362M of them
+are cycles stalled on a third-level cache miss, while the number of such
+misses hardly moves: what varies is how long a miss takes, about 143 to 146
+cycles each. The clock does not (cycles per reference cycle are constant),
+the instruction stream does not, and page walks, 4.6% of all cycles, vary
+by 24M. So the spread is memory latency: a fifth of the program's cycles
+wait for memory that is not in the cache, and that wait depends on what
+else uses the memory system at the time. It is not code layout; the four
+offsets of the entry below differ by less than this spread.
+
+With that measured, `scripts/benchmarks.toml` times paq8p (d065eedd): about
+ten seconds a run, and differences under 1.5% are not resolvable with
+three runs.
+
 ## 2026-11-15 18:26 UTC: mask widths and the one-word pair load (ReedSolomon, SIBsim4)
 
 Branch `fable52_codex2_leads` 9b6e4d83 against main 9b78086c, Core i5-1340P
