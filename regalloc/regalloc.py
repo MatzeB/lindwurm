@@ -135,10 +135,13 @@ DEBUG = False
 #   leaving the store to deferred placement (reconcile_edge()).
 # - entry-admits-unread: an argument of a loop header that the header
 #   block does not read gets a register while one is free, also where the
-#   header block needs them all for the values it defines and the entering
-#   values it reads (_header_demand()). The header then turns it out
+#   header block needs them all for the values it defines and the
+#   arguments it reads (_header_demand()). The header then turns it out
 #   before its first read, and every back edge brings it back into the
 #   register.
+# - entry-unread-to-memory: such an argument enters in memory at once,
+#   without first trying the register of a dormant resident
+#   (_exchange_dormant_live_in()), which the header takes back as well.
 # - join-hint-any-edge: the register a loop header holds a value in is
 #   withheld from the join that feeds it wherever another argument of the
 #   join arrives in that register on any allocated edge, not only where
@@ -164,6 +167,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "store-on-edges",
         "join-hint-any-edge",
         "entry-admits-unread",
+        "entry-unread-to-memory",
     }
 )
 
@@ -4025,12 +4029,25 @@ def _entry_state(
             continue
         assert isinstance(argument_type, RegisterClassResult)
         banks = [bank for bank in ctx.pressure_banks if bank.domain(argument.type)]
+        if (
+            loop_entry
+            and "entry-unread-to-memory" in ctx.experiments
+            and budgets.fits(banks, next_uses, argument)
+            and not budgets.header_fits(banks)
+            and argument.owner is block
+            and not _read_in_block(ctx, block, argument)
+        ):
+            # The header has no register for it even with every dormant
+            # resident out: one of theirs would be taken back as well.
+            _demote_argument(ctx, block, argument)
+            state.in_memory.add(argument)
+            continue
         if loop_entry and not (
             budgets.fits(banks, next_uses, argument)
             and (
                 budgets.header_fits(banks)
                 or argument.owner is not block
-                or _read_in_block(block, argument)
+                or _read_in_block(ctx, block, argument)
             )
         ):
             # A dormant resident's register leaves the loop's pressure as it
@@ -4154,7 +4171,7 @@ def _entry_state(
         assigned_units |= register.register_units
         if loop_entry:
             budgets.consume(banks)
-            if argument.owner is block and not _read_in_block(block, argument):
+            if argument.owner is block and not _read_in_block(ctx, block, argument):
                 budgets.consume_header(banks)
     return state
 
@@ -4678,12 +4695,27 @@ class LoopEntryBudget:
                 self.header[bank.name] -= 1
 
 
-def _read_in_block(block: Block, value: Value) -> bool:
-    """Whether an operation of `block` reads `value`."""
-    for use in value.uses:
-        if isinstance(use, OpOperand) and use.owner.block is block:
-            return True
-    return False
+def _entering(ctx: RegAllocContext, value: Value) -> Value:
+    """The value that `value` holds the bits of where it is a header
+    argument standing in for one through a loop, itself otherwise. The
+    operations of the loop name that value until its blocks are allocated.
+    """
+    while (carried := ctx.carried.get(value)) is not None:
+        value = carried.value
+    return value
+
+
+def _read_in_block(ctx: RegAllocContext, block: Block, value: Value) -> bool:
+    """Whether an operation of `block` reads `value`, or the value it
+    stands in for (_entering())."""
+    while True:
+        for use in value.uses:
+            if isinstance(use, OpOperand) and use.owner.block is block:
+                return True
+        carried = ctx.carried.get(value)
+        if carried is None:
+            return False
+        value = carried.value
 
 
 def _loop_entry_budgets(
@@ -4706,42 +4738,52 @@ def _loop_entry_budgets(
         internal = max(0, peak.get(bank.name, 0) - incoming)
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
         if "entry-admits-unread" not in ctx.experiments:
-            demand = _header_demand(ctx, block, bank, entries)
+            demand = _header_demand(ctx, block, bank)
             if demand is not None:
                 budgets.header[bank.name] = len(bank.registers) - demand
     return budgets
 
 
 def _header_demand(
-    ctx: RegAllocContext, block: Block, bank: PressureBank, entries: list[Value]
+    ctx: RegAllocContext, block: Block, bank: PressureBank
 ) -> int | None:
     """The most registers of `bank` that `block` needs at once for the
-    values it defines and the entering values it reads, or None if the
-    block clobbers registers.
+    values it defines and the arguments it reads, or None if the block
+    clobbers registers.
 
-    An entering value counts from the block's start to its last read
-    there, or to the end if it lives on. A value the block defines counts
-    while it is live, unless it has a recipe: that one yields its register
-    at no cost and is recreated where it is read, as the constants hoisted
-    in front of an inner loop are. Across a call the question is which
-    registers survive, not how many are left, and other rules answer it.
+    An argument counts from the block's start to its last read there, or
+    to the end if it lives on. A value the block defines counts while it
+    is live. Neither counts with a recipe: such a value yields its
+    register at no cost and is recreated where it is read, as the
+    constants hoisted in front of an inner loop are. Values that live
+    through the block do not count either, read there or not: one that
+    yields is restored for its read, or read in its slot, which costs
+    less than keeping an argument out that changes on every round. Across
+    a call the question is which registers survive, not how many are
+    left, and other rules answer it.
     """
+    # An argument standing in for a value and that value are one.
     counted = {
-        value
-        for value in entries
-        if bank.domain(value.type)
-        and _read_in_block(block, value)
-        and not _is_rematerializable(_origin(ctx, value))
+        _entering(ctx, argument)
+        for argument in _block_arguments(ctx, block)
+        if bank.domain(argument.type)
+        and _read_in_block(ctx, block, argument)
+        and not _is_rematerializable(_origin(ctx, _entering(ctx, argument)))
     }
-    live = {
-        value
-        for value in ctx.liveness[block].live_out
-        if value in counted or _is_temporary(block, bank, value)
-    }
+    live = set()
+    for value in ctx.liveness[block].live_out:
+        entering = _entering(ctx, value)
+        if entering in counted:
+            live.add(entering)
+        elif _is_temporary(block, bank, value):
+            live.add(value)
     for edge in block.outs:
         for operand in edge.operands:
             value = operand.value
-            if value in counted or _is_temporary(block, bank, value):
+            entering = _entering(ctx, value)
+            if entering in counted:
+                live.add(entering)
+            elif _is_temporary(block, bank, value):
                 live.add(value)
     peak = len(live)
     for operation in reversed(block.operations):
@@ -4751,7 +4793,10 @@ def _header_demand(
         live.difference_update(operation.results)
         for operand in operation.operands:
             value = operand.value
-            if value in counted or _is_temporary(block, bank, value):
+            entering = _entering(ctx, value)
+            if entering in counted:
+                live.add(entering)
+            elif _is_temporary(block, bank, value):
                 live.add(value)
     return max(peak, len(live))
 

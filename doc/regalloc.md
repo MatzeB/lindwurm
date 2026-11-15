@@ -1251,12 +1251,14 @@ An argument the header block does not read is admitted only while the
 bank, less what the header block needs at once, has a register left
 (`LoopEntryBudget.header`). That need is counted on the block
 (`_header_demand()`): the values it defines while they are live and the
-entering values it reads, each from the start of the block to its last
-read there or to the end if it lives on. A value with a recipe does not
-count, defined there or entering: it yields its register at no cost. A
-header that clobbers registers has no count and admits as the loop's
-budget says, since across a call the question is which registers
-survive. An argument past the count goes the way of a value only needed
+arguments it reads, each from the start of the block to its last read
+there or to the end if it lives on. A value with a recipe does not
+count: it yields its register at no cost. Nor does a value that lives
+through the block, read there or not: one that yields is restored for
+its read or read in its slot, a load on each round, where an argument
+kept out is stored and loaded. A header that clobbers registers has no
+count and admits as the loop's budget says, since across a call the
+question is which registers survive. An argument past the count goes the way of a value only needed
 after the loop, the exchange above or memory: the header would turn it
 out before its first read, and every back edge would bring it back for
 that. zstd's sequence loop enters with eleven arguments, of which the
@@ -1741,7 +1743,9 @@ slots"). `join-hint-any-edge` withholds a loop header's register from the
 join in front of it wherever another argument arrives in it on any edge
 ("Choosing locations"). `entry-admits-unread` gives an argument a loop
 header does not read a register while one is free, also where the
-header block needs them all itself ("Choosing loop-entry values").
+header block needs them all itself; `entry-unread-to-memory` is a
+proposal that sends such an argument to memory without trying a dormant
+resident's register first (both "Choosing loop-entry values").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

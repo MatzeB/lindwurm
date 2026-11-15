@@ -1175,9 +1175,9 @@ read there is known before the loop is allocated.
 restores the earlier admission). The registers left for the
 arguments the header does not read are the bank less what the header
 block needs at once, counted on the block (`_header_demand()`): the
-values it defines while they are live, and the entering values it reads,
-each from the start of the block to its last read there, or to the end
-if it lives on.
+values it defines while they are live, and the arguments it reads, each
+from the start of the block to its last read there, or to the end if it
+lives on.
 Such an argument takes one of them, and one that finds none takes the
 path of a value only needed after the loop: an exchange with a dormant
 resident, or memory, where the back edge stores it once instead of
@@ -1197,9 +1197,15 @@ defined in the block or entering, which yields its register at no cost
 addresses and constants, and the arguments it passes on lost their
 registers to them; zstd's double-fast matcher carries its hash
 multiplier as an argument); an entering value behind its last read;
-and anything in a block that clobbers registers, where the question is
-which registers survive and not how many are left. Such a header has no
-count and admits as before.
+anything in a block that clobbers registers, where the question is
+which registers survive and not how many are left (such a header has no
+count and admits as before); and every value that lives through the
+header, read there or not. The last came out of the test suite at every
+size: SIBsim4's `align_get_dist` and lencod's `dct_chroma` have headers
+that read invariants which arrive in memory or can go there, and the
+allocator had kept the unread arguments and restored an invariant for
+its read, one load on a round where an argument kept out costs a store
+and a load.
 
 **Left.** An argument past the count still tries the exchange with a
 dormant resident before it goes to memory, and gets that register where
@@ -1207,9 +1213,11 @@ the resident is cheaper in memory. The header takes it back all the
 same: the count had no register for the argument even with every
 dormant resident out. The fixture `loop_entry_unread_arguments_asm.mi`
 shows it, six of its nine unread arguments enter in the caller's
-callee-saved registers and are stored in the header. Memory at once
-would cost no more wherever the count is right; it widens what the rule
-changes and wants its own counts.
+callee-saved registers and are stored in the header.
+`entry-unread-to-memory` sends such an argument to memory at once. By
+the estimated cost it helps the fixture and costs the split-literal
+decoder a little; it widens what the rule changes and wants its own
+counts.
 
 **Risk.** The count is of the header block alone. An argument first read
 in the block behind the header, with the header short of registers for
