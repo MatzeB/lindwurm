@@ -504,10 +504,6 @@ class RegAllocContext:
     loop_pressure: dict[Loop[Block], dict[str, int]] = field(
         default_factory=dict, repr=False
     )
-    # A loop header's own peak demand per pressure bank.
-    header_pressure: dict[Block, dict[str, int]] = field(
-        default_factory=dict, repr=False
-    )
     # Header arguments standing in for a value throughout a loop. They hold
     # its bits, so they share its stack slot.
     carried: dict[Value, CarriedValue] = field(default_factory=dict, repr=False)
@@ -1392,12 +1388,6 @@ def _prepare_loop_costs(
                 )
                 for bank in ctx.pressure_banks
             }
-            header = loop.members[0]
-            if isinstance(header, Block):
-                ctx.header_pressure[header] = {
-                    bank.name: pressure.blocks[header][bank.name].count
-                    for bank in ctx.pressure_banks
-                }
     # Once the outer loops' uses are known too (_has_room()), and inner
     # loops first: a value's first loop is the innermost one around it
     # (_assign_results()).
@@ -4715,15 +4705,57 @@ def _loop_entry_budgets(
         )
         internal = max(0, peak.get(bank.name, 0) - incoming)
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
-        if "entry-header-budget" in ctx.experiments and block in ctx.header_pressure:
-            local = max(0, ctx.header_pressure[block][bank.name] - incoming)
-            read = sum(
-                1
-                for value in entries
-                if bank.domain(value.type) and _read_in_block(block, value)
-            )
-            budgets.header[bank.name] = len(bank.registers) - local - read
+        if "entry-header-budget" in ctx.experiments:
+            local = _header_temporaries(ctx, block, bank)
+            if local is not None:
+                read = sum(
+                    1
+                    for value in entries
+                    if bank.domain(value.type) and _read_in_block(block, value)
+                )
+                budgets.header[bank.name] = len(bank.registers) - local - read
     return budgets
+
+
+def _header_temporaries(
+    ctx: RegAllocContext, block: Block, bank: PressureBank
+) -> int | None:
+    """The most values of `bank` that `block` defines and has live at once,
+    or None if the block clobbers registers.
+
+    A value with a recipe does not count: it yields its register at no
+    cost and is recreated where it is read, as the constants hoisted in
+    front of an inner loop are. Across a call the question is which
+    registers survive, not how many are left, and other rules answer it.
+    """
+    live = {
+        value
+        for value in ctx.liveness[block].live_out
+        if _counts_as_temporary(block, bank, value)
+    }
+    for edge in block.outs:
+        for operand in edge.operands:
+            if _counts_as_temporary(block, bank, operand.value):
+                live.add(operand.value)
+    peak = len(live)
+    for operation in reversed(block.operations):
+        if operation.name.has_trait(MI_CLOBBERS):
+            return None
+        peak = max(peak, len(live))
+        live.difference_update(operation.results)
+        for operand in operation.operands:
+            if _counts_as_temporary(block, bank, operand.value):
+                live.add(operand.value)
+    return peak
+
+
+def _counts_as_temporary(block: Block, bank: PressureBank, value: Value) -> bool:
+    return (
+        isinstance(value.owner, Operation)
+        and value.owner.block is block
+        and bool(bank.domain(value.type))
+        and not _is_rematerializable(value)
+    )
 
 
 def _loop_entry_claims(

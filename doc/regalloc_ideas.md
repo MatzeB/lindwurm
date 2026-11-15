@@ -1171,10 +1171,11 @@ peak over all blocks of the loop, which may be on a rare path
 every path. What it does to a value that enters in a register and is not
 read there is known before the loop is allocated.
 
-**Mechanism** (`entry-header-budget`). The header's own peak per bank is
-kept beside the loop's. The registers left for the arguments the header
-does not read are the bank, less the header's temporaries (its peak
-without the entering values), less the entering values the header reads.
+**Mechanism** (`entry-header-budget`). The registers left for the
+arguments the header does not read are the bank, less the header's
+temporaries, less the entering values the header reads. The temporaries
+are counted on the block (`_header_temporaries()`): the most values it
+defines and has live at once.
 Such an argument takes one of them, and one that finds none takes the
 path of a value only needed after the loop: an exchange with a dormant
 resident, or memory, where the back edge stores it once instead of
@@ -1185,6 +1186,15 @@ admitted earlier use it up, the residents among them, and took registers
 from arguments in loops whose headers do not run short (zstd's
 compress loops): a resident yields to the header's temporaries more
 cheaply than an argument does, it has no store on the back edge.
+
+What does not count as a temporary, both found on CPython's evaluator
+with a version that took the block's measured pressure less the entering
+values instead: a value with a recipe, which yields its register at no
+cost (the block in front of the evaluator's dispatch loop defines a
+dozen hoisted addresses and constants, and the arguments it passes on
+lost their registers to them), and anything in a block that clobbers
+registers, where the question is which registers survive and not how
+many are left. Such a header has no count and admits as before.
 
 **Risk.** The count is of the header block alone. An argument first read
 in the block behind the header, with the header short of registers for

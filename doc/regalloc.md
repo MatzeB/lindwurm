@@ -1250,7 +1250,9 @@ The header block is on every path, though, and what it needs is known:
 under the experiment `entry-header-budget` an argument the header block
 does not read is admitted only while the bank, less the header's
 temporaries and the entering values it reads, has a register left
-(`LoopEntryBudget.header`). Past that it goes the way of a value only
+(`LoopEntryBudget.header`, `_header_temporaries()`; values with a recipe
+are no temporaries, and a header that clobbers registers has no such
+count). Past that it goes the way of a value only
 needed after the loop, the exchange above or memory: the header would
 turn it out before its first read, and every back edge would bring it
 back for that (doc/regalloc_ideas.md, "Loop entry: what the header turns
