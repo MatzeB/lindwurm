@@ -4653,9 +4653,9 @@ def _loop_entry_order(
 @dataclass(slots=True)
 class LoopEntryBudget:
     remaining: dict[str, int]
-    # The registers the header block's own peak leaves for the arguments
-    # it does not read, beside its temporaries and the values it does read
-    # (experiment entry-header-budget).
+    # The registers the header block leaves for the arguments it does not
+    # read, at the point where its temporaries and the entering values it
+    # reads need the most (experiment entry-header-budget).
     header: dict[str, int] = field(default_factory=dict)
 
     def header_fits(self, banks: list[PressureBank]) -> bool:
@@ -4706,37 +4706,43 @@ def _loop_entry_budgets(
         internal = max(0, peak.get(bank.name, 0) - incoming)
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
         if "entry-header-budget" in ctx.experiments:
-            local = _header_temporaries(ctx, block, bank)
-            if local is not None:
-                read = sum(
-                    1
-                    for value in entries
-                    if bank.domain(value.type) and _read_in_block(block, value)
-                )
-                budgets.header[bank.name] = len(bank.registers) - local - read
+            demand = _header_demand(ctx, block, bank, entries)
+            if demand is not None:
+                budgets.header[bank.name] = len(bank.registers) - demand
     return budgets
 
 
-def _header_temporaries(
-    ctx: RegAllocContext, block: Block, bank: PressureBank
+def _header_demand(
+    ctx: RegAllocContext, block: Block, bank: PressureBank, entries: list[Value]
 ) -> int | None:
-    """The most values of `bank` that `block` defines and has live at once,
-    or None if the block clobbers registers.
+    """The most registers of `bank` that `block` needs at once for the
+    values it defines and the entering values it reads, or None if the
+    block clobbers registers.
 
-    A value with a recipe does not count: it yields its register at no
-    cost and is recreated where it is read, as the constants hoisted in
-    front of an inner loop are. Across a call the question is which
+    An entering value counts from the block's start to its last read
+    there, or to the end if it lives on. A value the block defines counts
+    while it is live, unless it has a recipe: that one yields its register
+    at no cost and is recreated where it is read, as the constants hoisted
+    in front of an inner loop are. Across a call the question is which
     registers survive, not how many are left, and other rules answer it.
     """
+    counted = {
+        value
+        for value in entries
+        if bank.domain(value.type)
+        and _read_in_block(block, value)
+        and not _is_rematerializable(_origin(ctx, value))
+    }
     live = {
         value
         for value in ctx.liveness[block].live_out
-        if _counts_as_temporary(block, bank, value)
+        if value in counted or _is_temporary(block, bank, value)
     }
     for edge in block.outs:
         for operand in edge.operands:
-            if _counts_as_temporary(block, bank, operand.value):
-                live.add(operand.value)
+            value = operand.value
+            if value in counted or _is_temporary(block, bank, value):
+                live.add(value)
     peak = len(live)
     for operation in reversed(block.operations):
         if operation.name.has_trait(MI_CLOBBERS):
@@ -4744,12 +4750,13 @@ def _header_temporaries(
         peak = max(peak, len(live))
         live.difference_update(operation.results)
         for operand in operation.operands:
-            if _counts_as_temporary(block, bank, operand.value):
-                live.add(operand.value)
-    return peak
+            value = operand.value
+            if value in counted or _is_temporary(block, bank, value):
+                live.add(value)
+    return max(peak, len(live))
 
 
-def _counts_as_temporary(block: Block, bank: PressureBank, value: Value) -> bool:
+def _is_temporary(block: Block, bank: PressureBank, value: Value) -> bool:
     return (
         isinstance(value.owner, Operation)
         and value.owner.block is block
