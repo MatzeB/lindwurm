@@ -1801,3 +1801,11 @@ are labelled as archive timestamps rather than measurement dates. Unknown
 metadata and unsupported formats appear in the coverage report. Duplicate
 exports prefer complete paired measurements. Workload-name aliases live in
 the script and reuse the benchmark catalog for flattened archive names.
+
+## Compilation server
+
+Set `LLPC_SERVER=http://127.0.0.1:8765` to compile llpc configurations with
+`cg_server.py`. The service must match the configuration's compiler content
+hash; mismatches abort. Its Python identity and settings enter assembly cache
+keys. See [compilation_server.md](compilation_server.md) for startup, direct
+client usage and the snapshot/identity protocol.

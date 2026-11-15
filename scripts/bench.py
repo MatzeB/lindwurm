@@ -66,6 +66,10 @@ other benchmarks continue. Clang compiles the programs' sources in parallel
   IR, with the same flags; `@ARG` suffixes add gcc options. gcc assembles
   its output, which is linked as the others are (doc/bench.md, "GCC").
 
+LLPC_SERVER=http://127.0.0.1:8765 routes llpc compilation through cg_server.py.
+The service must match the configuration's compiler content hash; failures do
+not fall back locally. See doc/compilation_server.md for startup and identity.
+
 --toolchain selects clang, clang++, llc and objdump: `llvm23` (default) or
 `llvm21`, the root flake's bench-llvm23 (LLVM 23.1.0) or bench-llvm21
 (21.1.8), built with Nix once per --state and kept under STATE/toolchains;
@@ -297,7 +301,23 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from cg_client import compile_remote, server_info
 from scripts import asm_summary, bench_cache, bolt_profile, dynamorio, toolchain
+from scripts.compiler_identity import (
+    COMPILER_DIRECTORIES as COMPILER_DIRECTORIES,
+)
+from scripts.compiler_identity import (
+    checkout_dirty as checkout_dirty,
+)
+from scripts.compiler_identity import (
+    compiler_files as compiler_files,
+)
+from scripts.compiler_identity import (
+    compiler_source_file as compiler_source_file,
+)
+from scripts.compiler_identity import (
+    compiler_source_hash as compiler_source_hash,
+)
 
 normalize_mnemonic = asm_summary.normalize_mnemonic
 split_instruction = asm_summary.split_instruction
@@ -3979,104 +3999,6 @@ def pgo_notes(record: dict[str, Any] | None) -> list[str]:
     return lines
 
 
-# Include transitive backend dependencies too: analysis feeds allocation/layout,
-# llvm_analysis feeds strength reduction (llvm_transform), and llvm_print,
-# mir_parse and mir_print are imported by cg_test.
-COMPILER_DIRECTORIES = frozenset(
-    (
-        "x86",
-        "isel",
-        "ir",
-        "mir",
-        "mir_parse",
-        "mir_print",
-        "scheduler",
-        "regalloc",
-        "passes",
-        "llvm_ir",
-        "llvm_parse",
-        "llvm_print",
-        "llvm_analysis",
-        "llvm_transform",
-        "analysis",
-        "graph",
-        "ir_transform",
-    )
-)
-
-
-def compiler_source_file(name: str) -> bool:
-    """Tracked compiler code/data, excluding docs and embedded test trees."""
-    path = Path(name)
-    return name == "cg_test.py" or (
-        path.parts[0] in COMPILER_DIRECTORIES
-        and not {"test", "tests", "__pycache__"}.intersection(path.parts)
-        and path.suffix not in (".md", ".rst")
-        and not path.name.startswith("README")
-    )
-
-
-@functools.cache
-def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], ...]:
-    """A clean commit permits memoizing tracked content; commit is not the key."""
-    names = host_output(["git", "ls-files", "-z"], root).split("\0")
-    return tuple(
-        (name, file_hash(root / name))
-        for name in sorted(names)
-        if name and compiler_source_file(name)
-    )
-
-
-# The ignored generated tables the compiler imports.
-GENERATED_DIRECTORIES = ("x86/gen", "llvm_ir/gen")
-
-
-def _generated_files(root: Path) -> list[str]:
-    """The files of GENERATED_DIRECTORIES in the checkout."""
-    return [
-        str(path.relative_to(root))
-        for directory in GENERATED_DIRECTORIES
-        for path in sorted((root / directory).rglob("*"))
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.suffix not in (".pyc", ".pyo")
-    ]
-
-
-def compiler_files(root: Path, *, dirty: bool) -> dict[str, str]:
-    """The compiler's code and data in the checkout, by path, with their
-    hashes: tracked files, the generated tables and, for a checkout with
-    changes, untracked compiler files too. Docs, tests and scripts are not
-    the compiler (`compiler_source_file()`), so changing them keeps the
-    hash."""
-    if dirty:
-        listed = host_output(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            root,
-        ).split("\0")
-        files = {
-            name: file_hash(root / name)
-            for name in sorted(set(listed))
-            if name and compiler_source_file(name) and (root / name).is_file()
-        }
-    else:
-        files = dict(tracked_compiler_hashes(root, git_version(root)))
-    for name in _generated_files(root):
-        files[name] = file_hash(root / name)
-    return files
-
-
-def compiler_source_hash(root: Path, *, dirty: bool = False) -> str:
-    """Path-independent code/data identity, including ignored generated tables."""
-    return digest(sorted(compiler_files(root, dirty=dirty).items()))
-
-
-def checkout_dirty(root: Path) -> bool:
-    return bool(
-        host_output(["git", "status", "--porcelain", "--untracked-files=all"], root)
-    )
-
-
 def snapshot_compiler(
     config: Config, store: ArtifactStore, allow_dirty: bool, unpacked: Path
 ) -> None:
@@ -4155,8 +4077,11 @@ def python_identity(python: Path) -> dict[str, str]:
 
 
 def compiler_identity(config: Config) -> dict[str, object]:
+    source = config.source_sha256 or compiler_source_hash(config.root)
+    if endpoint := os.environ.get("LLPC_SERVER"):
+        return server_info(endpoint, source)
     return {
-        "source_sha256": config.source_sha256 or compiler_source_hash(config.root),
+        "source_sha256": source,
         "python": python_identity(compiler_python(config.root)),
     }
 
@@ -4188,7 +4113,18 @@ def assembly_key(config: Config, ll: Path) -> dict[str, object]:
 
 
 def compile_assembly(config: Config, ll: Path, out: Path) -> None:
-    if config.kind == "llpc":
+    if config.kind == "llpc" and (endpoint := os.environ.get("LLPC_SERVER")):
+        source = config.source_sha256 or compiler_source_hash(config.root)
+        result = compile_remote(
+            endpoint,
+            source,
+            ll.read_text(encoding="utf-8"),
+            list(config.args),
+            timeout=COMPILE_TIMEOUT,
+        )
+        if result.returncode == 0:
+            out.write_text(result.stdout, encoding="utf-8")
+    elif config.kind == "llpc":
         python = compiler_python(config.root)
         command = [str(python), "cg_test.py", *config.args, "-o", str(out), str(ll)]
         result = run(command, cwd=config.source or config.root, timeout=COMPILE_TIMEOUT)
