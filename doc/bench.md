@@ -1184,6 +1184,20 @@ compiler snapshot and the profiles with their segments, is one tar file,
 unpacked into the run that uses it (`ArtifactStore.archive()`;
 `PROGRAM.dynamorio.d`, `PROGRAM.callgrind.d`, `PROGRAM.bolt.d`).
 
+The compiler snapshot, which every run of an llpc configuration needs
+whole, is unpacked once instead: its first use unpacks the archive into a
+directory entry, `data/<hash>.llpc_source.tree`, under a temporary name,
+writes the bytecode of its modules for the checkout's interpreter there
+(`compileall`, with timestamp validation, which the links share with
+their sources), and renames it into place; a process that loses the race
+discards its own. Each run then hard-links the tree's files into its
+`compilers/LABEL` (`ArtifactStore.link_tree()`), so runs share its files,
+bytecode included, and eviction cannot take a run's links away. Python
+writes bytecode it finds stale, for another interpreter for instance, by
+rename, which replaces the run's link and leaves the shared file alone. A
+tree that goes while a run links it makes that run unpack the archive as
+before.
+
 Two things in the state are directories, as exceptions:
 
 - **The CMake build of the test suite** (`data/<hash>.suite_build`, with its
@@ -1344,34 +1358,62 @@ match them, and eviction removes them by age like any other.
 
 Each run ends with a GC of the state (`bench_cache.collect_garbage()`,
 `--no-gc` skips it): it removes, whole, every unit not used for
-`--max-age` (30 days by default), then, the least recently used first, as
-many as it takes to bring the state under `--max-size`. That defaults to
-200 GiB, or less where the file system has less room: the state may grow
-into the free space as far as it leaves 10% of the file system free.
-Nothing used within the last day goes, whatever the limits, so the size
-limit stops there. `--gc` runs one without benchmarks, `--gc-dry-run`
-lists what it would remove, `--state-usage` prints the size of the state
-by kind, with how long ago the least and the most recently used of each
-were used.
+`--max-age` (30 days by default), then, as many as it takes to bring the
+state under `--max-size`, first the work directories that no running
+bench.py holds, the oldest first, then the least recently used of the
+rest. The size limit defaults to 200 GiB, or less where the file system
+has less room: the state may grow into the free space as far as it leaves
+10% of the file system free. No work directory written within the last six
+hours goes and nothing else used within the last day, whatever the limits,
+so the size limit stops there. `--gc` runs one without benchmarks,
+`--gc-dry-run` lists what it would remove with the bytes that frees,
+`--state-usage` prints the size of the state by kind, with how long ago the
+least and the most recently used of each were used.
 
-- **Units.** An entry file; a leftover temporary (a day after its last
-  write); the suite build of one hash, while nobody holds its lock; a
-  work directory, by the newest file in it; a toolchain link. Entries of
-  older versions of bench.py, directories with a lock file each, go as
-  units too.
+- **Units.** An entry file; a directory entry (the compiler tree); a
+  leftover temporary (a day after its last write); the suite build of one
+  hash, while nobody holds its lock; a work directory, by the newest of its
+  directories and files other than pins of entries; a toolchain link.
+  Entries of older versions of bench.py, directories with a lock file each,
+  go as units too, and so do directories a GC renamed away and did not
+  finish deleting.
+- **Size.** What the state takes on disk, each file once: a run's pins are
+  hard links of entries, and the same IR may be linked into dozens of
+  runs, so summing what each unit names would count it that many times
+  and trip the limit far below it. `bench_cache.survey()` walks every unit
+  and keys each file by its device and inode. A file an entry names
+  counts for that entry; any other for the first work directory that names
+  it; a work directory thus counts only what entries do not have, the
+  executables, objects and profiles it made. Directories and symbolic links
+  count for their unit.
+- **Freed bytes.** Removing a unit frees a file's bytes only with its last
+  name: the GC starts from each file's link count and takes off the names
+  of every unit it removes, so an entry that a remaining run still links
+  frees nothing. While the state is over the size limit, such an entry
+  stays: removing its name would lose the entry and free nothing now.
+  This is also why work directories go first: once a finished run is gone,
+  the entries it linked free their bytes when they go.
+- **Running runs.** bench.py holds an flock on `bench.lock` in its work
+  directory for as long as it lives (`bench_cache.hold()`; the kernel
+  releases it however the process ends, so nothing stale is left), and the
+  GC takes that lock without waiting before it removes the directory, or
+  keeps the directory. Work directories of older versions of bench.py have
+  no lock; for them the six hours alone decide.
 - **Last use.** Every use of an entry sets its modification time with
   `os.utime()` (`bench_cache.touch()`), one system call, unless that time
   is less than an hour old, so that a loop of hits writes no metadata. A
   directory's children change only while it is made, so its own time is
-  free for this. Access times are not used: relatime updates them once a
-  day, noatime never. A state that is read-only, or another user's, still
-  serves its entries; their use is then not recorded.
+  free for this. Since a pin shares its entry's inode, it shares that time,
+  set by any run's use; a work directory's last use leaves pins out. Access
+  times are not used: relatime updates them once a day, noatime never. A
+  state that is read-only, or another user's, still serves its entries;
+  their use is then not recorded.
 - **Safety.** No GC removes what a running process uses: everything it
-  uses or makes is touched or written within the day, and what it has
-  linked into its work directory keeps its content when the entry's name
-  goes. A directory is renamed away before it is deleted, so no reader
-  sees part of one. Several GCs may run at once; what one removes, the
-  others find gone. Every kind is treated alike, by last use alone.
+  uses or makes is touched or written within the day, its work directory
+  is locked, and what it has linked into it keeps its content when the
+  entry's name goes. A directory is renamed away before it is deleted, so
+  no reader sees part of one. Several GCs may run at once; what one
+  removes, the others find gone.
 - **Cost.** A GC walks the state, which takes a second or so for a state of
   a full comparison; there is no index to keep in step with the files.
 

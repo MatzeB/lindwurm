@@ -1690,6 +1690,40 @@ def test_private_workspaces_with_same_group(tmp_path: Path) -> None:
     assert first != second
     assert (tmp_path / first).is_dir() and (tmp_path / second).is_dir()
     assert Path(first).parent == Path(second).parent == Path("work")
+    # Each is held while this process lives: no GC removes it.
+    for name in (first, second):
+        lock = (tmp_path / name / bench.bench_cache.RUN_LOCK).open("a")
+        with pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock.close()
+    while bench.WORK_LOCKS:
+        os.close(bench.WORK_LOCKS.pop())
+
+
+def test_archive_trees_are_shared_by_links(tmp_path: Path) -> None:
+    store = bench.ArtifactStore(tmp_path / "state")
+    runs = tmp_path / "state" / "work"
+    prepared: list[Path] = []
+
+    def prepare(tree: Path) -> None:
+        prepared.append(tree)
+        (tree / "made.pyc").write_text("bytecode")
+
+    assert not store.link_tree("source.tar", "k", runs / "run-0", prepare)
+    with store.archive("source.tar", "k", runs / "run-0") as (path, cached):
+        assert not cached
+        (path / "pkg").mkdir()
+        (path / "pkg" / "module.py").write_text("code")
+    for run in ("run-1", "run-2"):
+        assert store.link_tree("source.tar", "k", runs / run / "src", prepare)
+    # The tree is unpacked and prepared once, under a temporary name.
+    assert len(prepared) == 1 and prepared[0].name.startswith(".tmp-")
+    first, second = (runs / run / "src" for run in ("run-1", "run-2"))
+    assert (first / "pkg" / "module.py").read_text() == "code"
+    for name in ("pkg/module.py", "made.pyc"):
+        assert (first / name).stat().st_ino == (second / name).stat().st_ino
+    tree = store.path("source.tree", "k")
+    assert tree.is_dir() and (tree / "made.pyc").exists()
 
 
 def test_runtime_snapshot_is_private_and_stable(tmp_path: Path) -> None:

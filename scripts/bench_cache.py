@@ -12,14 +12,20 @@ the entry's name. Every use sets the entry's modification time (`touch()`),
 the last use eviction goes by; access times are not used, as relatime
 updates them once a day and noatime never.
 
-`collect_garbage()` removes what has not been used for `max_age`, then, the
-least recently used first, what it takes to bring the state under
-`max_size`; never anything used within MIN_AGE, and so neither what a
-running process is making. It removes leftover temporaries and old work
-directories the same way. The one directory entry is the CMake build of the
-test suite, which records its own path and so cannot be made elsewhere and
-renamed: it is made under its lock, which eviction takes too. The design and
-the reasons are in doc/bench.md, "Cache keys" and "Eviction".
+`survey()` sizes the state by what it takes on disk, each file once: a file
+that an entry names counts for the entry, whatever runs link it.
+`collect_garbage()` removes what has not been used for `max_age`, then what
+it takes to bring the state under `max_size`: the work directories no
+running bench.py holds (`hold()`), the oldest first, then the least
+recently used of the rest; never a work directory used within
+WORK_MIN_AGE or anything else used within MIN_AGE, and so neither what a
+running process is making. A removal frees the bytes of the files whose
+last names it takes. It removes leftover temporaries the same way. The
+directory entries are the compiler trees, renamed into place whole, and
+the CMake build of the test suite, which records its own path and so
+cannot be made elsewhere and renamed: it is made under its lock, which
+eviction takes too. The design and the reasons are in doc/bench.md, "Cache
+keys" and "Eviction".
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +48,9 @@ DEFAULT_MAX_SIZE = 200 * 2**30
 FREE_RESERVE = 0.10
 # Nothing used more recently than this goes, whatever the limits.
 MIN_AGE = DAY
+# The same for a work directory that no running bench.py holds: what it has
+# that entries do not, a run makes again.
+WORK_MIN_AGE = 6 * 3600.0
 # How old a last use must be before a use records itself again, so that a
 # loop of hits writes no metadata; much less than MIN_AGE.
 TOUCH_INTERVAL = 3600.0
@@ -50,6 +60,8 @@ TEMPORARY = ".tmp-"
 EVICTED = ".evict-"
 # Where drrun registers the processes it runs (bench.py collect_dynamorio()).
 DYNAMORIO_CONFIG = "dynamorio"
+# The lock a running bench.py holds in its work directory (`hold()`).
+RUN_LOCK = "bench.lock"
 # Names in the state directory that are not groups of work directories.
 RESERVED = frozenset(
     ("data", "toolchains", "ll_files", "perf.lock", "work.lock", DYNAMORIO_CONFIG)
@@ -104,33 +116,54 @@ def pin(entry: Path, private: Path) -> bool:
 # ------------------------------------------------------------------- units
 
 
+# A file by its device and inode number: one content, whatever its names.
+FileKey = tuple[int, int]
+
+
 @dataclass(slots=True)
 class Unit:
     """What eviction removes as a whole: an entry file, the suite build
-    directories of one hash, a leftover temporary, a work directory, or a
-    toolchain link."""
+    directories of one hash, a directory entry, a leftover temporary, a
+    work directory, or a toolchain link."""
 
     kind: str
     paths: list[Path]
     last_use: float
-    size: int
+    # Bytes on disk counted for the unit: each file of the state counts
+    # once, a file an entry names for the entry, otherwise for the first
+    # work directory that names it (`survey()`).
+    size: int = 0
     lock: Path | None = None
+    # The unit's files with how many of their names it holds.
+    names: dict[FileKey, int] = field(default_factory=dict, repr=False)
+    # Bytes of the unit's directories and symbolic links, only its own.
+    own: int = 0
+    # Bytes its removal frees (or, dry, would), set by `collect_garbage()`.
+    freed: int = 0
+
+
+@dataclass(slots=True)
+class Survey:
+    """The units of a state, and every file they name with its bytes on
+    disk and its number of names, those outside the state included."""
+
+    units: list[Unit]
+    files: dict[FileKey, tuple[int, int]]
+    # The files that entries name, which a work directory has as pins.
+    entry_files: set[FileKey]
+
+    @property
+    def used(self) -> int:
+        """Bytes the state takes on disk: each file once."""
+        return sum(unit.size for unit in self.units)
 
 
 def _size(path: Path) -> int:
-    """Bytes `path` takes on disk, links not followed."""
+    """Bytes the file `path` takes on disk, links not followed."""
     try:
-        total = path.lstat().st_blocks * 512
+        return path.lstat().st_blocks * 512
     except FileNotFoundError:
         return 0
-    if not path.is_symlink() and path.is_dir():
-        for parent, directories, names in os.walk(path):
-            for name in [*directories, *names]:
-                try:
-                    total += os.lstat(os.path.join(parent, name)).st_blocks * 512
-                except FileNotFoundError:
-                    pass
-    return total
 
 
 def _mtime(path: Path) -> float:
@@ -140,17 +173,57 @@ def _mtime(path: Path) -> float:
         return 0.0
 
 
-def _latest(path: Path) -> float:
-    """The newest modification time in the tree of `path`."""
-    latest = _mtime(path)
-    if path.is_dir() and not path.is_symlink():
+def _add_file(
+    status: os.stat_result,
+    unit: Unit,
+    files: dict[FileKey, tuple[int, int]],
+    shared: set[FileKey] | None,
+) -> float:
+    """Count one name of the tree of `unit`; its modification time unless
+    it is a file of `shared`, whose time other units' uses set."""
+    if stat.S_ISREG(status.st_mode):
+        key = (status.st_dev, status.st_ino)
+        unit.names[key] = unit.names.get(key, 0) + 1
+        files.setdefault(key, (status.st_blocks * 512, status.st_nlink))
+        if shared is not None and key in shared:
+            return 0.0
+    else:
+        unit.own += status.st_blocks * 512
+    return status.st_mtime
+
+
+def _add(
+    path: Path,
+    unit: Unit,
+    files: dict[FileKey, tuple[int, int]],
+    shared: set[FileKey] | None = None,
+) -> float:
+    """Count the tree of `path`, links not followed, into `unit` and
+    `files`; the newest modification time in it, those of `shared` files
+    left out."""
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return 0.0
+    latest = _add_file(status, unit, files, shared)
+    if stat.S_ISDIR(status.st_mode):
         for parent, directories, names in os.walk(path):
             for name in [*directories, *names]:
-                latest = max(latest, _mtime(Path(parent, name)))
+                try:
+                    status = os.lstat(os.path.join(parent, name))
+                except FileNotFoundError:
+                    continue
+                latest = max(latest, _add_file(status, unit, files, shared))
     return latest
 
 
-def _data_units(data: Path) -> list[Unit]:
+def _latest(path: Path, shared: set[FileKey] | None = None) -> float:
+    """The newest modification time in the tree of `path`, those of
+    `shared` files left out."""
+    return _add(path, Unit("", [], 0.0), {}, shared)
+
+
+def _data_units(data: Path, files: dict[FileKey, tuple[int, int]]) -> list[Unit]:
     units = []
     suite: dict[str, list[Path]] = {}
     for path in sorted(data.iterdir()) if data.is_dir() else ():
@@ -168,38 +241,59 @@ def _data_units(data: Path) -> list[Unit]:
             kind = match["kind"]
         else:
             kind = "other"
-        units.append(Unit(kind, [path], _latest(path), _size(path)))
+        unit = Unit(kind, [path], 0.0)
+        unit.last_use = _add(path, unit, files)
+        units.append(unit)
     for digest, paths in suite.items():
         lock = data / f"{digest}.suite_build.lock"
-        builds = [p for p in paths if p != lock]
-        units.append(
-            Unit(
-                "suite_build",
-                paths,
-                max((_latest(p) for p in builds), default=0.0),
-                sum(_size(p) for p in paths),
-                lock,
-            )
-        )
+        unit = Unit("suite_build", paths, 0.0, lock=lock)
+        for path in paths:
+            latest = _add(path, unit, files)
+            if path != lock:
+                unit.last_use = max(unit.last_use, latest)
+        units.append(unit)
     return units
 
 
-def scan(state: Path) -> list[Unit]:
-    """Every unit of `state` with its size and last use."""
-    units = _data_units(state / "data")
+def survey(state: Path) -> Survey:
+    """Every unit of `state` with its size and last use. A work
+    directory's last use leaves out the pins of entries, whose times every
+    use of the entry sets, from whatever run."""
+    files: dict[FileKey, tuple[int, int]] = {}
+    units = _data_units(state / "data", files)
+    entry_files = {key for unit in units for key in unit.names}
     for group in sorted(state.iterdir()) if state.is_dir() else ():
         if group.name in RESERVED or group.is_symlink() or not group.is_dir():
             continue
-        for run in sorted(group.glob("run-*")):
-            units.append(Unit("work", [run], _latest(run), _size(run)))
+        runs = [(path, "work") for path in sorted(group.glob("run-*"))]
+        runs += [(path, "evicted") for path in sorted(group.glob(f"{EVICTED}*"))]
+        for run, kind in runs:
+            lock = run / RUN_LOCK
+            unit = Unit(kind, [run], 0.0, lock=lock if lock.exists() else None)
+            unit.last_use = _add(run, unit, files, entry_files)
+            units.append(unit)
     toolchains = state / "toolchains"
     for link in sorted(toolchains.iterdir()) if toolchains.is_dir() else ():
-        units.append(Unit("toolchain", [link], _mtime(link), _size(link)))
+        unit = Unit("toolchain", [link], 0.0)
+        unit.last_use = _add(link, unit, files)
+        units.append(unit)
     legacy = state / "ll_files"
     if legacy.exists() or legacy.is_symlink():
         # The shared IR set of older versions of bench.py.
-        units.append(Unit("ll_files", [legacy], _latest(legacy), _size(legacy)))
-    return units
+        unit = Unit("ll_files", [legacy], 0.0)
+        unit.last_use = _add(legacy, unit, files)
+        units.append(unit)
+    counted: set[FileKey] = set()
+    for unit in units:
+        fresh = unit.names.keys() - counted
+        counted |= fresh
+        unit.size = unit.own + sum(files[key][0] for key in fresh)
+    return Survey(units, files, entry_files)
+
+
+def scan(state: Path) -> list[Unit]:
+    """Every unit of `state` with its size and last use (`survey()`)."""
+    return survey(state).units
 
 
 # ------------------------------------------------------------------ report
@@ -280,7 +374,7 @@ class Collection:
         verb = "would remove" if dry_run else "removed"
         return (
             f"gc: {verb} {len(self.removed)} entries, "
-            f"{format_size(sum(u.size for u in self.removed))}; state "
+            f"{format_size(sum(u.freed for u in self.removed))} freed; state "
             f"{format_size(self.before)} -> {format_size(self.after)} "
             f"(limit {format_size(self.max_size)})"
             + (f"; {len(self.busy)} in use kept" if self.busy else "")
@@ -303,22 +397,39 @@ def _delete(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def _remove(unit: Unit, newest: float) -> bool:
+def hold(run: Path) -> int:
+    """Lock the work directory `run` for as long as this process lives:
+    the descriptor returned holds the lock, which the kernel releases when
+    the process ends, however it ends. No GC removes a held directory."""
+    handle = os.open(run / RUN_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def _remove(unit: Unit, newest: float, shared: set[FileKey]) -> bool:
     """Remove `unit` unless it was used after `newest`, looked at again
-    now, or, for the suite build, another process holds its lock. A file is
+    now, or another process holds its lock: the suite build while it is
+    configured, a work directory while its bench.py runs. A file is
     unlinked, which a run's hard link keeps the content of; a directory is
     renamed away first, so that no reader sees it partly removed."""
     handle = None
     if unit.lock is not None:
-        handle = os.open(unit.lock, os.O_RDWR | os.O_CREAT, 0o644)
+        # A work directory of an older bench.py has none; its age decides.
+        flags = os.O_RDWR | (0 if unit.kind == "work" else os.O_CREAT)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(handle)
-            return False
+            handle = os.open(unit.lock, flags, 0o644)
+        except FileNotFoundError:
+            handle = None
+        else:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(handle)
+                return False
     try:
         content = [p for p in unit.paths if p != unit.lock]
-        if max((_latest(p) for p in content), default=0.0) > newest:
+        pins = shared if unit.kind == "work" else None
+        if max((_latest(p, pins) for p in content), default=0.0) > newest:
             return False
         for path in content:
             if path.is_dir() and not path.is_symlink():
@@ -330,12 +441,27 @@ def _remove(unit: Unit, newest: float) -> bool:
                 _delete(target)
             else:
                 path.unlink(missing_ok=True)
-        # A lock file stays: a process may be waiting on it, and a new one
-        # would not exclude that process.
+        # The lock file of a suite build stays: a process may be waiting on
+        # it, and a new one would not exclude that process.
     finally:
         if handle is not None:
             os.close(handle)
     return True
+
+
+def _newest(unit: Unit, now: float) -> float:
+    """The latest use that leaves `unit` evictable."""
+    return now - (WORK_MIN_AGE if unit.kind == "work" else MIN_AGE)
+
+
+def _freed(
+    unit: Unit, files: dict[FileKey, tuple[int, int]], left: dict[FileKey, int]
+) -> int:
+    """Bytes removing `unit` frees: its own, and those of the files whose
+    last names it holds."""
+    return unit.own + sum(
+        files[key][0] for key, count in unit.names.items() if left[key] <= count
+    )
 
 
 def collect_garbage(
@@ -346,33 +472,43 @@ def collect_garbage(
     dry_run: bool = False,
     now: float | None = None,
 ) -> Collection:
-    """Evict the units of `state` unused for `max_age` seconds, then the
-    least recently used until the state fits in `max_size` bytes (by
-    default `default_max_size()`), but none used within MIN_AGE. Several
-    may run at once: what one removes, the others find gone."""
+    """Evict the units of `state` unused for `max_age` seconds, then until
+    the state fits in `max_size` bytes on disk (by default
+    `default_max_size()`) the work directories no bench.py holds, the
+    oldest first, then the least recently used of the rest; but no work
+    directory used within WORK_MIN_AGE and nothing else used within
+    MIN_AGE. Bytes count as freed once the last name of their file goes.
+    Several may run at once: what one removes, the others find gone."""
     now = time.time() if now is None else now
     result = Collection()
-    units = scan(state)
-    result.before = result.after = sum(unit.size for unit in units)
+    found = survey(state)
+    result.before = result.after = found.used
     if max_size is not None:
         result.max_size = max_size
     elif state.exists():
         result.max_size = default_max_size(state, result.before)
-    newest = now - MIN_AGE
+    left = {key: links for key, (_size, links) in found.files.items()}
     candidates = sorted(
-        (unit for unit in units if unit.last_use <= newest),
-        key=lambda unit: unit.last_use,
+        (u for u in found.units if u.last_use <= _newest(u, now)),
+        key=lambda unit: (unit.kind != "work", unit.last_use),
     )
-    remaining = result.before
     for unit in candidates:
         # Leftovers of a GC or of a process that ended go once MIN_AGE old.
         stale = unit.kind in ("temporary", "evicted")
-        if not (stale or now - unit.last_use > max_age or remaining > result.max_size):
+        expired = stale or now - unit.last_use > max_age
+        if not (expired or result.after > result.max_size):
             continue
-        if dry_run or _remove(unit, newest):
+        unit.freed = _freed(unit, found.files, left)
+        if not expired and unit.freed == 0:
+            # Runs that stay, held or recent, link all of it: removing its
+            # names now would lose the entries and free nothing.
+            continue
+        if dry_run or _remove(unit, _newest(unit, now), found.entry_files):
+            for key, count in unit.names.items():
+                left[key] -= count
             result.removed.append(unit)
-            result.after -= unit.size
-            remaining -= unit.size
+            result.after -= unit.freed
         else:
+            unit.freed = 0
             result.busy.append(unit)
     return result

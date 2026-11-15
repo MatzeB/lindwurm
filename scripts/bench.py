@@ -1047,11 +1047,18 @@ def file_lock(path: Path) -> Iterator[None]:
         yield
 
 
+# The descriptors of the locks this process holds on its work directories.
+WORK_LOCKS: list[int] = []
+
+
 def create_work_directory(state: Path, name: str) -> str:
-    """Retain an invocation's private files below a named group in the state."""
+    """Retain an invocation's private files below a named group in the
+    state, in a directory locked while this process lives, which no GC
+    removes meanwhile (`bench_cache.hold()`)."""
     group = state / name
     group.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="run-", dir=group))
+    WORK_LOCKS.append(bench_cache.hold(directory))
     return str(directory.relative_to(state))
 
 
@@ -1091,7 +1098,8 @@ class ArtifactStore:
     eviction cannot take away; every use sets the entry's modification
     time, the last use eviction goes by. A kind whose artifact is several
     files is one tar file (`archive()`), unpacked into each run that uses
-    it (bench_cache; doc/bench.md, "Cache keys" and "Eviction").
+    it, or once into a tree that runs link (`link_tree()`; bench_cache;
+    doc/bench.md, "Cache keys" and "Eviction").
     """
 
     root: Path
@@ -1173,6 +1181,59 @@ class ArtifactStore:
                 for item in sorted(unpacked.rglob("*")):
                     if item.is_file() and not item.is_symlink():
                         archive.add(item, str(item.relative_to(unpacked)))
+
+    def link_tree(
+        self,
+        stage: str,
+        key: object,
+        unpacked: Path,
+        prepare: Callable[[Path], None] | None = None,
+    ) -> bool:
+        """Hard-link the files of the archive entry of `stage` and `key`
+        into `unpacked`, a private directory of the run, from the entry's
+        tree: `<hash>.<stage without .tar>.tree`, a directory entry unpacked
+        from the archive by its first use, which then gives it to `prepare`
+        before renaming it into place. Runs that link one tree share its
+        files, and eviction cannot take a run's links away. False, with
+        `unpacked` removed, if there is no archive or its tree went while
+        linking it."""
+        tree = self.path(stage.removesuffix(".tar") + ".tree", key)
+        if tree.is_dir():
+            bench_cache.touch(tree)
+        else:
+            archive = self.path(stage, key)
+            temporary = bench_cache.temporary_name(tree)
+            try:
+                with tarfile.open(archive) as entry:
+                    entry.extractall(temporary, filter="data")
+                bench_cache.touch(archive)
+                if prepare is not None:
+                    prepare(temporary)
+                # Another process may have been first: its tree is the same.
+                with contextlib.suppress(OSError):
+                    temporary.rename(tree)
+            except FileNotFoundError:
+                return False
+            finally:
+                shutil.rmtree(temporary, ignore_errors=True)
+        if unpacked.exists():
+            shutil.rmtree(unpacked)
+        try:
+            shutil.copytree(tree, unpacked, symlinks=True, copy_function=_link_file)
+        except (FileNotFoundError, shutil.Error):
+            shutil.rmtree(unpacked, ignore_errors=True)
+            return False
+        return True
+
+
+def _link_file(source: str, target: str) -> None:
+    """A hard link, or a copy where the file system has none."""
+    try:
+        os.link(source, target)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        shutil.copy2(source, target)
 
 
 # ------------------------------------------------------------ benchmark set
@@ -3958,17 +4019,44 @@ def snapshot_compiler(
         )
     files = compiler_files(config.root, dirty=dirty)
     source_sha256 = digest(sorted(files.items()))
-    with store.archive("llpc_source.tar", source_sha256, unpacked) as (path, cached):
-        if not cached:
-            for name in files:
-                target = path / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(config.root / name, target)
-            if "cg_test.py" not in files:
-                shutil.copyfile(config.root / "cg_test.py", path / "cg_test.py")
+    prepare = functools.partial(compile_bytecode, compiler_python(config.root))
+    if store.link_tree("llpc_source.tar", source_sha256, unpacked, prepare):
+        count_use("llpc_source.tar", True)
+    else:
+        with store.archive("llpc_source.tar", source_sha256, unpacked) as (
+            path,
+            cached,
+        ):
+            if not cached:
+                for name in files:
+                    target = path / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(config.root / name, target)
+                if "cg_test.py" not in files:
+                    shutil.copyfile(config.root / "cg_test.py", path / "cg_test.py")
+        # Its tree, for this run and the next ones; this run's unpacked
+        # copy if that fails.
+        if not store.link_tree("llpc_source.tar", source_sha256, unpacked, prepare):
+            with store.archive("llpc_source.tar", source_sha256, unpacked):
+                pass
     config.source = unpacked
     config.source_sha256 = source_sha256
     config.dirty = dirty
+
+
+def compile_bytecode(python: Path, tree: Path) -> None:
+    """Write the bytecode of the modules in the compiler snapshot `tree`
+    next to them, for the interpreter `python` that runs them, so that the
+    runs that link the snapshot link it too rather than each writing its
+    own. Best effort: whatever this leaves out or another interpreter
+    needs, its run writes, as before."""
+    options = ["-q", "-j", "0", "--invalidation-mode", "timestamp"]
+    subprocess.run(
+        [str(python), "-I", "-m", "compileall", *options, str(tree)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
 
 
 def compiler_python(root: Path) -> Path:
@@ -7295,7 +7383,7 @@ def print_collection(args: argparse.Namespace, *, dry_run: bool) -> None:
     if dry_run:
         for unit in collection.removed:
             print(
-                f"{bench_cache.format_size(unit.size):>11}  {unit.kind:16} "
+                f"{bench_cache.format_size(unit.freed):>11}  {unit.kind:16} "
                 f"{unit.paths[0]}"
             )
     print(collection.summary(dry_run=dry_run), file=sys.stderr)

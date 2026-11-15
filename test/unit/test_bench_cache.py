@@ -195,3 +195,94 @@ def test_default_size_leaves_the_file_system_room(
     monkeypatch.setattr(bench_cache.shutil, "disk_usage", lambda _path: usage)
     # 200 bytes used and 50 free, of which 100 (10%) stay free: 150.
     assert bench_cache.default_max_size(tmp_path, 200) == 150
+
+
+def _run(state: Path, name: str, age_days: float, pins: tuple[Path, ...] = ()) -> Path:
+    """A work directory with a file of its own and links of `pins`, last
+    written `age_days` before NOW."""
+    run = state / "work" / name
+    run.mkdir(parents=True)
+    (run / "program").write_bytes(b"e" * 8192)
+    for entry in pins:
+        used = entry.stat().st_mtime
+        assert bench_cache.pin(entry, run / "ir" / entry.name)
+        os.utime(entry, (used, used))  # Its last use stays as it was.
+    for path in (run / "program", *run.rglob("*"), run):
+        if path.is_dir() or path.stat().st_nlink == 1:
+            _age(path, age_days)
+    return run
+
+
+def test_linked_files_count_once_for_their_entry(tmp_path: Path) -> None:
+    entry = _entry(tmp_path, "a" * 64 + ".ll", 65536, 0.0)
+    runs = [_run(tmp_path, f"run-{n}", 0.0, (entry,)) for n in range(3)]
+    found = bench_cache.survey(tmp_path)
+    sizes = {unit.paths[0]: unit.size for unit in found.units}
+    assert sizes[entry] == bench_cache._size(entry)
+    program = bench_cache._size(runs[0] / "program")
+    own = {unit.paths[0]: unit.own for unit in found.units}
+    # Each run counts its own program, not the entry it links.
+    assert all(sizes[run] == program + own[run] for run in runs)
+    assert found.used == sum(sizes.values())
+    assert found.used < bench_cache._size(entry) * 4
+
+
+def test_work_directories_go_before_entries(tmp_path: Path) -> None:
+    old_entry = _entry(tmp_path, "a" * 64 + ".s", 8192, 20.0)
+    linked = _entry(tmp_path, "b" * 64 + ".ll", 8192, 2.0)
+    old = _run(tmp_path, "run-old", 0.5, (linked,))
+    newer = _run(tmp_path, "run-newer", 0.3, (linked,))
+    recent = _run(tmp_path, "run-recent", 0.1)
+    # The entry they link was used just now: by their pins' times alone,
+    # the runs would look as recent; their own files decide.
+    os.utime(linked, (NOW, NOW))
+    program = bench_cache._size(old / "program")
+    result = bench_cache.collect_garbage(tmp_path, max_size=0, now=NOW)
+    order = [unit.paths[0] for unit in result.removed]
+    # The runs older than WORK_MIN_AGE first, the oldest first, then the
+    # entries; the run within it and the entry used within a day stay.
+    assert order == [old, newer, old_entry]
+    assert recent.exists() and linked.exists()
+    # Its own bytes, not those of the entry it links.
+    assert result.removed[0].freed == program + result.removed[0].own
+
+
+def test_freed_once_the_last_name_goes(tmp_path: Path) -> None:
+    entry = _entry(tmp_path, "a" * 64 + ".ll", 65536, 3.0)
+    run = _run(tmp_path, "run-1", 0.5, (entry,))
+    size = bench_cache._size(entry)
+    result = bench_cache.collect_garbage(tmp_path, max_size=0, now=NOW)
+    freed = {unit.paths[0]: unit.freed for unit in result.removed}
+    # The run goes first and frees its own bytes; then the entry, the last
+    # name of its content, frees that.
+    assert list(freed) == [run, entry] and freed[entry] == size
+    assert result.after == result.before - sum(freed.values())
+
+
+def test_held_work_directories_stay(tmp_path: Path) -> None:
+    entry = _entry(tmp_path, "a" * 64 + ".ll", 65536, 3.0)
+    run = _run(tmp_path, "run-1", 2.0, (entry,))
+    handle = bench_cache.hold(run)
+    _age(run / bench_cache.RUN_LOCK, 2.0)
+    _age(run, 2.0)
+    try:
+        result = bench_cache.collect_garbage(tmp_path, max_size=0, now=NOW)
+        assert [unit.paths[0] for unit in result.busy] == [run]
+        # The entry would free nothing while the run links it: it stays.
+        assert not result.removed and entry.exists() and run.exists()
+    finally:
+        os.close(handle)
+    result = bench_cache.collect_garbage(tmp_path, max_size=0, now=NOW)
+    assert [unit.paths[0] for unit in result.removed] == [run, entry]
+    assert not run.exists() and not entry.exists()
+    assert not list((tmp_path / "work").iterdir())
+
+
+def test_unheld_work_directories_go_after_six_hours(tmp_path: Path) -> None:
+    entry = _entry(tmp_path, "a" * 64 + ".ll", 65536, 3.0)
+    young = _run(tmp_path, "run-young", 0.2, (entry,))
+    old = _run(tmp_path, "run-old", 0.3)
+    result = bench_cache.collect_garbage(tmp_path, max_size=0, now=NOW)
+    assert [unit.paths[0] for unit in result.removed] == [old]
+    # The young run still links the entry, so removing it would free nothing.
+    assert young.exists() and entry.exists()
