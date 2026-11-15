@@ -164,6 +164,44 @@ base; a CPython build still takes about an hour, most of it compiling
 the experiment's 213 units and, for the profiled build, making its IR.
 Not timed.
 
+## 2026-11-15 14:00 UTC: Genoa cycles of `join-hint-claims` on CPython, PGO+ThinLTO
+
+Default (`join-hint-claims`) against the `join-hint-any-edge` off-switch, both
+at b90d795a, 26 CPython workloads, clang-trained profile-annotated ThinLTO IR,
+Genoa (vultr-1), four offsets, three repetitions. Report:
+`bench_reports/codex11_join_hint_claims/` on branch
+`codex11_join_hint_claims_timing`.
+
+- The instruction gain is not a cycle gain: geomean Ir 0.9618, cycles 1.0014
+  (default/off-switch, below 1 favors the default); no failures.
+- Cycle losses above 1%: unpack-list +6.44% (offset range 1.027 to 1.113,
+  Ir 0.915) and unpack-tuple +3.86% (Ir 0.911), the workloads whose Ir fell
+  most; nbody +1.42% (provisional). Gains: go -1.88%, nqueens -1.68%,
+  coroutines and scimark-montecarlo -1.52%.
+- The moves the claims rule removes in front of the evaluator's indirect jump
+  do not cost cycles there; unpack loses by more than the instruction count
+  gains. Cause unproven (the report keeps evaluator class counts in
+  `evaluator_counts.csv`).
+
+## 2026-11-15 12:00 UTC: Genoa ledger of the ZMM and mask branch (claude_2_zmm_masks 18c3b40d)
+
+Frozen base 93c3b673 against `claude_2_zmm_masks` 18c3b40d, both against llc,
+Genoa (AVX-512), plain native builds, counts first, then cycles with four
+offsets and three repetitions. Report: `bench_reports/codex11_zmm_masks/` on
+branch `codex11_zmm_masks_ledger`. Not integrated.
+
+- No WRONG/BUILD failures. Large count gains on the motivating programs
+  (Ir ZMM/base): Searching 0.38-0.41, Equivalencing 0.52, paq8p 0.74,
+  IRSmk 0.82, ary3 0.56, lpbench 0.61.
+- Counts above +0.3%: puzzle +5.87% and TSVC InductionVariable-flt +1.37%
+  (s128 +479M: eight qword indices kept in ZMM, then extracted one by one for
+  scalar stores).
+- Cycle slowdowns over 1% (all flagged provisional): ary3 +13.5%/+10.9%,
+  lpbench +8.2%, InductionVariable-flt +7.6%, linpack-pc +6.0%,
+  CrossingThresholds-flt +3.2%, ary +2.8%, puzzle +2.7% and others. Twenty-five
+  programs save instructions and lose cycles, among them ary3 and lpbench whose
+  Ir fell by 44% and 39%. Frequency or port-pressure causes are unproven.
+
 ## 2026-11-15 07:05 UTC: Genoa cycles of the first lead batch (codex11_leads_1)
 
 Frozen base 1770b696 against leads_1 (compiler code as 23103525: byte
