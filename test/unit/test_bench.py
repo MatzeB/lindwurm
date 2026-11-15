@@ -205,6 +205,21 @@ def test_untimed_programs_are_described() -> None:
     ]
 
 
+def test_spread_notes_are_printed_for_timed_programs(tmp_path: Path) -> None:
+    suite = _suite(tmp_path)
+    noted = bench.suite_benchmark(
+        suite, "Shootout/fib2.c", {"spread": "2%: waits for memory"}
+    )
+    assert noted.timed and noted.spread == "2%: waits for memory"
+    quiet = bench.Benchmark("quiet", Path("unused.ll"))
+    off = bench.Benchmark("off", Path("unused.ll"), untimed="short", spread="any")
+    assert bench.describe_spread([quiet, noted, off]) == [
+        "spread between runs: Shootout/fib2: 2%: waits for memory"
+    ]
+    with pytest.raises(SystemExit, match="spread is a note, a string"):
+        bench.suite_benchmark(suite, "Shootout/fib2.c", {"spread": True})
+
+
 def test_catalog_entries_say_why_they_are_untimed() -> None:
     entries = bench.benchmark_entries(None)
     assert entries and not any("timed" in entry for entry in entries)

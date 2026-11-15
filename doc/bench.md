@@ -362,6 +362,14 @@ catalog. The metadata of external suites may still carry it, since a suite
 can be older than the harness; it then reads as a reason that says so.
 `untimed = false` states that an entry is timed, for a `bench.toml` that
 overrides a workload's own `BENCH:` line.
+
+A timed entry may carry `spread = "what and why"`: its cycles vary between
+runs of one binary, by how much and from what. A timing run prints the
+note, so that a difference inside that spread is read as such. It says
+nothing about code position, which is `layout_sensitive`; paq8p has the
+first: its tables are eight times the last-level cache, a fifth of its
+cycles wait for memory, and the wait differs from run to run
+(doc/benchmark_log.md, 2026-11-15).
 XSBench remains eligible because its CMake `VERIFICATION` define selects a
 fixed seed. The suite replaces nbench's stopwatch with constants and uses fixed
 iteration counts; its original calibration comments do not describe timed work.
@@ -639,7 +647,7 @@ Defaults are timed (no `untimed` reason), unknown layout sensitivity (counts as 
 forms use `ENTRY_KEYS` and the same value validation. The optional file uses the
 same `[[benchmark]]` shape as `benchmarks.toml`;
 unknown keys, invalid values, duplicate paths and nonexistent `.test` paths
-are rejected. `untimed`, `skipped`, `layout_sensitive`, `code_size`,
+are rejected. `untimed`, `spread`, `skipped`, `layout_sensitive`, `code_size`,
 `profile_processes`, `target` and `pgo_train` (the training workload of
 `--pgo`, doc/bench_pgo.md) are supported. `args`, `stdin`, `flags`, and
 `suite_settings` are rejected for external entries: RUN and CMake already

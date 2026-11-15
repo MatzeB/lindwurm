@@ -180,6 +180,8 @@ configuration.
 executed instructions as `Ir`. Empty perf events (`-e ''`) imply --profile;
 --no-run suppresses both measurements. `untimed = "why"` suppresses perf
 only, and a run that asked for timing says why each such program has none.
+`spread = "what and why"` notes a timed program whose cycles vary between
+runs of one binary, which such a run prints as well.
 These runs need no quiet machine and go in parallel (`-j`). Select one
 argument variant by its full name, such as `bigfib@th_75000`; a source path
 selects all its variants.
@@ -662,6 +664,9 @@ class Benchmark:
     # Why perf does not time it: too short, mostly library code, never
     # measured. Checks and profiling still run.
     untimed: str | None = None
+    # What is known about how its cycles vary between runs of one binary,
+    # and why; a timing run prints it.
+    spread: str | None = None
     # Skip the uninstrumented probe for programs known to fork or exec.
     profile_processes: bool = False
     # Why the default set leaves it out; LLVM opt-ins need --include-unsuitable.
@@ -1251,6 +1256,7 @@ ENTRY_KEYS = {
     "args",
     "stdin",
     "untimed",
+    "spread",
     "flags",
     "skipped",
     "layout_sensitive",
@@ -1320,6 +1326,27 @@ def untimed_reason(
     if not isinstance(reason, str) or not reason.strip():
         fail(f'{where}: untimed is the reason, a string (or false for "timed")')
     return reason
+
+
+def spread_note(where: str, entry: dict[str, object]) -> str | None:
+    """An entry's `spread = "what and why"`, the note on how its cycles
+    vary between runs of one binary."""
+    note = entry.get("spread")
+    if note is None:
+        return None
+    if not isinstance(note, str) or not note.strip():
+        fail(f"{where}: spread is a note, a string")
+    return note
+
+
+def describe_spread(benchmarks: list[Benchmark]) -> list[str]:
+    """What a timing run says about the timed programs whose cycles are
+    known to vary between runs."""
+    return [
+        f"spread between runs: {benchmark.name}: {benchmark.spread}"
+        for benchmark in benchmarks
+        if benchmark.timed and benchmark.spread is not None
+    ]
 
 
 def describe_untimed(benchmarks: list[Benchmark]) -> list[str]:
@@ -1410,6 +1437,7 @@ def suite_benchmark(
         environment=entry_environment(entry),
         numbers=numbers,
         untimed=untimed,
+        spread=spread_note(relative, entry),
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=layout_sensitive,
@@ -1842,6 +1870,7 @@ def configured_benchmark(
         stdin=directory / stdin if stdin else None,
         reference=reference,
         untimed=untimed,
+        spread=spread_note(relative, entry),
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=marked if isinstance(marked, bool) else None,
@@ -2109,6 +2138,7 @@ def external_benchmark(
         verify_inputs=verify_inputs,
         exit_status_only=not verifies,
         untimed=untimed_reason(str(test), entry, legacy=True),
+        spread=spread_note(str(test), entry),
         profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=(entry["layout_sensitive"] is True)
@@ -7802,7 +7832,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
 
     timing = bool(args.events) and not args.no_run and any(b.timed for b in benchmarks)
     if args.events and not args.no_run:
-        for line in describe_untimed(benchmarks):
+        for line in (*describe_untimed(benchmarks), *describe_spread(benchmarks)):
             print(line, file=sys.stderr)
     if timing:
         cpu, pmu = pick_cpu(args.core, args.cpu)

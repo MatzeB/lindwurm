@@ -16,6 +16,9 @@
 #                               timing prints
 #   flags = ["-std=c17"]        extra compile flags
 #   skipped = "why"             requires --include-unsuitable for LLVM workloads
+#   spread = "what and why"     cycles vary between runs of one binary, as
+#                               for a program that waits for memory; a
+#                               timing run prints the note
 #   layout_sensitive = true     cycles move with the position of the code:
 #                               --offsets applies (the others take one)
 #   suite_settings = true       SingleSource sources, flags, run and checks
@@ -1587,14 +1590,13 @@ path = "MultiSource/Benchmarks/Olden/mst"
 code_size = "medium"
 untimed = "not measured: runtime and layout sensitivity unknown"
 
-# Measured on 2026-11-15 (doc/benchmark_log.md): 44 billion cycles, no
-# difference between four code offsets beyond its spread between runs, which
-# is up to 2.5% in cycles at equal instructions. A fifth of its cycles wait
-# for memory, and that wait is what varies.
+# Measured on 2026-11-15 (doc/benchmark_log.md): 44 billion cycles and no
+# difference between four code offsets beyond its spread between runs.
 [[benchmark]]
 path = "MultiSource/Benchmarks/PAQ8p"
 profile_processes = true
 code_size = "medium"
+spread = "up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Prolangs-C/TimberWolfMC"
