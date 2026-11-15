@@ -134,11 +134,12 @@ DEBUG = False
 #   on the edge, rather than recording that the slot is needed there and
 #   leaving the store to deferred placement (reconcile_edge()).
 # - entry-header-budget: an argument of a loop header that the header
-#   block does not read gets no register once the values admitted before
-#   it fill what the header's own peak demand leaves; it is exchanged with
-#   a dormant resident or enters in memory, like one only needed after the
-#   loop (_entry_state()). Otherwise the header turns it out before its
-#   first read, and every back edge brings it back into the register.
+#   block does not read gets no register where the header's own peak
+#   demand and the entering values it does read leave none; it is
+#   exchanged with a dormant resident or enters in memory, like one only
+#   needed after the loop (_entry_state()). Otherwise the header turns it
+#   out before its first read, and every back edge brings it back into
+#   the register.
 # - join-hint-any-edge: the register a loop header holds a value in is
 #   withheld from the join that feeds it wherever another argument of the
 #   join arrives in that register on any allocated edge, not only where
@@ -4164,6 +4165,8 @@ def _entry_state(
         assigned_units |= register.register_units
         if loop_entry:
             budgets.consume(banks)
+            if argument.owner is block and not _read_in_block(block, argument):
+                budgets.consume_header(banks)
     return state
 
 
@@ -4660,7 +4663,8 @@ def _loop_entry_order(
 @dataclass(slots=True)
 class LoopEntryBudget:
     remaining: dict[str, int]
-    # What the header block's own peak leaves for the values that enter
+    # The registers the header block's own peak leaves for the arguments
+    # it does not read, beside its temporaries and the values it does read
     # (experiment entry-header-budget).
     header: dict[str, int] = field(default_factory=dict)
 
@@ -4677,6 +4681,9 @@ class LoopEntryBudget:
     def consume(self, banks: list[PressureBank]) -> None:
         for bank in banks:
             self.remaining[bank.name] -= 1
+
+    def consume_header(self, banks: list[PressureBank]) -> None:
+        for bank in banks:
             if bank.name in self.header:
                 self.header[bank.name] -= 1
 
@@ -4710,7 +4717,12 @@ def _loop_entry_budgets(
         budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
         if "entry-header-budget" in ctx.experiments and block in ctx.header_pressure:
             local = max(0, ctx.header_pressure[block][bank.name] - incoming)
-            budgets.header[bank.name] = max(0, len(bank.registers) - local)
+            read = sum(
+                1
+                for value in entries
+                if bank.domain(value.type) and _read_in_block(block, value)
+            )
+            budgets.header[bank.name] = len(bank.registers) - local - read
     return budgets
 
 
