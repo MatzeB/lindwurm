@@ -45,6 +45,75 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-15 08:18 UTC: loop entries, arguments the header turns out unread
+
+Laptop (i5-1340P), executed instructions (DynamoRIO, `--march native
+--offsets 1 -r 1 -e '' --core any`, no timing), shared default state.
+The experiment `entry-header-budget` (doc/regalloc_ideas.md, "Loop
+entry: what the header turns out unread") against the same allocator
+without it, which is main 1a70ade4's; frozen worktrees, the base's
+assembly from the cache. `~/bench_reports_keep/fable52_loop_residents`
+has the scripts and JSON; the `_v3` files are the version that went in
+as e52c6cdb.
+
+| Suite | Default | Experiment |
+|---|---:|---:|
+| zstd, 4 workloads | 125,074,523,735 | -1.043% |
+| Test suite, default set, 126 | 1,055,090,988,007 | -0.003% |
+| Function kernels, 39 | 1,134,901,064,646 | 0 |
+| SPEC 2006 subset, train, 11 | 542,958,763,972 | -0.104% |
+| CPython, plain, 26 | 178,496,846,035 | 0 |
+| CPython, PGO and ThinLTO, 26 | 157,089,850,368 | 0 |
+
+Seven functions change, none rises, no check fails:
+
+- zstd: `ZSTD_decompressSequences` -1,251,858,084 (-2.92%),
+  `ZSTD_decompressSequencesSplitLitBuffer` -52,151,203 (-6.87%),
+  `ZSTD_decompressSequencesLong` -3,805. decompress -1.84%, ref -0.55%,
+  train -0.33%, test below 0.1%. Against main before the sites of
+  constants changed (1770b696), on which decompress had lost 1.31%, the
+  version of the experiment measured with that base beside it has
+  decompress -0.56%, ref -0.13%, train -0.05%: the loss is taken back
+  and the decoders are ahead of where they were.
+- Default set: Shootout-C++ matrix -0.46% (`main` -14,700,000), oourafft
+  -0.09% (`cftmdl` -18,300,183).
+- SPEC: 456.hmmer -0.23% (`P7Viterbi` -562,953,180), 462.libquantum by
+  240 instructions.
+- CPython: the two builds were measured with the version before the last
+  (the `_v2` files), which changed no function of either; the last
+  version admits every argument that one admitted.
+
+The decoders' sequence loop enters with eleven arguments, its header
+reads six and holds twelve values of its own at once: with the
+experiment six arguments have registers at the header and the back edge
+reloads four values, without it eleven and seven.
+
+Three earlier versions, each measured and corrected by what it got
+wrong:
+
+- Every value admitted before an argument used up what the header's peak
+  leaves, residents too: zstd decompress -0.23% against 1770b696, but
+  ref +0.68% and test +0.90%;
+  `ZSTD_compressBlock_doubleFast_extDict_generic` +7.25%,
+  `HUF_decompress4X1_usingDTable_internal` +5.0%,
+  `ZSTD_compressBlock_opt2` +2.02%.
+- The header's temporaries as its measured pressure less the entering
+  values: the hoisted constants in front of CPython's dispatch loop
+  counted as demand. The profiled build +0.942%, all 26 workloads up,
+  unpack-tuple +4.18%, unpack-list +3.98%, `_PyEval_EvalFrameDefault`
+  +1,480,423,227 (+1.95%); the plain build +0.031%.
+- Every entering value the header reads counted for the whole block, a
+  constant among them: `ZSTD_compressBlock_doubleFast` +1.57%
+  (+27,867,905), 445.gobmk's `compute_connection_distances` +0.09%
+  (+11,500,085).
+
+With the experiment as the default no expectation of the test suite
+changes (run on the first corrected version). The final version's four
+suites took 22 minutes together with the faster bench.py and the cached
+base; a CPython build still takes about an hour, most of it compiling
+the experiment's 213 units and, for the profiled build, making its IR.
+Not timed.
+
 ## 2026-11-15 07:05 UTC: Genoa cycles of the first lead batch (codex11_leads_1)
 
 Frozen base 1770b696 against leads_1 (compiler code as 23103525: byte
