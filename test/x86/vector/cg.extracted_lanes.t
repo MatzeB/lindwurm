@@ -1,6 +1,6 @@
-Integer lanes of loaded vectors read by scalar loads (extracted_lanes_asm.mi),
-run for the lane order and for a store behind the vector load, where the CPU
-has AVX2.
+Small integer vectors loaded as one word for their scalar readers
+(extracted_lanes_asm.mi), run for the lane order and for a store behind the
+load, where the CPU has AVX2.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ cg_test.py --check-regalloc ${TESTDIR}/extracted_lanes.ll -o lanes.s

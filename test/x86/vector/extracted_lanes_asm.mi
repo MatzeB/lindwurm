@@ -1,18 +1,21 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
-// extracted_lanes.ll: `guard_pair` compares both lanes from memory and
-// keeps the vector for the accepted path; `stored_between` reads the lane
-// in front of the store; `other_block`, `float_lane` and `volatile_lane`
-// keep their extracts.
+// extracted_lanes.ll: `guard_pair`, `words` and `stored_behind` load their
+// vector as one word into a general register and shift the lanes out of
+// it; `guard_pair` moves the word to a vector register in its accepted
+// block. `vector_reader`, `other_block`, `four_dwords`, `float_lanes` and
+// `volatile_lane` keep their vector loads and extracts.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare <2 x i32> @llvm.abs.v2i32(<2 x i32>, i1)
 declare i32 @llvm.vector.reduce.add.v2i32(<2 x i32>)
 declare i32 @guard_pair(ptr, ptr, i32, i32) #0
-declare i32 @stored_between(ptr, i32) #0
-declare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)
+declare i32 @words(ptr) #0
+declare i32 @stored_behind(ptr, i32) #0
+declare i32 @vector_reader(ptr) #0
 declare i32 @other_block(ptr, i1) #0
-declare float @float_lane(ptr) #0
+declare i32 @four_dwords(ptr) #0
+declare float @float_lanes(ptr) #0
 declare i32 @volatile_lane(ptr) #0
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
 }
@@ -48,55 +51,106 @@ func @guard_pair {
 }
 // ```output
 // guard_pair:
-// 	vmovsd	(%rdi), %xmm0
-// 	movl	4(%rdi), %eax
-// 	cmpl	%edx, (%rdi)
-// 	jbe	.LBB0_3
-// 	cmpl	%ecx, %eax
-// 	jbe	.LBB0_3
-// 	vmovsd	(%rsi), %xmm1
-// 	vpsubd	%xmm1, %xmm0, %xmm0
-// 	vpabsd	%xmm0, %xmm0
-// 	vpsrldq	$4, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
-// 	retq
-// .LBB0_3:
+// 	movq	(%rdi), %rdi
+// 	cmpl	%edx, %edi
+// 	seta	%al
+// 	movq	%rdi, %rdx
+// 	shrq	$32, %rdx
+// 	cmpl	%ecx, %edx
+// 	seta	%cl
+// 	andb	%cl, %al
+// 	jne	.LBB0_2
 // 	movq	$-1, %rax
 // 	retq
+// .LBB0_2:
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovq	%rdi, %xmm1
+// 	vpsubd	%xmm0, %xmm1, %xmm1
+// 	vpabsd	%xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	retq
 // ```
-func @stored_between {
+func @words {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i16>>, %1:state = g.load [align=2] %p, %0
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i16> = g.extract_element %v, %2
+    %y:llvm<i32> = g.zext %b
+    %3:llvm<i32> = g.iconst [16]
+    %shifted:llvm<i32> = g.shl %y, %3
+    %4:llvm<i64> = g.iconst [1]
+    %a:llvm<i16> = g.extract_element %v, %4
+    %x:llvm<i32> = g.zext %a
+    %r:llvm<i32> = g.or %shifted, %x
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// words:
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %rax
+// 	shrq	$48, %rax
+// 	shll	$16, %eax
+// 	shrl	$16, %edi
+// 	addl	%edi, %eax
+// 	retq
+// ```
+func @stored_behind {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %new:llvm<i32>):
-    %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4] %p, %0
     %2:llvm<i64> = g.iconst [1]
     %second:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %2
     %3:state = g.store [align=4] %new, %second, %1
-    %4:state = g.arbitrary_state
-    %sum:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %4
     %old:llvm<i32> = g.extract_element %v, %2
-    %r:llvm<i32> = g.add %sum, %old
+    %4:llvm<i64> = g.iconst [0]
+    %first:llvm<i32> = g.extract_element %v, %4
+    %r:llvm<i32> = g.add %old, %first
     g.return
     > ^exit %3, %r
-  ^exit(%6:state, %7:llvm<i32>):
+  ^exit(%5:state, %6:llvm<i32>):
 }
 // ```output
-// stored_between:
-// 	vmovups	(%rdi), %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$4, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
-// 	addl	4(%rdi), %eax
+// stored_behind:
+// 	movq	(%rdi), %rax
 // 	movl	%esi, 4(%rdi)
+// 	movq	%rax, %rcx
+// 	shrq	$32, %rcx
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @vector_reader {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.arbitrary_state
+    %sum:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v2i32", function_type=llvm<"i32 (<2 x i32>)">] %v, %2
+    %4:llvm<i64> = g.iconst [1]
+    %lane:llvm<i32> = g.extract_element %v, %4
+    %r:llvm<i32> = g.mul %sum, %lane
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// vector_reader:
+// 	vmovsd	(%rdi), %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	vpextrd	$1, %xmm0, %ecx
+// 	imull	%ecx, %eax
 // 	retq
 // ```
 func @other_block {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %take:llvm<i1>):
-    %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
-    %2:llvm<i64> = g.iconst [2]
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<i64> = g.iconst [1]
     %lane:llvm<i32> = g.extract_element %v, %2
     %3:llvm<i32> = g.iconst [1]
     %4:state = g.arbitrary_state
@@ -108,31 +162,50 @@ func @other_block {
     g.return
     > ^exit %5, %twice
   ^done(%6:state):
-    %sum:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %4
+    %sum:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v2i32", function_type=llvm<"i32 (<2 x i32>)">] %v, %4
     g.return
     > ^exit %6, %sum
   ^exit(%8:state, %9:llvm<i32>):
 }
 // ```output
 // other_block:
-// 	vmovups	(%rdi), %xmm0
+// 	vmovsd	(%rdi), %xmm0
 // 	testb	$1, %sil
-// 	jne	.LBB2_2
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	jne	.LBB4_2
 // 	vpsrldq	$4, %xmm0, %xmm1
 // 	vpaddd	%xmm1, %xmm0, %xmm0
 // 	vmovd	%xmm0, %eax
 // 	retq
-// .LBB2_2:
-// 	vpextrd	$2, %xmm0, %eax
+// .LBB4_2:
+// 	vpextrd	$1, %xmm0, %eax
 // 	addl	%eax, %eax
 // 	retq
 // ```
-func @float_lane {
+func @four_dwords {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
-    %v:llvm<<4 x float>>, %1:state = g.load [align=4] %p, %0
+    %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i32> = g.extract_element %v, %2
+    %3:llvm<i64> = g.iconst [3]
+    %b:llvm<i32> = g.extract_element %v, %3
+    %r:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// four_dwords:
+// 	vmovups	(%rdi), %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vpextrd	$3, %xmm0, %ecx
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @float_lanes {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x float>>, %1:state = g.load [align=4] %p, %0
     %2:llvm<i64> = g.iconst [1]
     %lane:llvm<float> = g.extract_element %v, %2
     %3:llvm<i64> = g.iconst [0]
@@ -143,8 +216,8 @@ func @float_lane {
   ^exit(%4:state, %5:llvm<float>):
 }
 // ```output
-// float_lane:
-// 	vmovups	(%rdi), %xmm0
+// float_lanes:
+// 	vmovsd	(%rdi), %xmm0
 // 	vmovshdup	%xmm0, %xmm1
 // 	vaddss	%xmm0, %xmm1, %xmm0
 // 	retq
@@ -152,8 +225,8 @@ func @float_lane {
 func @volatile_lane {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
-    %v:llvm<<4 x i32>>, %1:state = g.load [align=4, volatile=true] %p, %0
-    %2:llvm<i64> = g.iconst [3]
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:llvm<i64> = g.iconst [1]
     %lane:llvm<i32> = g.extract_element %v, %2
     g.return
     > ^exit %1, %lane
@@ -161,7 +234,7 @@ func @volatile_lane {
 }
 // ```output
 // volatile_lane:
-// 	vmovups	(%rdi), %xmm0
-// 	vpextrd	$3, %xmm0, %eax
+// 	vmovsd	(%rdi), %xmm0
+// 	vpextrd	$1, %xmm0, %eax
 // 	retq
 // ```

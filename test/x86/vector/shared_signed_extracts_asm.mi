@@ -32,12 +32,13 @@ func @signed_pair {
 // ```output
 // signed_pair:
 // 	.cfi_startproc
-// 	movslq	(%rdi), %rax
-// 	vmovsd	(%rdi), %xmm0
-// 	movslq	4(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movslq	%edi, %rax
 // 	movq	%rax, (%rsi)
-// 	movq	%rdi, 8(%rsi)
-// 	vmovsd	%xmm0, (%rdx)
+// 	movq	%rdi, %rax
+// 	sarq	$32, %rax
+// 	movq	%rax, 8(%rsi)
+// 	movq	%rdi, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -55,7 +56,9 @@ func @single_high {
 // ```output
 // single_high:
 // 	.cfi_startproc
-// 	movslq	4(%rdi), %rax
+// 	movq	(%rdi), %rdi
+// 	shrq	$32, %rdi
+// 	movslq	%edi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -77,8 +80,9 @@ func @unsigned_pair {
 // ```output
 // unsigned_pair:
 // 	.cfi_startproc
-// 	movl	(%rdi), %eax
-// 	movl	4(%rdi), %edi
+// 	movq	(%rdi), %rdi
+// 	movl	%edi, %eax
+// 	shrq	$32, %rdi
 // 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
@@ -102,9 +106,11 @@ func @extra_lane_use {
 // ```output
 // extra_lane_use:
 // 	.cfi_startproc
-// 	movslq	(%rdi), %rax
-// 	movslq	4(%rdi), %rdi
-// 	movl	%eax, (%rsi)
+// 	movq	(%rdi), %rdi
+// 	movl	%edi, (%rsi)
+// 	movslq	%edi, %rax
+// 	shrq	$32, %rdi
+// 	movslq	%edi, %rdi
 // 	addq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc

@@ -1,155 +1,197 @@
-"""Integer lanes of a loaded vector, read with scalar loads.
+"""Integer lanes of a small loaded vector, read through one integer word.
 
 ## Interface
 
-`extracted_lane_rule(parallel_loads)` gives the rewrite rule for
-`extractelement`: a lane at a constant index of a plain vector load, an
-integer or a pointer of 8 to 64 bits, becomes a scalar load of the lane's
-bytes where the lane is needed in the load's own block. The scalar load
-reads the state the vector load read, so it sees the same bytes whatever
-is stored afterwards, and everything that waited for the vector load waits
-for it too. The vector load stays for its other readers and goes with the
-unread loads once it has none (isel/unread_loads.py).
+`R_LOAD_WORD_FOR_LANES` rewrites the readers of a plain load of an integer
+vector of 16, 32 or 64 bits in all, `<2 x i32>` say, where scalar code in
+the load's block reads its lanes and no vector reader stands there: the
+loaded vector is frozen and cast to the integer of its size, each
+`extractelement` at a constant index becomes a shift and a truncation of
+that word, and the other readers take the word cast back to the vector.
+The load stays the one access of its bytes; x86 selects it as a load into
+a general register, the lanes as a copy and a shift, and the vector as a
+move from that register, which code placement sinks to the block that
+needs it.
 
-The rule runs on unscheduled generic MIR before vector legalization, so it
-sees the vector types of the input, legal or not.
+The rule runs on unscheduled generic MIR before vector legalization, on a
+little-endian target, and keeps the load, its state and its attributes as
+they are.
+
+## Example
+
+A pair of fields that guards read as scalars and the accepted path
+subtracts as a vector, in LLVM's notation:
+
+    entry:
+      %pair = load <2 x i32>, ptr %p
+      %a = extractelement <2 x i32> %pair, i64 0
+      %b = extractelement <2 x i32> %pair, i64 1
+      %c0 = icmp ugt i32 %a, %low
+      %c1 = icmp ugt i32 %b, %high
+      ...
+    accept:
+      %d = sub <2 x i32> %pair, %other
+
+becomes
+
+    entry:
+      %pair = load <2 x i32>, ptr %p
+      %frozen = freeze <2 x i32> %pair
+      %word = bitcast <2 x i32> %frozen to i64
+      %a = trunc i64 %word to i32
+      %shifted = lshr i64 %word, 32
+      %b = trunc i64 %shifted to i32
+      %c0 = icmp ugt i32 %a, %low
+      %c1 = icmp ugt i32 %b, %high
+      ...
+    accept:
+      %vector = bitcast i64 %word to <2 x i32>
+      %d = sub <2 x i32> %vector, %other
+
+for which x86 emits one load and no move out of a vector register:
+
+    movq    (%rdi), %rax          # the pair
+    movq    %rax, %r8
+    shrq    $32, %r8              # %b
+    cmpl    %edx, %eax            # %a against %low
+    ...
+  accept:
+    vmovq   %rax, %xmm0           # the pair as a vector, only here
+    vpsubd  %xmm1, %xmm0, %xmm0
+
+Without the rule the entry block has `vmovsd (%rdi), %xmm0`, `vmovd %xmm0,
+%eax` and `vpextrd $1, %xmm0, %r8d`.
 
 ## Why
 
-An integer lane taken out of a vector register crosses from the vector
-registers to the general ones, a `movd` or `pextr` with a latency of about
-three cycles, in front of whatever scalar code reads it. The bytes are in
-memory, where the vector came from, and a scalar load costs less, starts
-without waiting for the vector, and can become the memory operand of its
-reader. LLVM does this for a load whose only reader is the extract
-(`scalarizeExtractedVectorLoad()`). SLP-vectorized code often reads a pair
-of fields both ways: SIBsim4's `link_msps` compares the two fields of a
-`<2 x i32>` in rejecting guards on every iteration and subtracts the pair
-as a vector on the few that pass.
+An integer lane taken out of a vector register crosses to the general
+registers, a `movd` or `pextr` with about three cycles of latency, in
+front of whatever scalar code reads it. SLP-vectorized code often reads a
+pair of fields both ways: SIBsim4's `link_msps` compares the two fields of
+a `<2 x i32>` in rejecting guards on every iteration and subtracts the pair
+as a vector on the few that pass. LLVM loads such a pair into a general
+register, shifts a copy for the second field, and moves it to a vector
+register on the path that computes with it.
 
-Lanes needed only in other blocks stay extracts. Code placement sinks an
-extract to the block that needs it, where a load stays in its block and
-its value would occupy a general register from there on. Floating-point
-lanes stay too: they are read in the vector registers they are in.
+Loading the lanes on their own instead, beside the vector load, is worse
+than what it replaces: where the bytes miss the first-level cache, every
+further load of the line waits for the same fill, and that cost more than
+the two moves between register files it saved (doc/benchmark_log.md,
+2026-11-15). One load is the point, so the rewrite never adds one.
+
+The freeze keeps the cast sound: a lane that is poison would make the
+whole word poison, and the other lane with it. Frozen first, each lane of
+the word is the lane the vector had, or some fixed value where that was
+poison, which refines what the readers saw.
+
+A vector with a vector reader in the load's block stays as it is: that
+reader would wait for the move from the general register. So does one
+whose lanes are read only in other blocks, where placement puts each
+extract next to its reader.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
-from functools import partial
-from math import gcd
-
-from ir.ir import BlockEdgeOperand, Operation, OpOperand, Value
-from isel import generic_ops as ops
+from ir.ir import BlockEdgeOperand, Operand, Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_ext_ops import I_PtrAdd
-from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, emit_iconst, function_of, replace_pure
-from llvm_ir.types import IntegerType, PointerType, VectorType
-from mir.mioperation import add_mi_operand
-from mir.mistate import (
-    STATE_JOIN,
-    join_states,
-    optional_input_state,
-    state_result,
-    type_state,
+from isel.generic_ops import (
+    I_BitCast,
+    I_ExtractElement,
+    I_Freeze,
+    I_Load,
+    I_LShr,
+    I_Trunc,
+    LoadProperties,
 )
+from isel.rewrite import RewriteContext, RewriteRule
+from isel.rewrite_utils import emit_iconst, emit_value, function_of, replace_pure
+from llvm_ir.types import IntegerType, VectorType
 
 
-def _needed_in_block(value: Value, operation: Operation) -> bool:
-    """Whether `value` of `operation` is read in the operation's block: by
-    an operation there or on an edge that leaves it."""
-    block = operation.block
-    for use in value.uses:
-        if isinstance(use, BlockEdgeOperand):
-            if use.owner.source is block:
-                return True
-        else:
-            assert isinstance(use, OpOperand)
-            if use.owner.block is block:
-                return True
-    return False
+def _in_block(use: Operand, load: Operation) -> bool:
+    """Whether `use` reads in the block of `load`: an operation there or an
+    edge that leaves it."""
+    if isinstance(use, BlockEdgeOperand):
+        return use.owner.source is load.block
+    assert isinstance(use, OpOperand)
+    return use.owner.block is load.block
 
 
-def _load_lane(parallel_loads: bool, _ctx: RewriteContext, extract: Operation) -> bool:
-    vector, index_value = g.data_inputs(extract)[:2]
+def _lane(use: Operand, typ: VectorType) -> int | None:
+    """The lane that `use` of a vector of `typ` extracts at a constant
+    index, or None for any other reader."""
+    if (
+        not isinstance(use, OpOperand)
+        or use.number != 0
+        or use.owner.name is not I_ExtractElement
+    ):
+        return None
+    index = g.int_constant(g.data_inputs(use.owner)[1])
+    if index is None or not 0 <= index < typ.num_elements:
+        return None
+    return index
+
+
+def _read_in_block(use: Operand, load: Operation) -> bool:
+    """Whether the lane that the extract of `use` takes is read in the
+    block of `load`."""
+    assert isinstance(use, OpOperand)
+    return any(_in_block(reader, load) for reader in use.owner.results[0].uses)
+
+
+def _load_word(_ctx: RewriteContext, extract: Operation) -> bool:
+    vector = g.data_inputs(extract)[0]
     load = vector.owner
-    if not isinstance(load, Operation) or load.name is not ops.I_Load:
+    if not isinstance(load, Operation) or load.name is not I_Load:
         return False
-    properties = load.props(ops.LoadProperties)
+    properties = load.props(LoadProperties)
     typ = g.value_type(vector)
-    index = g.int_constant(index_value)
+    layout = function_of(load).data_layout
     if (
         not isinstance(typ, VectorType)
         or typ.scalable
-        or index is None
-        or not 0 <= index < typ.num_elements
+        or typ.num_elements < 2
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits % 8
+        or not layout.little_endian
         or properties.volatile
         or properties.ordering is not None
         or properties.memory_bits is not None
         or properties.elementwise
-        or load.block is not extract.block
-        or not _needed_in_block(extract.results[0], extract)
     ):
         return False
-    element = typ.element_type
-    layout = function_of(load).data_layout
-    if isinstance(element, IntegerType):
-        if element.bits not in (8, 16, 32, 64):
-            return False
-    elif not isinstance(element, PointerType):
+    lane_bits = typ.element_type.bits
+    bits = lane_bits * typ.num_elements
+    if bits not in (16, 32, 64) or layout.store_size(typ) * 8 != bits:
+        return False
+    lanes = [(use, _lane(use, typ)) for use in list(vector.uses)]
+    # Scalar code in the load's block reads a lane, and no reader there
+    # takes the vector.
+    if not any(
+        index is not None and _read_in_block(use, load) for use, index in lanes
+    ) or any(index is None and _in_block(use, load) for use, index in lanes):
         return False
     block = load.block
-    size = layout.store_size(element)
-    offset = index * size
-    address = g.data_inputs(load)[0]
-    if offset:
-        pointer = g.value_type(address)
-        assert isinstance(pointer, PointerType)
-        bits = layout.index_size_bits(pointer.address_space_id)
-        step = emit_iconst(function_of(load), IntegerType(bits), offset)
-        address = emit(block, I_PtrAdd, pointer, [address, step]).results[0]
-    align = properties.align or layout.abi_alignment(typ)
-    after = state_result(load)
-    waiting = list(after.uses)
-    # The bytes the vector load read: beside it on parallel state, else
-    # right behind it.
-    before = optional_input_state(load) if parallel_loads else after
-    assert before is not None
-    lane = emit(
-        block,
-        ops.I_Load,
-        element,
-        [address],
-        state=before,
-        properties=replace(properties, align=gcd(align, offset) if offset else align),
-    )
-    # What waited for the vector load waits for the lane's load as well:
-    # behind it, or through a join of the two, which the loads of further
-    # lanes join in turn.
-    lane_state = state_result(lane)
-    only = waiting[0] if len(waiting) == 1 else None
-    join = only.owner if isinstance(only, OpOperand) else None
-    if not parallel_loads:
-        for use in waiting:
-            use.set(lane_state)
-    elif (
-        isinstance(join, Operation) and join.name is STATE_JOIN and join.block is block
-    ):
-        add_mi_operand(join, type_state, lane_state)
-    else:
-        following = join_states(block, [after, lane_state])
-        for use in waiting:
-            use.set(following)
-    replace_pure(extract, lane)
+    function = function_of(load)
+    word_type = IntegerType(bits)
+    frozen = emit_value(block, I_Freeze, typ, (vector,))
+    word = emit_value(block, I_BitCast, word_type, (frozen,))
+    back: Value | None = None
+    for use, index in lanes:
+        if index is None:
+            if back is None:
+                back = emit_value(block, I_BitCast, typ, (word,))
+            use.set(back)
+            continue
+        assert isinstance(use, OpOperand)
+        reader = use.owner
+        shifted = word
+        if index:
+            amount = emit_iconst(function, word_type, index * lane_bits)
+            shifted = emit_value(reader.block, I_LShr, word_type, (word, amount))
+        lane = emit_value(reader.block, I_Trunc, typ.element_type, (shifted,))
+        replace_pure(reader, lane)
     return True
 
 
-def extracted_lane_rule(parallel_loads: bool) -> RewriteRule[RewriteContext]:
-    """The rule of this module (see its documentation), for loads on
-    parallel or on serial state."""
-    return RewriteRule(
-        partial(_load_lane, parallel_loads),
-        operations=(ops.I_ExtractElement,),
-        name="load extracted lanes",
-    )
+R_LOAD_WORD_FOR_LANES = RewriteRule(_load_word, operations=(I_ExtractElement,))

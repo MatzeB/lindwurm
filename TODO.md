@@ -1072,19 +1072,18 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   a qword mask of eight lanes is two registers and a narrowing two
   instructions, a widening three. Do not undo the scalar multiply combine
   in `rsdec_204`, whose equal-layout control loses.
-- **SIBsim4: the pair's vector load on every iteration, medium effort.**
-  `link_msps` now reads both fields of its `<2 x i32>` with scalar loads
-  for the rejecting guards (isel/extracted_lanes.py). The vector load of
-  the pair still runs in the hot block, for the subtraction on the few
-  iterations that pass. Sinking it there is load sinking for a dynamic
-  address past a join: the accepted block is no successor of the load's
-  block, and `sink_guarded_loads()` takes fixed globals into unique-entry
-  successors only (doc/placement.md). Here the address is live at the
-  destination anyway (it reads `20(%rbx)` there), which would be the
-  profitability rule: no address lifetime grows. It needs the state-merge
-  proof that pass leaves out. llc keeps the pair in a general register and
-  moves it to XMM on acceptance; with the fields in memory that is no
-  better than a second load.
+- **SIBsim4: what the one-word load leaves, small effort each.**
+  `link_msps` loads its `<2 x i32>` as one word into a general register
+  for the rejecting guards and moves it to XMM only where it subtracts
+  (isel/extracted_lanes.py), which recovers about three of the five
+  percent behind llc; the rest is unexplained. Left: a lane that is the
+  only reader, `trunc(lshr(word, 32))` of a load with no other use, takes
+  `movq`, `shrq` and a move where a load of the upper half does
+  (`single_high` in test/x86/vector/shared_signed_extracts.ll); and
+  vectors of more than 64 bits keep their `pextr` in front of scalar
+  readers. Loading such lanes on their own beside the vector load is not
+  the answer where the line misses the first-level cache: each further
+  load waits for the same fill (doc/benchmark_log.md, 2026-11-15).
 - **8b10b branch structure and placement, medium investigation.** Intel
   reproduces the cycle loss with near-equal instruction counts. Duplicating
   the second bit test by predecessor, with or without removing the join

@@ -368,21 +368,25 @@ of their own, as they read the products a vector `with.overflow` of words
 expands into; the narrowed truncations and the truncations as shuffles
 keep theirs, as the latter take the truncations the former make:
 
-- `extracted_lane_rule()` (`isel/extracted_lanes.py`), first of all: an
-  integer or pointer lane that an `extractelement` at a constant index
-  takes from a plain vector load, and that is read in the load's block,
-  becomes a scalar load of the lane's bytes at the state the vector load
-  read. That spares the move from a vector register to a general one in
-  front of scalar code, and the load can be its reader's memory operand.
-  LLVM does so where the extract is the load's only reader
-  (`scalarizeExtractedVectorLoad()`); here the vector load may have other
-  readers and stays for them, as for the pair of fields that SLP
-  vectorization loads once, guards with as scalars and computes with as a
-  vector (SIBsim4's `link_msps`, test/x86/vector/extracted_lanes.ll). A
-  lane read only in other blocks stays an extract, which placement sinks
-  to its reader; a load would stay and hold a register. The split loads
-  whose lanes are all extracted, which `_extract()` loads lane by lane
-  during legalization, are the case without other readers.
+- `R_LOAD_WORD_FOR_LANES` (`isel/extracted_lanes.py`), first of all: a
+  plain load of an integer vector of 16, 32 or 64 bits, whose lanes scalar
+  code reads in the load's block while no vector reader stands there, is
+  read as one word: frozen, cast to the integer of its size, each
+  `extractelement` at a constant index a shift and a truncation of the
+  word, the vector for its other readers the word cast back. x86 loads
+  the word into a general register, takes the lanes with a copy and a
+  shift, and moves the word to a vector register where the vector is
+  read, which placement sinks to that block. This is how LLVM loads the
+  pair of fields that SLP vectorization reads once, guards with as scalars
+  and computes with as a vector (SIBsim4's `link_msps`,
+  test/x86/vector/extracted_lanes.ll): no move from a vector register in
+  front of the guards, and still one load. The freeze keeps a poison lane
+  from making the whole word poison. Not done by loading the lanes on
+  their own beside the vector load: where the bytes miss the first-level
+  cache each further load of the line waits for the same fill, which
+  measured slower than the moves it saves. Vectors of more than 64 bits
+  keep their extracts, and so do those with a vector reader in the load's
+  block or with lanes read only elsewhere.
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin

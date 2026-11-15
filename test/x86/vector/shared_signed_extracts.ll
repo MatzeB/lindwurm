@@ -40,9 +40,9 @@ define i64 @extra_lane_use(ptr %in, ptr %out) #0 {
 }
 attributes #0 = { "target-features"="+avx2" }
 
-; A pair that is computed, not loaded: its lanes have no bytes in memory to
-; load on their own (isel/extracted_lanes.py), and the two extensions share
-; one transfer of the pair to a general register.
+; A pair that is computed, not loaded, so that no load can give it as one
+; word (isel/extracted_lanes.py): the two extensions share one transfer of
+; the pair to a general register.
 define void @signed_pair_sum(ptr %a, ptr %b, ptr %out) #0 {
   %va = load <2 x i32>, ptr %a, align 1
   %vb = load <2 x i32>, ptr %b, align 1
