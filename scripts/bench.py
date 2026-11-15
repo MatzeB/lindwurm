@@ -67,8 +67,9 @@ other benchmarks continue. Clang compiles the programs' sources in parallel
   its output, which is linked as the others are (doc/bench.md, "GCC").
 
 LLPC_SERVER=http://127.0.0.1:8765 routes llpc compilation through cg_server.py.
-The service must match the configuration's compiler content hash; failures do
-not fall back locally. See doc/compilation_server.md for startup and identity.
+The service must match the configuration's compiler content hash. cg_mux.py
+can prepare pristine revisions on demand; LLPC_REMOTE_FALLBACK=local permits
+local compilation on admission rejection. See doc/compilation_server.md.
 
 --toolchain selects clang, clang++, llc and objdump: `llvm23` (default) or
 `llvm21`, the root flake's bench-llvm23 (LLVM 23.1.0) or bench-llvm21
@@ -301,7 +302,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from cg_client import compile_remote, server_info
+from cg_client import AdmissionRejectedError, compile_remote, server_info
 from scripts import asm_summary, bench_cache, bolt_profile, dynamorio, toolchain
 from scripts.compiler_identity import (
     COMPILER_DIRECTORIES as COMPILER_DIRECTORIES,
@@ -775,6 +776,8 @@ class Config:
     dirty: bool = False
     # cg_test.py options for llpc, from `@ARG` suffixes.
     args: tuple[str, ...] = ()
+    source_revision: str = ""
+    remote: bool = True
 
 
 @dataclass(slots=True)
@@ -4018,6 +4021,7 @@ def snapshot_compiler(
             f"{config.root}: checkout has staged, modified or untracked files "
             f"(--allow-dirty compiles them):\n{status}"
         )
+    revision = host_output(["git", "rev-parse", "HEAD"], config.root)
     files = compiler_files(config.root, dirty=dirty)
     source_sha256 = digest(sorted(files.items()))
     prepare = functools.partial(compile_bytecode, compiler_python(config.root))
@@ -4040,6 +4044,9 @@ def snapshot_compiler(
         if not store.link_tree("llpc_source.tar", source_sha256, unpacked, prepare):
             with store.archive("llpc_source.tar", source_sha256, unpacked):
                 pass
+    if host_output(["git", "rev-parse", "HEAD"], config.root) != revision:
+        fail("compiler revision changed while taking benchmark snapshot")
+    config.source_revision = revision
     config.source = unpacked
     config.source_sha256 = source_sha256
     config.dirty = dirty
@@ -4078,8 +4085,14 @@ def python_identity(python: Path) -> dict[str, str]:
 
 def compiler_identity(config: Config) -> dict[str, object]:
     source = config.source_sha256 or compiler_source_hash(config.root)
-    if endpoint := os.environ.get("LLPC_SERVER"):
-        return server_info(endpoint, source)
+    if config.remote and (endpoint := os.environ.get("LLPC_SERVER")):
+        return server_info(
+            endpoint,
+            source,
+            root=config.root,
+            revision=config.source_revision or None,
+            pristine=not config.dirty if config.source is not None else None,
+        )
     return {
         "source_sha256": source,
         "python": python_identity(compiler_python(config.root)),
@@ -4113,7 +4126,11 @@ def assembly_key(config: Config, ll: Path) -> dict[str, object]:
 
 
 def compile_assembly(config: Config, ll: Path, out: Path) -> None:
-    if config.kind == "llpc" and (endpoint := os.environ.get("LLPC_SERVER")):
+    if (
+        config.kind == "llpc"
+        and config.remote
+        and (endpoint := os.environ.get("LLPC_SERVER"))
+    ):
         source = config.source_sha256 or compiler_source_hash(config.root)
         result = compile_remote(
             endpoint,
@@ -4121,6 +4138,11 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
             ll.read_text(encoding="utf-8"),
             list(config.args),
             timeout=COMPILE_TIMEOUT,
+            revision=config.source_revision
+            or host_output(["git", "rev-parse", "HEAD"], config.root),
+            pristine=not config.dirty
+            if config.source is not None
+            else not checkout_dirty(config.root),
         )
         if result.returncode == 0:
             out.write_text(result.stdout, encoding="utf-8")
@@ -4136,6 +4158,32 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
 
 
 def assembly(
+    benchmark: Benchmark,
+    config: Config,
+    ll: Path,
+    build: Path,
+    work_name: str = "work",
+) -> Path:
+    """Compile remotely or, when opted in, retry admission rejections locally.
+
+    Restart the artifact transaction under the local compiler's cache key;
+    an assembly compiled locally must never be published under a remote key.
+    """
+    try:
+        return _assembly(benchmark, config, ll, build, work_name)
+    except AdmissionRejectedError:
+        if (
+            config.kind != "llpc"
+            or not config.remote
+            or os.environ.get("LLPC_REMOTE_FALLBACK") != "local"
+        ):
+            raise
+        return _assembly(
+            benchmark, dataclasses.replace(config, remote=False), ll, build, work_name
+        )
+
+
+def _assembly(
     benchmark: Benchmark,
     config: Config,
     ll: Path,

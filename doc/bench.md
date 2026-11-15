@@ -1809,3 +1809,8 @@ Set `LLPC_SERVER=http://127.0.0.1:8765` to compile llpc configurations with
 hash; mismatches abort. Its Python identity and settings enter assembly cache
 keys. See [compilation_server.md](compilation_server.md) for startup, direct
 client usage and the snapshot/identity protocol.
+
+For multiple pristine revisions, run `cg_mux.py` at that address. It creates
+and builds detached worktrees, shares one global job limit, and retires idle
+LRU revisions under a replacement cooldown. `LLPC_REMOTE_FALLBACK=local` permits
+local compilation on admission rejection, using the local compiler's cache key.

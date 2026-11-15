@@ -1,8 +1,9 @@
-"""Serve a frozen compiler snapshot on loopback with N compilation slots.
+#!/usr/bin/env python3
+"""Serve a frozen compiler snapshot with N compilation slots.
 
 Each compilation runs cg_test.py in a fresh subprocess. The content manifest
 is shared with bench.py; requests must match it before a compiler is started.
-The initial service is for trusted local clients; see doc/compilation_server.md.
+The service defaults to loopback; see doc/compilation_server.md.
 """
 
 from __future__ import annotations
@@ -11,6 +12,9 @@ import argparse
 import json
 import os
 import shutil
+import signal
+import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -18,6 +22,8 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import FrameType
+from typing import Any
 
 from scripts.compiler_identity import checked_run, compiler_files, digest, file_hash
 
@@ -108,21 +114,42 @@ class CompilationServer(ThreadingHTTPServer):
         super().__init__(address, CompilationHandler)
 
 
-class CompilationHandler(BaseHTTPRequestHandler):
-    server: CompilationServer
+class JSONHandler(BaseHTTPRequestHandler):
+    def address_string(self) -> str:
+        return self.client_address[0] if self.client_address else "local"
 
-    def reply(self, status: HTTPStatus, data: object) -> None:
+    def read_request(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= MAX_REQUEST:
+            raise ValueError("invalid request size")
+        request = json.loads(self.rfile.read(length))
+        if not isinstance(request, dict):
+            raise ValueError("expected a JSON object")
+        return request
+
+    def reply(
+        self, status: HTTPStatus, data: object, retry_after: int | None = None
+    ) -> None:
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if retry_after is not None:
+            self.send_header("Retry-After", str(retry_after))
         self.end_headers()
         self.wfile.write(body)
+
+
+class CompilationHandler(JSONHandler):
+    server: CompilationServer
 
     def do_GET(self) -> None:
         if self.path != "/v1/info":
             self.reply(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
             return
+        self.reply_info()
+
+    def reply_info(self) -> None:
         self.reply(
             HTTPStatus.OK,
             {
@@ -133,16 +160,11 @@ class CompilationHandler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
-        if self.path != "/v1/compile":
+        if self.path not in ("/v1/compile", "/v1/ensure"):
             self.reply(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_REQUEST:
-                raise ValueError("invalid request size")
-            request = json.loads(self.rfile.read(length))
-            if not isinstance(request, dict):
-                raise ValueError("expected a JSON object")
+            request = self.read_request()
             expected = request.get("source_sha256")
             actual = self.server.identity["source_sha256"]
             if expected != actual:
@@ -154,6 +176,9 @@ class CompilationHandler(BaseHTTPRequestHandler):
                         "actual": actual,
                     },
                 )
+                return
+            if self.path == "/v1/ensure":
+                self.reply_info()
                 return
             llvm_ir, args = request.get("llvm_ir"), request.get("args", [])
             if (
@@ -206,6 +231,38 @@ class CompilationHandler(BaseHTTPRequestHandler):
             self.server.slots.release()
 
 
+class UnixCompilationServer(CompilationServer):
+    address_family = socket.AF_UNIX
+
+    def __init__(
+        self,
+        path: Path,
+        root: Path,
+        identity: dict[str, object],
+        commit: str,
+        jobs: int,
+        timeout: float,
+    ) -> None:
+        self.socket_path = path
+        self.unix_bound = False
+        super().__init__(str(path), root, identity, commit, jobs, timeout)  # ty: ignore[invalid-argument-type]
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.unix_bound = True
+        self.server_name = "localhost"
+        self.server_port = 0
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self.unix_bound:
+            self.socket_path.unlink(missing_ok=True)
+
+
+def interrupt_server(_signum: int, _frame: FrameType | None) -> None:
+    raise KeyboardInterrupt
+
+
 def snapshot(root: Path, destination: Path) -> tuple[dict[str, object], str]:
     files = compiler_files(root, dirty=True)
     for name, expected in files.items():
@@ -237,20 +294,47 @@ def snapshot(root: Path, destination: Path) -> tuple[dict[str, object], str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address (default: 127.0.0.1; use 0.0.0.0 for all IPv4 interfaces)",
+    )
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--socket", type=Path, help="listen on a Unix socket instead of TCP"
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parent,
+        help="compiler checkout to snapshot",
+    )
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--timeout", type=float, default=1800)
     args = parser.parse_args()
     if args.jobs < 1 or args.timeout <= 0:
         parser.error("jobs and timeout must be positive")
+    signal.signal(signal.SIGTERM, interrupt_server)
     with tempfile.TemporaryDirectory(prefix="llpc-server-") as directory:
         root = Path(directory)
-        identity, commit = snapshot(Path(__file__).resolve().parent, root)
-        with CompilationServer(
-            ("127.0.0.1", args.port), root, identity, commit, args.jobs, args.timeout
-        ) as server:
+        identity, commit = snapshot(args.root.resolve(), root)
+        server = (
+            UnixCompilationServer(
+                args.socket.resolve(), root, identity, commit, args.jobs, args.timeout
+            )
+            if args.socket
+            else CompilationServer(
+                (args.host, args.port), root, identity, commit, args.jobs, args.timeout
+            )
+        )
+        endpoint = (
+            f"unix://{args.socket.resolve()}"
+            if args.socket
+            else f"http://{server.server_address[0]}:{server.server_port}"
+        )
+        with server:
             print(
-                f"llpc server: http://127.0.0.1:{server.server_port} jobs={args.jobs} "
+                f"llpc server: {endpoint} jobs={args.jobs} "
                 f"commit={commit} source_sha256={identity['source_sha256']}",
                 flush=True,
             )

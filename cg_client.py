@@ -1,64 +1,122 @@
+#!/usr/bin/env python3
 """Client for cg_server.py; LLPC_SERVER selects the HTTP endpoint.
 
 Every request names the expected compiler content hash. Transport errors and
-identity mismatches fail explicitly; there is no local compilation fallback.
+identity mismatches fail explicitly. Local fallback on admission rejection is opt-in.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
+import socket
+import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
+from urllib.parse import urlsplit
 
-from scripts.compiler_identity import compiler_source_hash
+from scripts.compiler_identity import checked_run, checkout_dirty, compiler_source_hash
+
+
+class ServerError(RuntimeError):
+    def __init__(self, status: int, data: dict[str, Any]) -> None:
+        self.status = status
+        self.data = data
+        super().__init__(f"compilation server: HTTP {status}: {json.dumps(data)}")
+
+
+class AdmissionRejectedError(ServerError):
+    """A revision cannot currently be admitted; callers may compile locally."""
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float) -> None:
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self) -> None:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            connection.settimeout(self.timeout)
+            connection.connect(self.path)
+        except BaseException:
+            connection.close()
+            raise
+        self.sock = connection
 
 
 def request_json(
     endpoint: str, path: str, payload: object = None, *, timeout: float = 1800
 ) -> dict[str, Any]:
-    if not endpoint.startswith(("http://", "https://")):
-        raise RuntimeError("compilation server URL must use http or https")
+    url = urlsplit(endpoint)
+    if url.scheme not in ("http", "https", "unix"):
+        raise RuntimeError("compilation server URL must use http, https or unix")
     data = None if payload is None else json.dumps(payload).encode()
-    request = urllib.request.Request(  # noqa: S310 -- scheme checked above
-        endpoint.rstrip("/") + path,
-        data=data,
-        headers={"Content-Type": "application/json"},
-    )
     deadline = time.monotonic() + timeout
     while True:
+        remaining = max(0.001, deadline - time.monotonic())
+        if url.scheme == "unix":
+            connection = UnixHTTPConnection(url.path, remaining)
+        else:
+            cls = (
+                http.client.HTTPSConnection
+                if url.scheme == "https"
+                else http.client.HTTPConnection
+            )
+            connection = cls(url.netloc, timeout=remaining)
         try:
-            with urllib.request.urlopen(  # noqa: S310
-                request, timeout=max(0.001, deadline - time.monotonic())
-            ) as response:
-                result = json.load(response)
-            break
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", errors="replace")
-            error.close()
-            remaining = deadline - time.monotonic()
-            if error.code == 503 and remaining > 0:
-                time.sleep(min(0.25, remaining))
-                if time.monotonic() < deadline:
-                    continue
-            raise RuntimeError(
-                f"compilation server: HTTP {error.code}: {detail}"
-            ) from error
-        except (OSError, urllib.error.URLError) as error:
+            connection.request(
+                "GET" if data is None else "POST",
+                path,
+                body=data,
+                headers={"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            status = response.status
+            result = json.load(response)
+        except (OSError, http.client.HTTPException, ValueError) as error:
             raise RuntimeError(f"compilation server: {error}") from error
-    if not isinstance(result, dict):
-        raise RuntimeError("compilation server returned an invalid response")
-    return result
+        finally:
+            connection.close()
+        if not isinstance(result, dict):
+            raise RuntimeError("compilation server returned an invalid response")
+        if 200 <= status < 300:
+            return result
+        if status == 503 and result.get("reason", "").startswith("revision_"):
+            raise AdmissionRejectedError(status, result)
+        remaining = deadline - time.monotonic()
+        if status == 503 and remaining > 0:
+            time.sleep(min(0.25, remaining))
+            if time.monotonic() < deadline:
+                continue
+        raise ServerError(status, result)
 
 
-def server_info(endpoint: str, expected: str) -> dict[str, Any]:
+def server_info(
+    endpoint: str,
+    expected: str,
+    *,
+    root: Path | None = None,
+    revision: str | None = None,
+    pristine: bool | None = None,
+) -> dict[str, Any]:
     info = request_json(endpoint, "/v1/info", timeout=30)
+    if info.get("multiplexer"):
+        root = root or Path(__file__).resolve().parent
+        info = request_json(
+            endpoint,
+            "/v1/ensure",
+            {
+                "source_sha256": expected,
+                "revision": revision or checked_run(["git", "rev-parse", "HEAD"], root),
+                "pristine": not checkout_dirty(root) if pristine is None else pristine,
+            },
+        )
     identity = info["identity"]
     if identity["source_sha256"] != expected:
         raise RuntimeError(
@@ -75,6 +133,8 @@ def compile_remote(
     args: list[str],
     *,
     timeout: float = 1800,
+    revision: str | None = None,
+    pristine: bool = True,
 ) -> CompletedProcess[str]:
     result = request_json(
         endpoint,
@@ -83,6 +143,8 @@ def compile_remote(
             "source_sha256": expected,
             "llvm_ir": llvm_ir,
             "args": args,
+            "revision": revision,
+            "pristine": pristine,
         },
         timeout=timeout,
     )
@@ -99,6 +161,12 @@ def main() -> None:
     parser.add_argument(
         "--expected-revision", help="compiler content SHA-256 (default: this checkout)"
     )
+    parser.add_argument("--revision", help="Git revision to request (default: HEAD)")
+    parser.add_argument(
+        "--remote-fallback",
+        choices=("error", "local"),
+        default=os.environ.get("LLPC_REMOTE_FALLBACK", "error"),
+    )
     parser.add_argument("-o", "--output", default="-")
     parser.add_argument("llvm_ir", type=Path)
     parser.add_argument(
@@ -113,13 +181,42 @@ def main() -> None:
         expected = args.expected_revision or compiler_source_hash(
             Path(__file__).resolve().parent, dirty=True
         )
-        server_info(args.server, expected)
-        result = compile_remote(
-            args.server,
-            expected,
-            args.llvm_ir.read_text(encoding="utf-8"),
-            args.compiler_args,
+        root = Path(__file__).resolve().parent
+        revision = checked_run(
+            ["git", "rev-parse", "--verify", f"{args.revision or 'HEAD'}^{{commit}}"],
+            root,
         )
+        pristine = not checkout_dirty(root)
+        try:
+            server_info(
+                args.server, expected, root=root, revision=revision, pristine=pristine
+            )
+            result = compile_remote(
+                args.server,
+                expected,
+                args.llvm_ir.read_text(encoding="utf-8"),
+                args.compiler_args,
+                revision=revision,
+                pristine=pristine,
+            )
+        except AdmissionRejectedError:
+            if args.remote_fallback != "local":
+                raise
+            if compiler_source_hash(root, dirty=True) != expected:
+                raise RuntimeError(
+                    "local fallback compiler revision mismatch"
+                ) from None
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "cg_test.py",
+                    *args.compiler_args,
+                    str(args.llvm_ir.resolve()),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
         sys.stderr.write(result.stderr)
         if result.returncode == 0:
             if args.output == "-":
