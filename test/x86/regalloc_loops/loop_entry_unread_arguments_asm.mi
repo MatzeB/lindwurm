@@ -1,0 +1,2279 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=entry-header-budget
+// zstd's sequence decoder. The sequence loop (bb36) enters with eleven
+// arguments, of which its header block reads six, the indices and bases of
+// the three tables, and has no register left beside its own temporaries.
+// With entry-header-budget the other five enter in memory: six arguments
+// of bb36 have registers and the back edge reloads four values. Without
+// it as many of the five get a register as happen to be free at the entry,
+// the header stores each before any read, and the back edge loads it back
+// for that, seven reloads in all.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.seq_t = type { i64, i64, i64 }
+%struct.seqState_t = type { %struct.BIT_DStream_t, %struct.ZSTD_fseState, %struct.ZSTD_fseState, %struct.ZSTD_fseState, [3 x i64] }
+%struct.BIT_DStream_t = type { i64, i32, ptr, ptr, ptr }
+%struct.ZSTD_fseState = type { i64, ptr }
+@BIT_reloadDStream.zeroFilled = external hidden constant i64, align 8
+@ZSTD_overlapCopy8.dec32table = external hidden unnamed_addr constant [8 x i32], align 16
+@ZSTD_overlapCopy8.dec64table = external hidden unnamed_addr constant [8 x i32], align 16
+declare hidden fastcc i64 @ZSTD_decompressSequences(ptr nofree noundef captures(none), ptr noundef, i64 noundef, ptr noundef, i64 noundef, i32 noundef) unnamed_addr #1
+declare hidden fastcc i64 @ZSTD_execSequenceEnd(ptr noundef, ptr noundef, ptr nofree noundef readonly byval(%struct.seq_t) align 8 captures(none), ptr nofree noundef nonnull captures(none), ptr noundef, ptr noundef, ptr noundef, ptr nofree noundef readonly captures(none)) unnamed_addr #3
+declare ptr @memmove(ptr, ptr, i64)
+declare ptr @memcpy(ptr, ptr, i64)
+attributes #1 = { nounwind uwtable "min-legal-vector-width"="128" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="raptorlake" "target-features"="+64bit,+adx,+aes,+avx,+avx2,+avxvnni,+bmi,+bmi2,+clflushopt,+clwb,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+gfni,+hreset,+invpcid,+lzcnt,+mmx,+movbe,+movdir64b,+movdiri,+pclmul,+pku,+popcnt,+prfchw,+ptwrite,+rdpid,+rdrnd,+rdseed,+sahf,+serialize,+sha,+shstk,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+vaes,+vpclmulqdq,+waitpkg,+x87,+xsave,+xsavec,+xsaveopt,+xsaves,-amx-avx512,-amx-bf16,-amx-complex,-amx-fp16,-amx-fp8,-amx-int8,-amx-movrs,-amx-tile,-avx10.1,-avx10.2,-avx512bf16,-avx512bitalg,-avx512bmm,-avx512bw,-avx512cd,-avx512dq,-avx512f,-avx512fp16,-avx512ifma,-avx512vbmi,-avx512vbmi2,-avx512vl,-avx512vnni,-avx512vp2intersect,-avx512vpopcntdq,-avxifma,-avxneconvert,-avxvnniint16,-avxvnniint8,-ccmp,-cf,-cldemote,-clzero,-cmpccxadd,-egpr,-enqcmd,-fma4,-jmpabs,-kl,-lwp,-movrs,-mwaitx,-ndd,-nf,-pconfig,-ppx,-prefetchi,-push2pop2,-raoint,-rdpru,-rtm,-sgx,-sha512,-sm3,-sm4,-sse4a,-tbm,-tsxldtrk,-uintr,-usermsr,-wbnoinvd,-widekl,-xop,-zu" }
+attributes #3 = { nofree noinline norecurse nosync nounwind memory(readwrite, inaccessiblemem: none, target_mem: none) uwtable "min-legal-vector-width"="128" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="raptorlake" "target-features"="+64bit,+adx,+aes,+avx,+avx2,+avxvnni,+bmi,+bmi2,+clflushopt,+clwb,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+gfni,+hreset,+invpcid,+lzcnt,+mmx,+movbe,+movdir64b,+movdiri,+pclmul,+pku,+popcnt,+prfchw,+ptwrite,+rdpid,+rdrnd,+rdseed,+sahf,+serialize,+sha,+shstk,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+vaes,+vpclmulqdq,+waitpkg,+x87,+xsave,+xsavec,+xsaveopt,+xsaves,-amx-avx512,-amx-bf16,-amx-complex,-amx-fp16,-amx-fp8,-amx-int8,-amx-movrs,-amx-tile,-avx10.1,-avx10.2,-avx512bf16,-avx512bitalg,-avx512bmm,-avx512bw,-avx512cd,-avx512dq,-avx512f,-avx512fp16,-avx512ifma,-avx512vbmi,-avx512vbmi2,-avx512vl,-avx512vnni,-avx512vp2intersect,-avx512vpopcntdq,-avxifma,-avxneconvert,-avxvnniint16,-avxvnniint8,-ccmp,-cf,-cldemote,-clzero,-cmpccxadd,-egpr,-enqcmd,-fma4,-jmpabs,-kl,-lwp,-movrs,-mwaitx,-ndd,-nf,-pconfig,-ppx,-prefetchi,-push2pop2,-raoint,-rdpru,-rtm,-sgx,-sha512,-sm3,-sm4,-sse4a,-tbm,-tsxldtrk,-uintr,-usermsr,-wbnoinvd,-widekl,-xop,-zu" }
+!llvm.module.flags = !{!0, !1, !2}
+!0 = !{i32 8, !"PIC Level", i32 2}
+!1 = !{i32 7, !"PIE Level", i32 2}
+!2 = !{i32 7, !"uwtable", i32 2}
+}
+g = import generic
+x = import x86
+func @ZSTD_decompressSequences scheduled {
+  attributes nounwind uwtable "target-cpu"="raptorlake" "target-features"="+64bit,+adx,+aes,+avx,+avx2,+avxvnni,+bmi,+bmi2,+clflushopt,+clwb,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+gfni,+hreset,+invpcid,+lzcnt,+mmx,+movbe,+movdir64b,+movdiri,+pclmul,+pku,+popcnt,+prfchw,+ptwrite,+rdpid,+rdrnd,+rdseed,+sahf,+serialize,+sha,+shstk,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+vaes,+vpclmulqdq,+waitpkg,+x87,+xsave,+xsavec,+xsaveopt,+xsaves,-amx-avx512,-amx-bf16,-amx-complex,-amx-fp16,-amx-fp8,-amx-int8,-amx-movrs,-amx-tile,-avx10.1,-avx10.2,-avx512bf16,-avx512bitalg,-avx512bmm,-avx512bw,-avx512cd,-avx512dq,-avx512f,-avx512fp16,-avx512ifma,-avx512vbmi,-avx512vbmi2,-avx512vl,-avx512vnni,-avx512vp2intersect,-avx512vpopcntdq,-avxifma,-avxneconvert,-avxvnniint16,-avxvnniint8,-ccmp,-cf,-cldemote,-clzero,-cmpccxadd,-egpr,-enqcmd,-fma4,-jmpabs,-kl,-lwp,-movrs,-mwaitx,-ndd,-nf,-pconfig,-ppx,-prefetchi,-push2pop2,-raoint,-rdpru,-rtm,-sgx,-sha512,-sm3,-sm4,-sse4a,-tbm,-tsxldtrk,-uintr,-usermsr,-wbnoinvd,-widekl,-xop,-zu"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.frame_setup %0:state
+    %15:state = g.arbitrary_state
+    %16:state, %17:x.eflags = x.CMP32mi [30368(#1), 0] %0:state, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %17:x.eflags
+    > ^bb1 %16
+    > ^bb2 %16
+  ^bb107(%18:state, %19:x.gr64, %20:x.gr64):
+    %21:x.gr64, %22:x.eflags = x.SUB64rr %42:x.gr64, %19:x.gr64
+    %23:x.gr64, %24:x.eflags = x.SUB64rr %35:x.gr64, %20:x.gr64
+    %25:x.eflags = x.CMP64rr %21:x.gr64, %23:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %25:x.eflags
+    > ^bb107_bb111
+    > ^bb108 %18
+  ^bb107_bb111:
+    %26:x.gr64 = x.MOV64ri32 [-70]
+    %27:state = x.LIFETIME_END [stack] %18:state, %14:state
+    x.RET64
+    > ^exit %27, %26, %7, %8, %9, %10, %11, %12, %13
+  ^bb108(%28:state):
+    %29:x.eflags = x.TEST64rr %20:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %29:x.eflags
+    > ^bb108_bb110
+    > ^bb109 %28
+  ^bb108_bb110:
+    %30:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %31:x.gr64, %32:x.eflags = x.SUB64rr %30:x.gr64, %2:x.gr64
+    %33:state = x.LIFETIME_END [stack] %28:state, %14:state
+    x.RET64
+    > ^exit %33, %31, %7, %8, %9, %10, %11, %12, %13
+  ^bb3(%34:state, %35:x.gr64):
+    %36:state = x.LIFETIME_START [stack] %34:state, %14:state
+    %37:state, %38:x.gr64 = x.MOV64rm [30120(#1)] %36:state, %1:x.gr64
+    %39:state = x.MOV64mr [stack] %37:state, %38:x.gr64, %14:state
+    %40:state, %41:x.gr64 = x.MOV64rm [30152(#1)] %39:state, %1:x.gr64
+    %42:x.gr64 = x.LEA64r [(#0,#1)] %38:x.gr64, %41:x.gr64
+    %43:state, %44:x.gr64 = x.MOV64rm [29896(#1)] %39:state, %1:x.gr64
+    %45:state, %46:x.gr64 = x.MOV64rm [29904(#1)] %39:state, %1:x.gr64
+    %47:state, %48:x.gr64 = x.MOV64rm [29912(#1)] %39:state, %1:x.gr64
+    %49:state = g.state_join %40:state, %43:state, %45:state, %47:state
+    %50:x.eflags = x.TEST32rr %6:x.gr64<sub_32bit>, %6:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %50:x.eflags
+    > ^bb3_bb107
+    > ^bb4 %49
+  ^bb3_bb107:
+    x.JMP_1
+    > ^bb107 %49, %38, %2
+  ^bb4(%51:state):
+    %52:state = x.LIFETIME_START [stack.0] %51:state, %14:state
+    %53:state = x.MOV32mi [30004(#1), 1] %52:state, %1:x.gr64
+    %54:state, %55:x.gr64<sub_32bit> = x.MOV32rm [26684(#1)] %53:state, %1:x.gr64
+    %56:state = x.MOV64mr [stack.0 +88] %54:state, %55:x.gr64, %14:state
+    %57:state, %58:x.gr64<sub_32bit> = x.MOV32rm [26688(#1)] %56:state, %1:x.gr64
+    %59:state = x.MOV64mr [stack.0 +96] %57:state, %58:x.gr64, %14:state
+    %60:state, %61:x.gr64<sub_32bit> = x.MOV32rm [26692(#1)] %59:state, %1:x.gr64
+    %62:state = x.MOV64mr [stack.0 +104] %60:state, %61:x.gr64, %14:state
+    %63:x.eflags = x.TEST64rr %5:x.gr64, %5:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %63:x.eflags
+    > ^bb4_bb106
+    > ^bb5 %62
+  ^bb4_bb106:
+    %64:x.gr64 = x.MOV64ri32 [-20]
+    %65:state = x.LIFETIME_END [stack.0] %62:state, %14:state
+    %66:state = x.LIFETIME_END [stack] %65:state, %14:state
+    x.RET64
+    > ^exit %66, %64, %7, %8, %9, %10, %11, %12, %13
+  ^bb105(%67:state):
+    %68:state = x.MOV32mr [26684(#2)] %67:state, %233:x.gr64<sub_32bit>, %1:x.gr64
+    %69:state = x.MOV32mr [26688(#2)] %68:state, %232:x.gr64<sub_32bit>, %1:x.gr64
+    %70:state = x.MOV32mr [26692(#2)] %69:state, %234:x.gr64<sub_32bit>, %1:x.gr64
+    %71:state = x.LIFETIME_END [stack.0] %70:state, %14:state
+    %72:state, %73:x.gr64 = x.MOV64rm [stack] %71:state, %14:state
+    x.JMP_1
+    > ^bb107 %72, %73, %82
+  ^bb109(%74:state):
+    %75:x.gr64 = x.LEA64r [(#0,#1)] %20:x.gr64, %21:x.gr64
+    %76:x.gr64, %77:x.eflags = x.SUB64rr %75:x.gr64, %2:x.gr64
+    %78:state, %79:x.rax = x.CALL64pcrel32 [@memcpy@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %74:state, %20:x.rdi, %19:x.rsi, %21:x.rdx, %14:state
+    %80:state = x.LIFETIME_END [stack] %78:state, %14:state
+    x.RET64
+    > ^exit %80, %76, %7, %8, %9, %10, %11, %12, %13
+  ^bb103(%81:state):
+    %82:x.gr64 = x.LEA64r [(#0,#1)] %96:x.gr64, %124:x.gr64
+    %83:x.gr64<sub_32bit>, %84:x.eflags = x.ADD32ri [4294967295] %95:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %84:x.eflags
+    > ^bb104 %81
+    > ^bb103_bb36
+  ^bb103_bb36:
+    x.JMP_1
+    > ^bb36 %81, %207, %208, %209, %234, %232, %233, %210, %211, %212, %83, %82
+  ^bb36(%85:state, %86:x.gr64, %87:x.gr64, %88:x.gr64, %89:x.gr64, %90:x.gr64, %91:x.gr64, %92:x.gr64, %93:x.gr64, %94:x.gr64, %95:x.gr64, %96:x.gr64):
+    %97:state, %98:x.gr64<sub_32bit> = x.MOV32rm [4(#1,#2,8)] %85:state, %518:x.gr64, %92:x.gr64
+    %99:state, %100:x.gr64<sub_32bit> = x.MOV32rm [4(#1,#2,8)] %85:state, %698:x.gr64, %94:x.gr64
+    %101:state, %102:x.gr64<sub_32bit> = x.MOV32rm [4(#1,#2,8)] %85:state, %728:x.gr64, %93:x.gr64
+    %103:state, %104:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1,#2,8)] %85:state, %698:x.gr64, %94:x.gr64
+    %105:state, %106:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1,#2,8)] %85:state, %518:x.gr64, %92:x.gr64
+    %107:state, %108:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1,#2,8)] %85:state, %728:x.gr64, %93:x.gr64
+    %109:state, %110:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1,#2,8)] %85:state, %698:x.gr64, %94:x.gr64
+    %111:state, %112:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1,#2,8)] %85:state, %518:x.gr64, %92:x.gr64
+    %113:state, %114:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1,#2,8)] %85:state, %728:x.gr64, %93:x.gr64
+    %115:state, %116:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1,#2,8)] %85:state, %698:x.gr64, %94:x.gr64
+    %117:state, %118:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1,#2,8)] %85:state, %518:x.gr64, %92:x.gr64
+    %119:state, %120:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1,#2,8)] %85:state, %728:x.gr64, %93:x.gr64
+    %121:state = g.state_join %97:state, %99:state, %101:state, %103:state, %105:state, %107:state, %109:state, %111:state, %113:state, %115:state, %117:state, %119:state
+    %122:x.eflags = x.CMP8ri [1] %108:x.gr64<sub_8bit>
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %122:x.eflags
+    > ^bb37 %121
+    > ^bb38 %121
+  ^bb102(%123:state, %124:x.gr64):
+    %125:state = x.LIFETIME_END [stack.1] %123:state, %14:state
+    %126:x.eflags = x.CMP64ri32 [-119] %124:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %126:x.eflags
+    > ^bb103 %125
+    > ^bb102_bb106
+  ^bb102_bb106:
+    %127:state = x.LIFETIME_END [stack.0] %125:state, %14:state
+    %128:state = x.LIFETIME_END [stack] %127:state, %14:state
+    x.RET64
+    > ^exit %128, %124, %7, %8, %9, %10, %11, %12, %13
+  ^bb5(%129:state):
+    %130:state = x.MOV64mr [stack.0 +24] %129:state, %4:x.gr64, %14:state
+    %131:x.gr64 = x.LEA64r [8(#0)] %4:x.gr64
+    %132:state = x.MOV64mr [stack.0 +32] %130:state, %131:x.gr64, %14:state
+    %133:x.eflags = x.CMP64ri32 [7] %5:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %133:x.eflags
+    > ^bb6 %132
+    > ^bb7 %132
+  ^bb6(%134:state):
+    %135:x.gr64 = x.LEA64r [-8(#0,#1)] %4:x.gr64, %5:x.gr64
+    %136:state = x.MOV64mr [stack.0 +16] %134:state, %135:x.gr64, %14:state
+    %137:state, %138:x.gr64 = x.MOV64rm [(#1)] %136:state, %135:x.gr64
+    %139:state = x.MOV64mr [stack.0] %137:state, %138:x.gr64, %14:state
+    %140:x.gr64, %141:x.eflags = x.SHR64ri [56] %138:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %141:x.eflags
+    > ^bb6_bb106
+    > ^bb16 %139
+  ^bb6_bb106:
+    %142:x.gr64 = x.MOV64ri32 [-20]
+    %143:state = x.LIFETIME_END [stack.0] %139:state, %14:state
+    %144:state = x.LIFETIME_END [stack] %143:state, %14:state
+    x.RET64
+    > ^exit %144, %142, %7, %8, %9, %10, %11, %12, %13
+  ^bb16(%145:state):
+    %146:x.eflags = x.CMP64ri32 [-119] %5:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %146:x.eflags
+    > ^bb16_bb17
+    > ^bb16_bb106
+  ^bb16_bb106:
+    %147:x.gr64 = x.MOV64ri32 [-20]
+    %148:state = x.LIFETIME_END [stack.0] %145:state, %14:state
+    %149:state = x.LIFETIME_END [stack] %148:state, %14:state
+    x.RET64
+    > ^exit %149, %147, %7, %8, %9, %10, %11, %12, %13
+  ^bb16_bb17:
+    %150:x.gr64 = g.arbitrary [x.gr64]
+    %151:x.gr64<sub_32bit>, %152:x.eflags = x.BSR32rr %150:x.gr64<sub_32bit>, %140:x.gr64<sub_32bit>
+    %153:x.gr64<sub_32bit> = x.MOV32ri [8]
+    %154:x.gr64<sub_32bit>, %155:x.eflags = x.SUB32rr %153:x.gr64<sub_32bit>, %151:x.gr64<sub_32bit>
+    %156:x.gr64 = x.LEA64r [-8(#0)] %5:x.gr64
+    x.JMP_1
+    > ^bb17 %145, %135, %156, %154, %138
+  ^bb14(%157:state, %158:x.gr64):
+    %159:state, %160:x.gr64<sub_32bit> = x.MOVZX32rm8 [-1(#1,#2)] %157:state, %4:x.gr64, %5:x.gr64
+    %161:x.eflags = x.TEST8rr %160:x.gr64<sub_8bit>, %160:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %161:x.eflags
+    > ^bb14_bb106
+    > ^bb15 %159
+  ^bb14_bb106:
+    %162:x.gr64 = x.MOV64ri32 [-20]
+    %163:state = x.LIFETIME_END [stack.0] %159:state, %14:state
+    %164:state = x.LIFETIME_END [stack] %163:state, %14:state
+    x.RET64
+    > ^exit %164, %162, %7, %8, %9, %10, %11, %12, %13
+  ^bb15(%165:state):
+    %166:x.gr64<sub_32bit>, %167:x.eflags = x.LZCNT32rr %160:x.gr64<sub_32bit>
+    %168:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %5:x.gr64
+    %169:x.gr64<sub_32bit>, %170:x.eflags = x.SUB32rr %166:x.gr64<sub_32bit>, %168:x.gr64<sub_32bit>
+    %171:x.gr64<sub_32bit> = x.LEA64_32r [41(#0)] %169:x.gr64
+    %172:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^bb17 %165, %4, %172, %171, %158
+  ^bb17(%173:state, %174:x.gr64, %175:x.gr64, %176:x.gr64, %177:x.gr64):
+    %178:state, %179:x.gr64 = x.MOV64rm [(#1)] %173:state, %1:x.gr64
+    %180:state, %181:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %173:state, %179:x.gr64
+    %182:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %181:x.gr64, %176:x.gr64
+    %183:x.gr64<sub_32bit>, %184:x.eflags = x.NEG32r %182:x.gr64<sub_32bit>
+    %185:x.gr64 = x.SHRX64rr %177:x.gr64, %183:x.gr64
+    %186:x.gr64, %187:x.eflags = x.BZHI64rr %185:x.gr64, %181:x.gr64
+    %188:state = g.state_join %178:state, %180:state
+    %189:state = x.MOV64mr [stack.0 +40] %188:state, %186:x.gr64, %14:state
+    %190:x.eflags = x.CMP32ri [64] %182:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %190:x.eflags
+    > ^bb18 %189
+    > ^bb19 %189
+  ^bb71(%191:state):
+    %192:x.gr64 = x.MOV64ri32 [-20]
+    %193:state = x.LIFETIME_END [stack.1] %191:state, %14:state
+    %194:state = x.LIFETIME_END [stack.0] %193:state, %14:state
+    %195:state = x.LIFETIME_END [stack] %194:state, %14:state
+    x.RET64
+    > ^exit %195, %192, %7, %8, %9, %10, %11, %12, %13
+  ^bb104(%196:state):
+    %197:x.eflags = x.CMP64rr %207:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x60000000, 0x20000000)] %197:x.eflags
+    > ^bb104.cond.split %196
+    > ^bb104_bb106
+  ^bb104_bb106:
+    %198:x.gr64 = x.MOV64ri32 [-20]
+    %199:state = x.LIFETIME_END [stack.0] %196:state, %14:state
+    %200:state = x.LIFETIME_END [stack] %199:state, %14:state
+    x.RET64
+    > ^exit %200, %198, %7, %8, %9, %10, %11, %12, %13
+  ^bb104.cond.split(%201:state):
+    %202:x.eflags = x.CMP32ri [64] %208:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x55555555, 0x2aaaaaab)] %202:x.eflags
+    > ^bb105 %201
+    > ^bb104.cond.split_bb106
+  ^bb104.cond.split_bb106:
+    %203:x.gr64 = x.MOV64ri32 [-20]
+    %204:state = x.LIFETIME_END [stack.0] %201:state, %14:state
+    %205:state = x.LIFETIME_END [stack] %204:state, %14:state
+    x.RET64
+    > ^exit %205, %203, %7, %8, %9, %10, %11, %12, %13
+  ^bb62(%206:state, %207:x.gr64, %208:x.gr64, %209:x.gr64, %210:x.gr64, %211:x.gr64, %212:x.gr64):
+    %213:state = x.LIFETIME_START [stack.1] %206:state, %14:state
+    %214:state = x.MOV64mr [stack.1] %213:state, %320:x.gr64, %14:state
+    %215:state = x.MOV64mr [stack.1 +8] %214:state, %314:x.gr64, %14:state
+    %216:state = x.MOV64mr [stack.1 +16] %215:state, %233:x.gr64, %14:state
+    %217:state, %218:x.gr64 = x.MOV64rm [stack] %216:state, %14:state
+    %219:x.gr64 = x.LEA64r [(#0,#1)] %218:x.gr64, %320:x.gr64
+    %220:x.eflags = x.CMP64rr %219:x.gr64, %42:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x00105f29, 0x7fefa0d7)] %220:x.eflags
+    > ^bb62_bb64
+    > ^bb62.cond.split %217
+  ^bb62_bb64:
+    x.JMP_1
+    > ^bb64 %217
+  ^bb13(%221:state, %222:x.gr64):
+    %223:state, %224:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %221:state, %4:x.gr64
+    %225:x.gr64<sub_32bit>, %226:x.eflags = x.SHL32ri [8] %224:x.gr64<sub_32bit>
+    %227:x.gr64 = x.LEA64r [(#0,#1)] %225:x.gr64, %222:x.gr64
+    %228:state = x.MOV64mr [stack.0] %223:state, %227:x.gr64, %14:state
+    x.JMP_1
+    > ^bb14 %228, %227
+  ^switch114(%229:state):
+    x.JMP_1
+    > ^bb14 %229, %241
+  ^bb44(%230:state, %231:x.gr64, %232:x.gr64, %233:x.gr64, %234:x.gr64):
+    %235:state = x.MOV64mr [stack.0 +96] %230:state, %232:x.gr64, %14:state
+    %236:state = x.MOV64mr [stack.0 +88] %235:state, %233:x.gr64, %14:state
+    %237:x.eflags = x.TEST8rr %106:x.gr64<sub_8bit>, %106:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %237:x.eflags
+    > ^bb44_bb46
+    > ^bb45 %236
+  ^bb44_bb46:
+    x.JMP_1
+    > ^bb46 %236, %231, %98
+  ^bb7(%238:state):
+    %239:state = x.MOV64mr [stack.0 +16] %238:state, %4:x.gr64, %14:state
+    %240:state, %241:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %239:state, %4:x.gr64
+    %242:state = x.MOV64mr [stack.0] %240:state, %241:x.gr64, %14:state
+    %243:x.gr64 = x.LEA64r [-2(#0)] %5:x.gr64
+    %244:x.eflags = x.CMP64ri32 [5] %243:x.gr64
+    x.JCC_1 [$x.below_equal, probabilities=(0x6db6db6e, 0x12492492)] %244:x.eflags
+    > ^switch113 %242
+    > ^switch114 %242
+  ^switch113(%245:state):
+    %246:x.gr64 = x.LEA64r [jt(0)@RIPREL]
+    %247:state, %248:x.gr64 = x.MOVSX64rm32 [(#1,#2,4)] %245:state, %246:x.gr64, %243:x.gr64
+    %249:x.gr64, %250:x.eflags = x.ADD64rr %246:x.gr64, %248:x.gr64
+    x.JMP64r [probabilities=(0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555)] %249:x.gr64
+    > ^switch113_bb13
+    > ^switch113_bb12
+    > ^switch113_bb11
+    > ^switch113_bb10
+    > ^switch113_bb9
+    > ^bb8 %247
+  ^switch113_bb9:
+    x.JMP_1
+    > ^bb9 %247, %241
+  ^switch113_bb10:
+    x.JMP_1
+    > ^bb10 %247, %241
+  ^switch113_bb11:
+    x.JMP_1
+    > ^bb11 %247, %241
+  ^switch113_bb12:
+    x.JMP_1
+    > ^bb12 %247, %241
+  ^switch113_bb13:
+    x.JMP_1
+    > ^bb13 %247, %241
+  ^bb12(%251:state, %252:x.gr64):
+    %253:state, %254:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %251:state, %4:x.gr64
+    %255:x.gr64<sub_32bit>, %256:x.eflags = x.SHL32ri [16] %254:x.gr64<sub_32bit>
+    %257:x.gr64 = x.LEA64r [(#0,#1)] %255:x.gr64, %252:x.gr64
+    x.JMP_1
+    > ^bb13 %253, %257
+  ^bb11(%258:state, %259:x.gr64):
+    %260:state, %261:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1)] %258:state, %4:x.gr64
+    %262:x.gr64<sub_32bit>, %263:x.eflags = x.SHL32ri [24] %261:x.gr64<sub_32bit>
+    %264:x.gr64 = x.LEA64r [(#0,#1)] %262:x.gr64, %259:x.gr64
+    x.JMP_1
+    > ^bb12 %260, %264
+  ^bb10(%265:state, %266:x.gr64):
+    %267:state, %268:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %265:state, %4:x.gr64
+    %269:x.gr64, %270:x.eflags = x.SHL64ri [32] %268:x.gr64
+    %271:x.gr64 = x.LEA64r [(#0,#1)] %269:x.gr64, %266:x.gr64
+    x.JMP_1
+    > ^bb11 %267, %271
+  ^bb9(%272:state, %273:x.gr64):
+    %274:state, %275:x.gr64<sub_32bit> = x.MOVZX32rm8 [5(#1)] %272:state, %4:x.gr64
+    %276:x.gr64, %277:x.eflags = x.SHL64ri [40] %275:x.gr64
+    %278:x.gr64 = x.LEA64r [(#0,#1)] %276:x.gr64, %273:x.gr64
+    x.JMP_1
+    > ^bb10 %274, %278
+  ^bb8(%279:state):
+    %280:state, %281:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %279:state, %4:x.gr64
+    %282:x.gr64, %283:x.eflags = x.SHL64ri [48] %281:x.gr64
+    %284:x.gr64 = x.LEA64r [(#0,#1)] %282:x.gr64, %241:x.gr64
+    x.JMP_1
+    > ^bb9 %280, %284
+  ^bb1(%285:state):
+    %286:x.gr64, %287:x.eflags = x.SAR64ri [63] %3:x.gr64
+    %288:x.gr64, %289:x.eflags = x.ANDN64rr %286:x.gr64, %3:x.gr64
+    %290:x.gr64 = x.LEA64r [(#0,#1)] %2:x.gr64, %288:x.gr64
+    x.JMP_1
+    > ^bb3 %285, %290
+  ^bb2(%291:state):
+    %292:state, %293:x.gr64 = x.MOV64rm [30352(#1)] %291:state, %1:x.gr64
+    x.JMP_1
+    > ^bb3 %292, %293
+  ^bb70(%294:state):
+    %295:x.gr64, %296:x.eflags = x.SUB64rr %509:x.gr64, %46:x.gr64
+    %297:x.eflags = x.CMP64rr %233:x.gr64, %295:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %297:x.eflags
+    > ^bb71 %294
+    > ^bb72 %294
+  ^bb72(%298:state):
+    %299:x.gr64, %300:x.eflags = x.SUB64rr %510:x.gr64, %44:x.gr64
+    %301:x.gr64 = x.LEA64r [(#0,#1)] %48:x.gr64, %299:x.gr64
+    %302:x.gr64 = x.LEA64r [(#0,#1)] %299:x.gr64, %314:x.gr64
+    %303:x.eflags = x.TEST64rr %302:x.gr64, %302:x.gr64
+    x.JCC_1 [$x.greater, probabilities=(0x50000000, 0x30000000)] %303:x.eflags
+    > ^bb74 %298
+    > ^bb73 %298
+  ^bb69(%304:state):
+    %305:state = x.MOV64mr [stack] %304:state, %219:x.gr64, %14:state
+    %306:x.eflags = x.CMP64rr %233:x.gr64, %511:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %306:x.eflags
+    > ^bb70 %305
+    > ^bb69_bb75
+  ^bb69_bb75:
+    x.JMP_1
+    > ^bb75 %305, %510, %509, %314
+  ^bb75(%307:state, %308:x.gr64, %309:x.gr64, %310:x.gr64):
+    %311:x.eflags = x.CMP64ri32 [15] %233:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x7fef9fcb, 0x00106035)] %311:x.eflags
+    > ^bb76 %307
+    > ^bb79 %307
+  ^bb46(%312:state, %313:x.gr64, %314:x.gr64):
+    %315:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %106:x.gr64, %104:x.gr64
+    %316:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %315:x.gr64, %108:x.gr64
+    %317:x.eflags = x.CMP8ri [30] %316:x.gr64<sub_8bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %317:x.eflags
+    > ^bb47 %312
+    > ^bb46_bb53
+  ^bb46_bb53:
+    x.JMP_1
+    > ^bb53 %312, %86, %313, %88
+  ^bb55(%318:state, %319:x.gr64, %320:x.gr64):
+    %321:x.eflags = x.CMP32ri [1] %95:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %321:x.eflags
+    > ^bb55_bb62
+    > ^bb56 %318
+  ^bb55_bb62:
+    x.JMP_1
+    > ^bb62 %318, %639, %319, %641, %92, %93, %94
+  ^bb64(%322:state):
+    %323:state, %324:x.vr128 = x.VMOVUPSrm [stack.1] %322:state, %14:state
+    %325:state = x.VMOVUPSmr [stack.2] %323:state, %324:x.vr128, %14:state
+    %326:state, %327:x.gr64 = x.MOV64rm [stack.1 +16] %325:state, %14:state
+    %328:state = x.MOV64mr [stack.2 +16] %326:state, %327:x.gr64, %14:state
+    %329:state = x.MOV64mr [stack.3] %328:state, %48:x.gr64, %14:state
+    %330:x.gr64 = x.LEA64r [stack] %14:state
+    %331:state, %332:x.rax = x.CALL64pcrel32 [@ZSTD_execSequenceEnd@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %329:state, %96:x.rdi, %35:x.rsi, %330:x.rdx, %42:x.rcx, %44:x.r8, %46:x.r9, %14:state
+    x.JMP_1
+    > ^bb102 %331, %332
+  ^bb73(%333:state):
+    %334:state, %335:x.rax = x.CALL64pcrel32 [@memmove@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %333:state, %509:x.rdi, %301:x.rsi, %314:x.rdx, %14:state
+    x.JMP_1
+    > ^bb102 %334, %500
+  ^bb76(%336:state):
+    %337:state, %338:x.vr128 = x.VMOVUPSrm [(#1)] %336:state, %308:x.gr64
+    %339:state = x.VMOVUPSmr [(#2)] %337:state, %338:x.vr128, %309:x.gr64
+    %340:x.eflags = x.CMP64ri32 [17] %310:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %340:x.eflags
+    > ^bb76_bb102
+    > ^bb77 %339
+  ^bb76_bb102:
+    x.JMP_1
+    > ^bb102 %339, %500
+  ^bb77(%341:state):
+    %342:x.gr64 = x.LEA64r [(#0,#1)] %309:x.gr64, %310:x.gr64
+    %343:x.gr64 = x.LEA64r [32(#0)] %308:x.gr64
+    %344:x.gr64 = x.LEA64r [16(#0)] %309:x.gr64
+    x.JMP_1
+    > ^bb78 %341, %343, %344
+  ^bb82(%345:state, %346:x.gr64):
+    %347:x.eflags = x.CMP64ri32 [8] %310:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %347:x.eflags
+    > ^bb83 %345
+    > ^bb82_bb102
+  ^bb82_bb102:
+    x.JMP_1
+    > ^bb102 %345, %500
+  ^bb83(%348:state):
+    %349:x.gr64 = x.LEA64r [(#0,#1)] %309:x.gr64, %310:x.gr64
+    %350:x.gr64 = x.LEA64r [8(#0)] %309:x.gr64
+    %351:x.gr64 = x.LEA64r [8(#0)] %346:x.gr64
+    %352:x.gr64, %353:x.eflags = x.SUB64rr %350:x.gr64, %351:x.gr64
+    %354:x.eflags = x.CMP64ri32 [16] %352:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %354:x.eflags
+    > ^bb84 %348
+    > ^bb96 %348
+  ^bb89(%355:state):
+    %356:x.eflags = x.CMP64rr %560:x.gr64, %434:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %356:x.eflags
+    > ^bb89_bb102
+    > ^bb90 %355
+  ^bb89_bb102:
+    x.JMP_1
+    > ^bb102 %355, %500
+  ^bb90(%357:state):
+    %358:x.gr64<sub_32bit>, %359:x.eflags = x.AND32ri [12] %560:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x20000000, 0x60000000)] %359:x.eflags
+    > ^bb90_bb94
+    > ^bb90_bb91
+  ^bb90_bb91:
+    x.JMP_1
+    > ^bb91 %357, %434
+  ^bb90_bb94:
+    %360:x.gr64 = x.LEA64r [(,#0,8)] %434:x.gr64
+    %361:x.gr64 = x.LEA64r [8(#0,#1)] %309:x.gr64, %360:x.gr64
+    %362:x.gr64 = x.LEA64r [8(#0,#1)] %346:x.gr64, %360:x.gr64
+    x.JMP_1
+    > ^bb94 %357, %361, %362
+  ^bb93(%363:state):
+    %364:x.eflags = x.CMP64rr %560:x.gr64, %457:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %364:x.eflags
+    > ^bb93_bb102
+    > ^bb93_bb94
+  ^bb93_bb94:
+    %365:x.gr64 = x.LEA64r [(,#0,8)] %457:x.gr64
+    %366:x.gr64 = x.LEA64r [8(#0,#1)] %309:x.gr64, %365:x.gr64
+    %367:x.gr64 = x.LEA64r [8(#0,#1)] %346:x.gr64, %365:x.gr64
+    x.JMP_1
+    > ^bb94 %363, %366, %367
+  ^bb93_bb102:
+    x.JMP_1
+    > ^bb102 %363, %500
+  ^bb94(%368:state, %369:x.gr64, %370:x.gr64):
+    x.JMP_1
+    > ^bb95 %368, %369, %370
+  ^bb96(%371:state):
+    %372:state, %373:x.vr128 = x.VMOVUPSrm [8(#1)] %371:state, %346:x.gr64
+    %374:state = x.VMOVUPSmr [8(#2)] %372:state, %373:x.vr128, %309:x.gr64
+    %375:x.eflags = x.CMP64ri32 [25] %310:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %375:x.eflags
+    > ^bb96_bb102
+    > ^bb97 %374
+  ^bb96_bb102:
+    x.JMP_1
+    > ^bb102 %374, %500
+  ^bb97(%376:state):
+    %377:x.gr64 = x.LEA64r [40(#0)] %346:x.gr64
+    %378:x.gr64 = x.LEA64r [24(#0)] %309:x.gr64
+    x.JMP_1
+    > ^bb98 %376, %377, %378
+  ^.loopexit1(%379:state):
+    x.JMP_1
+    > ^bb102 %379, %500
+  ^.loopexit2(%380:state):
+    x.JMP_1
+    > ^bb102 %380, %500
+  ^.loopexit3(%381:state):
+    x.JMP_1
+    > ^bb102 %381, %500
+  ^bb80(%382:state):
+    %383:x.gr64 = x.LEA64r [@ZSTD_overlapCopy8.dec64table@RIPREL]
+    %384:state, %385:x.gr64 = x.MOVSX64rm32 [(#1,#2,4)] %382:state, %383:x.gr64, %233:x.gr64
+    %386:state, %387:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %382:state, %308:x.gr64
+    %388:state = g.state_join %384:state, %386:state
+    %389:state = x.MOV8mr [(#2)] %388:state, %387:x.gr64<sub_8bit>, %309:x.gr64
+    %390:state, %391:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %389:state, %308:x.gr64
+    %392:state = x.MOV8mr [1(#2)] %390:state, %391:x.gr64<sub_8bit>, %309:x.gr64
+    %393:state, %394:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %392:state, %308:x.gr64
+    %395:state = x.MOV8mr [2(#2)] %393:state, %394:x.gr64<sub_8bit>, %309:x.gr64
+    %396:state, %397:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1)] %395:state, %308:x.gr64
+    %398:state = x.MOV8mr [3(#2)] %396:state, %397:x.gr64<sub_8bit>, %309:x.gr64
+    %399:x.gr64 = x.LEA64r [@ZSTD_overlapCopy8.dec32table@RIPREL]
+    %400:state, %401:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %398:state, %399:x.gr64, %233:x.gr64
+    %402:x.gr64 = x.LEA64r [(#0,#1)] %308:x.gr64, %401:x.gr64
+    %403:x.gr64, %404:x.eflags = x.NEG64r %385:x.gr64
+    %405:x.gr64 = x.LEA64r [(#0,#1)] %402:x.gr64, %403:x.gr64
+    %406:state, %407:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %398:state, %402:x.gr64
+    %408:state = g.state_join %400:state, %406:state
+    %409:state = x.MOV32mr [4(#2)] %408:state, %407:x.gr64<sub_32bit>, %309:x.gr64
+    x.JMP_1
+    > ^bb82 %409, %405
+  ^bb81(%410:state):
+    %411:state, %412:x.gr64 = x.MOV64rm [(#1)] %410:state, %308:x.gr64
+    %413:state = x.MOV64mr [(#2)] %411:state, %412:x.gr64, %309:x.gr64
+    x.JMP_1
+    > ^bb82 %413, %308
+  ^bb84(%414:state):
+    %415:x.gr64 = x.LEA64r [(#0,#1)] %314:x.gr64, %44:x.gr64
+    %416:x.eflags = x.CMP64rr %233:x.gr64, %511:x.gr64
+    %417:x.gr64 = x.CMOV64rr [$x.below] %416:x.eflags, %511:x.gr64, %233:x.gr64
+    %418:x.gr64 = x.LEA64r [(#0,#1)] %415:x.gr64, %417:x.gr64
+    %419:x.gr64 = x.CMOV64rr [$x.above] %416:x.eflags, %511:x.gr64, %233:x.gr64
+    %420:x.gr64 = x.LEA64r [(#0,#1)] %418:x.gr64, %419:x.gr64
+    %421:x.gr64, %422:x.eflags = x.SUB64rr %420:x.gr64, %233:x.gr64
+    %423:x.gr64 = x.LEA64r [16(#0)] %44:x.gr64
+    %424:x.gr64 = x.LEA64r [(#0,#1)] %423:x.gr64, %419:x.gr64
+    %425:x.eflags = x.CMP64rr %421:x.gr64, %424:x.gr64
+    %426:x.gr64 = x.CMOV64rr [$x.above] %425:x.eflags, %424:x.gr64, %421:x.gr64
+    %427:x.gr64 = x.LEA64r [-9(#0)] %426:x.gr64
+    %428:x.gr64 = x.LEA64r [(#0,#1)] %419:x.gr64, %44:x.gr64
+    %429:x.gr64, %430:x.eflags = x.SUB64rr %427:x.gr64, %428:x.gr64
+    %431:x.eflags = x.CMP64ri32 [24] %429:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %431:x.eflags
+    > ^bb84_bb94
+    > ^bb85 %414
+  ^bb84_bb94:
+    x.JMP_1
+    > ^bb94 %414, %350, %351
+  ^bb87(%432:state):
+    %433:x.gr64 = x.MOV64ri [4611686018427387888]
+    %434:x.gr64, %435:x.eflags = x.AND64rr %560:x.gr64, %433:x.gr64
+    %436:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^bb88 %432, %436
+  ^bb88(%437:state, %438:x.gr64):
+    %439:state, %440:x.vr256 = x.VMOVUPSYrm [72(#1,#2,8)] %437:state, %346:x.gr64, %438:x.gr64
+    %441:state, %442:x.vr256 = x.VMOVUPSYrm [40(#1,#2,8)] %437:state, %346:x.gr64, %438:x.gr64
+    %443:state, %444:x.vr256 = x.VMOVUPSYrm [8(#1,#2,8)] %437:state, %346:x.gr64, %438:x.gr64
+    %445:state, %446:x.vr256 = x.VMOVUPSYrm [104(#1,#2,8)] %437:state, %346:x.gr64, %438:x.gr64
+    %447:state = g.state_join %443:state, %441:state, %439:state, %445:state
+    %448:state = x.VMOVUPSYmr [8(#2,#3,8)] %447:state, %444:x.vr256, %309:x.gr64, %438:x.gr64
+    %449:state = x.VMOVUPSYmr [40(#2,#3,8)] %448:state, %442:x.vr256, %309:x.gr64, %438:x.gr64
+    %450:state = x.VMOVUPSYmr [72(#2,#3,8)] %449:state, %440:x.vr256, %309:x.gr64, %438:x.gr64
+    %451:state = x.VMOVUPSYmr [104(#2,#3,8)] %450:state, %446:x.vr256, %309:x.gr64, %438:x.gr64
+    %452:x.gr64 = x.LEA64r [16(#0)] %438:x.gr64
+    %453:x.eflags = x.CMP64rr %434:x.gr64, %452:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %453:x.eflags
+    > ^bb89 %451
+    > ^bb88_bb88
+  ^bb88_bb88:
+    x.JMP_1
+    > ^bb88 %451, %452
+  ^bb91(%454:state, %455:x.gr64):
+    %456:x.gr64 = x.MOV64ri [4611686018427387900]
+    %457:x.gr64, %458:x.eflags = x.AND64rr %560:x.gr64, %456:x.gr64
+    x.JMP_1
+    > ^bb92 %454, %455
+  ^bb92(%459:state, %460:x.gr64):
+    %461:state, %462:x.vr256 = x.VMOVUPSYrm [8(#1,#2,8)] %459:state, %346:x.gr64, %460:x.gr64
+    %463:state = x.VMOVUPSYmr [8(#2,#3,8)] %461:state, %462:x.vr256, %309:x.gr64, %460:x.gr64
+    %464:x.gr64 = x.LEA64r [4(#0)] %460:x.gr64
+    %465:x.eflags = x.CMP64rr %457:x.gr64, %464:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %465:x.eflags
+    > ^bb93 %463
+    > ^bb92_bb92
+  ^bb92_bb92:
+    x.JMP_1
+    > ^bb92 %463, %464
+  ^bb78(%466:state, %467:x.gr64, %468:x.gr64):
+    %469:state, %470:x.vr128 = x.VMOVUPSrm [-16(#1)] %466:state, %467:x.gr64
+    %471:state = x.VMOVUPSmr [(#2)] %469:state, %470:x.vr128, %468:x.gr64
+    %472:state, %473:x.vr128 = x.VMOVUPSrm [(#1)] %471:state, %467:x.gr64
+    %474:state = x.VMOVUPSmr [16(#2)] %472:state, %473:x.vr128, %468:x.gr64
+    %475:x.gr64 = x.LEA64r [32(#0)] %468:x.gr64
+    %476:x.eflags = x.CMP64rr %475:x.gr64, %342:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %476:x.eflags
+    > ^bb78_bb78
+    > ^.loopexit1 %474
+  ^bb78_bb78:
+    %477:x.gr64 = x.LEA64r [32(#0)] %467:x.gr64
+    x.JMP_1
+    > ^bb78 %474, %477, %475
+  ^bb95(%478:state, %479:x.gr64, %480:x.gr64):
+    %481:state, %482:x.gr64 = x.MOV64rm [(#1)] %478:state, %480:x.gr64
+    %483:state = x.MOV64mr [(#2)] %481:state, %482:x.gr64, %479:x.gr64
+    %484:x.gr64 = x.LEA64r [8(#0)] %479:x.gr64
+    %485:x.eflags = x.CMP64rr %484:x.gr64, %349:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %485:x.eflags
+    > ^bb95_bb95
+    > ^.loopexit2 %483
+  ^bb95_bb95:
+    %486:x.gr64 = x.LEA64r [8(#0)] %480:x.gr64
+    x.JMP_1
+    > ^bb95 %483, %484, %486
+  ^bb98(%487:state, %488:x.gr64, %489:x.gr64):
+    %490:state, %491:x.vr128 = x.VMOVUPSrm [-16(#1)] %487:state, %488:x.gr64
+    %492:state = x.VMOVUPSmr [(#2)] %490:state, %491:x.vr128, %489:x.gr64
+    %493:state, %494:x.vr128 = x.VMOVUPSrm [(#1)] %492:state, %488:x.gr64
+    %495:state = x.VMOVUPSmr [16(#2)] %493:state, %494:x.vr128, %489:x.gr64
+    %496:x.gr64 = x.LEA64r [32(#0)] %489:x.gr64
+    %497:x.eflags = x.CMP64rr %496:x.gr64, %349:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %497:x.eflags
+    > ^bb98_bb98
+    > ^.loopexit3 %495
+  ^bb98_bb98:
+    %498:x.gr64 = x.LEA64r [32(#0)] %488:x.gr64
+    x.JMP_1
+    > ^bb98 %495, %498, %496
+  ^bb62.cond.split(%499:state):
+    %500:x.gr64 = x.LEA64r [(#0,#1)] %320:x.gr64, %314:x.gr64
+    %501:x.gr64 = x.LEA64r [(#0,#1)] %96:x.gr64, %500:x.gr64
+    %502:x.eflags = x.CMP64rr %501:x.gr64, %525:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x00106141, 0x7fef9ebf)] %502:x.eflags
+    > ^bb62.cond.split_bb64
+    > ^bb63 %499
+  ^bb62.cond.split_bb64:
+    x.JMP_1
+    > ^bb64 %499
+  ^bb63(%503:state):
+    %504:state, %505:x.vr128 = x.VMOVUPSrm [(#1)] %503:state, %218:x.gr64
+    %506:state = x.VMOVUPSmr [(#2)] %504:state, %505:x.vr128, %96:x.gr64
+    %507:x.gr64, %508:x.eflags = x.NEG64r %233:x.gr64
+    %509:x.gr64 = x.LEA64r [(#0,#1)] %96:x.gr64, %320:x.gr64
+    %510:x.gr64 = x.LEA64r [(#0,#1)] %509:x.gr64, %507:x.gr64
+    %511:x.gr64, %512:x.eflags = x.SUB64rr %509:x.gr64, %44:x.gr64
+    %513:x.eflags = x.CMP64ri32 [16] %320:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %513:x.eflags
+    > ^bb65 %506
+    > ^bb63_bb69
+  ^bb63_bb69:
+    x.JMP_1
+    > ^bb69 %506
+  ^bb35(%514:state, %515:x.gr64, %516:x.gr64, %517:x.gr64):
+    %518:x.gr64 = x.LEA64r [8(#0)] %731:x.gr64
+    %519:state = x.MOV64mr [stack.0 +80] %514:state, %518:x.gr64, %14:state
+    %520:state = x.INLINEASM [".p2align 6", (), 0x800800002000000] %519:state
+    %521:state = x.INLINEASM ["nop", (), 0x800800002000000] %520:state
+    %522:state = x.INLINEASM [".p2align 4", (), 0x800800002000000] %521:state
+    %523:state = x.INLINEASM ["nop", (), 0x800800002000000] %522:state
+    %524:state = x.INLINEASM [".p2align 3", (), 0x800800002000000] %523:state
+    %525:x.gr64 = x.LEA64r [-32(#0)] %35:x.gr64
+    x.JMP_1
+    > ^bb36 %524, %515, %516, %517, %61, %58, %55, %738, %708, %186, %6, %2
+  ^bb79(%526:state):
+    %527:x.eflags = x.CMP64ri32 [8] %233:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %527:x.eflags
+    > ^bb80 %526
+    > ^bb81 %526
+  ^bb74(%528:state):
+    %529:x.gr64, %530:x.eflags = x.NEG64r %299:x.gr64
+    %531:x.gr64 = x.LEA64r [(#0,#1)] %509:x.gr64, %529:x.gr64
+    %532:state, %533:x.rax = x.CALL64pcrel32 [@memmove@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %528:state, %509:x.rdi, %301:x.rsi, %529:x.rdx, %14:state
+    %534:state = x.MOV64mr [stack.1 +8] %532:state, %302:x.gr64, %14:state
+    x.JMP_1
+    > ^bb75 %534, %44, %531, %302
+  ^bb65(%535:state):
+    %536:state, %537:x.vr128 = x.VMOVUPSrm [16(#1)] %535:state, %218:x.gr64
+    %538:state = x.VMOVUPSmr [16(#2)] %536:state, %537:x.vr128, %96:x.gr64
+    %539:x.gr64 = x.LEA64r [-16(#0)] %320:x.gr64
+    %540:x.eflags = x.CMP64ri32 [17] %539:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %540:x.eflags
+    > ^bb65_bb69
+    > ^bb66 %538
+  ^bb65_bb69:
+    x.JMP_1
+    > ^bb69 %538
+  ^bb66(%541:state):
+    %542:x.gr64 = x.LEA64r [48(#0)] %218:x.gr64
+    %543:x.gr64 = x.LEA64r [32(#0)] %96:x.gr64
+    x.JMP_1
+    > ^bb67 %541, %542, %543
+  ^.loopexit(%544:state):
+    x.JMP_1
+    > ^bb69 %544
+  ^bb67(%545:state, %546:x.gr64, %547:x.gr64):
+    %548:state, %549:x.vr128 = x.VMOVUPSrm [-16(#1)] %545:state, %546:x.gr64
+    %550:state = x.VMOVUPSmr [(#2)] %548:state, %549:x.vr128, %547:x.gr64
+    %551:state, %552:x.vr128 = x.VMOVUPSrm [(#1)] %550:state, %546:x.gr64
+    %553:state = x.VMOVUPSmr [16(#2)] %551:state, %552:x.vr128, %547:x.gr64
+    %554:x.gr64 = x.LEA64r [32(#0)] %547:x.gr64
+    %555:x.eflags = x.CMP64rr %554:x.gr64, %509:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %555:x.eflags
+    > ^bb67_bb67
+    > ^.loopexit %553
+  ^bb67_bb67:
+    %556:x.gr64 = x.LEA64r [32(#0)] %546:x.gr64
+    x.JMP_1
+    > ^bb67 %553, %556, %554
+  ^bb86(%557:state):
+    %558:x.gr64, %559:x.eflags = x.SHR64ri [3] %429:x.gr64
+    %560:x.gr64 = x.LEA64r [1(#0)] %558:x.gr64
+    %561:x.eflags = x.CMP64ri32 [120] %429:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %561:x.eflags
+    > ^bb86_bb91
+    > ^bb87 %557
+  ^bb86_bb91:
+    %562:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^bb91 %557, %562
+  ^bb85(%563:state):
+    %564:x.gr64, %565:x.eflags = x.SUB64rr %320:x.gr64, %44:x.gr64
+    %566:x.gr64 = x.LEA64r [(#0,#1)] %564:x.gr64, %96:x.gr64
+    %567:x.eflags = x.CMP64rr %233:x.gr64, %566:x.gr64
+    %568:x.gr64 = x.CMOV64rr [$x.above] %567:x.eflags, %566:x.gr64, %233:x.gr64
+    %569:x.gr64 = x.LEA64r [(#0,#1)] %568:x.gr64, %44:x.gr64
+    %570:x.gr64, %571:x.eflags = x.SUB64rr %346:x.gr64, %569:x.gr64
+    %572:x.eflags = x.CMP64ri32 [-128] %570:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %572:x.eflags
+    > ^bb85_bb94
+    > ^bb86 %563
+  ^bb85_bb94:
+    x.JMP_1
+    > ^bb94 %563, %350, %351
+  ^bb56(%573:state):
+    %574:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %319:x.gr64, %116:x.gr64
+    %575:x.gr64<sub_32bit>, %576:x.eflags = x.NEG32r %574:x.gr64<sub_32bit>
+    %577:x.gr64 = x.SHRX64rr %641:x.gr64, %575:x.gr64
+    %578:x.gr64, %579:x.eflags = x.BZHI64rr %577:x.gr64, %116:x.gr64
+    %580:x.gr64 = x.LEA64r [(#0,#1)] %578:x.gr64, %110:x.gr64
+    %581:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %574:x.gr64, %118:x.gr64
+    %582:x.gr64<sub_32bit>, %583:x.eflags = x.NEG32r %581:x.gr64<sub_32bit>
+    %584:x.gr64 = x.SHRX64rr %641:x.gr64, %582:x.gr64
+    %585:x.gr64, %586:x.eflags = x.BZHI64rr %584:x.gr64, %118:x.gr64
+    %587:x.gr64 = x.LEA64r [(#0,#1)] %585:x.gr64, %112:x.gr64
+    %588:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %581:x.gr64, %120:x.gr64
+    %589:x.gr64<sub_32bit>, %590:x.eflags = x.NEG32r %588:x.gr64<sub_32bit>
+    %591:x.gr64 = x.SHRX64rr %641:x.gr64, %589:x.gr64
+    %592:x.gr64, %593:x.eflags = x.BZHI64rr %591:x.gr64, %120:x.gr64
+    %594:x.gr64 = x.LEA64r [(#0,#1)] %592:x.gr64, %114:x.gr64
+    %595:state = x.MOV64mr [stack.0 +40] %573:state, %580:x.gr64, %14:state
+    %596:state = x.MOV64mr [stack.0 +72] %595:state, %587:x.gr64, %14:state
+    %597:state = x.MOV32mr [stack.0 +8] %596:state, %588:x.gr64<sub_32bit>, %14:state
+    %598:state = x.MOV64mr [stack.0 +56] %597:state, %594:x.gr64, %14:state
+    %599:x.eflags = x.CMP32ri [64] %588:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %599:x.eflags
+    > ^bb57 %598
+    > ^bb58 %598
+  ^bb57(%600:state):
+    %601:x.gr64 = x.LEA64r [@BIT_reloadDStream.zeroFilled@RIPREL]
+    %602:state = x.MOV64mr [stack.0 +16] %600:state, %601:x.gr64, %14:state
+    x.JMP_1
+    > ^bb62 %602, %601, %588, %641, %587, %594, %580
+  ^bb59(%603:state):
+    %604:x.gr64<sub_32bit>, %605:x.eflags = x.SHR32ri [3] %588:x.gr64<sub_32bit>
+    %606:x.gr64, %607:x.eflags = x.NEG64r %604:x.gr64
+    %608:x.gr64 = x.LEA64r [(#0,#1)] %639:x.gr64, %606:x.gr64
+    %609:state = x.MOV64mr [stack.0 +16] %603:state, %608:x.gr64, %14:state
+    %610:x.gr64<sub_32bit>, %611:x.eflags = x.AND32ri [7] %588:x.gr64<sub_32bit>
+    %612:state = x.MOV32mr [stack.0 +8] %609:state, %610:x.gr64<sub_32bit>, %14:state
+    %613:state, %614:x.gr64 = x.MOV64rm [(#1)] %612:state, %608:x.gr64
+    %615:state = x.MOV64mr [stack.0] %613:state, %614:x.gr64, %14:state
+    x.JMP_1
+    > ^bb62 %615, %608, %610, %614, %587, %594, %580
+  ^bb60(%616:state):
+    %617:x.gr64, %618:x.eflags = x.SUB64rr %639:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %618:x.eflags
+    > ^bb60_bb62
+    > ^bb61 %616
+  ^bb60_bb62:
+    x.JMP_1
+    > ^bb62 %616, %639, %588, %641, %587, %594, %580
+  ^bb61(%619:state):
+    %620:x.gr64<sub_32bit>, %621:x.eflags = x.SHR32ri [3] %588:x.gr64<sub_32bit>
+    %622:x.gr64, %623:x.eflags = x.NEG64r %620:x.gr64
+    %624:x.gr64 = x.LEA64r [(#0,#1)] %639:x.gr64, %622:x.gr64
+    %625:x.eflags = x.CMP64rr %624:x.gr64, %4:x.gr64
+    %626:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %625:x.eflags, %620:x.gr64<sub_32bit>, %617:x.gr64<sub_32bit>
+    %627:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %626:x.gr64
+    %628:x.gr64<sub_32bit>, %629:x.eflags = x.SUB32rr %588:x.gr64<sub_32bit>, %627:x.gr64<sub_32bit>
+    %630:x.gr64, %631:x.eflags = x.NEG64r %626:x.gr64
+    %632:x.gr64 = x.LEA64r [(#0,#1)] %639:x.gr64, %630:x.gr64
+    %633:state = x.MOV64mr [stack.0 +16] %619:state, %632:x.gr64, %14:state
+    %634:state = x.MOV32mr [stack.0 +8] %633:state, %628:x.gr64<sub_32bit>, %14:state
+    %635:state, %636:x.gr64 = x.MOV64rm [(#1)] %634:state, %632:x.gr64
+    %637:state = x.MOV64mr [stack.0] %635:state, %636:x.gr64, %14:state
+    x.JMP_1
+    > ^bb62 %637, %632, %628, %636, %587, %594, %580
+  ^bb53(%638:state, %639:x.gr64, %640:x.gr64, %641:x.gr64):
+    %642:x.eflags = x.TEST8rr %104:x.gr64<sub_8bit>, %104:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %642:x.eflags
+    > ^bb53_bb55
+    > ^bb54 %638
+  ^bb53_bb55:
+    x.JMP_1
+    > ^bb55 %638, %640, %100
+  ^bb54(%643:state):
+    %644:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %640:x.gr64, %104:x.gr64
+    %645:x.gr64 = x.SHLX64rr %641:x.gr64, %640:x.gr64
+    %646:x.gr64<sub_32bit>, %647:x.eflags = x.NEG32r %104:x.gr64<sub_32bit>
+    %648:x.gr64 = x.SHRX64rr %645:x.gr64, %646:x.gr64
+    %649:x.gr64 = x.LEA64r [(#0,#1)] %648:x.gr64, %100:x.gr64
+    %650:state = x.MOV32mr [stack.0 +8] %643:state, %644:x.gr64<sub_32bit>, %14:state
+    x.JMP_1
+    > ^bb55 %650, %644, %649
+  ^bb58(%651:state):
+    %652:x.eflags = x.CMP64rr %639:x.gr64, %131:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %652:x.eflags
+    > ^bb60 %651
+    > ^bb59 %651
+  ^bb47(%653:state):
+    %654:x.eflags = x.CMP32ri [64] %313:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %654:x.eflags
+    > ^bb48 %653
+    > ^bb49 %653
+  ^bb48(%655:state):
+    %656:x.gr64 = x.LEA64r [@BIT_reloadDStream.zeroFilled@RIPREL]
+    %657:state = x.MOV64mr [stack.0 +16] %655:state, %656:x.gr64, %14:state
+    x.JMP_1
+    > ^bb53 %657, %656, %313, %88
+  ^bb50(%658:state):
+    %659:x.gr64<sub_32bit>, %660:x.eflags = x.SHR32ri [3] %313:x.gr64<sub_32bit>
+    %661:x.gr64, %662:x.eflags = x.NEG64r %659:x.gr64
+    %663:x.gr64 = x.LEA64r [(#0,#1)] %86:x.gr64, %661:x.gr64
+    %664:state = x.MOV64mr [stack.0 +16] %658:state, %663:x.gr64, %14:state
+    %665:x.gr64<sub_32bit>, %666:x.eflags = x.AND32ri [7] %313:x.gr64<sub_32bit>
+    %667:state = x.MOV32mr [stack.0 +8] %664:state, %665:x.gr64<sub_32bit>, %14:state
+    %668:state, %669:x.gr64 = x.MOV64rm [(#1)] %667:state, %663:x.gr64
+    %670:state = x.MOV64mr [stack.0] %668:state, %669:x.gr64, %14:state
+    x.JMP_1
+    > ^bb53 %670, %663, %665, %669
+  ^bb51(%671:state):
+    %672:x.gr64, %673:x.eflags = x.SUB64rr %86:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %673:x.eflags
+    > ^bb51_bb53
+    > ^bb52 %671
+  ^bb51_bb53:
+    x.JMP_1
+    > ^bb53 %671, %86, %313, %88
+  ^bb52(%674:state):
+    %675:x.gr64<sub_32bit>, %676:x.eflags = x.SHR32ri [3] %313:x.gr64<sub_32bit>
+    %677:x.gr64, %678:x.eflags = x.NEG64r %675:x.gr64
+    %679:x.gr64 = x.LEA64r [(#0,#1)] %86:x.gr64, %677:x.gr64
+    %680:x.eflags = x.CMP64rr %679:x.gr64, %4:x.gr64
+    %681:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %680:x.eflags, %675:x.gr64<sub_32bit>, %672:x.gr64<sub_32bit>
+    %682:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %681:x.gr64
+    %683:x.gr64<sub_32bit>, %684:x.eflags = x.SUB32rr %313:x.gr64<sub_32bit>, %682:x.gr64<sub_32bit>
+    %685:x.gr64, %686:x.eflags = x.NEG64r %681:x.gr64
+    %687:x.gr64 = x.LEA64r [(#0,#1)] %86:x.gr64, %685:x.gr64
+    %688:state = x.MOV64mr [stack.0 +16] %674:state, %687:x.gr64, %14:state
+    %689:state = x.MOV32mr [stack.0 +8] %688:state, %683:x.gr64<sub_32bit>, %14:state
+    %690:state, %691:x.gr64 = x.MOV64rm [(#1)] %689:state, %687:x.gr64
+    %692:state = x.MOV64mr [stack.0] %690:state, %691:x.gr64, %14:state
+    x.JMP_1
+    > ^bb53 %692, %687, %683, %691
+  ^bb23(%693:state, %694:x.gr64, %695:x.gr64, %696:x.gr64, %697:x.gr64):
+    %698:x.gr64 = x.LEA64r [8(#0)] %179:x.gr64
+    %699:state = x.MOV64mr [stack.0 +48] %693:state, %698:x.gr64, %14:state
+    %700:state, %701:x.gr64 = x.MOV64rm [16(#1)] %699:state, %1:x.gr64
+    %702:state, %703:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %699:state, %701:x.gr64
+    %704:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %703:x.gr64, %696:x.gr64
+    %705:x.gr64<sub_32bit>, %706:x.eflags = x.NEG32r %704:x.gr64<sub_32bit>
+    %707:x.gr64 = x.SHRX64rr %697:x.gr64, %705:x.gr64
+    %708:x.gr64, %709:x.eflags = x.BZHI64rr %707:x.gr64, %703:x.gr64
+    %710:state = g.state_join %700:state, %702:state
+    %711:state = x.MOV64mr [stack.0 +56] %710:state, %708:x.gr64, %14:state
+    %712:x.eflags = x.CMP32ri [64] %704:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %712:x.eflags
+    > ^bb24 %711
+    > ^bb25 %711
+  ^bb45(%713:state):
+    %714:x.gr64<sub_32bit>, %715:x.eflags = x.NEG32r %106:x.gr64<sub_32bit>
+    %716:x.gr64 = x.SHLX64rr %88:x.gr64, %231:x.gr64
+    %717:x.gr64 = x.SHRX64rr %716:x.gr64, %714:x.gr64
+    %718:x.gr64 = x.LEA64r [(#0,#1)] %717:x.gr64, %98:x.gr64
+    %719:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %231:x.gr64, %106:x.gr64
+    %720:state = x.MOV32mr [stack.0 +8] %713:state, %719:x.gr64<sub_32bit>, %14:state
+    x.JMP_1
+    > ^bb46 %720, %719, %718
+  ^bb49(%721:state):
+    %722:x.eflags = x.CMP64rr %86:x.gr64, %131:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %722:x.eflags
+    > ^bb51 %721
+    > ^bb50 %721
+  ^bb29(%723:state, %724:x.gr64, %725:x.gr64, %726:x.gr64, %727:x.gr64):
+    %728:x.gr64 = x.LEA64r [8(#0)] %701:x.gr64
+    %729:state = x.MOV64mr [stack.0 +64] %723:state, %728:x.gr64, %14:state
+    %730:state, %731:x.gr64 = x.MOV64rm [8(#1)] %729:state, %1:x.gr64
+    %732:state, %733:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %729:state, %731:x.gr64
+    %734:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %733:x.gr64, %726:x.gr64
+    %735:x.gr64<sub_32bit>, %736:x.eflags = x.NEG32r %734:x.gr64<sub_32bit>
+    %737:x.gr64 = x.SHRX64rr %727:x.gr64, %735:x.gr64
+    %738:x.gr64, %739:x.eflags = x.BZHI64rr %737:x.gr64, %733:x.gr64
+    %740:state = g.state_join %730:state, %732:state
+    %741:state = x.MOV32mr [stack.0 +8] %740:state, %734:x.gr64<sub_32bit>, %14:state
+    %742:state = x.MOV64mr [stack.0 +72] %741:state, %738:x.gr64, %14:state
+    %743:x.eflags = x.CMP32ri [64] %734:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00106035, 0x7fef9fcb)] %743:x.eflags
+    > ^bb30 %742
+    > ^bb31 %742
+  ^bb18(%744:state):
+    %745:x.gr64 = x.LEA64r [@BIT_reloadDStream.zeroFilled@RIPREL]
+    %746:state = x.MOV64mr [stack.0 +16] %744:state, %745:x.gr64, %14:state
+    x.JMP_1
+    > ^bb23 %746, %745, %745, %182, %177
+  ^bb20(%747:state):
+    %748:x.gr64<sub_32bit>, %749:x.eflags = x.SHR32ri [3] %182:x.gr64<sub_32bit>
+    %750:x.gr64, %751:x.eflags = x.NEG64r %748:x.gr64
+    %752:x.gr64 = x.LEA64r [(#0,#1)] %780:x.gr64, %750:x.gr64
+    %753:state = x.MOV64mr [stack.0 +16] %747:state, %752:x.gr64, %14:state
+    %754:x.gr64<sub_32bit>, %755:x.eflags = x.AND32ri [7] %182:x.gr64<sub_32bit>
+    %756:state = x.MOV32mr [stack.0 +8] %753:state, %754:x.gr64<sub_32bit>, %14:state
+    %757:state, %758:x.gr64 = x.MOV64rm [(#1)] %756:state, %752:x.gr64
+    %759:state = x.MOV64mr [stack.0] %757:state, %758:x.gr64, %14:state
+    x.JMP_1
+    > ^bb23 %759, %752, %752, %754, %758
+  ^bb21(%760:state):
+    %761:x.eflags = x.TEST64rr %175:x.gr64, %175:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %761:x.eflags
+    > ^bb21_bb23
+    > ^bb22 %760
+  ^bb21_bb23:
+    x.JMP_1
+    > ^bb23 %760, %174, %4, %182, %177
+  ^bb22(%762:state):
+    %763:x.gr64<sub_32bit>, %764:x.eflags = x.SHR32ri [3] %182:x.gr64<sub_32bit>
+    %765:x.eflags = x.CMP64rr %175:x.gr64, %763:x.gr64
+    %766:x.gr64 = x.CMOV64rr [$x.less] %765:x.eflags, %763:x.gr64, %175:x.gr64
+    %767:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %766:x.gr64
+    %768:x.gr64<sub_32bit>, %769:x.eflags = x.SUB32rr %182:x.gr64<sub_32bit>, %767:x.gr64<sub_32bit>
+    %770:x.gr64<sub_32bit> = x.MOV32rr %766:x.gr64<sub_32bit>
+    %771:x.gr64, %772:x.eflags = x.NEG64r %770:x.gr64
+    %773:x.gr64 = x.LEA64r [(#0,#1)] %780:x.gr64, %771:x.gr64
+    %774:state = x.MOV64mr [stack.0 +16] %762:state, %773:x.gr64, %14:state
+    %775:state = x.MOV32mr [stack.0 +8] %774:state, %768:x.gr64<sub_32bit>, %14:state
+    %776:state, %777:x.gr64 = x.MOV64rm [(#1)] %775:state, %773:x.gr64
+    %778:state = x.MOV64mr [stack.0] %776:state, %777:x.gr64, %14:state
+    x.JMP_1
+    > ^bb23 %778, %773, %773, %768, %777
+  ^bb19(%779:state):
+    %780:x.gr64 = x.LEA64r [(#0,#1)] %4:x.gr64, %175:x.gr64
+    %781:x.eflags = x.CMP64ri32 [8] %175:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %781:x.eflags
+    > ^bb21 %779
+    > ^bb20 %779
+  ^bb24(%782:state):
+    %783:x.gr64 = x.LEA64r [@BIT_reloadDStream.zeroFilled@RIPREL]
+    %784:state = x.MOV64mr [stack.0 +16] %782:state, %783:x.gr64, %14:state
+    x.JMP_1
+    > ^bb29 %784, %783, %783, %704, %697
+  ^bb26(%785:state):
+    %786:x.gr64<sub_32bit>, %787:x.eflags = x.SHR32ri [3] %704:x.gr64<sub_32bit>
+    %788:x.gr64, %789:x.eflags = x.NEG64r %786:x.gr64
+    %790:x.gr64 = x.LEA64r [(#0,#1)] %695:x.gr64, %788:x.gr64
+    %791:state = x.MOV64mr [stack.0 +16] %785:state, %790:x.gr64, %14:state
+    %792:x.gr64<sub_32bit>, %793:x.eflags = x.AND32ri [7] %704:x.gr64<sub_32bit>
+    %794:state, %795:x.gr64 = x.MOV64rm [(#1)] %791:state, %790:x.gr64
+    %796:state = x.MOV64mr [stack.0] %794:state, %795:x.gr64, %14:state
+    x.JMP_1
+    > ^bb29 %796, %790, %790, %792, %795
+  ^bb27(%797:state):
+    %798:x.gr64, %799:x.eflags = x.SUB64rr %695:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %799:x.eflags
+    > ^bb27_bb29
+    > ^bb28 %797
+  ^bb27_bb29:
+    x.JMP_1
+    > ^bb29 %797, %694, %695, %704, %697
+  ^bb28(%800:state):
+    %801:x.gr64<sub_32bit>, %802:x.eflags = x.SHR32ri [3] %704:x.gr64<sub_32bit>
+    %803:x.gr64, %804:x.eflags = x.NEG64r %801:x.gr64
+    %805:x.gr64 = x.LEA64r [(#0,#1)] %695:x.gr64, %803:x.gr64
+    %806:x.eflags = x.CMP64rr %805:x.gr64, %4:x.gr64
+    %807:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %806:x.eflags, %801:x.gr64<sub_32bit>, %798:x.gr64<sub_32bit>
+    %808:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %807:x.gr64
+    %809:x.gr64<sub_32bit>, %810:x.eflags = x.SUB32rr %704:x.gr64<sub_32bit>, %808:x.gr64<sub_32bit>
+    %811:x.gr64, %812:x.eflags = x.NEG64r %807:x.gr64
+    %813:x.gr64 = x.LEA64r [(#0,#1)] %695:x.gr64, %811:x.gr64
+    %814:state = x.MOV64mr [stack.0 +16] %800:state, %813:x.gr64, %14:state
+    %815:state, %816:x.gr64 = x.MOV64rm [(#1)] %814:state, %813:x.gr64
+    %817:state = x.MOV64mr [stack.0] %815:state, %816:x.gr64, %14:state
+    x.JMP_1
+    > ^bb29 %817, %813, %813, %809, %816
+  ^bb25(%818:state):
+    %819:x.eflags = x.CMP64rr %695:x.gr64, %131:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %819:x.eflags
+    > ^bb27 %818
+    > ^bb26 %818
+  ^bb37(%820:state):
+    %821:x.gr64<sub_32bit>, %822:x.eflags = x.NEG32r %108:x.gr64<sub_32bit>
+    %823:x.gr64 = x.SHLX64rr %88:x.gr64, %87:x.gr64
+    %824:x.gr64 = x.SHRX64rr %823:x.gr64, %821:x.gr64
+    %825:x.gr64 = x.LEA64r [(#0,#1)] %824:x.gr64, %102:x.gr64
+    %826:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %87:x.gr64, %108:x.gr64
+    %827:state = x.MOV32mr [stack.0 +8] %820:state, %826:x.gr64<sub_32bit>, %14:state
+    %828:state = x.MOV64mr [stack.0 +104] %827:state, %90:x.gr64, %14:state
+    x.JMP_1
+    > ^bb44 %828, %826, %91, %825, %90
+  ^bb39(%829:state):
+    %830:x.eflags = x.TEST32rr %100:x.gr64<sub_32bit>, %100:x.gr64<sub_32bit>
+    %831:x.gr64 = x.CMOV64rr [$x.equal] %830:x.eflags, %90:x.gr64, %91:x.gr64
+    %832:x.gr64 = x.CMOV64rr [$x.equal] %830:x.eflags, %91:x.gr64, %90:x.gr64
+    x.JMP_1
+    > ^bb44 %829, %87, %831, %832, %89
+  ^bb42(%833:state):
+    %834:state, %835:x.gr64 = x.MOV64rm [stack.0 +88(,#1,8)] %833:state, %852:x.gr64, %14:state
+    %836:x.eflags = x.TEST64rr %835:x.gr64, %835:x.gr64
+    %837:x.gr64 = x.MOV64ri32 [-1]
+    %838:x.gr64 = x.CMOV64rr [$x.equal] %836:x.eflags, %835:x.gr64, %837:x.gr64
+    %839:x.eflags = x.CMP64ri32 [1] %852:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %839:x.eflags
+    > ^bb42_bb44
+    > ^bb42_bb43
+  ^bb42_bb43:
+    x.JMP_1
+    > ^bb43 %834, %838
+  ^bb42_bb44:
+    x.JMP_1
+    > ^bb44 %834, %853, %91, %838, %89
+  ^bb43(%840:state, %841:x.gr64):
+    %842:state = x.MOV64mr [stack.0 +104] %840:state, %90:x.gr64, %14:state
+    x.JMP_1
+    > ^bb44 %842, %853, %91, %841, %90
+  ^bb38(%843:state):
+    %844:x.eflags = x.TEST8rr %108:x.gr64<sub_8bit>, %108:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x7fef9fcb, 0x00106035)] %844:x.eflags
+    > ^bb39 %843
+    > ^bb40 %843
+  ^bb40(%845:state):
+    %846:x.eflags = x.CMP32ri [1] %100:x.gr64<sub_32bit>
+    %847:x.gr64<sub_32bit>, %848:x.eflags = x.ADC32ri [0] %846:x.eflags, %102:x.gr64<sub_32bit>
+    %849:x.gr64 = x.SHLX64rr %88:x.gr64, %87:x.gr64
+    %850:x.gr64, %851:x.eflags = x.SHR64ri [63] %849:x.gr64
+    %852:x.gr64 = x.LEA64r [(#0,#1)] %850:x.gr64, %847:x.gr64
+    %853:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %87:x.gr64
+    %854:state = x.MOV32mr [stack.0 +8] %845:state, %853:x.gr64<sub_32bit>, %14:state
+    %855:x.eflags = x.CMP64ri32 [3] %852:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %855:x.eflags
+    > ^bb41 %854
+    > ^bb42 %854
+  ^bb41(%856:state):
+    %857:x.gr64 = x.MOV64ri32 [-1]
+    %858:x.gr64, %859:x.eflags = x.ADD64ri32 [-1] %91:x.gr64
+    %860:x.gr64 = x.CMOV64rr [$x.equal] %859:x.eflags, %858:x.gr64, %857:x.gr64
+    x.JMP_1
+    > ^bb43 %856, %860
+  ^bb30(%861:state):
+    %862:x.gr64 = x.LEA64r [@BIT_reloadDStream.zeroFilled@RIPREL]
+    %863:state = x.MOV64mr [stack.0 +16] %861:state, %862:x.gr64, %14:state
+    x.JMP_1
+    > ^bb35 %863, %862, %734, %727
+  ^bb32(%864:state):
+    %865:x.gr64<sub_32bit>, %866:x.eflags = x.SHR32ri [3] %734:x.gr64<sub_32bit>
+    %867:x.gr64, %868:x.eflags = x.NEG64r %865:x.gr64
+    %869:x.gr64 = x.LEA64r [(#0,#1)] %725:x.gr64, %867:x.gr64
+    %870:state = x.MOV64mr [stack.0 +16] %864:state, %869:x.gr64, %14:state
+    %871:x.gr64<sub_32bit>, %872:x.eflags = x.AND32ri [7] %734:x.gr64<sub_32bit>
+    %873:state = x.MOV32mr [stack.0 +8] %870:state, %871:x.gr64<sub_32bit>, %14:state
+    %874:state, %875:x.gr64 = x.MOV64rm [(#1)] %873:state, %869:x.gr64
+    %876:state = x.MOV64mr [stack.0] %874:state, %875:x.gr64, %14:state
+    x.JMP_1
+    > ^bb35 %876, %869, %871, %875
+  ^bb33(%877:state):
+    %878:x.gr64, %879:x.eflags = x.SUB64rr %725:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %879:x.eflags
+    > ^bb33_bb35
+    > ^bb34 %877
+  ^bb33_bb35:
+    x.JMP_1
+    > ^bb35 %877, %724, %734, %727
+  ^bb34(%880:state):
+    %881:x.gr64<sub_32bit>, %882:x.eflags = x.SHR32ri [3] %734:x.gr64<sub_32bit>
+    %883:x.gr64, %884:x.eflags = x.NEG64r %881:x.gr64
+    %885:x.gr64 = x.LEA64r [(#0,#1)] %725:x.gr64, %883:x.gr64
+    %886:x.eflags = x.CMP64rr %885:x.gr64, %4:x.gr64
+    %887:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %886:x.eflags, %881:x.gr64<sub_32bit>, %878:x.gr64<sub_32bit>
+    %888:x.gr64<sub_32bit> = x.LEA64_32r [(,#0,8)] %887:x.gr64
+    %889:x.gr64<sub_32bit>, %890:x.eflags = x.SUB32rr %734:x.gr64<sub_32bit>, %888:x.gr64<sub_32bit>
+    %891:x.gr64, %892:x.eflags = x.NEG64r %887:x.gr64
+    %893:x.gr64 = x.LEA64r [(#0,#1)] %725:x.gr64, %891:x.gr64
+    %894:state = x.MOV64mr [stack.0 +16] %880:state, %893:x.gr64, %14:state
+    %895:state = x.MOV32mr [stack.0 +8] %894:state, %889:x.gr64<sub_32bit>, %14:state
+    %896:state, %897:x.gr64 = x.MOV64rm [(#1)] %895:state, %893:x.gr64
+    %898:state = x.MOV64mr [stack.0] %896:state, %897:x.gr64, %14:state
+    x.JMP_1
+    > ^bb35 %898, %893, %889, %897
+  ^bb31(%899:state):
+    %900:x.eflags = x.CMP64rr %725:x.gr64, %131:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %900:x.eflags
+    > ^bb33 %899
+    > ^bb32 %899
+  ^exit(%901:state, %902:x.rax, %903:x.rsp, %904:x.rbx, %905:x.rbp, %906:x.r12, %907:x.r13, %908:x.r14, %909:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, lifetime_scoped=true
+    stack.0: size=112, align=8, does_not_escape=true, lifetime_scoped=true
+    stack.1: size=24, align=8, does_not_escape=true, lifetime_scoped=true
+    stack.2: size=24, align=8, outgoing=0
+    stack.3: size=8, align=8, outgoing=24
+  }
+  jump_tables {
+    0: ^switch113, 0, 1, 2, 3, 4, 5
+  }
+}
+// ```output
+// .hidden	ZSTD_decompressSequences
+// ZSTD_decompressSequences:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	subq	$408, %rsp
+// 	.cfi_def_cfa_offset 432
+// 	cmpl	$0, 30368(%rdi)
+// 	jne	.LBB0_2
+// 	movq	%rdx, %rax
+// 	sarq	$63, %rax
+// 	andnq	%rdx, %rax, %rax
+// 	leaq	(%rsi,%rax), %rbx
+// 	jmp	.LBB0_3
+// .LBB0_2:
+// 	movq	30352(%rdi), %rbx
+// .LBB0_3:
+// 	movq	30120(%rdi), %rax
+// 	movq	%rax, 40(%rsp)
+// 	movq	30152(%rdi), %rdx
+// 	leaq	(%rax,%rdx), %r14
+// 	movq	29896(%rdi), %rdx
+// 	movq	29904(%rdi), %r10
+// 	movq	29912(%rdi), %r11
+// 	testl	%r9d, %r9d
+// 	je	.LBB0_8
+// 	movl	$1, 30004(%rdi)
+// 	movq	%rbx, 352(%rsp)
+// 	movl	26684(%rdi), %ebx
+// 	movq	%rbx, 296(%rsp)
+// 	movq	%r14, 168(%rsp)
+// 	movl	26688(%rdi), %r14d
+// 	movq	%r14, 304(%rsp)
+// 	movq	%r14, 56(%rsp)
+// 	movl	26692(%rdi), %r14d
+// 	movq	%r14, 312(%rsp)
+// 	testq	%r8, %r8
+// 	je	.LBB0_12
+// 	movq	%rcx, 232(%rsp)
+// 	movl	%r14d, 52(%rsp)
+// 	leaq	8(%rcx), %r14
+// 	movq	%r14, 240(%rsp)
+// 	cmpq	$7, %r8
+// 	ja	.LBB0_14
+// 	movq	%rcx, 224(%rsp)
+// 	movq	%rbx, 88(%rsp)
+// 	movzbl	(%rcx), %ebx
+// 	movq	%rbx, 208(%rsp)
+// 	leaq	-2(%r8), %rax
+// 	cmpq	$5, %rax
+// 	ja	.LBB0_132
+// 	movq	%rdi, 360(%rsp)
+// 	leaq	.LJTI0_0_ZSTD_decompressSequences(%rip), %rdi
+// 	movslq	(%rdi,%rax,4), %rax
+// 	addq	%rax, %rdi
+// 	jmpq	*%rdi
+// .LBB0_8:
+// 	movq	%rsi, %rcx
+// .LBB0_9:
+// 	subq	%rax, %r14
+// 	subq	%rcx, %rbx
+// 	cmpq	%rbx, %r14
+// 	ja	.LBB0_13
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_17
+// 	leaq	(%rcx,%r14), %rdx
+// 	movq	%rdx, %rbx
+// 	subq	%rsi, %rbx
+// 	movq	%rcx, %rdi
+// 	movq	%rax, %rsi
+// 	movq	%r14, %rdx
+// 	vzeroupper
+// 	callq	memcpy@PLT
+// 	movq	%rbx, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_12:
+// 	.cfi_def_cfa_offset 432
+// 	movq	$-20, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_13:
+// 	.cfi_def_cfa_offset 432
+// 	movq	$-70, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_14:
+// 	.cfi_def_cfa_offset 432
+// 	movq	%rbx, 88(%rsp)
+// 	leaq	-8(%rcx,%r8), %rbx
+// 	movq	%rbx, 224(%rsp)
+// 	movq	%r14, 200(%rsp)
+// 	movq	(%rbx), %r14
+// 	movq	%r14, 208(%rsp)
+// 	movq	%r14, %rax
+// 	shrq	$56, %rax
+// 	je	.LBB0_18
+// 	cmpq	$-119, %r8
+// 	jb	.LBB0_19
+// 	movq	$-20, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_17:
+// 	.cfi_def_cfa_offset 432
+// 	xorl	%eax, %eax
+// 	subq	%rsi, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_18:
+// 	.cfi_def_cfa_offset 432
+// 	movq	$-20, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_19:
+// 	.cfi_def_cfa_offset 432
+// 	movq	%r10, 320(%rsp)
+// 	bsrl	%eax, %r10d
+// 	movl	$8, %eax
+// 	subl	%r10d, %eax
+// 	subq	$8, %r8
+// 	movq	%rdi, 360(%rsp)
+// 	movq	%r8, %rdi
+// 	movq	%rbx, %r8
+// 	movq	%r14, %rbx
+// 	movq	200(%rsp), %r14
+// 	movq	320(%rsp), %r10
+// 	jmp	.LBB0_33
+// .LBB0_20:
+// 	movl	%ebx, %eax
+// 	jmp	.LBB0_30
+// .LBB0_21:
+// 	movl	%ebx, %edi
+// 	jmp	.LBB0_29
+// .LBB0_22:
+// 	movl	%ebx, %eax
+// 	jmp	.LBB0_28
+// .LBB0_23:
+// 	movl	%ebx, %edi
+// 	jmp	.LBB0_27
+// .LBB0_24:
+// 	movl	%ebx, %eax
+// 	jmp	.LBB0_26
+// .LBB0_25:
+// 	movzbl	6(%rcx), %eax
+// 	shlq	$48, %rax
+// 	addq	%rbx, %rax
+// .LBB0_26:
+// 	movzbl	5(%rcx), %edi
+// 	shlq	$40, %rdi
+// 	addq	%rax, %rdi
+// .LBB0_27:
+// 	movzbl	4(%rcx), %eax
+// 	shlq	$32, %rax
+// 	addq	%rdi, %rax
+// .LBB0_28:
+// 	movzbl	3(%rcx), %edi
+// 	shll	$24, %edi
+// 	addq	%rax, %rdi
+// .LBB0_29:
+// 	movzbl	2(%rcx), %eax
+// 	shll	$16, %eax
+// 	addq	%rdi, %rax
+// .LBB0_30:
+// 	movzbl	1(%rcx), %edi
+// 	shll	$8, %edi
+// 	leaq	(%rdi,%rax), %rbx
+// 	movq	%rbx, 208(%rsp)
+// .LBB0_31:
+// 	movzbl	-1(%rcx,%r8), %eax
+// 	testb	%al, %al
+// 	je	.LBB0_128
+// 	lzcntl	%eax, %eax
+// 	shll	$3, %r8d
+// 	subl	%r8d, %eax
+// 	addl	$41, %eax
+// 	xorl	%edi, %edi
+// 	movq	%rcx, %r8
+// .LBB0_33:
+// 	movq	%r10, 320(%rsp)
+// 	movq	360(%rsp), %r10
+// 	movq	%r11, 336(%rsp)
+// 	movq	(%r10), %r11
+// 	movl	4(%r11), %r10d
+// 	addl	%r10d, %eax
+// 	movq	%r8, 160(%rsp)
+// 	movl	%eax, %r8d
+// 	negl	%r8d
+// 	shrxq	%r8, %rbx, %r8
+// 	movq	%rbx, 152(%rsp)
+// 	bzhiq	%r10, %r8, %rbx
+// 	movq	%rbx, 128(%rsp)
+// 	movq	%rbx, 248(%rsp)
+// 	cmpl	$64, %eax
+// 	ja	.LBB0_136
+// 	leaq	(%rcx,%rdi), %r8
+// 	cmpq	$8, %rdi
+// 	jl	.LBB0_119
+// 	movl	%eax, %edi
+// 	shrl	$3, %edi
+// 	negq	%rdi
+// 	leaq	(%r8,%rdi), %rbx
+// 	movq	%rbx, 224(%rsp)
+// 	andl	$7, %eax
+// 	movl	%eax, 216(%rsp)
+// 	movq	%r14, 200(%rsp)
+// 	movq	(%rbx), %r14
+// 	movq	%r14, 208(%rsp)
+// 	movq	%rbx, %rdi
+// .LBB0_36:
+// 	movq	%rbx, 328(%rsp)
+// 	leaq	8(%r11), %rbx
+// 	movq	%rbx, 176(%rsp)
+// 	movq	%rbx, 256(%rsp)
+// 	movq	360(%rsp), %r8
+// 	movq	16(%r8), %r10
+// 	movl	4(%r10), %r11d
+// 	addl	%r11d, %eax
+// 	movl	%eax, %r8d
+// 	negl	%r8d
+// 	shrxq	%r8, %r14, %r8
+// 	movq	%r14, 152(%rsp)
+// 	bzhiq	%r11, %r8, %r14
+// 	movq	%r14, 112(%rsp)
+// 	movq	%r14, 264(%rsp)
+// 	cmpl	$64, %eax
+// 	ja	.LBB0_137
+// 	movq	200(%rsp), %r8
+// 	cmpq	328(%rsp), %r8
+// 	ja	.LBB0_121
+// 	movl	%eax, %edi
+// 	shrl	$3, %edi
+// 	negq	%rdi
+// 	movq	%rdi, %r14
+// 	addq	328(%rsp), %r14
+// 	movq	%r14, 224(%rsp)
+// 	andl	$7, %eax
+// 	movq	(%r14), %rbx
+// 	movq	%rbx, 208(%rsp)
+// 	movq	%r14, %rdi
+// .LBB0_39:
+// 	movq	%r14, 328(%rsp)
+// 	leaq	8(%r10), %r14
+// 	movq	%r14, 272(%rsp)
+// 	movq	360(%rsp), %r10
+// 	movq	8(%r10), %r11
+// 	movl	4(%r11), %r10d
+// 	movq	%rbx, 152(%rsp)
+// 	leal	(%r10,%rax), %ebx
+// 	movl	%ebx, %eax
+// 	negl	%eax
+// 	movq	%r11, 368(%rsp)
+// 	movq	152(%rsp), %r11
+// 	shrxq	%rax, %r11, %rax
+// 	movq	%r14, 104(%rsp)
+// 	bzhiq	%r10, %rax, %r14
+// 	movl	%ebx, 216(%rsp)
+// 	movq	%r14, 280(%rsp)
+// 	cmpl	$64, %ebx
+// 	ja	.LBB0_138
+// 	cmpq	328(%rsp), %r8
+// 	ja	.LBB0_123
+// 	movl	%ebx, %eax
+// 	shrl	$3, %eax
+// 	negq	%rax
+// 	movq	%rbx, 64(%rsp)
+// 	movq	%rax, %rbx
+// 	addq	328(%rsp), %rbx
+// 	movq	%rbx, 224(%rsp)
+// 	movq	%rbx, 160(%rsp)
+// 	movq	64(%rsp), %rbx
+// 	andl	$7, %ebx
+// 	movl	%ebx, 216(%rsp)
+// 	movq	160(%rsp), %rax
+// 	movq	%rbx, 64(%rsp)
+// 	movq	(%rax), %rbx
+// 	movq	%rbx, 208(%rsp)
+// 	movq	%rax, %rdi
+// 	movq	64(%rsp), %rax
+// .LBB0_42:
+// 	movq	%rdx, 120(%rsp)
+// 	movq	%rcx, 344(%rsp)
+// 	movq	%rsi, 392(%rsp)
+// 	movq	368(%rsp), %r10
+// 	movq	%rbx, 152(%rsp)
+// 	leaq	8(%r10), %rbx
+// 	movq	%rbx, 192(%rsp)
+// 	movq	%rbx, 288(%rsp)
+// 	#APP
+// 	.p2align 6
+// 	#NO_APP
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	#APP
+// 	.p2align 4
+// 	#NO_APP
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	#APP
+// 	.p2align 3
+// 	#NO_APP
+// 	movq	352(%rsp), %r10
+// 	movq	%r15, 384(%rsp)
+// 	.cfi_offset %r15, -48
+// 	leaq	-32(%r10), %r15
+// 	movq	%rax, 64(%rsp)
+// 	movq	%rdi, 160(%rsp)
+// 	movq	%r13, 376(%rsp)
+// 	.cfi_offset %r13, -56
+// 	movq	%r12, 328(%rsp)
+// 	.cfi_offset %r12, -104
+// 	movq	%rbp, 368(%rsp)
+// 	.cfi_offset %rbp, -64
+// 	movq	%r15, 184(%rsp)
+// 	movl	%r9d, 32(%rsp)
+// 	movq	%rsi, 72(%rsp)
+// 	movq	%r14, %r13
+// 	movq	104(%rsp), %rdi
+// 	movq	176(%rsp), %rax
+// 	movq	112(%rsp), %rbp
+// 	movq	128(%rsp), %r12
+// 	jmp	.LBB0_90
+// 	.p2align	4
+// .LBB0_43:
+// 	movq	%r14, %rsi
+// 	subq	344(%rsp), %rsi
+// 	je	.LBB0_46
+// 	movl	%r15d, %edx
+// 	shrl	$3, %edx
+// 	movq	%r14, %rdi
+// 	subq	%rdx, %rdi
+// 	cmpq	344(%rsp), %rdi
+// 	cmovbl	%esi, %edx
+// 	leal	(,%rdx,8), %esi
+// 	subl	%esi, %r15d
+// 	subq	%rdx, %r14
+// 	movq	%r14, 224(%rsp)
+// 	movl	%r15d, 216(%rsp)
+// 	movq	(%r14), %rdx
+// 	movq	%rdx, 208(%rsp)
+// 	movq	%rdx, 152(%rsp)
+// 	movq	%r14, 160(%rsp)
+// 	movl	%r15d, %esi
+// 	jmp	.LBB0_105
+// .LBB0_45:
+// 	movq	%r11, %rdi
+// 	movq	%rsi, %r14
+// 	movq	%r8, %rsi
+// 	movq	%rbx, %rdx
+// 	movq	%rax, %rbx
+// 	vzeroupper
+// 	callq	memmove@PLT
+// 	movq	%r14, %rsi
+// 	movq	%rbx, %rax
+// 	movq	72(%rsp), %r9
+// 	jmp	.LBB0_117
+// .LBB0_46:
+// 	movl	%r15d, %esi
+// 	jmp	.LBB0_105
+// .LBB0_47:
+// 	vmovups	128(%rsp), %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	movq	144(%rsp), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	336(%rsp), %rax
+// 	movq	%rax, 24(%rsp)
+// 	leaq	40(%rsp), %rdx
+// 	movq	72(%rsp), %rdi
+// 	movq	352(%rsp), %rsi
+// 	movq	168(%rsp), %rcx
+// 	movq	120(%rsp), %r8
+// 	movq	320(%rsp), %r9
+// 	movq	%rdi, %r15
+// 	vzeroupper
+// 	callq	ZSTD_execSequenceEnd
+// 	movq	%r15, %r9
+// 	movq	%rax, %r15
+// 	movq	64(%rsp), %rsi
+// 	movq	88(%rsp), %rax
+// 	jmp	.LBB0_117
+// .LBB0_48:
+// 	cmpl	$64, %ecx
+// 	ja	.LBB0_87
+// 	movq	200(%rsp), %rsi
+// 	cmpq	160(%rsp), %rsi
+// 	ja	.LBB0_61
+// 	movq	%rcx, %rdx
+// 	shrl	$3, %edx
+// 	negq	%rdx
+// 	movq	%rdx, %r14
+// 	addq	160(%rsp), %r14
+// 	movq	%r14, 224(%rsp)
+// 	movq	%r14, 160(%rsp)
+// 	movq	%rcx, %r14
+// 	andl	$7, %r14d
+// 	movl	%r14d, 216(%rsp)
+// 	movq	160(%rsp), %rcx
+// 	movq	(%rcx), %rdx
+// 	movq	%rdx, 208(%rsp)
+// 	movq	%rdx, 152(%rsp)
+// 	movq	%rcx, %rsi
+// 	movl	%r14d, %ecx
+// 	movq	%rsi, %r14
+// 	jmp	.LBB0_98
+// .LBB0_51:
+// 	vmovups	16(%rdi), %xmm0
+// 	vmovups	%xmm0, 16(%r9)
+// 	leaq	-16(%rcx), %r10
+// 	cmpq	$17, %r10
+// 	jl	.LBB0_63
+// 	addq	$48, %rdi
+// 	leaq	32(%r9), %r10
+// .LBB0_53:
+// 	vmovups	-16(%rdi), %xmm0
+// 	vmovups	%xmm0, (%r10)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, 16(%r10)
+// 	addq	$32, %r10
+// 	addq	$32, %rdi
+// 	cmpq	%r11, %r10
+// 	jb	.LBB0_53
+// 	movq	%rcx, 80(%rsp)
+// 	jmp	.LBB0_109
+// .LBB0_55:
+// 	cmpq	$8, %rax
+// 	jae	.LBB0_64
+// 	leaq	ZSTD_overlapCopy8.dec64table(%rip), %rdi
+// 	movslq	(%rdi,%rax,4), %rdi
+// 	movzbl	(%rdx), %r8d
+// 	movb	%r8b, (%r11)
+// 	movzbl	1(%rdx), %r8d
+// 	movb	%r8b, 1(%r11)
+// 	movzbl	2(%rdx), %r8d
+// 	movb	%r8b, 2(%r11)
+// 	movzbl	3(%rdx), %r8d
+// 	movb	%r8b, 3(%r11)
+// 	leaq	ZSTD_overlapCopy8.dec32table(%rip), %r8
+// 	movl	(%r8,%rax,4), %r8d
+// 	addq	%r8, %rdx
+// 	negq	%rdi
+// 	addq	%rdx, %rdi
+// 	movl	(%rdx), %edx
+// 	movl	%edx, 4(%r11)
+// 	movq	%rdi, %rdx
+// 	jmp	.LBB0_65
+// .LBB0_57:
+// 	cmpl	$1, %r8d
+// 	adcl	$0, %r11d
+// 	movl	%r11d, 128(%rsp)
+// 	movq	152(%rsp), %r11
+// 	movq	64(%rsp), %rdx
+// 	shlxq	%rdx, %r11, %rcx
+// 	shrq	$63, %rcx
+// 	movl	128(%rsp), %edx
+// 	addq	%rdx, %rcx
+// 	movq	64(%rsp), %rdx
+// 	incl	%edx
+// 	movl	%edx, 216(%rsp)
+// 	cmpq	$3, %rcx
+// 	je	.LBB0_69
+// 	movq	296(%rsp,%rcx,8), %rax
+// 	testq	%rax, %rax
+// 	movq	%rcx, 128(%rsp)
+// 	movq	$-1, %rcx
+// 	movl	%r15d, 64(%rsp)
+// 	movq	%rax, %r15
+// 	cmoveq	%rcx, %r15
+// 	cmpq	$1, 128(%rsp)
+// 	je	.LBB0_80
+// 	movq	%r15, %rax
+// 	movl	64(%rsp), %r15d
+// 	jmp	.LBB0_70
+// .LBB0_60:
+// 	leaq	BIT_reloadDStream.zeroFilled(%rip), %r14
+// 	movq	%r14, 224(%rsp)
+// 	movq	%r14, 160(%rsp)
+// 	movl	%r15d, %esi
+// 	jmp	.LBB0_105
+// .LBB0_61:
+// 	movq	160(%rsp), %r9
+// 	subq	344(%rsp), %r9
+// 	je	.LBB0_79
+// 	movq	%rcx, %rdx
+// 	shrl	$3, %edx
+// 	movq	160(%rsp), %r14
+// 	movq	%r14, %r11
+// 	subq	%rdx, %r11
+// 	cmpq	344(%rsp), %r11
+// 	cmovbl	%r9d, %edx
+// 	leal	(,%rdx,8), %r9d
+// 	movq	%rbp, 112(%rsp)
+// 	movq	%rcx, %rbp
+// 	subl	%r9d, %ebp
+// 	subq	%rdx, %r14
+// 	movq	%r14, 224(%rsp)
+// 	movl	%ebp, 216(%rsp)
+// 	movq	(%r14), %rcx
+// 	movq	%rcx, 208(%rsp)
+// 	movq	%rcx, 152(%rsp)
+// 	movq	%r14, 160(%rsp)
+// 	movq	%rcx, %rdx
+// 	movl	%ebp, %ecx
+// 	movq	112(%rsp), %rbp
+// 	jmp	.LBB0_98
+// .LBB0_63:
+// 	movq	%rcx, 80(%rsp)
+// 	jmp	.LBB0_109
+// .LBB0_64:
+// 	movq	(%rdx), %rdi
+// 	movq	%rdi, (%r11)
+// .LBB0_65:
+// 	cmpq	$8, %rcx
+// 	jbe	.LBB0_117
+// 	leaq	(%r11,%rcx), %rdi
+// 	leaq	8(%r11), %r8
+// 	leaq	8(%rdx), %r10
+// 	movq	%rcx, 128(%rsp)
+// 	movq	%r8, %rcx
+// 	subq	%r10, %rcx
+// 	cmpq	$16, %rcx
+// 	jl	.LBB0_71
+// 	vmovups	8(%rdx), %xmm0
+// 	vmovups	%xmm0, 8(%r11)
+// 	addq	$40, %rdx
+// 	addq	$24, %r11
+// 	cmpq	$25, 128(%rsp)
+// 	jl	.LBB0_117
+// .LBB0_68:
+// 	vmovups	-16(%rdx), %xmm0
+// 	vmovups	%xmm0, (%r11)
+// 	vmovups	(%rdx), %xmm0
+// 	vmovups	%xmm0, 16(%r11)
+// 	addq	$32, %r11
+// 	addq	$32, %rdx
+// 	cmpq	%rdi, %r11
+// 	jb	.LBB0_68
+// 	jmp	.LBB0_117
+// .LBB0_69:
+// 	movq	88(%rsp), %rcx
+// 	decq	%rcx
+// 	movq	$-1, %rax
+// 	cmovneq	%rcx, %rax
+// .LBB0_70:
+// 	movq	56(%rsp), %rcx
+// 	movq	%rcx, 312(%rsp)
+// 	movl	%ecx, 52(%rsp)
+// 	movl	%edx, %ecx
+// 	movq	%r11, %rdx
+// 	movq	88(%rsp), %rbx
+// 	jmp	.LBB0_94
+// .LBB0_71:
+// 	movq	120(%rsp), %rcx
+// 	addq	%rcx, %rbx
+// 	cmpq	%r14, %rax
+// 	movq	%r14, %rcx
+// 	cmovbq	%rax, %rcx
+// 	leaq	(%rbx,%rcx), %rbx
+// 	cmovaq	%rax, %r14
+// 	addq	%r14, %rbx
+// 	subq	%rax, %rbx
+// 	movq	120(%rsp), %rcx
+// 	movq	%rdx, 128(%rsp)
+// 	leaq	16(%rcx), %rdx
+// 	addq	%r14, %rdx
+// 	cmpq	%rdx, %rbx
+// 	cmovaq	%rbx, %rdx
+// 	subq	$9, %rdx
+// 	addq	%rcx, %r14
+// 	subq	%r14, %rdx
+// 	cmpq	$24, %rdx
+// 	jb	.LBB0_86
+// 	movq	80(%rsp), %rbx
+// 	subq	%rcx, %rbx
+// 	addq	%r9, %rbx
+// 	cmpq	%rbx, %rax
+// 	cmovaq	%rax, %rbx
+// 	addq	%rcx, %rbx
+// 	movq	128(%rsp), %r14
+// 	subq	%rbx, %r14
+// 	cmpq	$-128, %r14
+// 	ja	.LBB0_86
+// 	movq	%rdx, %r8
+// 	shrq	$3, %r8
+// 	incq	%r8
+// 	cmpq	$120, %rdx
+// 	jb	.LBB0_81
+// 	movabsq	$4611686018427387888, %rdx
+// 	andq	%r8, %rdx
+// 	xorl	%r10d, %r10d
+// 	movq	128(%rsp), %rbx
+// .LBB0_75:
+// 	vmovups	72(%rbx,%r10,8), %ymm0
+// 	vmovups	40(%rbx,%r10,8), %ymm1
+// 	vmovups	8(%rbx,%r10,8), %ymm2
+// 	vmovups	104(%rbx,%r10,8), %ymm3
+// 	vmovups	%ymm2, 8(%r11,%r10,8)
+// 	vmovups	%ymm1, 40(%r11,%r10,8)
+// 	vmovups	%ymm0, 72(%r11,%r10,8)
+// 	vmovups	%ymm3, 104(%r11,%r10,8)
+// 	addq	$16, %r10
+// 	cmpq	%r10, %rdx
+// 	jne	.LBB0_75
+// 	cmpq	%rdx, %r8
+// 	je	.LBB0_117
+// 	movq	%r8, %r10
+// 	andl	$12, %r10d
+// 	jne	.LBB0_82
+// 	shlq	$3, %rdx
+// 	leaq	8(%r11,%rdx), %r11
+// 	leaq	8(%rbx,%rdx), %rbx
+// 	movq	%r11, %r8
+// 	movq	%rbx, %r10
+// 	jmp	.LBB0_86
+// .LBB0_79:
+// 	movq	160(%rsp), %r14
+// 	jmp	.LBB0_98
+// .LBB0_80:
+// 	movl	%edx, %ecx
+// 	movq	%r15, %rax
+// 	movq	%r11, %rdx
+// 	movl	64(%rsp), %r15d
+// 	movq	88(%rsp), %rbx
+// 	jmp	.LBB0_94
+// .LBB0_81:
+// 	xorl	%edx, %edx
+// 	movq	128(%rsp), %rbx
+// .LBB0_82:
+// 	movabsq	$4611686018427387900, %r10
+// 	andq	%r8, %r10
+// .LBB0_83:
+// 	vmovups	8(%rbx,%rdx,8), %ymm0
+// 	vmovups	%ymm0, 8(%r11,%rdx,8)
+// 	addq	$4, %rdx
+// 	cmpq	%rdx, %r10
+// 	jne	.LBB0_83
+// 	cmpq	%r10, %r8
+// 	je	.LBB0_117
+// 	shlq	$3, %r10
+// 	leaq	8(%r11,%r10), %r11
+// 	leaq	8(%rbx,%r10), %rbx
+// 	movq	%r11, %r8
+// 	movq	%rbx, %r10
+// .LBB0_86:
+// 	movq	(%r10), %rdx
+// 	movq	%rdx, (%r8)
+// 	addq	$8, %r8
+// 	addq	$8, %r10
+// 	cmpq	%rdi, %r8
+// 	jb	.LBB0_86
+// 	jmp	.LBB0_117
+// .LBB0_87:
+// 	leaq	BIT_reloadDStream.zeroFilled(%rip), %rsi
+// 	movq	%rsi, 224(%rsp)
+// 	movq	%rsi, 160(%rsp)
+// 	movq	%rsi, %r14
+// 	jmp	.LBB0_98
+// 	.p2align	4
+// .LBB0_88:
+// 	addq	%r9, %r15
+// 	movl	32(%rsp), %ebx
+// 	decl	%ebx
+// 	je	.LBB0_125
+// 	movl	%ebx, 32(%rsp)
+// 	movq	%r15, 72(%rsp)
+// 	movq	104(%rsp), %rdi
+// 	movq	192(%rsp), %rbx
+// 	movq	176(%rsp), %rax
+// .LBB0_90:
+// 	movl	4(%rbx,%r13,8), %esi
+// 	movl	4(%rax,%r12,8), %r8d
+// 	movl	4(%rdi,%rbp,8), %r11d
+// 	movzbl	2(%rax,%r12,8), %r10d
+// 	movzbl	2(%rbx,%r13,8), %r14d
+// 	movzbl	2(%rdi,%rbp,8), %r9d
+// 	movzwl	(%rax,%r12,8), %r15d
+// 	movzwl	(%rbx,%r13,8), %ecx
+// 	movl	%ecx, 80(%rsp)
+// 	movzwl	(%rdi,%rbp,8), %edx
+// 	movzbl	3(%rax,%r12,8), %edi
+// 	movzbl	3(%rbx,%r13,8), %eax
+// 	movl	%eax, 96(%rsp)
+// 	movq	104(%rsp), %rbx
+// 	movl	%edx, 36(%rsp)
+// 	movzbl	3(%rbx,%rbp,8), %edx
+// 	movl	%edx, 48(%rsp)
+// 	cmpb	$1, %r9b
+// 	ja	.LBB0_93
+// 	testb	%r9b, %r9b
+// 	jne	.LBB0_57
+// 	testl	%r8d, %r8d
+// 	movq	56(%rsp), %rbx
+// 	movq	88(%rsp), %r11
+// 	cmoveq	%r11, %rbx
+// 	movq	%rbp, 112(%rsp)
+// 	movq	%r11, %rbp
+// 	movq	56(%rsp), %r11
+// 	cmoveq	%r11, %rbp
+// 	movq	%rbp, %rax
+// 	movq	152(%rsp), %rdx
+// 	movq	112(%rsp), %rbp
+// 	movq	64(%rsp), %rcx
+// 	jmp	.LBB0_94
+// 	.p2align	4
+// .LBB0_93:
+// 	movl	%r9d, %ebx
+// 	negl	%ebx
+// 	movq	152(%rsp), %rdx
+// 	movq	64(%rsp), %rcx
+// 	shlxq	%rcx, %rdx, %rax
+// 	shrxq	%rbx, %rax, %rax
+// 	leaq	(%rax,%r11), %rbx
+// 	addl	%r9d, %ecx
+// 	movl	%ecx, 216(%rsp)
+// 	movq	56(%rsp), %rax
+// 	movq	%rax, 312(%rsp)
+// 	movl	%eax, 52(%rsp)
+// 	movq	%rbx, %rax
+// 	movq	88(%rsp), %rbx
+// .LBB0_94:
+// 	movq	%rbx, 56(%rsp)
+// 	movq	%rbx, 304(%rsp)
+// 	movq	%rax, 296(%rsp)
+// 	movl	%esi, %ebx
+// 	testb	%r14b, %r14b
+// 	je	.LBB0_96
+// 	movl	%r14d, %r11d
+// 	negl	%r11d
+// 	shlxq	%rcx, %rdx, %rbx
+// 	shrxq	%r11, %rbx, %rbx
+// 	addq	%rsi, %rbx
+// 	addl	%r14d, %ecx
+// 	movl	%ecx, 216(%rsp)
+// .LBB0_96:
+// 	addl	%r10d, %r14d
+// 	addl	%r9d, %r14d
+// 	cmpb	$30, %r14b
+// 	ja	.LBB0_48
+// 	movq	160(%rsp), %r14
+// .LBB0_98:
+// 	testb	%r10b, %r10b
+// 	jne	.LBB0_100
+// 	movq	%rcx, %rsi
+// 	movl	%r8d, %ecx
+// 	jmp	.LBB0_101
+// 	.p2align	4
+// .LBB0_100:
+// 	leal	(%rcx,%r10), %esi
+// 	shlxq	%rcx, %rdx, %rcx
+// 	negl	%r10d
+// 	shrxq	%r10, %rcx, %rcx
+// 	addq	%r8, %rcx
+// 	movl	%esi, 216(%rsp)
+// .LBB0_101:
+// 	cmpl	$1, 32(%rsp)
+// 	je	.LBB0_105
+// 	addl	%edi, %esi
+// 	movl	%esi, %r8d
+// 	negl	%r8d
+// 	shrxq	%r8, %rdx, %r8
+// 	bzhiq	%rdi, %r8, %r8
+// 	leaq	(%r8,%r15), %r12
+// 	movl	96(%rsp), %edi
+// 	addl	%edi, %esi
+// 	movl	%esi, %r8d
+// 	negl	%r8d
+// 	shrxq	%r8, %rdx, %r8
+// 	bzhiq	%rdi, %r8, %r8
+// 	movl	80(%rsp), %edi
+// 	leaq	(%r8,%rdi), %r13
+// 	movl	48(%rsp), %edi
+// 	leal	(%rsi,%rdi), %r15d
+// 	movl	%r15d, %esi
+// 	negl	%esi
+// 	shrxq	%rsi, %rdx, %rsi
+// 	bzhiq	%rdi, %rsi, %rsi
+// 	movl	36(%rsp), %edi
+// 	leaq	(%rsi,%rdi), %rbp
+// 	movq	%r12, 248(%rsp)
+// 	movq	%r13, 280(%rsp)
+// 	movl	%r15d, 216(%rsp)
+// 	movq	%rbp, 264(%rsp)
+// 	cmpl	$64, %r15d
+// 	ja	.LBB0_60
+// 	cmpq	200(%rsp), %r14
+// 	jb	.LBB0_43
+// 	movl	%r15d, %edx
+// 	shrl	$3, %edx
+// 	subq	%rdx, %r14
+// 	movq	%r14, 224(%rsp)
+// 	andl	$7, %r15d
+// 	movl	%r15d, 216(%rsp)
+// 	movq	(%r14), %rdx
+// 	movq	%rdx, 208(%rsp)
+// 	movq	%rdx, 152(%rsp)
+// 	movq	%r14, 160(%rsp)
+// 	movl	%r15d, %esi
+// .LBB0_105:
+// 	movq	%rax, 88(%rsp)
+// 	movq	%rsi, 64(%rsp)
+// 	movq	%rcx, 128(%rsp)
+// 	movq	%rbx, 136(%rsp)
+// 	movq	%rax, 144(%rsp)
+// 	movq	40(%rsp), %rdi
+// 	leaq	(%rdi,%rcx), %r8
+// 	cmpq	168(%rsp), %r8
+// 	ja	.LBB0_47
+// 	leaq	(%rcx,%rbx), %r15
+// 	movq	72(%rsp), %r9
+// 	leaq	(%r9,%r15), %r10
+// 	cmpq	184(%rsp), %r10
+// 	ja	.LBB0_47
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%r9)
+// 	movq	%rax, %r10
+// 	negq	%r10
+// 	leaq	(%r9,%rcx), %r11
+// 	leaq	(%r11,%r10), %rdx
+// 	movq	%r11, %r14
+// 	subq	120(%rsp), %r14
+// 	cmpq	$16, %rcx
+// 	ja	.LBB0_51
+// 	movq	%rcx, 80(%rsp)
+// .LBB0_109:
+// 	movq	%r8, 40(%rsp)
+// 	movq	%rbx, %rcx
+// 	cmpq	%r14, %rax
+// 	jbe	.LBB0_113
+// 	movq	%r11, %rcx
+// 	subq	320(%rsp), %rcx
+// 	cmpq	%rcx, %rax
+// 	ja	.LBB0_135
+// 	subq	120(%rsp), %rdx
+// 	movq	336(%rsp), %rcx
+// 	leaq	(%rcx,%rdx), %r8
+// 	movq	%r14, 112(%rsp)
+// 	leaq	(%rdx,%rbx), %r14
+// 	testq	%r14, %r14
+// 	jle	.LBB0_45
+// 	negq	%rdx
+// 	movq	%rbx, 96(%rsp)
+// 	leaq	(%r11,%rdx), %rbx
+// 	movq	%r11, %rdi
+// 	movq	%r8, %rsi
+// 	vzeroupper
+// 	callq	memmove@PLT
+// 	movq	%r14, 136(%rsp)
+// 	movq	%rbx, %r11
+// 	movq	%r14, %rcx
+// 	movq	88(%rsp), %rax
+// 	movq	72(%rsp), %r9
+// 	movq	112(%rsp), %r14
+// 	movq	96(%rsp), %rbx
+// 	movq	64(%rsp), %rsi
+// 	movq	120(%rsp), %rdx
+// .LBB0_113:
+// 	cmpq	$15, %rax
+// 	jbe	.LBB0_55
+// 	vmovups	(%rdx), %xmm0
+// 	vmovups	%xmm0, (%r11)
+// 	cmpq	$17, %rcx
+// 	jl	.LBB0_117
+// 	addq	%r11, %rcx
+// 	addq	$32, %rdx
+// 	addq	$16, %r11
+// 	.p2align	4
+// .LBB0_116:
+// 	vmovups	-16(%rdx), %xmm0
+// 	vmovups	%xmm0, (%r11)
+// 	vmovups	(%rdx), %xmm0
+// 	vmovups	%xmm0, 16(%r11)
+// 	addq	$32, %r11
+// 	addq	$32, %rdx
+// 	cmpq	%rcx, %r11
+// 	jb	.LBB0_116
+// .LBB0_117:
+// 	cmpq	$-119, %r15
+// 	jb	.LBB0_88
+// 	movq	%r15, %rax
+// 	movq	368(%rsp), %rbp
+// 	movq	328(%rsp), %r12
+// 	movq	376(%rsp), %r13
+// 	movq	384(%rsp), %r15
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_119:
+// 	.cfi_def_cfa_offset 432
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_129
+// 	movl	%eax, %r10d
+// 	shrl	$3, %r10d
+// 	cmpq	%r10, %rdi
+// 	cmovlq	%rdi, %r10
+// 	leal	(,%r10,8), %edi
+// 	subl	%edi, %eax
+// 	movl	%r10d, %r10d
+// 	negq	%r10
+// 	leaq	(%r8,%r10), %rbx
+// 	movq	%rbx, 224(%rsp)
+// 	movl	%eax, 216(%rsp)
+// 	movq	%r14, 200(%rsp)
+// 	movq	(%rbx), %r14
+// 	movq	%r14, 208(%rsp)
+// 	movq	%rbx, %rdi
+// 	jmp	.LBB0_36
+// .LBB0_121:
+// 	movq	328(%rsp), %r11
+// 	subq	%rcx, %r11
+// 	je	.LBB0_130
+// 	movl	%eax, %edi
+// 	shrl	$3, %edi
+// 	movl	%eax, 368(%rsp)
+// 	movq	328(%rsp), %rax
+// 	movq	%rax, %r8
+// 	subq	%rdi, %r8
+// 	cmpq	%rcx, %r8
+// 	cmovbl	%r11d, %edi
+// 	leal	(,%rdi,8), %r8d
+// 	movq	%rax, %r11
+// 	movl	368(%rsp), %eax
+// 	subl	%r8d, %eax
+// 	negq	%rdi
+// 	leaq	(%r11,%rdi), %r14
+// 	movq	%r14, 224(%rsp)
+// 	movq	(%r14), %rbx
+// 	movq	%rbx, 208(%rsp)
+// 	movq	%r14, %rdi
+// 	movq	200(%rsp), %r8
+// 	jmp	.LBB0_39
+// .LBB0_123:
+// 	movq	328(%rsp), %rax
+// 	subq	%rcx, %rax
+// 	je	.LBB0_131
+// 	movl	%ebx, %edi
+// 	shrl	$3, %edi
+// 	movq	328(%rsp), %r11
+// 	movq	%r11, %r10
+// 	subq	%rdi, %r10
+// 	cmpq	%rcx, %r10
+// 	cmovbl	%eax, %edi
+// 	leal	(,%rdi,8), %eax
+// 	subl	%eax, %ebx
+// 	negq	%rdi
+// 	movq	%rbx, 64(%rsp)
+// 	leaq	(%r11,%rdi), %rbx
+// 	movq	%rbx, 224(%rsp)
+// 	movq	64(%rsp), %rax
+// 	movl	%eax, 216(%rsp)
+// 	movq	%r14, 328(%rsp)
+// 	movq	(%rbx), %r14
+// 	movq	%r14, 208(%rsp)
+// 	movq	%rbx, %rdi
+// 	movq	%r14, %rbx
+// 	movq	328(%rsp), %r14
+// 	jmp	.LBB0_42
+// .LBB0_125:
+// 	.cfi_offset %rbp, -64
+// 	.cfi_offset %r15, -48
+// 	.cfi_offset %r13, -56
+// 	.cfi_offset %r12, -104
+// 	movq	344(%rsp), %rcx
+// 	cmpq	160(%rsp), %rcx
+// 	jne	.LBB0_134
+// 	cmpl	$64, %esi
+// 	jne	.LBB0_133
+// 	movq	360(%rsp), %rcx
+// 	movl	%eax, 26684(%rcx)
+// 	movq	56(%rsp), %rax
+// 	movl	%eax, 26688(%rcx)
+// 	movl	52(%rsp), %eax
+// 	movl	%eax, 26692(%rcx)
+// 	movq	40(%rsp), %rsi
+// 	movq	%rsi, %rax
+// 	movq	%r15, %rcx
+// 	movq	368(%rsp), %rbp
+// 	movq	328(%rsp), %r12
+// 	movq	376(%rsp), %r13
+// 	movq	384(%rsp), %r15
+// 	movq	392(%rsp), %rsi
+// 	movq	352(%rsp), %rbx
+// 	movq	168(%rsp), %r14
+// 	jmp	.LBB0_9
+// .LBB0_128:
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
+// 	movq	$-20, %rax
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_129:
+// 	.cfi_def_cfa_offset 432
+// 	movq	%r14, 200(%rsp)
+// 	movq	%rcx, %rbx
+// 	movq	160(%rsp), %rdi
+// 	movq	152(%rsp), %r14
+// 	jmp	.LBB0_36
+// .LBB0_130:
+// 	movq	328(%rsp), %r14
+// 	movq	152(%rsp), %rbx
+// 	jmp	.LBB0_39
+// .LBB0_131:
+// 	movl	%ebx, %eax
+// 	movq	%r11, %rbx
+// 	jmp	.LBB0_42
+// .LBB0_132:
+// 	movq	%rdi, 360(%rsp)
+// 	jmp	.LBB0_31
+// .LBB0_133:
+// 	.cfi_offset %rbp, -64
+// 	.cfi_offset %r15, -48
+// 	.cfi_offset %r13, -56
+// 	.cfi_offset %r12, -104
+// 	movq	$-20, %rax
+// 	movq	368(%rsp), %rbp
+// 	movq	328(%rsp), %r12
+// 	movq	376(%rsp), %r13
+// 	movq	384(%rsp), %r15
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_134:
+// 	.cfi_def_cfa_offset 432
+// 	movq	$-20, %rax
+// 	movq	368(%rsp), %rbp
+// 	movq	328(%rsp), %r12
+// 	movq	376(%rsp), %r13
+// 	movq	384(%rsp), %r15
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_135:
+// 	.cfi_def_cfa_offset 432
+// 	movq	$-20, %rax
+// 	movq	368(%rsp), %rbp
+// 	movq	328(%rsp), %r12
+// 	movq	376(%rsp), %r13
+// 	movq	384(%rsp), %r15
+// 	addq	$408, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// .LBB0_136:
+// 	.cfi_def_cfa_offset 432
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
+// 	leaq	BIT_reloadDStream.zeroFilled(%rip), %rdi
+// 	movq	%rdi, 224(%rsp)
+// 	movq	%r14, 200(%rsp)
+// 	movq	%rdi, %rbx
+// 	movq	152(%rsp), %r14
+// 	jmp	.LBB0_36
+// .LBB0_137:
+// 	leaq	BIT_reloadDStream.zeroFilled(%rip), %rdi
+// 	movq	%rdi, 224(%rsp)
+// 	movq	%rdi, %r14
+// 	movq	200(%rsp), %r8
+// 	movq	152(%rsp), %rbx
+// 	jmp	.LBB0_39
+// .LBB0_138:
+// 	leaq	BIT_reloadDStream.zeroFilled(%rip), %rax
+// 	movq	%rax, 224(%rsp)
+// 	movq	%rax, %rdi
+// 	movl	%ebx, %eax
+// 	movq	%r11, %rbx
+// 	jmp	.LBB0_42
+// 	.cfi_endproc
+// .section	.rodata
+// .LJTI0_0_ZSTD_decompressSequences:
+// 	.long	.LBB0_20-.LJTI0_0_ZSTD_decompressSequences
+// 	.long	.LBB0_21-.LJTI0_0_ZSTD_decompressSequences
+// 	.long	.LBB0_22-.LJTI0_0_ZSTD_decompressSequences
+// 	.long	.LBB0_23-.LJTI0_0_ZSTD_decompressSequences
+// 	.long	.LBB0_24-.LJTI0_0_ZSTD_decompressSequences
+// 	.long	.LBB0_25-.LJTI0_0_ZSTD_decompressSequences
+// ```
