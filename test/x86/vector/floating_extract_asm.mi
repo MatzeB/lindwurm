@@ -222,10 +222,9 @@ func @integer_lane {
 // integer_lane:
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
+// 	movl	4(%rdi), %edi
 // 	movups	%xmm0, (%rsi)
-// 	psrldq	$4, %xmm0
-// 	movd	%xmm0, %eax
-// 	movl	%eax, (%rdx)
+// 	movl	%edi, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```

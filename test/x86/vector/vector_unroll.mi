@@ -63,7 +63,7 @@ func @gather_any {
 //     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %pointers, %11
 //     %13:llvm<ptr>, %14:state = g.load [align=8] %12, %0
-//     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %15:state = g.state_join %0:state, %2:state, %6:state, %10:state, %14:state
 //     %16:llvm<i32>, %17:state = g.load [align=4] %1, %15
 //     %18:llvm<i32>, %19:state = g.load [align=4] %5, %15
 //     %20:llvm<i32>, %21:state = g.load [align=4] %9, %15

@@ -39,3 +39,20 @@ define i64 @extra_lane_use(ptr %in, ptr %out) #0 {
   ret i64 %sum
 }
 attributes #0 = { "target-features"="+avx2" }
+
+; A pair that is computed, not loaded: its lanes have no bytes in memory to
+; load on their own (isel/extracted_lanes.py), and the two extensions share
+; one transfer of the pair to a general register.
+define void @signed_pair_sum(ptr %a, ptr %b, ptr %out) #0 {
+  %va = load <2 x i32>, ptr %a, align 1
+  %vb = load <2 x i32>, ptr %b, align 1
+  %v = add <2 x i32> %va, %vb
+  %lo = extractelement <2 x i32> %v, i32 0
+  %x = sext i32 %lo to i64
+  %hi = extractelement <2 x i32> %v, i32 1
+  %y = sext i32 %hi to i64
+  store i64 %x, ptr %out, align 1
+  %q = getelementptr i64, ptr %out, i64 1
+  store i64 %y, ptr %q, align 1
+  ret void
+}

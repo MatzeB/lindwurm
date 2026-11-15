@@ -368,6 +368,21 @@ of their own, as they read the products a vector `with.overflow` of words
 expands into; the narrowed truncations and the truncations as shuffles
 keep theirs, as the latter take the truncations the former make:
 
+- `extracted_lane_rule()` (`isel/extracted_lanes.py`), first of all: an
+  integer or pointer lane that an `extractelement` at a constant index
+  takes from a plain vector load, and that is read in the load's block,
+  becomes a scalar load of the lane's bytes at the state the vector load
+  read. That spares the move from a vector register to a general one in
+  front of scalar code, and the load can be its reader's memory operand.
+  LLVM does so where the extract is the load's only reader
+  (`scalarizeExtractedVectorLoad()`); here the vector load may have other
+  readers and stays for them, as for the pair of fields that SLP
+  vectorization loads once, guards with as scalars and computes with as a
+  vector (SIBsim4's `link_msps`, test/x86/vector/extracted_lanes.ll). A
+  lane read only in other blocks stays an extract, which placement sinks
+  to its reader; a load would stay and hold a register. The split loads
+  whose lanes are all extracted, which `_extract()` loads lane by lane
+  during legalization, are the case without other readers.
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin

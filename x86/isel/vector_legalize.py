@@ -13,6 +13,7 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.extracted_lanes import extracted_lane_rule
 from isel.generic_ext_ops import I_Gather
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.loaded_bytes import combine_loaded_bytes
@@ -1449,7 +1450,9 @@ def legalize_x86_vectors(
     parallel_loads: bool = True,
 ) -> bool:
     """Check vector features, then legalize the function's vectors with the
-    x86 policy (doc/vector_legalization.md): whole-vector zero tests become
+    x86 policy (doc/vector_legalization.md): integer lanes extracted from a
+    load in its block are loaded on their own (isel/extracted_lanes.py),
+    whole-vector zero tests become
     or-reductions compared with zero (x86/isel/zero_tests.py), complete
     byte reconstructions become native-order loads (isel/loaded_bytes.py), wide
     integers bitcast from vectors pairs of i64, shuffle chains of constants and
@@ -1466,6 +1469,7 @@ def legalize_x86_vectors(
     ctx = RewriteContext(function)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation)
+    expanded = _run_rules(ctx, extracted_lane_rule(parallel_loads)) or expanded
     expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
     expanded = lower_wide_integer_bitcasts(function) or expanded
     # One scan: a word product reads the shuffles composed before it, and a
