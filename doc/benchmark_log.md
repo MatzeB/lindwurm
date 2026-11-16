@@ -45,6 +45,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+
+## 2026-11-16 04:22 UTC: remote compilation through the yates mux
+
+Frozen main `7ddfaa09`, Intel laptop local Python 3.14.2 versus the user's
+ARM64 yates mux worker Python 3.13.15. Same compiler content hash and native
+x86-64 IR, six concurrent client jobs in both modes, default shared state.
+Counts only; no runtime timings. The user explicitly added Doom to zstd.
+
+| Suite | Uncached units per mode | Local compile wall | Remote compile wall |
+|---|---:|---:|---:|
+| zstd | 27 | 84.70s | 52.44s |
+| Doom | 63 | 21.91s | 13.31s |
+
+Wall spans first compile invocation to last return, excluding IR generation,
+linking, checks, profiling and cold revision preparation. One observed pair,
+not a repeated speedup study. The worker is warmed by a single-file check.
+All assembly bytes match: 108 zstd paths and 126 Doom paths. Complete ELF
+executables match too: 852,120 bytes for zstd, 572,832 for Doom, including
+symbols/build IDs. All six workload references pass in both modes.
+
+Process Ir agrees: zstd decompress 52,715,631,330, ref 49,486,764,232,
+test 5,668,505,142, train 17,205,921,196; Doom demos 11,296,997,951,
+fullscreen 12,800,376,424. Remote profiling reuses local cached counts
+because the binaries and inputs are identical, not independent re-profiles.
+No fallback or compile failure occurred. Single-file identity matches;
+deliberate mismatch is HTTP 409 even with local fallback enabled, and a
+compile error retains its diagnostic. Capacity/eviction were not tested.
+
+Evidence: `~/bench_reports_keep/codex2_remote_test/report.md`, the two
+`*-audit.json` files and the per-mode compilation records. No game source,
+IR or assembly is included in the report or commit. Existing yates mux at
+`http://yates.local:8765` is left running; the temporary owned server was
+stopped and its unused setup worktree removed.
+
 ## 2026-11-15 18:51 UTC: paq8p's spread between runs, and its timing enabled
 
 The base build of paq8p (main 9b78086c, the binary of the entry below at
