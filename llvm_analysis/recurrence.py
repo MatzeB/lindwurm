@@ -64,7 +64,7 @@ step never takes such a term. The design is in doc/strength_reduction.md.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -107,6 +107,13 @@ def wrap(value: int, bits: int) -> int:
     return value - (1 << bits) if value >> (bits - 1) else value
 
 
+# The forms below nest and share subterms, so a long chain of arithmetic is a
+# DAG whose tree is exponential in its depth. Each class therefore caches its
+# hash, the value the generated `__hash__` gives: that one walks the whole
+# tree on every call before Python 3.14, which caches tuple hashes. Equality
+# stays generated; tuple comparison skips identical shared subterms.
+
+
 @dataclass(slots=True, frozen=True)
 class Extended:
     """`value` sign- or zero-extended to `bits`: a term of its own. The
@@ -116,6 +123,14 @@ class Extended:
     value: Value | Linear
     signed: bool
     bits: int
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.value, self.signed, self.bits))
+            object.__setattr__(self, "_hash", value)
+        return value
 
 
 @dataclass(slots=True, frozen=True)
@@ -126,6 +141,14 @@ class Rec:
     header: BasicBlock
     start: Linear
     step: Linear
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.header, self.start, self.step))
+            object.__setattr__(self, "_hash", value)
+        return value
 
 
 @dataclass(slots=True, frozen=True)
@@ -135,6 +158,14 @@ class Quotient:
 
     numerator: Linear
     divisor: int
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.numerator, self.divisor))
+            object.__setattr__(self, "_hash", value)
+        return value
 
 
 @dataclass(slots=True, frozen=True)
@@ -146,6 +177,14 @@ class MinMax:
     kind: str
     bits: int
     operands: tuple[Linear, ...]
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.kind, self.bits, self.operands))
+            object.__setattr__(self, "_hash", value)
+        return value
 
 
 type Factor = Value | Extended | Quotient | MinMax | Linear
@@ -160,6 +199,14 @@ class Product:
 
     bits: int
     factors: tuple[Factor, ...]
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.bits, self.factors))
+            object.__setattr__(self, "_hash", value)
+        return value
 
 
 type Term = Value | Extended | Rec | Quotient | Product | MinMax
@@ -175,6 +222,14 @@ class Linear:
     bits: int
     constant: int = 0
     terms: tuple[tuple[Term, int], ...] = ()
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.bits, self.constant, self.terms))
+            object.__setattr__(self, "_hash", value)
+        return value
 
     def is_constant(self) -> bool:
         return not self.terms
@@ -192,6 +247,14 @@ class Expression:
     start: Linear
     step: Linear
     base: Value | None = None
+    _hash: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __hash__(self) -> int:
+        value = self._hash
+        if value is None:
+            value = hash((self.type, self.start, self.step, self.base))
+            object.__setattr__(self, "_hash", value)
+        return value
 
     def is_invariant(self) -> bool:
         return self.step.is_zero()
