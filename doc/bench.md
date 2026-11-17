@@ -1117,6 +1117,24 @@ once, as profiling does. The configurations of one program always follow
 each other: they share its run directory, and the first output is the
 reference of the others where the suite supplies none.
 
+Leave `-j` at its default, the number of CPUs; `-j 1` is never needed.
+
+- **Counting** (DynamoRIO, `-e ''`) takes no quiet machine, and runs for `-j`
+  programs at once give the same instruction counts as serial ones: the
+  main image's count is identical, and only the dynamic loader's and libc's
+  startup instructions differ, by a few, with where the process lands (a
+  performance or an efficiency core). Compare `profiles[].main` when totals
+  must be bit-identical. Every run registers itself in the shared
+  `DYNAMORIO_CONFIGDIR`; parallel runs do not clash there.
+- **Timing** never needs `-j 1` either: with anything to time, the runs of
+  programs are made one at a time whatever `-j` says, and each fresh
+  measurement also takes `perf.lock`. `-j` then bounds only the
+  compilation before the timing, and the profiling after it.
+- `perf.lock` serializes timing against timing in one state. It does not
+  keep other processes quiet: a second `bench.py`, a count run, a compile
+  or another agent's job still disturbs a measurement (see "CPU selection
+  and interference"), so timing keeps its quiet windows.
+
 A comparison of an experiment with its base costs least when:
 
 - the base is a checkout that stays as it is (`-c base=llpc:PATH`, a
