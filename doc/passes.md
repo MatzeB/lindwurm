@@ -288,6 +288,11 @@ The surrounding passes and callee-save value model make allocation tractable:
   block argument before computing the next one, and repairs flag lifetimes;
   the pressure scheduler (`scheduler/pressure.py`) then reorders that result
   by tracked liveness per register bank.
+- **Reassociation** (`ir_transform/reassociate.py`, LLVM's MachineCombiner
+  reassociation) swaps an operand of a sum with one of the sum feeding it,
+  `(a + b) + c` to `(a + c) + b`, where `b` is ready later and the chain to
+  the result gets shorter. It runs on the schedule and changes neither the
+  order nor the instructions (doc/reassociation.md).
 - **Callee-saved registers** arrive as fixed-register entry arguments and feed
   fixed-register operands on every return. They are ordinary SSA values: the
   allocator spills them under pressure, carries their stack slots across

@@ -1,0 +1,999 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Three BLAKE2b rounds per 128-byte block over 16 state and 16 message words,
+// every sum in the order (a + b) + m that leaves b, the end of the previous
+// step's chain, inside. Reassociation after scheduling turns them into
+// (a + m) + b, and the message words, which a store that may alias them keeps
+// in stack slots, are read by the addition (`addq N(%rsp)`) where the LEA's
+// result takes the other input's register (`_fold_allocated_reloads()`).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @blake2b_rounds(ptr, ptr, i64) #0
+declare i64 @llvm.fshl.i64(i64, i64, i64)
+attributes #0 = { "target-features"="+bmi2" }
+}
+g = import generic
+func @blake2b_rounds {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %v:llvm<ptr>, %m:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [120]
+    %scevgep:llvm<ptr> = g.ptr_add %m, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [24]
+    %6:llvm<i64> = g.iconst [32]
+    %7:llvm<i64> = g.iconst [40]
+    %8:llvm<i64> = g.iconst [48]
+    %9:llvm<i64> = g.iconst [56]
+    %10:llvm<i64> = g.iconst [64]
+    %11:llvm<i64> = g.iconst [72]
+    %12:llvm<i64> = g.iconst [80]
+    %13:llvm<i64> = g.iconst [88]
+    %14:llvm<i64> = g.iconst [96]
+    %15:llvm<i64> = g.iconst [104]
+    %16:llvm<i64> = g.iconst [112]
+    %17:llvm<i64> = g.iconst [-120]
+    %18:llvm<i64> = g.iconst [-112]
+    %19:llvm<i64> = g.iconst [-104]
+    %20:llvm<i64> = g.iconst [-96]
+    %21:llvm<i64> = g.iconst [-88]
+    %22:llvm<i64> = g.iconst [-80]
+    %23:llvm<i64> = g.iconst [-72]
+    %24:llvm<i64> = g.iconst [-64]
+    %25:llvm<i64> = g.iconst [-56]
+    %26:llvm<i64> = g.iconst [-48]
+    %27:llvm<i64> = g.iconst [-40]
+    %28:llvm<i64> = g.iconst [-32]
+    %29:llvm<i64> = g.iconst [-24]
+    %30:llvm<i64> = g.iconst [-16]
+    %31:llvm<i64> = g.iconst [-8]
+    %32:llvm<i64> = g.iconst [128]
+    %33:state = g.arbitrary_state
+    %34:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %scevgep, %2
+  ^loop(%35:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>):
+    %t2:llvm<i64>, %36:state = g.load [align=8] %v, %35
+    %t3:llvm<ptr> = g.ptr_add %v, %3
+    %t4:llvm<i64>, %37:state = g.load [align=8] %t3, %35
+    %t5:llvm<ptr> = g.ptr_add %v, %4
+    %t6:llvm<i64>, %38:state = g.load [align=8] %t5, %35
+    %t7:llvm<ptr> = g.ptr_add %v, %5
+    %t8:llvm<i64>, %39:state = g.load [align=8] %t7, %35
+    %t9:llvm<ptr> = g.ptr_add %v, %6
+    %t10:llvm<i64>, %40:state = g.load [align=8] %t9, %35
+    %t11:llvm<ptr> = g.ptr_add %v, %7
+    %t12:llvm<i64>, %41:state = g.load [align=8] %t11, %35
+    %t13:llvm<ptr> = g.ptr_add %v, %8
+    %t14:llvm<i64>, %42:state = g.load [align=8] %t13, %35
+    %t15:llvm<ptr> = g.ptr_add %v, %9
+    %t16:llvm<i64>, %43:state = g.load [align=8] %t15, %35
+    %t17:llvm<ptr> = g.ptr_add %v, %10
+    %t18:llvm<i64>, %44:state = g.load [align=8] %t17, %35
+    %t19:llvm<ptr> = g.ptr_add %v, %11
+    %t20:llvm<i64>, %45:state = g.load [align=8] %t19, %35
+    %t21:llvm<ptr> = g.ptr_add %v, %12
+    %t22:llvm<i64>, %46:state = g.load [align=8] %t21, %35
+    %t23:llvm<ptr> = g.ptr_add %v, %13
+    %t24:llvm<i64>, %47:state = g.load [align=8] %t23, %35
+    %t25:llvm<ptr> = g.ptr_add %v, %14
+    %t26:llvm<i64>, %48:state = g.load [align=8] %t25, %35
+    %t27:llvm<ptr> = g.ptr_add %v, %15
+    %t28:llvm<i64>, %49:state = g.load [align=8] %t27, %35
+    %t29:llvm<ptr> = g.ptr_add %v, %16
+    %t30:llvm<i64>, %50:state = g.load [align=8] %t29, %35
+    %t31:llvm<ptr> = g.ptr_add %v, %1
+    %t32:llvm<i64>, %51:state = g.load [align=8] %t31, %35
+    %scevgep16:llvm<ptr> = g.ptr_add %lsr.iv, %17
+    %t34:llvm<i64>, %52:state = g.load [align=8] %scevgep16, %35
+    %scevgep15:llvm<ptr> = g.ptr_add %lsr.iv, %18
+    %t36:llvm<i64>, %53:state = g.load [align=8] %scevgep15, %35
+    %scevgep14:llvm<ptr> = g.ptr_add %lsr.iv, %19
+    %t38:llvm<i64>, %54:state = g.load [align=8] %scevgep14, %35
+    %scevgep13:llvm<ptr> = g.ptr_add %lsr.iv, %20
+    %t40:llvm<i64>, %55:state = g.load [align=8] %scevgep13, %35
+    %scevgep12:llvm<ptr> = g.ptr_add %lsr.iv, %21
+    %t42:llvm<i64>, %56:state = g.load [align=8] %scevgep12, %35
+    %scevgep11:llvm<ptr> = g.ptr_add %lsr.iv, %22
+    %t44:llvm<i64>, %57:state = g.load [align=8] %scevgep11, %35
+    %scevgep10:llvm<ptr> = g.ptr_add %lsr.iv, %23
+    %t46:llvm<i64>, %58:state = g.load [align=8] %scevgep10, %35
+    %scevgep9:llvm<ptr> = g.ptr_add %lsr.iv, %24
+    %t48:llvm<i64>, %59:state = g.load [align=8] %scevgep9, %35
+    %scevgep8:llvm<ptr> = g.ptr_add %lsr.iv, %25
+    %t50:llvm<i64>, %60:state = g.load [align=8] %scevgep8, %35
+    %scevgep7:llvm<ptr> = g.ptr_add %lsr.iv, %26
+    %t52:llvm<i64>, %61:state = g.load [align=8] %scevgep7, %35
+    %scevgep6:llvm<ptr> = g.ptr_add %lsr.iv, %27
+    %t54:llvm<i64>, %62:state = g.load [align=8] %scevgep6, %35
+    %scevgep5:llvm<ptr> = g.ptr_add %lsr.iv, %28
+    %t56:llvm<i64>, %63:state = g.load [align=8] %scevgep5, %35
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv, %29
+    %t58:llvm<i64>, %64:state = g.load [align=8] %scevgep4, %35
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %30
+    %t60:llvm<i64>, %65:state = g.load [align=8] %scevgep3, %35
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %31
+    %t62:llvm<i64>, %66:state = g.load [align=8] %scevgep2, %35
+    %t64:llvm<i64>, %67:state = g.load [align=8] %lsr.iv, %35
+    %t65:llvm<ptr> = g.ptr_add %v, %32
+    %t66:llvm<i64>, %68:state = g.load [align=8] %t65, %35
+    %69:state = g.state_join %36:state, %37:state, %38:state, %39:state, %40:state, %41:state, %42:state, %43:state, %44:state, %45:state, %46:state, %47:state, %48:state, %49:state, %50:state, %51:state, %52:state, %53:state, %54:state, %55:state, %56:state, %57:state, %58:state, %59:state, %60:state, %61:state, %62:state, %63:state, %64:state, %65:state, %66:state, %67:state, %68:state
+    %t67:llvm<i64> = g.add %t66, %32
+    %70:state = g.store [align=8] %t67, %t65, %69
+    %t69:llvm<i64> = g.add %t2, %t10
+    %t70:llvm<i64> = g.add %t69, %t34
+    %t68:llvm<i64> = g.xor %t26, %t67
+    %t71:llvm<i64> = g.xor %t68, %t70
+    %t72:llvm<i64>, %71:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t71, %t71, %6, %33
+    %t73:llvm<i64> = g.add %t18, %t72
+    %t74:llvm<i64> = g.xor %t10, %t73
+    %t75:llvm<i64>, %72:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t74, %t74, %7, %33
+    %t76:llvm<i64> = g.add %t70, %t75
+    %t77:llvm<i64> = g.add %t76, %t36
+    %t83:llvm<i64> = g.add %t4, %t12
+    %t84:llvm<i64> = g.add %t83, %t38
+    %t85:llvm<i64> = g.xor %t28, %t84
+    %t86:llvm<i64>, %73:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t85, %t85, %6, %33
+    %t87:llvm<i64> = g.add %t20, %t86
+    %t88:llvm<i64> = g.xor %t12, %t87
+    %t89:llvm<i64>, %74:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t88, %t88, %7, %33
+    %t90:llvm<i64> = g.add %t84, %t89
+    %t91:llvm<i64> = g.add %t90, %t40
+    %t92:llvm<i64> = g.xor %t86, %t91
+    %t93:llvm<i64>, %75:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t92, %t92, %8, %33
+    %t94:llvm<i64> = g.add %t87, %t93
+    %t95:llvm<i64> = g.xor %t89, %t94
+    %t96:llvm<i64>, %76:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t95, %t95, %34, %33
+    %t125:llvm<i64> = g.add %t77, %t96
+    %t126:llvm<i64> = g.add %t125, %t50
+    %t97:llvm<i64> = g.add %t6, %t14
+    %t98:llvm<i64> = g.add %t97, %t42
+    %t99:llvm<i64> = g.xor %t30, %t98
+    %t100:llvm<i64>, %77:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t99, %t99, %6, %33
+    %t101:llvm<i64> = g.add %t22, %t100
+    %t102:llvm<i64> = g.xor %t14, %t101
+    %t103:llvm<i64>, %78:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t102, %t102, %7, %33
+    %t104:llvm<i64> = g.add %t98, %t103
+    %t105:llvm<i64> = g.add %t104, %t44
+    %t106:llvm<i64> = g.xor %t100, %t105
+    %t107:llvm<i64>, %79:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t106, %t106, %8, %33
+    %t108:llvm<i64> = g.add %t101, %t107
+    %t111:llvm<i64> = g.add %t8, %t16
+    %t112:llvm<i64> = g.add %t111, %t46
+    %t113:llvm<i64> = g.xor %t32, %t112
+    %t114:llvm<i64>, %80:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t113, %t113, %6, %33
+    %t115:llvm<i64> = g.add %t24, %t114
+    %t116:llvm<i64> = g.xor %t16, %t115
+    %t117:llvm<i64>, %81:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t116, %t116, %7, %33
+    %t118:llvm<i64> = g.add %t112, %t117
+    %t119:llvm<i64> = g.add %t118, %t48
+    %t120:llvm<i64> = g.xor %t114, %t119
+    %t121:llvm<i64>, %82:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t120, %t120, %8, %33
+    %t127:llvm<i64> = g.xor %t121, %t126
+    %t128:llvm<i64>, %83:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t127, %t127, %6, %33
+    %t129:llvm<i64> = g.add %t108, %t128
+    %t130:llvm<i64> = g.xor %t96, %t129
+    %t131:llvm<i64>, %84:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t130, %t130, %7, %33
+    %t132:llvm<i64> = g.add %t126, %t131
+    %t133:llvm<i64> = g.add %t132, %t52
+    %t78:llvm<i64> = g.xor %t72, %t77
+    %t79:llvm<i64>, %85:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t78, %t78, %8, %33
+    %t80:llvm<i64> = g.add %t73, %t79
+    %t81:llvm<i64> = g.xor %t75, %t80
+    %t82:llvm<i64>, %86:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t81, %t81, %34, %33
+    %t167:llvm<i64> = g.add %t119, %t82
+    %t168:llvm<i64> = g.add %t167, %t62
+    %t169:llvm<i64> = g.xor %t107, %t168
+    %t170:llvm<i64>, %87:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t169, %t169, %6, %33
+    %t171:llvm<i64> = g.add %t94, %t170
+    %t172:llvm<i64> = g.xor %t82, %t171
+    %t173:llvm<i64>, %88:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t172, %t172, %7, %33
+    %t174:llvm<i64> = g.add %t168, %t173
+    %t175:llvm<i64> = g.add %t174, %t64
+    %t176:llvm<i64> = g.xor %t170, %t175
+    %t177:llvm<i64>, %89:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t176, %t176, %8, %33
+    %t178:llvm<i64> = g.add %t171, %t177
+    %t179:llvm<i64> = g.xor %t173, %t178
+    %t180:llvm<i64>, %90:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t179, %t179, %34, %33
+    %t181:llvm<i64> = g.add %t133, %t180
+    %t182:llvm<i64> = g.add %t181, %t62
+    %t122:llvm<i64> = g.add %t115, %t121
+    %t123:llvm<i64> = g.xor %t117, %t122
+    %t124:llvm<i64>, %91:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t123, %t123, %34, %33
+    %t153:llvm<i64> = g.add %t105, %t124
+    %t154:llvm<i64> = g.add %t153, %t58
+    %t155:llvm<i64> = g.xor %t93, %t154
+    %t156:llvm<i64>, %92:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t155, %t155, %6, %33
+    %t157:llvm<i64> = g.add %t80, %t156
+    %t158:llvm<i64> = g.xor %t124, %t157
+    %t159:llvm<i64>, %93:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t158, %t158, %7, %33
+    %t160:llvm<i64> = g.add %t154, %t159
+    %t161:llvm<i64> = g.add %t160, %t60
+    %t162:llvm<i64> = g.xor %t156, %t161
+    %t163:llvm<i64>, %94:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t162, %t162, %8, %33
+    %t164:llvm<i64> = g.add %t157, %t163
+    %t109:llvm<i64> = g.xor %t103, %t108
+    %t110:llvm<i64>, %95:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t109, %t109, %34, %33
+    %t139:llvm<i64> = g.add %t91, %t110
+    %t140:llvm<i64> = g.add %t139, %t54
+    %t141:llvm<i64> = g.xor %t79, %t140
+    %t142:llvm<i64>, %96:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t141, %t141, %6, %33
+    %t143:llvm<i64> = g.add %t122, %t142
+    %t144:llvm<i64> = g.xor %t110, %t143
+    %t145:llvm<i64>, %97:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t144, %t144, %7, %33
+    %t146:llvm<i64> = g.add %t140, %t145
+    %t147:llvm<i64> = g.add %t146, %t56
+    %t148:llvm<i64> = g.xor %t142, %t147
+    %t149:llvm<i64>, %98:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t148, %t148, %8, %33
+    %t183:llvm<i64> = g.xor %t149, %t182
+    %t184:llvm<i64>, %99:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t183, %t183, %6, %33
+    %t185:llvm<i64> = g.add %t164, %t184
+    %t186:llvm<i64> = g.xor %t180, %t185
+    %t187:llvm<i64>, %100:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t186, %t186, %7, %33
+    %t188:llvm<i64> = g.add %t182, %t187
+    %t189:llvm<i64> = g.add %t188, %t54
+    %t134:llvm<i64> = g.xor %t128, %t133
+    %t135:llvm<i64>, %101:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t134, %t134, %8, %33
+    %t136:llvm<i64> = g.add %t129, %t135
+    %t137:llvm<i64> = g.xor %t131, %t136
+    %t138:llvm<i64>, %102:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t137, %t137, %34, %33
+    %t195:llvm<i64> = g.add %t147, %t138
+    %t196:llvm<i64> = g.add %t195, %t42
+    %t197:llvm<i64> = g.xor %t163, %t196
+    %t198:llvm<i64>, %103:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t197, %t197, %6, %33
+    %t199:llvm<i64> = g.add %t178, %t198
+    %t200:llvm<i64> = g.xor %t138, %t199
+    %t201:llvm<i64>, %104:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t200, %t200, %7, %33
+    %t202:llvm<i64> = g.add %t196, %t201
+    %t203:llvm<i64> = g.add %t202, %t50
+    %t204:llvm<i64> = g.xor %t198, %t203
+    %t205:llvm<i64>, %105:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t204, %t204, %8, %33
+    %t206:llvm<i64> = g.add %t199, %t205
+    %t207:llvm<i64> = g.xor %t201, %t206
+    %t208:llvm<i64>, %106:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t207, %t207, %34, %33
+    %t237:llvm<i64> = g.add %t189, %t208
+    %t238:llvm<i64> = g.add %t237, %t36
+    %t150:llvm<i64> = g.add %t143, %t149
+    %t151:llvm<i64> = g.xor %t145, %t150
+    %t152:llvm<i64>, %107:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t151, %t151, %34, %33
+    %t209:llvm<i64> = g.add %t161, %t152
+    %t210:llvm<i64> = g.add %t209, %t52
+    %t211:llvm<i64> = g.xor %t177, %t210
+    %t212:llvm<i64>, %108:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t211, %t211, %6, %33
+    %t213:llvm<i64> = g.add %t136, %t212
+    %t214:llvm<i64> = g.xor %t152, %t213
+    %t215:llvm<i64>, %109:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t214, %t214, %7, %33
+    %t216:llvm<i64> = g.add %t210, %t215
+    %t217:llvm<i64> = g.add %t216, %t64
+    %t218:llvm<i64> = g.xor %t212, %t217
+    %t219:llvm<i64>, %110:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t218, %t218, %8, %33
+    %t220:llvm<i64> = g.add %t213, %t219
+    %t165:llvm<i64> = g.xor %t159, %t164
+    %t166:llvm<i64>, %111:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t165, %t165, %34, %33
+    %t223:llvm<i64> = g.add %t175, %t166
+    %t224:llvm<i64> = g.add %t223, %t60
+    %t225:llvm<i64> = g.xor %t135, %t224
+    %t226:llvm<i64>, %112:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t225, %t225, %6, %33
+    %t227:llvm<i64> = g.add %t150, %t226
+    %t228:llvm<i64> = g.xor %t166, %t227
+    %t229:llvm<i64>, %113:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t228, %t228, %7, %33
+    %t230:llvm<i64> = g.add %t224, %t229
+    %t231:llvm<i64> = g.add %t230, %t46
+    %t232:llvm<i64> = g.xor %t226, %t231
+    %t233:llvm<i64>, %114:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t232, %t232, %8, %33
+    %t239:llvm<i64> = g.xor %t233, %t238
+    %t240:llvm<i64>, %115:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t239, %t239, %6, %33
+    %t241:llvm<i64> = g.add %t220, %t240
+    %t242:llvm<i64> = g.xor %t208, %t241
+    %t243:llvm<i64>, %116:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t242, %t242, %7, %33
+    %t244:llvm<i64> = g.add %t238, %t243
+    %t245:llvm<i64> = g.add %t244, %t58
+    %t190:llvm<i64> = g.xor %t184, %t189
+    %t191:llvm<i64>, %117:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t190, %t190, %8, %33
+    %t192:llvm<i64> = g.add %t185, %t191
+    %t193:llvm<i64> = g.xor %t187, %t192
+    %t194:llvm<i64>, %118:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t193, %t193, %34, %33
+    %t279:llvm<i64> = g.add %t231, %t194
+    %t280:llvm<i64> = g.add %t279, %t44
+    %t281:llvm<i64> = g.xor %t219, %t280
+    %t282:llvm<i64>, %119:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t281, %t281, %6, %33
+    %t283:llvm<i64> = g.add %t206, %t282
+    %t284:llvm<i64> = g.xor %t194, %t283
+    %t285:llvm<i64>, %120:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t284, %t284, %7, %33
+    %t286:llvm<i64> = g.add %t280, %t285
+    %t287:llvm<i64> = g.add %t286, %t40
+    %t288:llvm<i64> = g.xor %t282, %t287
+    %t289:llvm<i64>, %121:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t288, %t288, %8, %33
+    %t290:llvm<i64> = g.add %t283, %t289
+    %t291:llvm<i64> = g.xor %t285, %t290
+    %t292:llvm<i64>, %122:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t291, %t291, %34, %33
+    %t293:llvm<i64> = g.add %t245, %t292
+    %t294:llvm<i64> = g.add %t293, %t56
+    %t234:llvm<i64> = g.add %t227, %t233
+    %t235:llvm<i64> = g.xor %t229, %t234
+    %t236:llvm<i64>, %123:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t235, %t235, %34, %33
+    %t265:llvm<i64> = g.add %t217, %t236
+    %t266:llvm<i64> = g.add %t265, %t56
+    %t267:llvm<i64> = g.xor %t205, %t266
+    %t268:llvm<i64>, %124:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t267, %t267, %6, %33
+    %t269:llvm<i64> = g.add %t192, %t268
+    %t270:llvm<i64> = g.xor %t236, %t269
+    %t271:llvm<i64>, %125:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t270, %t270, %7, %33
+    %t272:llvm<i64> = g.add %t266, %t271
+    %t273:llvm<i64> = g.add %t272, %t48
+    %t274:llvm<i64> = g.xor %t268, %t273
+    %t275:llvm<i64>, %126:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t274, %t274, %8, %33
+    %t276:llvm<i64> = g.add %t269, %t275
+    %t221:llvm<i64> = g.xor %t215, %t220
+    %t222:llvm<i64>, %127:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t221, %t221, %34, %33
+    %t251:llvm<i64> = g.add %t203, %t222
+    %t252:llvm<i64> = g.add %t251, %t34
+    %t253:llvm<i64> = g.xor %t191, %t252
+    %t254:llvm<i64>, %128:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t253, %t253, %6, %33
+    %t255:llvm<i64> = g.add %t234, %t254
+    %t256:llvm<i64> = g.xor %t222, %t255
+    %t257:llvm<i64>, %129:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t256, %t256, %7, %33
+    %t258:llvm<i64> = g.add %t252, %t257
+    %t259:llvm<i64> = g.add %t258, %t38
+    %t260:llvm<i64> = g.xor %t254, %t259
+    %t261:llvm<i64>, %130:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t260, %t260, %8, %33
+    %t295:llvm<i64> = g.xor %t261, %t294
+    %t296:llvm<i64>, %131:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t295, %t295, %6, %33
+    %t297:llvm<i64> = g.add %t276, %t296
+    %t298:llvm<i64> = g.xor %t292, %t297
+    %t299:llvm<i64>, %132:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t298, %t298, %7, %33
+    %t300:llvm<i64> = g.add %t294, %t299
+    %t301:llvm<i64> = g.add %t300, %t50
+    %t246:llvm<i64> = g.xor %t240, %t245
+    %t247:llvm<i64>, %133:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t246, %t246, %8, %33
+    %t248:llvm<i64> = g.add %t241, %t247
+    %t249:llvm<i64> = g.xor %t243, %t248
+    %t250:llvm<i64>, %134:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t249, %t249, %34, %33
+    %t307:llvm<i64> = g.add %t259, %t250
+    %t308:llvm<i64> = g.add %t307, %t58
+    %t309:llvm<i64> = g.xor %t275, %t308
+    %t310:llvm<i64>, %135:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t309, %t309, %6, %33
+    %t311:llvm<i64> = g.add %t290, %t310
+    %t312:llvm<i64> = g.xor %t250, %t311
+    %t313:llvm<i64>, %136:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t312, %t312, %7, %33
+    %t314:llvm<i64> = g.add %t308, %t313
+    %t315:llvm<i64> = g.add %t314, %t34
+    %t316:llvm<i64> = g.xor %t310, %t315
+    %t317:llvm<i64>, %137:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t316, %t316, %8, %33
+    %t318:llvm<i64> = g.add %t311, %t317
+    %t319:llvm<i64> = g.xor %t313, %t318
+    %t320:llvm<i64>, %138:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t319, %t319, %34, %33
+    %t349:llvm<i64> = g.add %t301, %t320
+    %t350:llvm<i64> = g.add %t349, %t54
+    %t262:llvm<i64> = g.add %t255, %t261
+    %t263:llvm<i64> = g.xor %t257, %t262
+    %t264:llvm<i64>, %139:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t263, %t263, %34, %33
+    %t321:llvm<i64> = g.add %t273, %t264
+    %t322:llvm<i64> = g.add %t321, %t44
+    %t323:llvm<i64> = g.xor %t289, %t322
+    %t324:llvm<i64>, %140:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t323, %t323, %6, %33
+    %t325:llvm<i64> = g.add %t248, %t324
+    %t326:llvm<i64> = g.xor %t264, %t325
+    %t327:llvm<i64>, %141:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t326, %t326, %7, %33
+    %t328:llvm<i64> = g.add %t322, %t327
+    %t329:llvm<i64> = g.add %t328, %t38
+    %t330:llvm<i64> = g.xor %t324, %t329
+    %t331:llvm<i64>, %142:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t330, %t330, %8, %33
+    %t332:llvm<i64> = g.add %t325, %t331
+    %t277:llvm<i64> = g.xor %t271, %t276
+    %t278:llvm<i64>, %143:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t277, %t277, %34, %33
+    %t335:llvm<i64> = g.add %t287, %t278
+    %t336:llvm<i64> = g.add %t335, %t64
+    %t337:llvm<i64> = g.xor %t247, %t336
+    %t338:llvm<i64>, %144:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t337, %t337, %6, %33
+    %t339:llvm<i64> = g.add %t262, %t338
+    %t340:llvm<i64> = g.xor %t278, %t339
+    %t341:llvm<i64>, %145:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t340, %t340, %7, %33
+    %t342:llvm<i64> = g.add %t336, %t341
+    %t343:llvm<i64> = g.add %t342, %t60
+    %t344:llvm<i64> = g.xor %t338, %t343
+    %t345:llvm<i64>, %146:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t344, %t344, %8, %33
+    %t351:llvm<i64> = g.xor %t345, %t350
+    %t352:llvm<i64>, %147:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t351, %t351, %6, %33
+    %t353:llvm<i64> = g.add %t332, %t352
+    %t354:llvm<i64> = g.xor %t320, %t353
+    %t355:llvm<i64>, %148:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t354, %t354, %7, %33
+    %t356:llvm<i64> = g.add %t350, %t355
+    %t357:llvm<i64> = g.add %t356, %t62
+    %149:state = g.store [align=8] %t357, %v, %70
+    %t333:llvm<i64> = g.xor %t327, %t332
+    %t334:llvm<i64>, %150:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t333, %t333, %34, %33
+    %t363:llvm<i64> = g.add %t315, %t334
+    %t364:llvm<i64> = g.add %t363, %t40
+    %t346:llvm<i64> = g.add %t339, %t345
+    %t302:llvm<i64> = g.xor %t296, %t301
+    %t303:llvm<i64>, %151:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t302, %t302, %8, %33
+    %t365:llvm<i64> = g.xor %t303, %t364
+    %t366:llvm<i64>, %152:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t365, %t365, %6, %33
+    %t367:llvm<i64> = g.add %t346, %t366
+    %t368:llvm<i64> = g.xor %t334, %t367
+    %t369:llvm<i64>, %153:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t368, %t368, %7, %33
+    %t370:llvm<i64> = g.add %t364, %t369
+    %t371:llvm<i64> = g.add %t370, %t46
+    %t406:llvm<ptr> = g.ptr_add %v, %3
+    %154:state = g.store [align=8] %t371, %t406, %149
+    %t347:llvm<i64> = g.xor %t341, %t346
+    %t348:llvm<i64>, %155:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t347, %t347, %34, %33
+    %t377:llvm<i64> = g.add %t329, %t348
+    %t378:llvm<i64> = g.add %t377, %t48
+    %t304:llvm<i64> = g.add %t297, %t303
+    %t379:llvm<i64> = g.xor %t317, %t378
+    %t380:llvm<i64>, %156:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t379, %t379, %6, %33
+    %t381:llvm<i64> = g.add %t304, %t380
+    %t382:llvm<i64> = g.xor %t348, %t381
+    %t383:llvm<i64>, %157:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t382, %t382, %7, %33
+    %t384:llvm<i64> = g.add %t378, %t383
+    %t385:llvm<i64> = g.add %t384, %t36
+    %t407:llvm<ptr> = g.ptr_add %v, %4
+    %158:state = g.store [align=8] %t385, %t407, %154
+    %t305:llvm<i64> = g.xor %t299, %t304
+    %t306:llvm<i64>, %159:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t305, %t305, %34, %33
+    %t391:llvm<i64> = g.add %t343, %t306
+    %t392:llvm<i64> = g.add %t391, %t52
+    %t393:llvm<i64> = g.xor %t331, %t392
+    %t394:llvm<i64>, %160:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t393, %t393, %6, %33
+    %t395:llvm<i64> = g.add %t318, %t394
+    %t396:llvm<i64> = g.xor %t306, %t395
+    %t397:llvm<i64>, %161:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t396, %t396, %7, %33
+    %t398:llvm<i64> = g.add %t392, %t397
+    %t399:llvm<i64> = g.add %t398, %t42
+    %t408:llvm<ptr> = g.ptr_add %v, %5
+    %162:state = g.store [align=8] %t399, %t408, %158
+    %t400:llvm<i64> = g.xor %t394, %t399
+    %t401:llvm<i64>, %163:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t400, %t400, %8, %33
+    %t402:llvm<i64> = g.add %t395, %t401
+    %t403:llvm<i64> = g.xor %t397, %t402
+    %t404:llvm<i64>, %164:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t403, %t403, %34, %33
+    %t409:llvm<ptr> = g.ptr_add %v, %6
+    %165:state = g.store [align=8] %t404, %t409, %162
+    %t358:llvm<i64> = g.xor %t352, %t357
+    %t359:llvm<i64>, %166:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t358, %t358, %8, %33
+    %t360:llvm<i64> = g.add %t353, %t359
+    %t361:llvm<i64> = g.xor %t355, %t360
+    %t362:llvm<i64>, %167:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t361, %t361, %34, %33
+    %t410:llvm<ptr> = g.ptr_add %v, %7
+    %168:state = g.store [align=8] %t362, %t410, %165
+    %t372:llvm<i64> = g.xor %t366, %t371
+    %t373:llvm<i64>, %169:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t372, %t372, %8, %33
+    %t374:llvm<i64> = g.add %t367, %t373
+    %t375:llvm<i64> = g.xor %t369, %t374
+    %t376:llvm<i64>, %170:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t375, %t375, %34, %33
+    %t411:llvm<ptr> = g.ptr_add %v, %8
+    %171:state = g.store [align=8] %t376, %t411, %168
+    %t386:llvm<i64> = g.xor %t380, %t385
+    %t387:llvm<i64>, %172:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t386, %t386, %8, %33
+    %t388:llvm<i64> = g.add %t381, %t387
+    %t389:llvm<i64> = g.xor %t383, %t388
+    %t390:llvm<i64>, %173:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %t389, %t389, %34, %33
+    %t412:llvm<ptr> = g.ptr_add %v, %9
+    %174:state = g.store [align=8] %t390, %t412, %171
+    %t413:llvm<ptr> = g.ptr_add %v, %10
+    %175:state = g.store [align=8] %t388, %t413, %174
+    %t414:llvm<ptr> = g.ptr_add %v, %11
+    %176:state = g.store [align=8] %t402, %t414, %175
+    %t415:llvm<ptr> = g.ptr_add %v, %12
+    %177:state = g.store [align=8] %t360, %t415, %176
+    %t416:llvm<ptr> = g.ptr_add %v, %13
+    %178:state = g.store [align=8] %t374, %t416, %177
+    %t417:llvm<ptr> = g.ptr_add %v, %14
+    %179:state = g.store [align=8] %t373, %t417, %178
+    %t418:llvm<ptr> = g.ptr_add %v, %15
+    %180:state = g.store [align=8] %t387, %t418, %179
+    %t419:llvm<ptr> = g.ptr_add %v, %16
+    %181:state = g.store [align=8] %t401, %t419, %180
+    %t420:llvm<ptr> = g.ptr_add %v, %1
+    %182:state = g.store [align=8] %t359, %t420, %181
+    %i.next:llvm<i64> = g.add %i, %34
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %32
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %182, %scevgep1, %i.next
+    > ^exit %182
+  ^exit(%183:state):
+    g.return
+    > ^abi_exit %183
+  ^abi_exit(%184:state):
+}
+// ```output
+// blake2b_rounds:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	subq	$184, %rsp
+// 	.cfi_def_cfa_offset 240
+// 	movq	%rdi, 24(%rsp)
+// 	movq	%rdx, 176(%rsp)
+// 	addq	$120, %rsi
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	168(%rsp), %rcx
+// 	leaq	128(%rcx), %rsi
+// 	movq	%rdx, %rdi
+// .LBB0_2:
+// 	movq	128(%rdi), %rcx
+// 	addq	$128, %rcx
+// 	movq	32(%rdi), %r8
+// 	movq	%r8, %r9
+// 	addq	(%rdi), %r9
+// 	movq	-120(%rsi), %r10
+// 	addq	%r10, %r9
+// 	movq	%rcx, %r11
+// 	xorq	96(%rdi), %r11
+// 	xorq	%r9, %r11
+// 	rorxq	$32, %r11, %r11
+// 	movq	%r11, %rbx
+// 	addq	64(%rdi), %rbx
+// 	xorq	%rbx, %r8
+// 	rorxq	$24, %r8, %r8
+// 	movq	-112(%rsi), %r14
+// 	addq	%r14, %r9
+// 	addq	%r8, %r9
+// 	xorq	%r9, %r11
+// 	rorxq	$16, %r11, %r11
+// 	addq	%r11, %rbx
+// 	xorq	%rbx, %r8
+// 	rorxq	$63, %r8, %r8
+// 	movq	56(%rdi), %r15
+// 	movq	%r15, %r12
+// 	addq	24(%rdi), %r12
+// 	movq	-72(%rsi), %r13
+// 	addq	%r13, %r12
+// 	movq	%r12, %rbp
+// 	xorq	120(%rdi), %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	movq	%rbp, %rdx
+// 	addq	88(%rdi), %rdx
+// 	xorq	%rdx, %r15
+// 	rorxq	$24, %r15, %r15
+// 	movq	-64(%rsi), %rdi
+// 	addq	%rdi, %r12
+// 	addq	%r15, %r12
+// 	xorq	%r12, %rbp
+// 	addq	%r8, %r12
+// 	movq	%rax, 152(%rsp)
+// 	movq	24(%rsp), %rax
+// 	movq	%rcx, 64(%rsp)
+// 	movq	48(%rax), %rcx
+// 	movq	%r10, 32(%rsp)
+// 	movq	%rcx, %r10
+// 	addq	16(%rax), %r10
+// 	movq	-88(%rsi), %rax
+// 	addq	%rax, %r10
+// 	movq	%r14, 88(%rsp)
+// 	movq	%r10, %r14
+// 	movq	%rdi, 96(%rsp)
+// 	movq	24(%rsp), %rdi
+// 	xorq	112(%rdi), %r14
+// 	rorxq	$32, %r14, %r14
+// 	movq	%rax, 104(%rsp)
+// 	movq	%r14, %rax
+// 	addq	80(%rdi), %rax
+// 	xorq	%rax, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	movq	-80(%rsi), %rdi
+// 	addq	%rdi, %r10
+// 	addq	%rcx, %r10
+// 	xorq	%r10, %r14
+// 	rorxq	$16, %r14, %r14
+// 	addq	%r14, %rax
+// 	movq	%rdi, 40(%rsp)
+// 	movq	-8(%rsi), %rdi
+// 	addq	%rdi, %r12
+// 	xorq	%r12, %r14
+// 	rorxq	$32, %r14, %r14
+// 	movq	%r13, 112(%rsp)
+// 	movq	24(%rsp), %r13
+// 	movq	%rbx, 48(%rsp)
+// 	movq	40(%r13), %rbx
+// 	movq	%r10, 56(%rsp)
+// 	movq	%rbx, %r10
+// 	addq	8(%r13), %r10
+// 	movq	-104(%rsi), %r13
+// 	addq	%r13, %r10
+// 	movq	%r13, 120(%rsp)
+// 	movq	%r10, %r13
+// 	movq	%r11, 8(%rsp)
+// 	movq	24(%rsp), %r11
+// 	xorq	104(%r11), %r13
+// 	rorxq	$32, %r13, %r13
+// 	movq	%r15, (%rsp)
+// 	movq	%r13, %r15
+// 	addq	72(%r11), %r15
+// 	xorq	%r15, %rbx
+// 	rorxq	$24, %rbx, %rbx
+// 	movq	-96(%rsi), %r11
+// 	addq	%r11, %r10
+// 	addq	%rbx, %r10
+// 	xorq	%r10, %r13
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %r15
+// 	xorq	%r15, %rbx
+// 	addq	%r14, %r15
+// 	xorq	%r15, %r8
+// 	rorxq	$24, %r8, %r8
+// 	rorxq	$63, %rbx, %rbx
+// 	movq	%r11, 128(%rsp)
+// 	movq	(%rsi), %r11
+// 	addq	%r11, %r12
+// 	addq	%r8, %r12
+// 	xorq	%r12, %r14
+// 	rorxq	$16, %r14, %r14
+// 	addq	%r14, %r15
+// 	xorq	%r15, %r8
+// 	rorxq	$63, %r8, %r8
+// 	rorxq	$16, %rbp, %rbp
+// 	addq	%rbp, %rdx
+// 	movq	%r15, 16(%rsp)
+// 	movq	-56(%rsi), %r15
+// 	addq	%r15, %r9
+// 	addq	%rbx, %r9
+// 	xorq	%r9, %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	xorq	%rax, %rcx
+// 	addq	%rbp, %rax
+// 	xorq	%rax, %rbx
+// 	rorxq	$24, %rbx, %rbx
+// 	rorxq	$63, %rcx, %rcx
+// 	movq	%r15, 136(%rsp)
+// 	movq	-48(%rsi), %r15
+// 	addq	%r15, %r9
+// 	addq	%rbx, %r9
+// 	xorq	%r9, %rbp
+// 	addq	%rdi, %r9
+// 	addq	%r8, %r9
+// 	movq	%rdi, 160(%rsp)
+// 	movq	(%rsp), %rdi
+// 	xorq	%rdx, %rdi
+// 	movq	%r11, (%rsp)
+// 	movq	-40(%rsi), %r11
+// 	addq	%r11, %r10
+// 	addq	%rcx, %r10
+// 	movq	%rbx, 72(%rsp)
+// 	movq	8(%rsp), %rbx
+// 	xorq	%r10, %rbx
+// 	rorxq	$32, %rbx, %rbx
+// 	addq	%rbx, %rdx
+// 	xorq	%rdx, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	movq	%r14, 8(%rsp)
+// 	movq	-32(%rsi), %r14
+// 	addq	%r14, %r10
+// 	addq	%rcx, %r10
+// 	xorq	%r10, %rbx
+// 	rorxq	$16, %rbx, %rbx
+// 	addq	%rbx, %rdx
+// 	xorq	%r9, %rbx
+// 	rorxq	$32, %rbx, %rbx
+// 	rorxq	$63, %rdi, %rdi
+// 	movq	%r14, 144(%rsp)
+// 	movq	-24(%rsi), %r14
+// 	movq	%r10, 80(%rsp)
+// 	movq	56(%rsp), %r10
+// 	addq	%r14, %r10
+// 	addq	%rdi, %r10
+// 	xorq	%r10, %r13
+// 	rorxq	$32, %r13, %r13
+// 	movq	%r14, 56(%rsp)
+// 	movq	48(%rsp), %r14
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	rorxq	$24, %rdi, %rdi
+// 	movq	%r15, 48(%rsp)
+// 	movq	-16(%rsi), %r15
+// 	addq	%r15, %r10
+// 	addq	%rdi, %r10
+// 	xorq	%r10, %r13
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	addq	%rbx, %r14
+// 	xorq	%r14, %r8
+// 	rorxq	$24, %r8, %r8
+// 	addq	%r11, %r9
+// 	addq	%r8, %r9
+// 	xorq	%r9, %rbx
+// 	rorxq	$16, %rbx, %rbx
+// 	addq	%rbx, %r14
+// 	xorq	%r14, %r8
+// 	rorxq	$63, %r8, %r8
+// 	rorxq	$63, %rdi, %rdi
+// 	addq	%r15, %r12
+// 	addq	%rdi, %r12
+// 	rorxq	$16, %rbp, %rbp
+// 	addq	%rbp, %rax
+// 	xorq	%r12, %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	xorq	%rdx, %rcx
+// 	addq	%rbp, %rdx
+// 	xorq	%rdx, %rdi
+// 	rorxq	$24, %rdi, %rdi
+// 	movq	%rsi, 168(%rsp)
+// 	addq	112(%rsp), %r12
+// 	addq	%rdi, %r12
+// 	xorq	%r12, %rbp
+// 	addq	40(%rsp), %r12
+// 	addq	%r8, %r12
+// 	rorxq	$63, %rcx, %rcx
+// 	addq	48(%rsp), %r10
+// 	addq	%rcx, %r10
+// 	movq	8(%rsp), %rsi
+// 	xorq	%r10, %rsi
+// 	rorxq	$32, %rsi, %rsi
+// 	movq	%r11, 8(%rsp)
+// 	movq	72(%rsp), %r11
+// 	xorq	%rax, %r11
+// 	addq	%rsi, %rax
+// 	xorq	%rax, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	movq	%r15, 72(%rsp)
+// 	addq	(%rsp), %r10
+// 	addq	%rcx, %r10
+// 	xorq	%r10, %rsi
+// 	rorxq	$16, %rsi, %rsi
+// 	addq	%rsi, %rax
+// 	xorq	%r12, %rsi
+// 	rorxq	$32, %rsi, %rsi
+// 	rorxq	$63, %r11, %r11
+// 	movq	80(%rsp), %r15
+// 	movq	%rbx, 80(%rsp)
+// 	addq	104(%rsp), %r15
+// 	addq	%r11, %r15
+// 	xorq	%r15, %r13
+// 	rorxq	$32, %r13, %r13
+// 	movq	16(%rsp), %rbx
+// 	addq	%r13, %rbx
+// 	xorq	%rbx, %r11
+// 	rorxq	$24, %r11, %r11
+// 	movq	%rax, 16(%rsp)
+// 	addq	136(%rsp), %r15
+// 	addq	%r11, %r15
+// 	xorq	%r15, %r13
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %rbx
+// 	xorq	%rbx, %r11
+// 	addq	%rsi, %rbx
+// 	xorq	%rbx, %r8
+// 	rorxq	$24, %r8, %r8
+// 	addq	128(%rsp), %r12
+// 	addq	%r8, %r12
+// 	xorq	%r12, %rsi
+// 	rorxq	$16, %rbp, %rbp
+// 	addq	%rbp, %rdx
+// 	xorq	%rdx, %rdi
+// 	rorxq	$63, %rdi, %rdi
+// 	addq	144(%rsp), %r10
+// 	addq	%rdi, %r10
+// 	xorq	%r10, %r13
+// 	rorxq	$32, %r13, %r13
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	rorxq	$24, %rdi, %rdi
+// 	addq	96(%rsp), %r10
+// 	addq	%rdi, %r10
+// 	xorq	%r10, %r13
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	rorxq	$63, %rdi, %rdi
+// 	addq	(%rsp), %r12
+// 	addq	%rdi, %r12
+// 	rorxq	$16, %rsi, %rsi
+// 	addq	%rsi, %rbx
+// 	xorq	%rbx, %r8
+// 	rorxq	$63, %r8, %r8
+// 	rorxq	$63, %r11, %r11
+// 	addq	88(%rsp), %r9
+// 	addq	%r11, %r9
+// 	xorq	%r9, %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	xorq	%rax, %rcx
+// 	addq	%rbp, %rax
+// 	xorq	%rax, %r11
+// 	rorxq	$24, %r11, %r11
+// 	movq	%rsi, (%rsp)
+// 	addq	56(%rsp), %r9
+// 	addq	%r11, %r9
+// 	xorq	%r9, %rbp
+// 	addq	144(%rsp), %r9
+// 	addq	%r8, %r9
+// 	rorxq	$63, %rcx, %rcx
+// 	addq	32(%rsp), %r15
+// 	addq	%rcx, %r15
+// 	movq	80(%rsp), %rsi
+// 	xorq	%r15, %rsi
+// 	rorxq	$32, %rsi, %rsi
+// 	addq	%rsi, %rdx
+// 	xorq	%rdx, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	movq	%rdi, 16(%rsp)
+// 	addq	120(%rsp), %r15
+// 	addq	%rcx, %r15
+// 	xorq	%r15, %rsi
+// 	rorxq	$16, %rbp, %rbp
+// 	addq	%rbp, %rax
+// 	xorq	%rax, %r11
+// 	rorxq	$63, %r11, %r11
+// 	addq	56(%rsp), %r15
+// 	addq	%r11, %r15
+// 	rorxq	$16, %rsi, %rsi
+// 	addq	%rsi, %rdx
+// 	xorq	%rdx, %rcx
+// 	rorxq	$63, %rcx, %rcx
+// 	addq	40(%rsp), %r10
+// 	addq	%rcx, %r10
+// 	xorq	%r9, %rsi
+// 	rorxq	$32, %rsi, %rsi
+// 	addq	%rsi, %r14
+// 	xorq	%r14, %r8
+// 	rorxq	$24, %r8, %r8
+// 	addq	136(%rsp), %r9
+// 	addq	%r8, %r9
+// 	xorq	%r15, %r13
+// 	rorxq	$32, %r13, %r13
+// 	addq	%r13, %rbx
+// 	xorq	%rbx, %r11
+// 	rorxq	$24, %r11, %r11
+// 	addq	32(%rsp), %r15
+// 	addq	%r11, %r15
+// 	xorq	%r12, %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	addq	%rbp, %rdx
+// 	xorq	%rdx, %rdi
+// 	rorxq	$24, %rdi, %rdi
+// 	addq	72(%rsp), %r12
+// 	addq	%rdi, %r12
+// 	movq	%r8, 32(%rsp)
+// 	movq	(%rsp), %r8
+// 	xorq	%r10, %r8
+// 	rorxq	$32, %r8, %r8
+// 	addq	%r8, %rax
+// 	xorq	%rax, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	addq	120(%rsp), %r10
+// 	addq	%rcx, %r10
+// 	xorq	%r15, %r13
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %rbx
+// 	xorq	%rbx, %r11
+// 	rorxq	$63, %r11, %r11
+// 	xorq	%r9, %rsi
+// 	addq	8(%rsp), %r9
+// 	addq	%r11, %r9
+// 	xorq	%r12, %rbp
+// 	rorxq	$16, %rbp, %rbp
+// 	addq	%rbp, %rdx
+// 	xorq	%r9, %rbp
+// 	rorxq	$32, %rbp, %rbp
+// 	xorq	%r10, %r8
+// 	rorxq	$16, %r8, %r8
+// 	addq	%r8, %rax
+// 	xorq	%rax, %rcx
+// 	addq	%rbp, %rax
+// 	xorq	%rax, %r11
+// 	rorxq	$24, %r11, %r11
+// 	addq	160(%rsp), %r9
+// 	addq	%r11, %r9
+// 	movq	%r11, 40(%rsp)
+// 	movq	64(%rsp), %r11
+// 	movq	%rax, 64(%rsp)
+// 	movq	24(%rsp), %rax
+// 	movq	%r11, 128(%rax)
+// 	xorq	%r9, %rbp
+// 	movq	%r9, (%rax)
+// 	rorxq	$63, %rcx, %rcx
+// 	addq	128(%rsp), %r15
+// 	addq	%rcx, %r15
+// 	rorxq	$16, %rsi, %rsi
+// 	addq	%rsi, %r14
+// 	xorq	%r15, %rsi
+// 	rorxq	$32, %rsi, %rsi
+// 	xorq	%rdx, %rdi
+// 	addq	%rsi, %rdx
+// 	xorq	%rdx, %rcx
+// 	rorxq	$24, %rcx, %rcx
+// 	addq	112(%rsp), %r15
+// 	addq	%rcx, %r15
+// 	xorq	%r15, %rsi
+// 	movq	%r15, 8(%rax)
+// 	rorxq	$63, %rdi, %rdi
+// 	addq	96(%rsp), %r10
+// 	addq	%rdi, %r10
+// 	movq	32(%rsp), %r9
+// 	xorq	%r14, %r9
+// 	xorq	%r10, %r13
+// 	rorxq	$32, %r13, %r13
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	rorxq	$24, %rdi, %rdi
+// 	addq	88(%rsp), %r10
+// 	addq	%rdi, %r10
+// 	xorq	%r10, %r13
+// 	movq	%r10, 16(%rax)
+// 	rorxq	$63, %r9, %r9
+// 	addq	48(%rsp), %r12
+// 	addq	%r9, %r12
+// 	xorq	%r12, %r8
+// 	rorxq	$32, %r8, %r8
+// 	addq	%r8, %rbx
+// 	xorq	%rbx, %r9
+// 	rorxq	$24, %r9, %r9
+// 	addq	104(%rsp), %r12
+// 	addq	%r9, %r12
+// 	xorq	%r12, %r8
+// 	movq	%r12, 24(%rax)
+// 	rorxq	$16, %r8, %r8
+// 	addq	%r8, %rbx
+// 	xorq	%rbx, %r9
+// 	rorxq	$63, %r9, %r9
+// 	movq	%r9, 32(%rax)
+// 	rorxq	$16, %rbp, %rbp
+// 	movq	64(%rsp), %r9
+// 	addq	%rbp, %r9
+// 	movq	40(%rsp), %r10
+// 	xorq	%r9, %r10
+// 	rorxq	$63, %r10, %r10
+// 	movq	%r10, 40(%rax)
+// 	rorxq	$16, %rsi, %rsi
+// 	addq	%rsi, %rdx
+// 	xorq	%rdx, %rcx
+// 	rorxq	$63, %rcx, %rcx
+// 	movq	%rcx, 48(%rax)
+// 	rorxq	$16, %r13, %r13
+// 	addq	%r13, %r14
+// 	xorq	%r14, %rdi
+// 	rorxq	$63, %rdi, %rdi
+// 	movq	%rdi, 56(%rax)
+// 	movq	%r14, 64(%rax)
+// 	movq	%rbx, 72(%rax)
+// 	movq	%r9, 80(%rax)
+// 	movq	%rdx, 88(%rax)
+// 	movq	%rsi, 96(%rax)
+// 	movq	%r13, 104(%rax)
+// 	movq	%r8, 112(%rax)
+// 	movq	%rbp, 120(%rax)
+// 	movq	152(%rsp), %rcx
+// 	movq	%rax, %rdx
+// 	leaq	1(%rcx), %rax
+// 	cmpq	176(%rsp), %rax
+// 	jb	.LBB0_1
+// 	addq	$184, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

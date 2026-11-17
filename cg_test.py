@@ -1208,6 +1208,12 @@ def main(argv: list[str] | None = None) -> None:
         help="retain profitable shared extended values on the x87 stack",
     )
     parser.add_argument(
+        "--reassociate",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="reassociate scheduled integer sums for the critical path (default: on)",
+    )
+    parser.add_argument(
         "--no-cmov-conversion",
         dest="cmov_conversion",
         action="store_false",
@@ -1435,6 +1441,7 @@ def main(argv: list[str] | None = None) -> None:
             x86_isel_am_latency_folds=args.x86_isel_am_latency_folds,
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
+            reassociate=args.reassociate,
             tls_descriptors=args.tls_descriptors,
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,

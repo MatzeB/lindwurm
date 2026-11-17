@@ -66,7 +66,13 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
-from mir.registers import Register, RegisterClass, RegisterUnits, assigned_register
+from mir.registers import (
+    Register,
+    RegisterClass,
+    RegisterUnits,
+    assigned_register,
+    step_backward,
+)
 from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
 from .check import Transfer as ValueTransfer
@@ -6169,15 +6175,21 @@ def _fold_allocated_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     stores and edge transfers have been emitted: nothing can overwrite the
     shared stack slot between the load and its user.
 
-    Empty dying indices prohibit destructive reties (such as LEA to ADD) that
-    would require choosing registers again. Existing untied memory forms keep
-    their results and assignments. Edge and multiple-user restores stay put.
+    The hook must not write a register that holds a value living on. Where
+    another input of the user has the register of one of its results, that
+    input dies there, and the hook hears so with the registers live after
+    the user, from a walk back over its block that takes every register as
+    live at the block's end: a LEA adding the restore to such an input
+    becomes an addition from memory into that register (x86 `_fold_lea()`),
+    as selection's LEA ends up after allocation. Elsewhere every assigned
+    register counts as living on, and no input as dying, which prohibits
+    reties that would require choosing registers again. Existing untied
+    memory forms keep their results and assignments. Edge and multiple-user
+    restores stay put.
     """
     if not ctx.local_reloads:
         return
-    # The hook must not introduce a new physical-register write now that
-    # allocation is complete. Conservatively protect every assigned register.
-    living_on = frozenset(
+    assigned = frozenset(
         register
         for block in function.blocks
         for value in (
@@ -6186,6 +6198,7 @@ def _fold_allocated_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
         )
         if (register := assigned_register(value)) is not None
     )
+    live_after: dict[Block, dict[Operation, RegisterUnits]] = {}
     for reloaded, slot in ctx.local_reloads.items():
         uses = reloaded.uses
         if len(uses) != 1 or not isinstance(use := uses[0], OpOperand):
@@ -6204,7 +6217,51 @@ def _fold_allocated_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
             or constraint.tied_to is not None
         ):
             continue
-        ctx.fold_reload(operation, use.number, slot, frozenset(), living_on)
+        dying = _inputs_dying_into_results(operation, use.number)
+        living_on = assigned
+        if dying:
+            block = operation.block
+            if block not in live_after:
+                live_after[block] = _registers_live_after(block, assigned)
+            units = live_after[block].get(operation)
+            if units is None:
+                # An earlier fold replaced the user after the walk.
+                dying = frozenset()
+            else:
+                living_on = frozenset(
+                    register for register in assigned if register.register_units & units
+                )
+        ctx.fold_reload(operation, use.number, slot, dying, living_on)
+
+
+def _inputs_dying_into_results(operation: Operation, skip: int) -> frozenset[int]:
+    """The inputs other than `skip` whose register a result of `operation`
+    takes: they cannot live on past it."""
+    results = {
+        register
+        for result in operation.results
+        if (register := assigned_register(result)) is not None
+    }
+    return frozenset(
+        index
+        for index, operand in enumerate(operation.operands)
+        if index != skip and assigned_register(operand.value) in results
+    )
+
+
+def _registers_live_after(
+    block: Block, assigned: frozenset[Register]
+) -> dict[Operation, RegisterUnits]:
+    """The units of `assigned` live after each operation of `block`, with all
+    of them live at its end."""
+    live: RegisterUnits = 0
+    for register in assigned:
+        live |= register.register_units
+    after: dict[Operation, RegisterUnits] = {}
+    for operation in reversed(block.operations):
+        after[operation] = live
+        live = step_backward(operation, live)
+    return after
 
 
 def _fold_allocated_constants(ctx: RegAllocContext, function: MIFunction) -> bool:

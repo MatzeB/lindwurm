@@ -785,9 +785,16 @@ then use the existing memory-form hook. Restricting this to adjacent pairs,
 after deferred stores are emitted, keeps shared-slot contents unchanged
 between the load and the reader. Restores with multiple readers, an edge
 use, a tied input, or an intervening instruction keep their registers.
-No eviction-distance estimate or new register assignment is needed; the
-hook receives no dying inputs and conservatively protects assigned registers
-so it cannot turn a non-destructive operation into a destructive one.
+No eviction-distance estimate or new register assignment is needed. Where
+another input of the reader has the register of one of its results, that
+input dies there: the hook hears so, with the registers live after the
+reader from a walk back over the block that takes every register as live at
+its end. A LEA adding the restore to such an input becomes an addition from
+the slot into that register, `addq 64(%rsp), %rbx`, if no flags live on
+past it (x86 `_fold_lea()`); BLAKE2b's message words are read so. Elsewhere
+the hook receives no dying inputs and every assigned register counts as
+living on, so it cannot turn a non-destructive operation into a destructive
+one.
 
 ## Reading a constant from memory
 

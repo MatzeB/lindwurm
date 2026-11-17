@@ -74,6 +74,7 @@ TOGGLE_OPTIONS = frozenset(
         "fp80-stack-regions",
         "demand-placement",
         "merge-equal-arguments",
+        "reassociate",
     )
 )
 MAX_REQUEST = 128 * 1024 * 1024

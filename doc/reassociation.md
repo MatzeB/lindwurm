@@ -1,0 +1,89 @@
+# Reassociation for the critical path
+
+`ir_transform/reassociate.py` rewrites `t = a op b; s = t op c` into
+`t = a op c; s = t op b` where `b` is ready later than `a` and `c`, as LLVM's
+MachineCombiner does with `TargetInstrInfo::getReassociationPatterns()`. The
+late operand then waits for one operation instead of two, and the inner one
+runs while `b` is still being computed. `x86/reassociation.py` says what it
+needs of x86.
+
+## The case
+
+BLAKE2b's mixing function updates `a = a + b + m` twice per step, with `b`
+the result of the previous rotation and `a` and the message word `m` long
+ready. With `(a + b) + m` the step's recurrence runs through both additions;
+llc emits `addq m(%rsp), %rax; addq %r13, %rax`, the message word first.
+clang's IR has both orders; which one a sum gets depends on its reassociation
+pass and on the round. `blake2b_compress`'s 12 unrolled rounds are one block,
+so every sum's depth is known inside it.
+
+## Where it runs
+
+On scheduled machine MIR, between the scheduler and register allocation, and
+it only swaps two operands: the schedule, the instructions and the register
+pressure stay. `c`'s read moves up to the inner operation, `b`'s down to the
+outer one, and the two are usually adjacent.
+
+Only blocks of loops take part, where a cycle saved on a chain is saved again
+in every iteration, as cmov conversion considers innermost loops only. In
+straight-line code the gain is a cycle once, and the operands that trade
+places can cost an instruction after allocation: `(x + s1) + s2` with `x` a
+call's late result and `s1`, `s2` values allocation keeps in stack slots
+reads both slots in additions to `x`'s register, `(s1 + s2) + x` needs one
+of them loaded into a register first.
+
+The first version reassociated generic MIR in front of instruction selection,
+target-neutral and where selection would form LEAs and fold loads on the new
+shape. It found the same sums, but the scheduler then saw other trees: its
+Sethi-Ullman order computes an operand's whole subtree first and takes the
+one with the larger register need, and on `blake2b_compress` that gave
+another schedule with more values in stack slots, which cost more than the
+shorter chains save. Swapping after scheduling is what the hand edit that
+found the case did to the assembly. LLVM's MachineCombiner runs before its
+machine scheduler, whose bottom-up list scheduling follows latencies itself.
+
+## Depth
+
+The depth of a value is the longest path to it from the block's inputs, block
+arguments and values of other blocks at depth 0, through register operands,
+each operation adding its latency (`target.latency`, for x86
+`instruction_latency()` of `x86/latency.py`). State operands order memory
+and add nothing. Operations are visited in schedule order with their depths
+updated as they change, so along a chain of sums the late value moves outwards
+one step per operation. A swap must shorten the outer result's depth:
+
+    before = max(max(da, db) + L, dc) + L
+    after  = max(max(da, dc) + L, db) + L      (b the later of a and b)
+
+## Conditions
+
+- The target names a family per operation (`target.family`): kind and the
+  indices of its two operands. Operations of a family compute the same
+  associative and commutative function of their pair, as `LEA64r` of base
+  plus index and `ADD64rr` do, by width. x86 has additions (LEA and ADD),
+  AND, OR, XOR and IMUL in their register forms.
+- The inner operation is in the outer one's block, of the same family, and
+  only the outer operation reads it. Neither operation's other results are
+  read: the flags of an x86 ADD or XOR depend on how the sum was formed.
+- The two operands that trade places are not tied, so allocation never needs
+  a copy for a value that lives on, and take the same register class.
+- The two operations read as many loads from memory as before. A load that
+  selection left to allocation to fold (`target.folded_load`, for x86 a plain
+  `MOV64rm` or `MOV32rm` with one reader) can be read by an x86 operation
+  from memory, but one operation reads only one of its pair so: two such
+  loads must not meet in the inner operation.
+- Where the schedule computes `c` between the inner and the outer operation
+  (a load right in front of its reader), the inner operation moves down to
+  the outer one if it writes nothing but its result. A flags write could land
+  inside another flags value's lifetime, which x86 cannot spill.
+
+## Left out
+
+- Displacements and scaled indices: a LEA with either is no plain sum.
+- Commuting a tied operation (`XOR64rr` with the late value in its tied
+  operand) to free the late operand, and moving flag-writing inner operations
+  across stretches without live flags.
+- Vector integer operations and floating-point arithmetic with reassociation
+  flags, both of which MachineCombiner also covers.
+- Trees of more than two operations rebalanced at once: chains move one step
+  per operation.

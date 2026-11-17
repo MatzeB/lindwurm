@@ -16,6 +16,7 @@ from typing import Literal, cast
 
 from ir.ir import Operation
 from ir_transform.placement import place_operations
+from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
 from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -85,6 +86,7 @@ from x86.operands import DirectCallProperties
 from x86.placement import clone_properties
 from x86.policy import X86Policy, function_policy, policy_attribute
 from x86.prologue_epilogue import x86_prologue_epilogue
+from x86.reassociation import X86_REASSOCIATION
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 from x86.register_pressure import x86_pressure_banks
 from x86.setcc import widen_setcc
@@ -289,6 +291,9 @@ class X86PipelineOptions:
     x86_isel_am_latency_folds: bool = True
     x86_stack_argument_homes: bool = False
     cmov_conversion: bool = True
+    # Reassociate scheduled sums for the critical path
+    # (ir_transform/reassociate.py).
+    reassociate: bool = True
     tls_descriptors: bool = False
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
@@ -469,6 +474,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 state.policy,
                 state.options.schedule_statistics,
             ),
+        ),
+        _mir_stage(
+            reassociate_scheduled,
+            arguments=lambda state: (X86_REASSOCIATION, state.options.reassociate),
         ),
         _mir_stage(widen_setcc),
         _mir_stage(

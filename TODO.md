@@ -1677,14 +1677,11 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   priority has to come from latencies (doc/scheduling.md, latency-aware
   scheduling). A dependence-depth key alone did not change the order of that
   block; find out why first.
-- **Reassociate for the critical path (BLAKE2b).** `(a + b) + m` with a late
-  `b` becomes `(a + m) + b`, as LLVM's MachineCombiner does for associative
-  integer operations. Hand edit: BLAKE2b -4.8% cycles.
-- **Fold reloads into LEAs after allocation (BLAKE2b counts).**
-  `_fold_allocated_reloads()` passes no dying operands, so `_fold_lea()`
-  refuses even where the LEA's result register is the other input's. 165 of
-  `blake2b_compress`'s 230 reloads feed such a LEA. Counts only: -6% instructions,
-  no cycles.
+- **BLAKE2b cycles.** Reassociation after scheduling
+  (`ir_transform/reassociate.py`) and reloads read by the LEA they feed after
+  allocation (`_fold_allocated_reloads()`) take the hand edits' shapes; their
+  counts are in the benchmark log, their cycles are not measured yet. What
+  reassociation leaves out is in doc/reassociation.md.
 - **Multiply by 11, 13, 19, 21, 37, 41, 73 as two LEAs (x25519 PGO).**
   `x + 2^s*(f*x)` with f in {3, 5, 9}, LLVM's `combineMulSpecial()`; extend
   `split_factor()`. Hand edit with 60% of the sites: x25519 PGO -2.7% cycles.

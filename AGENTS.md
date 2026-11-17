@@ -37,10 +37,11 @@ The pipeline is one list, `_PIPELINE` in `x86/passes.py`, which
 `llvm2mir` → call rewrites, vector legalization, switch and generic
 lowering, ABI and scalar legalization on generic MIR →
 `x86_select_instructions` → combine, critical edge splitting, placement
-with CSE, cmov conversion → scheduling → register allocation → frame
-layout, prologue/epilogue → late combine, tail duplication, block layout,
-false dependencies → emission. `check_function()` of `mir/verify.py` checks
-the result of every MIR pass, of merged passes once after the last.
+with CSE, cmov conversion → scheduling, reassociation → register
+allocation → frame layout, prologue/epilogue → late combine, tail
+duplication, block layout, false dependencies → emission.
+`check_function()` of `mir/verify.py` checks the result of every MIR pass,
+of merged passes once after the last.
 doc/passes.md says what each pass needs, leaves and is for.
 
 Entry points, all usable directly on `.ll` files (`--help` has the options):
