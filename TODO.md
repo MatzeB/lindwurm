@@ -1678,12 +1678,14 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   (x86/isel/byte_shuffles.py). Left: 256-bit chains whose bytes stay in
   their 128-bit half (one `vpshufb` with AVX2), chains through bitcasts, and
   composing with an existing PSHUFB or a two-source shuffle.
-- **Latency height in the block scheduler (SHA-1).** The depth-first operand
-  order computes SHA-1's whole message schedule before its rounds. Reversing
-  the order took 21% of the cycles off SHA-1 but cost SHA-256/512 5-7%, so the
-  priority has to come from latencies (doc/scheduling.md, latency-aware
-  scheduling). A dependence-depth key alone did not change the order of that
-  block; find out why first.
+- **SHA-1's message schedule, a loop-carried reader put first.** The
+  normal scheduler computed SHA-1's whole message schedule before its
+  rounds because the loop-carried rule put the old hash word's reader in
+  the last round, `((K + h0) + W[79]) + ...`, first in the walk; no latency
+  priority is needed (doc/scheduling.md, "Loop-carried values").
+  `--carried-readers-unreached` (off) leaves readers the next value depends
+  on already to the walk's own order. Left: its count ledger and cycles,
+  then the default.
 - **BLAKE2b cycles.** Reassociation after scheduling
   (`ir_transform/reassociate.py`) and reloads read by the LEA they feed after
   allocation (`_fold_allocated_reloads()`) take the hand edits' shapes; their

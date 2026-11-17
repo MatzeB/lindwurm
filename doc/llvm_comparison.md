@@ -719,11 +719,12 @@ with 10% fewer instructions than llc. The reference output is unchanged.
 So far this is measured at one code position.
 
 **Owner:** [scheduling](scheduling.md). The reversed order is no rule: it
-costs SHA-256 and SHA-512 5-7%. The scheduler would need to put the operand
-on the longest latency chain first, in blocks whose critical path is long
-compared with their issue time (the latency-aware extension
-[scheduling](scheduling.md#floating-point-loop-investigations) defers).
-Numbers: the openssl entry of 2026-11-17 in the
+costs SHA-256 and SHA-512 5-7%. The cause is the rule for loop-carried
+values: the last round's sum reads the old hash word, and that reader went
+first in the walk and took the whole message schedule with it
+(scheduling.md, "Loop-carried values"). `--carried-readers-unreached`
+gives llc's order with the normal operand order; it is off until its
+ledger. Numbers: the openssl entries of 2026-11-17 in the
 [benchmark log](benchmark_log.md).
 
 ## Frame and stack placement

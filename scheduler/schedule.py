@@ -859,6 +859,20 @@ def _depends_on(
     return False
 
 
+def _reached(
+    operation: Operation, before: dict[Operation, list[Operation]]
+) -> set[Operation]:
+    """The operations `operation` has to come after already."""
+    seen: set[Operation] = set()
+    stack = list(before[operation])
+    while stack:
+        current = stack.pop()
+        if current not in seen:
+            seen.add(current)
+            stack.extend(before[current])
+    return seen
+
+
 def _readers(value: Value, index: dict[Operation, int]) -> list[Operation]:
     """The operations of the block `index` numbers that read `value`, by
     their place in it: the order of a use list is that in which the uses
@@ -871,10 +885,35 @@ def _readers(value: Value, index: dict[Operation, int]) -> list[Operation]:
     return sorted(readers, key=index.__getitem__)
 
 
+def _reads_first(
+    reader: Operation,
+    definition: Operation,
+    before: dict[Operation, list[Operation]],
+    skip_reached: bool,
+    reached: dict[Operation, set[Operation]],
+) -> bool:
+    """Whether _add_loop_carried_order() puts `reader` of an old value in
+    front of `definition` of the new one. `reached` caches _reached() per
+    definition: readers added later only make it miss a skip."""
+    if (
+        reader is definition
+        or reader.has_trait(TERMINATOR)
+        or reader in before[definition]
+        or _depends_on(reader, definition, before)
+    ):
+        return False
+    if not skip_reached:
+        return True
+    if definition not in reached:
+        reached[definition] = _reached(definition, before)
+    return reader not in reached[definition]
+
+
 def _add_loop_carried_order(
     block: Block,
     before: dict[Operation, list[Operation]],
     index: dict[Operation, int],
+    skip_reached: bool = False,
 ) -> None:
     """Read the old value of a block argument before computing its next one.
 
@@ -888,7 +927,13 @@ def _add_loop_carried_order(
     Critical edge splitting leaves the operands of a split edge on the edge
     out of its new block, so the edges of a successor that only this block
     reaches count as well.
+
+    With `skip_reached`, a reader the new value depends on already is left
+    alone: it comes first anyway, and put first in the list the walk would
+    compute it, and all it reads, before the operands that need the most
+    registers (doc/scheduling.md, "Loop-carried values").
     """
+    reached: dict[Operation, set[Operation]] = {}
     edges = list(block.outs)
     for edge in block.outs:
         if len(edge.dest.ins) == 1 and edge.dest is not block:
@@ -902,14 +947,8 @@ def _add_loop_carried_order(
             definition = value.owner
             argument = arguments[edge_operand.number]
             for reader in _readers(argument, index):
-                if (
-                    reader is definition
-                    or reader.has_trait(TERMINATOR)
-                    or reader in before[definition]
-                    or _depends_on(reader, definition, before)
-                ):
-                    continue
-                before[definition].insert(0, reader)
+                if _reads_first(reader, definition, before, skip_reached, reached):
+                    before[definition].insert(0, reader)
 
     # A loop update can reach its header through intermediate joins instead
     # of a direct backedge. Follow only edge transfers, not computations: they
@@ -932,14 +971,10 @@ def _add_loop_carried_order(
                 argument = use.owner.dest.arguments[use.number]
                 if argument in arguments:
                     for reader in _readers(argument, index):
-                        if (
-                            reader is definition
-                            or reader.has_trait(TERMINATOR)
-                            or reader in before[definition]
-                            or _depends_on(reader, definition, before)
+                        if _reads_first(
+                            reader, definition, before, skip_reached, reached
                         ):
-                            continue
-                        before[definition].insert(0, reader)
+                            before[definition].insert(0, reader)
                 if argument not in seen:
                     work.append(argument)
                     seen.add(argument)
@@ -1023,7 +1058,9 @@ def _add_flag_chain_order(
                             before[reader].insert(0, end)
 
 
-def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None:
+def _schedule_dependencies(
+    block: Block, registers: frozenset[Register], carried_readers_unreached: bool
+) -> None:
     """Order the operations of `block` the way libfirm's "normal" scheduler
     (beschednormal.c) does; doc/scheduling.md explains it."""
     operations = block.operations
@@ -1076,7 +1113,7 @@ def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None
                 tie_order[definition],
             ),
         )
-    _add_loop_carried_order(block, before, index)
+    _add_loop_carried_order(block, before, index, carried_readers_unreached)
     if registers:
         _add_flag_chain_order(block, before, registers)
 
@@ -1109,6 +1146,7 @@ def schedule_function(
     single_registers: frozenset[Register] = frozenset(),
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     pressure_banks: tuple[PressureBank, ...] = (),
+    carried_readers_unreached: bool = False,
 ) -> None:
     """`single_registers` are registers the allocator does not assign, such as
     the stack pointer, whose values may pass between blocks but, like those of
@@ -1120,13 +1158,17 @@ def schedule_function(
     the definition and the last read (doc/scheduling.md, "Flags across an
     edge"); elsewhere the repair restores it at the block's start.
 
+    `carried_readers_unreached` leaves the readers of a carried value that
+    its next value depends on already where their own readers put them
+    (_add_loop_carried_order()).
+
     Ties between operations go by their place in the definition order of
     the function (mir/definition_order.py), which the lists are put into first:
     where a pass left an operation in its block says nothing, and a dump
     does not keep it."""
     sort_into_definition_order(function.blocks)
     for block in function.blocks:
-        _schedule_dependencies(block, unspillable_registers)
+        _schedule_dependencies(block, unspillable_registers, carried_readers_unreached)
         _fix_unspillable_register_ranges(block, unspillable_registers)
         _fix_unspillable_register_ranges(block, single_registers)
         _check_unspillable_register_ranges(block, single_registers)

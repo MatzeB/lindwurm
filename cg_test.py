@@ -1208,6 +1208,13 @@ def main(argv: list[str] | None = None) -> None:
         help="retain profitable shared extended values on the x87 stack",
     )
     parser.add_argument(
+        "--carried-readers-unreached",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="schedule readers of a loop-carried value that its next value "
+        "depends on by register need, not first (default: off)",
+    )
+    parser.add_argument(
         "--reassociate",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1442,6 +1449,7 @@ def main(argv: list[str] | None = None) -> None:
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             reassociate=args.reassociate,
+            carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,

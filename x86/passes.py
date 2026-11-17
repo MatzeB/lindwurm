@@ -211,10 +211,12 @@ def x86_schedule(
     scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy | None = None,
     statistics: PressureScheduleStatistics | None = None,
+    carried_readers_unreached: bool = False,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
     pressure scheduler on its result (doc/scheduling.md); what that did is
-    added to `statistics` where given."""
+    added to `statistics` where given. `carried_readers_unreached` is that of
+    schedule_function()."""
     # The stack and frame pointers are not allocated: their values must not
     # overlap, as those of EFLAGS.
     if policy is None:
@@ -236,6 +238,7 @@ def x86_schedule(
         # and after its search.
         should_schedule_adjacent=adjacency if scheduler == "current" else None,
         pressure_banks=banks,
+        carried_readers_unreached=carried_readers_unreached,
     )
     if scheduler == "pressure":
         schedule_pressure(
@@ -277,6 +280,9 @@ class X86PipelineOptions:
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
+    # Leave readers of a carried value that its next value depends on where
+    # the normal scheduler's own order puts them (scheduler/schedule.py).
+    carried_readers_unreached: bool = False
     # Where the pressure scheduler adds what it did.
     schedule_statistics: PressureScheduleStatistics | None = None
     parallel_loads: bool = True
@@ -473,6 +479,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 state.options.scheduler,
                 state.policy,
                 state.options.schedule_statistics,
+                state.options.carried_readers_unreached,
             ),
         ),
         _mir_stage(

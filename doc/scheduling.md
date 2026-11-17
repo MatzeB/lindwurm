@@ -148,6 +148,25 @@ conditional branch; x86 rebases a compare's address onto the next value to
 join them again (doc/x86_macro_fusion.md, "Rebasing a compare past an
 increment").
 
+The readers go first in the definition's list, ahead of its operands. That
+is harmless where they are independent of the definition, as a load
+through the old pointer is of the incremented one, but a reader the new
+value depends on comes first anyway, and put first it takes the walk into
+everything it reads before the operands that need the most registers.
+SHA-1's loop is one block of 80 unrolled rounds, and LLVM's reassociation
+adds the old hash word into the last round's sum, `((K + h0) + W[79]) +
+...`. That reader starts the walk with `W[79]`, and with it the whole
+message schedule, 64 words each read by five later ones, before the first
+round: the rounds then run their recurrence with nothing beside it, and
+the words wait in spilled registers. `carried_readers_unreached` (cg_test
+`--carried-readers-unreached`, off by default) leaves such readers to the
+order of their own readers, so the walk follows the rounds and computes
+each word just before its round, as llc does
+(`test/x86/schedule/carried_reader_reached.mi`). LLVM's machine scheduler
+gets that order from register pressure: its bottom-up list scheduler
+places a definition once its readers are placed, and in this block,
+over the register limit, the excess decides most of its picks.
+
 An update may reach the header through several join arguments. For an
 instruction that reads an argument of its own block, a bounded walk through
 result-to-edge-argument transfers finds that connection as well. It visits
