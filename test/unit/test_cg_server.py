@@ -5,6 +5,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
@@ -211,3 +212,37 @@ def test_frozen_compiler_runs(
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout
+
+
+def test_the_slot_is_free_when_the_reply_is_sent(
+    service: tuple[cg_server.CompilationServer, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A client sends its next job as soon as a reply arrives; with one slot
+    # it must not be told 503 busy because the slot is released after it.
+    server, endpoint = service
+    free: list[bool] = []
+    reply = cg_server.CompilationHandler.reply
+
+    def checked_reply(
+        handler: cg_server.CompilationHandler,
+        status: HTTPStatus,
+        data: object,
+        retry_after: int | None = None,
+    ) -> None:
+        if handler.path == "/v1/compile":
+            acquired = server.slots.acquire(blocking=False)
+            if acquired:
+                server.slots.release()
+            free.append(acquired)
+        reply(handler, status, data, retry_after)
+
+    monkeypatch.setattr(
+        cg_server.subprocess,
+        "run",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, "asm", ""),
+    )
+    monkeypatch.setattr(cg_server.CompilationHandler, "reply", checked_reply)
+    for _ in range(2):
+        assert cg_client.compile_remote(endpoint, "expected", "", []).stdout == "asm"
+    assert free == [True, True]

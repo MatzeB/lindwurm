@@ -6,6 +6,7 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -204,6 +205,44 @@ def test_global_job_limit_and_exception_release(
         assert all(job.result()["stdout"] == "asm" for job in jobs)
     assert pool.running == 0
     assert all(child.compiling == 0 for child in pool.children.values())
+
+
+def test_slot_and_lease_are_free_when_the_reply_is_sent(
+    mux: str,
+    pool: RecordingPool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A client sends its next job as soon as a reply arrives: it must find
+    # the compilation slot free and the revision no longer compiling.
+    use(pool, REVISIONS[0])
+    seen: list[tuple[int, int, int, int]] = []
+    reply = cg_mux.MultiplexerHandler.reply
+
+    def checked_reply(
+        handler: cg_mux.MultiplexerHandler,
+        status: HTTPStatus,
+        data: object,
+        retry_after: int | None = None,
+    ) -> None:
+        slots = handler.server.slots
+        free = 0
+        while slots.acquire(blocking=False):
+            free += 1
+        for _ in range(free):
+            slots.release()
+        child = pool.children[REVISIONS[0]]
+        seen.append((pool.running, child.compiling, child.active, free))
+        reply(handler, status, data, retry_after)
+
+    monkeypatch.setattr(
+        cg_mux,
+        "request_json",
+        lambda *_args, **_kwargs: {"source_sha256": HASH, "stdout": "asm"},
+    )
+    monkeypatch.setattr(cg_mux.MultiplexerHandler, "reply", checked_reply)
+    for path in ("/v1/compile", "/v1/ensure", "/v1/compile"):
+        cg_client.request_json(mux, path, payload(REVISIONS[0]))
+    assert seen == [(0, 0, 0, pool.jobs)] * 3
 
 
 def test_unix_socket_transport_and_cleanup() -> None:

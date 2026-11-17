@@ -215,7 +215,7 @@ class CompilationHandler(JSONHandler):
                     text=True,
                     timeout=self.server.timeout,
                 )
-            self.reply(
+            status, data = (
                 HTTPStatus.OK,
                 {
                     "source_sha256": actual,
@@ -225,11 +225,17 @@ class CompilationHandler(JSONHandler):
                 },
             )
         except subprocess.TimeoutExpired:
-            self.reply(HTTPStatus.GATEWAY_TIMEOUT, {"error": "compilation timed out"})
+            status, data = (
+                HTTPStatus.GATEWAY_TIMEOUT,
+                {"error": "compilation timed out"},
+            )
         except OSError as error:
-            self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(error)})
+            status, data = HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(error)}
         finally:
             self.server.slots.release()
+        # Reply once the slot is free: a client sends its next job when the
+        # reply arrives and must not be told that all slots are busy.
+        self.reply(status, data)
 
 
 class UnixCompilationServer(CompilationServer):

@@ -242,14 +242,19 @@ class MultiplexerHandler(JSONHandler):
                 with self.server.pool.lock:
                     self.server.pool.running += 1
                 try:
-                    self.forward_compile(request, revision, expected)
+                    result = self.forward_compile(request, revision, expected)
                 finally:
                     with self.server.pool.lock:
                         self.server.pool.running -= 1
                     self.server.slots.release()
+                # Reply once the slot and the lease are free: a client sends
+                # its next job when the reply arrives and must not find them
+                # still held (503 busy, or a revision that looks in use).
+                self.reply(HTTPStatus.OK, result)
             else:
                 with self.server.pool.lease(revision, expected) as child:
-                    self.reply(HTTPStatus.OK, child.info)
+                    info = child.info
+                self.reply(HTTPStatus.OK, info)
         except RejectionError as error:
             self.reply(
                 HTTPStatus.SERVICE_UNAVAILABLE,
@@ -265,15 +270,14 @@ class MultiplexerHandler(JSONHandler):
 
     def forward_compile(
         self, request: dict[str, Any], revision: str, expected: str
-    ) -> None:
+    ) -> dict[str, Any]:
         with self.server.pool.lease(revision, expected, job=True) as child:
-            result = request_json(
+            return request_json(
                 child.endpoint,
                 "/v1/compile",
                 request,
                 timeout=self.server.pool.compile_timeout + 30,
             )
-            self.reply(HTTPStatus.OK, result)
 
 
 class StatusDisplay:
