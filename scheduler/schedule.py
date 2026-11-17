@@ -886,6 +886,7 @@ def _readers(value: Value, index: dict[Operation, int]) -> list[Operation]:
 
 
 def _reads_first(
+    old: Value,
     reader: Operation,
     definition: Operation,
     before: dict[Operation, list[Operation]],
@@ -902,7 +903,7 @@ def _reads_first(
         or _depends_on(reader, definition, before)
     ):
         return False
-    if not skip_reached:
+    if not skip_reached or isinstance(old.type, (StateType, AntiDependencyType)):
         return True
     if definition not in reached:
         reached[definition] = _reached(definition, before)
@@ -928,10 +929,12 @@ def _add_loop_carried_order(
     out of its new block, so the edges of a successor that only this block
     reaches count as well.
 
-    With `skip_reached`, a reader the new value depends on already is left
-    alone: it comes first anyway, and put first in the list the walk would
-    compute it, and all it reads, before the operands that need the most
-    registers (doc/scheduling.md, "Loop-carried values").
+    With `skip_reached`, a reader of a register value that the new value
+    depends on already is left alone: it comes first anyway, and put first
+    in the list the walk would compute it, and all it reads, before the
+    operands that need the most registers (doc/scheduling.md, "Loop-carried
+    values"). Readers of a carried state, the loads of a block whose stores
+    pass their state along, still go first.
     """
     reached: dict[Operation, set[Operation]] = {}
     edges = list(block.outs)
@@ -947,7 +950,9 @@ def _add_loop_carried_order(
             definition = value.owner
             argument = arguments[edge_operand.number]
             for reader in _readers(argument, index):
-                if _reads_first(reader, definition, before, skip_reached, reached):
+                if _reads_first(
+                    argument, reader, definition, before, skip_reached, reached
+                ):
                     before[definition].insert(0, reader)
 
     # A loop update can reach its header through intermediate joins instead
@@ -972,7 +977,12 @@ def _add_loop_carried_order(
                 if argument in arguments:
                     for reader in _readers(argument, index):
                         if _reads_first(
-                            reader, definition, before, skip_reached, reached
+                            argument,
+                            reader,
+                            definition,
+                            before,
+                            skip_reached,
+                            reached,
                         ):
                             before[definition].insert(0, reader)
                 if argument not in seen:

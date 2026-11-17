@@ -162,7 +162,12 @@ the words wait in spilled registers. `carried_readers_unreached` (cg_test
 `--carried-readers-unreached`, off by default) leaves such readers to the
 order of their own readers, so the walk follows the rounds and computes
 each word just before its round, as llc does
-(`test/x86/schedule/carried_reader_reached.mi`). LLVM's machine scheduler
+(`test/x86/schedule/carried_reader_reached.mi`). Readers of a carried
+state keep going first: a block whose stores pass their state along the
+back edge has every load as such a reader, and the rule puts the loads at
+the top of the block. A state needs no register, so that is not what the
+rule is for, but it is the order these blocks had, and in BLAKE2b's loop
+moving the message loads down to their first readers cost spills. LLVM's machine scheduler
 gets that order from register pressure: its bottom-up list scheduler
 places a definition once its readers are placed, and in this block,
 over the register limit, the excess decides most of its picks.
