@@ -4,6 +4,13 @@
 
 - Keep frozen measurement campaigns on explicitly pinned original profiles;
   a profile or IR hash mismatch must stop before backend compilation.
+- Link once per distinct set of assembly contents. `bench.link` reassembles
+  all of openssl's 699 `.s` files for every workload and perf offset, though
+  the linked image is the same for all workloads of a configuration (the
+  2026-11-17 timing run verified this byte for byte and reused the images:
+  a config then took minutes instead of about 50). Cache the image by the
+  ordered assembly contents, compiler, flags and libraries, and verify its
+  SHA on every copy.
 
 ## LLVM constant graphs
 
