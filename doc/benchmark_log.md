@@ -46,6 +46,30 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 18:47 UTC: byte extraction as one PSHUFB (`29eea72c`)
+
+Question: what does `x86/isel/byte_shuffles.py` change in executed
+instructions? DynamoRIO counts, frozen main `adcda928` against the branch,
+the openssl suite plain and PGO+ThinLTO, and the default set. No timing.
+Report: `~/bench_reports_keep/fable52_aes_pshufb/report.md`.
+
+| workload | plain Ir | plain llpc/llc | PGO Ir | PGO llpc/llc |
+|---|---:|---|---:|---|
+| aes-128-cbc | 0.908 | 1.149 -> 1.043 | 0.885 | 1.166 -> 1.032 |
+| aes-128-ctr | 0.920 | 1.122 -> 1.032 | 0.924 | 1.163 -> 1.074 |
+| aes-128-gcm | 0.951 | 1.014 -> 0.964 | 0.941 | 1.031 -> 0.971 |
+| aes-256-cbc | 0.890 | 1.167 -> 1.039 | 0.871 | 1.183 -> 1.030 |
+| aes-256-ctr | 0.901 | 1.143 -> 1.030 | 0.904 | 1.178 -> 1.065 |
+| aes-256-gcm | 0.935 | 1.038 -> 0.970 | 0.926 | 1.054 -> 0.976 |
+
+- Each gather index of the SLP-vectorized T-table rounds is one `vpshufb`,
+  as in llc: +1.92G `vpshufb` against -1.62G `vpsrld`, -1.62G `vpshufd` and
+  -1.38G `vandps` over the six AES workloads.
+- The other openssl workloads and all 126 default programs are unchanged.
+- Plain stack traffic +165M executed (0.5% of the instructions): in the
+  scalar last round of `AES_encrypt`, after the loop, the allocator saves one
+  callee-saved register fewer and spills there instead.
+
 ## 2026-11-17 17:18 UTC: openssl, the cases llpc loses to llc (`77d9d9b5`)
 
 Question: why are the openssl workloads that the frozen round found slower
