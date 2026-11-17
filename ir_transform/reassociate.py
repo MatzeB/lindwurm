@@ -30,10 +30,11 @@ operation, with the indices of its two operands, or None: operations of one
 family compute the same function of their operand pair, as an x86 LEA of
 base plus index and an ADD do. Conditions: the inner operation is in the
 outer one's block, of the same family, and read by nothing else; neither
-operation's other results (flags) are read; and the swapped operands are
-not tied and take the same register class; and the two operations can read
-as many loads from memory as before (`target.folded_load`), one each. Where
-the schedule computes `c`
+operation's other results (flags) are read; the swapped operands are not
+tied and take the same register class; the two operations can read as many
+loads from memory as before (`target.folded_load`), one each; and `b` lives
+across nothing new: the two are adjacent, `b` lives on anyway, or `c` stops
+living at the inner operation in exchange. Where the schedule computes `c`
 between the two, the inner operation moves down to the outer one if it
 writes nothing but its result: its inputs are ready earlier, only the outer
 operation reads it, and it can land inside no other value's flags.
@@ -45,7 +46,14 @@ from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 
 from graph.loops import compute_loopinfo
-from ir.ir import Block, Operation, Value, predecessor_blocks, successor_blocks
+from ir.ir import (
+    Block,
+    Operation,
+    OpOperand,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import MI_CLOBBERS, RegisterClassOperand, operand_constraints
 from mir.mistate import StateType
@@ -83,9 +91,7 @@ def reassociate_scheduled(
 
 
 def _reassociate_block(block: Block, target: ReassociationTarget) -> bool:
-    position: dict[Operation, float] = {
-        operation: index for index, operation in enumerate(block.operations)
-    }
+    position = {operation: index for index, operation in enumerate(block.operations)}
     depth: dict[Value, int] = {}
     changed = False
     for operation in list(block.operations):
@@ -112,7 +118,7 @@ def _reassociate(
     outer: Operation,
     family: Family,
     block: Block,
-    position: dict[Operation, float],
+    position: dict[Operation, int],
     depth: dict[Value, int],
     target: ReassociationTarget,
 ) -> bool:
@@ -149,7 +155,7 @@ def _reassociate(
         early = inner.operands[x if late == y else y].value
         if _memory_reads(target, early, c, late_value) < _memory_reads(
             target, inner.operands[x].value, inner.operands[y].value, c
-        ):
+        ) or _lengthens(inner, outer, late_value, c, block, position):
             continue
         if after < before and (best is None or after < best[0]):
             best = (after, inner, late, outside)
@@ -163,7 +169,8 @@ def _reassociate(
         operations = block.operations
         operations.remove(inner)
         operations.insert(operations.index(outer), inner)
-        position[inner] = position[outer] - 0.5
+        for index, operation in enumerate(operations):
+            position[operation] = index
     late_value = inner.operands[late].value
     inner.operands[late].set(c)
     outer.operands[outside].set(late_value)
@@ -183,7 +190,7 @@ def _inner(
     index: int,
     kind: Hashable,
     block: Block,
-    position: dict[Operation, float],
+    position: dict[Operation, int],
     target: ReassociationTarget,
 ) -> Operation | None:
     """The operation of the same family that only `outer` reads, at operand
@@ -203,6 +210,50 @@ def _inner(
     if family is None or family[0] != kind:
         return None
     return inner
+
+
+def _lengthens(
+    inner: Operation,
+    outer: Operation,
+    late: Value,
+    c: Value,
+    block: Block,
+    position: dict[Operation, int],
+) -> bool:
+    """Whether the swap keeps a register busy longer: `late`, read at the
+    outer operation instead of the inner one, lives across what the schedule
+    puts between them, unless it lives on anyway, or `c`, read at the inner
+    operation instead, stops living there. Where the inner operation moves
+    down, its other input takes over the lifetime of its result."""
+    if position[outer] - position[inner] <= 1 or _lives_past(
+        late, outer, block, position
+    ):
+        return False
+    if not _defined_before(c, inner, block, position):
+        return True
+    return _lives_past(c, outer, block, position) or any(
+        isinstance(use, OpOperand)
+        and use.owner is not outer
+        and position[use.owner] > position[inner]
+        for use in c.uses
+    )
+
+
+def _lives_past(
+    value: Value, operation: Operation, block: Block, position: dict[Operation, int]
+) -> bool:
+    """Whether `value` lives on after `operation`: something after it or
+    outside its block reads it, or another block defines it, which in a
+    loop keeps it for every iteration."""
+    owner = value.owner
+    if (owner.block if isinstance(owner, Operation) else owner) is not block:
+        return True
+    return any(
+        not isinstance(use, OpOperand)
+        or use.owner.block is not block
+        or position[use.owner] > position[operation]
+        for use in value.uses
+    )
 
 
 def _memory_reads(
@@ -247,7 +298,7 @@ def _same_slots(inner: Operation, late: int, outer: Operation, outside: int) -> 
 
 
 def _defined_before(
-    value: Value, operation: Operation, block: Block, position: dict[Operation, float]
+    value: Value, operation: Operation, block: Block, position: dict[Operation, int]
 ) -> bool:
     owner = value.owner
     if not isinstance(owner, Operation) or owner.block is not block:

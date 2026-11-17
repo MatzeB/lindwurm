@@ -163,10 +163,10 @@ func @walk {
 // 	leal	(%r9,%rsi), %r10d
 // 	shrl	$16, %r10d
 // 	movzbl	(%rdi,%r10), %r10d
+// 	addl	%r10d, %eax
 // 	addl	%r8d, %esi
 // 	shrl	$16, %esi
 // 	movzbl	(%rdi,%rsi), %esi
-// 	addl	%r10d, %esi
 // 	addl	%esi, %eax
 // 	leal	(%r11,%r8), %esi
 // 	decl	%ecx

@@ -72,6 +72,13 @@ one step per operation. A swap must shorten the outer result's depth:
   `MOV64rm` or `MOV32rm` with one reader) can be read by an x86 operation
   from memory, but one operation reads only one of its pair so: two such
   loads must not meet in the inner operation.
+- No register stays busy longer. `b` is read at the outer operation instead
+  of the inner one; if it dies there and the schedule has put other work
+  between the two, it lives across that work. That is allowed only where `c`,
+  now read at the inner operation, stops living there in exchange. A value
+  of another block counts as living on, through the whole loop. In SHA-256's
+  rounds the sums of `h + Σ1(e) + Ch(e, f, g) + K[i] + W[i]` are such cases,
+  and swapping them spilled more.
 - Where the schedule computes `c` between the inner and the outer operation
   (a load right in front of its reader), the inner operation moves down to
   the outer one if it writes nothing but its result. A flags write could land
