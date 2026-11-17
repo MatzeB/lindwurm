@@ -2,13 +2,6 @@
 
 ## Benchmark harness: stable external PGO training keys
 
-- Normalize external training arguments and environment values through
-  `runtime_origin` before hashing `pgo_run_fields()`, as `runtime_key()`
-  already does. Private per-invocation paths currently force retraining;
-  interpreter training can then produce different counters and PGO IR.
-- Add coverage for identical external workloads in two isolated run
-  directories, including script arguments and PYTHONPATH/PYTHONHOME.
-  Their profile keys must agree without changing the executed paths.
 - Keep frozen measurement campaigns on explicitly pinned original profiles;
   a profile or IR hash mismatch must stop before backend compilation.
 
