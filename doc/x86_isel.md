@@ -598,8 +598,32 @@ participate in address matching.
   arithmetic embedded in a memory operand. LLVM's block-local SelectionDAG
   keeps such cross-block pointers as values at selection time.
   Within its own block, too, folding a protected sum into its accesses
-  saves nothing: the register use keeps the LEA, and the accesses keep the
-  sum's base and index live up to them, so only the allocation changes.
+  saves no instruction: the register use keeps the LEA, and the accesses
+  keep the sum's base and index live up to them. It does save latency: a
+  load through the LEA waits for it, a load of the whole sum does not, and
+  the LEA runs beside it. `latency_address_folds()` opens such a sum, or
+  one used in other blocks, for the loads of its block where that pays:
+  the block is in a loop and not entered only through rare edges (a local
+  estimate from the branch weights, no frequency solve), the load's
+  result reaches the block's conditional branch or, through the loop, a
+  header's block argument. The sum's register uses must be on edges or in
+  other blocks: one in its own block, a stored or compared pointer, would
+  turn an in-place ADD into a LEA and a copy. One input must vary in the
+  loop, as a sum of invariants belongs before it in one register, and the
+  other must stay live anyway, invariant or read elsewhere, so that at
+  most one more register is live and only within the block. Stores never
+  take part, and neither does a function optimized for size
+  (`isel_am_latency_folds`).
+  zlib's decoders are the case: `here = lcode + 4 * (hold & mask)` feeds
+  block arguments on both edges, and its length and type loads sit on the
+  bit buffer's loop-carried chain and the literal branch. Read through the
+  LEA they took a cycle more per decoded symbol on Raptor Cove than llc's
+  `movzbl 1(%r12,%rdi,4)`. This is what LLVM's block-local selection does
+  without asking: a memory operand folds the add whatever its uses, and
+  the value live out of the block is selected once more, as a LEA.
+  `X86OptimizeLEAs`, which reads addresses through an existing LEA, runs
+  only where LLVM optimizes for size, under a profile in cold blocks.
+  `--no-x86-isel-am-latency-folds` disables the rule.
   `cg_test.py` and `llpc` accept `--no-x86-isel-am-protect` to disable the
   prepass for experiments; `--x86-isel-am-protect` enables it explicitly.
   A scalar constant update also stays intact when it feeds the block

@@ -1087,6 +1087,13 @@ def main(argv: list[str] | None = None) -> None:
         help="protect pointer values from address-mode folding (default: on)",
     )
     parser.add_argument(
+        "--x86-isel-am-latency-folds",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fold shared pointer sums into latency-critical loads of their "
+        "block in loops (default: on, off when optimizing for size)",
+    )
+    parser.add_argument(
         "--x86-stack-argument-homes",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -1425,6 +1432,7 @@ def main(argv: list[str] | None = None) -> None:
             parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
             x86_isel_am_protect=args.x86_isel_am_protect,
+            x86_isel_am_latency_folds=args.x86_isel_am_latency_folds,
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             tls_descriptors=args.tls_descriptors,

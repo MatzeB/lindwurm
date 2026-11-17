@@ -11,9 +11,20 @@ their addresses, without introducing register dependencies.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, replace
 
-from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
+from graph.loops import Loop, LoopInfo, compute_loopinfo
+from ir.ir import (
+    Block,
+    BlockEdge,
+    BlockEdgeOperand,
+    Operation,
+    OpOperand,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from isel import generic_ops
 from isel import matchers as g
 from isel.address_uses import call_address_operand
@@ -25,8 +36,11 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
+from mir.branch_probability import successor_weights
 from mir.mifunction import MIFunction
+from mir.mioperation import IS_CALL
 from mir.mistack import StackObject
+from mir.mistate import StateType
 from mir.symbol import SymbolName
 from x86 import generic_ops as xg
 
@@ -165,6 +179,214 @@ def protected_addresses(function: MIFunction) -> frozenset[Value]:
             ):
                 protected.add(value)
     return frozenset(protected)
+
+
+# An edge into a block is cold below this share of its source's successors.
+_COLD_EDGE = 1 / 16
+# The values a search for a latency-critical use visits at most.
+_CRITICAL_SEARCH_LIMIT = 64
+
+
+def latency_address_folds(
+    function: MIFunction, *, protected: frozenset[Value] = frozenset()
+) -> dict[Operation, frozenset[Value]]:
+    """The loads that take shared pointer sums of their block into their
+    address, by the sums: `here = base + 4 * index` feeds both a load in a
+    loop and a register use, such as a block argument. A load through the
+    LEA of the sum waits for it; folding the sum takes it off the load's
+    path, and the LEA stays for the register uses, as LLVM's block-local
+    selection does. That pays only where the load's latency matters, so the
+    load must be in a loop, its block not cold, and its result must reach
+    the block's branch or a value the loop carries. The sum's register uses
+    must be on edges or in other blocks, and one of its inputs must vary in
+    the loop while the other stays live anyway, invariant or with another
+    use, so that folding keeps at most one more register live, and that
+    only within the block. Stores never take part: nothing waits for their
+    address. See doc/x86_isel.md, "Addresses".
+    """
+    loops: LoopInfo[Block] | None = None
+    result: dict[Operation, frozenset[Value]] = {}
+    for block in function.blocks:
+        for operation in block.operations:
+            if operation.name is not generic_ops.I_Load:
+                continue
+            candidates = _shared_sums(operation.operands[0].value, block)
+            if not candidates:
+                continue
+            if loops is None:
+                loops = compute_loopinfo(
+                    function.entry(), predecessor_blocks, successor_blocks
+                )
+            loop = loops.node2loop.get(block)
+            if loop is None or loop.depth == 0:
+                continue
+            sums = frozenset(
+                value
+                for value in candidates
+                if (value in protected or len(value.uses) > 1)
+                and _registers_elsewhere(value, block)
+                and _input_stays_live(value, loop, loops)
+            )
+            if (
+                sums
+                and not _cold(block, loops, function)
+                and _feeds_critical_use(g.result_value(operation), block, loop, loops)
+            ):
+                result[operation] = sums
+    return result
+
+
+def _shared_sums(pointer: Value, block: Block) -> list[Value]:
+    """The sums with a variable offset that the address `pointer` is made
+    of in `block`: the pointer itself or the base it adds constants to."""
+    sums: list[Value] = []
+    for _ in range(8):
+        operation = g.defining_op(pointer)
+        if operation is None or operation.name is not I_PtrAdd:
+            break
+        base, offset = g.data_inputs(operation)
+        if g.int_constant(offset) is None:
+            if operation.block is block:
+                sums.append(pointer)
+            break
+        pointer = base
+    return sums
+
+
+def _registers_elsewhere(value: Value, block: Block) -> bool:
+    """Whether the pointer `value` of `block` is needed in a register only
+    on its edges and in other blocks: there the LEA can run beside the
+    loads. A register use in the block, such as a stored or compared
+    pointer, would turn an in-place ADD into a LEA and a copy."""
+    for use in value.uses:
+        if not isinstance(use, OpOperand) or use.owner.block is not block:
+            continue
+        user = use.owner
+        if (
+            (user.name is generic_ops.I_Load and use.number == 0)
+            or (user.name is generic_ops.I_Store and use.number == 1)
+            or call_address_operand(user) == use.number
+        ):
+            continue
+        if not (
+            user.name is I_PtrAdd
+            and use.number == 0
+            and g.int_constant(user.operands[1].value) is not None
+            and _registers_elsewhere(g.result_value(user), block)
+        ):
+            return False
+    return True
+
+
+def _in_loop(block: Block, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
+    current: Loop[Block] | None = loops.node2loop.get(block)
+    while current is not None and current.depth >= loop.depth:
+        if current is loop:
+            return True
+        current = current.parent
+    return False
+
+
+def _input_stays_live(value: Value, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
+    """Whether the base or the index of the sum `value` lives on without it,
+    defined outside `loop`, so live across all of it, or read elsewhere too,
+    while the other varies in the loop. A sum of invariants belongs before
+    the loop, in one register; folding it would keep both inputs live
+    across the loop. The index is looked at through the scaling that the
+    address absorbs."""
+    operation = g.defining_op(value)
+    assert operation is not None
+    inputs = list(g.data_inputs(operation))
+    scaling = g.defining_op(inputs[1])
+    if (
+        scaling is not None
+        and scaling.name in (generic_ops.I_Shl, generic_ops.I_Mul)
+        and len(inputs[1].uses) == 1
+    ):
+        lhs, rhs = g.data_inputs(scaling)
+        if g.int_constant(lhs) is not None:
+            lhs = rhs
+        inputs[1] = lhs
+    varying = staying = False
+    for input_value in inputs:
+        if g.int_constant(input_value) is not None:
+            continue
+        inside = _in_loop(g.value_block(input_value), loop, loops)
+        varying = varying or inside
+        staying = staying or not inside or len(input_value.uses) > 1
+    return varying and staying
+
+
+def _cold(block: Block, loops: LoopInfo[Block], function: MIFunction) -> bool:
+    """Whether every edge into `block` is a rare one of its source's: a
+    local estimate, profile-aware, that needs no frequency solve."""
+    exit_block = function.exit()
+    for edge in block.ins:
+        source = edge.source
+        outs = source.outs
+        if len(outs) < 2:
+            return False
+        weights = successor_weights(loops, source, exit_block)
+        share = sum(
+            weight
+            for weight, out in zip(weights, outs, strict=True)
+            if out.dest is block
+        ) / sum(weights)
+        if share >= _COLD_EDGE:
+            return False
+    return bool(block.ins)
+
+
+def _feeds_critical_use(
+    value: Value, block: Block, loop: Loop[Block], loops: LoopInfo[Block]
+) -> bool:
+    """Whether `value` reaches the conditional branch of `block` through its
+    data operations, or a block argument of a header of a loop around
+    `block` through those of the loop: the loaded value then delays the
+    branch's resolution or the next iteration. Calls end the search."""
+    headers: set[Block] = set()
+    current: Loop[Block] | None = loop
+    while current is not None and current.depth > 0:
+        header = current.members[0]
+        assert isinstance(header, Block)
+        headers.add(header)
+        current = current.parent
+    terminator = block.terminator()
+    # Breadth first: the nearest uses decide before the limit does.
+    pending = deque([value])
+    visited: set[Value] = {value}
+    while pending:
+        current_value = pending.popleft()
+        for use in current_value.uses:
+            if isinstance(use, BlockEdgeOperand):
+                dest = use.owner.dest
+                if dest in headers:
+                    return True
+                argument = dest.arguments[use.number]
+                if argument not in visited and _in_loop(dest, loop, loops):
+                    if len(visited) >= _CRITICAL_SEARCH_LIMIT:
+                        return False
+                    visited.add(argument)
+                    pending.append(argument)
+                continue
+            assert isinstance(use, OpOperand)
+            user = use.owner
+            if user is terminator:
+                if len(block.outs) > 1:
+                    return True
+                continue
+            if user.block is not block and not _in_loop(user.block, loop, loops):
+                continue
+            if user.has_trait(IS_CALL):
+                continue
+            for result in user.results:
+                if result in visited or isinstance(result.type, StateType):
+                    continue
+                if len(visited) >= _CRITICAL_SEARCH_LIMIT:
+                    return False
+                visited.add(result)
+                pending.append(result)
+    return False
 
 
 def _signed(value: int, bits: int) -> int:
@@ -326,6 +548,7 @@ def _expand(
     force: bool,
     block: Block,
     protected: frozenset[Value],
+    open_shared: frozenset[Value],
 ) -> tuple[list[tuple[Value, int]], int] | None:
     """Return replacement terms and a displacement, or keep this value intact."""
     value_type = g.value_type(value)
@@ -339,7 +562,7 @@ def _expand(
     operation = g.defining_op(value)
     if operation is None:
         return None
-    if not force and value in protected:
+    if not force and value in protected and value not in open_shared:
         return None
 
     if operation.name in (generic_ops.I_IntToPtr, generic_ops.I_PtrToInt):
@@ -356,7 +579,7 @@ def _expand(
 
     if operation.name is I_PtrAdd:
         if (
-            not (force or _single_local_use(value))
+            not (force or _single_local_use(value) or value in open_shared)
             and g.int_constant(g.input_value(value, 1)) is None
             and not _only_addressed(value)
             and not _addressed_or_offset_locally(value)
@@ -556,6 +779,7 @@ def match_address(
     bits: int = 64,
     fold_root: bool = False,
     protected: frozenset[Value] = frozenset(),
+    open_shared: frozenset[Value] = frozenset(),
     segment: bool = True,
 ) -> AddressMatch:
     """Cover a local expression with an address, retaining shared intermediates.
@@ -585,6 +809,9 @@ def match_address(
     displacement, and with `segment` the thread pointer becomes the %fs
     segment, and a pointer in address space 256, 257 or 258 gets %gs, %fs or
     %ss; a LEA, which ignores segments, passes segment=False.
+
+    `open_shared` holds pointer sums a load opens whatever their other uses
+    and protection, from `latency_address_folds()`.
     """
     assert isinstance(value, Value)
     assert bits in (32, 64)
@@ -608,6 +835,7 @@ def match_address(
                 force=fold_root and term is value,
                 block=block,
                 protected=protected,
+                open_shared=open_shared,
             )
             if expanded is None:
                 continue

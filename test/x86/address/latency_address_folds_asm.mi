@@ -1,0 +1,345 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Shared table-entry sums fold into the latency-critical loads of their
+// block in loops (latency_address_folds); the LEA stays for the block
+// arguments. Cold, not critical and optsize cases read through the LEA.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @decode(ptr, ptr, i64, ptr)
+declare i64 @decode_cold(ptr, ptr, i64, ptr)
+declare void @copy_entries(ptr, ptr, i64, ptr, ptr)
+declare i64 @decode_optsize(ptr, ptr, i64, ptr) optsize
+}
+g = import generic
+func @decode {
+  ^entry(%0:state, %table:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [511]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i64> = g.iconst [56]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%9:state, %hold:llvm<i64>, %i:llvm<i64>):
+    %index:llvm<i64> = g.and %hold, %2
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %index, %3
+    %here:llvm<ptr> = g.ptr_add %table, %gep.prep.0
+    %bits.p:llvm<ptr> = g.ptr_add %here, %4
+    %bits:llvm<i8>, %10:state = g.load [align=1] %bits.p, %9
+    %op:llvm<i8>, %11:state = g.load [align=2] %here, %9
+    %12:state = g.state_join %10:state, %11:state
+    %literal:llvm<i1> = g.icmp [pred=$g.eq] %op, %5
+    %bits.64:llvm<i64> = g.zext %bits
+    %shifted:llvm<i64> = g.lshr %hold, %bits.64
+    g.br [probabilities=(0x30000000, 0x50000000)] %literal
+    > ^emit %12, %here
+    > ^other %12, %here
+  ^emit(%13:state, %entry.emit:llvm<ptr>):
+    %value.p:llvm<ptr> = g.ptr_add %entry.emit, %6
+    %value:llvm<i16>, %14:state = g.load [align=2] %value.p, %13
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %15:state = g.store [align=2] %value, %scevgep, %14
+    g.br
+    > ^latch %15
+  ^other(%16:state, %entry.other:llvm<ptr>):
+    %extra.p:llvm<ptr> = g.ptr_add %entry.other, %6
+    %extra:llvm<i16>, %17:state = g.load [align=2] %extra.p, %16
+    %extra.64:llvm<i64> = g.zext %extra
+    %gep.prep.7:llvm<i64> = g.mul [flags=("nsw")] %extra.64, %7
+    %slot.other:llvm<ptr> = g.ptr_add %out, %gep.prep.7
+    %18:state = g.store [align=8] %i, %slot.other, %17
+    g.br
+    > ^latch %18
+  ^latch(%19:state):
+    %in.p:llvm<ptr> = g.ptr_add %in, %i
+    %byte:llvm<i8>, %20:state = g.load [align=1] %in.p, %19
+    %i.next:llvm<i64> = g.add %i, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %byte.64:llvm<i64> = g.zext %byte
+    %byte.shifted:llvm<i64> = g.shl %byte.64, %8
+    %next:llvm<i64> = g.or %shifted, %byte.shifted
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %20
+    > ^loop %20, %next, %i.next
+  ^exit(%21:state):
+    g.return
+    > ^abi_exit %21, %next
+  ^abi_exit(%22:state, %23:llvm<i64>):
+}
+// ```output
+// decode:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%r8d, %r8d
+// 	movq	%rcx, %r9
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	movzwl	2(%r10), %r10d
+// 	movq	%r8, (%r9,%r10,8)
+// .LBB0_2:
+// 	shrq	%cl, %rax
+// 	movzbl	(%rsi,%r8), %ecx
+// 	shlq	$56, %rcx
+// 	orq	%rcx, %rax
+// 	incq	%r8
+// 	cmpq	%r8, %rdx
+// 	je	.LBB0_5
+// .LBB0_3:
+// 	movq	%rax, %rcx
+// 	andl	$511, %ecx
+// 	cmpb	$0, (%rdi,%rcx,4)
+// 	leaq	(%rdi,%rcx,4), %r10
+// 	movzbl	1(%rdi,%rcx,4), %ecx
+// 	jne	.LBB0_1
+// 	movzwl	2(%r10), %r10d
+// 	movw	%r10w, (%r9,%r8,2)
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @decode_cold {
+  ^entry(%0:state, %table:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [12345]
+    %3:llvm<i64> = g.iconst [511]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%8:state, %hold:llvm<i64>, %i:llvm<i64>):
+    %rare:llvm<i1> = g.icmp [pred=$g.eq] %hold, %2
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %rare
+    > ^lookup %8
+    > ^latch.direct %8
+  ^lookup(%9:state):
+    %index:llvm<i64> = g.and %hold, %3
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %index, %4
+    %here:llvm<ptr> = g.ptr_add %table, %gep.prep.0
+    %bits.p:llvm<ptr> = g.ptr_add %here, %5
+    %bits:llvm<i8>, %10:state = g.load [align=1] %bits.p, %9
+    %op:llvm<i8>, %11:state = g.load [align=2] %here, %9
+    %12:state = g.state_join %10:state, %11:state
+    %literal:llvm<i1> = g.icmp [pred=$g.eq] %op, %6
+    %bits.64:llvm<i64> = g.zext %bits
+    %shifted:llvm<i64> = g.lshr %hold, %bits.64
+    g.br [probabilities=(0x30000000, 0x50000000)] %literal
+    > ^emit %12, %here
+    > ^other %12, %here
+  ^emit(%13:state, %entry.emit:llvm<ptr>):
+    %value.p:llvm<ptr> = g.ptr_add %entry.emit, %7
+    %value:llvm<i16>, %14:state = g.load [align=2] %value.p, %13
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %15:state = g.store [align=2] %value, %scevgep, %14
+    g.br
+    > ^latch %15, %shifted
+  ^other(%16:state, %entry.other:llvm<ptr>):
+    %17:state = g.store [align=8] %entry.other, %out, %16
+    g.br
+    > ^latch %17, %shifted
+  ^latch.direct(%18:state):
+    g.br
+    > ^latch %18, %hold
+  ^latch(%19:state, %kept:llvm<i64>):
+    %in.p:llvm<ptr> = g.ptr_add %in, %i
+    %byte:llvm<i8>, %20:state = g.load [align=1] %in.p, %19
+    %i.next:llvm<i64> = g.add %i, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %byte.64:llvm<i64> = g.zext %byte
+    %next:llvm<i64> = g.add %kept, %byte.64
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %20
+    > ^loop %20, %next, %i.next
+  ^exit(%21:state):
+    g.return
+    > ^abi_exit %21, %next
+  ^abi_exit(%22:state, %23:llvm<i64>):
+}
+// ```output
+// decode_cold:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movq	%rcx, %r8
+// 	xorl	%r9d, %r9d
+// 	jmp	.LBB1_4
+// .LBB1_1:
+// 	movq	%rax, %rcx
+// 	andl	$511, %ecx
+// 	leaq	(%rdi,%rcx,4), %r10
+// 	movzbl	1(%r10), %ecx
+// 	shrq	%cl, %rax
+// 	cmpb	$0, (%r10)
+// 	je	.LBB1_3
+// 	movq	%r10, (%r8)
+// 	jmp	.LBB1_5
+// .LBB1_3:
+// 	movzwl	2(%r10), %r10d
+// 	movw	%r10w, (%r8,%r9,2)
+// 	jmp	.LBB1_5
+// 	.p2align	4
+// .LBB1_4:
+// 	cmpq	$12345, %rax
+// 	je	.LBB1_1
+// .LBB1_5:
+// 	movzbl	(%rsi,%r9), %ecx
+// 	addq	%rcx, %rax
+// 	incq	%r9
+// 	cmpq	%r9, %rdx
+// 	jne	.LBB1_4
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_entries {
+  ^entry(%0:state, %table:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>, %log:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %in.p:llvm<ptr> = g.ptr_add %in, %i
+    %byte:llvm<i8>, %6:state = g.load [align=1] %in.p, %5
+    %index:llvm<i64> = g.zext %byte
+    %gep.prep.1:llvm<i64> = g.mul [flags=("nsw")] %index, %2
+    %here:llvm<ptr> = g.ptr_add %table, %gep.prep.1
+    %op:llvm<i8>, %7:state = g.load [align=2] %here, %5
+    %8:state = g.state_join %6:state, %7:state
+    %slot:llvm<ptr> = g.ptr_add %out, %i
+    %9:state = g.store [align=1] %op, %slot, %8
+    %odd:llvm<i1> = g.trunc %i
+    g.br [probabilities=(0x40000000, 0x40000000)] %odd
+    > ^left %9, %here
+    > ^right %9, %here
+  ^left(%10:state, %entry.left:llvm<ptr>):
+    %11:state = g.store [align=8] %entry.left, %log, %10
+    g.br
+    > ^latch %11
+  ^right(%12:state, %entry.right:llvm<ptr>):
+    %log.right:llvm<ptr> = g.ptr_add %log, %3
+    %13:state = g.store [align=8] %entry.right, %log.right, %12
+    g.br
+    > ^latch %13
+  ^latch(%14:state):
+    %i.next:llvm<i64> = g.add %i, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %14
+    > ^loop %14, %i.next
+  ^exit(%15:state):
+    g.return
+    > ^abi_exit %15
+  ^abi_exit(%16:state):
+}
+// ```output
+// copy_entries:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	jmp	.LBB2_3
+// 	.p2align	4
+// .LBB2_1:
+// 	movq	%r9, 8(%r8)
+// .LBB2_2:
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	je	.LBB2_5
+// .LBB2_3:
+// 	movzbl	(%rsi,%rax), %r9d
+// 	leaq	(%rdi,%r9,4), %r9
+// 	movzbl	(%r9), %r10d
+// 	movb	%r10b, (%rcx,%rax)
+// 	testb	$1, %al
+// 	je	.LBB2_1
+// 	movq	%r9, (%r8)
+// 	jmp	.LBB2_2
+// .LBB2_5:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @decode_optsize {
+  attributes optsize
+  ^entry(%0:state, %table:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [511]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [8]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%7:state, %hold:llvm<i64>, %i:llvm<i64>):
+    %index:llvm<i64> = g.and %hold, %2
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %index, %3
+    %here:llvm<ptr> = g.ptr_add %table, %gep.prep.0
+    %bits.p:llvm<ptr> = g.ptr_add %here, %4
+    %bits:llvm<i8>, %8:state = g.load [align=1] %bits.p, %7
+    %op:llvm<i8>, %9:state = g.load [align=2] %here, %7
+    %10:state = g.state_join %8:state, %9:state
+    %literal:llvm<i1> = g.icmp [pred=$g.eq] %op, %5
+    %bits.64:llvm<i64> = g.zext %bits
+    %shifted:llvm<i64> = g.lshr %hold, %bits.64
+    g.br [probabilities=(0x30000000, 0x50000000)] %literal
+    > ^emit %10, %here
+    > ^other %10, %here
+  ^emit(%11:state, %entry.emit:llvm<ptr>):
+    %12:state = g.store [align=8] %entry.emit, %out, %11
+    g.br
+    > ^latch %12
+  ^other(%13:state, %entry.other:llvm<ptr>):
+    %log:llvm<ptr> = g.ptr_add %out, %6
+    %14:state = g.store [align=8] %entry.other, %log, %13
+    g.br
+    > ^latch %14
+  ^latch(%15:state):
+    %in.p:llvm<ptr> = g.ptr_add %in, %i
+    %byte:llvm<i8>, %16:state = g.load [align=1] %in.p, %15
+    %i.next:llvm<i64> = g.add %i, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %byte.64:llvm<i64> = g.zext %byte
+    %next:llvm<i64> = g.add %shifted, %byte.64
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %16
+    > ^loop %16, %next, %i.next
+  ^exit(%17:state):
+    g.return
+    > ^abi_exit %17, %next
+  ^abi_exit(%18:state, %19:llvm<i64>):
+}
+// ```output
+// decode_optsize:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%r9d, %r9d
+// 	movq	%rcx, %r8
+// 	jmp	.LBB3_3
+// .LBB3_1:
+// 	movq	%rcx, 8(%r8)
+// .LBB3_2:
+// 	movl	%r10d, %ecx
+// 	shrq	%cl, %rax
+// 	movzbl	(%rsi,%r9), %ecx
+// 	addq	%rcx, %rax
+// 	incq	%r9
+// 	cmpq	%r9, %rdx
+// 	je	.LBB3_5
+// .LBB3_3:
+// 	movq	%rax, %rcx
+// 	andl	$511, %ecx
+// 	leaq	(%rdi,%rcx,4), %rcx
+// 	cmpb	$0, (%rcx)
+// 	movzbl	1(%rcx), %r10d
+// 	jne	.LBB3_1
+// 	movq	%rcx, (%r8)
+// 	jmp	.LBB3_2
+// .LBB3_5:
+// 	retq
+// 	.cfi_endproc
+// ```

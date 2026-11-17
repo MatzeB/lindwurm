@@ -496,6 +496,7 @@ from . import (
 )
 from ._isel_address import (
     AddressMatch,
+    latency_address_folds,
     match_address,
     protected_addresses,
     selected_stack_address,
@@ -914,7 +915,10 @@ def _match_load_address_operand(
         # register. A sole reader can fold without contracting the unused state
         # output, including across blocks, for legalized constant-pool loads.
         return load, match_address(
-            load.operands[0].value, ctx.data_layout, protected=ctx.protected_addresses
+            load.operands[0].value,
+            ctx.data_layout,
+            protected=ctx.protected_addresses,
+            open_shared=ctx.latency_folds.get(load, frozenset()),
         )
     use = (frozen or source_value).uses[0]
     if not isinstance(use, OpOperand):
@@ -952,7 +956,10 @@ def _match_load_address_operand(
         return None
     load_ptr = load.operands[0].value
     address = match_address(
-        load_ptr, ctx.data_layout, protected=ctx.protected_addresses
+        load_ptr,
+        ctx.data_layout,
+        protected=ctx.protected_addresses,
+        open_shared=ctx.latency_folds.get(load, frozenset()),
     )
     return load, address
 
@@ -7700,6 +7707,7 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         ctx.data_layout,
         fold_root=_fold_loop_exit_address(ctx, llvm_load, llvm_ptr),
         protected=ctx.protected_addresses,
+        open_shared=ctx.latency_folds.get(llvm_load, frozenset()),
     )
 
     if source_type is typ_x86_fp80:
@@ -8675,6 +8683,10 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         ctx.sret_argument = graph.entry().arguments[1 + sret]
     if policy.isel_am_protect:
         ctx.protected_addresses = protected_addresses(graph)
+    if policy.isel_am_latency_folds:
+        ctx.latency_folds = latency_address_folds(
+            graph, protected=ctx.protected_addresses
+        )
     ctx.function.name = ir_function.name
     ctx.function.declaration = ir_function.declaration
     ctx.function.attributes = ir_function.attributes

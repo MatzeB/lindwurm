@@ -286,6 +286,7 @@ class X86PipelineOptions:
     parallel_read_calls: bool = True
     select_diamonds: bool = True
     x86_isel_am_protect: bool = True
+    x86_isel_am_latency_folds: bool = True
     x86_stack_argument_homes: bool = False
     cmov_conversion: bool = True
     tls_descriptors: bool = False
@@ -525,6 +526,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
 
     if not ctx.x86_isel_am_protect:
         policy = replace(policy, isel_am_protect=False)
+    if not ctx.x86_isel_am_latency_folds:
+        policy = replace(policy, isel_am_latency_folds=False)
     if ctx.x86_stack_argument_homes:
         policy = replace(policy, stack_argument_homes=True)
     if not ctx.select_diamonds:

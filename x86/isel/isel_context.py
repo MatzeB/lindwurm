@@ -31,6 +31,11 @@ class VarArgs:
 @dataclass(slots=True)
 class X86ISel(ISelContext):
     protected_addresses: frozenset[Value] = field(default_factory=frozenset, repr=False)
+    # Loads that open shared pointer sums of their block for latency
+    # (`latency_address_folds()`), by the sums.
+    latency_folds: dict[Operation, frozenset[Value]] = field(
+        default_factory=dict, repr=False
+    )
     # The state each operation stands at, a barrier for local patterns
     # (isel/mir_state.py, standing_states()); state wiring follows MIR
     # operands.

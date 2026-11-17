@@ -52,7 +52,10 @@ def test_output_modes(
     assert not Path(commands[0][-1]).parent.exists()
 
 
-@pytest.mark.parametrize("feature", ["stack-coloring", "x86-isel-am-protect"])
+@pytest.mark.parametrize(
+    "feature",
+    ["stack-coloring", "x86-isel-am-protect", "x86-isel-am-latency-folds"],
+)
 @pytest.mark.parametrize(
     ("options", "enabled"),
     [

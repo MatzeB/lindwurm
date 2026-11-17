@@ -92,6 +92,9 @@ class X86Policy:
     select_diamonds: bool = True
     # Protect pointer computations needed as values from address-mode folding.
     isel_am_protect: bool = True
+    # Fold shared pointer sums into latency-critical loads of their block in
+    # loops (`latency_address_folds()`); off when optimizing for size.
+    isel_am_latency_folds: bool = True
     # Load an argument from its incoming stack slot wherever it is needed,
     # rather than once in the entry in the order of its memory state: the
     # allocator then recreates the value from that slot and stores it nowhere.
@@ -499,6 +502,7 @@ def policy_from_attributes(
         promote_imm16_compares=not minimum_size
         and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,
+        isel_am_latency_folds=not optimize_for_size,
         jump_tables=jump_tables,
         tail_calls=tail_calls,
         jump_table_density=0.4 if optimize_for_size else 0.1,

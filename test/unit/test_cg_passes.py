@@ -111,6 +111,7 @@ def test_pipeline_overrides_and_repeated_pass_arguments(
         pass_context=run,
         start_before=selection if mir_input else None,
         x86_isel_am_protect=False,
+        x86_isel_am_latency_folds=False,
         select_diamonds=False,
         cmov_conversion=False,
         tls_descriptors=True,
@@ -124,6 +125,7 @@ def test_pipeline_overrides_and_repeated_pass_arguments(
         cg_function(ctx, _function(), 0)
     (policy,) = policies
     assert not policy.isel_am_protect
+    assert not policy.isel_am_latency_folds
     assert not policy.select_diamonds
     assert not policy.cmov_conversion
     assert policy.tls_descriptors

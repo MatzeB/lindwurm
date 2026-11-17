@@ -107,6 +107,13 @@ def main(argv: list[str]) -> int:
         default=True,
         help="protect pointer values from address-mode folding (default: on)",
     )
+    parser.add_argument(
+        "--x86-isel-am-latency-folds",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fold shared pointer sums into latency-critical loads of their "
+        "block in loops (default: on)",
+    )
     # The backend is x86-64-only. On Apple Silicon, select the corresponding
     # Darwin target unless the caller already chose one explicitly.
     has_target = any(
@@ -132,6 +139,7 @@ def main(argv: list[str]) -> int:
     stack_coloring = True
     fp80_stack_regions = True
     isel_am_protect = True
+    isel_am_latency_folds = True
     tls_descriptors = False
     args = iter(argv)
     for arg in args:
@@ -148,6 +156,11 @@ def main(argv: list[str]) -> int:
             stack_coloring = arg == "--stack-coloring"
         elif arg in ("--x86-isel-am-protect", "--no-x86-isel-am-protect"):
             isel_am_protect = arg == "--x86-isel-am-protect"
+        elif arg in (
+            "--x86-isel-am-latency-folds",
+            "--no-x86-isel-am-latency-folds",
+        ):
+            isel_am_latency_folds = arg == "--x86-isel-am-latency-folds"
         elif arg.startswith("-mtls-dialect="):
             # Clang leaves the dialect out of the IR; tell the backend.
             tls_descriptors = arg == "-mtls-dialect=gnu2"
@@ -256,6 +269,11 @@ def main(argv: list[str]) -> int:
                         *([] if stack_coloring else ["--no-stack-coloring"]),
                         *([] if fp80_stack_regions else ["--no-fp80-stack-regions"]),
                         *([] if isel_am_protect else ["--no-x86-isel-am-protect"]),
+                        *(
+                            []
+                            if isel_am_latency_folds
+                            else ["--no-x86-isel-am-latency-folds"]
+                        ),
                         *(["--enable-tlsdesc"] if tls_descriptors else []),
                         "-o",
                         assembly,
