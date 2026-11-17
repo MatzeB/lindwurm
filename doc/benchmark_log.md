@@ -49,17 +49,17 @@ of the pinned core was busy. Unless an entry says otherwise:
 ## 2026-11-17 06:40 UTC: parallel DynamoRIO counts equal serial ones
 
 Question: do `bench.py --profiler dynamorio` runs for several programs at
-once count the same instructions as serial ones? The big run counted with
-`-j 1`, which took 8.6 hours over its 44 count groups. Measured on the Intel
-laptop (16 logical CPUs) with the function suite's 39 plain llpc workloads,
-the executables of the big run (frozen `5ad67310`), `collect_dynamorio` of
+once count the same instructions as serial ones? The big run counted one
+program at a time, which took 8.6 hours over its 44 count groups. Measured
+on the Intel laptop (16 logical CPUs) with the function suite's 39 plain llpc
+workloads, the executables of the big run (frozen `5ad67310`), `collect_dynamorio` of
 `scripts/bench.py` without the cache, three legs, no shared state written:
 
 | Leg | Wall time | Speedup | Sum of run wall times |
 |---|---:|---:|---:|
-| `-j 1` (`nice` 10) | 1971 s | 1.00x | 1971 s |
-| `-j 8` | 342 s | 5.76x | 2296 s |
-| `-j 16` | 266 s | 7.41x | 3054 s |
+| serial (`nice` 10) | 1971 s | 1.00x | 1971 s |
+| 8 at once | 342 s | 5.76x | 2296 s |
+| 16 at once | 266 s | 7.41x | 3054 s |
 
 - **Counts**: the main image's instruction count is identical in all 39
   workloads on all three legs, and equal to the cached phase-one counts.
@@ -73,12 +73,12 @@ the executables of the big run (frozen `5ad67310`), `collect_dynamorio` of
   its own run's window, 0 rejected or failed runs, no registration clashes in
   the shared `DYNAMORIO_CONFIGDIR`.
 - **Load**: a run takes longer under load (the sums of run times above, E
-  cores and SMT), so the throughput is about 6.9x at `-j 8` and 10.3x at
-  `-j 16`; the `-j 16` leg was bound by its longest runs (`nsieve-bits/ref`
+  cores and SMT), so the throughput is about 6.9x with 8 runs at once and 10.3x
+  with 16; the 16-run leg was bound by its longest runs (`nsieve-bits/ref`
   229 s, `ack/ref` 208 s). Larger suites come closer to 10x.
 - **Timing**: bench.py runs the programs of a timed set one at a time and
-  takes `perf.lock` for each fresh measurement, so `-j 1` helps neither;
-  other processes' load is what a quiet window excludes.
+  takes `perf.lock` for each fresh measurement, so running them serially
+  helps neither; other processes' load is what a quiet window excludes.
 
 ## 2026-11-16 04:22 UTC: remote compilation through the yates mux
 
