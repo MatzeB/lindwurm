@@ -225,7 +225,9 @@ decides for an operation on legal types:
   Before any of this, a chain of shuffles whose lanes come from constants
   and one scalar is composed into one blend of a splat with a constant
   (isel/shuffle_chains.py), as LLVM's DAG combine composes shuffles, so
-  that legalization splits a single shuffle rather than each step;
+  that legalization splits a single shuffle rather than each step. The x86
+  target also composes chains of whole-byte shifts, byte masks and
+  shuffles into one PSHUFB (x86/isel/byte_shuffles.py);
 - **unroll**: this operation alone, lane by lane (LLVM's `UnrollVectorOp()`):
   each lane of each vector operand extracted, the scalar operation or
   intrinsic per lane, the result built with `insertelement`;

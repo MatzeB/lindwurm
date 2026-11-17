@@ -1667,12 +1667,10 @@ copies with `vmovapd %xmm2,%xmm3`.
 From the 2026-11-17 openssl entry of `doc/benchmark_log.md`; the report with
 the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
 
-- **Byte extraction as PSHUFB (AES, 12 cases).** Read byte-multiple
-  `lshr`/`shl` and byte masks as shuffles with zeroing and compose them with
-  the shuffles around them into one PSHUFB with SSSE3, as LLVM's
-  `combineX86ShufflesRecursively()`/`getFauxShuffleMask()` do. Place:
-  `isel/shuffle_chains.py` or the x86 shuffle lowering. The hand edit took
-  4.5-5% of the cycles off every AES workload, plain and PGO.
+- **Byte extraction as PSHUFB (AES).** Done for 128-bit vectors
+  (x86/isel/byte_shuffles.py). Left: 256-bit chains whose bytes stay in
+  their 128-bit half (one `vpshufb` with AVX2), chains through bitcasts, and
+  composing with an existing PSHUFB or a two-source shuffle.
 - **Latency height in the block scheduler (SHA-1).** The depth-first operand
   order computes SHA-1's whole message schedule before its rounds. Reversing
   the order took 21% of the cycles off SHA-1 but cost SHA-256/512 5-7%, so the

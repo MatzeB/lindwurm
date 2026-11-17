@@ -492,9 +492,16 @@ Implemented operations:
   ANDNPS and ORPS under a constant mask (`_inplace_blend()`). Before
   legalization, a chain of shuffles whose lanes all come from constants or
   one scalar becomes such a blend of a splat with a constant
-  (isel/shuffle_chains.py). With SSSE3 any other shuffle is a PSHUFB of each
-  source with a constant that picks its bytes and zeroes the rest, or-ed
-  together. Without it the fallback uses byte shifts, masks and ORs per lane,
+  (isel/shuffle_chains.py). With SSSE3, a chain of at least two operations
+  on a 128-bit integer vector that each move whole bytes or clear them,
+  `lshr`/`shl` by multiples of 8, `and` with 0x00/0xff bytes and
+  one-source shuffles, becomes one PSHUFB of the chain's source
+  (x86/isel/byte_shuffles.py), as LLVM's shuffle combine reads such shifts
+  and masks as shuffles with zeroing (`getFauxShuffleMask()`). SLP-vectorized
+  AES T-table rounds pick byte k of each state word in a rotated lane order
+  for their gathers, `vpsrld`, `vpand` and `vpshufd` each. With SSSE3 any
+  other shuffle is a PSHUFB of each source with a constant that picks its
+  bytes and zeroes the rest, or-ed together. Without it the fallback uses byte shifts, masks and ORs per lane,
   complete for the supported widths but expensive for byte/word
   permutations. A shuffle of split vectors drawing a piece from more than two
   pieces folds them in one at a time with two-source shuffles. An insert into undef or poison,

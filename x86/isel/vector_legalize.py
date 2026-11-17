@@ -69,6 +69,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
+from x86.isel.byte_shuffles import byte_shuffle_rule
 from x86.isel.integer_minmax import (
     abs_opcode,
     expands_abs,
@@ -1456,7 +1457,8 @@ def legalize_x86_vectors(
     or-reductions compared with zero (x86/isel/zero_tests.py), complete
     byte reconstructions become native-order loads (isel/loaded_bytes.py), wide
     integers bitcast from vectors pairs of i64, shuffle chains of constants and
-    one scalar become one blend (isel/shuffle_chains.py), vector intrinsics
+    one scalar become one blend (isel/shuffle_chains.py), chains of byte
+    moves and byte masks one PSHUFB (x86/isel/byte_shuffles.py), vector intrinsics
     expand into other vector operations first, as LLVM expands them before
     type legalization, a reduction of shuffles that take every lane of one
     vector once reduces that vector (isel/permuted_reductions.py), and
@@ -1490,6 +1492,8 @@ def legalize_x86_vectors(
     # After the intrinsics: a vector umul/smul.with.overflow of words
     # expands into the products of dwords whose high halves this takes.
     expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
+    # Byte moves and masks after what the scans above compose and expand.
+    expanded = _run_rules(ctx, byte_shuffle_rule(features)) or expanded
     vectors = X86VectorLegalization(features)
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
