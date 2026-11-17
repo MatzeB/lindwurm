@@ -46,6 +46,157 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 — uv Python compile-time comparison (77d9d9b5)
+
+Part A completed report: 2026-11-17 16:21:25 UTC. Part B is pending yates reachability and a user-coordinated interpreter switch. No remote baseline is invented from a different compiler revision.
+
+### Part A findings
+
+Across all measured trials, 3.14 versus 3.13 changed summed set-wall time by +0.30% and unit-seconds by -0.28%. Python 3.15 changed those totals by -3.87% and -3.55%. These are sums of the actual matched samples, not geomeans or fully repeated compiler-wide results: ceval is sampled once per version and has substantial weight.
+
+The 3.14 result is mixed by unit/set; there is no uniform compile-time improvement. The per-unit table and raw ranges show the gains and regressions explicitly. A single ceval observation has no repetition-noise estimate and does not establish a durable regression or win. Python 3.15 is a prerelease; this experiment reports its observed compiler performance and emitted-byte identity, not general release readiness.
+
+All 840 measured compiles succeeded. For each of the 94 input units, every corresponding assembly output is byte-identical across Python versions and repetitions. No generated executable was linked or run.
+
+### Method
+
+- Host: Intel Core i5-1340P laptop. Frozen compiler `77d9d9b57c28bed2bf448c600192939a40b50382`, detached worktree `~/dev/llparse_codex2_py314_frozen`; no compiler changes. Exactly the same retained LLVM IR files and compiler options are used for all interpreters. Zstd and Doom reuse the 27 and 63 units from the earlier remote-test campaign; curve25519 uses the retained PGO IR, and the CPython hot set is ceval, dictobject and unicodeobject PGO IR. No IR generation, linking, execution or profiling enters these times.
+- All measured interpreters are uv-managed, conventional GIL-enabled Linux x86-64 builds. Latest uv-downloadable versions at setup were 3.13.14, 3.14.6 and 3.15.0b2 (not the Nix-only 3.13.15/3.14.7 visible in PATH). Separate scratch venvs use the frozen lockfile and matching dev packages; the compiler itself has no third-party runtime dependency. The locked optional bench dependency DuckDB 1.5.6 offered no compatible 3.15 wheel and its source build failed during setup; it is unnecessary for cg_test.py and excluded from every measured environment. No Nix Python was measured.
+- Three repetitions except ceval (one sample per version by user steering), rotating version order: 13/14/15, 14/15/13, 15/13/14, separately for each workload set. Six concurrent workers for the multi-unit sets; deterministic unit-to-CPU lanes on 4/6/8/10/12/14 keep each unit on the same CPU for every version. Single curve25519 compiles run on CPU 4. CPython first passes use three lanes; the two remaining repetitions omit ceval and keep dictobject/unicodeobject on CPUs 6/8. The already-completed first-pass samples are retained, not rerun. ceval is explicitly single-sample and has no repetition-noise estimate. Five-second cooldown between trials; import smoke tests warm each interpreter before timing. `PYTHONHASHSEED=0`, `PYTHON_JIT=0`; remote compilation disabled.
+- A coordinated quiet laptop window was announced; initial load was below 0.75. Every sample invokes a fresh cg_test.py subprocess directly and writes a new .s in the shared default state, so there are no assembly-cache hits or --state overrides. Game source, IR and assembly remain outside reports. Only names, timing metadata and hashes are reported.
+- Wall time is the elapsed span of a complete set (including thread dispatch and output writes); unit-seconds sum per-unit subprocess elapsed times (not CPU time) and can exceed wall time under parallelism. Tables show median [min–max] and the actual repetition count; ceval and the first mixed CPython pass are single-sample. Short-module elapsed times include up to roughly 50 ms of subprocess timeout-wait polling; tiny differences near that scale should not be overinterpreted. Ratios below one mean faster. CPU frequencies were not fixed. Overall measured-trial totals include the single ceval observation and must not be read as a fully repeated compiler-wide result. These compare the shipped uv interpreter builds, not isolated language-version source changes: 3.14/3.15 enable the tail-call interpreter, unlike 3.13; all use PGO/LTO/BOLT/mimalloc and experimental JIT is disabled. Full configure options and exact versions are retained in python-*.json.
+
+### Part A: total wall time
+
+| Set | Units | N/version | Python 3.13.14 seconds | Python 3.14.6 seconds | Python 3.15.0b2 seconds | 3.14/3.13 | 3.15/3.13 |
+|---|---:|---:|---|---|---|---:|---:|
+| zstd | 27 | 3 | 199.527 [199.256–199.536] | 199.304 [191.255–199.605] | 195.845 [195.808–196.032] | 0.9989 | 0.9815 |
+| doom | 63 | 3 | 40.772 [40.753–40.778] | 41.382 [41.376–41.407] | 40.753 [40.128–40.763] | 1.0150 | 0.9996 |
+| curve25519 | 1 | 3 | 15.174 [15.161–15.175] | 14.659 [14.629–14.676] | 14.410 [14.358–14.414] | 0.9661 | 0.9497 |
+| cpython-hot / first mixed pass, ceval single sample | 3 | 1 | 654.915 (single sample) | 668.086 (single sample) | 609.353 (single sample) | 1.0201 | 0.9304 |
+| cpython-hot / small-only remaining passes | 2 | 2 | 154.139 [153.584–154.693] | 154.092 [153.940–154.244] | 150.309 [150.029–150.589] | 0.9997 | 0.9752 |
+| All measured trials, summed | 94 distinct | mixed N | 1729.323 | 1734.563 | 1662.482 | 1.0030 | 0.9613 |
+
+### Unit-seconds
+
+| Set | Python 3.13.14 | Python 3.14.6 | Python 3.15.0b2 | 3.14/3.13 | 3.15/3.13 |
+|---|---|---|---|---:|---:|
+| zstd | 343.393 [342.979–343.394] | 342.301 [326.334–342.630] | 335.654 [335.561–335.881] | 0.9968 | 0.9775 |
+| doom | 154.120 [154.012–154.195] | 155.132 [155.023–155.146] | 151.370 [150.070–151.413] | 1.0066 | 0.9822 |
+| curve25519 | 15.171 [15.158–15.172] | 14.657 [14.626–14.672] | 14.408 [14.355–14.410] | 0.9661 | 0.9497 |
+| cpython-hot / first mixed pass, ceval single sample | 852.209 (single sample) | 864.494 (single sample) | 802.550 (single sample) | 1.0144 | 0.9417 |
+| cpython-hot / small-only remaining passes | 193.147 [192.491–193.803] | 191.638 [191.433–191.844] | 186.003 [185.723–186.282] | 0.9922 | 0.9630 |
+| All measured trials, summed | 2776.097 | 2768.292 | 2677.677 | 0.9972 | 0.9645 |
+
+### Per-unit elapsed seconds
+
+Each cell is median [min–max] across three real compiles, except ceval (one sample per interpreter, explicitly marked). All emitted assembly copies match byte for byte across versions: nine copies per ordinary unit, three for ceval.
+
+| Set | Unit | CPU | Python 3.13.14 | Python 3.14.6 | Python 3.15.0b2 | 3.14/3.13 | 3.15/3.13 |
+|---|---|---:|---|---|---|---:|---:|
+| zstd | 0_zstd_bench | 4 | 1.771 [1.769–1.773] | 1.771 [1.722–1.773] | 1.671 [1.670–1.671] | 0.9998 | 0.9432 |
+| zstd | 10_hist | 6 | 1.671 [1.667–1.671] | 1.622 [1.620–1.671] | 1.570 [1.569–1.572] | 0.9710 | 0.9395 |
+| zstd | 11_huf_compress | 8 | 12.744 [12.697–12.751] | 12.847 [10.638–12.850] | 12.698 [12.695–12.747] | 1.0081 | 0.9964 |
+| zstd | 12_zstd_compress | 10 | 27.598 [27.596–27.692] | 27.892 [22.724–27.897] | 27.580 [27.384–27.584] | 1.0107 | 0.9994 |
+| zstd | 13_zstd_compress_literals | 12 | 1.719 [1.718–1.719] | 1.718 [1.718–1.769] | 1.668 [1.668–1.718] | 0.9998 | 0.9705 |
+| zstd | 14_zstd_compress_sequences | 14 | 3.120 [3.120–3.121] | 3.171 [3.170–3.171] | 3.121 [3.121–3.123] | 1.0161 | 1.0003 |
+| zstd | 15_zstd_compress_superblock | 4 | 2.319 [2.318–2.319] | 2.269 [2.269–2.270] | 2.169 [2.168–2.169] | 0.9784 | 0.9353 |
+| zstd | 16_zstd_double_fast | 6 | 22.028 [22.027–22.052] | 21.572 [21.569–21.574] | 20.619 [20.610–20.701] | 0.9793 | 0.9360 |
+| zstd | 17_zstd_fast | 8 | 31.120 [31.106–31.139] | 31.393 [25.597–31.502] | 31.195 [31.118–31.218] | 1.0088 | 1.0024 |
+| zstd | 18_zstd_lazy | 10 | 144.599 [144.467–144.706] | 143.959 [140.981–144.212] | 141.389 [141.187–141.409] | 0.9956 | 0.9778 |
+| zstd | 19_zstd_ldm | 12 | 5.726 [5.726–5.729] | 5.775 [5.728–5.778] | 5.727 [5.726–5.727] | 1.0085 | 1.0002 |
+| zstd | 1_debug | 14 | 1.116 [1.116–1.116] | 1.166 [1.166–1.166] | 1.116 [1.116–1.116] | 1.0445 | 0.9996 |
+| zstd | 20_zstd_opt | 4 | 17.708 [17.706–17.756] | 17.207 [17.163–17.213] | 16.655 [16.652–16.657] | 0.9717 | 0.9405 |
+| zstd | 21_zstd_preSplit | 6 | 1.318 [1.316–1.319] | 1.319 [1.318–1.319] | 1.267 [1.266–1.269] | 1.0007 | 0.9616 |
+| zstd | 22_zstdmt_compress | 8 | 6.784 [6.739–6.829] | 6.832 [6.789–6.837] | 6.738 [6.735–6.788] | 1.0071 | 0.9932 |
+| zstd | 23_huf_decompress | 10 | 23.287 [23.252–23.303] | 23.506 [23.456–23.557] | 23.122 [23.078–23.139] | 1.0094 | 0.9930 |
+| zstd | 24_zstd_ddict | 12 | 1.668 [1.667–1.668] | 1.718 [1.717–1.718] | 1.668 [1.667–1.669] | 1.0304 | 1.0003 |
+| zstd | 25_zstd_decompress | 14 | 7.783 [7.781–7.785] | 7.833 [7.832–7.882] | 7.781 [7.781–7.782] | 1.0065 | 0.9998 |
+| zstd | 26_zstd_decompress_block | 4 | 13.809 [13.764–13.948] | 13.308 [13.307–13.346] | 12.945 [12.897–12.957] | 0.9637 | 0.9374 |
+| zstd | 2_entropy_common | 6 | 1.067 [1.066–1.068] | 1.067 [1.067–1.068] | 1.016 [1.016–1.018] | 1.0005 | 0.9527 |
+| zstd | 3_error_private | 8 | 1.219 [1.217–1.219] | 1.219 [1.217–1.220] | 1.168 [1.168–1.217] | 1.0002 | 0.9587 |
+| zstd | 4_fse_decompress | 10 | 3.929 [3.924–3.929] | 3.981 [3.980–3.981] | 3.925 [3.925–3.927] | 1.0132 | 0.9990 |
+| zstd | 5_pool | 12 | 1.219 [1.217–1.267] | 1.268 [1.267–1.268] | 1.217 [1.217–1.218] | 1.0405 | 0.9990 |
+| zstd | 6_threading | 14 | 1.167 [1.118–1.167] | 1.167 [1.167–1.168] | 1.117 [1.117–1.117] | 1.0000 | 0.9567 |
+| zstd | 7_xxhash | 4 | 1.768 [1.720–1.770] | 1.718 [1.718–1.720] | 1.669 [1.668–1.669] | 0.9716 | 0.9437 |
+| zstd | 8_zstd_common | 6 | 0.716 [0.715–0.717] | 0.767 [0.717–0.767] | 0.716 [0.715–0.716] | 1.0707 | 0.9996 |
+| zstd | 9_fse_compress | 8 | 4.229 [4.225–4.274] | 4.281 [4.280–4.325] | 4.229 [4.225–4.280] | 1.0121 | 1.0000 |
+| doom | 0_doom_bench | 4 | 1.471 [1.470–1.521] | 1.470 [1.470–1.471] | 1.420 [1.420–1.422] | 0.9994 | 0.9651 |
+| doom | 10_g_game | 6 | 3.025 [3.023–3.025] | 2.974 [2.973–2.975] | 2.923 [2.876–2.923] | 0.9831 | 0.9663 |
+| doom | 11_hu_lib | 8 | 2.623 [2.621–2.624] | 2.622 [2.621–2.624] | 2.572 [2.171–2.573] | 0.9996 | 0.9807 |
+| doom | 12_hu_stuff | 10 | 2.522 [2.521–2.522] | 2.571 [2.571–2.571] | 2.521 [2.171–2.523] | 1.0194 | 0.9997 |
+| doom | 13_i_main | 12 | 1.219 [1.218–1.267] | 1.269 [1.268–1.269] | 1.218 [1.217–1.218] | 1.0409 | 0.9994 |
+| doom | 14_i_net | 14 | 1.217 [1.217–1.217] | 1.216 [1.216–1.217] | 1.166 [1.166–1.167] | 0.9998 | 0.9585 |
+| doom | 15_i_sound | 4 | 0.716 [0.715–0.716] | 0.716 [0.716–0.716] | 0.665 [0.665–0.716] | 0.9998 | 0.9296 |
+| doom | 16_i_system | 6 | 0.866 [0.816–0.866] | 0.866 [0.866–0.866] | 0.816 [0.816–0.816] | 1.0003 | 0.9426 |
+| doom | 17_i_video | 8 | 1.167 [1.167–1.167] | 1.217 [1.217–1.218] | 1.166 [1.016–1.167] | 1.0429 | 0.9997 |
+| doom | 18_info | 10 | 1.568 [1.567–1.569] | 1.618 [1.617–1.618] | 1.568 [1.367–1.569] | 1.0321 | 1.0000 |
+| doom | 19_m_argv | 12 | 1.217 [1.216–1.218] | 1.217 [1.216–1.217] | 1.167 [1.166–1.167] | 1.0000 | 0.9590 |
+| doom | 1_am_map | 14 | 5.175 [5.175–5.176] | 5.226 [5.225–5.278] | 5.175 [5.175–5.175] | 1.0097 | 0.9999 |
+| doom | 20_m_bbox | 4 | 0.766 [0.766–0.816] | 0.816 [0.766–0.816] | 0.766 [0.766–0.766] | 1.0651 | 1.0001 |
+| doom | 21_m_cheat | 6 | 0.816 [0.816–0.816] | 0.816 [0.816–0.816] | 0.766 [0.766–0.816] | 1.0000 | 0.9387 |
+| doom | 22_m_fixed | 8 | 1.267 [1.267–1.269] | 1.317 [1.317–1.319] | 1.266 [1.167–1.267] | 1.0395 | 0.9993 |
+| doom | 23_m_menu | 10 | 6.680 [6.679–6.683] | 6.781 [6.780–6.781] | 6.681 [6.679–6.684] | 1.0152 | 1.0003 |
+| doom | 24_m_misc | 12 | 1.868 [1.868–1.870] | 1.869 [1.868–1.869] | 1.818 [1.818–1.818] | 1.0001 | 0.9731 |
+| doom | 25_m_random | 14 | 1.218 [1.217–1.218] | 1.217 [1.217–1.268] | 1.217 [1.217–1.218] | 0.9993 | 0.9994 |
+| doom | 26_m_swap | 4 | 0.715 [0.715–0.716] | 0.716 [0.716–0.716] | 0.666 [0.666–0.716] | 1.0002 | 0.9305 |
+| doom | 27_p_ceilng | 6 | 1.317 [1.317–1.317] | 1.317 [1.317–1.317] | 1.267 [1.267–1.267] | 0.9998 | 0.9619 |
+| doom | 28_p_doors | 8 | 1.921 [1.920–1.969] | 1.969 [1.968–1.969] | 1.918 [1.918–1.919] | 1.0251 | 0.9989 |
+| doom | 29_p_enemy | 10 | 6.429 [6.429–6.434] | 6.483 [6.479–6.529] | 6.429 [6.429–6.430] | 1.0084 | 0.9999 |
+| doom | 2_d_items | 12 | 1.167 [1.167–1.168] | 1.167 [1.166–1.217] | 1.166 [1.117–1.167] | 0.9999 | 0.9995 |
+| doom | 30_p_floor | 14 | 2.119 [2.070–2.120] | 2.119 [2.119–2.122] | 2.069 [2.069–2.069] | 1.0000 | 0.9763 |
+| doom | 31_p_inter | 4 | 1.668 [1.668–1.668] | 1.668 [1.668–1.669] | 1.618 [1.568–1.618] | 1.0001 | 0.9700 |
+| doom | 32_p_lights | 6 | 1.117 [1.117–1.117] | 1.117 [1.117–1.117] | 1.067 [1.067–1.067] | 1.0000 | 0.9553 |
+| doom | 33_p_map | 8 | 3.675 [3.672–3.725] | 3.723 [3.723–3.723] | 3.673 [3.672–3.674] | 1.0129 | 0.9993 |
+| doom | 34_p_maputl | 10 | 3.573 [3.572–3.573] | 3.623 [3.622–3.623] | 3.572 [3.572–3.573] | 1.0140 | 0.9999 |
+| doom | 35_p_mobj | 12 | 4.073 [4.073–4.073] | 4.073 [4.073–4.074] | 4.023 [4.023–4.024] | 1.0000 | 0.9877 |
+| doom | 36_p_plats | 14 | 2.270 [2.269–2.271] | 2.319 [2.319–2.322] | 2.270 [2.269–2.270] | 1.0219 | 1.0000 |
+| doom | 37_p_pspr | 4 | 2.520 [2.470–2.520] | 2.470 [2.470–2.470] | 2.370 [2.370–2.370] | 0.9802 | 0.9405 |
+| doom | 38_p_saveg | 6 | 0.716 [0.716–0.716] | 0.766 [0.765–0.766] | 0.716 [0.716–0.716] | 1.0696 | 0.9997 |
+| doom | 39_p_setup | 8 | 3.171 [3.124–3.172] | 3.172 [3.171–3.173] | 3.171 [3.121–3.172] | 1.0002 | 1.0000 |
+| doom | 3_d_main | 10 | 3.473 [3.473–3.473] | 3.523 [3.523–3.526] | 3.422 [3.422–3.472] | 1.0144 | 0.9854 |
+| doom | 40_p_sight | 12 | 2.169 [2.169–2.169] | 2.219 [2.219–2.220] | 2.169 [2.169–2.169] | 1.0231 | 1.0001 |
+| doom | 41_p_spec | 14 | 4.425 [4.424–4.426] | 4.474 [4.474–4.477] | 4.425 [4.424–4.425] | 1.0112 | 1.0000 |
+| doom | 42_p_switch | 4 | 1.517 [1.517–1.518] | 1.468 [1.468–1.517] | 1.417 [1.417–1.418] | 0.9675 | 0.9340 |
+| doom | 43_p_telept | 6 | 0.816 [0.816–0.816] | 0.816 [0.816–0.866] | 0.816 [0.766–0.816] | 0.9999 | 0.9997 |
+| doom | 44_p_tick | 8 | 1.417 [1.417–1.418] | 1.417 [1.417–1.418] | 1.367 [1.367–1.367] | 1.0001 | 0.9647 |
+| doom | 45_p_user | 10 | 1.821 [1.818–1.822] | 1.869 [1.869–1.871] | 1.819 [1.819–1.820] | 1.0265 | 0.9988 |
+| doom | 46_r_bsp | 12 | 2.319 [2.319–2.320] | 2.370 [2.369–2.370] | 2.319 [2.319–2.320] | 1.0217 | 1.0000 |
+| doom | 47_r_data | 14 | 3.874 [3.873–3.925] | 3.973 [3.972–3.975] | 3.923 [3.873–3.925] | 1.0255 | 1.0126 |
+| doom | 48_r_draw | 4 | 2.019 [2.019–2.069] | 2.019 [2.018–2.019] | 1.919 [1.919–1.919] | 0.9999 | 0.9504 |
+| doom | 49_r_main | 6 | 1.668 [1.668–1.669] | 1.668 [1.667–1.668] | 1.568 [1.568–1.568] | 0.9996 | 0.9397 |
+| doom | 4_d_net | 8 | 4.775 [4.775–4.776] | 4.875 [4.874–4.876] | 4.826 [4.775–4.826] | 1.0210 | 1.0106 |
+| doom | 50_r_plane | 10 | 3.175 [3.171–3.177] | 3.224 [3.223–3.227] | 3.172 [3.172–3.177] | 1.0154 | 0.9992 |
+| doom | 51_r_segs | 12 | 2.620 [2.620–2.620] | 2.670 [2.670–2.671] | 2.620 [2.619–2.620] | 1.0191 | 0.9998 |
+| doom | 52_r_sky | 14 | 1.267 [1.217–1.268] | 1.267 [1.267–1.268] | 1.217 [1.217–1.217] | 0.9999 | 0.9604 |
+| doom | 53_r_things | 4 | 2.971 [2.921–2.971] | 2.871 [2.870–2.871] | 2.720 [2.720–2.721] | 0.9662 | 0.9157 |
+| doom | 54_s_sound | 6 | 1.820 [1.819–1.820] | 1.818 [1.818–1.819] | 1.718 [1.718–1.718] | 0.9991 | 0.9441 |
+| doom | 55_sounds | 8 | 1.267 [1.217–1.268] | 1.267 [1.267–1.267] | 1.217 [1.217–1.217] | 0.9999 | 0.9606 |
+| doom | 56_st_lib | 10 | 1.670 [1.669–1.721] | 1.721 [1.719–1.723] | 1.669 [1.669–1.672] | 1.0301 | 0.9995 |
+| doom | 57_st_stuff | 12 | 4.124 [4.074–4.124] | 4.173 [4.173–4.174] | 4.123 [4.123–4.124] | 1.0120 | 0.9999 |
+| doom | 58_tables | 14 | 1.518 [1.468–1.519] | 1.518 [1.517–1.518] | 1.468 [1.467–1.468] | 0.9994 | 0.9666 |
+| doom | 59_v_video | 4 | 5.978 [5.978–5.978] | 5.577 [5.576–5.579] | 5.427 [5.377–5.427] | 0.9330 | 0.9079 |
+| doom | 5_doomdef | 6 | 0.666 [0.666–0.716] | 0.716 [0.716–0.716] | 0.666 [0.666–0.666] | 1.0747 | 0.9996 |
+| doom | 60_w_wad | 8 | 2.871 [2.870–2.873] | 2.921 [2.921–2.921] | 2.823 [2.820–2.823] | 1.0172 | 0.9831 |
+| doom | 61_wi_stuff | 10 | 9.837 [9.800–9.847] | 9.947 [9.938–9.954] | 9.889 [9.753–9.889] | 1.0111 | 1.0052 |
+| doom | 62_z_zone | 12 | 2.219 [2.169–2.219] | 2.220 [2.219–2.220] | 2.170 [2.119–2.170] | 1.0002 | 0.9776 |
+| doom | 6_doomstat | 14 | 1.167 [1.167–1.167] | 1.167 [1.167–1.217] | 1.117 [1.117–1.167] | 0.9999 | 0.9571 |
+| doom | 7_dstrings | 4 | 0.716 [0.716–0.716] | 0.716 [0.716–0.716] | 0.666 [0.666–0.666] | 1.0001 | 0.9298 |
+| doom | 8_f_finale | 6 | 3.272 [3.271–3.275] | 3.120 [3.120–3.122] | 3.021 [3.021–3.071] | 0.9536 | 0.9233 |
+| doom | 9_f_wipe | 8 | 4.831 [4.825–4.832] | 4.882 [4.877–4.926] | 4.876 [4.827–4.880] | 1.0106 | 1.0094 |
+| curve25519 | curve25519_pgo | 4 | 15.171 [15.158–15.172] | 14.657 [14.626–14.672] | 14.408 [14.355–14.410] | 0.9661 | 0.9497 |
+| cpython-hot | 73_ceval | 4 | 654.908 (single sample) | 668.080 (single sample) | 609.346 (single sample) | 1.0201 | 0.9304 |
+| cpython-hot | 41_dictobject | 6 | 39.118 [38.912–40.466] | 37.608 [37.504–39.104] | 35.703 [35.702–38.010] | 0.9614 | 0.9127 |
+| cpython-hot | 58_unicodeobject | 8 | 154.685 [153.579–156.835] | 154.235 [153.929–157.310] | 150.580 [150.020–155.194] | 0.9971 | 0.9735 |
+
+### Part B: remote mux
+
+Blocked: the initial ssh probe reported No route to host, and the initial HTTP probe could not connect. No baseline was collected; the user-owned mux was not stopped, restarted, reconfigured or replaced. Per instruction, there is no retry loop: check once only when the orchestrator says yates is back. Before/after runs must capture GET /v1/info and the running interpreter, use the same frozen revision/IR, six client jobs, local fallback enabled with every fallback reported, and three cache-bypassed repetitions. Python 3.15 is included only if the user can start the mux with it.
+
+### Artifacts
+
+environment-provenance.json, local-protocol.json, local-inputs.json (paths/hashes only), local-results.json, local-progress.log, per-lane checkpoints, python-*.json, uv-install.log, sync-dev-*.log, local-summary.json, per-unit.csv, byte-comparison.json. Raw game artifacts remain in ~/llparse_bench_state/codex2_py314. No source/IR/assembly copied into reports.
+
 ## 2026-11-17 06:40 UTC: parallel DynamoRIO counts equal serial ones
 
 Question: do `bench.py --profiler dynamorio` runs for several programs at
