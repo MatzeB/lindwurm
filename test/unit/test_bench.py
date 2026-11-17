@@ -2614,6 +2614,7 @@ def test_untimed_inputs_are_instruction_profiled(
     )
     monkeypatch.setattr(bench, "cached_instruction_rows", lambda *_args: rows)
     monkeypatch.setattr(bench, "pick_cpu", _unexpected_profile_run)
+    monkeypatch.setattr(bench, "distinct_assembly", lambda *_args: [])
     args = Namespace(
         benchmarks=[str(source)],
         suite=tmp_path,
@@ -2651,10 +2652,32 @@ def test_untimed_inputs_are_instruction_profiled(
         assert "syscall=clone3(435) flags=0x4100" in result["detail"]
         assert "Ir" not in result["counters"]
         assert not (tmp_path / "p.profile").exists()
+        events = _status_events(args)
+        assert ("profiling", "failed") in {(e["phase"], e["event"]) for e in events}
         return
     bench.run_benchmarks(args)
     result = json.loads(args.json.read_text(encoding="utf-8"))["results"][0]
     assert result["counters"] == {"Ir": 10}
+    # Progress: events per job, the suite line and the final status on
+    # stderr, and no per-program lines any more.
+    events = _status_events(args)
+    assert [(e["event"], e["phase"]) for e in events if e["event"] != "queued"] == [
+        ("started", "program-build"),
+        ("finished", "program-build"),
+        ("started", "link-check"),
+        ("finished", "link-check"),
+        ("started", "profiling"),
+        ("finished", "profiling"),
+        ("suite", None),
+        ("summary", None),
+    ]
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "suite name=ll workloads=1 units=1 " in err
+    assert "status final elapsed=" in err
+    assert "status remaining build=0 profile=0 timing=0 failures=0" in err
+    assert f"untimed [llc] {selected}" not in err
+    assert "  untimed [llc]" not in err
     if selected != "bolt":
         assert result["profiles"][0]["Ir"] == 10
         assert (tmp_path / "p.profile").resolve() == profile
@@ -2670,7 +2693,8 @@ def test_untimed_inputs_are_instruction_profiled(
         }
     }
     assert result["code_padding"] == padding
-    output = capsys.readouterr().out
+    output = captured.out
+    assert "status" not in output
     what = "with" if padding else "without"
     assert f"code size {what} alignment padding (executed: {selected};" in output
     assert f"executed bytes  llc\nuntimed          {executed_bytes}\n" in output
@@ -3412,9 +3436,9 @@ def test_remote_jobs_follow_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_remote_units_go_to_their_own_pool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    remote = Namespace(kind="llpc", remote=True)
-    local = Namespace(kind="llpc", remote=False)
-    llc = Namespace(kind="llc", remote=True)
+    remote = Namespace(kind="llpc", remote=True, label="remote")
+    local = Namespace(kind="llpc", remote=False, label="local")
+    llc = Namespace(kind="llc", remote=True, label="llc")
     seen: dict[str, str] = {}
 
     def compile_distinct(task: tuple[object, Path, object], build: Path) -> None:
@@ -3430,3 +3454,83 @@ def test_remote_units_go_to_their_own_pool(
     monkeypatch.delenv("LLPC_SERVER")
     bench.compile_units(tasks, tmp_path, 2, 3)
     assert seen == {"a": "build", "b": "build", "c": "build"}
+
+
+def _status_events(args: Namespace) -> list[dict[str, object]]:
+    path = args.build / args.work_name / "status.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_quiet_keeps_results_and_events(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    quiet: bool,
+) -> None:
+    source = tmp_path / "prog.ll"
+    source.write_text("IR", encoding="utf-8")
+    good = bench.Benchmark("prog", source, untimed="too short")
+    bad = bench.Benchmark("bad", source, untimed="too short")
+    monkeypatch.setattr(bench, "select", lambda *_args: [good, bad])
+    monkeypatch.setattr(bench, "prepare_benchmark", lambda *_args: None)
+    monkeypatch.setattr(
+        bench,
+        "prepare_ir",
+        lambda *_args, **_options: {"prog": [source], "bad": "clang: no"},
+    )
+    monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "p.s")
+    monkeypatch.setattr(
+        bench, "measure", lambda *_args: (bench.Result("prog", "llc"), "exit 0\n")
+    )
+    monkeypatch.setattr(bench, "QUIET", quiet)
+    args = Namespace(
+        benchmarks=[str(source)],
+        suite=tmp_path,
+        set=None,
+        code_size="all",
+        config=["llc"],
+        core="any",
+        cpu=None,
+        no_run=True,
+        all_offsets=False,
+        offsets=1,
+        repeat=1,
+        build=tmp_path / "state",
+        march="",
+        build_jobs=2,
+        profile_jobs=2,
+        remote_jobs=2,
+        work_name="work",
+        events=(),
+        callgrind=False,
+        html=None,
+        json=tmp_path / "report.json",
+        status_interval=0.0,
+    )
+    with pytest.raises(SystemExit):
+        bench.run_benchmarks(args)
+    captured = capsys.readouterr()
+    # The results and their failure stay on stdout either way.
+    assert "SETUP" in captured.out and "clang: no" in captured.out
+    assert ("status" in captured.err) is not quiet
+    assert ("suite name=ll" in captured.err) is not quiet
+    assert ("benchmarks, llc" in captured.err) is not quiet
+    events = _status_events(args)
+    assert events[-1]["event"] == "summary"
+    assert ("skipped", "program-build", "bad") in {
+        (e["event"], e["phase"], e["name"]) for e in events
+    }
+    assert json.loads(args.json.read_text())["results"]
+
+
+def test_quiet_and_status_interval_options() -> None:
+    args = bench.build_parser().parse_args(["-q", "--status-interval", "5m"])
+    assert args.quiet and args.status_interval == 300
+    args = bench.build_parser().parse_args([])
+    assert not args.quiet and args.status_interval == 300
+    assert (
+        bench.build_parser().parse_args(["--status-interval", "0"]).status_interval == 0
+    )
+    with pytest.raises(SystemExit):
+        bench.build_parser().parse_args(["--status-interval", "soon"])

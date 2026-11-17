@@ -307,8 +307,16 @@ from cg_client import (
     compile_remote,
     request_json,
     server_info,
+    set_busy_hook,
 )
-from scripts import asm_summary, bench_cache, bolt_profile, dynamorio, toolchain
+from scripts import (
+    asm_summary,
+    bench_cache,
+    bench_status,
+    bolt_profile,
+    dynamorio,
+    toolchain,
+)
 from scripts.compiler_identity import (
     COMPILER_DIRECTORIES as COMPILER_DIRECTORIES,
 )
@@ -524,7 +532,7 @@ def configure_path(host: bool, state: Path, bolt: bool = False) -> None:
         "NIX_HARDENING_ENABLE": "",
     }
     tool_version.cache_clear()
-    print(f"PATH: {store}/bin, the flake's {toolchain.PATH_PACKAGE}", file=sys.stderr)
+    info(f"PATH: {store}/bin, the flake's {toolchain.PATH_PACKAGE}")
 
 
 def host_output(command: list[str], cwd: Path | None = None) -> str:
@@ -589,7 +597,7 @@ def configure_toolchain(spec: str, state: Path) -> None:
     TOOLCHAIN["spec"] = spec
     TOOLCHAIN["store"] = str(store) if store else None
     clang = tool_version("clang")["version"].splitlines()[0]
-    print(f"toolchain {spec}: {clang}", file=sys.stderr)
+    info(f"toolchain {spec}: {clang}")
 
 
 # The compiler of the gcc configuration, the root flake's bench-gcc, whatever
@@ -622,7 +630,7 @@ def configure_gcc(state: Path) -> None:
     )
     GCC["store"] = str(store)
     gcc_version.cache_clear()
-    print(f"gcc: {gcc_version('gcc')['version'].splitlines()[0]}", file=sys.stderr)
+    info(f"gcc: {gcc_version('gcc')['version'].splitlines()[0]}")
 
 
 @functools.cache
@@ -1111,6 +1119,22 @@ CACHE_USES_LOCK = threading.Lock()
 def count_use(stage: str, hit: bool) -> None:
     with CACHE_USES_LOCK:
         CACHE_USES[stage, hit] += 1
+    TRACKER.note_cache(stage, hit)
+
+
+# The progress of the running run_benchmarks(): its jobs by phase, the
+# status blocks and the event file (scripts/bench_status.py). Until a run
+# starts, one that prints nothing and has no timer.
+TRACKER = bench_status.Tracker(interval=0, quiet=True)
+# -q: no progress or informational lines; warnings, errors and the results
+# stay.
+QUIET = False
+
+
+def info(message: str) -> None:
+    """An informational line on stderr, which -q leaves out."""
+    if not QUIET:
+        print(message, file=sys.stderr)
 
 
 def cache_use_summary() -> str | None:
@@ -1559,7 +1583,7 @@ def configure_build_tools(tools: Collection[str], state: Path) -> None:
                 filter(None, (environment.get("PATH"), *directories))
             ),
         }
-        print(f"build tools: {', '.join(packages)} of the flake", file=sys.stderr)
+        info(f"build tools: {', '.join(packages)} of the flake")
 
 
 def require_tools(tools: Collection[str], purpose: str) -> None:
@@ -2201,7 +2225,7 @@ def external_flake_builds(specs: list[str]) -> list[str]:
             fail(f"SETUP external flake {spec}: missing committed flake.lock")
         if separator and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", prefix):
             fail(f"SETUP external flake {spec}: invalid suite name {prefix}")
-        print(f"building external flake: {path}#{package}", file=sys.stderr)
+        info(f"building external flake: {path}#{package}")
         try:
             result = run(
                 [
@@ -2551,8 +2575,10 @@ def prepare_external_ir(
     compile_program = functools.partial(
         _external_ir, build=build, march=march, lto=lto, profiles=profiles
     )
+    TRACKER.queue("ir-compile", [(b.name, "") for b in unique.values()])
+    tracked = functools.partial(tracked_call, "ir-compile", compile_program)
     with ThreadPoolExecutor(jobs) as pool:
-        values = pool.map(compile_program, unique.values())
+        values = pool.map(tracked, unique.values())
         compiled = dict(zip(unique, values, strict=True))
     return {b.name: compiled[external_identity(b, profiles)] for b in benchmarks}
 
@@ -2766,7 +2792,7 @@ def suitable_benchmarks(
             fail(
                 f"unsuitable LLVM benchmark(s):\n  {details}\nuse --include-unsuitable"
             )
-        print(f"Skipping unsuitable LLVM benchmarks:\n  {details}", file=sys.stderr)
+        info(f"Skipping unsuitable LLVM benchmarks:\n  {details}")
     if benchmarks and not kept:
         fail("no suitable benchmarks selected; use --include-unsuitable to opt in")
     return kept
@@ -3137,8 +3163,10 @@ def prepare_ir(
             lto=lto,
             profiles=profiles or {},
         )
+        TRACKER.queue("ir-compile", [(b.name, "") for b in sources])
+        tracked = functools.partial(tracked_call, "ir-compile", program)
         with ThreadPoolExecutor(jobs) as pool:
-            compiled = list(pool.map(program, sources))
+            compiled = list(pool.map(tracked, sources))
         # Detect edits made during the build; the entries name the commit.
         if git_version(suite) != commit:
             fail(f"{suite}: commit changed while building IR")
@@ -3953,8 +3981,10 @@ def prepare_pgo_profiles(
     )
     identities = [pgo_training_identity(b, choice) for b in benchmarks]
     unique = dict(zip(identities, benchmarks, strict=True))
+    TRACKER.queue("pgo-train", [(b.name, "") for b in unique.values()])
+    tracked = functools.partial(tracked_call, "pgo-train", train)
     with ThreadPoolExecutor(jobs) as pool:
-        made = dict(zip(unique, pool.map(train, unique.values()), strict=True))
+        made = dict(zip(unique, pool.map(tracked, unique.values()), strict=True))
     return {
         b.name: made[identity]
         for b, identity in zip(benchmarks, identities, strict=True)
@@ -4288,9 +4318,9 @@ def unit_seconds(config: Config, lls: list[Path]) -> float:
     return sum(UNIT_SECONDS.get(unit_identity(config, ll), 0.0) for ll in lls)
 
 
-def compile_distinct(task: tuple[Config, Path, object], build: Path) -> None:
-    """Make one assembly entry. A unit that fails is left to the build of
-    its program, which reports the error."""
+def compile_distinct(task: tuple[Config, Path, object], build: Path) -> bool:
+    """Make one assembly entry; False if that failed. A unit that fails is
+    left to the build of its program, which reports the error."""
     config, ll, key = task
     start = time.monotonic()
     try:
@@ -4299,7 +4329,32 @@ def compile_distinct(task: tuple[Config, Path, object], build: Path) -> None:
                 compile_assembly(config, ll, path)
                 UNIT_SECONDS[unit_identity(config, ll)] = time.monotonic() - start
     except RuntimeError:
-        pass
+        return False
+    return True
+
+
+def unit_job_name(ll: Path, owners: dict[Path, Benchmark]) -> tuple[str, str]:
+    """The progress name of compiling `ll`, `PROGRAM:FILE`, and its suite."""
+    owner = owners.get(ll)
+    if owner is None:
+        return ll.name, ""
+    return f"{owner.name}:{ll.name}", suite_of(owner)
+
+
+def compile_tracked(
+    task: tuple[Config, Path, object], build: Path, owners: dict[Path, Benchmark]
+) -> None:
+    """`compile_distinct()` as an asm-compile job."""
+    config, ll, _key = task
+    name, suite = unit_job_name(ll, owners)
+    with TRACKER.job(
+        "asm-compile",
+        name,
+        config=config.label,
+        suite=suite,
+        remote=compiles_remotely(config),
+    ) as job:
+        job.failed = not compile_distinct(task, build)
 
 
 def compiles_remotely(config: Config) -> bool:
@@ -4315,13 +4370,20 @@ def compile_units(
     build: Path,
     build_jobs: int,
     remote_jobs: int,
+    owners: dict[Path, Benchmark] | None = None,
 ) -> None:
     """`compile_distinct()` for every task of `missing`, in their order: at
     most `remote_jobs` requests to LLPC_SERVER in flight and, beside them,
-    at most `build_jobs` compilations here."""
+    at most `build_jobs` compilations here. `owners` names a program of
+    each IR file, for the progress status."""
+    owners = owners or {}
     remote = [task for task in missing if compiles_remotely(task[0])]
     local = [task for task in missing if not compiles_remotely(task[0])]
-    make = functools.partial(compile_distinct, build=build)
+    TRACKER.queue(
+        "asm-compile",
+        [(unit_job_name(ll, owners)[0], config.label) for config, ll, _ in missing],
+    )
+    make = functools.partial(compile_tracked, build=build, owners=owners)
     with (
         ThreadPoolExecutor(remote_jobs, thread_name_prefix="remote") as requests,
         ThreadPoolExecutor(build_jobs, thread_name_prefix="build") as here,
@@ -7152,10 +7214,9 @@ def write_saved_report(
         pgo=saved.pgo,
     )
     benchmarks = len({r.benchmark for r in saved.results})
-    print(
+    info(
         f"{output}: {benchmarks} benchmarks, "
-        + ", ".join(c.label for c in saved.configs),
-        file=sys.stderr,
+        + ", ".join(c.label for c in saved.configs)
     )
 
 
@@ -7205,7 +7266,15 @@ def resolve_jobs(args: argparse.Namespace) -> None:
     if args.remote_jobs is None:
         args.remote_jobs = default_remote_jobs()
     if os.environ.get("LLPC_SERVER"):
-        print(f"remote jobs: {args.remote_jobs}", file=sys.stderr)
+        info(f"remote jobs: {args.remote_jobs}")
+
+
+def status_interval(text: str) -> float:
+    """An argparse type: --status-interval's duration in seconds."""
+    try:
+        return bench_status.parse_duration(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -7420,6 +7489,36 @@ def build_parser() -> argparse.ArgumentParser:
         "CPUs without LLPC_SERVER or when the server does not answer). This "
         "only bounds the requests: the server limits its own compilations",
     )
+    progress = parser.add_argument_group(
+        "progress",
+        "Progress goes to stderr; stdout keeps the result tables (and --json\n"
+        "its file). Each line of it starts with its kind (status, suite,\n"
+        "slowest) and has fields in a fixed order. The same events go to\n"
+        "status.jsonl in the run's work directory, one JSON object per line.",
+    )
+    progress.add_argument(
+        "--status-interval",
+        type=status_interval,
+        default=bench_status.DEFAULT_INTERVAL,
+        metavar="DURATION",
+        help="print a status block every DURATION (300, 300s, 5m, 1h; 0 for "
+        "none; default 5m): elapsed time, the active phases, each phase's "
+        "jobs done of all, since the last block, rate and ETA, the build, "
+        "profiler and timing jobs left, the failures, and every job over "
+        "two minutes that is running, waiting for a busy compile server, "
+        "or finished since the last block. A line per suite when its "
+        "workloads are done, and at the end a final block with the five "
+        "slowest compile, fresh timing and fresh profiling actions",
+    )
+    progress.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="no progress or informational lines (status blocks, suite "
+        "lines, setup and toolchain lines): the result tables, warnings, "
+        "failures and errors only. --json and status.jsonl are still "
+        "written",
+    )
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument(
         "--allow-dirty",
@@ -7505,6 +7604,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
+    global QUIET
+    QUIET = args.quiet
     if args.from_json:
         if args.benchmarks or not args.html:
             fail("--from-json takes no benchmark names and needs --html")
@@ -7564,7 +7665,7 @@ def main() -> None:
 
     if args.toolchain == "path" and not args.host_path:
         # The compilers come from the shell's PATH, and with them the rest.
-        print("--toolchain path: tools from the shell's PATH", file=sys.stderr)
+        info("--toolchain path: tools from the shell's PATH")
         args.host_path = True
     configure_path(
         args.host_path,
@@ -7575,13 +7676,13 @@ def main() -> None:
     configure_toolchain(args.toolchain, args.build)
     resolve_jobs(args)
     args.work_name = create_work_directory(args.build, args.work_name)
-    print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
+    info(f"artifacts: {args.build / args.work_name}")
     try:
         run_benchmarks(args)
     finally:
         # Also after failed programs, which end the run with status 1.
         if summary := cache_use_summary():
-            print(summary, file=sys.stderr)
+            info(summary)
         if not args.no_gc:
             print_collection(args, dry_run=False)
 
@@ -7598,7 +7699,7 @@ def print_collection(args: argparse.Namespace, *, dry_run: bool) -> None:
                 f"{bench_cache.format_size(unit.freed):>11}  {unit.kind:16} "
                 f"{unit.paths[0]}"
             )
-    print(collection.summary(dry_run=dry_run), file=sys.stderr)
+    info(collection.summary(dry_run=dry_run))
 
 
 def prepare_benchmark(
@@ -7733,6 +7834,52 @@ def report_uncovered(name: str, config: str, uncovered: dict[str, int]) -> None:
 
 
 def run_benchmarks(args: argparse.Namespace) -> None:
+    """Build, check, time and profile what `args` selects, and report it,
+    with the run's progress in `TRACKER`: status blocks on stderr every
+    --status-interval and the events in the work directory's status.jsonl
+    (scripts/bench_status.py), closed with a final status however the run
+    ends."""
+    global TRACKER
+    TRACKER = bench_status.Tracker(
+        getattr(args, "status_interval", bench_status.DEFAULT_INTERVAL),
+        args.build / args.work_name / "status.jsonl",
+        quiet=QUIET or getattr(args, "quiet", False),
+    )
+    previous = set_busy_hook(TRACKER.server_wait)
+    TRACKER.start()
+    try:
+        _run_benchmarks(args)
+    finally:
+        TRACKER.close()
+        set_busy_hook(previous)
+
+
+def suite_of(benchmark: Benchmark) -> str:
+    """The suite a workload counts in for progress: an external suite's
+    name, `llvm-test-suite`, or `ll` for a local IR file."""
+    if benchmark.external_build is not None:
+        return benchmark.name.split("/", 1)[0]
+    return "ll" if benchmark.is_ll else "llvm-test-suite"
+
+
+def run_phase(benchmark: Benchmark, timing: bool) -> str:
+    """The progress phase of running `benchmark`: perf timing, or linking
+    and checking its output alone."""
+    return "timing" if timing and benchmark.timed else "link-check"
+
+
+def tracked_call[T](
+    phase: str, function: Callable[[Benchmark], T], benchmark: Benchmark
+) -> T:
+    """`function(benchmark)` as a job of `phase`; a string it returns is
+    the error that failed it, as the IR and PGO preparations report."""
+    with TRACKER.job(phase, benchmark.name, suite=suite_of(benchmark)) as job:
+        result = function(benchmark)
+        job.failed = isinstance(result, str)
+        return result
+
+
+def _run_benchmarks(args: argparse.Namespace) -> None:
     external_builds = [
         *getattr(args, "external", []),
         *external_flake_builds(getattr(args, "external_flake", [])),
@@ -7808,14 +7955,26 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
     where = "" if args.all_offsets or args.offsets == 1 else " if layout-sensitive"
-    print(
+    info(
         f"{len(benchmarks)} benchmarks, {', '.join(c.label for c in configs)}; "
         f"perf core {args.core if args.cpu is None else args.cpu}, "
         f"{args.offsets} offset(s)"
         f"{where}, "
-        f"{args.repeat} run(s) each",
-        file=sys.stderr,
+        f"{args.repeat} run(s) each"
     )
+
+    # The jobs every program has in each configuration; the earlier phases
+    # queue theirs when they start.
+    timing = bool(args.events) and not args.no_run and any(b.timed for b in benchmarks)
+    profiling = bool(args.callgrind) and not args.no_run
+    for benchmark in benchmarks:
+        TRACKER.add_workloads(suite_of(benchmark), [benchmark.name])
+    pairs = [(b, c) for b in benchmarks for c in configs]
+    TRACKER.queue("program-build", [(b.name, c.label) for b, c in pairs])
+    for benchmark, config in pairs:
+        TRACKER.queue(run_phase(benchmark, timing), [(benchmark.name, config.label)])
+    if profiling:
+        TRACKER.queue("profiling", [(b.name, c.label) for b, c in pairs])
 
     references: dict[str, str | None] = {}
     setup_errors: dict[str, str] = {}
@@ -7871,7 +8030,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 trained_with = PGO_TRAINED[profile.train]
                 if profile.workloads:
                     trained_with += f" {', '.join(profile.workloads)}"
-                print(f"  {name}: {trained_with}", file=sys.stderr)
+                info(f"  {name}: {trained_with}")
         ready = [b for b in ready if b.name not in setup_errors]
     try:
         irs = prepare_ir(
@@ -7900,6 +8059,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             irs[benchmark.name] = str(error)
             continue
         irs[benchmark.name] = lls
+        TRACKER.add_units(benchmark.name, len(lls))
         text = "".join(ll.read_text(encoding="utf-8") for ll in lls)
         ir_hashes[benchmark.name] = hashlib.sha256(text.encode()).hexdigest()
         # Only the IR itself, not what comments say about it.
@@ -7921,7 +8081,21 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         benchmark, config = pair
         lls = irs[benchmark.name]
         if isinstance(lls, str):
+            TRACKER.skip("program-build", benchmark.name, config.label)
             return None, lls, 0.0
+        with TRACKER.job(
+            "program-build",
+            benchmark.name,
+            config=config.label,
+            suite=suite_of(benchmark),
+        ) as job:
+            asms, error, seconds = build_program(benchmark, config, lls)
+            job.failed = asms is None
+        return asms, error, seconds
+
+    def build_program(
+        benchmark: Benchmark, config: Config, lls: list[Path]
+    ) -> tuple[list[Path] | None, str, float]:
         start = time.monotonic()
         try:
             if config.kind == "gcc":
@@ -7953,8 +8127,13 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     # compiles its units one after the other.
     missing = distinct_assembly(benchmarks, configs, irs, args.build)
     missing.sort(key=lambda task: -task[1].stat().st_size)
-    compile_units(missing, args.build, args.build_jobs, args.remote_jobs)
-    pairs = [(b, c) for b in benchmarks for c in configs]
+    owners: dict[Path, Benchmark] = {}
+    for benchmark in benchmarks:
+        lls = irs[benchmark.name]
+        if not isinstance(lls, str):
+            for ll in lls:
+                owners.setdefault(ll, benchmark)
+    compile_units(missing, args.build, args.build_jobs, args.remote_jobs, owners)
     with ThreadPoolExecutor(args.build_jobs) as pool:
         built = dict(
             zip(
@@ -7964,18 +8143,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             )
         )
 
-    timing = bool(args.events) and not args.no_run and any(b.timed for b in benchmarks)
     if args.events and not args.no_run:
         for line in (*describe_untimed(benchmarks), *describe_spread(benchmarks)):
-            print(line, file=sys.stderr)
+            info(line)
     if timing:
         cpu, pmu = pick_cpu(args.core, args.cpu)
-        print(describe_perf_cpu(cpu, pmu), file=sys.stderr)
+        info(describe_perf_cpu(cpu, pmu))
     else:
-        print(
-            "no perf timing; execution/checks/profiling inherit launch affinity",
-            file=sys.stderr,
-        )
+        info("no perf timing; execution/checks/profiling inherit launch affinity")
 
     # The configurations of one program one after another: the first
     # output is the reference of the others where the suite has none, and
@@ -7986,27 +8161,36 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         expected = references.get(benchmark.name)
         results: list[Result] = []
         measured: list[tuple[Result, list[Path], int]] = []
+        phase = run_phase(benchmark, timing)
         for config in configs:
             asms, error, seconds = built[benchmark.name, config.label]
             if asms is None:
                 status = "SETUP" if benchmark.name in setup_errors else "BUILD"
                 results.append(Result(benchmark.name, config.label, status, error))
+                TRACKER.skip(phase, benchmark.name, config.label)
                 continue
-            print(f"  {benchmark.name} [{config.label}]", file=sys.stderr)
-            try:
-                result, output = measure(
-                    benchmark, config, asms, expected, args, pmu, cpu
-                )
-            except RunTimeoutError as error:
-                results.append(
-                    Result(benchmark.name, config.label, "TIMEOUT", str(error)[:200])
-                )
-                continue
-            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                results.append(
-                    Result(benchmark.name, config.label, "RUN", str(error)[:200])
-                )
-                continue
+            with TRACKER.job(
+                phase, benchmark.name, config=config.label, suite=suite_of(benchmark)
+            ) as job:
+                try:
+                    result, output = measure(
+                        benchmark, config, asms, expected, args, pmu, cpu
+                    )
+                except RunTimeoutError as error:
+                    results.append(
+                        Result(
+                            benchmark.name, config.label, "TIMEOUT", str(error)[:200]
+                        )
+                    )
+                    job.failed = True
+                    continue
+                except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                    results.append(
+                        Result(benchmark.name, config.label, "RUN", str(error)[:200])
+                    )
+                    job.failed = True
+                    continue
+                job.failed = result.status != "ok"
             result.compile_seconds = seconds
             if (
                 benchmark.external_build is None
@@ -8038,6 +8222,18 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         results.extend(program_results)
         if measured:
             profiled[benchmark.name] = measured
+        if profiling:
+            ran = {result.config for result, _asms, _returncode in measured}
+            for config in configs:
+                if config.label not in ran:
+                    TRACKER.skip("profiling", benchmark.name, config.label)
+        if not profiling or not measured:
+            TRACKER.workload_done(
+                benchmark.name, sum(r.status != "ok" for r in program_results)
+            )
+    by_benchmark: dict[str, list[Result]] = {}
+    for result in results:
+        by_benchmark.setdefault(result.benchmark, []).append(result)
 
     if args.callgrind and not args.no_run:
         by_name = {benchmark.name: benchmark for benchmark in benchmarks}
@@ -8053,74 +8249,88 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         # the same directory, which it may write to.
         def profile(name: str) -> None:
             for result, asms, returncode in profiled[name]:
-                result.profiler = profiler
-                if setup_error:
-                    result.status, result.detail = "SETUP", setup_error
-                    continue
-                print(f"  {name} [{result.config}] {profiler}", file=sys.stderr)
-                try:
-                    # measure() linked this without padding.
-                    exe = asms[0].with_suffix("")
-                    if profiler == "bolt":
-                        result.counters["Ir"], uncovered = cached_bolt(
-                            by_name[name],
-                            exe,
-                            asms,
-                            args.build,
-                            returncode,
-                            gcc=by_label[result.config].kind == "gcc",
-                        )
-                        result.profiles = [{"uncovered": uncovered}]
-                        report_uncovered(name, result.config, uncovered)
-                        rows = exe.with_name(exe.name + ".instructions.csv").resolve()
-                    else:
-                        collect = (
-                            cached_dynamorio
-                            if profiler == "dynamorio"
-                            else cached_callgrind
-                        )
-                        result.counters["Ir"] = collect(
-                            by_name[name], exe, args.build, returncode
-                        )
-                        stored = exe.with_name(exe.name + f".{profiler}").resolve()
-                        symlink(stored, exe.with_name(exe.name + ".profile"))
-                        if stored.read_text(
-                            encoding="utf-8", errors="replace"
-                        ).startswith("{"):
-                            result.profiles = json.loads(
-                                stored.read_text(encoding="utf-8")
-                            )["profiles"]
-                        else:
-                            result.profiles = [profile_metadata(stored)]
-                    if (
-                        args.instruction_db
-                        or getattr(args, "callgrind_summary", False)
-                        or result.code_size
+                with TRACKER.job(
+                    "profiling",
+                    name,
+                    config=result.config,
+                    suite=suite_of(by_name[name]),
+                ) as job:
+                    profile_one(name, result, asms, returncode)
+                    job.failed = result.status != "ok"
+            TRACKER.workload_done(
+                name, sum(r.status != "ok" for r in by_benchmark[name])
+            )
+
+        def profile_one(
+            name: str, result: Result, asms: list[Path], returncode: int
+        ) -> None:
+            result.profiler = profiler
+            if setup_error:
+                result.status, result.detail = "SETUP", setup_error
+                return
+            try:
+                # measure() linked this without padding.
+                exe = asms[0].with_suffix("")
+                if profiler == "bolt":
+                    result.counters["Ir"], uncovered = cached_bolt(
+                        by_name[name],
+                        exe,
+                        asms,
+                        args.build,
+                        returncode,
+                        gcc=by_label[result.config].kind == "gcc",
+                    )
+                    result.profiles = [{"uncovered": uncovered}]
+                    report_uncovered(name, result.config, uncovered)
+                    rows = exe.with_name(exe.name + ".instructions.csv").resolve()
+                else:
+                    collect = (
+                        cached_dynamorio
+                        if profiler == "dynamorio"
+                        else cached_callgrind
+                    )
+                    result.counters["Ir"] = collect(
+                        by_name[name], exe, args.build, returncode
+                    )
+                    stored = exe.with_name(exe.name + f".{profiler}").resolve()
+                    symlink(stored, exe.with_name(exe.name + ".profile"))
+                    if stored.read_text(encoding="utf-8", errors="replace").startswith(
+                        "{"
                     ):
-                        if profiler != "bolt":
-                            rows = cached_instruction_rows(stored, exe, args.build)
-                        instructions = asm_summary.read_instruction_rows(rows)
-                        functions = asm_summary.summarize(instructions)
-                        result.instruction_summary = asm_summary.summary_rows(functions)
-                        if result.code_size:
-                            asm_summary.count_executed(
-                                result.code_size,
-                                instructions,
-                                padding=result.code_padding,
+                        result.profiles = json.loads(
+                            stored.read_text(encoding="utf-8")
+                        )["profiles"]
+                    else:
+                        result.profiles = [profile_metadata(stored)]
+                if (
+                    args.instruction_db
+                    or getattr(args, "callgrind_summary", False)
+                    or result.code_size
+                ):
+                    if profiler != "bolt":
+                        rows = cached_instruction_rows(stored, exe, args.build)
+                    instructions = asm_summary.read_instruction_rows(rows)
+                    functions = asm_summary.summarize(instructions)
+                    result.instruction_summary = asm_summary.summary_rows(functions)
+                    if result.code_size:
+                        asm_summary.count_executed(
+                            result.code_size,
+                            instructions,
+                            padding=result.code_padding,
+                        )
+                    if args.instruction_db:
+                        recorded.append(
+                            ProfiledProgram(
+                                name, by_label[result.config], exe, rows, profiler
                             )
-                        if args.instruction_db:
-                            recorded.append(
-                                ProfiledProgram(
-                                    name, by_label[result.config], exe, rows, profiler
-                                )
-                            )
-                except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                    result.status = profiler.upper()
-                    result.detail = str(error)[:200]
-                    if profiler == "dynamorio":
-                        # The client identifies the rejected process/image and
-                        # syscall; long executable paths must not cut those off.
-                        result.detail = f"try --profiler callgrind: {error}"
+                        )
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                result.status = profiler.upper()
+                result.detail = str(error)[:200]
+                if profiler == "dynamorio":
+                    # The client identifies the rejected process/image and
+                    # syscall; long executable paths must not cut those off.
+                    result.detail = f"try --profiler callgrind: {error}"
 
         by_label = {config.label: config for config in configs}
         recorded: list[ProfiledProgram] = []
@@ -8136,10 +8346,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 args.march,
                 ir_hashes,
             )
-            print(
-                f"{len(recorded)} programs added to {args.instruction_db}",
-                file=sys.stderr,
-            )
+            info(f"{len(recorded)} programs added to {args.instruction_db}")
 
     untimed = {b.name for b in benchmarks if not b.timed}
     events = args.events if not args.no_run else ()

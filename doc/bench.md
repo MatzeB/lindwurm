@@ -1139,6 +1139,23 @@ A comparison of an experiment with its base costs least when:
 - timing is left out (`-e ''`) until the counts name the programs worth
   timing.
 
+## Progress
+
+stdout holds only the result tables; progress goes to stderr, and as JSON
+lines to `status.jsonl` in the run's work directory, whose path the run
+prints first (`scripts/bench_status.py`). Every job is one entry of its
+phase: a PGO training, a program's IR, an assembly unit (local or a request
+to `LLPC_SERVER`), a program's build, its link and check or its timing, and
+its profile. A status block every `--status-interval` (default five
+minutes) counts each phase's jobs, the jobs left by kind, the failures, and
+lists the jobs over two minutes, telling a request that waits for a busy
+server from a running compile. A line follows when a suite's workloads are
+done, and the final block ends with the five slowest compile actions, fresh
+timings and fresh profiles. Every line starts with its kind (`status`,
+`suite`, `slowest`), its fields in a fixed order, for grep; programs read
+the event file. `-q` leaves out progress and informational lines; results,
+warnings, failures and errors remain, and the event file is still written.
+
 ## Code size
 
 `--code-bytes` measures how large the code is and how large the code that

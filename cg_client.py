@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -50,9 +51,43 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = connection
 
 
+# Called in the requesting thread with True when a request starts waiting
+# for a busy server (HTTP 503, retried) and with False when that wait ends,
+# however the request then ends. bench.py's progress status sets it.
+BusyHook = Callable[[bool], None]
+_busy_hook: BusyHook | None = None
+
+
+def set_busy_hook(hook: BusyHook | None) -> BusyHook | None:
+    """Install `hook` (None removes it) and return the one it replaces."""
+    global _busy_hook
+    previous, _busy_hook = _busy_hook, hook
+    return previous
+
+
 def request_json(
     endpoint: str, path: str, payload: object = None, *, timeout: float = 1800
 ) -> dict[str, Any]:
+    hook = _busy_hook
+    if hook is None:
+        return _request_json(endpoint, path, payload, timeout, None)
+    waiting: list[bool] = []
+    try:
+        return _request_json(endpoint, path, payload, timeout, (hook, waiting))
+    finally:
+        if waiting:
+            hook(False)
+
+
+def _request_json(
+    endpoint: str,
+    path: str,
+    payload: object,
+    timeout: float,
+    busy: tuple[BusyHook, list[bool]] | None,
+) -> dict[str, Any]:
+    """`request_json()`; `busy` is the hook and a list that gets an entry
+    once the request waits for a busy server."""
     url = urlsplit(endpoint)
     if url.scheme not in ("http", "https", "unix"):
         raise RuntimeError("compilation server URL must use http, https or unix")
@@ -91,6 +126,9 @@ def request_json(
             raise AdmissionRejectedError(status, result)
         remaining = deadline - time.monotonic()
         if status == 503 and remaining > 0:
+            if busy is not None and not busy[1]:
+                busy[1].append(True)
+                busy[0](True)
             time.sleep(min(0.25, remaining))
             if time.monotonic() < deadline:
                 continue
