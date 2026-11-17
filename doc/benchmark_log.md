@@ -46,6 +46,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 20:30 UTC: multiply by 19 as two LEAs, after allocation (`3e2a6e22`)
+
+`imul $c` by c = 1 + f * 2**s (7, 11, 13, 19, 21, 37, 41, 73) becomes two
+LEAs in late combine (doc/x86_isel.md). Counts only (DynamoRIO, executed
+instructions), frozen main `adcda928` against the branch, `--march native`,
+LLVM 23.1.0; no timing. Report and logs:
+`~/bench_reports_keep/claude3_mul_lea/`.
+
+| suite | instructions | stack accesses |
+|---|---:|---:|
+| openssl plain, x25519 | +2.4% | +0 |
+| openssl PGO+ThinLTO, x25519 | +2.3% | +0 |
+| openssl, the other 21 workloads | +6,316 each (`err_string_data_hash`) | +0 |
+| default set, 126 programs | +30 | +0 |
+
+- Every split adds one instruction: two LEAs for one `imul`. The gain is
+  latency on the chain (two cycles against three), which counts do not
+  show.
+- x25519 PGO+ThinLTO, `ossl_x25519`: all 126 `imulq $19` become LEA pairs,
+  with the stack accesses unchanged (656 static). 78 of them have their
+  own destination register, which takes the partial sum; their code is
+  that of the hand edit of the entry below (1.048 to 1.020 cycles against
+  llc), instruction for instruction. The other 48 multiplied in place and
+  take a caller-saved register dead there, which the hand edit left out.
+- The first version split in generic MIR before allocation. It split the
+  same 126 sites but kept x live across the first LEA where `imul` had
+  overwritten it: x25519 PGO +27.2M stack accesses (+1.6% of its
+  instructions; static +31 in `ossl_x25519`), plain +11.5M. The default set
+  was unchanged with it too.
+
+
 ## 2026-11-17 20:02 UTC: BLAKE2b reassociation and reloads into LEAs (`e1503d92`)
 
 Question: what do reassociation after scheduling and folding reloads into
