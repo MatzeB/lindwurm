@@ -700,6 +700,32 @@ position as fast as the best one. Block layout now does this for small
 innermost loops that are jumped to (`doc/block_layout.md`, "Loop
 alignment"; the benchmark log of 2026-11-06).
 
+### OpenSSL SHA-1: compute each message word just before its round
+
+**Function:** `sha1_block_data_order` (openssl `hash-sha1`, `hmac-sha1`,
+`no-asm` C), one loop block of 80 unrolled rounds.
+
+Each round adds `rotl(a, 5)`, `F(b, c, d)`, `e`, a constant and the message
+word `W[i]`; the rotate and the additions form a recurrence through all 80
+rounds. The message expansion
+`W[i] = rotl(W[i-3] ^ W[i-8] ^ W[i-14] ^ W[i-16], 1)` is independent work.
+llc keeps the source order, message words between the rounds. llpc's
+scheduler computes all of W[16..79] first and then runs the rounds with
+nothing beside their recurrence, and is 14% slower than llc with 7% fewer
+instructions. With the scheduler visiting each operation's operands in
+reverse definition order, each round's message word comes right before
+the round. That build is 10% faster than llc in plain and 14% with PGO,
+with 10% fewer instructions than llc. The reference output is unchanged.
+So far this is measured at one code position.
+
+**Owner:** [scheduling](scheduling.md). The reversed order is no rule: it
+costs SHA-256 and SHA-512 5-7%. The scheduler would need to put the operand
+on the longest latency chain first, in blocks whose critical path is long
+compared with their issue time (the latency-aware extension
+[scheduling](scheduling.md#floating-point-loop-investigations) defers).
+Numbers: the openssl entry of 2026-11-17 in the
+[benchmark log](benchmark_log.md).
+
 ## Frame and stack placement
 
 **Benchmarks:** recursive, Fibonacci, richards_benchmark and primes;

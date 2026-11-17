@@ -46,6 +46,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 17:18 UTC: openssl, the cases llpc loses to llc (`77d9d9b5`)
+
+Question: why are the openssl workloads that the frozen round found slower
+than llc (`5ad67310`, entry below) slower, and what would close the gaps?
+Counts of main `77d9d9b5`, DynamoRIO, plain and PGO+ThinLTO, give the same
+llpc/llc ratios as the frozen round to four digits for all 22 workloads.
+Experiments relink the bench executable with one llpc unit edited by hand or
+recompiled. Cycles are `perf stat` medians of five interleaved runs on P-core
+2 at one code position, in two quiet windows. All ratios are cycles
+llpc/llc. Report, scripts, binaries and windows:
+`~/bench_reports_keep/fable52_openssl_gaps/`.
+
+| case | llpc | hand change | changed |
+|---|---:|---|---:|
+| AES-128/256 CBC/CTR/GCM, plain | 1.044-1.073 | byte extraction for the T-table gathers as one `vpshufb` | 0.995-1.021 |
+| the same, PGO | 1.048-1.088 | the same in the inlined copies | 1.002-1.032 |
+| SHA-1 hash and HMAC, plain | 1.136 | scheduler visits operands in reverse definition order | 0.899 |
+| SHA-1 hash, PGO | 1.079 | the same | 0.856 |
+| SHA-256 / SHA-512, plain (control) | 0.925 / 1.015 | the same | 0.972 / 1.085 |
+| BLAKE2b, plain | 1.086 | `(a + b) + m` reassociated to `(a + m) + b` (87 sums) | 1.034 |
+| BLAKE2b, plain | 1.086 | 110 reloads folded into their `add` | 1.085 |
+| x25519, PGO | 1.048 | 78 of 130 `imul $19` as two LEAs | 1.020 |
+
+- **AES**: clang's SLP vectorizer gathers T-table entries; llpc builds each
+  index with `vpsrld`+`vandps`+`vpshufd` where llc uses one `vpshufb`. 8-10%
+  fewer instructions with the edit.
+- **SHA-1**: llpc computes the message schedule W[16..79] before the 80
+  rounds, leaving the round recurrence alone: 30M cycles with one port busy
+  against llc's 1M. The edited order beats llc with 9.5% fewer
+  instructions. On SHA-2 the same order loses 5-7%: it is evidence for a
+  latency priority, not a fix.
+- **BLAKE2b**: the folded reloads remove 6.1% of the instructions and no
+  cycles; the reassociation removes 4.8% of the cycles.
+- **x25519**: `imul $19` lies on the reduction chain; 19 is not a product
+  of cheap factors, so `_split_multiply` keeps the `imul`.
+- Not analysed: SHA3-256 PGO (1.051, `KeccakF1600` spills) and ECDH PGO
+  (1.018, `ossl_ec_GFp_nist_field_sqr` spills).
+
 ## 2026-11-17 — uv Python compile-time comparison (77d9d9b5)
 
 Part A completed report: 2026-11-17 16:21:25 UTC. Part B is pending yates reachability and a user-coordinated interpreter switch. No remote baseline is invented from a different compiler revision.

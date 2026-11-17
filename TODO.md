@@ -1662,6 +1662,37 @@ rotated loop without llc's `jmp`. At x86-64-v3, TSVC `s244` comes out −480M
 has `cmp; je` and a `jmp`, and an FMA form chosen to need no copy, where llc
 copies with `vmovapd %xmm2,%xmm3`.
 
+## Round leads: openssl cases behind llc
+
+From the 2026-11-17 openssl entry of `doc/benchmark_log.md`; the report with
+the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
+
+- **Byte extraction as PSHUFB (AES, 12 cases).** Read byte-multiple
+  `lshr`/`shl` and byte masks as shuffles with zeroing and compose them with
+  the shuffles around them into one PSHUFB with SSSE3, as LLVM's
+  `combineX86ShufflesRecursively()`/`getFauxShuffleMask()` do. Place:
+  `isel/shuffle_chains.py` or the x86 shuffle lowering. The hand edit took
+  4.5-5% of the cycles off every AES workload, plain and PGO.
+- **Latency height in the block scheduler (SHA-1).** The depth-first operand
+  order computes SHA-1's whole message schedule before its rounds. Reversing
+  the order took 21% of the cycles off SHA-1 but cost SHA-256/512 5-7%, so the
+  priority has to come from latencies (doc/scheduling.md, latency-aware
+  scheduling). A dependence-depth key alone did not change the order of that
+  block; find out why first.
+- **Reassociate for the critical path (BLAKE2b).** `(a + b) + m` with a late
+  `b` becomes `(a + m) + b`, as LLVM's MachineCombiner does for associative
+  integer operations. Hand edit: BLAKE2b -4.8% cycles.
+- **Fold reloads into LEAs after allocation (BLAKE2b counts).**
+  `_fold_allocated_reloads()` passes no dying operands, so `_fold_lea()`
+  refuses even where the LEA's result register is the other input's. 165 of
+  `blake2b_compress`'s 230 reloads feed such a LEA. Counts only: -6% instructions,
+  no cycles.
+- **Multiply by 11, 13, 19, 21, 37, 41, 73 as two LEAs (x25519 PGO).**
+  `x + 2^s*(f*x)` with f in {3, 5, 9}, LLVM's `combineMulSpecial()`; extend
+  `split_factor()`. Hand edit with 60% of the sites: x25519 PGO -2.7% cycles.
+- **Spills in `KeccakF1600` (SHA3 PGO, 1.051) and
+  `ossl_ec_GFp_nist_field_sqr` (ECDH PGO, 1.018).** Not analysed.
+
 ## Where llc executes fewer instructions
 
 These stable item numbers refer to the rankings in doc/benchmark_log.md,
