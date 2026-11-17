@@ -80,6 +80,1674 @@ workloads, the executables of the big run (frozen `5ad67310`), `collect_dynamori
   takes `perf.lock` for each fresh measurement, so running them serially
   helps neither; other processes' load is what a quiet window excludes.
 
+## 2026-11-17 — completed frozen all-suite timing round (5ad67310)
+
+Snapshot: 2026-11-17 04:12:11 UTC. All 44 timing groups and 44 count groups are finished. TIMING END was received; the laptop is free. This report only reads retained results and performs no new measurement.
+
+Setup: frozen llparse `5ad67310`, LLVM 23.1.0, native AVX2 on the Intel laptop; pinned perf 7.2.9, P-core 2, offsets 0/16/32/48 and three repetitions. Each reported cycle count is the mean of four per-offset repetition medians. PGO uses the retained phase-one clang-trained profiles. Doom/Quake2 appear only as workload identifiers and numeric measurement summaries.
+
+All ratios are llpc/llc: below 1 favors llpc. Cycle geomeans are unweighted across workloads; cycle sum ratios divide the summed cycle counts. Ir is DynamoRIO executed instructions, not perf instructions, and uses the same timed pairs in the summary. Untimed workloads are listed but excluded from cycle aggregates. “Slower/faster >2%” is based on the point ratio. “Separated” additionally requires the entire conservative placement envelope beyond that threshold and no provisional samples; it describes these samples, not statistical significance.
+
+The placement envelope is `[min(llpc offset median)/max(llc offset median), max(llpc offset median)/min(llc offset median)]`. Repeat spread is the worst `(max-min)/median` among the three repetitions at an offset. Provisional means missing offsets/repetitions, unknown sibling disturbance, disturbance above 5%, or admission load above 1.5. Layout sensitivity is recorded explicitly; unknown counts as moving. Instruction counts are not cycles; opposite signs do not establish a root cause.
+
+### Plain
+
+| Suite | Timed pairs | Cycles GM | Cycles sum | Ir GM | Ir sum | >2% slow / fast | Separated slow / fast | Provisional | Untimed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| function | 39 | 0.9153 | 0.9023 | 0.8950 | 0.8675 | 4 / 18 | 0 / 10 | 0 | 0 |
+| zstd | 4 | 0.9810 | 0.9793 | 0.9746 | 0.9679 | 0 / 2 | 0 / 1 | 0 | 0 |
+| zlib | 4 | 1.0105 | 1.0117 | 0.9590 | 0.9676 | 2 / 0 | 0 / 0 | 0 | 0 |
+| bzip2 | 3 | 0.9057 | 0.9038 | 0.9622 | 0.9685 | 0 / 3 | 0 / 3 | 0 | 0 |
+| xz | 5 | 0.9840 | 0.9890 | 0.9544 | 0.9584 | 0 / 2 | 0 / 1 | 0 | 0 |
+| doom | 2 | 0.9104 | 0.9106 | 0.9037 | 0.9040 | 0 / 2 | 0 / 2 | 0 | 0 |
+| quake2 | 2 | 0.9944 | 0.9943 | 0.9666 | 0.9667 | 0 / 0 | 0 / 0 | 0 | 0 |
+| openssl | 22 | 1.0241 | 1.0231 | 1.0074 | 1.0028 | 10 / 3 | 6 / 1 | 7 | 0 |
+| spec2006-redist | 11 | 0.9808 | 1.0154 | 0.9500 | 0.9648 | 9 / 1 | 5 / 1 | 0 | 10 |
+| llvm-test-suite | 76 | 0.9777 | 0.9862 | 0.9707 | 0.9700 | 5 / 19 | 2 / 7 | 11 | 271 |
+| cpython | 26 | 0.9676 | 0.9594 | 0.9580 | 0.9581 | 2 / 14 | 1 / 6 | 3 | 0 |
+
+### PGO+ThinLTO
+
+| Suite | Timed pairs | Cycles GM | Cycles sum | Ir GM | Ir sum | >2% slow / fast | Separated slow / fast | Provisional | Untimed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| function | 39 | 0.9717 | 0.9671 | 0.9225 | 0.9184 | 9 / 18 | 4 / 9 | 0 | 0 |
+| zstd | 4 | 0.9923 | 0.9919 | 0.9544 | 0.9620 | 0 / 1 | 0 / 0 | 0 | 0 |
+| zlib | 4 | 1.0337 | 1.0267 | 0.9307 | 0.9311 | 3 / 0 | 3 / 0 | 0 | 0 |
+| bzip2 | 3 | 0.8628 | 0.8583 | 0.9162 | 0.9181 | 0 / 3 | 0 / 3 | 0 | 0 |
+| xz | 5 | 0.9726 | 0.9706 | 0.9614 | 0.9542 | 0 / 4 | 0 / 3 | 1 | 0 |
+| doom | 2 | 0.9948 | 0.9947 | 0.9726 | 0.9726 | 0 / 0 | 0 / 0 | 0 | 0 |
+| quake2 | 2 | 0.9850 | 0.9853 | 0.9753 | 0.9754 | 0 / 0 | 0 / 0 | 0 | 0 |
+| openssl | 22 | 1.0198 | 1.0217 | 1.0158 | 1.0105 | 11 / 4 | 8 / 3 | 6 | 0 |
+| spec2006-redist | 11 | 0.9629 | 0.9981 | 0.9813 | 0.9905 | 0 / 1 | 0 / 1 | 1 | 10 |
+| llvm-test-suite | 76 | 0.9827 | 0.9872 | 0.9722 | 0.9703 | 11 / 18 | 5 / 9 | 14 | 271 |
+| cpython | 26 | 0.9882 | 0.9901 | 0.9820 | 0.9804 | 5 / 12 | 1 / 6 | 5 | 0 |
+
+### Instruction coverage, including untimed workloads
+
+The earlier Ir columns use exactly the timed cycle pairs. These columns instead include every successful paired DynamoRIO count, including untimed workloads; exclusions and failed profiles do not contribute.
+
+| Suite / configuration | Count pairs | Ir GM | Ir sum |
+|---|---:|---:|---:|
+| function / plain | 39 | 0.8950 | 0.8675 |
+| function / pgo-thin | 39 | 0.9225 | 0.9184 |
+| zstd / plain | 4 | 0.9746 | 0.9679 |
+| zstd / pgo-thin | 4 | 0.9544 | 0.9620 |
+| zlib / plain | 4 | 0.9590 | 0.9676 |
+| zlib / pgo-thin | 4 | 0.9307 | 0.9311 |
+| bzip2 / plain | 3 | 0.9622 | 0.9685 |
+| bzip2 / pgo-thin | 3 | 0.9162 | 0.9181 |
+| xz / plain | 5 | 0.9544 | 0.9584 |
+| xz / pgo-thin | 5 | 0.9614 | 0.9542 |
+| doom / plain | 2 | 0.9037 | 0.9040 |
+| doom / pgo-thin | 2 | 0.9726 | 0.9726 |
+| quake2 / plain | 2 | 0.9666 | 0.9667 |
+| quake2 / pgo-thin | 2 | 0.9753 | 0.9754 |
+| openssl / plain | 22 | 1.0074 | 1.0028 |
+| openssl / pgo-thin | 22 | 1.0158 | 1.0105 |
+| spec2006-redist / plain | 21 | 0.9517 | 0.9665 |
+| spec2006-redist / pgo-thin | 21 | 0.9753 | 0.9910 |
+| llvm-test-suite / plain | 346 | 0.9840 | 0.9765 |
+| llvm-test-suite / pgo-thin | 346 | 0.9878 | 0.9908 |
+| cpython / plain | 26 | 0.9580 | 0.9581 |
+| cpython / pgo-thin | 26 | 0.9820 | 0.9804 |
+
+### Five slowest and fastest per configuration
+
+Ranked across all suites, with each workload weighted equally. A dagger marks provisional timings; full sampled-placement spread follows below.
+
+| Configuration | Rank | Slowest workload | Cycles | Fastest workload | Cycles |
+|---|---:|---|---:|---|---:|
+| plain | 1 | openssl/hash-sha1 † | 1.1366 | spec2006-redist/462.libquantum/train.143_25 | 0.6240 |
+| plain | 2 | MultiSource/Benchmarks/VersaBench/8b10b | 1.1345 | Shootout-C++/ackermann | 0.6531 |
+| plain | 3 | openssl/hmac-sha1 † | 1.1317 | function/ack/train | 0.6964 |
+| plain | 4 | openssl/hash-blake2b-512 † | 1.0844 | function/takFP/ref | 0.6967 |
+| plain | 5 | openssl/hmac-blake2b-512 † | 1.0834 | function/takFP/test | 0.6970 |
+| pgo-thin | 1 | MultiSource/Benchmarks/VersaBench/8b10b | 1.1337 | spec2006-redist/462.libquantum/train.143_25 | 0.6616 |
+| pgo-thin | 2 | Shootout-C++/ackermann | 1.1126 | MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.7321 |
+| pgo-thin | 3 | Shootout/ackermann@12 | 1.1091 | Shootout/fib2 | 0.7322 |
+| pgo-thin | 4 | openssl/aes-128-ctr | 1.0872 | Shootout-C++/fibo | 0.7595 |
+| pgo-thin | 5 | cpython/unpack-tuple | 1.0866 | MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7679 |
+
+### Five slowest and fastest per suite/configuration
+
+These rank the largest and smallest cycle ratios, even if all workloads in a suite favor one compiler. A suite with fewer than five workloads lists all of them. A dagger marks provisional timings. Spread and flags for every listed workload follow in the full measurement table.
+
+| Suite / configuration | Rank | Slowest workload | Cycles | Fastest workload | Cycles |
+|---|---:|---|---:|---|---:|
+| function / plain | 1 | function/fib/test | 1.0434 | function/ack/train | 0.6964 |
+| function / plain | 2 | function/fib/train | 1.0432 | function/takFP/ref | 0.6967 |
+| function / plain | 3 | function/fib/ref | 1.0429 | function/takFP/test | 0.6970 |
+| function / plain | 4 | function/nsieve-bits/train | 1.0200 | function/takFP/train | 0.6972 |
+| function / plain | 5 | function/nsieve-bits/test | 1.0191 | function/ack/test | 0.6996 |
+| function / pgo-thin | 1 | function/nsieve-bits/test | 1.0614 | function/fib/test | 0.8068 |
+| function / pgo-thin | 2 | function/nsieve-bits/train | 1.0610 | function/fib/ref | 0.8069 |
+| function / pgo-thin | 3 | function/nsieve-bits/ref | 1.0609 | function/fib/train | 0.8069 |
+| function / pgo-thin | 4 | function/nsieve-byte/train | 1.0573 | function/queens/test | 0.9019 |
+| function / pgo-thin | 5 | function/fibFP/ref | 1.0542 | function/queens/ref | 0.9034 |
+| zstd / plain | 1 | zstd/train | 0.9922 | zstd/decompress | 0.9630 |
+| zstd / plain | 2 | zstd/ref | 0.9903 | zstd/test | 0.9787 |
+| zstd / plain | 3 | zstd/test | 0.9787 | zstd/ref | 0.9903 |
+| zstd / plain | 4 | zstd/decompress | 0.9630 | zstd/train | 0.9922 |
+| zstd / pgo-thin | 1 | zstd/train | 1.0030 | zstd/decompress | 0.9783 |
+| zstd / pgo-thin | 2 | zstd/ref | 1.0014 | zstd/test | 0.9867 |
+| zstd / pgo-thin | 3 | zstd/test | 0.9867 | zstd/ref | 1.0014 |
+| zstd / pgo-thin | 4 | zstd/decompress | 0.9783 | zstd/train | 1.0030 |
+| zlib / plain | 1 | zlib/strategies | 1.0254 | zlib/fast | 0.9851 |
+| zlib / plain | 2 | zlib/inflate | 1.0242 | zlib/slow | 1.0077 |
+| zlib / plain | 3 | zlib/slow | 1.0077 | zlib/inflate | 1.0242 |
+| zlib / plain | 4 | zlib/fast | 0.9851 | zlib/strategies | 1.0254 |
+| zlib / pgo-thin | 1 | zlib/inflate | 1.0507 | zlib/slow | 1.0136 |
+| zlib / pgo-thin | 2 | zlib/strategies | 1.0422 | zlib/fast | 1.0287 |
+| zlib / pgo-thin | 3 | zlib/fast | 1.0287 | zlib/strategies | 1.0422 |
+| zlib / pgo-thin | 4 | zlib/slow | 1.0136 | zlib/inflate | 1.0507 |
+| bzip2 / plain | 1 | bzip2/low-work | 0.9176 | bzip2/decode | 0.8939 |
+| bzip2 / plain | 2 | bzip2/blocks | 0.9058 | bzip2/blocks | 0.9058 |
+| bzip2 / plain | 3 | bzip2/decode | 0.8939 | bzip2/low-work | 0.9176 |
+| bzip2 / pgo-thin | 1 | bzip2/low-work | 0.8895 | bzip2/decode | 0.8385 |
+| bzip2 / pgo-thin | 2 | bzip2/blocks | 0.8611 | bzip2/blocks | 0.8611 |
+| bzip2 / pgo-thin | 3 | bzip2/decode | 0.8385 | bzip2/low-work | 0.8895 |
+| xz / plain | 1 | xz/normal | 0.9962 | xz/fast | 0.9680 |
+| xz / plain | 2 | xz/filters-checks | 0.9933 | xz/decode | 0.9750 |
+| xz / plain | 3 | xz/containers | 0.9879 | xz/containers | 0.9879 |
+| xz / plain | 4 | xz/decode | 0.9750 | xz/filters-checks | 0.9933 |
+| xz / plain | 5 | xz/fast | 0.9680 | xz/normal | 0.9962 |
+| xz / pgo-thin | 1 | xz/decode | 0.9824 | xz/filters-checks | 0.9645 |
+| xz / pgo-thin | 2 | xz/fast | 0.9756 | xz/containers † | 0.9686 |
+| xz / pgo-thin | 3 | xz/normal | 0.9722 | xz/normal | 0.9722 |
+| xz / pgo-thin | 4 | xz/containers † | 0.9686 | xz/fast | 0.9756 |
+| xz / pgo-thin | 5 | xz/filters-checks | 0.9645 | xz/decode | 0.9824 |
+| doom / plain | 1 | doom/fullscreen | 0.9160 | doom/demos | 0.9048 |
+| doom / plain | 2 | doom/demos | 0.9048 | doom/fullscreen | 0.9160 |
+| doom / pgo-thin | 1 | doom/demos | 0.9953 | doom/fullscreen | 0.9942 |
+| doom / pgo-thin | 2 | doom/fullscreen | 0.9942 | doom/demos | 0.9953 |
+| quake2 / plain | 1 | quake2/demo-640 | 0.9950 | quake2/demo | 0.9938 |
+| quake2 / plain | 2 | quake2/demo | 0.9938 | quake2/demo-640 | 0.9950 |
+| quake2 / pgo-thin | 1 | quake2/demo | 0.9885 | quake2/demo-640 | 0.9815 |
+| quake2 / pgo-thin | 2 | quake2/demo-640 | 0.9815 | quake2/demo | 0.9885 |
+| openssl / plain | 1 | openssl/hash-sha1 † | 1.1366 | openssl/hash-sha256 | 0.9250 |
+| openssl / plain | 2 | openssl/hmac-sha1 † | 1.1317 | openssl/hmac-sha256 † | 0.9255 |
+| openssl / plain | 3 | openssl/hash-blake2b-512 † | 1.0844 | openssl/chacha20-poly1305 † | 0.9563 |
+| openssl / plain | 4 | openssl/hmac-blake2b-512 † | 1.0834 | openssl/hmac-sha3-256 | 0.9824 |
+| openssl / plain | 5 | openssl/aes-128-cbc | 1.0725 | openssl/hash-sha3-256 | 0.9834 |
+| openssl / pgo-thin | 1 | openssl/aes-128-ctr | 1.0872 | openssl/chacha20-poly1305 † | 0.9095 |
+| openssl / pgo-thin | 2 | openssl/hmac-sha1 † | 1.0788 | openssl/hmac-sha256 | 0.9323 |
+| openssl / pgo-thin | 3 | openssl/hash-sha1 † | 1.0760 | openssl/hash-sha256 | 0.9334 |
+| openssl / pgo-thin | 4 | openssl/aes-256-ctr | 1.0706 | openssl/rsa | 0.9681 |
+| openssl / pgo-thin | 5 | openssl/aes-128-cbc | 1.0702 | openssl/modexp | 0.9800 |
+| spec2006-redist / plain | 1 | spec2006-redist/445.gobmk/train.blunder | 1.0487 | spec2006-redist/462.libquantum/train.143_25 | 0.6240 |
+| spec2006-redist / plain | 2 | spec2006-redist/445.gobmk/train.atari_atari | 1.0365 | spec2006-redist/456.hmmer/train.leng100 | 0.9937 |
+| spec2006-redist / plain | 3 | spec2006-redist/445.gobmk/train.nicklas4 | 1.0303 | spec2006-redist/403.gcc/train.integrate | 1.0229 |
+| spec2006-redist / plain | 4 | spec2006-redist/445.gobmk/train.arb | 1.0293 | spec2006-redist/445.gobmk/train.arend | 1.0238 |
+| spec2006-redist / plain | 5 | spec2006-redist/445.gobmk/train.nicklas2 | 1.0269 | spec2006-redist/445.gobmk/train.buzco | 1.0249 |
+| spec2006-redist / pgo-thin | 1 | spec2006-redist/456.hmmer/train.leng100 | 1.0120 | spec2006-redist/462.libquantum/train.143_25 | 0.6616 |
+| spec2006-redist / pgo-thin | 2 | spec2006-redist/445.gobmk/train.blunder | 1.0051 | spec2006-redist/403.gcc/train.integrate † | 0.9937 |
+| spec2006-redist / pgo-thin | 3 | spec2006-redist/445.gobmk/train.nicklas4 | 1.0020 | spec2006-redist/445.gobmk/train.nicklas2 | 0.9945 |
+| spec2006-redist / pgo-thin | 4 | spec2006-redist/445.gobmk/train.arb | 0.9995 | spec2006-redist/445.gobmk/train.arend | 0.9962 |
+| spec2006-redist / pgo-thin | 5 | spec2006-redist/445.gobmk/train.arion | 0.9994 | spec2006-redist/445.gobmk/train.buzco | 0.9971 |
+| llvm-test-suite / plain | 1 | MultiSource/Benchmarks/VersaBench/8b10b | 1.1345 | Shootout-C++/ackermann | 0.6531 |
+| llvm-test-suite / plain | 2 | Shootout-C++/methcall | 1.0683 | MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7706 |
+| llvm-test-suite / plain | 3 | Misc/salsa20 | 1.0277 | BenchmarkGame/recursive | 0.7916 |
+| llvm-test-suite / plain | 4 | MultiSource/Applications/sqlite3 | 1.0232 | MultiSource/Benchmarks/FreeBench/mason † | 0.8319 |
+| llvm-test-suite / plain | 5 | Shootout/fib2 | 1.0226 | MultiSource/Benchmarks/Rodinia/pathfinder | 0.9200 |
+| llvm-test-suite / pgo-thin | 1 | MultiSource/Benchmarks/VersaBench/8b10b | 1.1337 | MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.7321 |
+| llvm-test-suite / pgo-thin | 2 | Shootout-C++/ackermann | 1.1126 | Shootout/fib2 | 0.7322 |
+| llvm-test-suite / pgo-thin | 3 | Shootout/ackermann@12 | 1.1091 | Shootout-C++/fibo | 0.7595 |
+| llvm-test-suite / pgo-thin | 4 | Shootout/sieve | 1.0551 | MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7679 |
+| llvm-test-suite / pgo-thin | 5 | BenchmarkGame/recursive | 1.0436 | MultiSource/Benchmarks/Rodinia/pathfinder † | 0.7969 |
+| cpython / plain | 1 | cpython/pickle | 1.0803 | cpython/unpack-list | 0.7245 |
+| cpython / plain | 2 | cpython/json_loads | 1.0393 | cpython/unpack-tuple | 0.8235 |
+| cpython / plain | 3 | cpython/pidigits | 1.0146 | cpython/regex_effbot | 0.9289 |
+| cpython / plain | 4 | cpython/logging | 1.0125 | cpython/fannkuch | 0.9292 |
+| cpython / plain | 5 | cpython/go | 1.0099 | cpython/regex_dna | 0.9455 |
+| cpython / pgo-thin | 1 | cpython/unpack-tuple | 1.0866 | cpython/regex_effbot | 0.9158 |
+| cpython / pgo-thin | 2 | cpython/pidigits | 1.0469 | cpython/unpack-list | 0.9344 |
+| cpython / pgo-thin | 3 | cpython/json_loads | 1.0373 | cpython/coroutines | 0.9379 |
+| cpython / pgo-thin | 4 | cpython/unpickle | 1.0274 | cpython/json_dumps | 0.9430 |
+| cpython / pgo-thin | 5 | cpython/logging | 1.0213 | cpython/raytrace | 0.9520 |
+
+### Opposite cycle and instruction signs
+
+Strict sign comparison around parity, with no size cutoff. Small or overlapping cycle differences remain visible as such.
+
+| Suite / configuration | Workload | Cycle change | Ir change | Placement envelope | Quality |
+|---|---|---:|---:|---|---|
+| function / plain | function/fib/ref | +4.29% | -28.94% | 0.8685–1.2993 | placement overlap |
+| function / plain | function/fib/test | +4.34% | -28.94% | 0.8714–1.2981 | placement overlap |
+| function / plain | function/fib/train | +4.32% | -28.94% | 0.8706–1.2986 | placement overlap |
+| function / plain | function/nsieve-bits/ref | +1.79% | -2.90% | 0.9340–1.0984 | placement overlap |
+| function / plain | function/nsieve-bits/test | +1.91% | -2.90% | 0.9394–1.0986 | placement overlap |
+| function / plain | function/nsieve-bits/train | +2.00% | -2.90% | 0.9424–1.0994 | placement overlap |
+| function / plain | function/puzzle/ref | -0.37% | +0.00% | 0.9805–1.0062 | placement overlap |
+| function / plain | function/salsa20/ref | +1.87% | -1.68% | 1.0159–1.0200 | separated from parity |
+| function / plain | function/salsa20/test | +1.85% | -1.68% | 1.0158–1.0200 | separated from parity |
+| function / plain | function/salsa20/train | +1.85% | -1.68% | 1.0156–1.0199 | separated from parity |
+| function / plain | function/spectral-norm/test | +0.01% | -6.77% | 0.9995–1.0004 | placement overlap |
+| function / pgo-thin | function/fannkuch/ref | -2.62% | +4.09% | 0.9243–1.0137 | placement overlap |
+| function / pgo-thin | function/fannkuch/test | -2.66% | +4.09% | 0.9238–1.0143 | placement overlap |
+| function / pgo-thin | function/fannkuch/train | -2.65% | +4.09% | 0.9241–1.0137 | placement overlap |
+| function / pgo-thin | function/fibFP/ref | +5.42% | -0.00% | 0.9156–1.2572 | placement overlap |
+| function / pgo-thin | function/fibFP/test | +5.41% | -0.00% | 0.9156–1.2558 | placement overlap |
+| function / pgo-thin | function/fibFP/train | +5.38% | -0.00% | 0.9154–1.2557 | placement overlap |
+| function / pgo-thin | function/nsieve-bits/ref | +6.09% | -2.91% | 1.0447–1.0788 | separated from parity |
+| function / pgo-thin | function/nsieve-bits/test | +6.14% | -2.91% | 1.0451–1.0779 | separated from parity |
+| function / pgo-thin | function/nsieve-bits/train | +6.10% | -2.91% | 1.0442–1.0779 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/ref | +5.06% | -27.56% | 1.0166–1.0803 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/test | +4.77% | -27.56% | 1.0093–1.0844 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/train | +5.73% | -27.56% | 1.0291–1.0783 | separated from parity |
+| function / pgo-thin | function/puzzle/test | -0.03% | +0.01% | 0.9939–1.0077 | placement overlap |
+| function / pgo-thin | function/puzzle/train | -0.04% | +0.00% | 0.9951–1.0056 | placement overlap |
+| function / pgo-thin | function/queens/ref | -9.66% | +2.16% | 0.8860–0.9351 | separated from parity |
+| function / pgo-thin | function/queens/test | -9.81% | +2.16% | 0.8843–0.9304 | separated from parity |
+| function / pgo-thin | function/queens/train | -9.63% | +2.16% | 0.8847–0.9348 | separated from parity |
+| function / pgo-thin | function/salsa20/ref | +1.79% | -2.38% | 1.0151–1.0193 | separated from parity |
+| function / pgo-thin | function/salsa20/test | +1.59% | -2.38% | 1.0140–1.0169 | separated from parity |
+| function / pgo-thin | function/salsa20/train | +1.83% | -2.38% | 1.0163–1.0192 | separated from parity |
+| function / pgo-thin | function/spectral-norm/ref | +0.01% | -6.75% | 0.9999–1.0003 | placement overlap |
+| function / pgo-thin | function/spectral-norm/test | +0.01% | -6.75% | 0.9999–1.0004 | placement overlap |
+| function / pgo-thin | function/spectral-norm/train | +0.00% | -6.75% | 0.9997–1.0002 | placement overlap |
+| zstd / pgo-thin | zstd/ref | +0.14% | -3.90% | 0.9952–1.0089 | placement overlap |
+| zstd / pgo-thin | zstd/train | +0.30% | -3.55% | 0.9941–1.0113 | placement overlap |
+| zlib / plain | zlib/inflate | +2.42% | -6.79% | 1.0149–1.0319 | separated from parity |
+| zlib / plain | zlib/slow | +0.77% | -1.88% | 0.9932–1.0270 | placement overlap |
+| zlib / plain | zlib/strategies | +2.54% | -1.62% | 1.0137–1.0370 | separated from parity |
+| zlib / pgo-thin | zlib/fast | +2.87% | -4.97% | 1.0250–1.0328 | separated from parity |
+| zlib / pgo-thin | zlib/inflate | +5.07% | -9.18% | 1.0483–1.0536 | separated from parity |
+| zlib / pgo-thin | zlib/slow | +1.36% | -6.22% | 1.0097–1.0176 | separated from parity |
+| zlib / pgo-thin | zlib/strategies | +4.22% | -7.30% | 1.0394–1.0453 | separated from parity |
+| openssl / plain | openssl/ecdh | +0.70% | -1.21% | 0.9830–1.0233 | placement overlap |
+| openssl / plain | openssl/hash-sha1 | +13.66% | -6.62% | 1.1310–1.1395 | PROVISIONAL |
+| openssl / plain | openssl/hash-sha512 | +1.21% | -5.32% | 1.0016–1.0171 | separated from parity |
+| openssl / plain | openssl/hmac-sha1 | +13.17% | -6.62% | 1.1234–1.1377 | PROVISIONAL |
+| openssl / plain | openssl/hmac-sha512 | +1.41% | -5.32% | 1.0122–1.0160 | separated from parity |
+| openssl / plain | openssl/modexp | -0.35% | +1.93% | 0.9906–1.0030 | placement overlap |
+| openssl / plain | openssl/rsa | -0.59% | +1.36% | 0.9896–1.0018 | placement overlap |
+| openssl / pgo-thin | openssl/hash-sha1 | +7.60% | -7.77% | 1.0728–1.0804 | PROVISIONAL |
+| openssl / pgo-thin | openssl/hash-sha512 | +1.36% | -6.85% | 1.0094–1.0170 | separated from parity |
+| openssl / pgo-thin | openssl/hmac-sha1 | +7.88% | -7.77% | 1.0749–1.0820 | PROVISIONAL |
+| openssl / pgo-thin | openssl/hmac-sha512 | +1.54% | -6.85% | 1.0128–1.0174 | separated from parity |
+| openssl / pgo-thin | openssl/modexp | -2.00% | +1.16% | 0.9780–0.9814 | separated from parity |
+| openssl / pgo-thin | openssl/rsa | -3.19% | +0.26% | 0.9642–0.9707 | separated from parity |
+| openssl / pgo-thin | openssl/x25519 | +4.85% | -7.62% | 1.0435–1.0540 | PROVISIONAL |
+| spec2006-redist / plain | spec2006-redist/403.gcc/train.integrate | +2.29% | -2.44% | 1.0174–1.0292 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arb | +2.93% | -1.95% | 1.0234–1.0362 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arend | +2.38% | -1.91% | 1.0158–1.0310 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arion | +2.57% | -2.15% | 1.0198–1.0330 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.atari_atari | +3.65% | -2.01% | 1.0272–1.0490 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.blunder | +4.87% | -1.37% | 1.0393–1.0628 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.buzco | +2.49% | -2.11% | 1.0180–1.0314 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.nicklas2 | +2.69% | -2.11% | 1.0206–1.0329 | separated from parity |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.nicklas4 | +3.03% | -2.13% | 1.0225–1.0384 | separated from parity |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arb | -0.05% | +1.31% | 0.9973–1.0014 | placement overlap |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arend | -0.38% | +0.03% | 0.9948–0.9978 | separated from parity |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arion | -0.06% | +0.41% | 0.9975–1.0018 | placement overlap |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.atari_atari | -0.17% | +2.07% | 0.9957–0.9995 | separated from parity |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.buzco | -0.29% | +0.13% | 0.9952–0.9988 | separated from parity |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.nicklas2 | -0.55% | +0.55% | 0.9926–0.9968 | separated from parity |
+| spec2006-redist / pgo-thin | spec2006-redist/456.hmmer/train.leng100 | +1.20% | -1.65% | 1.0054–1.0182 | separated from parity |
+| llvm-test-suite / plain | BenchmarkGame/spectral-norm | +0.09% | -12.08% | 0.9963–1.0036 | PROVISIONAL |
+| llvm-test-suite / plain | Dhrystone/fldry | +0.24% | -0.00% | 0.9978–1.0045 | placement overlap |
+| llvm-test-suite / plain | Misc/flops | -0.16% | +0.08% | 0.9942–1.0008 | placement overlap |
+| llvm-test-suite / plain | Misc/flops-1 | -0.02% | +0.00% | 0.9981–1.0020 | placement overlap |
+| llvm-test-suite / plain | Misc/flops-2 | -0.26% | +0.00% | 0.9959–0.9998 | separated from parity |
+| llvm-test-suite / plain | Misc/flops-3 | +0.62% | -2.08% | 1.0046–1.0074 | separated from parity |
+| llvm-test-suite / plain | Misc/flops-5 | +0.36% | -6.94% | 0.9987–1.0083 | placement overlap |
+| llvm-test-suite / plain | Misc/flops-7 | -0.07% | +0.00% | 0.9972–1.0010 | placement overlap |
+| llvm-test-suite / plain | Misc/flops-8 | +0.48% | -4.29% | 1.0003–1.0083 | separated from parity |
+| llvm-test-suite / plain | Misc/mandel | -7.48% | +1.09% | 0.9188–0.9288 | PROVISIONAL |
+| llvm-test-suite / plain | Misc/mandel-2 | +0.42% | -6.24% | 1.0016–1.0074 | separated from parity |
+| llvm-test-suite / plain | Misc/salsa20 | +2.77% | -0.38% | 1.0250–1.0295 | separated from parity |
+| llvm-test-suite / plain | MultiSource/Applications/sqlite3 | +2.32% | -4.72% | 0.9903–1.0568 | placement overlap |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/drop3 | +0.77% | -0.12% | 0.9146–1.1641 | PROVISIONAL |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/five11 | -0.01% | +1.18% | 0.9818–1.0179 | placement overlap |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/telecomm-CRC32 | -0.73% | +0.00% | 0.9906–0.9980 | PROVISIONAL |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/em3d | -0.12% | +0.21% | 0.9954–1.0029 | placement overlap |
+| llvm-test-suite / plain | MultiSource/Benchmarks/PAQ8p/paq8p | -0.03% | +0.99% | 0.9924–1.0146 | placement overlap |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/life | -1.18% | +0.27% | 0.9617–1.0196 | placement overlap |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Rodinia/pathfinder | -8.00% | +0.02% | 0.9120–0.9314 | separated from parity |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-3des | -0.35% | +8.37% | 0.9961–0.9969 | separated from parity |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-rc4 | -3.98% | +1.98% | 0.9297–1.0097 | placement overlap |
+| llvm-test-suite / plain | Shootout-C++/lists | -0.12% | +0.14% | 0.9864–1.0141 | placement overlap |
+| llvm-test-suite / plain | Shootout-C++/methcall | +6.83% | -0.00% | 0.9988–1.1468 | placement overlap |
+| llvm-test-suite / plain | Shootout-C++/sieve | -0.04% | +0.02% | 0.9950–1.0024 | placement overlap |
+| llvm-test-suite / plain | Shootout-C++/wc@stdin20000000 | -6.20% | +0.57% | 0.8766–0.9837 | separated from parity |
+| llvm-test-suite / plain | Shootout/fib2 | +2.26% | -26.92% | 0.8785–1.2935 | placement overlap |
+| llvm-test-suite / plain | Shootout/lists | +1.21% | -0.92% | 0.9929–1.0383 | placement overlap |
+| llvm-test-suite / plain | Shootout/methcall | -6.28% | +0.00% | 0.7424–1.1541 | placement overlap |
+| llvm-test-suite / plain | Shootout/random | -0.00% | +0.00% | 0.9996–1.0004 | placement overlap |
+| llvm-test-suite / plain | Shootout/sieve | -5.32% | +0.41% | 0.8797–0.9929 | separated from parity |
+| llvm-test-suite / plain | Shootout/strcat@30000000 | +0.03% | -0.00% | 0.9992–1.0012 | placement overlap |
+| llvm-test-suite / pgo-thin | BenchmarkGame/nsieve-bits | +3.16% | -12.27% | 1.0248–1.0373 | separated from parity |
+| llvm-test-suite / pgo-thin | BenchmarkGame/recursive | +4.36% | -1.91% | 0.9638–1.1352 | placement overlap |
+| llvm-test-suite / pgo-thin | CoyoteBench/huffbench | -2.02% | +2.18% | 0.9695–0.9915 | separated from parity |
+| llvm-test-suite / pgo-thin | Dhrystone/dry | +0.00% | -0.00% | 0.9894–1.0103 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | Dhrystone/fldry | +0.29% | -0.00% | 0.9994–1.0109 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | McGill/queens | -7.78% | +2.48% | 0.9057–0.9279 | separated from parity |
+| llvm-test-suite / pgo-thin | Misc-C++/bigfib@th_75000 | +0.33% | -0.04% | 0.9995–1.0066 | placement overlap |
+| llvm-test-suite / pgo-thin | Misc/flops-2 | -0.66% | +0.00% | 0.9918–0.9956 | separated from parity |
+| llvm-test-suite / pgo-thin | Misc/flops-3 | +0.01% | -0.00% | 0.9985–1.0022 | placement overlap |
+| llvm-test-suite / pgo-thin | Misc/flops-4 | +0.08% | -0.00% | 0.9984–1.0021 | placement overlap |
+| llvm-test-suite / pgo-thin | Misc/flops-5 | +2.69% | -4.17% | 1.0256–1.0280 | separated from parity |
+| llvm-test-suite / pgo-thin | Misc/flops-6 | +1.83% | -4.35% | 1.0151–1.0209 | separated from parity |
+| llvm-test-suite / pgo-thin | Misc/flops-7 | -0.01% | +0.00% | 0.9982–1.0015 | placement overlap |
+| llvm-test-suite / pgo-thin | Misc/flops-8 | +1.66% | -4.17% | 1.0147–1.0186 | separated from parity |
+| llvm-test-suite / pgo-thin | Misc/richards_benchmark | -2.27% | +0.01% | 0.9645–0.9932 | separated from parity |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/sqlite3 | +1.77% | -1.22% | 1.0096–1.0333 | separated from parity |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/BitBench/drop3 | +2.46% | -0.12% | 1.0113–1.0335 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/telecomm-CRC32 | -0.17% | +0.00% | 0.9897–1.0078 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/treeadd | +2.69% | -2.54% | 1.0020–1.0521 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/primes | +0.12% | -17.14% | 0.9951–1.0046 | PROVISIONAL |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/ks | -10.42% | +0.94% | 0.8899–0.9010 | separated from parity |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-3des | -0.39% | +8.37% | 0.9956–0.9965 | separated from parity |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-rc4 | -3.88% | +1.89% | 0.8993–1.1395 | placement overlap |
+| llvm-test-suite / pgo-thin | Shootout-C++/heapsort | +1.64% | -5.62% | 1.0065–1.0246 | separated from parity |
+| llvm-test-suite / pgo-thin | Shootout-C++/lists | -0.52% | +0.14% | 0.9876–1.0054 | placement overlap |
+| llvm-test-suite / pgo-thin | Shootout-C++/methcall | +2.65% | -0.00% | 1.0055–1.0518 | separated from parity |
+| llvm-test-suite / pgo-thin | Shootout-C++/sieve | +1.04% | -0.11% | 1.0088–1.0116 | separated from parity |
+| llvm-test-suite / pgo-thin | Shootout-C++/sumcol@stdin5000000 | +0.87% | -0.00% | 1.0030–1.0183 | separated from parity |
+| llvm-test-suite / pgo-thin | Shootout/heapsort | +1.52% | -5.62% | 1.0057–1.0252 | separated from parity |
+| llvm-test-suite / pgo-thin | Shootout/methcall | +0.02% | -0.00% | 0.9988–1.0018 | placement overlap |
+| llvm-test-suite / pgo-thin | Shootout/sieve | +5.51% | -26.86% | 0.8920–1.1694 | placement overlap |
+| cpython / plain | cpython/deltablue | +0.76% | -3.93% | 0.9930–1.0210 | placement overlap |
+| cpython / plain | cpython/generators | -1.66% | +1.20% | 0.9540–1.0216 | placement overlap |
+| cpython / plain | cpython/go | +0.99% | -3.79% | 1.0011–1.0184 | separated from parity |
+| cpython / plain | cpython/json_loads | +3.93% | -8.65% | 0.9976–1.0855 | placement overlap |
+| cpython / plain | cpython/logging | +1.25% | -4.35% | 1.0004–1.0262 | separated from parity |
+| cpython / plain | cpython/pickle | +8.03% | -8.84% | 1.0641–1.1060 | separated from parity |
+| cpython / plain | cpython/pidigits | +1.46% | -0.66% | 1.0127–1.0169 | separated from parity |
+| cpython / pgo-thin | cpython/chaos | +0.03% | -1.86% | 0.9951–1.0074 | placement overlap |
+| cpython / pgo-thin | cpython/generators | -0.79% | +3.48% | 0.9876–0.9984 | separated from parity |
+| cpython / pgo-thin | cpython/json_loads | +3.73% | -9.32% | 1.0060–1.0658 | separated from parity |
+| cpython / pgo-thin | cpython/logging | +2.13% | -1.68% | 1.0112–1.0332 | separated from parity |
+| cpython / pgo-thin | cpython/nbody | +0.89% | -0.90% | 1.0016–1.0167 | PROVISIONAL |
+| cpython / pgo-thin | cpython/nqueens | -0.79% | +1.06% | 0.9881–0.9968 | separated from parity |
+| cpython / pgo-thin | cpython/pickle | +1.75% | -7.58% | 1.0026–1.0299 | PROVISIONAL |
+| cpython / pgo-thin | cpython/pidigits | +4.69% | -0.56% | 1.0457–1.0481 | separated from parity |
+| cpython / pgo-thin | cpython/regex_dna | -3.30% | +3.39% | 0.9439–0.9810 | separated from parity |
+| cpython / pgo-thin | cpython/regex_effbot | -8.42% | +3.68% | 0.8714–0.9510 | separated from parity |
+| cpython / pgo-thin | cpython/scimark-fft | +1.60% | -3.87% | 1.0046–1.0222 | separated from parity |
+| cpython / pgo-thin | cpython/unpickle | +2.74% | -5.37% | 0.9743–1.0729 | placement overlap |
+
+### Per-workload spread and flags
+
+Repeat spread and sibling disturbance are shown as llpc / llc percentages. These, the placement envelope, and the provisional flag distinguish a point estimate from evidence stable across the sampled layouts.
+
+| Suite / configuration | Workload | Cycles | Ir | Placement envelope | Repeat spread | Sibling disturbance | Flags |
+|---|---|---:|---:|---|---|---|---|
+| function / plain | function/ack/ref | 0.7009 | 0.9413 | 0.6258–0.9495 | 54.2% / 3.2% | 0.4% / 0.1% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/ack/test | 0.6996 | 0.9413 | 0.6261–0.9500 | 0.2% / 2.1% | 0.6% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/ack/train | 0.6964 | 0.9413 | 0.6252–0.9506 | 0.3% / 3.4% | 0.6% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/ref | 0.9683 | 0.9473 | 0.9290–0.9986 | 0.2% / 0.1% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/test | 0.9694 | 0.9473 | 0.9303–0.9993 | 0.2% / 0.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/train | 0.9689 | 0.9473 | 0.9306–0.9992 | 0.1% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/ref | 1.0429 | 0.7106 | 0.8685–1.2993 | 0.3% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/test | 1.0434 | 0.7106 | 0.8714–1.2981 | 1.3% / 0.1% | 0.5% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/train | 1.0432 | 0.7106 | 0.8706–1.2986 | 0.5% / 0.2% | 0.2% / 0.3% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/ref | 0.9891 | 1.0000 | 0.7647–1.1199 | 0.2% / 0.1% | 0.4% / 0.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/test | 0.9889 | 1.0000 | 0.7642–1.1197 | 0.4% / 0.2% | 0.6% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/train | 0.9897 | 1.0000 | 0.7649–1.1199 | 0.3% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/n-body/ref | 0.9822 | 0.9966 | 0.9811–0.9829 | 0.0% / 0.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/n-body/test | 0.9820 | 0.9966 | 0.9805–0.9832 | 0.2% / 0.2% | 0.6% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/n-body/train | 0.9817 | 0.9966 | 0.9807–0.9829 | 0.2% / 0.3% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/ref | 1.0179 | 0.9710 | 0.9340–1.0984 | 0.7% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/test | 1.0191 | 0.9710 | 0.9394–1.0986 | 0.6% / 0.2% | 0.5% / 0.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/train | 1.0200 | 0.9710 | 0.9424–1.0994 | 1.8% / 0.1% | 0.0% / 0.2% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/ref | 0.9732 | 0.8411 | 0.9586–1.0014 | 1.0% / 1.0% | 0.6% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/test | 0.9526 | 0.8411 | 0.9287–0.9951 | 1.4% / 1.7% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/train | 0.9445 | 0.8411 | 0.9215–0.9660 | 1.4% / 1.5% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/ref | 0.9963 | 1.0000 | 0.9805–1.0062 | 1.3% / 0.7% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/test | 1.0088 | 1.0000 | 0.9908–1.0216 | 9.0% / 0.6% | 1.1% / 1.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/train | 1.0031 | 1.0000 | 0.9908–1.0202 | 0.8% / 0.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/queens/ref | 0.9290 | 0.9828 | 0.8626–1.0172 | 0.1% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/queens/test | 0.9280 | 0.9828 | 0.8618–1.0171 | 0.5% / 0.2% | 0.6% / 1.1% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/queens/train | 0.9288 | 0.9828 | 0.8622–1.0175 | 0.3% / 0.1% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/ref | 1.0187 | 0.9832 | 1.0159–1.0200 | 0.1% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/test | 1.0185 | 0.9832 | 1.0158–1.0200 | 0.0% / 0.2% | 0.7% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/train | 1.0185 | 0.9832 | 1.0156–1.0199 | 0.1% / 0.1% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/ref | 1.0000 | 0.9323 | 0.9999–1.0001 | 0.0% / 0.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/test | 1.0001 | 0.9323 | 0.9995–1.0004 | 0.1% / 0.1% | 0.7% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/train | 0.9999 | 0.9323 | 0.9998–1.0000 | 0.0% / 0.1% | 0.0% / 0.7% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| function / plain | function/tak/ref | 0.7171 | 0.5524 | 0.6053–0.8349 | 0.3% / 1.3% | 0.2% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/tak/test | 0.7166 | 0.5524 | 0.6058–0.8343 | 0.3% / 3.3% | 0.5% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/tak/train | 0.7125 | 0.5524 | 0.6053–0.8182 | 0.2% / 2.4% | 0.0% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/ref | 0.6967 | 0.9213 | 0.6607–0.7446 | 0.3% / 0.0% | 0.2% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/test | 0.6970 | 0.9213 | 0.6609–0.7451 | 0.6% / 0.1% | 0.6% / 0.4% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/train | 0.6972 | 0.9213 | 0.6611–0.7449 | 0.4% / 0.2% | 0.0% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/ref | 0.9227 | 0.9336 | 0.8948–1.0014 | 0.1% / 407.3% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/test | 0.9222 | 0.9336 | 0.8942–1.0012 | 0.1% / 0.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/train | 0.9224 | 0.9336 | 0.8946–1.0014 | 0.1% / 0.1% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/ref | 0.9738 | 1.0409 | 0.9243–1.0137 | 0.1% / 0.2% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/test | 0.9734 | 1.0409 | 0.9238–1.0143 | 0.2% / 0.1% | 0.0% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/train | 0.9735 | 1.0409 | 0.9241–1.0137 | 0.1% / 0.2% | 0.4% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/ref | 0.8069 | 0.6934 | 0.8007–0.8164 | 0.5% / 0.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/test | 0.8068 | 0.6934 | 0.8010–0.8158 | 0.5% / 0.5% | 0.5% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/train | 0.8069 | 0.6934 | 0.8015–0.8162 | 0.5% / 0.1% | 0.3% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/ref | 1.0542 | 1.0000 | 0.9156–1.2572 | 0.0% / 0.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/test | 1.0541 | 1.0000 | 0.9156–1.2558 | 0.1% / 0.1% | 0.7% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/train | 1.0538 | 1.0000 | 0.9154–1.2557 | 0.0% / 2.7% | 0.0% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/ref | 0.9929 | 0.9981 | 0.9823–1.0052 | 0.3% / 0.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/test | 0.9936 | 0.9981 | 0.9812–1.0075 | 0.5% / 0.4% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/train | 0.9931 | 0.9981 | 0.9824–1.0047 | 0.6% / 0.0% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/ref | 1.0609 | 0.9709 | 1.0447–1.0788 | 0.2% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/test | 1.0614 | 0.9709 | 1.0451–1.0779 | 0.3% / 0.1% | 0.5% / 1.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/train | 1.0610 | 0.9709 | 1.0442–1.0779 | 0.1% / 0.1% | 0.5% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/ref | 1.0506 | 0.7244 | 1.0166–1.0803 | 1.4% / 1.4% | 0.2% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/test | 1.0477 | 0.7244 | 1.0093–1.0844 | 0.9% / 1.4% | 0.6% / 0.7% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/train | 1.0573 | 0.7244 | 1.0291–1.0783 | 1.0% / 2.0% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/ref | 1.0033 | 1.0000 | 0.9936–1.0127 | 0.7% / 0.9% | 0.4% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/test | 0.9997 | 1.0001 | 0.9939–1.0077 | 1.8% / 0.2% | 1.2% / 1.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/train | 0.9996 | 1.0000 | 0.9951–1.0056 | 0.4% / 0.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/ref | 0.9034 | 1.0216 | 0.8860–0.9351 | 0.3% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/test | 0.9019 | 1.0216 | 0.8843–0.9304 | 0.5% / 0.1% | 0.6% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/train | 0.9037 | 1.0216 | 0.8847–0.9348 | 0.7% / 0.1% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/ref | 1.0179 | 0.9762 | 1.0151–1.0193 | 0.0% / 0.2% | 0.0% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/test | 1.0159 | 0.9762 | 1.0140–1.0169 | 0.1% / 0.2% | 0.7% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/train | 1.0183 | 0.9762 | 1.0163–1.0192 | 0.1% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/ref | 1.0001 | 0.9325 | 0.9999–1.0003 | 0.0% / 0.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/test | 1.0001 | 0.9325 | 0.9999–1.0004 | 0.0% / 0.0% | 0.0% / 0.7% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/train | 1.0000 | 0.9325 | 0.9997–1.0002 | 0.0% / 0.1% | 0.4% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/ref | 0.9579 | 0.8518 | 0.9155–1.0122 | 0.5% / 0.1% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/test | 0.9583 | 0.8518 | 0.9149–1.0150 | 0.6% / 0.3% | 0.0% / 0.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/train | 0.9580 | 0.8518 | 0.9152–1.0164 | 0.6% / 0.2% | 0.8% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/ref | 0.9238 | 0.9354 | 0.9003–0.9398 | 0.1% / 0.1% | 0.2% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/test | 0.9239 | 0.9354 | 0.9014–0.9399 | 0.2% / 0.0% | 0.0% / 0.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/train | 0.9237 | 0.9354 | 0.9009–0.9400 | 0.2% / 0.1% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/decompress | 0.9630 | 0.9527 | 0.9614–0.9664 | 0.4% / 0.2% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/ref | 0.9903 | 0.9762 | 0.9867–0.9937 | 0.3% / 0.6% | 0.2% / 0.4% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zstd / plain | zstd/test | 0.9787 | 0.9830 | 0.9690–0.9877 | 0.2% / 0.3% | 0.0% / 1.7% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/train | 0.9922 | 0.9869 | 0.9866–0.9974 | 0.3% / 0.4% | 0.0% / 0.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/decompress | 0.9783 | 0.9657 | 0.9716–0.9861 | 0.2% / 0.2% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/ref | 1.0014 | 0.9610 | 0.9952–1.0089 | 0.5% / 0.2% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/test | 0.9867 | 0.9270 | 0.9799–0.9927 | 0.2% / 0.3% | 1.8% / 1.7% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/train | 1.0030 | 0.9645 | 0.9941–1.0113 | 0.5% / 0.2% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zlib / plain | zlib/fast | 0.9851 | 0.9400 | 0.9759–0.9901 | 0.2% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zlib / plain | zlib/inflate | 1.0242 | 0.9321 | 1.0149–1.0319 | 0.1% / 0.2% | 0.2% / 0.3% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zlib / plain | zlib/slow | 1.0077 | 0.9812 | 0.9932–1.0270 | 0.1% / 0.0% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zlib / plain | zlib/strategies | 1.0254 | 0.9838 | 1.0137–1.0370 | 0.1% / 0.0% | 0.1% / 0.2% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/fast | 1.0287 | 0.9503 | 1.0250–1.0328 | 0.2% / 0.3% | 0.3% / 0.6% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/inflate | 1.0507 | 0.9082 | 1.0483–1.0536 | 0.1% / 0.3% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/slow | 1.0136 | 0.9378 | 1.0097–1.0176 | 0.0% / 0.0% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/strategies | 1.0422 | 0.9270 | 1.0394–1.0453 | 0.1% / 0.1% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/blocks | 0.9058 | 0.9741 | 0.8930–0.9172 | 0.2% / 0.3% | 0.0% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/decode | 0.8939 | 0.9793 | 0.8773–0.9079 | 1.0% / 0.3% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/low-work | 0.9176 | 0.9338 | 0.9027–0.9277 | 0.5% / 0.3% | 0.5% / 0.5% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/blocks | 0.8611 | 0.9219 | 0.8574–0.8645 | 0.7% / 0.2% | 0.7% / 0.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/decode | 0.8385 | 0.9177 | 0.8358–0.8410 | 0.6% / 0.3% | 0.6% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/low-work | 0.8895 | 0.9091 | 0.8877–0.8925 | 0.3% / 0.3% | 0.5% / 1.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / plain | xz/containers | 0.9879 | 0.9597 | 0.9827–0.9925 | 1.5% / 3.3% | 1.7% / 0.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| xz / plain | xz/decode | 0.9750 | 0.9283 | 0.9685–0.9814 | 0.6% / 0.4% | 0.0% / 0.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| xz / plain | xz/fast | 0.9680 | 0.9526 | 0.9574–0.9791 | 0.5% / 0.3% | 1.4% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / plain | xz/filters-checks | 0.9933 | 0.9598 | 0.9879–0.9972 | 0.3% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| xz / plain | xz/normal | 0.9962 | 0.9719 | 0.9920–1.0006 | 0.2% / 0.2% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/containers | 0.9686 | 0.9563 | 0.9651–0.9732 | 0.6% / 6.6% | 0.8% / 16.2% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/decode | 0.9824 | 0.9692 | 0.9795–0.9851 | 0.2% / 0.3% | 1.3% / 0.7% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/fast | 0.9756 | 0.9855 | 0.9717–0.9791 | 0.5% / 0.6% | 1.4% / 1.4% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/filters-checks | 0.9645 | 0.9485 | 0.9617–0.9672 | 0.2% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/normal | 0.9722 | 0.9478 | 0.9688–0.9754 | 0.2% / 0.2% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / plain | doom/demos | 0.9048 | 0.8990 | 0.8954–0.9121 | 1.2% / 0.2% | 2.4% / 2.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / plain | doom/fullscreen | 0.9160 | 0.9085 | 0.9077–0.9216 | 0.3% / 0.2% | 1.1% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / pgo-thin | doom/demos | 0.9953 | 0.9725 | 0.9910–1.0006 | 0.3% / 0.3% | 1.2% / 1.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| doom / pgo-thin | doom/fullscreen | 0.9942 | 0.9727 | 0.9893–0.9991 | 0.4% / 0.6% | 1.1% / 1.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| quake2 / plain | quake2/demo | 0.9938 | 0.9724 | 0.9898–0.9994 | 0.8% / 0.6% | 2.3% / 2.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| quake2 / plain | quake2/demo-640 | 0.9950 | 0.9608 | 0.9920–0.9989 | 1.0% / 0.7% | 1.9% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| quake2 / pgo-thin | quake2/demo | 0.9885 | 0.9795 | 0.9860–0.9908 | 1.0% / 1.3% | 0.8% / 1.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| quake2 / pgo-thin | quake2/demo-640 | 0.9815 | 0.9712 | 0.9714–0.9900 | 0.7% / 1.3% | 1.0% / 1.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-cbc | 1.0725 | 1.1485 | 1.0714–1.0737 | 0.2% / 0.1% | 0.0% / 1.4% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-ctr | 1.0519 | 1.1216 | 1.0504–1.0532 | 0.6% / 0.1% | 2.8% / 1.4% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-gcm | 1.0589 | 1.0142 | 1.0582–1.0601 | 0.1% / 0.1% | 0.0% / 0.9% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-cbc | 1.0593 | 1.1675 | 1.0586–1.0602 | 0.1% / 0.2% | 1.0% / 1.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-ctr | 1.0434 | 1.1427 | 1.0423–1.0443 | 0.1% / 0.1% | 0.0% / 1.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-gcm | 1.0512 | 1.0380 | 1.0506–1.0515 | 0.3% / 0.0% | 1.3% / 0.7% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/chacha20-poly1305 | 0.9563 | 0.8350 | 0.9518–0.9623 | 2.4% / 0.5% | 5.7% / 2.8% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/ecdh | 1.0070 | 0.9879 | 0.9830–1.0233 | 0.6% / 0.6% | 0.6% / 1.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/ecdsa | 0.9908 | 0.9696 | 0.9745–1.0033 | 0.3% / 0.3% | 1.8% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-blake2b-512 | 1.0844 | 1.0710 | 1.0807–1.0866 | 0.5% / 0.9% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha1 | 1.1366 | 0.9338 | 1.1310–1.1395 | 0.7% / 0.5% | 0.0% / 5.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha256 | 0.9250 | 0.9404 | 0.9226–0.9285 | 0.3% / 0.3% | 2.8% / 2.6% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha3-256 | 0.9834 | 0.9755 | 0.9809–0.9868 | 0.6% / 0.4% | 4.0% / 4.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha512 | 1.0121 | 0.9468 | 1.0016–1.0171 | 0.6% / 0.6% | 4.3% / 4.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-blake2b-512 | 1.0834 | 1.0710 | 1.0788–1.0900 | 1.0% / 1.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha1 | 1.1317 | 0.9338 | 1.1234–1.1377 | 0.8% / 3.1% | 4.8% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha256 | 0.9255 | 0.9404 | 0.9228–0.9274 | 0.5% / 0.5% | 5.7% / 2.8% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha3-256 | 0.9824 | 0.9755 | 0.9785–0.9854 | 0.7% / 0.4% | 0.0% / 4.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha512 | 1.0141 | 0.9468 | 1.0122–1.0160 | 0.7% / 0.4% | 4.3% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/modexp | 0.9965 | 1.0193 | 0.9906–1.0030 | 0.1% / 0.4% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/rsa | 0.9941 | 1.0136 | 0.9896–1.0018 | 0.1% / 0.2% | 0.0% / 0.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/x25519 | 1.0044 | 1.0421 | 0.9986–1.0091 | 0.9% / 0.7% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-128-cbc | 1.0702 | 1.1663 | 1.0686–1.0712 | 0.5% / 0.1% | 0.0% / 1.4% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-128-ctr | 1.0872 | 1.1631 | 1.0857–1.0888 | 0.2% / 0.6% | 1.4% / 3.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-128-gcm | 1.0549 | 1.0312 | 1.0544–1.0553 | 0.1% / 0.1% | 0.0% / 0.9% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-256-cbc | 1.0557 | 1.1825 | 1.0504–1.0579 | 0.1% / 0.1% | 1.0% / 1.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-256-ctr | 1.0706 | 1.1778 | 1.0700–1.0711 | 0.1% / 0.1% | 1.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/aes-256-gcm | 1.0474 | 1.0542 | 1.0472–1.0477 | 0.0% / 0.3% | 0.0% / 2.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/chacha20-poly1305 | 0.9095 | 0.8429 | 0.9027–0.9171 | 0.3% / 2.1% | 0.0% / 5.4% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PROVISIONAL (llc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/ecdh | 1.0180 | 1.0061 | 1.0168–1.0193 | 0.2% / 0.1% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/ecdsa | 0.9805 | 0.9822 | 0.9780–0.9847 | 0.4% / 0.3% | 2.0% / 2.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hash-blake2b-512 | 1.0121 | 1.1206 | 1.0076–1.0143 | 0.5% / 0.7% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hash-sha1 | 1.0760 | 0.9223 | 1.0728–1.0804 | 0.6% / 0.7% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hash-sha256 | 0.9334 | 0.9523 | 0.9313–0.9361 | 0.2% / 0.3% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hash-sha3-256 | 1.0511 | 1.0239 | 1.0440–1.0553 | 0.3% / 0.8% | 0.0% / 4.3% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hash-sha512 | 1.0136 | 0.9315 | 1.0094–1.0170 | 0.5% / 0.6% | 4.3% / 4.5% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hmac-blake2b-512 | 1.0098 | 1.1205 | 1.0054–1.0163 | 0.6% / 0.9% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hmac-sha1 | 1.0788 | 0.9223 | 1.0749–1.0820 | 0.8% / 0.3% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hmac-sha256 | 0.9323 | 0.9523 | 0.9312–0.9347 | 0.2% / 0.3% | 2.7% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hmac-sha3-256 | 1.0511 | 1.0239 | 1.0479–1.0554 | 0.7% / 0.4% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/hmac-sha512 | 1.0154 | 0.9315 | 1.0128–1.0174 | 0.7% / 0.4% | 3.8% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/modexp | 0.9800 | 1.0116 | 0.9780–0.9814 | 0.5% / 0.1% | 1.2% / 0.6% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/rsa | 0.9681 | 1.0026 | 0.9642–0.9707 | 0.2% / 0.1% | 0.9% / 0.9% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| openssl / pgo-thin | openssl/x25519 | 1.0485 | 0.9238 | 1.0435–1.0540 | 0.7% / 1.1% | 0.0% / 0.0% | OpenSSL PGO llpc recovered locally on Python 3.14; original mux Python 3.13.15 curve25519 timeout retained; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/403.gcc/test.cccp | — | 0.9722 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/403.gcc/train.integrate | 1.0229 | 0.9756 | 1.0174–1.0292 | 0.5% / 1.2% | 0.0% / 2.8% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.capture | — | 0.9888 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.connect | — | 0.9842 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.connect_rot | — | 0.9815 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.connection | — | 0.9812 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.connection_rot | — | 0.9839 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.cutstone | — | 0.9763 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/test.dniwog | — | 0.9799 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arb | 1.0293 | 0.9805 | 1.0234–1.0362 | 0.3% / 0.4% | 0.3% / 0.7% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arend | 1.0238 | 0.9809 | 1.0158–1.0310 | 0.5% / 0.2% | 0.1% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.arion | 1.0257 | 0.9785 | 1.0198–1.0330 | 0.3% / 0.2% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.atari_atari | 1.0365 | 0.9799 | 1.0272–1.0490 | 0.4% / 0.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.blunder | 1.0487 | 0.9863 | 1.0393–1.0628 | 0.4% / 0.3% | 1.4% / 1.7% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.buzco | 1.0249 | 0.9789 | 1.0180–1.0314 | 0.2% / 0.3% | 0.1% / 0.2% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.nicklas2 | 1.0269 | 0.9789 | 1.0206–1.0329 | 0.3% / 0.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/445.gobmk/train.nicklas4 | 1.0303 | 0.9787 | 1.0225–1.0384 | 0.2% / 0.3% | 0.2% / 0.5% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/456.hmmer/test.bombesin | — | 0.9852 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/456.hmmer/train.leng100 | 0.9937 | 0.9526 | 0.9777–1.0062 | 3.2% / 3.0% | 0.1% / 0.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/462.libquantum/test.33_5 | — | 0.7366 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / plain | spec2006-redist/462.libquantum/train.143_25 | 0.6240 | 0.7173 | 0.6198–0.6283 | 1.3% / 0.4% | 2.8% / 1.7% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/403.gcc/test.cccp | — | 0.9556 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/403.gcc/train.integrate | 0.9937 | 0.9605 | 0.9903–0.9967 | 0.5% / 0.8% | 2.8% / 5.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llc: sibling disturbance >5%); layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.capture | — | 0.9959 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.connect | — | 0.9982 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.connect_rot | — | 0.9974 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.connection | — | 1.0005 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.connection_rot | — | 1.0003 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.cutstone | — | 0.9946 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/test.dniwog | — | 1.0033 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arb | 0.9995 | 1.0131 | 0.9973–1.0014 | 0.2% / 0.2% | 0.0% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arend | 0.9962 | 1.0003 | 0.9948–0.9978 | 0.3% / 0.3% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.arion | 0.9994 | 1.0041 | 0.9975–1.0018 | 0.3% / 0.4% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.atari_atari | 0.9983 | 1.0207 | 0.9957–0.9995 | 0.5% / 0.4% | 1.2% / 1.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.blunder | 1.0051 | 1.0686 | 1.0018–1.0091 | 0.4% / 0.6% | 0.0% / 1.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.buzco | 0.9971 | 1.0013 | 0.9952–0.9988 | 0.3% / 0.2% | 0.3% / 0.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.nicklas2 | 0.9945 | 1.0055 | 0.9926–0.9968 | 0.2% / 0.4% | 0.0% / 0.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/445.gobmk/train.nicklas4 | 1.0020 | 1.0069 | 0.9994–1.0053 | 0.3% / 0.4% | 0.2% / 0.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/456.hmmer/test.bombesin | — | 0.9860 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/456.hmmer/train.leng100 | 1.0120 | 0.9835 | 1.0054–1.0182 | 1.6% / 3.9% | 0.1% / 0.1% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/462.libquantum/test.33_5 | — | 0.7808 | — | — / — | — / — | not timed; untimed: test input: too short to time; layout_sensitive=unknown/moving |
+| spec2006-redist / pgo-thin | spec2006-redist/462.libquantum/train.143_25 | 0.6616 | 0.7644 | 0.6584–0.6648 | 1.1% / 0.8% | 2.7% / 1.8% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Adobe-C++/functionobjects | 0.9857 | 0.8990 | 0.9748–1.0028 | 0.2% / 0.4% | 0.4% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Adobe-C++/loop_unroll | — | 0.9696 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Adobe-C++/simple_types_constant_folding | — | 0.9964 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Adobe-C++/simple_types_loop_invariant | — | 0.8508 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Adobe-C++/stepanov_abstraction | — | 0.9791 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Adobe-C++/stepanov_vector | — | 0.9610 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/Large/fasta | — | 0.9655 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/fannkuch | — | 0.9746 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/n-body | 0.9963 | 0.9509 | 0.9927–0.9986 | 0.4% / 0.3% | 0.0% / 4.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/nsieve-bits | 0.9961 | 0.9739 | 0.9649–1.0420 | 1.8% / 1.0% | 3.0% / 2.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=true |
+| llvm-test-suite / plain | BenchmarkGame/partialsums | — | 1.0038 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/puzzle | — | 1.0582 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | BenchmarkGame/recursive | 0.7916 | 0.8114 | 0.7164–0.8956 | 0.3% / 5.4% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / plain | BenchmarkGame/spectral-norm | 1.0009 | 0.8792 | 0.9963–1.0036 | 0.4% / 0.6% | 4.8% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / plain | Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Bitcode/Benchmarks/Halide/blur/halide_blur | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | CoyoteBench/almabench | — | 1.0099 | — | — / — | — / — | not timed; untimed: 82% of its cycles in libm; layout_sensitive=false |
+| llvm-test-suite / plain | CoyoteBench/fftbench | — | 0.9654 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | CoyoteBench/huffbench | 0.9332 | 0.9354 | 0.9160–0.9528 | 1.1% / 1.8% | 0.2% / 0.1% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / plain | CoyoteBench/lpbench | — | 1.0019 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Dhrystone/dry | 1.0021 | 1.0000 | 0.9771–1.0226 | 2.3% / 3.4% | 4.8% / 4.5% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / plain | Dhrystone/fldry | 1.0024 | 1.0000 | 0.9978–1.0045 | 0.8% / 0.3% | 0.0% / 3.8% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Linpack/linpack-pc | — | 1.0131 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | McGill/chomp | — | 0.9417 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | McGill/exptree | — | 1.0023 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | McGill/misr | — | 0.9984 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | McGill/queens | 1.0066 | 1.0117 | 0.9085–1.0752 | 0.2% / 0.5% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=true |
+| llvm-test-suite / plain | MicroBenchmarks/Builtins/Int128/Builtins | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LoopInterchange | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Misc-C++-EH/spirit | — | 0.9856 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/Large/ray | — | 0.8484 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/Large/sphereflake | — | 1.0064 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/bigfib | — | 0.9993 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/bigfib@th_75000 | 0.9991 | 0.9995 | 0.9971–1.0014 | 0.3% / 0.3% | 0.0% / 2.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Misc-C++/mandel-text | 0.9725 | 0.9989 | 0.9702–0.9754 | 0.1% / 0.1% | 1.2% / 1.2% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/oopack_v1p8 | — | 0.9895 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/stepanov_container | — | 1.0044 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc-C++/stepanov_v1p2 | 1.0042 | 1.0005 | 1.0041–1.0043 | 0.0% / 0.0% | 0.6% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/ReedSolomon | 0.9889 | 0.9089 | 0.9813–1.0053 | 0.1% / 0.1% | 0.6% / 1.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/dt | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/evalloop | — | 1.0045 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/fbench | — | 1.0083 | — | — / — | — / — | not timed; untimed: 70% of its cycles in libm; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/ffbench | — | 0.9916 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops | 0.9984 | 1.0008 | 0.9942–1.0008 | 0.1% / 0.0% | 0.0% / 0.5% | explicit unsuitable opt-in: calibrates its work to elapsed time; compiler configurations execute different loop counts; sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-1 | 0.9998 | 1.0000 | 0.9981–1.0020 | 0.3% / 0.3% | 2.7% / 2.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-2 | 0.9974 | 1.0000 | 0.9959–0.9998 | 0.2% / 0.2% | 3.1% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-3 | 1.0062 | 0.9792 | 1.0046–1.0074 | 0.2% / 0.2% | 2.4% / 2.4% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-4 | 0.9996 | 1.0000 | 0.9979–1.0022 | 0.3% / 0.3% | 0.0% / 3.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-5 | 1.0036 | 0.9306 | 0.9987–1.0083 | 0.3% / 0.2% | 2.4% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-6 | 0.9907 | 0.9552 | 0.9891–0.9920 | 0.2% / 0.2% | 0.0% / 2.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-7 | 0.9993 | 1.0000 | 0.9972–1.0010 | 0.3% / 0.2% | 2.6% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/flops-8 | 1.0048 | 0.9571 | 1.0003–1.0083 | 0.2% / 0.2% | 0.0% / 2.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/fp-convert | — | 1.0004 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/himenobmtxpa | — | 0.9857 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/lowercase | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/mandel | 0.9252 | 1.0109 | 0.9188–0.9288 | 0.3% / 0.4% | 0.0% / 4.2% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=false |
+| llvm-test-suite / plain | Misc/mandel-2 | 1.0042 | 0.9376 | 1.0016–1.0074 | 0.2% / 0.5% | 2.2% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/matmul_f64_4x4 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/oourafft | — | 0.9407 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/perlin | — | 0.8133 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/pi | 0.9953 | 1.0000 | 0.9944–0.9966 | 0.3% / 0.4% | 2.6% / 4.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=true |
+| llvm-test-suite / plain | Misc/revertBits | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Misc/richards_benchmark | 0.9981 | 0.9973 | 0.9865–1.0059 | 0.2% / 0.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=true |
+| llvm-test-suite / plain | Misc/salsa20 | 1.0277 | 0.9962 | 1.0250–1.0295 | 0.0% / 0.1% | 0.0% / 0.3% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=false |
+| llvm-test-suite / plain | Misc/whetstone | — | 1.0146 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | MultiSource/Applications/ALAC/decode/alacconvert-decode | — | 0.9674 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/ALAC/encode/alacconvert-encode | — | 1.0487 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/Burg/burg | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/ClamAV/clamscan | — | 0.9869 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/JM/ldecod | — | 1.0054 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/JM/lencod | — | 0.9930 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/SIBsim4 | 1.0187 | 1.0542 | 1.0067–1.0303 | 0.3% / 0.1% | 0.7% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/SPASS | — | 0.9197 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/aha | — | 0.9219 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/d/make_dparser | — | 0.9979 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/hbd | — | 0.9965 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/hexxagon | — | 0.9403 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/kimwitu++/kc | — | 0.9966 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/lambda-0.1.3/lambda | — | 0.8982 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/lemon | — | 0.9524 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/lua | — | 0.9475 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/minisat | — | 0.9807 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/obsequi/Obsequi | — | 0.9694 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/oggenc | — | 1.0116 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/sgefa | — | 0.9720 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/siod | 0.9900 | 0.9185 | 0.8816–1.0826 | 0.4% / 0.2% | 1.2% / 1.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=true |
+| llvm-test-suite / plain | MultiSource/Applications/spiff | — | 0.9935 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/sqlite3 | 1.0232 | 0.9528 | 0.9903–1.0568 | 0.4% / 0.2% | 0.0% / 0.9% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/treecc | — | 1.0094 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Applications/viterbi | — | 1.0080 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/7zip/7zip-benchmark | — | 0.9567 | — | — / — | — / — | explicit unsuitable opt-in: benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration; not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/ASCI_Purple/SMG2000/smg2000 | — | 0.9914 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/ASC_Sequoia/AMGmk | — | 0.9677 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/ASC_Sequoia/CrystalMk | — | 1.0246 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/ASC_Sequoia/IRSmk | — | 1.1459 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/drop3 | 1.0077 | 0.9988 | 0.9146–1.1641 | 3.5% / 0.7% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/five11 | 0.9999 | 1.0118 | 0.9818–1.0179 | 1.7% / 3.7% | 1.6% / 1.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/uudecode | — | 0.7570 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/BitBench/uuencode | — | 1.0098 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Bullet/bullet | — | 1.0328 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR | — | 1.0205 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels | — | 0.9496 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG | — | 1.0109 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT | — | 0.9627 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE | — | 1.0095 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD | — | 0.9696 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.9511 | 0.9423 | 0.8694–1.0390 | 0.4% / 0.6% | 0.9% / 0.9% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench | — | 0.9962 | — | — / — | — / — | explicit unsuitable opt-in: time(NULL)-seeded inputs and sampling; configurations do not execute fixed work; not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC | — | 0.9900 | — | — / — | — / — | explicit unsuitable opt-in: time(NULL)-seeded tracking and solver work; configurations do not execute fixed work; not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench | — | 0.9832 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | — | 1.0496 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG | — | 1.0540 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1.0115 | 1.0217 | 1.0099–1.0129 | 0.4% / 0.3% | 1.5% / 1.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Fhourstones/fhourstones | — | 0.9824 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/analyzer | — | 0.9809 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/distray | — | 1.0120 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/fourinarow | — | 1.1242 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/mason | 0.8319 | 0.8866 | 0.8129–0.8738 | 0.8% / 0.9% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/neural | — | 0.9817 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/pcompress2 | — | 0.9749 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/FreeBench/pifft | — | 1.0082 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MallocBench/cfrac | — | 1.0025 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MallocBench/espresso | — | 0.9723 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MallocBench/gs | — | 0.9694 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/01-qbsort/qbsort | — | 1.0014 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/03-testtrie/testtrie | — | 0.9935 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/04-bisect/bisect | — | 0.8895 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/05-eks/eks | — | 0.9963 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/08-main/main | — | 1.0268 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/09-vor/vor | — | 1.0186 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/12-IOtest/iotest | 1.0072 | 1.0099 | 0.9489–1.0548 | 4.8% / 2.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/15-trie/trie | — | 1.0119 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/17-bintr/bintr | 0.9964 | 0.9664 | 0.9472–1.0329 | 2.1% / 4.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/McCat/18-imp/imp | — | 0.8941 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/automotive-basicmath | — | 1.0026 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/automotive-bitcount | — | 0.9839 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/automotive-susan | — | 1.1065 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/consumer-jpeg | — | 0.9944 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/consumer-lame | — | 1.0145 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/consumer-typeset | — | 1.0011 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/network-dijkstra | — | 1.0011 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/network-patricia | — | 1.0021 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/office-ispell | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/office-stringsearch | — | 0.9954 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/security-blowfish | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/security-rijndael | — | 1.0735 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/security-sha | — | 0.8815 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/telecomm-CRC32 | 0.9927 | 1.0000 | 0.9906–0.9980 | 1.0% / 1.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/telecomm-FFT/telecomm-fft | — | 1.0008 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/telecomm-adpcm | — | 0.9247 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/MiBench/telecomm-gsm | — | 1.1088 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/NPB-serial/is | — | 1.0159 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/bh | — | 0.8978 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/bisort | 0.9904 | 0.9725 | 0.9808–1.0015 | 0.7% / 1.6% | 3.0% / 3.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/em3d | 0.9988 | 1.0021 | 0.9954–1.0029 | 0.2% / 0.2% | 0.9% / 0.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/health | — | 0.8774 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/mst | — | 0.9536 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/perimeter | — | 0.9262 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/power | — | 0.9965 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/treeadd | 0.9891 | 0.9782 | 0.9519–1.0225 | 1.5% / 0.7% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/tsp | — | 0.9912 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Olden/voronoi | 0.9973 | 0.9920 | 0.9891–1.0057 | 1.2% / 0.9% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/PAQ8p/paq8p | 0.9997 | 1.0099 | 0.9924–1.0146 | 3.2% / 1.0% | 0.2% / 0.1% | sampled-placement: offsets 0/16/32/48; layout note: up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/NP/np | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/city | — | 0.9831 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/deriv1 | — | 0.9998 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/deriv2 | — | 0.9998 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/employ | — | 1.0001 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/family | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/fsm | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/garage | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/life | 0.9882 | 1.0027 | 0.9617–1.0196 | 1.4% / 0.8% | 1.9% / 1.7% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/objects | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/ocean | — | 1.0017 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/office | — | 0.9998 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/primes | 0.9994 | 1.0000 | 0.9954–1.0037 | 0.5% / 0.4% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/shapes | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/simul | — | 0.8844 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/trees | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C++/vcirc | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/TimberWolfMC/timberwolfmc | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/agrep | — | 1.0052 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/allroots | — | 1.0007 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/archie-client/archie | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/assembler | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/bison/mybison | — | 1.0051 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/cdecl | — | 1.0377 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/compiler | — | 0.9991 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/fixoutput | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/football | — | 0.9994 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/gnugo | — | 0.8021 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/loader | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/plot2fig | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/simulator | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/unix-smail | — | — | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; Ir status=DYNAMORIO / DYNAMORIO; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Prolangs-C/unix-tbl | — | 0.9992 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Ptrdist/anagram | — | 1.0416 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Ptrdist/bc | — | 0.9864 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Ptrdist/ft | 0.9916 | 0.9741 | 0.9823–1.0009 | 2.7% / 1.2% | 2.0% / 2.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Ptrdist/ks | 0.9794 | 0.9615 | 0.9196–1.0335 | 0.4% / 0.6% | 2.9% / 2.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Ptrdist/yacr2 | 0.9416 | 0.9634 | 0.8354–1.0321 | 0.9% / 0.4% | 3.1% / 3.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Rodinia/backprop | 0.9961 | 0.9985 | 0.9904–1.0052 | 0.9% / 1.2% | 2.5% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Rodinia/hotspot | — | 0.9753 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Rodinia/pathfinder | 0.9200 | 1.0002 | 0.9120–0.9314 | 0.9% / 0.4% | 3.7% / 3.6% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Rodinia/srad | — | 0.9485 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/SciMark2-C/scimark2 | — | 0.9802 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/ControlFlow-dbl | — | 0.9976 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/ControlFlow-flt | — | 1.0032 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/ControlLoops-dbl | — | 1.0005 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/ControlLoops-flt | — | 1.0005 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/CrossingThresholds-flt | — | 0.9889 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Equivalencing-dbl | — | 0.9815 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Equivalencing-flt | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Expansion-dbl | — | 0.9943 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Expansion-flt | — | 0.9660 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl | — | 0.9922 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt | — | 0.9948 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl | — | 1.0002 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/IndirectAddressing-flt | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/InductionVariable-dbl | — | 0.9316 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/InductionVariable-flt | — | 0.9850 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LinearDependence-dbl | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LinearDependence-flt | — | 0.9880 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LoopRerolling-dbl | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LoopRerolling-flt | — | 0.9785 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl | — | 0.9940 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/LoopRestructuring-flt | — | 0.9941 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/NodeSplitting-dbl | — | 0.9855 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/NodeSplitting-flt | — | 0.9857 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Packing-dbl | — | 0.9870 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Packing-flt | — | 0.9870 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Recurrences-dbl | — | 0.9720 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Recurrences-flt | — | 0.9720 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Reductions-dbl | — | 0.9957 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Reductions-flt | — | 1.0012 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Searching-dbl | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Searching-flt | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/StatementReordering-dbl | — | 0.9873 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/StatementReordering-flt | — | 0.9873 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Symbolics-dbl | — | 0.9557 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/TSVC/Symbolics-flt | — | 0.9439 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-3des | 0.9965 | 1.0837 | 0.9961–0.9969 | 0.1% / 0.1% | 0.9% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7706 | 0.9763 | 0.7701–0.7710 | 0.1% / 0.1% | 1.2% / 0.9% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-pc1 | — | 0.9351 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/enc-rc4 | 0.9602 | 1.0198 | 0.9297–1.0097 | 7.1% / 0.3% | 1.4% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/netbench-crc | — | 1.0369 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/Trimaran/netbench-url | — | 1.0993 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/VersaBench/8b10b | 1.1345 | 1.0008 | 1.1186–1.1524 | 0.6% / 0.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=true |
+| llvm-test-suite / plain | MultiSource/Benchmarks/VersaBench/beamformer | — | 0.9898 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/VersaBench/bmm | 0.9500 | 0.8776 | 0.8975–0.9699 | 0.1% / 0.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/VersaBench/dbms | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/VersaBench/ecbdes | 0.9815 | 0.9614 | 0.9813–0.9819 | 0.0% / 0.0% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/llubenchmark/llu | 0.9904 | 0.9998 | 0.9823–0.9966 | 1.3% / 0.9% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mafft/pairlocalalign | — | 0.9897 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/adpcm/rawcaudio | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/adpcm/rawdaudio | — | 0.9260 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/g721/g721encode/encode | — | 1.0268 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/gsm/toast | — | 1.1152 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a/cjpeg | — | 1.1027 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec/mpeg2decode | — | 0.9917 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/nbench | — | 0.9589 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/sim | — | 0.8999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | MultiSource/Benchmarks/tramp3d-v4 | — | 1.0052 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Polybench/datamining/correlation/correlation | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/datamining/covariance/covariance | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/gemm/gemm | — | 1.0010 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/gemver/gemver | — | 1.1053 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/gesummv/gesummv | — | 1.0343 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/symm/symm | — | 1.0266 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/syr2k/syr2k | — | 0.7730 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/syrk/syrk | — | 0.8545 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/blas/trmm/trmm | — | 1.0016 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/2mm/2mm | — | 1.0165 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/3mm/3mm | — | 1.0008 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/atax/atax | — | 1.0255 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/bicg/bicg | — | 1.1256 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/doitgen/doitgen | — | 0.9993 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/kernels/mvt/mvt | — | 1.0901 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/cholesky/cholesky | — | 0.9410 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/durbin/durbin | — | 0.9983 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/gramschmidt/gramschmidt | — | 1.0202 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/lu/lu | — | 0.9414 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/ludcmp/ludcmp | — | 0.9347 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/linear-algebra/solvers/trisolv/trisolv | — | 1.0343 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/medley/deriche/deriche | — | 0.9896 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/medley/floyd-warshall/floyd-warshall | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/medley/nussinov/nussinov | — | 1.0008 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/adi/adi | — | 0.9997 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/fdtd-2d/fdtd-2d | — | 0.9860 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/heat-3d/heat-3d | — | 0.9785 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/jacobi-1d/jacobi-1d | — | 0.9990 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/jacobi-2d/jacobi-2d | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Polybench/stencils/seidel-2d/seidel-2d | — | 1.0004 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/EH/except | — | 0.9844 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/ackermann | 0.6531 | 0.9412 | 0.5822–0.8344 | 1.5% / 3.9% | 1.8% / 1.6% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/ary | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/ary2 | — | 0.9740 | — | — / — | — / — | not timed; untimed: at a size long enough to time it measures memory bandwidth; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/ary3 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/fibo | 0.9792 | 0.7309 | 0.8336–1.2379 | 0.5% / 4.0% | 0.8% / 1.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/hash | — | 0.9947 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/hash2 | — | 0.9839 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/heapsort | 0.9503 | 0.9469 | 0.8998–0.9901 | 0.3% / 0.1% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/hello | — | 1.0000 | — | — / — | — / — | not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/lists | 0.9988 | 1.0014 | 0.9864–1.0141 | 1.1% / 0.7% | 0.5% / 0.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/lists1 | — | 1.0033 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/lists1@3000000 | 1.0032 | 1.0033 | 0.9965–1.0089 | 1.8% / 1.7% | 2.8% / 2.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Shootout-C++/matrix | — | 0.9862 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/methcall | 1.0683 | 1.0000 | 0.9988–1.1468 | 5.5% / 0.4% | 0.0% / 0.4% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/moments | — | 0.9775 | — | — / — | — / — | not timed; untimed: reads input it is not given; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/nestedloop | — | 0.9998 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/objinst | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/random | 0.9997 | 1.0000 | 0.9993–1.0000 | 0.1% / 0.1% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/reversefile | — | 0.9998 | — | — / — | — / — | not timed; untimed: reads input it is not given; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/sieve | 0.9996 | 1.0002 | 0.9950–1.0024 | 0.2% / 0.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/spellcheck | — | 0.9997 | — | — / — | — / — | not timed; untimed: reads input it is not given; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/strcat | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/strcat@50000000 | 0.9855 | 1.0000 | 0.9508–1.0136 | 0.9% / 0.4% | 0.0% / 0.0% | explicit unsuitable opt-in: 67% of the cycles in libstdc++ and libc, 16% unattributed; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Shootout-C++/sumcol | — | 0.9998 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout-C++/sumcol@stdin5000000 | 0.9983 | 0.9989 | 0.9890–1.0087 | 2.7% / 1.1% | 2.5% / 2.6% | explicit unsuitable opt-in: 94% of the cycles in libstdc++ and libc; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Shootout-C++/wc | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=true |
+| llvm-test-suite / plain | Shootout-C++/wc@stdin20000000 | 0.9380 | 1.0057 | 0.8766–0.9837 | 1.5% / 4.0% | 2.6% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Shootout-C++/wordfreq | — | 1.0000 | — | — / — | — / — | not timed; untimed: reads input it is not given; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/ackermann | — | 0.9417 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=true |
+| llvm-test-suite / plain | Shootout/ackermann@12 | 0.9950 | 0.9412 | 0.8252–1.1844 | 0.3% / 0.4% | 1.7% / 2.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | Shootout/ary3 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/fib2 | 1.0226 | 0.7308 | 0.8785–1.2935 | 17.4% / 0.3% | 0.0% / 0.8% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout/hash | — | 1.0094 | — | — / — | — / — | not timed; untimed: 77% of its cycles in libc, hashing strings and allocating; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/heapsort | 0.9480 | 0.9468 | 0.8972–0.9875 | 0.3% / 0.4% | 1.3% / 0.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout/hello | — | 1.0000 | — | — / — | — / — | not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/lists | 1.0121 | 0.9908 | 0.9929–1.0383 | 0.9% / 0.5% | 0.4% / 0.7% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/matrix | — | 1.0046 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/methcall | 0.9372 | 1.0000 | 0.7424–1.1541 | 1.2% / 2.1% | 0.0% / 0.3% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout/nestedloop | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/objinst | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/random | 1.0000 | 1.0000 | 0.9996–1.0004 | 0.1% / 0.1% | 0.8% / 1.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/sieve | 0.9468 | 1.0041 | 0.8797–0.9929 | 0.4% / 1.1% | 0.7% / 0.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / plain | Shootout/strcat | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; layout_sensitive=false |
+| llvm-test-suite / plain | Shootout/strcat@30000000 | 1.0003 | 1.0000 | 0.9992–1.0012 | 0.3% / 0.4% | 2.9% / 0.0% | explicit unsuitable opt-in: 81% of the cycles in libc; sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / plain | SmallPT/smallpt | — | 0.9342 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Bubblesort | — | 1.0139 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/FloatMM | — | 0.9993 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/IntMM | — | 0.9951 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Oscar | — | 0.9845 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Perm | — | 1.1751 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Puzzle | — | 0.9880 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Queens | — | 0.9482 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Quicksort | — | 0.9293 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/RealMM | — | 0.9996 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Towers | — | 0.8036 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / plain | Stanford/Treesort | — | 1.0082 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/functionobjects | 0.9911 | 0.9691 | 0.9871–0.9964 | 0.6% / 0.5% | 0.5% / 0.9% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/loop_unroll | — | 0.9662 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/simple_types_constant_folding | — | 1.0157 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/simple_types_loop_invariant | — | 0.8218 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/stepanov_abstraction | — | 0.9948 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Adobe-C++/stepanov_vector | — | 0.9914 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/Large/fasta | — | 1.0754 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/fannkuch | — | 1.0470 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/n-body | 0.9672 | 0.9670 | 0.9641–0.9723 | 0.9% / 0.5% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/nsieve-bits | 1.0316 | 0.8773 | 1.0248–1.0373 | 1.4% / 0.2% | 2.7% / 2.7% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | BenchmarkGame/partialsums | — | 1.0039 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/puzzle | — | 1.0388 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | BenchmarkGame/recursive | 1.0436 | 0.9809 | 0.9638–1.1352 | 0.3% / 0.4% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | BenchmarkGame/spectral-norm | 0.9995 | 0.8793 | 0.9966–1.0038 | 0.6% / 0.5% | 5.0% / 5.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Bitcode/Benchmarks/Halide/blur/halide_blur | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | CoyoteBench/almabench | — | 1.0127 | — | — / — | — / — | not timed; untimed: 82% of its cycles in libm; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | CoyoteBench/fftbench | — | 0.9644 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | CoyoteBench/huffbench | 0.9798 | 1.0218 | 0.9695–0.9915 | 0.6% / 0.2% | 0.2% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | CoyoteBench/lpbench | — | 1.0009 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Dhrystone/dry | 1.0000 | 1.0000 | 0.9894–1.0103 | 1.3% / 1.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Dhrystone/fldry | 1.0029 | 1.0000 | 0.9994–1.0109 | 1.3% / 1.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Linpack/linpack-pc | — | 0.9484 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | McGill/chomp | — | 0.9987 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | McGill/exptree | — | 0.9996 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | McGill/misr | — | 0.9995 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | McGill/queens | 0.9222 | 1.0248 | 0.9057–0.9279 | 0.1% / 0.2% | 0.7% / 0.7% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/Builtins/Int128/Builtins | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LoopInterchange | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks | — | — | — | — / — | — / — | not timed; timing unavailable: missing / missing; native status=SETUP / SETUP; Ir status=not selected / not selected; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Misc-C++-EH/spirit | — | 1.0089 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/Large/ray | — | 0.8830 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/Large/sphereflake | — | 1.0426 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/bigfib | — | 1.1220 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/bigfib@th_75000 | 1.0033 | 0.9996 | 0.9995–1.0066 | 0.4% / 0.2% | 0.0% / 2.8% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Misc-C++/mandel-text | 0.9723 | 0.9986 | 0.9689–0.9754 | 0.2% / 0.1% | 1.2% / 1.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/oopack_v1p8 | — | 0.9883 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/stepanov_container | — | 1.0291 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc-C++/stepanov_v1p2 | 0.9992 | 0.9996 | 0.9988–0.9997 | 0.1% / 0.0% | 0.3% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/ReedSolomon | 0.9934 | 0.9247 | 0.9890–0.9968 | 0.4% / 0.1% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/dt | — | 0.9988 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/evalloop | — | 1.1212 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/fbench | — | 1.0060 | — | — / — | — / — | not timed; untimed: 70% of its cycles in libm; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/ffbench | — | 0.9359 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops | 1.0044 | 1.0032 | 1.0039–1.0047 | 0.1% / 0.1% | 0.5% / 0.5% | explicit unsuitable opt-in: calibrates its work to elapsed time; compiler configurations execute different loop counts; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-1 | 1.0189 | 1.0000 | 1.0094–1.0286 | 0.3% / 1.3% | 0.0% / 2.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-2 | 0.9934 | 1.0000 | 0.9918–0.9956 | 0.3% / 0.3% | 3.1% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-3 | 1.0001 | 1.0000 | 0.9985–1.0022 | 0.3% / 0.5% | 0.0% / 2.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-4 | 1.0008 | 1.0000 | 0.9984–1.0021 | 0.3% / 0.3% | 3.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-5 | 1.0269 | 0.9583 | 1.0256–1.0280 | 0.2% / 0.3% | 0.0% / 2.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-6 | 1.0183 | 0.9565 | 1.0151–1.0209 | 0.2% / 0.2% | 2.4% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-7 | 0.9999 | 1.0000 | 0.9982–1.0015 | 0.3% / 0.2% | 2.8% / 2.8% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/flops-8 | 1.0166 | 0.9583 | 1.0147–1.0186 | 0.4% / 0.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/fp-convert | — | 1.0002 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/himenobmtxpa | — | 0.9826 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/lowercase | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/mandel | 1.0050 | 1.0390 | 1.0015–1.0089 | 2.2% / 0.4% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/mandel-2 | 1.0094 | 1.0000 | 1.0028–1.0161 | 0.5% / 0.2% | 0.0% / 2.1% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/matmul_f64_4x4 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/oourafft | — | 0.9106 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/perlin | — | 0.8577 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/pi | 0.9951 | 1.0000 | 0.9920–0.9980 | 0.2% / 0.4% | 0.0% / 2.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Misc/revertBits | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/richards_benchmark | 0.9773 | 1.0001 | 0.9645–0.9932 | 0.4% / 0.4% | 2.5% / 2.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Misc/salsa20 | 1.0224 | 1.0350 | 1.0194–1.0256 | 0.2% / 0.1% | 0.0% / 0.3% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Misc/whetstone | — | 1.0084 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/ALAC/decode/alacconvert-decode | — | 0.9341 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/ALAC/encode/alacconvert-encode | — | 0.9548 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/Burg/burg | — | 1.0017 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/ClamAV/clamscan | — | 0.9817 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/JM/ldecod | — | 1.0109 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/JM/lencod | — | 0.9856 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/SIBsim4 | 1.0058 | 1.0336 | 0.9840–1.0249 | 0.5% / 0.3% | 0.8% / 0.8% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/SPASS | — | 0.9741 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/aha | — | 0.9485 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/d/make_dparser | — | 0.9840 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/hbd | — | 0.9957 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/hexxagon | — | 0.9396 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/kimwitu++/kc | — | 1.0005 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/lambda-0.1.3/lambda | — | 0.9402 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/lemon | — | 1.0397 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/lua | — | 1.0521 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/minisat | — | 1.0055 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/obsequi/Obsequi | — | 1.0913 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/oggenc | — | 1.0158 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/sgefa | — | 0.9660 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/siod | 0.9611 | 0.9290 | 0.9555–0.9671 | 0.4% / 0.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/spiff | — | 1.0215 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/sqlite3 | 1.0177 | 0.9878 | 1.0096–1.0333 | 1.9% / 0.2% | 1.1% / 1.1% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/treecc | — | 1.0255 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Applications/viterbi | — | 1.0117 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/7zip/7zip-benchmark | — | 0.9470 | — | — / — | — / — | explicit unsuitable opt-in: benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration; not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/ASCI_Purple/SMG2000/smg2000 | — | 1.0066 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/ASC_Sequoia/AMGmk | — | 0.9133 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/ASC_Sequoia/CrystalMk | — | 0.9979 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/ASC_Sequoia/IRSmk | — | 1.1327 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/BitBench/drop3 | 1.0246 | 0.9988 | 1.0113–1.0335 | 1.0% / 0.4% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/BitBench/five11 | 1.0063 | 1.0129 | 0.9986–1.0123 | 2.1% / 0.6% | 1.5% / 1.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/BitBench/uudecode | — | 0.8573 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/BitBench/uuencode | — | 1.0221 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Bullet/bullet | — | 1.0159 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR | — | 0.9954 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels | — | 0.9628 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG | — | 0.9938 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT | — | 0.9649 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE | — | 0.9633 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD | — | 0.9266 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.7321 | 0.9154 | 0.7174–0.7396 | 0.5% / 0.5% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench | — | 1.0073 | — | — / — | — / — | explicit unsuitable opt-in: time(NULL)-seeded inputs and sampling; configurations do not execute fixed work; not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC | — | 1.0138 | — | — / — | — / — | explicit unsuitable opt-in: time(NULL)-seeded tracking and solver work; configurations do not execute fixed work; not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench | — | 0.9819 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | — | 1.0273 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG | — | 1.0612 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1.0062 | 1.0003 | 0.9934–1.0271 | 0.3% / 0.5% | 0.0% / 1.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Fhourstones/fhourstones | — | 0.9941 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/analyzer | — | 0.9821 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/distray | — | 1.0486 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/fourinarow | — | 1.0314 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/mason | 0.9746 | 0.9090 | 0.9589–1.0110 | 0.7% / 0.7% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/neural | — | 0.9896 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/pcompress2 | — | 0.9601 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/FreeBench/pifft | — | 0.9880 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MallocBench/cfrac | — | 1.0143 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MallocBench/espresso | — | 0.9787 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MallocBench/gs | — | 0.8840 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/01-qbsort/qbsort | — | 1.0010 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/03-testtrie/testtrie | — | 0.9918 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/04-bisect/bisect | — | 0.9415 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/05-eks/eks | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/08-main/main | — | 1.0418 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/09-vor/vor | — | 1.0145 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/12-IOtest/iotest | 0.9000 | 0.9376 | 0.8971–0.9036 | 1.1% / 1.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/15-trie/trie | — | 1.0137 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/17-bintr/bintr | 0.9923 | 0.9984 | 0.9642–1.0150 | 3.3% / 4.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/McCat/18-imp/imp | — | 0.8878 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/automotive-basicmath | — | 1.0017 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/automotive-bitcount | — | 0.9489 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/automotive-susan | — | 1.1546 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/consumer-jpeg | — | 0.9880 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/consumer-lame | — | 1.0346 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/consumer-typeset | — | 0.9875 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/network-dijkstra | — | 0.9330 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/network-patricia | — | 1.0045 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/office-ispell | — | 0.9997 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/office-stringsearch | — | 1.0026 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/security-blowfish | — | 1.0003 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/security-rijndael | — | 1.0749 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/security-sha | — | 0.9805 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/telecomm-CRC32 | 0.9983 | 1.0000 | 0.9897–1.0078 | 2.0% / 1.5% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/telecomm-FFT/telecomm-fft | — | 1.0004 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/telecomm-adpcm | — | 0.9435 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/MiBench/telecomm-gsm | — | 1.0959 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/NPB-serial/is | — | 1.0159 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/bh | — | 0.8932 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/bisort | 0.9900 | 0.9762 | 0.9849–0.9955 | 0.5% / 0.8% | 3.3% / 3.4% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/em3d | 1.0089 | 1.0007 | 1.0080–1.0100 | 0.2% / 0.1% | 1.2% / 1.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/health | — | 1.0152 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/mst | — | 1.0469 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/perimeter | — | 0.9367 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/power | — | 0.9094 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/treeadd | 1.0269 | 0.9746 | 1.0020–1.0521 | 1.6% / 1.3% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/tsp | — | 1.0029 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Olden/voronoi | 0.9955 | 0.9979 | 0.9902–1.0015 | 0.7% / 0.9% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/PAQ8p/paq8p | 1.0146 | 1.0022 | 1.0128–1.0183 | 1.4% / 0.9% | 0.2% / 0.2% | sampled-placement: offsets 0/16/32/48; layout note: up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/NP/np | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/city | — | 1.0604 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/deriv1 | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/deriv2 | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/employ | — | 1.0002 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/family | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/fsm | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/garage | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/life | 0.9771 | 0.9726 | 0.9685–0.9832 | 0.8% / 0.7% | 2.8% / 2.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/objects | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/ocean | — | 1.0018 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/office | — | 0.9998 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/primes | 1.0012 | 0.8286 | 0.9951–1.0046 | 0.6% / 0.8% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/shapes | — | 0.9991 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/simul | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/trees | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C++/vcirc | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/TimberWolfMC/timberwolfmc | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/agrep | — | 0.9942 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/allroots | — | 1.0001 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/archie-client/archie | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/assembler | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/bison/mybison | — | 1.0073 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/cdecl | — | 1.0308 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/compiler | — | 0.9997 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/fixoutput | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/football | — | 1.0001 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/gnugo | — | 0.7770 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/loader | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/plot2fig | — | 1.0000 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/simulator | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/unix-smail | — | — | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; Ir status=DYNAMORIO / DYNAMORIO; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Prolangs-C/unix-tbl | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/anagram | — | 0.9533 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/bc | — | 0.9754 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/ft | 0.9588 | 0.9746 | 0.9451–0.9730 | 1.1% / 2.8% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/ks | 0.8958 | 1.0094 | 0.8899–0.9010 | 0.3% / 0.3% | 3.2% / 2.8% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Ptrdist/yacr2 | 0.9855 | 1.0000 | 0.9814–0.9900 | 0.5% / 0.6% | 3.1% / 2.9% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Rodinia/backprop | 0.9920 | 0.9989 | 0.9896–0.9945 | 0.9% / 1.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Rodinia/hotspot | — | 0.9792 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Rodinia/pathfinder | 0.7969 | 0.9340 | 0.7864–0.8148 | 0.4% / 0.6% | 4.8% / 4.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; PROVISIONAL (llpc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Rodinia/srad | — | 0.9434 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/SciMark2-C/scimark2 | — | 0.9899 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/ControlFlow-dbl | — | 0.9778 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/ControlFlow-flt | — | 0.9752 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/ControlLoops-dbl | — | 1.0006 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/ControlLoops-flt | — | 1.0006 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl | — | 0.9994 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/CrossingThresholds-flt | — | 0.9884 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Equivalencing-dbl | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Equivalencing-flt | — | 1.0001 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Expansion-dbl | — | 0.9963 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Expansion-flt | — | 0.9689 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl | — | 1.0137 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt | — | 0.9987 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/IndirectAddressing-flt | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/InductionVariable-dbl | — | 0.9376 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/InductionVariable-flt | — | 1.0123 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LinearDependence-dbl | — | 0.9917 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LinearDependence-flt | — | 0.9777 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LoopRerolling-dbl | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LoopRerolling-flt | — | 0.9963 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl | — | 0.9929 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/LoopRestructuring-flt | — | 0.9928 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/NodeSplitting-dbl | — | 0.9855 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/NodeSplitting-flt | — | 0.9857 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Packing-dbl | — | 0.9866 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Packing-flt | — | 0.9866 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Recurrences-dbl | — | 0.9719 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Recurrences-flt | — | 0.9719 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Reductions-dbl | — | 0.9572 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Reductions-flt | — | 0.9572 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Searching-dbl | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Searching-flt | — | 0.9998 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/StatementReordering-dbl | — | 0.9873 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/StatementReordering-flt | — | 0.9873 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Symbolics-dbl | — | 0.9969 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/TSVC/Symbolics-flt | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-3des | 0.9961 | 1.0837 | 0.9956–0.9965 | 0.1% / 0.1% | 0.9% / 0.9% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7679 | 0.9774 | 0.7674–0.7683 | 0.1% / 0.2% | 0.0% / 0.9% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-pc1 | — | 0.8858 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/enc-rc4 | 0.9612 | 1.0189 | 0.8993–1.1395 | 0.2% / 0.2% | 1.5% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/netbench-crc | — | 1.0369 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/Trimaran/netbench-url | — | 1.0990 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/VersaBench/8b10b | 1.1337 | 1.0873 | 1.1025–1.1528 | 0.7% / 1.9% | 0.4% / 0.4% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/VersaBench/beamformer | — | 1.0094 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/VersaBench/bmm | 1.0018 | 1.0067 | 1.0003–1.0028 | 0.2% / 0.1% | 0.0% / 1.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/VersaBench/dbms | — | 0.9978 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/VersaBench/ecbdes | 0.9879 | 0.9893 | 0.9872–0.9887 | 0.0% / 0.0% | 0.3% / 0.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/llubenchmark/llu | 0.9971 | 0.8942 | 0.9789–1.0099 | 1.4% / 1.7% | 0.6% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mafft/pairlocalalign | — | 0.9964 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/adpcm/rawcaudio | — | 0.9999 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/adpcm/rawdaudio | — | 0.9445 | — | — / — | — / — | not timed; untimed: under 200 million cycles with llc; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/g721/g721encode/encode | — | 0.9956 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/gsm/toast | — | 1.1030 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a/cjpeg | — | 1.2559 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec/mpeg2decode | — | 0.9063 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/nbench | — | 0.9697 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/sim | — | 0.9008 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | MultiSource/Benchmarks/tramp3d-v4 | — | 1.0114 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Polybench/datamining/correlation/correlation | — | 0.9999 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/datamining/covariance/covariance | — | 1.0001 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/gemm/gemm | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/gemver/gemver | — | 1.1052 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/gesummv/gesummv | — | 1.0473 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/symm/symm | — | 1.0243 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/syr2k/syr2k | — | 0.7714 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/syrk/syrk | — | 0.8552 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/blas/trmm/trmm | — | 1.0016 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/2mm/2mm | — | 1.0183 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/3mm/3mm | — | 1.0006 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/atax/atax | — | 1.0254 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/bicg/bicg | — | 1.1256 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/doitgen/doitgen | — | 0.9994 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/kernels/mvt/mvt | — | 1.0899 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/cholesky/cholesky | — | 0.9398 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/durbin/durbin | — | 0.9993 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/gramschmidt/gramschmidt | — | 1.0203 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/lu/lu | — | 0.9406 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/ludcmp/ludcmp | — | 0.9336 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/linear-algebra/solvers/trisolv/trisolv | — | 1.0352 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/medley/deriche/deriche | — | 0.9896 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/medley/floyd-warshall/floyd-warshall | — | 1.0556 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/medley/nussinov/nussinov | — | 1.0001 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/adi/adi | — | 0.9996 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/fdtd-2d/fdtd-2d | — | 0.9891 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/heat-3d/heat-3d | — | 0.9703 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/jacobi-1d/jacobi-1d | — | 1.0007 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/jacobi-2d/jacobi-2d | — | 1.0005 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Polybench/stencils/seidel-2d/seidel-2d | — | 1.0004 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/EH/except | — | 1.0311 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/ackermann | 1.1126 | 1.0908 | 1.1101–1.1141 | 0.2% / 0.4% | 2.2% / 2.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/ary | — | 0.9531 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/ary2 | — | 1.0000 | — | — / — | — / — | not timed; untimed: at a size long enough to time it measures memory bandwidth; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/ary3 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/fibo | 0.7595 | 0.6934 | 0.7257–0.8168 | 0.8% / 0.8% | 0.8% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/hash | — | 0.9950 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/hash2 | — | 1.0024 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/heapsort | 1.0164 | 0.9438 | 1.0065–1.0246 | 0.5% / 0.2% | 1.3% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/hello | — | 1.0000 | — | — / — | — / — | not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/lists | 0.9948 | 1.0014 | 0.9876–1.0054 | 1.4% / 1.4% | 1.1% / 0.5% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/lists1 | — | 1.0028 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/lists1@3000000 | 1.0008 | 1.0019 | 0.9790–1.0179 | 3.7% / 4.4% | 0.0% / 2.9% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Shootout-C++/matrix | — | 1.0189 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/methcall | 1.0265 | 1.0000 | 1.0055–1.0518 | 2.8% / 0.4% | 1.2% / 1.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/moments | — | 0.9622 | — | — / — | — / — | not timed; untimed: reads input it is not given; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/nestedloop | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/objinst | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/random | 0.9999 | 1.0000 | 0.9995–1.0004 | 0.0% / 0.1% | 1.5% / 0.8% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/reversefile | — | 0.9998 | — | — / — | — / — | not timed; untimed: reads input it is not given; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/sieve | 1.0104 | 0.9989 | 1.0088–1.0116 | 0.5% / 0.1% | 2.5% / 1.2% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/spellcheck | — | 1.0001 | — | — / — | — / — | not timed; untimed: reads input it is not given; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/strcat | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/strcat@50000000 | 0.9789 | 1.0000 | 0.9510–0.9982 | 0.3% / 6.3% | 2.0% / 1.9% | explicit unsuitable opt-in: 67% of the cycles in libstdc++ and libc, 16% unattributed; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Shootout-C++/sumcol | — | 0.9998 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout-C++/sumcol@stdin5000000 | 1.0087 | 1.0000 | 1.0030–1.0183 | 3.2% / 2.8% | 0.0% / 0.0% | explicit unsuitable opt-in: 94% of the cycles in libstdc++ and libc; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Shootout-C++/wc | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout-C++/wc@stdin20000000 | 0.9867 | 0.9724 | 0.9477–1.0414 | 6.1% / 3.3% | 0.0% / 2.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Shootout-C++/wordfreq | — | 1.0000 | — | — / — | — / — | not timed; untimed: reads input it is not given; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/ackermann | — | 1.0002 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout/ackermann@12 | 1.1091 | 1.0000 | 1.1074–1.1101 | 0.1% / 0.2% | 2.3% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | Shootout/ary3 | — | 1.0000 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/fib2 | 0.7322 | 0.6934 | 0.7000–0.7815 | 0.7% / 1.0% | 0.9% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; faster >2% (separated); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout/hash | — | 0.9973 | — | — / — | — / — | not timed; untimed: 77% of its cycles in libc, hashing strings and allocating; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/heapsort | 1.0152 | 0.9438 | 1.0057–1.0252 | 0.3% / 0.3% | 0.6% / 0.6% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout/hello | — | 1.0000 | — | — / — | — / — | not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/lists | 0.9922 | 0.9897 | 0.9816–1.0000 | 0.4% / 0.5% | 0.7% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/matrix | — | 0.6354 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/methcall | 1.0002 | 1.0000 | 0.9988–1.0018 | 0.2% / 0.1% | 0.0% / 0.7% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout/nestedloop | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/objinst | — | 1.0000 | — | — / — | — / — | explicit unsuitable opt-in: clang folds away the intended workload; only startup and output remain; not timed; untimed: only start-up and output remain; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/random | 1.0000 | 1.0000 | 0.9994–1.0004 | 0.1% / 0.0% | 0.8% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/sieve | 1.0551 | 0.7314 | 0.8920–1.1694 | 0.5% / 0.4% | 0.5% / 0.0% | sampled-placement: offsets 0/16/32/48; PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=true |
+| llvm-test-suite / pgo-thin | Shootout/strcat | — | 1.0000 | — | — / — | — / — | a larger size is timed or skipped; not timed; untimed: too short as the suite runs it; a larger size is timed or skipped; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Shootout/strcat@30000000 | 0.9984 | 1.0000 | 0.9977–0.9998 | 0.3% / 0.4% | 2.9% / 2.9% | explicit unsuitable opt-in: 81% of the cycles in libc; sampled-placement: offsets 0/16/32/48; PGO trained on measured input; layout_sensitive=unknown/moving |
+| llvm-test-suite / pgo-thin | SmallPT/smallpt | — | 1.0440 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Bubblesort | — | 0.9221 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/FloatMM | — | 0.9591 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/IntMM | — | 0.9847 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Oscar | — | 1.0329 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Perm | — | 0.9038 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Puzzle | — | 1.4181 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Queens | — | 0.9690 | — | — / — | — / — | not timed; untimed: not measured: runtime and layout sensitivity unknown; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Quicksort | — | 1.1616 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/RealMM | — | 0.9786 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Towers | — | 0.9158 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| llvm-test-suite / pgo-thin | Stanford/Treesort | — | 0.9971 | — | — / — | — / — | not timed; untimed: fixed size, too short to time; PGO trained on measured input; layout_sensitive=false |
+| cpython / plain | cpython/chaos | 0.9794 | 0.9481 | 0.9709–0.9889 | 0.7% / 0.6% | 1.6% / 1.6% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/coroutines | 0.9796 | 0.9758 | 0.9656–0.9919 | 0.6% / 0.3% | 2.2% / 2.1% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/deltablue | 1.0076 | 0.9607 | 0.9930–1.0210 | 0.4% / 0.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/fannkuch | 0.9292 | 0.9511 | 0.9150–0.9400 | 0.3% / 0.2% | 1.4% / 1.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/float | 0.9733 | 0.9618 | 0.9632–0.9881 | 0.4% / 0.5% | 4.0% / 4.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/generators | 0.9834 | 1.0120 | 0.9540–1.0216 | 1.3% / 4.7% | 2.3% / 2.2% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/go | 1.0099 | 0.9621 | 1.0011–1.0184 | 0.6% / 0.7% | 2.3% / 2.4% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/hexiom | 0.9985 | 0.9442 | 0.9913–1.0053 | 0.5% / 1.0% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/json_dumps | 0.9914 | 0.9586 | 0.9784–1.0051 | 0.5% / 1.2% | 1.4% / 1.4% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/json_loads | 1.0393 | 0.9135 | 0.9976–1.0855 | 0.2% / 0.6% | 0.0% / 0.7% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/logging | 1.0125 | 0.9565 | 1.0004–1.0262 | 1.2% / 1.1% | 1.2% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/nbody | 0.9888 | 0.9494 | 0.9679–1.0047 | 0.9% / 1.2% | 4.5% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/nqueens | 0.9799 | 0.9675 | 0.9758–0.9852 | 0.4% / 0.3% | 2.2% / 2.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/pickle | 1.0803 | 0.9116 | 1.0641–1.1060 | 0.8% / 14.6% | 2.3% / 2.6% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/pidigits | 1.0146 | 0.9934 | 1.0127–1.0169 | 0.2% / 0.5% | 0.0% / 2.3% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/raytrace | 0.9974 | 0.9686 | 0.9914–1.0071 | 2.4% / 5.0% | 5.6% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling disturbance >5%); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/regex_dna | 0.9455 | 0.9891 | 0.9091–0.9701 | 0.3% / 0.3% | 0.7% / 0.7% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/regex_effbot | 0.9289 | 0.9971 | 0.8961–0.9649 | 0.3% / 0.6% | 2.4% / 2.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/richards | 0.9538 | 0.9433 | 0.9351–0.9691 | 0.5% / 0.9% | 2.1% / 2.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/scimark-fft | 0.9706 | 0.9398 | 0.9482–0.9945 | 0.4% / 1.7% | 3.0% / 3.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/scimark-montecarlo | 0.9960 | 0.9459 | 0.9773–1.0202 | 0.7% / 0.6% | 0.0% / 1.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / plain | cpython/scimark-sor | 0.9649 | 0.9683 | 0.9420–0.9824 | 0.3% / 0.2% | 2.0% / 1.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/spectral_norm | 0.9755 | 0.9434 | 0.9597–0.9925 | 0.5% / 0.7% | 0.0% / 3.2% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/unpack-list | 0.7245 | 0.9609 | 0.5986–0.8661 | 3.3% / 2.3% | 1.6% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/unpack-tuple | 0.8235 | 0.9607 | 0.6888–0.9766 | 5.2% / 3.6% | 1.5% / 2.7% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / plain | cpython/unpickle | 0.9749 | 0.9326 | 0.9606–0.9902 | 1.1% / 1.6% | 2.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/chaos | 1.0003 | 0.9814 | 0.9951–1.0074 | 1.6% / 1.9% | 0.0% / 2.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/coroutines | 0.9379 | 0.9639 | 0.9334–0.9423 | 1.0% / 0.8% | 2.5% / 2.5% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/deltablue | 0.9773 | 0.9860 | 0.9728–0.9830 | 0.6% / 1.1% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/fannkuch | 0.9795 | 0.9846 | 0.9705–0.9864 | 0.4% / 2.8% | 0.0% / 5.0% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/float | 0.9747 | 0.9771 | 0.9678–0.9812 | 0.7% / 0.5% | 0.0% / 4.8% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/generators | 0.9921 | 1.0348 | 0.9876–0.9984 | 1.6% / 0.7% | 2.6% / 2.5% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/go | 0.9928 | 0.9938 | 0.9875–0.9974 | 0.8% / 0.4% | 2.9% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/hexiom | 0.9909 | 0.9871 | 0.9862–0.9944 | 0.8% / 1.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/json_dumps | 0.9430 | 0.9544 | 0.9326–0.9496 | 2.0% / 1.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/json_loads | 1.0373 | 0.9068 | 1.0060–1.0658 | 0.4% / 1.4% | 0.0% / 0.9% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/logging | 1.0213 | 0.9832 | 1.0112–1.0332 | 1.9% / 2.8% | 2.9% / 1.6% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/nbody | 1.0089 | 0.9910 | 1.0016–1.0167 | 2.3% / 1.6% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/nqueens | 0.9921 | 1.0106 | 0.9881–0.9968 | 0.9% / 0.5% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/pickle | 1.0175 | 0.9242 | 1.0026–1.0299 | 1.3% / 3.2% | 3.0% / 6.1% | sampled-placement: offsets 0/16/32/48; PROVISIONAL (llc: sibling disturbance >5%); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/pidigits | 1.0469 | 0.9944 | 1.0457–1.0481 | 0.5% / 0.2% | 2.3% / 0.0% | sampled-placement: offsets 0/16/32/48; slower >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/raytrace | 0.9520 | 0.9784 | 0.9422–0.9641 | 0.8% / 1.2% | 0.0% / 0.0% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/regex_dna | 0.9670 | 1.0339 | 0.9439–0.9810 | 0.2% / 0.9% | 0.8% / 1.5% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/regex_effbot | 0.9158 | 1.0368 | 0.8714–0.9510 | 0.3% / 0.7% | 0.0% / 2.9% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/richards | 0.9745 | 0.9938 | 0.9720–0.9770 | 0.7% / 0.9% | 0.0% / 2.5% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/scimark-fft | 1.0160 | 0.9613 | 1.0046–1.0222 | 0.5% / 1.8% | 3.7% / 0.0% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/scimark-montecarlo | 0.9620 | 0.9742 | 0.9305–0.9953 | 0.5% / 0.4% | 2.1% / 1.9% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/scimark-sor | 0.9907 | 0.9905 | 0.9844–0.9975 | 0.4% / 0.9% | 1.4% / 1.4% | sampled-placement: offsets 0/16/32/48; layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/spectral_norm | 0.9730 | 0.9732 | 0.9708–0.9760 | 0.8% / 0.8% | 4.0% / 4.3% | sampled-placement: offsets 0/16/32/48; faster >2% (separated); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/unpack-list | 0.9344 | 0.9666 | 0.8845–0.9900 | 5.2% / 1.4% | 1.3% / 2.4% | sampled-placement: offsets 0/16/32/48; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/unpack-tuple | 1.0866 | 1.0159 | 1.0026–1.1719 | 3.1% / 1.0% | 0.0% / 1.6% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| cpython / pgo-thin | cpython/unpickle | 1.0274 | 0.9463 | 0.9743–1.0729 | 13.9% / 4.5% | 2.5% / 2.5% | sampled-placement: offsets 0/16/32/48; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+
+The campaign is complete. Pinned profiles, manifests, per-offset perf histories, count/timing statuses, and exact commands remain retained for audit; no new runs or compiles were needed to build this report.
+
+Data sources: finished entries in timing-state.json; per-compiler timing/count JSON; per-offset perf audit JSON; workload metadata from the frozen suite outputs. No source, assets, IR or assembly were copied into this report.
+
+### Provenance, recovery and harness issues
+
+- Every native-success workload passed its committed output check. There are 976 suite/mode/workload records: 950 successful native pairs and 13 inventory-only exclusions in each mode (52 compiler/status rows in the phase failure ledger). There are 948 successful count pairs and 388 cycle pairs. All 44 count jobs and 44 timing jobs finished; timing ran only the 76 timed LLVM catalog entries per mode, not every catalog entry.
+- Coverage exclusions: three Bitcode/Halide entries per mode cannot be read as LLVM textual IR; ten Google Benchmark microtargets per mode require the unsupported inline-assembly output constraint `=*r|m`. These 13 catalog entries remain SETUP status records for both compilers; no ratios are invented. Native-checked unix-smail is count-only and rejected by DynamoRIO for unvalidated vfork/posix_spawn (`clone3`, shared-memory child), in both modes and both compilers. This accounts for four count-failure records. No profiler fallback was substituted.
+- CPython PGO profile pin: original phase-one profdata SHA-256 `d2c8cb0f03d3fc8fcdb4efd6cd74afdae13f85d330774243bfdc98387f5a9de6` was replayed for both compilers in counts and timing. All 213 ordered optimized-IR unit hashes matched phase one before cache admission; both count groups reused 213/213 assemblies, with no compile. Future replay never trains. The all-suite profile audit retained 376 distinct original profiles; prior counted PGO groups matched phase one.
+- Harness cache-key bug: `pgo_run_fields()` hashes remapped private runtime-directory names in arguments/environment without `runtime_key()` canonicalization. CPython initially retrained under a fresh key; its profdata differed in 15 of 8,272 function records and changed all 213 optimized IR hashes. That attempt stopped before compilation/counting. Pinned phase-one profiles repaired comparability through the campaign worker; the frozen checkout was not edited. Main follow-up is recorded in TODO.md.
+- Mux Python 3.13 issue: OpenSSL PGO curve25519 reached the remote 1,800-second compiler deadline (client observed about 1,839 seconds). The same frozen compiler/IR completed locally on Python 3.14.2 in 17.0067 seconds. This is a host/interpreter-path discrepancy, not a proven isolated Python-version causal experiment. The original timeout remains retained. All 699 OpenSSL PGO llpc units were compiled locally with the original frozen revision and original profile/IR hashes; 22/22 workloads then passed and were counted/timed. No hybrid or substituted unit, alternate compiler commit, remote fallback, or newer hash-caching fix was used.
+- Instruction counts describe work, not latency. The suite means do not imply every workload improved. Sampled-placement envelopes, repeat spread, sibling disturbance, explicit layout metadata and all provisional flags are retained per workload. PGO trained-on-measured-input and unsuitable opt-in notes remain visible. No extra measurements were taken for this report.
+- Reproducibility artifacts: `provenance.json`, `phase_commands.json`, `pgo-profile-pins.json`, `group-overrides.json`, `timing-campaign.json`, `counts-status.csv`, `timing-status.csv`, `measurement-failures.json`, per-offset perf audits, `final-data.json`, and `ratio_history.csv`. Raw game profiles remain in the shared state; reports contain only numeric summaries and workload identifiers.
+
+## 2026-11-16 — frozen all-suite run, intermediate timing results (5ad67310)
+
+Snapshot: 2026-11-16 21:43:40 UTC. Paused cleanly after OpenSSL plain, before OpenSSL PGO+ThinLTO. Both TIMING END notifications were sent; no new measurements were made for this report.
+
+Setup: frozen llparse `5ad67310`, LLVM 23.1.0, native AVX2 on the Intel laptop; pinned perf 7.2.9, P-core 2, offsets 0/16/32/48 and three repetitions. Each reported cycle count is the mean of four per-offset repetition medians. PGO uses the retained phase-one clang-trained profiles. Doom/Quake2 appear only as workload identifiers and numeric measurement summaries.
+
+All ratios are llpc/llc: below 1 favors llpc. Cycle geomeans are unweighted across workloads; cycle sum ratios divide the summed cycle counts. Ir is DynamoRIO executed instructions, not perf instructions, and uses the same timed pairs in the summary. Untimed workloads are listed but excluded from cycle aggregates. “Slower/faster >2%” is based on the point ratio. “Separated” additionally requires the entire conservative placement envelope beyond that threshold and no provisional samples; it describes these samples, not statistical significance.
+
+The placement envelope is `[min(llpc offset median)/max(llc offset median), max(llpc offset median)/min(llc offset median)]`. Repeat spread is the worst `(max-min)/median` among the three repetitions at an offset. Provisional means missing offsets/repetitions, unknown sibling disturbance, disturbance above 5%, or admission load above 1.5. Layout sensitivity is recorded explicitly; unknown counts as moving. Instruction counts are not cycles; opposite signs do not establish a root cause.
+
+### Plain
+
+| Suite | Timed pairs | Cycles GM | Cycles sum | Ir GM | Ir sum | >2% slow / fast | Separated slow / fast | Provisional | Untimed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| function | 39 | 0.9153 | 0.9023 | 0.8950 | 0.8675 | 4 / 18 | 0 / 10 | 0 | 0 |
+| zstd | 4 | 0.9810 | 0.9793 | 0.9746 | 0.9679 | 0 / 2 | 0 / 1 | 0 | 0 |
+| zlib | 4 | 1.0105 | 1.0117 | 0.9590 | 0.9676 | 2 / 0 | 0 / 0 | 0 | 0 |
+| bzip2 | 3 | 0.9057 | 0.9038 | 0.9622 | 0.9685 | 0 / 3 | 0 / 3 | 0 | 0 |
+| xz | 5 | 0.9840 | 0.9890 | 0.9544 | 0.9584 | 0 / 2 | 0 / 1 | 0 | 0 |
+| doom | 2 | 0.9104 | 0.9106 | 0.9037 | 0.9040 | 0 / 2 | 0 / 2 | 0 | 0 |
+| quake2 | 2 | 0.9944 | 0.9943 | 0.9666 | 0.9667 | 0 / 0 | 0 / 0 | 0 | 0 |
+| openssl | 22 | 1.0241 | 1.0231 | 1.0074 | 1.0028 | 10 / 3 | 6 / 1 | 7 | 0 |
+
+### PGO+ThinLTO
+
+| Suite | Timed pairs | Cycles GM | Cycles sum | Ir GM | Ir sum | >2% slow / fast | Separated slow / fast | Provisional | Untimed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| function | 39 | 0.9717 | 0.9671 | 0.9225 | 0.9184 | 9 / 18 | 4 / 9 | 0 | 0 |
+| zstd | 4 | 0.9923 | 0.9919 | 0.9544 | 0.9620 | 0 / 1 | 0 / 0 | 0 | 0 |
+| zlib | 4 | 1.0337 | 1.0267 | 0.9307 | 0.9311 | 3 / 0 | 3 / 0 | 0 | 0 |
+| bzip2 | 3 | 0.8628 | 0.8583 | 0.9162 | 0.9181 | 0 / 3 | 0 / 3 | 0 | 0 |
+| xz | 5 | 0.9726 | 0.9706 | 0.9614 | 0.9542 | 0 / 4 | 0 / 3 | 1 | 0 |
+| doom | 2 | 0.9948 | 0.9947 | 0.9726 | 0.9726 | 0 / 0 | 0 / 0 | 0 | 0 |
+| quake2 | 2 | 0.9850 | 0.9853 | 0.9753 | 0.9754 | 0 / 0 | 0 / 0 | 0 | 0 |
+
+### Largest gaps across the completed suites
+
+Overall top five per configuration; the per-suite rankings follow. **† marks provisional timing**, including unjudged sibling activity or disturbance; those point rankings are not confirmed regressions/wins. Full placement and repetition data follows.
+
+| Configuration | Rank | Slowest workload | Cycles | Ir | Fastest workload | Cycles | Ir |
+|---|---:|---|---:|---:|---|---:|---:|
+| plain | 1 | openssl/hash-sha1 † | 1.1366 | 0.9338 | function/ack/train | 0.6964 | 0.9413 |
+| plain | 2 | openssl/hmac-sha1 † | 1.1317 | 0.9338 | function/takFP/ref | 0.6967 | 0.9213 |
+| plain | 3 | openssl/hash-blake2b-512 † | 1.0844 | 1.0710 | function/takFP/test | 0.6970 | 0.9213 |
+| plain | 4 | openssl/hmac-blake2b-512 † | 1.0834 | 1.0710 | function/takFP/train | 0.6972 | 0.9213 |
+| plain | 5 | openssl/aes-128-cbc | 1.0725 | 1.1485 | function/ack/test | 0.6996 | 0.9413 |
+| pgo-thin | 1 | function/nsieve-bits/test | 1.0614 | 0.9709 | function/fib/test | 0.8068 | 0.6934 |
+| pgo-thin | 2 | function/nsieve-bits/train | 1.0610 | 0.9709 | function/fib/ref | 0.8069 | 0.6934 |
+| pgo-thin | 3 | function/nsieve-bits/ref | 1.0609 | 0.9709 | function/fib/train | 0.8069 | 0.6934 |
+| pgo-thin | 4 | function/nsieve-byte/train | 1.0573 | 0.7244 | bzip2/decode | 0.8385 | 0.9177 |
+| pgo-thin | 5 | function/fibFP/ref | 1.0542 | 1.0000 | bzip2/blocks | 0.8611 | 0.9219 |
+
+### Five slowest and fastest per suite/configuration
+
+These rank the largest and smallest cycle ratios, even if all workloads in a suite favor one compiler. A suite with fewer than five workloads lists all of them. Spread and flags for every listed workload follow in the full measurement table.
+
+| Suite / configuration | Rank | Slowest workload | Cycles | Fastest workload | Cycles |
+|---|---:|---|---:|---|---:|
+| function / plain | 1 | function/fib/test | 1.0434 | function/ack/train | 0.6964 |
+| function / plain | 2 | function/fib/train | 1.0432 | function/takFP/ref | 0.6967 |
+| function / plain | 3 | function/fib/ref | 1.0429 | function/takFP/test | 0.6970 |
+| function / plain | 4 | function/nsieve-bits/train | 1.0200 | function/takFP/train | 0.6972 |
+| function / plain | 5 | function/nsieve-bits/test | 1.0191 | function/ack/test | 0.6996 |
+| function / pgo-thin | 1 | function/nsieve-bits/test | 1.0614 | function/fib/test | 0.8068 |
+| function / pgo-thin | 2 | function/nsieve-bits/train | 1.0610 | function/fib/ref | 0.8069 |
+| function / pgo-thin | 3 | function/nsieve-bits/ref | 1.0609 | function/fib/train | 0.8069 |
+| function / pgo-thin | 4 | function/nsieve-byte/train | 1.0573 | function/queens/test | 0.9019 |
+| function / pgo-thin | 5 | function/fibFP/ref | 1.0542 | function/queens/ref | 0.9034 |
+| zstd / plain | 1 | zstd/train | 0.9922 | zstd/decompress | 0.9630 |
+| zstd / plain | 2 | zstd/ref | 0.9903 | zstd/test | 0.9787 |
+| zstd / plain | 3 | zstd/test | 0.9787 | zstd/ref | 0.9903 |
+| zstd / plain | 4 | zstd/decompress | 0.9630 | zstd/train | 0.9922 |
+| zstd / pgo-thin | 1 | zstd/train | 1.0030 | zstd/decompress | 0.9783 |
+| zstd / pgo-thin | 2 | zstd/ref | 1.0014 | zstd/test | 0.9867 |
+| zstd / pgo-thin | 3 | zstd/test | 0.9867 | zstd/ref | 1.0014 |
+| zstd / pgo-thin | 4 | zstd/decompress | 0.9783 | zstd/train | 1.0030 |
+| zlib / plain | 1 | zlib/strategies | 1.0254 | zlib/fast | 0.9851 |
+| zlib / plain | 2 | zlib/inflate | 1.0242 | zlib/slow | 1.0077 |
+| zlib / plain | 3 | zlib/slow | 1.0077 | zlib/inflate | 1.0242 |
+| zlib / plain | 4 | zlib/fast | 0.9851 | zlib/strategies | 1.0254 |
+| zlib / pgo-thin | 1 | zlib/inflate | 1.0507 | zlib/slow | 1.0136 |
+| zlib / pgo-thin | 2 | zlib/strategies | 1.0422 | zlib/fast | 1.0287 |
+| zlib / pgo-thin | 3 | zlib/fast | 1.0287 | zlib/strategies | 1.0422 |
+| zlib / pgo-thin | 4 | zlib/slow | 1.0136 | zlib/inflate | 1.0507 |
+| bzip2 / plain | 1 | bzip2/low-work | 0.9176 | bzip2/decode | 0.8939 |
+| bzip2 / plain | 2 | bzip2/blocks | 0.9058 | bzip2/blocks | 0.9058 |
+| bzip2 / plain | 3 | bzip2/decode | 0.8939 | bzip2/low-work | 0.9176 |
+| bzip2 / pgo-thin | 1 | bzip2/low-work | 0.8895 | bzip2/decode | 0.8385 |
+| bzip2 / pgo-thin | 2 | bzip2/blocks | 0.8611 | bzip2/blocks | 0.8611 |
+| bzip2 / pgo-thin | 3 | bzip2/decode | 0.8385 | bzip2/low-work | 0.8895 |
+| xz / plain | 1 | xz/normal | 0.9962 | xz/fast | 0.9680 |
+| xz / plain | 2 | xz/filters-checks | 0.9933 | xz/decode | 0.9750 |
+| xz / plain | 3 | xz/containers | 0.9879 | xz/containers | 0.9879 |
+| xz / plain | 4 | xz/decode | 0.9750 | xz/filters-checks | 0.9933 |
+| xz / plain | 5 | xz/fast | 0.9680 | xz/normal | 0.9962 |
+| xz / pgo-thin | 1 | xz/decode | 0.9824 | xz/filters-checks | 0.9645 |
+| xz / pgo-thin | 2 | xz/fast | 0.9756 | xz/containers † | 0.9686 |
+| xz / pgo-thin | 3 | xz/normal | 0.9722 | xz/normal | 0.9722 |
+| xz / pgo-thin | 4 | xz/containers † | 0.9686 | xz/fast | 0.9756 |
+| xz / pgo-thin | 5 | xz/filters-checks | 0.9645 | xz/decode | 0.9824 |
+| doom / plain | 1 | doom/fullscreen | 0.9160 | doom/demos | 0.9048 |
+| doom / plain | 2 | doom/demos | 0.9048 | doom/fullscreen | 0.9160 |
+| doom / pgo-thin | 1 | doom/demos | 0.9953 | doom/fullscreen | 0.9942 |
+| doom / pgo-thin | 2 | doom/fullscreen | 0.9942 | doom/demos | 0.9953 |
+| quake2 / plain | 1 | quake2/demo-640 | 0.9950 | quake2/demo | 0.9938 |
+| quake2 / plain | 2 | quake2/demo | 0.9938 | quake2/demo-640 | 0.9950 |
+| quake2 / pgo-thin | 1 | quake2/demo | 0.9885 | quake2/demo-640 | 0.9815 |
+| quake2 / pgo-thin | 2 | quake2/demo-640 | 0.9815 | quake2/demo | 0.9885 |
+| openssl / plain | 1 | openssl/hash-sha1 † | 1.1366 | openssl/hash-sha256 | 0.9250 |
+| openssl / plain | 2 | openssl/hmac-sha1 † | 1.1317 | openssl/hmac-sha256 † | 0.9255 |
+| openssl / plain | 3 | openssl/hash-blake2b-512 † | 1.0844 | openssl/chacha20-poly1305 † | 0.9563 |
+| openssl / plain | 4 | openssl/hmac-blake2b-512 † | 1.0834 | openssl/hmac-sha3-256 | 0.9824 |
+| openssl / plain | 5 | openssl/aes-128-cbc | 1.0725 | openssl/hash-sha3-256 | 0.9834 |
+
+### Opposite cycle and instruction signs
+
+Strict sign comparison around parity, with no size cutoff. Small or overlapping cycle differences remain visible as such.
+
+| Suite / configuration | Workload | Cycle change | Ir change | Placement envelope | Quality |
+|---|---|---:|---:|---|---|
+| function / plain | function/fib/ref | +4.29% | -28.94% | 0.8685–1.2993 | placement overlap |
+| function / plain | function/fib/test | +4.34% | -28.94% | 0.8714–1.2981 | placement overlap |
+| function / plain | function/fib/train | +4.32% | -28.94% | 0.8706–1.2986 | placement overlap |
+| function / plain | function/nsieve-bits/ref | +1.79% | -2.90% | 0.9340–1.0984 | placement overlap |
+| function / plain | function/nsieve-bits/test | +1.91% | -2.90% | 0.9394–1.0986 | placement overlap |
+| function / plain | function/nsieve-bits/train | +2.00% | -2.90% | 0.9424–1.0994 | placement overlap |
+| function / plain | function/puzzle/ref | -0.37% | +0.00% | 0.9805–1.0062 | placement overlap |
+| function / plain | function/salsa20/ref | +1.87% | -1.68% | 1.0159–1.0200 | separated from parity |
+| function / plain | function/salsa20/test | +1.85% | -1.68% | 1.0158–1.0200 | separated from parity |
+| function / plain | function/salsa20/train | +1.85% | -1.68% | 1.0156–1.0199 | separated from parity |
+| function / plain | function/spectral-norm/test | +0.01% | -6.77% | 0.9995–1.0004 | placement overlap |
+| function / pgo-thin | function/fannkuch/ref | -2.62% | +4.09% | 0.9243–1.0137 | placement overlap |
+| function / pgo-thin | function/fannkuch/test | -2.66% | +4.09% | 0.9238–1.0143 | placement overlap |
+| function / pgo-thin | function/fannkuch/train | -2.65% | +4.09% | 0.9241–1.0137 | placement overlap |
+| function / pgo-thin | function/fibFP/ref | +5.42% | -0.00% | 0.9156–1.2572 | placement overlap |
+| function / pgo-thin | function/fibFP/test | +5.41% | -0.00% | 0.9156–1.2558 | placement overlap |
+| function / pgo-thin | function/fibFP/train | +5.38% | -0.00% | 0.9154–1.2557 | placement overlap |
+| function / pgo-thin | function/nsieve-bits/ref | +6.09% | -2.91% | 1.0447–1.0788 | separated from parity |
+| function / pgo-thin | function/nsieve-bits/test | +6.14% | -2.91% | 1.0451–1.0779 | separated from parity |
+| function / pgo-thin | function/nsieve-bits/train | +6.10% | -2.91% | 1.0442–1.0779 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/ref | +5.06% | -27.56% | 1.0166–1.0803 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/test | +4.77% | -27.56% | 1.0093–1.0844 | separated from parity |
+| function / pgo-thin | function/nsieve-byte/train | +5.73% | -27.56% | 1.0291–1.0783 | separated from parity |
+| function / pgo-thin | function/puzzle/test | -0.03% | +0.01% | 0.9939–1.0077 | placement overlap |
+| function / pgo-thin | function/puzzle/train | -0.04% | +0.00% | 0.9951–1.0056 | placement overlap |
+| function / pgo-thin | function/queens/ref | -9.66% | +2.16% | 0.8860–0.9351 | separated from parity |
+| function / pgo-thin | function/queens/test | -9.81% | +2.16% | 0.8843–0.9304 | separated from parity |
+| function / pgo-thin | function/queens/train | -9.63% | +2.16% | 0.8847–0.9348 | separated from parity |
+| function / pgo-thin | function/salsa20/ref | +1.79% | -2.38% | 1.0151–1.0193 | separated from parity |
+| function / pgo-thin | function/salsa20/test | +1.59% | -2.38% | 1.0140–1.0169 | separated from parity |
+| function / pgo-thin | function/salsa20/train | +1.83% | -2.38% | 1.0163–1.0192 | separated from parity |
+| function / pgo-thin | function/spectral-norm/ref | +0.01% | -6.75% | 0.9999–1.0003 | placement overlap |
+| function / pgo-thin | function/spectral-norm/test | +0.01% | -6.75% | 0.9999–1.0004 | placement overlap |
+| function / pgo-thin | function/spectral-norm/train | +0.00% | -6.75% | 0.9997–1.0002 | placement overlap |
+| zstd / pgo-thin | zstd/ref | +0.14% | -3.90% | 0.9952–1.0089 | placement overlap |
+| zstd / pgo-thin | zstd/train | +0.30% | -3.55% | 0.9941–1.0113 | placement overlap |
+| zlib / plain | zlib/inflate | +2.42% | -6.79% | 1.0149–1.0319 | separated from parity |
+| zlib / plain | zlib/slow | +0.77% | -1.88% | 0.9932–1.0270 | placement overlap |
+| zlib / plain | zlib/strategies | +2.54% | -1.62% | 1.0137–1.0370 | separated from parity |
+| zlib / pgo-thin | zlib/fast | +2.87% | -4.97% | 1.0250–1.0328 | separated from parity |
+| zlib / pgo-thin | zlib/inflate | +5.07% | -9.18% | 1.0483–1.0536 | separated from parity |
+| zlib / pgo-thin | zlib/slow | +1.36% | -6.22% | 1.0097–1.0176 | separated from parity |
+| zlib / pgo-thin | zlib/strategies | +4.22% | -7.30% | 1.0394–1.0453 | separated from parity |
+| openssl / plain | openssl/ecdh | +0.70% | -1.21% | 0.9830–1.0233 | placement overlap |
+| openssl / plain | openssl/hash-sha1 | +13.66% | -6.62% | 1.1310–1.1395 | PROVISIONAL |
+| openssl / plain | openssl/hash-sha512 | +1.21% | -5.32% | 1.0016–1.0171 | separated from parity |
+| openssl / plain | openssl/hmac-sha1 | +13.17% | -6.62% | 1.1234–1.1377 | PROVISIONAL |
+| openssl / plain | openssl/hmac-sha512 | +1.41% | -5.32% | 1.0122–1.0160 | separated from parity |
+| openssl / plain | openssl/modexp | -0.35% | +1.93% | 0.9906–1.0030 | placement overlap |
+| openssl / plain | openssl/rsa | -0.59% | +1.36% | 0.9896–1.0018 | placement overlap |
+
+### Per-workload spread and flags
+
+Repeat spread and sibling disturbance are shown as llpc / llc percentages. These, the placement envelope, and the provisional flag distinguish a point estimate from evidence stable across the sampled layouts.
+
+| Suite / configuration | Workload | Cycles | Ir | Placement envelope | Repeat spread | Sibling disturbance | Flags |
+|---|---|---:|---:|---|---|---|---|
+| function / plain | function/ack/ref | 0.7009 | 0.9413 | 0.6258–0.9495 | 54.2% / 3.2% | 0.4% / 0.1% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/ack/test | 0.6996 | 0.9413 | 0.6261–0.9500 | 0.2% / 2.1% | 0.6% / 0.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/ack/train | 0.6964 | 0.9413 | 0.6252–0.9506 | 0.3% / 3.4% | 0.6% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/ref | 0.9683 | 0.9473 | 0.9290–0.9986 | 0.2% / 0.1% | 0.1% / 0.1% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/test | 0.9694 | 0.9473 | 0.9303–0.9993 | 0.2% / 0.1% | 0.0% / 0.0% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fannkuch/train | 0.9689 | 0.9473 | 0.9306–0.9992 | 0.1% / 0.1% | 0.2% / 0.2% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/ref | 1.0429 | 0.7106 | 0.8685–1.2993 | 0.3% / 0.1% | 0.2% / 0.2% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/test | 1.0434 | 0.7106 | 0.8714–1.2981 | 1.3% / 0.1% | 0.5% / 0.0% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fib/train | 1.0432 | 0.7106 | 0.8706–1.2986 | 0.5% / 0.2% | 0.2% / 0.3% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/ref | 0.9891 | 1.0000 | 0.7647–1.1199 | 0.2% / 0.1% | 0.4% / 0.2% | layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/test | 0.9889 | 1.0000 | 0.7642–1.1197 | 0.4% / 0.2% | 0.6% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/fibFP/train | 0.9897 | 1.0000 | 0.7649–1.1199 | 0.3% / 0.2% | 0.3% / 0.3% | layout_sensitive=unknown/moving |
+| function / plain | function/n-body/ref | 0.9822 | 0.9966 | 0.9811–0.9829 | 0.0% / 0.1% | 0.0% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/n-body/test | 0.9820 | 0.9966 | 0.9805–0.9832 | 0.2% / 0.2% | 0.6% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/n-body/train | 0.9817 | 0.9966 | 0.9807–0.9829 | 0.2% / 0.3% | 0.3% / 0.3% | layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/ref | 1.0179 | 0.9710 | 0.9340–1.0984 | 0.7% / 0.1% | 0.2% / 0.2% | layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/test | 1.0191 | 0.9710 | 0.9394–1.0986 | 0.6% / 0.2% | 0.5% / 0.5% | layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-bits/train | 1.0200 | 0.9710 | 0.9424–1.0994 | 1.8% / 0.1% | 0.0% / 0.2% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/ref | 0.9732 | 0.8411 | 0.9586–1.0014 | 1.0% / 1.0% | 0.6% / 0.2% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/test | 0.9526 | 0.8411 | 0.9287–0.9951 | 1.4% / 1.7% | 0.6% / 0.6% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/nsieve-byte/train | 0.9445 | 0.8411 | 0.9215–0.9660 | 1.4% / 1.5% | 0.3% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/ref | 0.9963 | 1.0000 | 0.9805–1.0062 | 1.3% / 0.7% | 0.0% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/test | 1.0088 | 1.0000 | 0.9908–1.0216 | 9.0% / 0.6% | 1.1% / 1.1% | layout_sensitive=unknown/moving |
+| function / plain | function/puzzle/train | 1.0031 | 1.0000 | 0.9908–1.0202 | 0.8% / 0.3% | 0.0% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/queens/ref | 0.9290 | 0.9828 | 0.8626–1.0172 | 0.1% / 0.1% | 0.2% / 0.2% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/queens/test | 0.9280 | 0.9828 | 0.8618–1.0171 | 0.5% / 0.2% | 0.6% / 1.1% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/queens/train | 0.9288 | 0.9828 | 0.8622–1.0175 | 0.3% / 0.1% | 0.3% / 0.3% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/ref | 1.0187 | 0.9832 | 1.0159–1.0200 | 0.1% / 0.1% | 0.2% / 0.2% | layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/test | 1.0185 | 0.9832 | 1.0158–1.0200 | 0.0% / 0.2% | 0.7% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/salsa20/train | 1.0185 | 0.9832 | 1.0156–1.0199 | 0.1% / 0.1% | 0.3% / 0.3% | layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/ref | 1.0000 | 0.9323 | 0.9999–1.0001 | 0.0% / 0.0% | 0.0% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/test | 1.0001 | 0.9323 | 0.9995–1.0004 | 0.1% / 0.1% | 0.7% / 0.0% | layout_sensitive=unknown/moving |
+| function / plain | function/spectral-norm/train | 0.9999 | 0.9323 | 0.9998–1.0000 | 0.0% / 0.1% | 0.0% / 0.7% | layout_sensitive=unknown/moving |
+| function / plain | function/tak/ref | 0.7171 | 0.5524 | 0.6053–0.8349 | 0.3% / 1.3% | 0.2% / 0.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/tak/test | 0.7166 | 0.5524 | 0.6058–0.8343 | 0.3% / 3.3% | 0.5% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/tak/train | 0.7125 | 0.5524 | 0.6053–0.8182 | 0.2% / 2.4% | 0.0% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/ref | 0.6967 | 0.9213 | 0.6607–0.7446 | 0.3% / 0.0% | 0.2% / 0.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/test | 0.6970 | 0.9213 | 0.6609–0.7451 | 0.6% / 0.1% | 0.6% / 0.4% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / plain | function/takFP/train | 0.6972 | 0.9213 | 0.6611–0.7449 | 0.4% / 0.2% | 0.0% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/ref | 0.9227 | 0.9336 | 0.8948–1.0014 | 0.1% / 407.3% | 0.2% / 0.2% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/test | 0.9222 | 0.9336 | 0.8942–1.0012 | 0.1% / 0.1% | 0.0% / 0.0% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/ack/train | 0.9224 | 0.9336 | 0.8946–1.0014 | 0.1% / 0.1% | 0.3% / 0.3% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/ref | 0.9738 | 1.0409 | 0.9243–1.0137 | 0.1% / 0.2% | 0.1% / 0.1% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/test | 0.9734 | 1.0409 | 0.9238–1.0143 | 0.2% / 0.1% | 0.0% / 0.4% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fannkuch/train | 0.9735 | 1.0409 | 0.9241–1.0137 | 0.1% / 0.2% | 0.4% / 0.2% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/ref | 0.8069 | 0.6934 | 0.8007–0.8164 | 0.5% / 0.2% | 0.0% / 0.0% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/test | 0.8068 | 0.6934 | 0.8010–0.8158 | 0.5% / 0.5% | 0.5% / 0.4% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fib/train | 0.8069 | 0.6934 | 0.8015–0.8162 | 0.5% / 0.1% | 0.3% / 0.2% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/ref | 1.0542 | 1.0000 | 0.9156–1.2572 | 0.0% / 0.3% | 0.0% / 0.0% | PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/test | 1.0541 | 1.0000 | 0.9156–1.2558 | 0.1% / 0.1% | 0.7% / 0.6% | PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/fibFP/train | 1.0538 | 1.0000 | 0.9154–1.2557 | 0.0% / 2.7% | 0.0% / 0.3% | PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/ref | 0.9929 | 0.9981 | 0.9823–1.0052 | 0.3% / 0.2% | 0.0% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/test | 0.9936 | 0.9981 | 0.9812–1.0075 | 0.5% / 0.4% | 0.6% / 0.6% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/n-body/train | 0.9931 | 0.9981 | 0.9824–1.0047 | 0.6% / 0.0% | 0.3% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/ref | 1.0609 | 0.9709 | 1.0447–1.0788 | 0.2% / 0.1% | 0.2% / 0.2% | PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/test | 1.0614 | 0.9709 | 1.0451–1.0779 | 0.3% / 0.1% | 0.5% / 1.0% | PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-bits/train | 1.0610 | 0.9709 | 1.0442–1.0779 | 0.1% / 0.1% | 0.5% / 0.3% | PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/ref | 1.0506 | 0.7244 | 1.0166–1.0803 | 1.4% / 1.4% | 0.2% / 0.4% | PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/test | 1.0477 | 0.7244 | 1.0093–1.0844 | 0.9% / 1.4% | 0.6% / 0.7% | PGO trained on measured input; slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/nsieve-byte/train | 1.0573 | 0.7244 | 1.0291–1.0783 | 1.0% / 2.0% | 0.3% / 0.0% | PGO trained on measured input; slower >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/ref | 1.0033 | 1.0000 | 0.9936–1.0127 | 0.7% / 0.9% | 0.4% / 0.4% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/test | 0.9997 | 1.0001 | 0.9939–1.0077 | 1.8% / 0.2% | 1.2% / 1.2% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/puzzle/train | 0.9996 | 1.0000 | 0.9951–1.0056 | 0.4% / 0.6% | 0.0% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/ref | 0.9034 | 1.0216 | 0.8860–0.9351 | 0.3% / 0.1% | 0.2% / 0.2% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/test | 0.9019 | 1.0216 | 0.8843–0.9304 | 0.5% / 0.1% | 0.6% / 0.0% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/queens/train | 0.9037 | 1.0216 | 0.8847–0.9348 | 0.7% / 0.1% | 0.3% / 0.3% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/ref | 1.0179 | 0.9762 | 1.0151–1.0193 | 0.0% / 0.2% | 0.0% / 0.2% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/test | 1.0159 | 0.9762 | 1.0140–1.0169 | 0.1% / 0.2% | 0.7% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/salsa20/train | 1.0183 | 0.9762 | 1.0163–1.0192 | 0.1% / 0.2% | 0.3% / 0.3% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/ref | 1.0001 | 0.9325 | 0.9999–1.0003 | 0.0% / 0.0% | 0.0% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/test | 1.0001 | 0.9325 | 0.9999–1.0004 | 0.0% / 0.0% | 0.0% / 0.7% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/spectral-norm/train | 1.0000 | 0.9325 | 0.9997–1.0002 | 0.0% / 0.1% | 0.4% / 0.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/ref | 0.9579 | 0.8518 | 0.9155–1.0122 | 0.5% / 0.1% | 0.2% / 0.2% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/test | 0.9583 | 0.8518 | 0.9149–1.0150 | 0.6% / 0.3% | 0.0% / 0.5% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/tak/train | 0.9580 | 0.8518 | 0.9152–1.0164 | 0.6% / 0.2% | 0.8% / 0.0% | PGO trained on measured input; faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/ref | 0.9238 | 0.9354 | 0.9003–0.9398 | 0.1% / 0.1% | 0.2% / 0.4% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/test | 0.9239 | 0.9354 | 0.9014–0.9399 | 0.2% / 0.0% | 0.0% / 0.5% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| function / pgo-thin | function/takFP/train | 0.9237 | 0.9354 | 0.9009–0.9400 | 0.2% / 0.1% | 0.3% / 0.0% | PGO trained on measured input; faster >2% (separated); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/decompress | 0.9630 | 0.9527 | 0.9614–0.9664 | 0.4% / 0.2% | 0.2% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/ref | 0.9903 | 0.9762 | 0.9867–0.9937 | 0.3% / 0.6% | 0.2% / 0.4% | layout_sensitive=unknown/moving |
+| zstd / plain | zstd/test | 0.9787 | 0.9830 | 0.9690–0.9877 | 0.2% / 0.3% | 0.0% / 1.7% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zstd / plain | zstd/train | 0.9922 | 0.9869 | 0.9866–0.9974 | 0.3% / 0.4% | 0.0% / 0.6% | layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/decompress | 0.9783 | 0.9657 | 0.9716–0.9861 | 0.2% / 0.2% | 0.2% / 0.2% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/ref | 1.0014 | 0.9610 | 0.9952–1.0089 | 0.5% / 0.2% | 0.2% / 0.2% | layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/test | 0.9867 | 0.9270 | 0.9799–0.9927 | 0.2% / 0.3% | 1.8% / 1.7% | layout_sensitive=unknown/moving |
+| zstd / pgo-thin | zstd/train | 1.0030 | 0.9645 | 0.9941–1.0113 | 0.5% / 0.2% | 0.6% / 0.6% | layout_sensitive=unknown/moving |
+| zlib / plain | zlib/fast | 0.9851 | 0.9400 | 0.9759–0.9901 | 0.2% / 0.2% | 0.3% / 0.3% | layout_sensitive=unknown/moving |
+| zlib / plain | zlib/inflate | 1.0242 | 0.9321 | 1.0149–1.0319 | 0.1% / 0.2% | 0.2% / 0.3% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zlib / plain | zlib/slow | 1.0077 | 0.9812 | 0.9932–1.0270 | 0.1% / 0.0% | 0.1% / 0.1% | layout_sensitive=unknown/moving |
+| zlib / plain | zlib/strategies | 1.0254 | 0.9838 | 1.0137–1.0370 | 0.1% / 0.0% | 0.1% / 0.2% | slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/fast | 1.0287 | 0.9503 | 1.0250–1.0328 | 0.2% / 0.3% | 0.3% / 0.6% | slower >2% (separated); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/inflate | 1.0507 | 0.9082 | 1.0483–1.0536 | 0.1% / 0.3% | 0.3% / 0.0% | slower >2% (separated); layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/slow | 1.0136 | 0.9378 | 1.0097–1.0176 | 0.0% / 0.0% | 0.1% / 0.1% | layout_sensitive=unknown/moving |
+| zlib / pgo-thin | zlib/strategies | 1.0422 | 0.9270 | 1.0394–1.0453 | 0.1% / 0.1% | 0.1% / 0.1% | slower >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/blocks | 0.9058 | 0.9741 | 0.8930–0.9172 | 0.2% / 0.3% | 0.0% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/decode | 0.8939 | 0.9793 | 0.8773–0.9079 | 1.0% / 0.3% | 0.3% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / plain | bzip2/low-work | 0.9176 | 0.9338 | 0.9027–0.9277 | 0.5% / 0.3% | 0.5% / 0.5% | faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/blocks | 0.8611 | 0.9219 | 0.8574–0.8645 | 0.7% / 0.2% | 0.7% / 0.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/decode | 0.8385 | 0.9177 | 0.8358–0.8410 | 0.6% / 0.3% | 0.6% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| bzip2 / pgo-thin | bzip2/low-work | 0.8895 | 0.9091 | 0.8877–0.8925 | 0.3% / 0.3% | 0.5% / 1.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / plain | xz/containers | 0.9879 | 0.9597 | 0.9827–0.9925 | 1.5% / 3.3% | 1.7% / 0.9% | layout_sensitive=unknown/moving |
+| xz / plain | xz/decode | 0.9750 | 0.9283 | 0.9685–0.9814 | 0.6% / 0.4% | 0.0% / 0.6% | faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| xz / plain | xz/fast | 0.9680 | 0.9526 | 0.9574–0.9791 | 0.5% / 0.3% | 1.4% / 0.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / plain | xz/filters-checks | 0.9933 | 0.9598 | 0.9879–0.9972 | 0.3% / 0.2% | 0.3% / 0.3% | layout_sensitive=unknown/moving |
+| xz / plain | xz/normal | 0.9962 | 0.9719 | 0.9920–1.0006 | 0.2% / 0.2% | 0.3% / 0.0% | layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/containers | 0.9686 | 0.9563 | 0.9651–0.9732 | 0.6% / 6.6% | 0.8% / 16.2% | PROVISIONAL (llc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/decode | 0.9824 | 0.9692 | 0.9795–0.9851 | 0.2% / 0.3% | 1.3% / 0.7% | layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/fast | 0.9756 | 0.9855 | 0.9717–0.9791 | 0.5% / 0.6% | 1.4% / 1.4% | faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/filters-checks | 0.9645 | 0.9485 | 0.9617–0.9672 | 0.2% / 0.2% | 0.3% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| xz / pgo-thin | xz/normal | 0.9722 | 0.9478 | 0.9688–0.9754 | 0.2% / 0.2% | 0.3% / 0.3% | faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / plain | doom/demos | 0.9048 | 0.8990 | 0.8954–0.9121 | 1.2% / 0.2% | 2.4% / 2.2% | faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / plain | doom/fullscreen | 0.9160 | 0.9085 | 0.9077–0.9216 | 0.3% / 0.2% | 1.1% / 0.0% | faster >2% (separated); layout_sensitive=unknown/moving |
+| doom / pgo-thin | doom/demos | 0.9953 | 0.9725 | 0.9910–1.0006 | 0.3% / 0.3% | 1.2% / 1.3% | layout_sensitive=unknown/moving |
+| doom / pgo-thin | doom/fullscreen | 0.9942 | 0.9727 | 0.9893–0.9991 | 0.4% / 0.6% | 1.1% / 1.1% | layout_sensitive=unknown/moving |
+| quake2 / plain | quake2/demo | 0.9938 | 0.9724 | 0.9898–0.9994 | 0.8% / 0.6% | 2.3% / 2.3% | layout_sensitive=unknown/moving |
+| quake2 / plain | quake2/demo-640 | 0.9950 | 0.9608 | 0.9920–0.9989 | 1.0% / 0.7% | 1.9% / 0.0% | layout_sensitive=unknown/moving |
+| quake2 / pgo-thin | quake2/demo | 0.9885 | 0.9795 | 0.9860–0.9908 | 1.0% / 1.3% | 0.8% / 1.6% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| quake2 / pgo-thin | quake2/demo-640 | 0.9815 | 0.9712 | 0.9714–0.9900 | 0.7% / 1.3% | 1.0% / 1.0% | PGO trained on measured input; layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-cbc | 1.0725 | 1.1485 | 1.0714–1.0737 | 0.2% / 0.1% | 0.0% / 1.4% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-ctr | 1.0519 | 1.1216 | 1.0504–1.0532 | 0.6% / 0.1% | 2.8% / 1.4% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-128-gcm | 1.0589 | 1.0142 | 1.0582–1.0601 | 0.1% / 0.1% | 0.0% / 0.9% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-cbc | 1.0593 | 1.1675 | 1.0586–1.0602 | 0.1% / 0.2% | 1.0% / 1.0% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-ctr | 1.0434 | 1.1427 | 1.0423–1.0443 | 0.1% / 0.1% | 0.0% / 1.0% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/aes-256-gcm | 1.0512 | 1.0380 | 1.0506–1.0515 | 0.3% / 0.0% | 1.3% / 0.7% | slower >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/chacha20-poly1305 | 0.9563 | 0.8350 | 0.9518–0.9623 | 2.4% / 0.5% | 5.7% / 2.8% | PROVISIONAL (llpc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/ecdh | 1.0070 | 0.9879 | 0.9830–1.0233 | 0.6% / 0.6% | 0.6% / 1.1% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/ecdsa | 0.9908 | 0.9696 | 0.9745–1.0033 | 0.3% / 0.3% | 1.8% / 0.0% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-blake2b-512 | 1.0844 | 1.0710 | 1.0807–1.0866 | 0.5% / 0.9% | 0.0% / 0.0% | PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha1 | 1.1366 | 0.9338 | 1.1310–1.1395 | 0.7% / 0.5% | 0.0% / 5.0% | PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha256 | 0.9250 | 0.9404 | 0.9226–0.9285 | 0.3% / 0.3% | 2.8% / 2.6% | faster >2% (separated); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha3-256 | 0.9834 | 0.9755 | 0.9809–0.9868 | 0.6% / 0.4% | 4.0% / 4.0% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hash-sha512 | 1.0121 | 0.9468 | 1.0016–1.0171 | 0.6% / 0.6% | 4.3% / 4.3% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-blake2b-512 | 1.0834 | 1.0710 | 1.0788–1.0900 | 1.0% / 1.0% | 0.0% / 0.0% | PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha1 | 1.1317 | 0.9338 | 1.1234–1.1377 | 0.8% / 3.1% | 4.8% / 0.0% | PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); slower >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha256 | 0.9255 | 0.9404 | 0.9228–0.9274 | 0.5% / 0.5% | 5.7% / 2.8% | PROVISIONAL (llpc: sibling disturbance >5%); faster >2% (overlap/noisy); layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha3-256 | 0.9824 | 0.9755 | 0.9785–0.9854 | 0.7% / 0.4% | 0.0% / 4.0% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/hmac-sha512 | 1.0141 | 0.9468 | 1.0122–1.0160 | 0.7% / 0.4% | 4.3% / 0.0% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/modexp | 0.9965 | 1.0193 | 0.9906–1.0030 | 0.1% / 0.4% | 0.6% / 0.6% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/rsa | 0.9941 | 1.0136 | 0.9896–1.0018 | 0.1% / 0.2% | 0.0% / 0.9% | layout_sensitive=unknown/moving |
+| openssl / plain | openssl/x25519 | 1.0044 | 1.0421 | 0.9986–1.0091 | 0.9% / 0.7% | 0.0% / 0.0% | PROVISIONAL (llpc: sibling activity unjudged; llc: sibling activity unjudged); layout_sensitive=unknown/moving |
+
+Remaining timing groups are intentionally absent: OpenSSL PGO+ThinLTO, SPEC, LLVM catalog, and CPython. Pinned profiles, manifests, perf histories and timing-status.csv remain resumable. Resume via `~/bench_reports_keep/codex2_big_run/resume-timing.sh`, which coordinates a new quiet window before removing the user pause.
+
+Data sources: finished entries in timing-state.json; per-compiler timing/count JSON; per-offset perf audit JSON; workload metadata from the frozen suite outputs. No source, assets, IR or assembly were copied into this report.
+
+Canonical report: `~/bench_reports_keep/codex2_big_run/intermediate-report.md`. The identical completed-group data is retained in `intermediate-data.json`; no new measurement was made for this snapshot.
+
 ## 2026-11-16 04:22 UTC: remote compilation through the yates mux
 
 Frozen main `7ddfaa09`, Intel laptop local Python 3.14.2 versus the user's
