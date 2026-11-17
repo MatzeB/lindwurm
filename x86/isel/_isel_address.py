@@ -198,11 +198,11 @@ def latency_address_folds(
     selection does. That pays only where the load's latency matters, so the
     load must be in a loop, its block not cold, and its result must reach
     the block's branch or a value the loop carries. The sum's register uses
-    must be on edges or in other blocks, and its inputs must be invariant
-    in the loop or computed in the block, one of them in the block, so that
-    folding keeps at most one more register live, and that only within the
-    block. Stores never take part: nothing waits for their
-    address. See doc/x86_isel.md, "Addresses".
+    must be on edges or in other blocks; one of its inputs must vary in the
+    loop and one stay live anyway, and none may be a carried value the sum
+    replaces, so that folding keeps at most one more register live, and
+    that only within the block. Stores never take part: nothing
+    waits for their address. See doc/x86_isel.md, "Addresses".
     """
     loops: LoopInfo[Block] | None = None
     result: dict[Operation, frozenset[Value]] = {}
@@ -225,7 +225,7 @@ def latency_address_folds(
                 for value in candidates
                 if (value in protected or len(value.uses) > 1)
                 and _registers_elsewhere(value, block)
-                and _inputs_stay_local(value, block, loop, loops)
+                and _inputs_stay_local(value, loop, loops)
             )
             if (
                 sums
@@ -287,18 +287,19 @@ def _in_loop(block: Block, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
     return False
 
 
-def _inputs_stay_local(
-    value: Value, block: Block, loop: Loop[Block], loops: LoopInfo[Block]
-) -> bool:
-    """Whether every input of the sum `value` is invariant in `loop`, live
-    across it anyway, or computed in `block`, so that folding lengthens its
-    life only within the block, and one of them varies in the loop. A sum
-    of invariants belongs before the loop, in one register; folding it
-    would keep both inputs live across the loop. A block argument or a
-    value of another block of the loop is neither: a carried pointer that
-    the sum replaces in place dies at the sum, and folding would make the
-    allocator keep both, as in stepanov's `deque_test`, which spilled. The
-    index is looked at through the scaling the address absorbs."""
+def _inputs_stay_local(value: Value, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
+    """Whether folding the sum `value` keeps at most one more register live,
+    and that only up to the loads: one input varies in `loop`, one stays
+    live anyway, invariant in the loop or read elsewhere, and none is
+    replaced by the sum. A sum of invariants belongs before the loop, in
+    one register; folding it would keep both inputs live across the loop.
+    Two inputs that die at the sum would both live on; in zlib's
+    second-level lookup that cost two copies and the gain (strategies 0.7%
+    slower). A carried pointer that the sum advances in place, as
+    `p = p + 8 * i` passed back to the header argument `p` came from, dies
+    at the sum whatever its other uses; folding would make the allocator
+    keep both, as in stepanov's `deque_test`, which spilled. The index is
+    looked at through the scaling the address absorbs."""
     operation = g.defining_op(value)
     assert operation is not None
     inputs = list(g.data_inputs(operation))
@@ -312,17 +313,47 @@ def _inputs_stay_local(
         if g.int_constant(lhs) is not None:
             lhs = rhs
         inputs[1] = lhs
-    varying = False
-    for input_value in inputs:
-        if g.int_constant(input_value) is not None:
-            continue
-        if not _in_loop(g.value_block(input_value), loop, loops):
-            continue
-        definition = g.defining_op(input_value)
-        if definition is None or definition.block is not block:
-            return False
-        varying = True
-    return varying
+    varying = [
+        input_value
+        for input_value in inputs
+        if g.int_constant(input_value) is None
+        and _in_loop(g.value_block(input_value), loop, loops)
+    ]
+    if not varying or not any(
+        g.int_constant(input_value) is None
+        and (input_value not in varying or len(input_value.uses) > 1)
+        for input_value in inputs
+    ):
+        return False
+    carried = {
+        input_value for input_value in varying if g.defining_op(input_value) is None
+    }
+    return not carried or not _passes_to(value, carried, loop, loops)
+
+
+def _passes_to(
+    value: Value, arguments: set[Value], loop: Loop[Block], loops: LoopInfo[Block]
+) -> bool:
+    """Whether `value` is passed on, through edges and block arguments of
+    `loop` alone, to one of the block `arguments`."""
+    pending = [value]
+    visited = {value}
+    while pending:
+        current = pending.pop()
+        for use in current.uses:
+            if not isinstance(use, BlockEdgeOperand):
+                continue
+            dest = use.owner.dest
+            argument = dest.arguments[use.number]
+            if argument in arguments:
+                return True
+            if argument in visited or not _in_loop(dest, loop, loops):
+                continue
+            if len(visited) >= _CRITICAL_SEARCH_LIMIT:
+                return True
+            visited.add(argument)
+            pending.append(argument)
+    return False
 
 
 def _cold(block: Block, loops: LoopInfo[Block], function: MIFunction) -> bool:

@@ -609,12 +609,15 @@ participate in address matching.
   header's block argument. The sum's register uses must be on edges or in
   other blocks: one in its own block, a stored or compared pointer, would
   turn an in-place ADD into a LEA and a copy. One input must vary in the
-  loop, as a sum of invariants belongs before it in one register, and the
-  other must be invariant in it, live across it anyway, so that at most
-  one more register is live and only within the block. Another use does
-  not keep an input live: in stepanov's `deque_test` a carried pointer
-  that the sum replaced in place died there on its path, and folding
-  spilled it (0.8% more executed instructions). Stores never
+  loop, as a sum of invariants belongs before it in one register, and one
+  must stay live anyway, invariant in the loop or read elsewhere, so that
+  at most one more register lives, up to the loads: two inputs dying at
+  the sum cost zlib's second-level lookup two copies and its gain. None
+  may be a carried value that the sum replaces, passed back to the header
+  argument the input came from: such an input dies at the sum whatever
+  its other uses, and folding keeps both. In stepanov's `deque_test` the
+  allocator then spilled the carried pointer (0.8% more executed
+  instructions). Stores never
   take part, and neither does a function optimized for size
   (`isel_am_latency_folds`).
   zlib's decoders are the case: `here = lcode + 4 * (hold & mask)` feeds
