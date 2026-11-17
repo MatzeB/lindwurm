@@ -46,6 +46,46 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 20:02 UTC: BLAKE2b reassociation and reloads into LEAs (`e1503d92`)
+
+Question: what do reassociation after scheduling and folding reloads into
+the LEAs they feed after allocation (branch `claude_2_blake2b_reassoc`,
+`dba98a56` + `e1503d92`) do to the counts, against frozen main `adcda928`?
+DynamoRIO instruction counts, `--march native`, openssl plain and
+PGO+ThinLTO and the default set; no cycles yet. Results and script:
+`~/bench_reports_keep/claude2_blake2b_reassoc/`.
+
+| workload | plain new/base | plain new/llc (base) | PGO new/base | PGO new/llc (base) |
+|---|---:|---:|---:|---:|
+| hash/hmac-blake2b-512 | 0.9435 | 1.0105 (1.0710) | 0.9693 | 1.0862 (1.1206) |
+| hash/hmac-sha512 | 0.9950 | 0.9420 (0.9468) | 0.9941 | 0.9260 (0.9315) |
+| x25519 | 1.0000 | 1.0421 | 0.9988 | 0.9226 (0.9238) |
+| the other 17 | 1.0000 | | 1.0000 | |
+| openssl total | 0.9985 | | 0.9989 | |
+
+- **blake2b_compress**: 144 sums swapped to `(a + m) + b`; the message word
+  comes from its slot, `add 0x80(%rsp),%rcx; add %r13,%rcx`, as llc's
+  `addq m(%rsp), %rax; addq %r13, %rax`. Plain -100.3M instructions
+  (`mov` -100.3M, `lea` to `add` 10.8M), stack accesses -2.0M (-0.5%);
+  PGO -56.0M, stack accesses unchanged. Statically 1839 -> 1736
+  instructions (llc 1720), stack reloads 230 -> 128 (llc 110), spill
+  stores 136 (llc 122). fable52's edit scripts find no reload left to fold
+  and only their 23 false positives to reassociate (first-round sums of a
+  word just loaded, sums already `+m, +b`).
+- **First version (`dba98a56`)**: SHA-256 +2.0% plain, +1.4% PGO, all stack
+  loads and stores in `sha256_block_data_order` (also in ECDSA and RSA,
+  which hash with it), and `CRYPTO_cbc128_decrypt` +1% in PGO AES: swaps
+  kept the late value alive across work scheduled between the sums.
+  `e1503d92` refuses those; it leaves 2 of SHA-256's 7 swaps, which do not
+  change its code.
+- **Default set** (126 programs): unchanged but Misc/himenobmtxpa,
+  -7,937 instructions.
+- Cycles: to be measured. fable52's hand edits of the same unit took
+  BLAKE2b plain from 1.086 to 1.034 of llc (reassociation) and left it at
+  1.085 (reload folding).
+
+
+
 ## 2026-11-17 18:47 UTC: byte extraction as one PSHUFB (`29eea72c`)
 
 Question: what does `x86/isel/byte_shuffles.py` change in executed
