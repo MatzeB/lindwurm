@@ -610,8 +610,11 @@ participate in address matching.
   other blocks: one in its own block, a stored or compared pointer, would
   turn an in-place ADD into a LEA and a copy. One input must vary in the
   loop, as a sum of invariants belongs before it in one register, and the
-  other must stay live anyway, invariant or read elsewhere, so that at
-  most one more register is live and only within the block. Stores never
+  other must be invariant in it, live across it anyway, so that at most
+  one more register is live and only within the block. Another use does
+  not keep an input live: in stepanov's `deque_test` a carried pointer
+  that the sum replaced in place died there on its path, and folding
+  spilled it (0.8% more executed instructions). Stores never
   take part, and neither does a function optimized for size
   (`isel_am_latency_folds`).
   zlib's decoders are the case: `here = lcode + 4 * (hold & mask)` feeds

@@ -198,10 +198,10 @@ def latency_address_folds(
     selection does. That pays only where the load's latency matters, so the
     load must be in a loop, its block not cold, and its result must reach
     the block's branch or a value the loop carries. The sum's register uses
-    must be on edges or in other blocks, and one of its inputs must vary in
-    the loop while the other stays live anyway, invariant or with another
-    use, so that folding keeps at most one more register live, and that
-    only within the block. Stores never take part: nothing waits for their
+    must be on edges or in other blocks, and its inputs must be invariant
+    in the loop or computed in the block, one of them in the block, so that
+    folding keeps at most one more register live, and that only within the
+    block. Stores never take part: nothing waits for their
     address. See doc/x86_isel.md, "Addresses".
     """
     loops: LoopInfo[Block] | None = None
@@ -225,7 +225,7 @@ def latency_address_folds(
                 for value in candidates
                 if (value in protected or len(value.uses) > 1)
                 and _registers_elsewhere(value, block)
-                and _input_stays_live(value, loop, loops)
+                and _inputs_stay_local(value, block, loop, loops)
             )
             if (
                 sums
@@ -287,13 +287,18 @@ def _in_loop(block: Block, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
     return False
 
 
-def _input_stays_live(value: Value, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
-    """Whether the base or the index of the sum `value` lives on without it,
-    defined outside `loop`, so live across all of it, or read elsewhere too,
-    while the other varies in the loop. A sum of invariants belongs before
-    the loop, in one register; folding it would keep both inputs live
-    across the loop. The index is looked at through the scaling that the
-    address absorbs."""
+def _inputs_stay_local(
+    value: Value, block: Block, loop: Loop[Block], loops: LoopInfo[Block]
+) -> bool:
+    """Whether every input of the sum `value` is invariant in `loop`, live
+    across it anyway, or computed in `block`, so that folding lengthens its
+    life only within the block, and one of them varies in the loop. A sum
+    of invariants belongs before the loop, in one register; folding it
+    would keep both inputs live across the loop. A block argument or a
+    value of another block of the loop is neither: a carried pointer that
+    the sum replaces in place dies at the sum, and folding would make the
+    allocator keep both, as in stepanov's `deque_test`, which spilled. The
+    index is looked at through the scaling the address absorbs."""
     operation = g.defining_op(value)
     assert operation is not None
     inputs = list(g.data_inputs(operation))
@@ -307,14 +312,17 @@ def _input_stays_live(value: Value, loop: Loop[Block], loops: LoopInfo[Block]) -
         if g.int_constant(lhs) is not None:
             lhs = rhs
         inputs[1] = lhs
-    varying = staying = False
+    varying = False
     for input_value in inputs:
         if g.int_constant(input_value) is not None:
             continue
-        inside = _in_loop(g.value_block(input_value), loop, loops)
-        varying = varying or inside
-        staying = staying or not inside or len(input_value.uses) > 1
-    return varying and staying
+        if not _in_loop(g.value_block(input_value), loop, loops):
+            continue
+        definition = g.defining_op(input_value)
+        if definition is None or definition.block is not block:
+            return False
+        varying = True
+    return varying
 
 
 def _cold(block: Block, loops: LoopInfo[Block], function: MIFunction) -> bool:
