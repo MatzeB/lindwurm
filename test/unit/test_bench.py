@@ -13,6 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 from argparse import Namespace
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -1680,7 +1681,9 @@ def test_setup_error_does_not_stop_other_benchmarks(
         repeat=1,
         build=tmp_path / "state",
         march="",
-        jobs=1,
+        build_jobs=1,
+        profile_jobs=1,
+        remote_jobs=1,
         work_name="work",
         events=(),
         callgrind=False,
@@ -2625,7 +2628,9 @@ def test_untimed_inputs_are_instruction_profiled(
         repeat=1,
         build=tmp_path / "state",
         march="",
-        jobs=1,
+        build_jobs=1,
+        profile_jobs=1,
+        remote_jobs=1,
         work_name="work",
         events=(),
         callgrind=True,
@@ -3359,3 +3364,69 @@ def test_run_tools_follow_what_the_run_does(
     bench.require_run_tools(options())
     with pytest.raises(SystemExit, match=r"perf, needed for timing .* on the shell's"):
         bench.require_run_tools(options(events=("cycles",)))
+
+
+@pytest.mark.parametrize("flag", ["-j", "--jobs"])
+def test_there_is_no_jobs_flag(flag: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        bench.build_parser().parse_args([flag, "4"])
+    assert error.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_job_limits_default_to_the_cpus(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench.os, "cpu_count", lambda: 6)
+    monkeypatch.delenv("LLPC_SERVER", raising=False)
+    args = bench.build_parser().parse_args([])
+    bench.resolve_jobs(args)
+    assert (args.build_jobs, args.profile_jobs, args.remote_jobs) == (6, 6, 6)
+    args = bench.build_parser().parse_args(
+        ["--build-jobs", "2", "--profile-jobs", "3", "--remote-jobs", "5"]
+    )
+    bench.resolve_jobs(args)
+    assert (args.build_jobs, args.profile_jobs, args.remote_jobs) == (2, 3, 5)
+    with pytest.raises(SystemExit):
+        bench.build_parser().parse_args(["--profile-jobs", "0"])
+
+
+def test_remote_jobs_follow_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench.os, "cpu_count", lambda: 6)
+    monkeypatch.setenv("LLPC_SERVER", "http://127.0.0.1:1")
+    asked: list[str] = []
+
+    def info(_endpoint: str, path: str, **_options: object) -> dict[str, object]:
+        asked.append(path)
+        return {"jobs": 4}
+
+    monkeypatch.setattr(bench, "request_json", info)
+    assert bench.default_remote_jobs() == 6  # ceil(1.3 * 4)
+    assert asked == ["/v1/info"]
+
+    def unreachable(*_args: object, **_options: object) -> dict[str, object]:
+        raise RuntimeError("compilation server: connection refused")
+
+    monkeypatch.setattr(bench, "request_json", unreachable)
+    assert bench.default_remote_jobs() == 6  # the CPUs
+
+
+def test_remote_units_go_to_their_own_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    remote = Namespace(kind="llpc", remote=True)
+    local = Namespace(kind="llpc", remote=False)
+    llc = Namespace(kind="llc", remote=True)
+    seen: dict[str, str] = {}
+
+    def compile_distinct(task: tuple[object, Path, object], build: Path) -> None:
+        assert build == tmp_path
+        seen[str(task[2])] = threading.current_thread().name.split("_")[0]
+
+    monkeypatch.setattr(bench, "compile_distinct", compile_distinct)
+    tasks = [(remote, tmp_path / "a.ll", "a"), (local, tmp_path / "b.ll", "b")]
+    tasks.append((llc, tmp_path / "c.ll", "c"))
+    monkeypatch.setenv("LLPC_SERVER", "http://127.0.0.1:1")
+    bench.compile_units(tasks, tmp_path, 2, 3)
+    assert seen == {"a": "remote", "b": "build", "c": "build"}
+    monkeypatch.delenv("LLPC_SERVER")
+    bench.compile_units(tasks, tmp_path, 2, 3)
+    assert seen == {"a": "build", "b": "build", "c": "build"}

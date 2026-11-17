@@ -52,10 +52,10 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
 - `scripts/bench.py`: builds, checks and times benchmarks with our backend
   against `llc -O3`, GCC or another checkout, with the flake's pinned
   toolchains and DynamoRIO (doc/bench.md); `scripts/bench_diff.py` compares
-  instruction classes per function. Leave `-j` at its default (the CPU
-  count): parallel DynamoRIO counts equal serial ones, and timing runs one
-  program at a time under `perf.lock` whatever `-j` says (doc/bench.md,
-  "What runs side by side")
+  instruction classes per function. It has no `-j`: `--build-jobs`,
+  `--profile-jobs` and `--remote-jobs` bound each resource, and their
+  defaults suit counting and timing alike (doc/bench.md, "What runs side
+  by side")
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 

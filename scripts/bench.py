@@ -54,7 +54,7 @@ cmake and ninja, and sqlite3's input tclsh; those the shell lacks come from
 the root flake (doc/bench.md, "Toolchain"). A failed setup, or clang
 failing on one of its sources, reports SETUP for that program and lets the
 other benchmarks continue. Clang compiles the programs' sources in parallel
-(`-j`).
+(`--build-jobs`).
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits. `@ARG` suffixes pass options to cg_test.py,
@@ -187,9 +187,9 @@ executed instructions as `Ir`. Empty perf events (`-e ''`) imply --profile;
 only, and a run that asked for timing says why each such program has none.
 `spread = "what and why"` notes a timed program whose cycles vary between
 runs of one binary, which such a run prints as well.
-These runs need no quiet machine and go in parallel (`-j`). Select one
-argument variant by its full name, such as `bigfib@th_75000`; a source path
-selects all its variants.
+These runs need no quiet machine and go in parallel (`--profile-jobs`).
+Select one argument variant by its full name, such as `bigfib@th_75000`; a
+source path selects all its variants.
 
 Nix builds the root flake's pinned DynamoRIO (tools/dynamorio) once per
 --state; setup failures report SETUP. Unsupported process behavior or a
@@ -302,7 +302,12 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from cg_client import AdmissionRejectedError, compile_remote, server_info
+from cg_client import (
+    AdmissionRejectedError,
+    compile_remote,
+    request_json,
+    server_info,
+)
 from scripts import asm_summary, bench_cache, bolt_profile, dynamorio, toolchain
 from scripts.compiler_identity import (
     COMPILER_DIRECTORIES as COMPILER_DIRECTORIES,
@@ -4271,6 +4276,36 @@ def compile_distinct(task: tuple[Config, Path, object], build: Path) -> None:
         pass
 
 
+def compiles_remotely(config: Config) -> bool:
+    """Whether `compile_assembly()` sends the units of `config` to
+    LLPC_SERVER rather than compiling them here."""
+    return (
+        config.kind == "llpc" and config.remote and bool(os.environ.get("LLPC_SERVER"))
+    )
+
+
+def compile_units(
+    missing: list[tuple[Config, Path, object]],
+    build: Path,
+    build_jobs: int,
+    remote_jobs: int,
+) -> None:
+    """`compile_distinct()` for every task of `missing`, in their order: at
+    most `remote_jobs` requests to LLPC_SERVER in flight and, beside them,
+    at most `build_jobs` compilations here."""
+    remote = [task for task in missing if compiles_remotely(task[0])]
+    local = [task for task in missing if not compiles_remotely(task[0])]
+    make = functools.partial(compile_distinct, build=build)
+    with (
+        ThreadPoolExecutor(remote_jobs, thread_name_prefix="remote") as requests,
+        ThreadPoolExecutor(build_jobs, thread_name_prefix="build") as here,
+    ):
+        done = [requests.submit(make, task) for task in remote]
+        done += [here.submit(make, task) for task in local]
+        for future in done:
+            future.result()
+
+
 def gcc_tool(name: str) -> str:
     return str(Path(str(GCC["store"])) / "bin" / name)
 
@@ -7098,7 +7133,56 @@ def write_saved_report(
     )
 
 
-def main() -> None:
+def positive_int(text: str) -> int:
+    """An argparse type: a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1: {value}")
+    return value
+
+
+# The requests in flight per compilation slot of the server: a few more
+# than its slots, so that a slot freed is taken again without waiting for
+# the next request to arrive.
+REMOTE_JOBS_PER_SLOT = 1.3
+
+
+def default_remote_jobs() -> int:
+    """--remote-jobs without a value: `REMOTE_JOBS_PER_SLOT` times the
+    slots LLPC_SERVER's GET /v1/info reports (a multiplexer's for all its
+    revisions), rounded up; the number of CPUs without a server, or when
+    it does not answer, which the first compilation then reports."""
+    cpus = os.cpu_count() or 4
+    endpoint = os.environ.get("LLPC_SERVER")
+    if not endpoint:
+        return cpus
+    try:
+        slots = request_json(endpoint, "/v1/info", timeout=10).get("jobs")
+    except (RuntimeError, OSError):
+        return cpus
+    if not isinstance(slots, int) or isinstance(slots, bool) or slots < 1:
+        return cpus
+    return math.ceil(REMOTE_JOBS_PER_SLOT * slots)
+
+
+def resolve_jobs(args: argparse.Namespace) -> None:
+    """Fill in the defaults of --build-jobs, --profile-jobs and
+    --remote-jobs. None of them enters a cache key."""
+    cpus = os.cpu_count() or 4
+    if args.build_jobs is None:
+        args.build_jobs = cpus
+    if args.profile_jobs is None:
+        args.profile_jobs = cpus
+    if args.remote_jobs is None:
+        args.remote_jobs = default_remote_jobs()
+    if os.environ.get("LLPC_SERVER"):
+        print(f"remote jobs: {args.remote_jobs}", file=sys.stderr)
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -7275,7 +7359,41 @@ def main() -> None:
         action="store_true",
         help="print the size of --state per artifact kind, then exit",
     )
-    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
+    jobs = parser.add_argument_group(
+        "parallelism",
+        "One limit per resource; there is no -j. Timing has no limit to set:\n"
+        "the timed programs run one at a time, and each fresh measurement\n"
+        'takes perf.lock (doc/bench.md, "What runs side by side").',
+    )
+    jobs.add_argument(
+        "--build-jobs",
+        type=positive_int,
+        metavar="N",
+        help="local work at once: compiling IR (clang) and assembly (llpc, "
+        "llc, gcc), PGO training builds, linking and output checks of "
+        "untimed runs (default: the number of CPUs)",
+    )
+    jobs.add_argument(
+        "--profile-jobs",
+        type=positive_int,
+        metavar="N",
+        help="profiler runs at once (DynamoRIO, callgrind, bolt); PGO "
+        "training takes at most this many and --build-jobs (default: the "
+        "number of CPUs). Parallel profiler runs give the same instruction "
+        "counts as serial ones: the main image's count is exact; the "
+        "loader's and libc's startup instructions differ by a few with the "
+        "core type a run lands on (doc/benchmark_log.md, 2026-11-17 06:40 "
+        "UTC)",
+    )
+    jobs.add_argument(
+        "--remote-jobs",
+        type=positive_int,
+        metavar="N",
+        help="llpc compile requests in flight to LLPC_SERVER (default: 1.3 "
+        "times the jobs its GET /v1/info reports, rounded up; the number of "
+        "CPUs without LLPC_SERVER or when the server does not answer). This "
+        "only bounds the requests: the server limits its own compilations",
+    )
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument(
         "--allow-dirty",
@@ -7356,7 +7474,11 @@ def main() -> None:
         "running anything; repeatable, merging the files; implies "
         "--inline-pivoette",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     if args.from_json:
         if args.benchmarks or not args.html:
             fail("--from-json takes no benchmark names and needs --html")
@@ -7392,8 +7514,8 @@ def main() -> None:
             "--work-name must be a single directory name outside reserved state entries"
         )
     args.build.mkdir(parents=True, exist_ok=True)
-    if args.repeat < 1 or args.jobs < 1:
-        fail("--repeat and --jobs must be at least 1")
+    if args.repeat < 1:
+        fail("--repeat must be at least 1")
     if args.offsets < 1:
         fail("--offsets must be at least 1")
     if args.summary_top < 0:
@@ -7425,6 +7547,7 @@ def main() -> None:
     )
     require_run_tools(args)
     configure_toolchain(args.toolchain, args.build)
+    resolve_jobs(args)
     args.work_name = create_work_directory(args.build, args.work_name)
     print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
     try:
@@ -7708,7 +7831,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             state=args.build,
             work=args.build / args.work_name / "pgo",
             march=args.march,
-            jobs=args.jobs,
+            # A training builds the program and runs it, in one function
+            # whose code is the profile's key: the bound of both.
+            jobs=min(args.build_jobs, args.profile_jobs),
             check_determinism=getattr(args, "pgo_check_determinism", False),
             lto=lto,
         )
@@ -7728,7 +7853,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             args.suite,
             args.build,
             args.march,
-            args.jobs,
+            args.build_jobs,
             links=args.build / args.work_name / "ir",
             lto=lto,
             **({"profiles": profiles} if profiles else {}),
@@ -7802,10 +7927,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     # compiles its units one after the other.
     missing = distinct_assembly(benchmarks, configs, irs, args.build)
     missing.sort(key=lambda task: -task[1].stat().st_size)
-    with ThreadPoolExecutor(args.jobs) as pool:
-        list(pool.map(functools.partial(compile_distinct, build=args.build), missing))
+    compile_units(missing, args.build, args.build_jobs, args.remote_jobs)
     pairs = [(b, c) for b in benchmarks for c in configs]
-    with ThreadPoolExecutor(args.jobs) as pool:
+    with ThreadPoolExecutor(args.build_jobs) as pool:
         built = dict(
             zip(
                 ((b.name, c.label) for b, c in pairs),
@@ -7877,7 +8001,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     if timing:
         outcomes = [run_program(benchmark) for benchmark in benchmarks]
     else:
-        with ThreadPoolExecutor(args.jobs) as pool:
+        with ThreadPoolExecutor(args.build_jobs) as pool:
             outcomes = list(pool.map(run_program, benchmarks))
     results: list[Result] = []
     # The measured results with their assembly, for instruction profiling.
@@ -7974,7 +8098,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
 
         by_label = {config.label: config for config in configs}
         recorded: list[ProfiledProgram] = []
-        with ThreadPoolExecutor(args.jobs) as pool:
+        with ThreadPoolExecutor(args.profile_jobs) as pool:
             list(pool.map(profile, profiled))
         if args.instruction_db:
             recorded.sort(key=lambda p: (p.benchmark, p.config.label))

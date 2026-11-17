@@ -27,7 +27,9 @@ LLPC_SERVER=http://127.0.0.1:8765 uv run python scripts/bench.py [options]
 ```
 
 Without the variable, benchmarks compile locally as before. Linking and running
-remain local in either case. By default, a configured server's failure is an
+remain local in either case. `bench.py --remote-jobs N` bounds the requests in
+flight, by default 1.3 times the `jobs` that `GET /v1/info` reports; the
+server still runs at most its own `--jobs` compilations at once. By default, a configured server's failure is an
 error. `LLPC_REMOTE_FALLBACK=local` permits local compilation when a multiplexer
 rejects revision admission. Compiler errors and revision mismatches still fail.
 The normal benchmark policy for dirty checkouts still applies

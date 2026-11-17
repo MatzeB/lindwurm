@@ -1104,36 +1104,28 @@ names and final path components take precedence over substring matches.
 
 ## What runs side by side
 
-`-j` bounds three pools. Compilation first makes every assembly entry the
-run needs and the cache lacks, each once, the largest units first
-(`distinct_assembly()`): the workloads of a program share its units, and
-since the store takes no locks, programs built side by side would
-otherwise each compile what the others are compiling. The programs'
-builds then find their units in the cache. Linking and the output check
-run one program at a time when anything is timed, so that nothing else
-runs beside a perf measurement; a run without timing (`-e ''`,
-`--no-run`, only `untimed` entries) does them for `-j` programs at
-once, as profiling does. The configurations of one program always follow
-each other: they share its run directory, and the first output is the
-reference of the others where the suite supplies none.
+Each resource has a limit of its own; there is no `-j`. `--build-jobs`
+bounds the work done here: clang's IR, the assembly entries the run needs
+and the cache lacks, each once and the largest units first
+(`distinct_assembly()`: the workloads of a program share its units, and
+since the store takes no locks, programs built side by side would otherwise
+each compile what the others are compiling), linking and the output checks.
+`--remote-jobs` bounds the llpc compile requests in flight to
+`LLPC_SERVER`, beside those; the server limits its own compilations.
+`--profile-jobs` bounds the profiler runs. A PGO training builds and runs
+its program in one step and takes the smaller of `--build-jobs` and
+`--profile-jobs`. Linking and the output check run one program at a time
+when anything is timed, so that nothing else runs beside a perf
+measurement. The configurations of one program always follow each other:
+they share its run directory, and the first output is the reference of the
+others where the suite supplies none.
 
-Leave `-j` at its default, the number of CPUs; `-j 1` is never needed.
-
-- **Counting** (DynamoRIO, `-e ''`) takes no quiet machine, and runs for `-j`
-  programs at once give the same instruction counts as serial ones: the
-  main image's count is identical, and only the dynamic loader's and libc's
-  startup instructions differ, by a few, with where the process lands (a
-  performance or an efficiency core). Compare `profiles[].main` when totals
-  must be bit-identical. Every run registers itself in the shared
-  `DYNAMORIO_CONFIGDIR`; parallel runs do not clash there.
-- **Timing** never needs `-j 1` either: with anything to time, the runs of
-  programs are made one at a time whatever `-j` says, and each fresh
-  measurement also takes `perf.lock`. `-j` then bounds only the
-  compilation before the timing, and the profiling after it.
-- `perf.lock` serializes timing against timing in one state. It does not
-  keep other processes quiet: a second `bench.py`, a count run, a compile
-  or another agent's job still disturbs a measurement (see "CPU selection
-  and interference"), so timing keeps its quiet windows.
+The defaults suit every run: parallel profiler runs count the same
+instructions as serial ones, and timing has no limit to set, since the
+timed programs run one at a time and each fresh measurement takes
+`perf.lock`. `perf.lock` does not keep other processes quiet, so timing
+keeps its quiet windows (see "CPU selection and interference"). `--help`
+has the details.
 
 A comparison of an experiment with its base costs least when:
 

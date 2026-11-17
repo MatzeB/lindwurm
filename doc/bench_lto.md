@@ -201,7 +201,7 @@ default shared state applies; no separate `--state` is needed.
    files, and each unit's backend becomes its own entry. Its key is the
    unit's bitcode, its index file and the bitcode of the units it imports
    from (`.imports`). This is the same content-keyed rule the external IR
-   entries use. It also runs the backends in parallel (`-j`).
+   entries use. It also runs the backends in parallel (`--build-jobs`).
 4. **External suites** (done, see "External suites"). Left: archives a
    suite builds from its own sources, which would join as their member
    units; no suite has one yet.
