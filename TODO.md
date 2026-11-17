@@ -1685,9 +1685,6 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   `blake2b_compress` still executes 8.7% more instructions than llc's and
   27% more stack accesses (spill stores and reloads, rbp stores): an
   allocator lead.
-- **Multiply by 11, 13, 19, 21, 37, 41, 73 as two LEAs (x25519 PGO).**
-  `x + 2^s*(f*x)` with f in {3, 5, 9}, LLVM's `combineMulSpecial()`; extend
-  `split_factor()`. Hand edit with 60% of the sites: x25519 PGO -2.7% cycles.
 - **Spills in `KeccakF1600` (SHA3 PGO, 1.051) and
   `ossl_ec_GFp_nist_field_sqr` (ECDH PGO, 1.018).** Not analysed.
 

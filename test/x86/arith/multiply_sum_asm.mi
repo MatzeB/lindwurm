@@ -1,0 +1,213 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @mul7(i64)
+declare i64 @mul11(i64)
+declare i32 @mul13(i32)
+declare i64 @mul19(i64)
+declare i32 @mul21(i32)
+declare i64 @mul37(i64)
+declare i64 @mul41(i64)
+declare i16 @mul73(i16)
+declare i64 @mul25(i64)
+declare i64 @mul17(i64)
+declare i64 @mul23(i64)
+declare i64 @carry19(i64, i64)
+}
+g = import generic
+func @mul7 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul7:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,2), %rax
+// 	leaq	(%rdi,%rax,2), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul11 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [11]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul11:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,4), %rax
+// 	leaq	(%rdi,%rax,2), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul13 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [13]
+    %r:llvm<i32> = g.mul [flags=("nsw")] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mul13:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rdi,2), %eax
+// 	leal	(%rdi,%rax,4), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul19 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [19]
+    %r:llvm<i64> = g.mul [flags=("nuw", "nsw")] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul19:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,8), %rax
+// 	leaq	(%rdi,%rax,2), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul21 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [21]
+    %r:llvm<i32> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mul21:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rdi,4), %eax
+// 	leal	(%rdi,%rax,4), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul37 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [37]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul37:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,8), %rax
+// 	leaq	(%rdi,%rax,4), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul41 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [41]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul41:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,4), %rax
+// 	leaq	(%rdi,%rax,8), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul73 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [73]
+    %r:llvm<i16> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// mul73:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rdi,8), %eax
+// 	leal	(%rdi,%rax,8), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul25 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [25]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul25:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rdi,4), %rdi
+// 	leaq	(%rdi,%rdi,4), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul17 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [17]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul17:
+// 	.cfi_startproc
+// 	imulq	$17, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul23 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [23]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul23:
+// 	.cfi_startproc
+// 	imulq	$23, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry19 {
+  ^entry(%0:state, %top:llvm<i64>, %low:llvm<i64>):
+    %1:llvm<i64> = g.iconst [51]
+    %carry:llvm<i64> = g.lshr %top, %1
+    %2:llvm<i64> = g.iconst [19]
+    %folded:llvm<i64> = g.mul %carry, %2
+    %sum:llvm<i64> = g.add %low, %folded
+    g.return
+    > ^exit %0, %sum
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// carry19:
+// 	.cfi_startproc
+// 	shrq	$51, %rdi
+// 	leaq	(%rdi,%rdi,8), %rax
+// 	leaq	(%rdi,%rax,2), %rdi
+// 	leaq	(%rsi,%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```

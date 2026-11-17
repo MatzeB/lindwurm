@@ -2766,6 +2766,26 @@ ADD/SUB. Used ADD/SUB flags permit conversion only when every consumer is a
 known condition that ignores carry. Disabling the policy leaves ADD/SUB forms;
 instruction selection itself no longer forms INC/DEC.
 
+A multiplication by a constant 1 + f * 2**s, f a LEA factor (3, 5, 9) and
+2**s an index scale (2, 4, 8), becomes two LEAs: `imul $19, %x, %r` is
+`lea (x,x,8), r; lea (x,r,2), r`. That is 7, 11, 13, 19, 21, 37, 41 and 73,
+the two-step part of LLVM's combineMulSpecial() (LLVM writes 7 as
+`(x << 3) - x`); its three-step forms (22, 23, 26, 28, 29) are no faster
+than `imul`. The LEAs take two cycles on x's chain where `imul` takes three
+(`x86/latency.py`), which matters on chains that multiply by the constant
+again and again: x25519 reduces modulo 2**255 - 19 and multiplies each
+carry by 19. Both LEAs read x, which `imul` read once, so the first needs
+a register besides x's: r where the allocator gave the product a register
+of its own, or else a caller-saved register dead after the `imul`, the
+registers a pop takes (`POP_REGISTERS`); with none dead `imul` stays. The
+rewrite waits for allocation for that reason: splitting before it, in
+generic MIR, keeps x live across the first LEA wherever `imul` overwrote x
+in place, and the allocator then spills under pressure, as it did in
+x25519's unrolled field arithmetic. Read flags (overflow) and CPUs with
+TuningSlowLEA keep `imul`, as LLVM's combineMul does. Products of LEA
+factors and powers of two (`9 * 5`, `3 * 8`) need no extra register and
+are split in generic MIR (`R_MUL_CHEAP_FACTOR_SPLIT`, doc/isel.md).
+
 Late combining also turns `movl $0, %r` into MOV32r0, the pseudo LLVM uses
 for zeroing, where EFLAGS is dead; emission writes it as `xorl %r, %r`, which
 is shorter and which the CPU handles at register renaming. Where the flags are

@@ -162,15 +162,19 @@ func @pressure {
 // 	leaq	(%r8,%r8,2), %r8
 // 	leaq	(%r9,%r9,4), %r9
 // 	addq	%r9, %r8
-// 	imulq	$7, %r10, %r10
+// 	leaq	(%r10,%r10,2), %rsi
+// 	leaq	(%r10,%rsi,2), %r10
 // 	addq	%r10, %r8
-// 	imulq	$11, %r11, %r11
+// 	leaq	(%r11,%r11,4), %rsi
+// 	leaq	(%r11,%rsi,2), %r11
 // 	addq	%r11, %r8
-// 	imulq	$13, %rbx, %rbx
+// 	leaq	(%rbx,%rbx,2), %rsi
+// 	leaq	(%rbx,%rsi,4), %rbx
 // 	addq	%rbx, %r8
 // 	imulq	$17, %rdx, %rdx
 // 	addq	%rdx, %r8
-// 	imulq	$19, %rcx, %rcx
+// 	leaq	(%rcx,%rcx,8), %rdx
+// 	leaq	(%rcx,%rdx,2), %rcx
 // 	addq	%rcx, %r8
 // 	shlq	$32, %rax
 // 	addq	%r8, %rax

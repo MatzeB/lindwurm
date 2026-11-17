@@ -1,0 +1,118 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+
+// The product goes to another register, which holds the partial sum.
+func @different_registers scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [19] %x:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%se:state, %out:x.rax):
+}
+// ```output
+// func @different_registers scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi):
+//     %0:x.gr64[x.rax] = x.LEA64r [(#0,#1,8)] %x:x.gr64, %x:x.gr64
+//     %1:x.gr64[x.rax] = x.LEA64r [(#0,#1,2)] %x:x.gr64, %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %1
+//   ^exit(%se:state, %out:x.rax):
+// }
+// ```
+
+// In place: the partial sum takes the first caller-saved register dead
+// after the multiplication.
+func @in_place scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi, %y:x.rax):
+    %r:x.gr64[x.rdi], %f:x.eflags = x.IMUL64rri32 [37] %x:x.gr64
+    x.RET64
+    > ^exit %s, %r, %y
+  ^exit(%se:state, %out:x.rdi, %out2:x.rax):
+}
+// ```output
+// func @in_place scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %y:x.rax):
+//     %0:x.gr64[x.rcx] = x.LEA64r [(#0,#1,8)] %x:x.gr64, %x:x.gr64
+//     %1:x.gr64[x.rdi] = x.LEA64r [(#0,#1,4)] %x:x.gr64, %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %1, %y
+//   ^exit(%se:state, %out:x.rdi, %out2:x.rax):
+// }
+// ```
+
+// In place, with every caller-saved register live: `imul` stays.
+func @no_scratch scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi, %a:x.rax, %c:x.rcx, %d:x.rdx, %si:x.rsi, %8:x.r8, %9:x.r9, %10:x.r10, %11:x.r11):
+    %r:x.gr64[x.rdi], %f:x.eflags = x.IMUL64rri32 [19] %x:x.gr64
+    x.RET64
+    > ^exit %s, %r, %a, %c, %d, %si, %8, %9, %10, %11
+  ^exit(%se:state, %o0:x.rdi, %o1:x.rax, %o2:x.rcx, %o3:x.rdx, %o4:x.rsi, %o5:x.r8, %o6:x.r9, %o7:x.r10, %o8:x.r11):
+}
+// ```output
+// func @no_scratch scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %a:x.rax, %c:x.rcx, %d:x.rdx, %si:x.rsi, %0:x.r8, %1:x.r9, %2:x.r10, %3:x.r11):
+//     %r:x.gr64[x.rdi], %f:x.eflags = x.IMUL64rri32 [19] %x:x.gr64
+//     x.RET64
+//     > ^exit %s, %r, %a, %c, %d, %si, %0, %1, %2, %3
+//   ^exit(%se:state, %o0:x.rdi, %o1:x.rax, %o2:x.rcx, %o3:x.rdx, %o4:x.rsi, %o5:x.r8, %o6:x.r9, %o7:x.r10, %o8:x.r11):
+// }
+// ```
+
+// The overflow flag is read: `imul` stays.
+func @flags_read scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [19] %x:x.gr64
+    %o:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %r, %o
+  ^exit(%se:state, %out:x.rax, %out2:x.cl):
+}
+// ```output
+// func @flags_read scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi):
+//     %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [19] %x:x.gr64
+//     %o:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %r, %o
+//   ^exit(%se:state, %out:x.rax, %out2:x.cl):
+// }
+// ```
+
+// 17 is 1 + 1 * 16, no LEA factor and no index scale: `imul` stays.
+func @other_factor scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [17] %x:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%se:state, %out:x.rax):
+}
+// ```output
+// func @other_factor scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi):
+//     %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [17] %x:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%se:state, %out:x.rax):
+// }
+// ```
+
+// 32 bits: two `leal`, 13 = 1 + 3 * 4.
+func @narrow scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi<sub_32bit>):
+    %r:x.gr64<sub_32bit>[x.rax], %f:x.eflags = x.IMUL32rri [13] %x:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%se:state, %out:x.rax):
+}
+// ```output
+// func @narrow scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>):
+//     %0:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1,2)] %x:x.gr64, %x:x.gr64
+//     %1:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1,4)] %x:x.gr64, %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %1
+//   ^exit(%se:state, %out:x.rax):
+// }
+// ```

@@ -26,6 +26,11 @@ prove the added local lifetime safe, retaining SETCC+MOVZX otherwise.
 An adjustment of RSP by one slot whose flags nobody reads becomes a push of
 an ARBITRARY register (`pushq %rax`) or a pop into a register dead after
 it, one byte instead of four; with no register dead the ADD stays.
+A multiplication `imul $c, %x, %r` by c = 1 + f * 2**s (f 3, 5 or 9, 2**s
+an index scale: 7, 11, 13, 19, 21, 37, 41, 73) whose flags nobody reads
+becomes `lea (x,x,f-1), t; lea (x,t,2**s), r`, two cycles against three,
+with t being r where r is not x's register, else a caller-saved register
+dead after it; with none dead `imul` stays. CPUs with slow LEAs keep it.
 
 Rewrite matchers query EFLAGS liveness after their instruction on demand,
 pops that of the registers they may write. Each register query caches
@@ -52,13 +57,14 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import StateType, input_state
-from mir.registers import assigned_register, step_backward
+from mir.registers import Register, assigned_register, step_backward
 from mir.stack_model import StackContentsType
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .backedge_shifts import hoist_hot_backedge_shifts
 from .extension import x86_extension_rule
 from .flags import reuse_surviving_comparisons, reuse_surviving_memory_comparisons
+from .gen.features import X86Feature
 from .gen.instructions import (
     I_AVX512_128_SET0,
     I_AVX512_256_SET0,
@@ -70,7 +76,9 @@ from .gen.instructions import (
     I_ADD64rr,
     I_DEC32r,
     I_DEC64r,
+    I_IMUL32rri,
     I_IMUL64r,
+    I_IMUL64rri32,
     I_INC32r,
     I_INC64r,
     I_LEA32r,
@@ -125,6 +133,7 @@ from .operands import (
     MemoryDestinationProperties,
     MemorySourceProperties,
     RelocationType,
+    add_address_op,
     add_reg_op,
     add_reg_res,
     add_state_op,
@@ -511,6 +520,67 @@ def _pop_slot(add: Operation, liveness: RegisterLivenessQuery) -> None:
     value.type._register = register
     stack_pointer = add_reg_res(pop, I_POP64r.RES_RSP)
     _replace_adjustment(add, pop, stack_pointer, state)
+
+
+# Factors 1 + f * 2**s, f a LEA factor (3, 5, 9) and 2**s an index scale,
+# with the index shifts of their two LEAs: `lea (x,x,f-1), t` and `lea
+# (x,t,2**s), r`. 25 (1 + 3 * 8) is 5 * 5 to selection and never reaches
+# here as `imul`.
+_SUM_FACTORS = {
+    1 + (factor << shift): ((factor - 1).bit_length() - 1, shift)
+    for factor in (3, 5, 9)
+    for shift in (1, 2, 3)
+}
+
+
+def _sum_factor(operation: Operation, policy: X86Policy) -> tuple[int, int] | None:
+    """The index shifts of the two LEAs that compute `imul $c, %x, %r` for a
+    factor c of `_SUM_FACTORS`, if its flags are unread and the CPU's LEAs
+    are fast (LLVM's TuningSlowLEA)."""
+    if operation.name not in (I_IMUL64rri32, I_IMUL32rri):
+        return None
+    if X86Feature.TuningSlowLEA in policy.features or operation.results[1].uses:
+        return None
+    return _SUM_FACTORS.get(cast(ImmediateSource2Properties, operation.properties).src2)
+
+
+def _split_multiply(
+    operation: Operation, shifts: tuple[int, int], scratch: Register
+) -> None:
+    """Replace `imul $c, %x, %r` by `lea (x,x,f-1), scratch` and `lea
+    (x,scratch,2**s), r`."""
+    lea = I_LEA64r if operation.name is I_IMUL64rri32 else I_LEA64_32r
+    source = operation.operands[0].value
+    value = source
+    registers = (scratch, assigned_register(operation.results[0]))
+    for shift, register in zip(shifts, registers, strict=True):
+        step = Operation(lea, INVALID_BLOCK, lea.properties_type())
+        add_address_op(step, lea.OP_src, None, source, value, shift)
+        value = add_reg_res(step, lea.RES_dst)
+        assert isinstance(value.type, RegisterClassResult)
+        value.type._register = register
+        insert_before(operation, step)
+    replace_uses_with(operation.results[0], value)
+    invalidate_operation(operation)
+
+
+def _multiply_scratch(
+    operation: Operation, liveness: RegisterLivenessQuery
+) -> Register | None:
+    """A register for the first LEA of `_split_multiply()` that holds
+    nothing the LEAs or later code read: a caller-saved one dead after
+    `imul $c, %x, %x`, as `_pop_slot()` takes."""
+    source = assigned_register(operation.operands[0].value)
+    assert source is not None
+    live = liveness.live_after(operation)
+    return next(
+        (
+            register
+            for register in POP_REGISTERS
+            if not register.register_units & (live | source.register_units)
+        ),
+        None,
+    )
 
 
 def _place_multiply_constant(operation: Operation) -> None:
@@ -980,6 +1050,21 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             if _identity_copy(operation, extensions):
                 replace_uses_with(operation.results[0], operation.operands[0].value)
                 invalidate_operation(operation)
+                continue
+            shifts = _sum_factor(operation, policy)
+            if shifts is not None:
+                scratch = assigned_register(operation.results[0])
+                assert scratch is not None
+                source = assigned_register(operation.operands[0].value)
+                assert source is not None
+                if scratch.register_units & source.register_units:
+                    if pop_liveness is None:
+                        pop_liveness = RegisterLivenessQuery(
+                            function, frozenset(POP_REGISTERS)
+                        )
+                    scratch = _multiply_scratch(operation, pop_liveness)
+                if scratch is not None:
+                    _split_multiply(operation, shifts, scratch)
                 continue
             match = None
             if operation.name in (I_LEA64_32r, I_LEA64r):

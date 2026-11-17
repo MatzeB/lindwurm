@@ -164,7 +164,8 @@ func @odd_and_aligned {
 // odd_and_aligned:
 // 	.cfi_startproc
 // 	movq	8(%rsp), %rax
-// 	imulq	$7, %rax, %rax
+// 	leaq	(%rax,%rax,2), %rcx
+// 	leaq	(%rax,%rcx,2), %rax
 // 	movzbl	16(%rsp), %ecx
 // 	movzwl	18(%rsp), %edx
 // 	leaq	(%rcx,%rdx,2), %rcx

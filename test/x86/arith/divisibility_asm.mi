@@ -1118,7 +1118,8 @@ func @divisible_shared {
 // 	incq	%rax
 // 	imulq	$1227133513, %rax, %rax
 // 	shrq	$33, %rax
-// 	imull	$7, %eax, %eax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %eax
 // 	subl	%eax, %edi
 // 	movl	%edi, (%rsi)
 // 	xorl	%eax, %eax
@@ -1192,7 +1193,8 @@ func @divisible_narrow {
 // 	movzwl	%di, %edi
 // 	imulq	$74899, %rdi, %rax
 // 	shrq	$19, %rax
-// 	imull	$7, %eax, %eax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %eax
 // 	subl	%eax, %edi
 // 	testw	%di, %di
 // 	sete	%al
@@ -1289,7 +1291,8 @@ func @divisible_cross_block {
 // 	incq	%rax
 // 	imulq	$1227133513, %rax, %rax
 // 	shrq	$33, %rax
-// 	imull	$7, %eax, %eax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %eax
 // 	subl	%eax, %edi
 // 	testl	%edi, %edi
 // 	sete	%al
