@@ -695,6 +695,112 @@ def test_pgo_train_may_name_several_workloads(external: Path, tmp_path: Path) ->
     assert alone.pgo_train_tests == (external / "hello.test",)
 
 
+def _training_suite(external: Path, run: str, environment: str) -> bench.Benchmark:
+    """hello.test trained by train.test, which runs in %S/train with `run`
+    as its arguments and `environment` as its BENCH environment, as
+    CPython's training workload does."""
+    (external / "train").mkdir()
+    (external / "train/script.py").write_text("pass\n")
+    (external / "train.test").write_text(
+        'BENCH: skipped = "training workload"\n'
+        f"BENCH: environment = {{ {environment} }}\n"
+        f"RUN: cd %S/train ; %S/hello {run}\n"
+        "VERIFY-EXIT-STATUS\n"
+    )
+    hello = external / "hello.test"
+    hello.write_text('BENCH: pgo_train = "train.test"\n' + hello.read_text())
+    return selected(external)
+
+
+def _training_run(benchmark: bench.Benchmark, run: Path) -> tuple[bench.Benchmark, str]:
+    """The training run of `benchmark` set up in the private runtime copy
+    of the run directory `run`, and what it trains on."""
+    state = run / "state"
+    state.mkdir(parents=True)
+    trains, kind = bench.pgo_external_training(
+        benchmark, "auto", state, run / "runtime"
+    )
+    return trains[0][0], kind
+
+
+def _main_run_fields(train: bench.Benchmark) -> dict[str, object]:
+    """`pgo_run_fields()` as main had it before it named the origin of a
+    private runtime copy: the arguments and environment as they run."""
+    return {
+        "args": train.args,
+        "stdin": bench.hashlib.sha256(
+            bench._input_text(train).encode("utf-8", errors="surrogateescape")
+        ).hexdigest(),
+        "directory": Path(train.runtime_origin or train.run_directory).name,
+        "files": train.runtime_files,
+        "environment_sha256": bench.digest(bench.execution_environment(train)),
+    }
+
+
+def test_pgo_profile_key_names_the_runtime_origin(
+    external: Path, tmp_path: Path
+) -> None:
+    """Two training setups of one workload, in the private runtime copies of
+    two runs, train under one profile key: the paths into the copy, in the
+    arguments and in the environment, are named by the directory copied.
+    The training runs themselves still read their own copies."""
+    benchmark = _training_suite(
+        external,
+        "-S -B %S/train/script.py --input=%S/train/script.py",
+        'PYTHONHOME="%S/home", PYTHONPATH="%S/train"',
+    )
+    origin = str(external / "train")
+    keys, trains = [], []
+    for run in ("run-_7nzsqb_", "run-niu9ftjo"):
+        train, kind = _training_run(benchmark, tmp_path / run)
+        private = str(train.run_directory)
+        assert run in private and train.runtime_origin == origin
+        assert train.args == (
+            "-S",
+            "-B",
+            private + "/script.py",
+            "--input=" + private + "/script.py",
+        )
+        assert dict(train.environment) == {
+            "PYTHONHOME": str(external / "home"),
+            "PYTHONPATH": private,
+        }
+        trains.append(train)
+        keys.append(bench.pgo_profile_key(benchmark, [train], kind, {}))
+    # Main's key differed between the two; now it is one.
+    assert _main_run_fields(trains[0]) != _main_run_fields(trains[1])
+    assert keys[0] == keys[1]
+    assert keys[0]["args"] == (
+        "-S",
+        "-B",
+        origin + "/script.py",
+        "--input=" + origin + "/script.py",
+    )
+    environment = {**bench.execution_environment(trains[0]), "PYTHONPATH": origin}
+    assert keys[0]["environment_sha256"] == bench.digest(environment)
+
+
+def test_pgo_run_fields_without_private_paths_keep_their_key(
+    external: Path, tmp_path: Path
+) -> None:
+    """A training run whose arguments and environment name nothing inside
+    its private copy has the fields it had before, so that the profiles
+    cached under them keep hitting: here options, a path into the build
+    outside the run directory and a home outside it."""
+    benchmark = _training_suite(
+        external, "-n 3 --level=fast %S/hello.ll", 'PYTHONHOME="%S/home"'
+    )
+    train, _ = _training_run(benchmark, tmp_path / "run-a")
+    assert train.runtime_origin == str(external / "train")
+    assert train.args == ("-n", "3", "--level=fast", str(external / "hello.ll"))
+    assert bench.pgo_run_fields(train) == _main_run_fields(train)
+    # A program without a private external copy keeps main's fields too.
+    plain = bench.Benchmark(
+        "SingleSource/x", tmp_path / "x.c", args=("-x", str(tmp_path / "in"))
+    )
+    assert bench.pgo_run_fields(plain) == _main_run_fields(plain)
+
+
 @pytest.mark.parametrize(
     "value",
     [

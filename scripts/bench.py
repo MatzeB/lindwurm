@@ -3466,9 +3466,13 @@ def pgo_external_training(
 
 
 def pgo_run_fields(train: Benchmark) -> dict[str, object]:
-    """A training run as a runtime key names it, without the executable."""
+    """A training run as a runtime key names it, without the executable:
+    the arguments and environment of an external workload name the
+    directory its private runtime copy was made from, not the copy, whose
+    path holds the random name of the run (`origin_paths()`)."""
+    args, environment = origin_paths(train)
     return {
-        "args": train.args,
+        "args": args,
         "stdin": file_hash(train.stdin)
         if train.stdin and not train.numbers
         else hashlib.sha256(
@@ -3476,8 +3480,30 @@ def pgo_run_fields(train: Benchmark) -> dict[str, object]:
         ).hexdigest(),
         "directory": Path(train.runtime_origin or train.run_directory).name,
         "files": train.runtime_files,
-        "environment_sha256": digest(execution_environment(train)),
+        "environment_sha256": digest(environment),
     }
+
+
+def origin_paths(benchmark: Benchmark) -> tuple[tuple[str, ...], dict[str, str]]:
+    """The arguments and execution environment of `benchmark`, with the
+    paths into the private runtime copy of an external workload mapped back
+    to the directory it copies (`runtime_origin`), as `runtime_key()` maps
+    them. Copying mapped every path below that directory into the copy
+    (`remap_external_runtime()`), and mapping it back undoes that; the
+    copy's own spelling and its resolved one both count. Anything else,
+    and every program without a private copy, stays as it is."""
+    environment = execution_environment(benchmark)
+    origin = benchmark.runtime_origin
+    if benchmark.external_build is None or not origin:
+        return benchmark.args, environment
+    directory = benchmark.run_directory
+    replacements = {str(directory): origin, str(directory.resolve()): origin}
+    environment.update(
+        (key, remap_external_word(value, replacements))
+        for key, value in benchmark.environment
+    )
+    args = tuple(remap_external_word(w, replacements) for w in benchmark.args)
+    return args, environment
 
 
 def pgo_trainer(benchmark: Benchmark, lto: str) -> Callable[..., None]:

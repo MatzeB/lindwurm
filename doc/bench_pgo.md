@@ -263,7 +263,12 @@ locks, and the shared default state. `--state` is never needed.
   - the training input: `small`, `same` or `workload`, the arguments, stdin, the
     runtime directory's name and the contents of its files, and the
     environment it runs in, for each of several training runs under
-    `runs`;
+    `runs`. An external training run reads its private runtime copy, below
+    the run's `work/run-*` directory, whose name is random; its arguments
+    and environment name that copy by the directory it copies, as the
+    runtime key of a measurement does (`origin_paths()`). Two runs that
+    train the same program on the same input share the key, and the
+    profile is trained once, not once per run;
   - `setarch -R`;
   - `llvm-profdata`;
   - the harness code of the trainer, `_pgo_train()` or `_pgo_train_runs()`;
