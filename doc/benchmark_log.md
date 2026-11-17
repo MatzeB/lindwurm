@@ -46,6 +46,149 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-17 21:48 UTC — batched OpenSSL fixes timing (adcda928 → b436916c)
+
+Reported 2026-11-17 21:48:09 UTC. Frozen base `adcda928`, new `b436916c`, llc -O3 reference. Intel i5-1340P laptop; LLVM 23.1.0, native AVX2, all 22 OpenSSL workloads in plain and PGO+ThinLTO. No compiler changes.
+
+The new snapshot contains byte extraction as PSHUFB (`29eea72c`, documentation `9ceb686f`), post-scheduling sum reassociation/reload folding (`b2c293a7` and guard `9e80c922`, documentation `03db3754`), and post-allocation multiplication as two LEAs (`35de658a`, documentation `b436916c`). These are measured together; differences cannot be assigned independently to a single fix.
+
+### Protocol
+
+- Same optimized IR per mode for base/new/llc; original pinned clang-trained profile SHA-256 `11aca382b19f6508fd8857b4ea7017b7e9c96491d00136ac95da9ca6fbce55f5` for PGO, no retraining. The suite checkout is `e183c9b1a9adb9c4cb4d71c58ab4d13ea92d8949`. Profile training uses the measured ECDH/modexp/X25519 inputs; this applies equally to all configurations.
+- Pinned perf 7.2.9, P-core 2 (SMT sibling excluded from controller affinity), offsets 0/16/32/48, three repetitions each, cycles/instructions/branch-misses user events. For each workload/configuration, cycles are the mean of the four per-offset repetition medians. Configurations run base, new, llc within each workload. No DynamoRIO run is implied by the perf instruction counter.
+- LLVM-to-assembly builds and initial native committed-reference checks finish before TIMING START. Padded variants are assembled/linked serially before their perf samples, never concurrently with a measurement; that build work does not enter the counters. A campaign-only link cache keys exact ordered assembly contents, compiler/environment/libraries/flags and harness identity; copies of the immutable linked ELF are verified byte for byte and by SHA-256. Completed direct links across different workloads were already byte-identical per configuration. Static instruction statistics are likewise memoized by the exact ordered assembly content, with a separate returned dictionary per result. This avoids repeated parsing and reassembling of all 699 units for every workload/offset; executable bytes, output paths, inputs and perf protocol remain unchanged. Timing refuses LLVM-to-assembly cache misses. Quiet admission precedes fresh perf groups; saved samples from before this campaign are not reused, while valid in-campaign samples can resume. All inputs/artifacts use the shared default state; no --state, GC, remote compilation or origin push.
+- Delta is new/base minus one. Any point slowdown over 1% is flagged, including provisional/noisy cases. The conservative placement envelope is `[min(new offset median)/max(base offset median), max(new offset median)/min(base offset median)]`. It is descriptive, not a statistical confidence interval. Repeat spread is the largest `(max-min)/median` at one offset. Provisional means missing offsets/repetitions, unjudged sibling activity, sibling disturbance >5%, or admission load >1.5. No provisional results are silently removed.
+
+### Suite summary
+
+| Mode | Base/llc GM | New/llc GM | New/base GM | Base/llc sum | New/llc sum | New/base sum | >1% slower | Provisional |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| plain | 1.0220 | 1.0002 | 0.9786 | 1.0222 | 1.0002 | 0.9784 | 0 | 10 |
+| pgo-thin | 1.0194 | 1.0014 | 0.9824 | 1.0208 | 0.9966 | 0.9763 | 0 | 9 |
+
+### Fix-focused observations
+
+- plain AES (six workloads): -5.08% to -4.03% new/base cycles.
+- plain hash-blake2b-512: -6.80% cycles; base/llc 1.0853, new/llc 1.0115. PROVISIONAL: see flags.
+- plain hmac-blake2b-512: -6.54% cycles; base/llc 1.0823, new/llc 1.0115. PROVISIONAL: see flags.
+- plain x25519: -5.81% cycles; base/llc 1.0029, new/llc 0.9446. PROVISIONAL: see flags.
+- plain SHA-256/SHA-512 hash/HMAC controls: -0.15% to -0.04%; every point slowdown over 1% is listed separately.
+- pgo-thin AES (six workloads): -5.35% to -4.38% new/base cycles.
+- pgo-thin hash-blake2b-512: -0.39% cycles; base/llc 1.0116, new/llc 1.0076. PROVISIONAL: see flags.
+- pgo-thin hmac-blake2b-512: -0.39% cycles; base/llc 1.0054, new/llc 1.0014. PROVISIONAL: see flags.
+- pgo-thin x25519: -5.10% cycles; base/llc 1.0490, new/llc 0.9955. PROVISIONAL: see flags.
+- pgo-thin SHA-256/SHA-512 hash/HMAC controls: -0.48% to +0.11%; every point slowdown over 1% is listed separately.
+
+The plain BLAKE2b benefit must not be assumed for PGO: the PGO results are reported independently. These are combined-fix whole-workload measurements, without new per-function attribution or a claim that instruction-count savings imply equal cycle savings.
+
+### Per-workload cycles
+
+| Mode | Workload | Base cycles | New cycles | llc cycles | Base/llc | New/llc | New cycles delta | New/base envelope | Flags |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| plain | openssl/aes-128-cbc | 2,713,866,032 | 2,604,605,099 | 2,532,434,135 | 1.0716 | 1.0285 | -109,260,933 (-4.03%) | 0.9591–0.9605 | PROVISIONAL; llc: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/aes-128-ctr | 2,584,942,562 | 2,453,752,064 | 2,458,831,352 | 1.0513 | 0.9979 | -131,190,498 (-5.08%) | 0.9487–0.9500 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/aes-128-gcm | 4,494,879,970 | 4,304,018,154 | 4,243,373,998 | 1.0593 | 1.0143 | -190,861,816 (-4.25%) | 0.9571–0.9584 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/aes-256-cbc | 3,755,652,414 | 3,590,671,544 | 3,545,298,159 | 1.0593 | 1.0128 | -164,980,870 (-4.39%) | 0.9555–0.9567 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/aes-256-ctr | 3,625,937,981 | 3,452,845,772 | 3,476,738,614 | 1.0429 | 0.9931 | -173,092,209 (-4.77%) | 0.9518–0.9528 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/aes-256-gcm | 5,659,155,794 | 5,418,321,658 | 5,383,166,348 | 1.0513 | 1.0065 | -240,834,135 (-4.26%) | 0.9569–0.9581 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/chacha20-poly1305 | 1,066,746,396 | 1,066,441,814 | 1,116,980,746 | 0.9550 | 0.9548 | -304,582 (-0.03%) | 0.9976–1.0014 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/ecdh | 6,518,259,227 | 6,510,699,393 | 6,473,432,501 | 1.0069 | 1.0058 | -7,559,834 (-0.12%) | 0.9873–1.0106 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/ecdsa | 2,075,120,698 | 2,070,871,982 | 2,099,412,882 | 0.9884 | 0.9864 | -4,248,716 (-0.20%) | 0.9885–1.0073 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hash-blake2b-512 | 466,947,045 | 435,172,698 | 430,236,708 | 1.0853 | 1.0115 | -31,774,347 (-6.80%) | 0.9293–0.9376 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hash-sha1 | 608,852,724 | 608,064,841 | 535,848,692 | 1.1362 | 1.1348 | -787,883 (-0.13%) | 0.9955–1.0012 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hash-sha256 | 1,163,396,978 | 1,161,642,151 | 1,257,420,055 | 0.9252 | 0.9238 | -1,754,826 (-0.15%) | 0.9973–0.9997 | PROVISIONAL; base: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hash-sha3-256 | 856,022,322 | 857,343,235 | 894,959,507 | 0.9565 | 0.9580 | +1,320,913 (+0.15%) | 0.9794–1.0152 | PROVISIONAL; base: sibling disturbance >5%; new: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hash-sha512 | 762,432,782 | 762,152,694 | 752,439,004 | 1.0133 | 1.0129 | -280,088 (-0.04%) | 0.9957–1.0022 | PROVISIONAL; new: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hmac-blake2b-512 | 466,995,326 | 436,441,843 | 431,484,529 | 1.0823 | 1.0115 | -30,553,483 (-6.54%) | 0.9314–0.9371 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hmac-sha1 | 609,797,454 | 610,288,932 | 537,192,710 | 1.1352 | 1.1361 | +491,478 (+0.08%) | 0.9967–1.0032 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hmac-sha256 | 1,163,997,582 | 1,162,482,022 | 1,257,287,054 | 0.9258 | 0.9246 | -1,515,560 (-0.13%) | 0.9971–1.0003 | PROVISIONAL; base: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hmac-sha3-256 | 848,051,501 | 848,175,640 | 878,233,836 | 0.9656 | 0.9658 | +124,140 (+0.01%) | 0.9979–1.0023 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/hmac-sha512 | 763,254,176 | 762,204,592 | 752,706,559 | 1.0140 | 1.0126 | -1,049,584 (-0.14%) | 0.9956–1.0013 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/modexp | 6,078,840,124 | 6,078,219,917 | 6,092,800,334 | 0.9977 | 0.9976 | -620,207 (-0.01%) | 0.9979–1.0020 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/rsa | 4,227,844,083 | 4,243,396,646 | 4,253,140,152 | 0.9941 | 0.9977 | +15,552,563 (+0.37%) | 0.9997–1.0136 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| plain | openssl/x25519 | 469,164,996 | 441,907,546 | 467,812,252 | 1.0029 | 0.9446 | -27,257,450 (-5.81%) | 0.9367–0.9458 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-128-cbc | 2,672,541,052 | 2,535,934,608 | 2,497,686,544 | 1.0700 | 1.0153 | -136,606,443 (-5.11%) | 0.9480–0.9496 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-128-ctr | 2,577,387,724 | 2,439,548,307 | 2,370,264,049 | 1.0874 | 1.0292 | -137,839,416 (-5.35%) | 0.9459–0.9477 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-128-gcm | 4,452,063,995 | 4,253,543,106 | 4,219,054,528 | 1.0552 | 1.0082 | -198,520,889 (-4.46%) | 0.9549–0.9558 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-256-cbc | 3,710,813,178 | 3,527,381,965 | 3,509,314,794 | 1.0574 | 1.0051 | -183,431,214 (-4.94%) | 0.9500–0.9511 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-256-ctr | 3,626,419,738 | 3,433,721,042 | 3,389,202,267 | 1.0700 | 1.0131 | -192,698,696 (-5.31%) | 0.9463–0.9476 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/aes-256-gcm | 5,614,299,027 | 5,368,396,280 | 5,359,130,927 | 1.0476 | 1.0017 | -245,902,747 (-4.38%) | 0.9558–0.9565 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/chacha20-poly1305 | 1,070,451,435 | 1,070,936,604 | 1,178,839,690 | 0.9081 | 0.9085 | +485,169 (+0.05%) | 0.9977–1.0036 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/ecdh | 5,265,877,028 | 5,247,006,344 | 5,216,993,705 | 1.0094 | 1.0058 | -18,870,684 (-0.36%) | 0.9944–0.9987 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/ecdsa | 1,765,458,675 | 1,763,600,103 | 1,815,996,538 | 0.9722 | 0.9711 | -1,858,572 (-0.11%) | 0.9960–1.0013 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hash-blake2b-512 | 435,205,942 | 433,502,289 | 430,218,002 | 1.0116 | 1.0076 | -1,703,653 (-0.39%) | 0.9915–1.0008 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hash-sha1 | 613,168,156 | 607,555,839 | 568,422,287 | 1.0787 | 1.0688 | -5,612,318 (-0.92%) | 0.9861–0.9937 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hash-sha256 | 1,165,016,625 | 1,166,306,414 | 1,248,025,861 | 0.9335 | 0.9345 | +1,289,788 (+0.11%) | 0.9995–1.0026 | PROVISIONAL; base: sibling disturbance >5%; new: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hash-sha3-256 | 797,371,362 | 799,028,988 | 758,642,729 | 1.0510 | 1.0532 | +1,657,626 (+0.21%) | 1.0010–1.0031 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hash-sha512 | 762,484,141 | 758,855,296 | 749,472,022 | 1.0174 | 1.0125 | -3,628,846 (-0.48%) | 0.9930–0.9975 | PROVISIONAL; base: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hmac-blake2b-512 | 435,669,012 | 433,953,304 | 433,332,680 | 1.0054 | 1.0014 | -1,715,708 (-0.39%) | 0.9912–1.0007 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hmac-sha1 | 613,300,094 | 607,717,263 | 567,838,664 | 1.0801 | 1.0702 | -5,582,831 (-0.91%) | 0.9841–0.9963 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hmac-sha256 | 1,164,819,660 | 1,165,844,889 | 1,249,822,488 | 0.9320 | 0.9328 | +1,025,230 (+0.09%) | 0.9982–1.0027 | PROVISIONAL; new: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hmac-sha3-256 | 798,887,426 | 798,601,565 | 758,501,775 | 1.0532 | 1.0529 | -285,861 (-0.04%) | 0.9962–1.0035 | PROVISIONAL; base: sibling disturbance >5%; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/hmac-sha512 | 762,108,060 | 759,490,560 | 749,227,082 | 1.0172 | 1.0137 | -2,617,499 (-0.34%) | 0.9945–0.9987 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/modexp | 6,057,968,754 | 6,056,549,183 | 6,179,505,632 | 0.9803 | 0.9801 | -1,419,571 (-0.02%) | 0.9992–1.0004 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/rsa | 4,187,552,773 | 4,185,913,775 | 4,324,508,476 | 0.9683 | 0.9680 | -1,638,998 (-0.04%) | 0.9955–1.0040 | sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+| pgo-thin | openssl/x25519 | 467,914,803 | 444,057,169 | 446,072,851 | 1.0490 | 0.9955 | -23,857,634 (-5.10%) | 0.9459–0.9506 | PROVISIONAL; base: sibling activity unknown; new: sibling activity unknown; llc: sibling activity unknown; sampled placement 0/16/32/48; layout sensitivity unknown/moving |
+
+### Repetition spread and sibling disturbance
+
+Percentages are base / new / llc, retaining every configuration. Full per-offset raw samples and loads are in *-perf-audit.json.
+
+| Mode | Workload | Worst repetition spread | Worst sibling activity |
+|---|---|---|---|
+| plain | openssl/aes-128-cbc | 0.53% / 0.12% / 0.23% | 2.56% / 0.00% / 5.56% |
+| plain | openssl/aes-128-ctr | 0.18% / 0.10% / 0.12% | 0.00% / 1.45% / 1.45% |
+| plain | openssl/aes-128-gcm | 0.09% / 0.08% / 0.06% | 0.00% / 0.85% / 0.86% |
+| plain | openssl/aes-256-cbc | 0.09% / 0.11% / 0.08% | 0.96% / 1.01% / 0.00% |
+| plain | openssl/aes-256-ctr | 0.18% / 0.08% / 0.11% | 1.00% / 1.05% / 1.04% |
+| plain | openssl/aes-256-gcm | 0.06% / 0.07% / 0.09% | 1.29% / 0.68% / 0.68% |
+| plain | openssl/chacha20-poly1305 | 0.25% / 0.32% / 0.54% | 0.00% / 3.03% / 3.03% |
+| plain | openssl/ecdh | 0.37% / 0.25% / 0.13% | 0.57% / 0.57% / 0.58% |
+| plain | openssl/ecdsa | 0.53% / 0.50% / 0.18% | 1.75% / 1.75% / 1.69% |
+| plain | openssl/hash-blake2b-512 | 0.53% / 1.09% / 0.55% | 0.00% / 0.00% / 0.00% |
+| plain | openssl/hash-sha1 | 0.61% / 0.55% / 0.42% | 0.00% / 5.00% / 0.00% |
+| plain | openssl/hash-sha256 | 7.41% / 0.19% / 0.24% | 8.33% / 2.94% / 2.70% |
+| plain | openssl/hash-sha3-256 | 0.58% / 1.01% / 0.54% | 7.69% / 7.69% / 0.00% |
+| plain | openssl/hash-sha512 | 0.37% / 1.66% / 0.40% | 4.17% / 9.09% / 0.00% |
+| plain | openssl/hmac-blake2b-512 | 0.62% / 0.74% / 0.66% | 0.00% / 0.00% / 0.00% |
+| plain | openssl/hmac-sha1 | 0.43% / 0.50% / 0.37% | 0.00% / 4.76% / 0.00% |
+| plain | openssl/hmac-sha256 | 5.25% / 0.53% / 0.42% | 5.88% / 3.03% / 0.00% |
+| plain | openssl/hmac-sha3-256 | 0.45% / 0.43% / 0.35% | 3.85% / 0.00% / 3.85% |
+| plain | openssl/hmac-sha512 | 0.38% / 0.28% / 0.31% | 0.00% / 4.55% / 0.00% |
+| plain | openssl/modexp | 0.41% / 0.11% / 0.06% | 1.22% / 0.61% / 0.61% |
+| plain | openssl/rsa | 0.45% / 1.53% / 7.33% | 0.87% / 4.27% / 0.81% |
+| plain | openssl/x25519 | 0.60% / 0.51% / 0.55% | 0.00% / 0.00% / 0.00% |
+| pgo-thin | openssl/aes-128-cbc | 0.20% / 0.15% / 0.15% | 1.28% / 1.41% / 1.41% |
+| pgo-thin | openssl/aes-128-ctr | 0.22% / 0.19% / 0.19% | 1.39% / 0.00% / 1.49% |
+| pgo-thin | openssl/aes-128-gcm | 0.10% / 1.60% / 0.07% | 0.00% / 1.69% / 0.86% |
+| pgo-thin | openssl/aes-256-cbc | 0.14% / 0.14% / 0.15% | 0.98% / 1.00% / 1.03% |
+| pgo-thin | openssl/aes-256-ctr | 0.12% / 0.09% / 0.08% | 0.00% / 1.05% / 1.06% |
+| pgo-thin | openssl/aes-256-gcm | 0.08% / 0.07% / 0.08% | 0.00% / 0.68% / 0.68% |
+| pgo-thin | openssl/chacha20-poly1305 | 0.23% / 0.24% / 1.07% | 0.00% / 3.12% / 0.00% |
+| pgo-thin | openssl/ecdh | 0.26% / 0.08% / 0.13% | 0.71% / 0.70% / 0.70% |
+| pgo-thin | openssl/ecdsa | 0.38% / 0.70% / 2.34% | 0.00% / 2.00% / 3.92% |
+| pgo-thin | openssl/hash-blake2b-512 | 0.61% / 2.75% / 6.38% | 0.00% / 0.00% / 0.00% |
+| pgo-thin | openssl/hash-sha1 | 1.88% / 1.09% / 7.50% | 0.00% / 0.00% / 0.00% |
+| pgo-thin | openssl/hash-sha256 | 0.36% / 3.90% / 0.27% | 5.71% / 5.88% / 2.78% |
+| pgo-thin | openssl/hash-sha3-256 | 0.37% / 1.83% / 0.57% | 4.17% / 4.17% / 4.35% |
+| pgo-thin | openssl/hash-sha512 | 6.05% / 0.09% / 0.42% | 8.33% / 0.00% / 4.35% |
+| pgo-thin | openssl/hmac-blake2b-512 | 0.98% / 0.93% / 1.02% | 0.00% / 0.00% / 0.00% |
+| pgo-thin | openssl/hmac-sha1 | 1.13% / 0.30% / 0.59% | 5.00% / 0.00% / 0.00% |
+| pgo-thin | openssl/hmac-sha256 | 1.13% / 4.00% / 1.33% | 2.94% / 8.33% / 2.86% |
+| pgo-thin | openssl/hmac-sha3-256 | 5.66% / 0.65% / 0.40% | 8.33% / 4.00% / 4.55% |
+| pgo-thin | openssl/hmac-sha512 | 0.75% / 0.38% / 0.37% | 4.55% / 0.00% / 4.17% |
+| pgo-thin | openssl/modexp | 0.10% / 0.14% / 0.06% | 0.61% / 0.62% / 0.61% |
+| pgo-thin | openssl/rsa | 0.06% / 0.12% / 0.08% | 0.87% / 0.86% / 0.85% |
+| pgo-thin | openssl/x25519 | 0.48% / 0.52% / 0.64% | 0.00% / 0.00% / 0.00% |
+
+### Slowdowns over 1%
+
+None in the point estimates.
+
+### Scope and artifacts
+
+Only the requested OpenSSL batch is included. Optional zstd/zlib/CPython follow-ups were not silently substituted for completing this matrix. commands.json records exact invocations; campaign.json, state.json, per-mode preparation/native checks, IR/assembly identities and raw perf audit files retain provenance. No runtime or compiler changes were made to obtain these timings.
+
 ## 2026-11-17 20:30 UTC: multiply by 19 as two LEAs, after allocation (`3e2a6e22`)
 
 `imul $c` by c = 1 + f * 2**s (7, 11, 13, 19, 21, 37, 41, 73) becomes two
