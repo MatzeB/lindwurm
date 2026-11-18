@@ -246,8 +246,8 @@ It implies --profile unless --no-run. `--include-padding` counts the padding
 too.
 
 `--html PATH` writes the same results as an HTML page of two tables: per
-build mode and suite the geometric means of the other configurations'
-cycles, Ir and instructions relative to the first one's, then every
+suite a chart of the geometric means of the other configurations' cycles
+and Ir relative to the first one's, a bar per build mode, then every
 workload with those ratios as mini-bars, flags for what stands out, and each
 configuration's counters, static counts, code sizes and compile time. Both
 list the benchmarks of all suites together, the suite (`llvm` for
@@ -7096,12 +7096,12 @@ def _ratio_meta(table: WorkloadTable, configs: list[Config]) -> dict[str, object
 
 
 def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, object]:
-    """The page's first table: per mode and suite the geometric means of
-    the ratios to the base, cycles first, the number of workloads, and how
-    many of them the flags call slower or faster, with the total over all
-    suites below."""
+    """The page's first table, drawn as a chart: per suite, in order of
+    name, the geometric means of the cycles and Ir ratios to the base, a
+    bar per build mode and a panel per counter, the bars growing from 1.
+    The editor shows it as a table too, with a total over all suites."""
     base = configs[0].label
-    others = list(enumerate(configs[1:], start=1))
+    events = [event for event in table.ratios if event in ("cycles", "Ir")]
     columns: list[dict[str, object]] = [
         {
             "id": f"g{k}_{event}",
@@ -7111,60 +7111,32 @@ def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, obj
             "format": RATIO_FORMAT,
             "render": _ratio_bar(0.1),
         }
-        for event in table.ratios
-        for k, other in others
+        for event in events
+        for k, other in enumerate(configs[1:], start=1)
     ]
-    columns.append(
-        {
-            "id": "workloads",
-            "source": "benchmark",
-            "label": "workloads",
-            "agg": "count",
-            "format": HTML_COUNT_FORMAT,
-        }
-    )
-    if table.ratios:
-        for k, other in others:
-            against = f" vs {other.label}" if len(others) > 1 else ""
-            columns += [
-                {
-                    "id": f"{side}{k}",
-                    "label": f"{base} {side}{against}",
-                    "agg": "sum",
-                    "format": HTML_COUNT_FORMAT,
-                }
-                for side in ("slower", "faster")
-            ]
-    columns.append({"id": "failed", "agg": "sum", "format": HTML_COUNT_FORMAT})
-    groups = {(row["mode"], row["suite"]) for row in table.rows}
+    suites = {row["suite"] for row in table.rows}
     return {
         "title": f"per suite: geometric means of the ratios to {base}",
         "data": {"rows": table.rows},
         "meta": _ratio_meta(table, configs),
         "view": {
-            "pivotRows": [
-                *([{"field": "mode"}] if len(table.modes) > 1 else []),
-                {"field": "suite", "sort": "asc"},
-            ],
+            "pivotRows": [{"field": "suite", "sort": "asc"}],
+            "pivotColumns": [{"field": "mode"}],
             "columns": columns,
             "showSummary": True,
         },
         "display": {
+            "as": "chart",
             "frameless": True,
             "header": "plain",
-            # For the editor's Chart: the ratios as bars that grow from 1
-            # either way, a panel each; the counts only in the hover readout.
             "chart": {
                 "baseline": 1,
                 "symmetric": True,
-                "marks": {
-                    str(column["id"]): "none"
-                    for column in columns
-                    if column["agg"] != "geomean"
-                },
+                "colors": "series",
+                "barOrder": table.modes,
             },
         },
-        "height": min(1000, 110 + 30 * (len(groups) + 1)),
+        "height": min(1600, 120 + len(suites) * (10 + 18 * len(table.modes))),
     }
 
 
@@ -7334,11 +7306,9 @@ def write_html_report(
         (
             summary_bundle(table, configs),
             "Ratios are another configuration's count over "
-            f"{base}'s: above 1, green, {base} counts less. Slower and "
-            f"faster count the workloads whose ratio is more than "
-            f"{FLAG_MARGIN:.0%} from 1"
-            + (f" in {table.ratios[0]}" if table.ratios else "")
-            + "; Total is over all workloads.",
+            f"{base}'s: a bar to the right of 1, {base} counts less. "
+            + ("One bar per build mode. " if len(table.modes) > 1 else "")
+            + "Edit shows the same numbers as a table, with a total.",
         ),
         (
             workloads_bundle(table, configs),

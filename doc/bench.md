@@ -1558,11 +1558,11 @@ names (`external_suites`), `--lto` and `--pgo` record of the run. `--html
 PATH` shows the same results as a page of exactly two Pivoette tables
 (`<pivoette-table>`, each with a `<pivoette-editor>` below it):
 
-- per build mode and suite, the geometric means of each other
-  configuration's ratios to the first one's counts (other/first), cycles,
-  then Ir, then perf's instructions; the number of workloads; how many the
-  flags below call slower and faster; how many failed; and a Total row over
-  all workloads (`summary_bundle()`);
+- per suite, in order of name, the geometric means of each other
+  configuration's cycles and Ir ratios to the first one's (other/first),
+  drawn as a chart: a bar per build mode, a panel for cycles and one for
+  Ir, the bars growing from 1 (`summary_bundle()`); the editor shows the
+  same numbers as a table, with a total over all suites;
 - every workload, one row per mode and workload (`workloads_bundle()`):
   mode, suite and name as an index, then the cycles and Ir ratios, a column
   of flags, the instructions ratio, and per configuration the counters, the
@@ -1587,8 +1587,7 @@ or in the first counter with a ratio where none has cycles; whether cycles
 and Ir moved apart, each by more than 1%; whether the cycles of a
 configuration's repetitions range over more than 1% of their mean (noisy);
 whether a run was disturbed; whether a configuration failed. A chip's
-tooltip says why, with the workload's own numbers. The summary's slower and
-faster count the same flags. The workload table starts in the order of the
+tooltip says why, with the workload's own numbers. The workload table starts in the order of the
 rows: the modes as they first appear, the suites by name, in each the worst
 ratio for the first configuration first and workloads without one last. A
 click on a header sorts by it, and the flags column sorts by the number of
@@ -1598,9 +1597,7 @@ The editor opens on demand: each table reads as a plain table until its
 Edit button is pressed, which shows the panel and turns on the table's own
 controls. There the reader filters suites or modes, removes and adds
 columns, pivots the workload table (and lists the summary's source rows),
-and switches either table to a chart. The summary carries what a chart of
-it needs: bars that grow from 1 either way, a panel per counter, and its
-counts only in the hover readout.
+and switches between table and chart.
 
 Count columns use comma thousands separators through Pivoette's integer
 formatter with the `en-US` locale; counters are shown in millions, scaled by
@@ -1657,8 +1654,9 @@ no toolchain and takes no benchmark names, and it always inlines the library
 the configurations in the order they first appear, the first file's first
 configuration being the base. A file's build mode comes from its `lto` and
 `pgo` records (`build_mode()`): `plain`, `ThinLTO`, `FullLTO`, `PGO`,
-`PGO+ThinLTO`. Results of different modes stay apart, and with more than one
-mode the mode is the outer index of both tables. Results of the same mode,
+`PGO+ThinLTO`. Results of different modes stay apart: the summary draws a
+bar per mode, and with more than one mode the mode is the outer index of
+the workload table. Results of the same mode,
 benchmark and configuration combine: a counter takes the value of the later
 file, static counts, code sizes and instruction classes come from the later
 file that has them, and the first failure stays. A plain and a PGO+ThinLTO

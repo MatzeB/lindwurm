@@ -114,27 +114,22 @@ def test_workload_table() -> None:
 
 
 def test_summary_and_workload_bundles() -> None:
-    """Two tables: per suite the geometric means, cycles before Ir before
-    the rest, and every workload, its ratios as mini-bars and flags."""
+    """Two tables: per suite the geometric means of cycles and Ir, as a
+    chart, and every workload, its ratios as mini-bars and flags."""
     table, configs = _table()
     summary = bench.summary_bundle(table, configs)
+    # A chart: suites by name, a bar per mode, a panel for cycles and Ir.
+    assert summary["display"]["as"] == "chart"
     assert summary["view"]["pivotRows"] == [{"field": "suite", "sort": "asc"}]
+    assert summary["view"]["pivotColumns"] == [{"field": "mode"}]
     columns = summary["view"]["columns"]
-    assert [(c["id"], c.get("source"), c["agg"]) for c in columns] == [
+    assert [(c["id"], c["source"], c["agg"]) for c in columns] == [
         ("g1_cycles", "r1_cycles", "geomean"),
         ("g1_Ir", "r1_Ir", "geomean"),
-        ("g1_instructions", "r1_instructions", "geomean"),
-        ("workloads", "benchmark", "count"),
-        ("slower1", None, "sum"),
-        ("faster1", None, "sum"),
-        ("failed", None, "sum"),
     ]
     assert columns[0]["label"] == "cycles llc/llpc"
-    assert columns[0]["render"]["fnName"] == "bar"
-    assert summary["view"]["showSummary"] is True
-    assert summary["display"]["chart"]["marks"] == dict.fromkeys(
-        ["workloads", "slower1", "faster1", "failed"], "none"
-    )
+    assert summary["display"]["chart"]["baseline"] == 1
+    assert summary["display"]["chart"]["barOrder"] == ["plain"]
     workloads = bench.workloads_bundle(table, configs)
     ids = [column["id"] for column in workloads["view"]["columns"]]
     assert ids[:6] == [
@@ -184,8 +179,10 @@ def test_modes_stay_apart(tmp_path: Path) -> None:
     )
     assert table.modes == ["plain", "PGO+ThinLTO"]
     assert [row["mode"] for row in table.rows] == ["plain"] * 2 + ["PGO+ThinLTO"] * 2
+    # In the summary, a bar per mode rather than a row.
     summary = bench.summary_bundle(table, saved.configs)
-    assert summary["view"]["pivotRows"][0] == {"field": "mode"}
+    assert summary["view"]["pivotColumns"] == [{"field": "mode"}]
+    assert summary["display"]["chart"]["barOrder"] == ["plain", "PGO+ThinLTO"]
     workloads = bench.workloads_bundle(table, saved.configs)
     assert workloads["view"]["columns"][0] == {"id": "mode"}
     assert workloads["display"]["indexColumns"] == 3
