@@ -1685,7 +1685,8 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   priority is needed (doc/scheduling.md, "Loop-carried values").
   `--carried-readers-unreached` (off) leaves such a reader to the walk's
   own order where, put first, it would leave more values waiting than a
-  register bank holds. Left: cycles, then the default.
+  register bank holds. Measured (benchmark log, 2026-11-18): only SHA-1
+  changes. Left: make it the default, or the rule.
 - **BLAKE2b cycles.** Reassociation after scheduling
   (`ir_transform/reassociate.py`) and reloads read by the LEA they feed after
   allocation (`_fold_allocated_reloads()`) take the hand edits' shapes; their

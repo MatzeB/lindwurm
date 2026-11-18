@@ -723,8 +723,10 @@ costs SHA-256 and SHA-512 5-7%. The cause is the rule for loop-carried
 values: the last round's sum reads the old hash word, and that reader went
 first in the walk and took the whole message schedule with it
 (scheduling.md, "Loop-carried values"). `--carried-readers-unreached`
-gives llc's order with the normal operand order; it is off until its
-ledger. Numbers: the openssl entries of 2026-11-17 in the
+gives llc's order with the normal operand order and makes SHA-1 faster
+than llc; its ledger changes no other benchmark, and it stays off until
+it is reviewed. Numbers: the openssl entries of 2026-11-17 and the
+SHA-1 scheduler entry of 2026-11-18 in the
 [benchmark log](benchmark_log.md).
 
 ## Frame and stack placement

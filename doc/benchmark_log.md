@@ -46,6 +46,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 02:35 UTC — SHA-1: leave a reached carried reader in place
+
+Branch `fable52_sha1_sched` at `37b4c82c` with `--carried-readers-unreached`
+against main `b6dfe70e` (frozen worktree), llc -O3 23.1.0 as reference.
+Native AVX2, i5-1340P. The option leaves a loop-carried reader where the
+walk reaches it anyway, if putting it first would leave more values
+waiting than a register bank holds (doc/scheduling.md, "Loop-carried
+values").
+
+Counts (DynamoRIO, executed instructions of the main image):
+
+- OpenSSL plain: hash-sha1 2357.4M → 2168.7M (-8.0%),
+  `sha1_block_data_order` -8.06%, stack accesses -0.93%; hmac-sha1 the
+  same. Every other workload -465 instructions, SHA-1 at startup.
+- OpenSSL PGO+ThinLTO: hash-sha1 2353.6M → 2160.9M (-8.2%), the
+  function -8.23%, stack -0.93%; hmac-sha1 the same.
+- Default set (126), zstd, zlib, CPython: identical.
+
+Cycles: user-space `cpu_core/cycles`, P-core 2, one code position, five
+interleaved rounds, medians (spread ≤ 0.3%), outputs checked:
+
+| workload | main | option | llc |
+|---|---|---|---|
+| plain hash-sha1 | 607.6M | 502.4M (-17.3%) | 535.3M |
+| plain hmac-sha1 | 608.2M | 502.9M (-17.3%) | 535.8M |
+| plain hash-sha256 | 1160.2M | 1160.4M | 1257.1M |
+| plain hash-sha512 | 760.7M | 760.3M | 750.7M |
+| PGO hash-sha1 | 606.3M | 500.6M (-17.4%) | 565.8M |
+| PGO hmac-sha1 | 606.7M | 502.0M (-17.3%) | 566.2M |
+| PGO hash-sha256 | 1162.5M | 1163.3M | 1246.9M |
+| PGO hash-sha512 | 757.7M | 757.5M | 747.8M |
+
+SHA-1 is 6% (plain) and 11% (PGO) faster than llc with the option.
+Report: `~/bench_reports_keep/fable52_sha1_sched/report.md`.
+
 ## 2026-11-17 21:48 UTC — batched OpenSSL fixes timing (adcda928 → b436916c)
 
 Reported 2026-11-17 21:48:09 UTC. Frozen base `adcda928`, new `b436916c`, llc -O3 reference. Intel i5-1340P laptop; LLVM 23.1.0, native AVX2, all 22 OpenSSL workloads in plain and PGO+ThinLTO. No compiler changes.
