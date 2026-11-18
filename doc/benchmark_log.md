@@ -46,6 +46,236 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 09:17 UTC — final AES OpenSSL confirmation (049552da vs bd3f4017)
+
+Reported 2026-11-18 09:17:18 UTC. Frozen llpc `049552daadab1f381ef414763dcead1b0903e55a` versus llc -O3, compared with the preceding `bd3f4017` report. This includes AES last-round byte extraction (`5b6ce61b`); the unread-out-first allocator experiment is off. Intel i5-1340P laptop, LLVM 23.1.0, native AVX2, portable no-asm OpenSSL 4.1.0. All 22 workloads, plain and pinned-profile PGO+ThinLTO.
+
+### Protocol
+
+- Original profile SHA-256 `11aca382b19f6508fd8857b4ea7017b7e9c96491d00136ac95da9ca6fbce55f5`, applied to both compilers, no retraining. Suite checkout `e183c9b1a9adb9c4cb4d71c58ab4d13ea92d8949`; IR hashes are compared across compilers and against the preceding report. The clang training includes measured ECDH/modexp/X25519 inputs, equally for both configurations.
+- Fresh llpc cycles: pinned perf 7.2.9, P-core 2, offsets 0/16/32/48, three repetitions each, cycles/instructions/branch-misses user events. The point estimate is the mean of the four offset medians. Quiet admission precedes sampling; controller excludes CPU2 and its SMT sibling. Builds, native checks, counting, padded-image prewarming and the build-only cache control finish before coordinated TIMING START. Compiler, assembler and native-link guards reject such work during timing.
+- llc samples are reused only after verifying the old executable against its recorded SHA, matching the new complete ELF SHA, and finding the exact saved measurement in the current cache entry keyed by runtime inputs/environment, executable, perf, CPU/machine/kernel and protocol. Otherwise llc is fresh. Reused provisional flags remain. No private campaign ELF cache: the run uses main’s object, linked-image and link-once caches.
+- DynamoRIO Ir includes shared-library executions; instruction classes and explicit stack accesses cover the main executable. Stack totals count RSP/RBP-based load/store/RMW/unknown operands, excluding LEA, prefetch, padding and implicit push/pop/call/ret traffic. RBP-relative does not prove frame-pointer/spill use. Static instruction counts classify emitted assembly, without assembler/linker-inserted padding. The executable is shared across workloads: do not sum its static size across inputs. stack_classes.csv and results.json retain separate RSP/RBP classes.
+- Delta is 049552da/bd3f4017 minus one, separately for raw cycles and Ir. Both >1% point slowdowns versus llc and >1% versus bd3f4017 are listed even if provisional. All workloads remain layout sensitivity unknown/moving; offsets are sampled placement, not proof of invariance. The conservative comparison envelope is min(new offset median)/max(old offset median) to max(new)/min(old), not a confidence interval.
+- Provisional retains missing offsets/repetitions, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Repeat spread is the worst (max-min)/median at one offset. Historical and current flags are distinguished. Cross-window cycle deltas can contain machine variation; unchanged instructions do not establish unchanged placement or cycle cost. No provisional rows are silently dropped.
+
+### plain
+
+All 22 workloads pass for both compilers. Cycles llpc/llc GM **0.9771**, sum **0.9875**; Ir GM **0.9691**, sum **0.9823**. Versus bd3f4017, llpc cycles GM **-0.64%**, sum **-0.89%**. Provisional current comparisons: 10/22; historical: 7/22. All 88 llpc offset groups are fresh; llc reuse: 88/88.
+
+| Workload | bd3 cycles/llc | 049 cycles/llc | Δ cycles vs bd3 | 049 Ir/llc | Δ Ir vs bd3 | Flags |
+|---|---:|---:|---:|---:|---:|---|
+| aes-128-cbc | 1.0286 | 0.9920 | -3.56% | 1.0252 | -1.71% | PROVISIONAL; sampled placement; layout unknown/moving; llc: sibling disturbance >5%; bd3 PROVISIONAL |
+| aes-128-ctr | 0.9981 | 0.9744 | -2.37% | 1.0201 | -1.12% | sampled placement; layout unknown/moving |
+| aes-128-gcm | 1.0144 | 0.9967 | -1.75% | 0.9578 | -0.66% | sampled placement; layout unknown/moving |
+| aes-256-cbc | 1.0130 | 0.9889 | -2.39% | 1.0246 | -1.37% | sampled placement; layout unknown/moving |
+| aes-256-ctr | 0.9937 | 0.9765 | -1.72% | 1.0205 | -0.93% | sampled placement; layout unknown/moving |
+| aes-256-gcm | 1.0067 | 0.9923 | -1.44% | 0.9645 | -0.59% | sampled placement; layout unknown/moving |
+| chacha20-poly1305 | 0.9554 | 0.9563 | +0.09% | 0.8350 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5% |
+| ecdh | 1.0065 | 1.0105 | +0.40% | 0.9879 | -0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| ecdsa | 0.9858 | 0.9872 | +0.14% | 0.9697 | -0.00% | sampled placement; layout unknown/moving |
+| hash-blake2b-512 | 1.0114 | 1.0115 | +0.01% | 1.0105 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc |
+| hash-sha1 | 0.9402 | 0.9408 | +0.07% | 0.8591 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha256 | 0.9233 | 0.9312 | +0.86% | 0.9404 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5%; bd3 PROVISIONAL |
+| hash-sha3-256 | 0.9471 | 0.9471 | +0.00% | 0.9755 | -0.00% | sampled placement; layout unknown/moving |
+| hash-sha512 | 1.0120 | 1.0135 | +0.15% | 0.9420 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5%; >1% slower than llc |
+| hmac-blake2b-512 | 1.0183 | 1.0112 | -0.70% | 1.0105 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc |
+| hmac-sha1 | 0.9497 | 0.9357 | -1.47% | 0.8591 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha256 | 0.9231 | 0.9237 | +0.05% | 0.9404 | -0.00% | sampled placement; layout unknown/moving |
+| hmac-sha3-256 | 0.9647 | 0.9699 | +0.54% | 0.9755 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5% |
+| hmac-sha512 | 1.0132 | 1.0137 | +0.05% | 0.9420 | -0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| modexp | 1.0004 | 0.9978 | -0.27% | 1.0193 | -0.00% | sampled placement; layout unknown/moving |
+| rsa | 0.9967 | 0.9945 | -0.23% | 1.0136 | -0.00% | sampled placement; layout unknown/moving |
+| x25519 | 0.9453 | 0.9407 | -0.49% | 1.0662 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+
+AES cycle deltas span -3.56% to -1.44%; Ir deltas -1.71% to -0.59%. Non-AES cycle deltas span -1.47% to +0.86%; exact non-AES Ir changes: openssl/chacha20-poly1305, openssl/ecdh, openssl/ecdsa, openssl/hash-blake2b-512, openssl/hash-sha1, openssl/hash-sha256, openssl/hash-sha3-256, openssl/hash-sha512, openssl/hmac-blake2b-512, openssl/hmac-sha1, openssl/hmac-sha256, openssl/hmac-sha3-256, openssl/hmac-sha512, openssl/modexp, openssl/rsa, openssl/x25519.
+
+Changed assembly units versus bd3f4017: `4_aes_core.ll`. All 699 optimized IR hashes match across compilers and the previous run.
+
+#### Counts and stack accesses
+
+Pairs are 049552da llpc / llc. Explicit stack is RSP+RBP, with load/store/RMW/unknown splits in stack_classes.csv and results.json.
+
+| Workload | Ir | Static instructions | Dynamic stack accesses | Static stack accesses |
+|---|---:|---:|---:|---:|
+| aes-128-cbc | 2,943,143,996 / 2,870,722,630 | 462,318 / 404,994 | 49,134,843 / 59,494,434 | 88,953 / 27,368 |
+| aes-128-ctr | 3,477,711,386 / 3,409,157,090 | 462,318 / 404,994 | 80,487,903 / 110,597,814 | 88,953 / 27,368 |
+| aes-128-gcm | 6,609,289,633 / 6,900,444,772 | 462,318 / 404,994 | 87,935,823 / 133,434,024 | 88,953 / 27,368 |
+| aes-256-cbc | 3,666,689,576 / 3,578,540,645 | 462,318 / 404,994 | 49,135,683 / 59,493,714 | 88,953 / 27,368 |
+| aes-256-ctr | 4,201,235,066 / 4,116,953,450 | 462,318 / 404,994 | 80,488,743 / 110,597,094 | 88,953 / 27,368 |
+| aes-256-gcm | 7,423,278,268 / 7,696,740,172 | 462,318 / 404,994 | 87,936,768 / 133,433,214 | 88,953 / 27,368 |
+| chacha20-poly1305 | 3,583,565,812 / 4,291,752,290 | 462,318 / 404,994 | 322,856,253 / 960,643,044 | 88,953 / 27,368 |
+| ecdh | 29,263,189,319 / 29,622,896,987 | 462,318 / 404,994 | 3,409,922,226 / 820,832,056 | 88,953 / 27,368 |
+| ecdsa | 9,326,296,083 / 9,618,143,235 | 462,318 / 404,994 | 1,067,732,155 / 610,383,865 | 88,953 / 27,368 |
+| hash-blake2b-512 | 1,675,073,514 / 1,657,660,303 | 462,318 / 404,994 | 425,497,320 / 392,743,135 | 88,953 / 27,368 |
+| hash-sha1 | 2,172,073,861 / 2,528,263,823 | 462,318 / 404,994 | 418,620,900 / 413,373,235 | 88,953 / 27,368 |
+| hash-sha256 | 5,748,709,535 / 6,112,778,040 | 462,318 / 404,994 | 670,293,840 / 861,666,535 | 88,953 / 27,368 |
+| hash-sha3-256 | 4,436,813,250 / 4,548,070,528 | 462,318 / 404,994 | 29,610,240 / 70,802,215 | 88,953 / 27,368 |
+| hash-sha512 | 3,727,058,408 / 3,956,373,153 | 462,318 / 404,994 | 554,337,720 / 553,006,735 | 88,953 / 27,368 |
+| hmac-blake2b-512 | 1,676,234,802 / 1,658,824,116 | 462,318 / 404,994 | 425,713,200 / 392,903,335 | 88,953 / 27,368 |
+| hmac-sha1 | 2,172,952,752 / 2,529,219,399 | 462,318 / 404,994 | 418,754,460 / 413,460,955 | 88,953 / 27,368 |
+| hmac-sha256 | 5,750,244,518 / 6,114,388,988 | 462,318 / 404,994 | 670,473,120 / 861,836,335 | 88,953 / 27,368 |
+| hmac-sha3-256 | 4,439,060,002 / 4,550,367,315 | 462,318 / 404,994 | 29,683,800 / 70,842,415 | 88,953 / 27,368 |
+| hmac-sha512 | 3,728,904,959 / 3,958,309,229 | 462,318 / 404,994 | 554,596,920 / 553,221,175 | 88,953 / 27,368 |
+| modexp | 27,259,102,100 / 26,741,787,868 | 462,318 / 404,994 | 1,031,646,202 / 667,750,219 | 88,953 / 27,368 |
+| rsa | 19,654,802,947 / 19,390,518,572 | 462,318 / 404,994 | 1,255,248,405 / 1,064,834,743 | 88,953 / 27,368 |
+| x25519 | 1,906,775,100 / 1,788,332,802 | 462,318 / 404,994 | 312,091,368 / 467,197,982 | 88,953 / 27,368 |
+
+#### Spread and remaining losses
+
+| Workload | Worst repetition spread (049 / llc) | Placement ratio envelope vs bd3 | Flags |
+|---|---:|---|---|
+| aes-128-cbc | 0.11% / 0.23% | 0.9639–0.9648 | PROVISIONAL; sampled placement; layout unknown/moving; llc: sibling disturbance >5%; bd3 PROVISIONAL |
+| aes-128-ctr | 0.14% / 0.12% | 0.9756–0.9770 | sampled placement; layout unknown/moving |
+| aes-128-gcm | 0.08% / 0.06% | 0.9822–0.9830 | sampled placement; layout unknown/moving |
+| aes-256-cbc | 0.11% / 0.08% | 0.9754–0.9769 | sampled placement; layout unknown/moving |
+| aes-256-ctr | 0.09% / 0.11% | 0.9822–0.9834 | sampled placement; layout unknown/moving |
+| aes-256-gcm | 0.18% / 0.09% | 0.9853–0.9860 | sampled placement; layout unknown/moving |
+| chacha20-poly1305 | 7.30% / 0.54% | 0.9985–1.0038 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5% |
+| ecdh | 0.63% / 0.13% | 0.9942–1.0166 | sampled placement; layout unknown/moving; >1% slower than llc |
+| ecdsa | 1.68% / 0.18% | 0.9930–1.0107 | sampled placement; layout unknown/moving |
+| hash-blake2b-512 | 0.95% / 0.55% | 0.9945–1.0051 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc |
+| hash-sha1 | 0.80% / 0.42% | 0.9948–1.0047 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha256 | 1.30% / 0.24% | 0.9997–1.0153 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5%; bd3 PROVISIONAL |
+| hash-sha3-256 | 5.74% / 0.54% | 0.9941–1.0032 | sampled placement; layout unknown/moving |
+| hash-sha512 | 0.61% / 0.40% | 0.9988–1.0037 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5%; >1% slower than llc |
+| hmac-blake2b-512 | 4.06% / 0.66% | 0.9887–0.9974 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc |
+| hmac-sha1 | 0.49% / 0.37% | 0.9833–0.9876 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha256 | 0.19% / 0.42% | 0.9998–1.0024 | sampled placement; layout unknown/moving |
+| hmac-sha3-256 | 5.63% / 0.35% | 0.9962–1.0162 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5% |
+| hmac-sha512 | 0.83% / 0.31% | 0.9989–1.0034 | sampled placement; layout unknown/moving; >1% slower than llc |
+| modexp | 0.47% / 0.06% | 0.9938–1.0003 | sampled placement; layout unknown/moving |
+| rsa | 0.42% / 7.33% | 0.9960–0.9997 | sampled placement; layout unknown/moving |
+| x25519 | 0.80% / 0.55% | 0.9920–0.9993 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+
+##### Still >1% slower than llc
+
+- openssl/hmac-sha512: cycles/llc 1.0137, Δ vs bd3 +0.05%, Ir/llc 0.9420; envelope 0.9989–1.0034; sampled placement; layout unknown/moving; >1% slower than llc.
+- openssl/hash-sha512: cycles/llc 1.0135, Δ vs bd3 +0.15%, Ir/llc 0.9420; envelope 0.9988–1.0037; PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling disturbance >5%; >1% slower than llc.
+- openssl/hash-blake2b-512: cycles/llc 1.0115, Δ vs bd3 +0.01%, Ir/llc 1.0105; envelope 0.9945–1.0051; PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc.
+- openssl/hmac-blake2b-512: cycles/llc 1.0112, Δ vs bd3 -0.70%, Ir/llc 1.0105; envelope 0.9887–0.9974; PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL; >1% slower than llc.
+- openssl/ecdh: cycles/llc 1.0105, Δ vs bd3 +0.40%, Ir/llc 0.9879; envelope 0.9942–1.0166; sampled placement; layout unknown/moving; >1% slower than llc.
+
+##### >1% slower than bd3f4017
+
+None in the point estimates.
+
+#### Build and link cache
+
+Count/preparation wall time: 504.7s (previous campaign 521.4s; different compiler/cache warmth, not a controlled speedup). 699 LLVM-to-assembly units compiled; actual assembler work 706 units / 23.40 unit-seconds, with 4886 object hits. Assembler units by configuration: {'llpc': 4, 'llc': 702}. Native links: 8 / 2.09 process-seconds; image hits 44 during counts/prewarm and 220 during timing. All padded variants were prepared before TIMING START; timing had zero compiler, assembler or linker work.
+
+A prep-only, single-sample control uses the identical llpc assembly and requires byte-identical full ELFs after every step: uncached assemble+link 24.320s (699 assemblies), forced link miss with warm objects 0.507s (zero assemblies), warm image restoration 0.033s. Object reuse saved 23.813s versus assembling all units; image reuse saved 24.287s versus an uncached assemble+link. These are build-wall-time probes, not workload cycle measurements or a prediction for a different cache state. The PGO count/preparation wall includes both modes’ separate controls; the normal assembler/link counters exclude those controls.
+
+### pgo-thin
+
+All 22 workloads pass for both compilers. Cycles llpc/llc GM **0.9779**, sum **0.9830**; Ir GM **0.9757**, sum **0.9868**. Versus bd3f4017, llpc cycles GM **-0.66%**, sum **-1.00%**. Provisional current comparisons: 5/22; historical: 5/22. All 88 llpc offset groups are fresh; llc reuse: 88/88.
+
+| Workload | bd3 cycles/llc | 049 cycles/llc | Δ cycles vs bd3 | 049 Ir/llc | Δ Ir vs bd3 | Flags |
+|---|---:|---:|---:|---:|---:|---|
+| aes-128-cbc | 1.0151 | 0.9830 | -3.16% | 1.0120 | -1.97% | sampled placement; layout unknown/moving |
+| aes-128-ctr | 1.0295 | 1.0015 | -2.72% | 1.0545 | -1.84% | sampled placement; layout unknown/moving |
+| aes-128-gcm | 1.0084 | 0.9896 | -1.87% | 0.9627 | -0.83% | sampled placement; layout unknown/moving |
+| aes-256-cbc | 1.0055 | 0.9834 | -2.20% | 1.0141 | -1.57% | sampled placement; layout unknown/moving |
+| aes-256-ctr | 1.0132 | 0.9943 | -1.87% | 1.0487 | -1.52% | sampled placement; layout unknown/moving |
+| aes-256-gcm | 1.0016 | 0.9854 | -1.62% | 0.9691 | -0.74% | sampled placement; layout unknown/moving |
+| chacha20-poly1305 | 0.9075 | 0.9081 | +0.07% | 0.8429 | -0.00% | sampled placement; layout unknown/moving |
+| ecdh | 1.0142 | 1.0095 | -0.46% | 1.0061 | +0.00% | sampled placement; layout unknown/moving |
+| ecdsa | 0.9719 | 0.9722 | +0.03% | 0.9822 | +0.00% | sampled placement; layout unknown/moving |
+| hash-blake2b-512 | 1.0067 | 1.0068 | +0.01% | 1.0862 | +0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha1 | 0.8816 | 0.8820 | +0.04% | 0.8469 | +0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha256 | 0.9324 | 0.9333 | +0.10% | 0.9523 | +0.00% | sampled placement; layout unknown/moving |
+| hash-sha3-256 | 1.0517 | 1.0502 | -0.15% | 1.0239 | +0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| hash-sha512 | 1.0131 | 1.0126 | -0.05% | 0.9260 | +0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| hmac-blake2b-512 | 1.0024 | 1.0009 | -0.15% | 1.0862 | +0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha1 | 0.8861 | 0.8859 | -0.02% | 0.8469 | +0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha256 | 0.9317 | 0.9314 | -0.04% | 0.9523 | +0.00% | sampled placement; layout unknown/moving |
+| hmac-sha3-256 | 1.0514 | 1.0518 | +0.03% | 1.0239 | +0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| hmac-sha512 | 1.0137 | 1.0138 | +0.01% | 0.9260 | +0.00% | sampled placement; layout unknown/moving; >1% slower than llc |
+| modexp | 0.9796 | 0.9797 | +0.01% | 1.0116 | -0.00% | sampled placement; layout unknown/moving |
+| rsa | 0.9679 | 0.9682 | +0.03% | 1.0026 | +0.00% | sampled placement; layout unknown/moving |
+| x25519 | 0.9969 | 0.9929 | -0.39% | 0.9436 | -0.00% | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+
+AES cycle deltas span -3.16% to -1.62%; Ir deltas -1.97% to -0.74%. Non-AES cycle deltas span -0.46% to +0.10%; exact non-AES Ir changes: openssl/chacha20-poly1305, openssl/ecdh, openssl/ecdsa, openssl/hash-blake2b-512, openssl/hash-sha1, openssl/hash-sha256, openssl/hash-sha3-256, openssl/hash-sha512, openssl/hmac-blake2b-512, openssl/hmac-sha1, openssl/hmac-sha256, openssl/hmac-sha3-256, openssl/hmac-sha512, openssl/modexp, openssl/rsa, openssl/x25519.
+
+Changed assembly units versus bd3f4017: `362_cbc128.ll`, `365_ctr128.ll`, `367_gcm128.ll`, `4_aes_core.ll`. All 699 optimized IR hashes match across compilers and the previous run.
+
+#### Counts and stack accesses
+
+Pairs are 049552da llpc / llc. Explicit stack is RSP+RBP, with load/store/RMW/unknown splits in stack_classes.csv and results.json.
+
+| Workload | Ir | Static instructions | Dynamic stack accesses | Static stack accesses |
+|---|---:|---:|---:|---:|
+| aes-128-cbc | 2,733,923,907 / 2,701,533,743 | 346,671 / 297,494 | 68,145,125 / 83,396,541 | 61,036 / 23,457 |
+| aes-128-ctr | 3,362,906,157 / 3,188,966,393 | 346,671 / 297,494 | 87,767,990 / 118,796,781 | 61,036 / 23,457 |
+| aes-128-gcm | 6,322,848,969 / 6,568,128,435 | 346,671 / 297,494 | 50,652,485 / 262,183,851 | 61,036 / 23,457 |
+| aes-256-cbc | 3,457,481,722 / 3,409,359,498 | 346,671 / 297,494 | 68,146,685 / 99,124,461 | 61,036 / 23,457 |
+| aes-256-ctr | 4,086,434,632 / 3,896,763,708 | 346,671 / 297,494 | 87,769,550 / 118,803,261 | 61,036 / 23,457 |
+| aes-256-gcm | 7,136,843,539 / 7,364,426,405 | 346,671 / 297,494 | 50,654,240 / 262,737,081 | 61,036 / 23,457 |
+| chacha20-poly1305 | 3,567,663,232 / 4,232,560,795 | 346,671 / 297,494 | 306,667,655 / 890,164,341 | 61,036 / 23,457 |
+| ecdh | 21,393,422,617 / 21,262,951,748 | 346,671 / 297,494 | 2,159,256,446 / 1,528,845,640 | 61,036 / 23,457 |
+| ecdsa | 7,659,808,754 / 7,798,941,736 | 346,671 / 297,494 | 808,963,785 / 753,710,677 | 61,036 / 23,457 |
+| hash-blake2b-512 | 1,771,408,685 / 1,630,852,438 | 346,671 / 297,494 | 494,698,322 / 390,080,603 | 61,036 / 23,457 |
+| hash-sha1 | 2,164,233,398 / 2,555,553,836 | 346,671 / 297,494 | 418,012,382 / 437,269,343 | 61,036 / 23,457 |
+| hash-sha256 | 5,774,307,687 / 6,063,397,648 | 346,671 / 297,494 | 669,711,842 / 850,170,803 | 61,036 / 23,457 |
+| hash-sha3-256 | 4,438,399,412 / 4,334,764,946 | 346,671 / 297,494 | 1,523,395,322 / 1,322,134,043 | 61,036 / 23,457 |
+| hash-sha512 | 3,656,265,240 / 3,948,289,801 | 346,671 / 297,494 | 450,490,922 / 600,500,003 | 61,036 / 23,457 |
+| hmac-blake2b-512 | 1,772,476,978 / 1,631,883,891 | 346,671 / 297,494 | 494,915,162 / 390,238,523 | 61,036 / 23,457 |
+| hmac-sha1 | 2,164,992,884 / 2,556,403,567 | 346,671 / 297,494 | 418,118,582 / 437,361,023 | 61,036 / 23,457 |
+| hmac-sha256 | 5,775,724,595 / 6,064,888,476 | 346,671 / 297,494 | 669,865,802 / 850,338,083 | 61,036 / 23,457 |
+| hmac-sha3-256 | 4,440,517,039 / 4,336,857,018 | 346,671 / 297,494 | 1,524,023,402 / 1,322,661,323 | 61,036 / 23,457 |
+| hmac-sha512 | 3,657,966,236 / 3,950,115,122 | 346,671 / 297,494 | 450,686,282 / 600,731,363 | 61,036 / 23,457 |
+| modexp | 26,632,862,795 / 26,326,790,074 | 346,671 / 297,494 | 1,120,841,985 / 993,509,661 | 61,036 / 23,457 |
+| rsa | 19,013,043,567 / 18,964,025,678 | 346,671 / 297,494 | 1,287,577,569 / 1,371,636,704 | 61,036 / 23,457 |
+| x25519 | 1,749,128,879 / 1,853,748,263 | 346,671 / 297,494 | 357,787,690 / 693,874,130 | 61,036 / 23,457 |
+
+#### Spread and remaining losses
+
+| Workload | Worst repetition spread (049 / llc) | Placement ratio envelope vs bd3 | Flags |
+|---|---:|---|---|
+| aes-128-cbc | 0.12% / 0.15% | 0.9673–0.9692 | sampled placement; layout unknown/moving |
+| aes-128-ctr | 0.12% / 0.19% | 0.9718–0.9736 | sampled placement; layout unknown/moving |
+| aes-128-gcm | 0.08% / 0.07% | 0.9808–0.9818 | sampled placement; layout unknown/moving |
+| aes-256-cbc | 0.07% / 0.15% | 0.9772–0.9788 | sampled placement; layout unknown/moving |
+| aes-256-ctr | 0.11% / 0.08% | 0.9808–0.9818 | sampled placement; layout unknown/moving |
+| aes-256-gcm | 0.05% / 0.08% | 0.9835–0.9842 | sampled placement; layout unknown/moving |
+| chacha20-poly1305 | 0.34% / 1.07% | 0.9995–1.0027 | sampled placement; layout unknown/moving |
+| ecdh | 1.36% / 0.13% | 0.9841–1.0094 | sampled placement; layout unknown/moving |
+| ecdsa | 0.75% / 2.34% | 0.9945–1.0057 | sampled placement; layout unknown/moving |
+| hash-blake2b-512 | 0.51% / 6.38% | 0.9951–1.0052 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha1 | 0.44% / 7.50% | 0.9957–1.0037 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hash-sha256 | 0.29% / 0.27% | 0.9977–1.0029 | sampled placement; layout unknown/moving |
+| hash-sha3-256 | 0.58% / 0.57% | 0.9963–1.0029 | sampled placement; layout unknown/moving; >1% slower than llc |
+| hash-sha512 | 0.31% / 0.42% | 0.9971–1.0029 | sampled placement; layout unknown/moving; >1% slower than llc |
+| hmac-blake2b-512 | 0.49% / 1.02% | 0.9937–1.0056 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha1 | 1.12% / 0.59% | 0.9967–1.0033 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+| hmac-sha256 | 0.21% / 1.33% | 0.9980–1.0017 | sampled placement; layout unknown/moving |
+| hmac-sha3-256 | 0.73% / 0.40% | 0.9976–1.0030 | sampled placement; layout unknown/moving; >1% slower than llc |
+| hmac-sha512 | 2.01% / 0.37% | 0.9966–1.0034 | sampled placement; layout unknown/moving; >1% slower than llc |
+| modexp | 0.27% / 0.06% | 0.9993–1.0007 | sampled placement; layout unknown/moving |
+| rsa | 0.31% / 0.08% | 0.9964–1.0039 | sampled placement; layout unknown/moving |
+| x25519 | 0.54% / 0.64% | 0.9943–0.9996 | PROVISIONAL; sampled placement; layout unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown; bd3 PROVISIONAL |
+
+##### Still >1% slower than llc
+
+- openssl/hmac-sha3-256: cycles/llc 1.0518, Δ vs bd3 +0.03%, Ir/llc 1.0239; envelope 0.9976–1.0030; sampled placement; layout unknown/moving; >1% slower than llc.
+- openssl/hash-sha3-256: cycles/llc 1.0502, Δ vs bd3 -0.15%, Ir/llc 1.0239; envelope 0.9963–1.0029; sampled placement; layout unknown/moving; >1% slower than llc.
+- openssl/hmac-sha512: cycles/llc 1.0138, Δ vs bd3 +0.01%, Ir/llc 0.9260; envelope 0.9966–1.0034; sampled placement; layout unknown/moving; >1% slower than llc.
+- openssl/hash-sha512: cycles/llc 1.0126, Δ vs bd3 -0.05%, Ir/llc 0.9260; envelope 0.9971–1.0029; sampled placement; layout unknown/moving; >1% slower than llc.
+
+##### >1% slower than bd3f4017
+
+None in the point estimates.
+
+#### Build and link cache
+
+Count/preparation wall time: 603.2s (previous campaign 563.3s; different compiler/cache warmth, not a controlled speedup). 699 LLVM-to-assembly units compiled; actual assembler work 1015 units / 32.26 unit-seconds, with 4577 object hits. Assembler units by configuration: {'llc': 641, 'llpc': 374}. Native links: 8 / 1.93 process-seconds; image hits 44 during counts/prewarm and 220 during timing. All padded variants were prepared before TIMING START; timing had zero compiler, assembler or linker work.
+
+A prep-only, single-sample control uses the identical llpc assembly and requires byte-identical full ELFs after every step: uncached assemble+link 24.359s (699 assemblies), forced link miss with warm objects 0.490s (zero assemblies), warm image restoration 0.027s. Object reuse saved 23.869s versus assembling all units; image reuse saved 24.332s versus an uncached assemble+link. These are build-wall-time probes, not workload cycle measurements or a prediction for a different cache state. The PGO count/preparation wall includes both modes’ separate controls; the normal assembler/link counters exclude those controls.
+
+### Artifacts and limits
+
+commands.json and campaign.json identify the frozen compiler/profile/protocol. Per-mode count/timing JSON, IR and assembly identities, native link SHA audits, cache/assembler/linker calls, link-control.json, and raw perf samples retain provenance. results.json/results.csv contain every workload; stack_classes.csv is flat and numeric. The baseline remains the completed bd3f4017 report; it was not retimed. No compiler changes, allocator experiment, external suites beyond OpenSSL, remote/mux, state override, GC or push. Cycle changes in unchanged code remain descriptive across windows; every point slowdown above the requested threshold is retained.
+
 ## 2026-11-18 07:43 UTC — unread-out-first: turn out unread values before a full block
 
 Branch `fable52_ecdh_evict`, `--regalloc-experiment=unread-out-first`
