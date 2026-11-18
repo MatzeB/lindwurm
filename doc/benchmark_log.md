@@ -46,6 +46,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 11:40 UTC — frozen all-suite round: quake2 (049552da)
+
+Reported 2026-11-18 11:40 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 2, count pairs 2. Cycles llpc/llc GM **0.9961**, sum **0.9959**; Ir GM **0.9661**, sum **0.9662**. Raw llpc cycles change versus big-run GM **+0.17%**. Verified reused llc offset groups 8; fresh llpc groups 8; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| quake2/demo | 0.9944 | 0.9718 | +0.06% | -0.07% | 0.92% / 0.57% | sampled placement; layout=unknown/moving |
+| quake2/demo-640 | 0.9977 | 0.9605 | +0.28% | -0.03% | 0.59% / 0.72% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 2, count pairs 2. Cycles llpc/llc GM **0.9816**, sum **0.9817**; Ir GM **0.9779**, sum **0.9780**. Raw llpc cycles change versus big-run GM **-0.34%**. Verified reused llc offset groups 8; fresh llpc groups 8; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| quake2/demo | 0.9825 | 0.9823 | -0.61% | +0.29% | 1.03% / 1.32% | sampled placement; layout=unknown/moving |
+| quake2/demo-640 | 0.9808 | 0.9736 | -0.08% | +0.24% | 1.23% / 1.31% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 11:34 UTC — frozen all-suite round: doom (049552da)
 
 Reported 2026-11-18 11:34 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
