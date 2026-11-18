@@ -7099,22 +7099,36 @@ def _ratio_meta(table: WorkloadTable, configs: list[Config]) -> dict[str, object
 def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, object]:
     """The page's first table, drawn as a chart: per suite, in order of
     name, the geometric means of the cycles and Ir ratios to the base, a
-    bar per build mode and a panel per counter, the bars growing from 1.
+    bar per build mode and a panel per counter, the bars growing from 1,
+    and the lowest and highest workload's ratio as a whisker across each.
     The editor shows it as a table too, with a total over all suites."""
     base = configs[0].label
     events = [event for event in table.ratios if event in ("cycles", "Ir")]
-    columns: list[dict[str, object]] = [
-        {
-            "id": f"g{k}_{event}",
-            "source": f"r{k}_{event}",
-            "label": _ratio_label(event, other.label, base),
-            "agg": "geomean",
-            "format": RATIO_FORMAT,
-            "render": _ratio_bar(0.1),
-        }
-        for event in events
-        for k, other in enumerate(configs[1:], start=1)
-    ]
+    columns: list[dict[str, object]] = []
+    for event in events:
+        for k, other in enumerate(configs[1:], start=1):
+            label = _ratio_label(event, other.label, base)
+            columns.append(
+                {
+                    "id": f"g{k}_{event}",
+                    "source": f"r{k}_{event}",
+                    "label": label,
+                    "agg": "geomean",
+                    "format": RATIO_FORMAT,
+                    "render": _ratio_bar(0.1),
+                }
+            )
+            # The lowest and highest workload: a whisker across the bar.
+            columns += [
+                {
+                    "id": f"{agg}{k}_{event}",
+                    "source": f"r{k}_{event}",
+                    "label": f"{label} {agg}",
+                    "agg": agg,
+                    "format": RATIO_FORMAT,
+                }
+                for agg in ("min", "max")
+            ]
     suites = {row["suite"] for row in table.rows}
     return {
         "title": f"per suite: geometric means of the ratios to {base}",
@@ -7312,8 +7326,9 @@ def write_html_report(
             summary_bundle(table, configs),
             "Ratios are another configuration's count over "
             f"{base}'s: a bar to the right of 1, {base} counts less. "
-            + ("One bar per build mode. " if len(table.modes) > 1 else "")
-            + "Edit shows the same numbers as a table, with a total.",
+            + ("One bar per build mode, " if len(table.modes) > 1 else "Bars are ")
+            + "the geometric mean; whiskers span the lowest to the highest "
+            "workload. Edit shows the same numbers as a table, with a total.",
         ),
         (
             workloads_bundle(table, configs),

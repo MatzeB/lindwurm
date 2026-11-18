@@ -123,9 +123,15 @@ def test_summary_and_workload_bundles() -> None:
     assert summary["view"]["pivotRows"] == [{"field": "suite", "sort": "asc"}]
     assert summary["view"]["pivotColumns"] == [{"field": "mode"}]
     columns = summary["view"]["columns"]
+    # The geometric mean is the bar, the lowest and highest workload its
+    # whisker.
     assert [(c["id"], c["source"], c["agg"]) for c in columns] == [
         ("g1_cycles", "r1_cycles", "geomean"),
+        ("min1_cycles", "r1_cycles", "min"),
+        ("max1_cycles", "r1_cycles", "max"),
         ("g1_Ir", "r1_Ir", "geomean"),
+        ("min1_Ir", "r1_Ir", "min"),
+        ("max1_Ir", "r1_Ir", "max"),
     ]
     assert columns[0]["label"] == "cycles llc/llpc"
     assert summary["display"]["chart"]["baseline"] == 1
