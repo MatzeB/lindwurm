@@ -46,6 +46,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 05:19 UTC — openssl cases behind llc after bd3f4017
+
+Investigation of the workloads still over 1% behind llc in codex2's final
+run (llpc `bd3f4017`, entry below), on branch `fable52_openssl_remaining`;
+report `~/bench_reports_keep/fable52_openssl_remaining/report.md`. Hand
+edits of llpc's assembly relinked into the final binaries (the unchanged
+relink is byte-identical), reference outputs checked. Cycles: user-space
+`cpu_core/cycles`, P-core 2, one code position, five interleaved rounds,
+medians (spread at most 0.5%); llpc and llc reproduce the four-offset
+ratios of that run to 0.001.
+
+| workload | llpc / llc | edited / llc | edit |
+|---|---|---|---|
+| plain aes-128-cbc | 1.029 | 0.995 | final-round bytes by `vpextrb` |
+| plain aes-128-ctr | 0.998 | 0.983 | same |
+| plain aes-128-gcm | 1.014 | 1.000 | same |
+| plain aes-256-cbc | 1.012 | 0.990 | same |
+| PGO aes-128-ctr | 1.030 | 1.014 | same, inlined copies |
+| PGO aes-128-cbc | 1.015 | 1.006 | same |
+| PGO aes-256-ctr | 1.014 | 1.003 | same |
+| plain hash-sha512 | 1.013 | 1.008 | `K512` through a pointer |
+
+Not timed, from counts and llvm-mca (`-mcpu=alderlake`):
+
+- SHA3-256 PGO (1.052): `KeccakF1600` per two rounds 388 instructions, 55
+  stack stores, 40 register moves against llc's 377, 41, 24; mca 78.1
+  against 73.1 cycles, 76.1 without llpc's back-edge block. Byte-identical
+  without `!prof`.
+- ECDH PGO (1.014): `field_sqr`'s inlined squaring block, 38 stack
+  accesses per call against llc's 4.
+- SHA-512: mca 145.0 against 144.2 cycles per 16 rounds; 610 ALU uops in
+  both.
+
+
 ## 2026-11-18 05:16 UTC — linked images from the cache (`27215b6b`)
 
 bench.py keeps linked images as cache entries (doc/bench.md, "Linked

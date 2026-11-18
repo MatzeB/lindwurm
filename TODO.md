@@ -1664,8 +1664,10 @@ copies with `vmovapd %xmm2,%xmm3`.
 
 ## Round leads: openssl cases behind llc
 
-From the 2026-11-17 openssl entry of `doc/benchmark_log.md`; the report with
-the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
+From the 2026-11-17 and 2026-11-18 openssl entries of `doc/benchmark_log.md`;
+the reports with the hand experiments are
+`~/bench_reports_keep/fable52_openssl_gaps/report.md` and
+`~/bench_reports_keep/fable52_openssl_remaining/report.md`.
 
 - **Byte extraction as PSHUFB (AES).** Done for 128-bit vectors
   (x86/isel/byte_shuffles.py). Left: 256-bit chains whose bytes stay in
@@ -1679,8 +1681,31 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   `blake2b_compress` still executes 8.7% more instructions than llc's and
   27% more stack accesses (spill stores and reloads, rbp stores): an
   allocator lead.
-- **Spills in `KeccakF1600` (SHA3 PGO, 1.051) and
-  `ossl_ec_GFp_nist_field_sqr` (ECDH PGO, 1.018).** Not analysed.
+- **Final-round byte extraction (AES).** `extractelement` of
+  `trunc nuw (lshr v, 24)` to `<4 x i8>` becomes a five-instruction pack
+  sequence where `vpextrb` of byte 4k+3 of `v` does (decrypt: the same after
+  `vpsrlvd`). Fold an extract of a truncation into a byte extract of the
+  source, and a byte-multiple `lshr` into the byte index; where the
+  truncation stays vector, use unsigned packs under `nuw`. Hand edit and
+  cycles in the benchmark log, 2026-11-18. With PGO, the inlined copies
+  also reload 9 constant masks per block and use four `vpmovzxbd` for one
+  `vpshufb`.
+- **Carried values beyond the bank (SHA3 PGO, BLAKE2b).** With PGO
+  `KeccakF1600` carries 25 lanes through one loop. llpc spills more of them
+  than llc and permutes them on the back edge (moves, stores and reloads in
+  a block before the header). Neither the profile nor any allocator
+  experiment changes it, and recolouring alone removes one move: which
+  values are in memory decides it. Choose per loop the carried values that
+  live in their slot for the whole loop (fewest reads per iteration), and
+  honour the back-edge hint at the definition of the others.
+- **Unread values through an overfull block (ECDH PGO).**
+  `field_sqr`'s inlined squaring keeps 17 values it never reads in
+  registers and reloads the two pointers it reads five times each. When a
+  block's demand exceeds the bank, turn out the values it does not read at
+  its entry before evicting one it reads.
+- **SHA-512: ALU ports.** Both compilers issue the same ALU uops; llpc
+  saves only memory operations. Indexing `K512` through a pointer instead of
+  a `lea` per round is the one cheap gain found.
 
 ## Where llc executes fewer instructions
 
