@@ -46,6 +46,39 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 07:02 UTC: AES's last round reads bytes, no packs (`a0f7436b`)
+
+Lanes of a truncation read one by one are narrow lanes of the source
+(isel/truncated_lanes.py); vector truncations with zero top halves pack
+unsigned. Counts only (DynamoRIO, executed instructions), frozen main
+`fc950a90` against the branch, `--march native`, LLVM 23.1.0; no timing.
+Logs: `~/bench_reports_keep/claude3_aes_extract/`.
+
+| workload | plain | PGO+ThinLTO | llc/base plain | llc/base PGO |
+|---|---:|---:|---:|---:|
+| aes-128-cbc | -1.7% | -2.0% | 0.956 | 0.963 |
+| aes-128-ctr | -1.1% | -1.8% | 0.967 | 0.926 |
+| aes-128-gcm | -0.7% | -0.8% | 1.033 | 1.025 |
+| aes-256-cbc | -1.4% | -1.6% | 0.960 | 0.966 |
+| aes-256-ctr | -0.9% | -1.5% | 0.969 | 0.935 |
+| aes-256-gcm | -0.6% | -0.7% | 1.027 | 1.020 |
+| openssl total | -0.2% | -0.2% | | |
+| default set, 126 programs | 0, identical | | | |
+
+- Stack accesses: plain -165M, of which `AES_encrypt` -35.4M per CBC/GCM
+  workload (the vector registers the packs held free a general one: two
+  more callee-saved pushes and pops, 17.7M fewer spill loads and stores
+  each); PGO+ThinLTO -24M. No function executes more instructions.
+- The pack sequences (`vpsrld`, `vpackssdw`, `vpsllw`, `vpsraw`,
+  `vpacksswb`, `vmovd`; decrypt `vpsrlvd`, `vpslld`, `vpsrad` first) are
+  gone from every AES unit, plain and PGO: `aes_core`, and with PGO the
+  copies in `ctr128`, `cbc128` and `gcm128`, including the `gcm128` and
+  `cbc128` decrypt sites the hand edit of the entry below left out. Each
+  byte is one `vpextrb`, as in llc.
+- Left with PGO: four `vpmovzxbd` where llc has one `vpshufb`, and the
+  constant mask reloads (TODO.md, "Round leads").
+
+
 ## 2026-11-18 05:58 UTC — per-unit object cache, OpenSSL validation
 
 The object cache beneath linked images was checked with the retained plain
