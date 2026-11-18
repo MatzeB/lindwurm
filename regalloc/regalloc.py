@@ -153,6 +153,10 @@ DEBUG = False
 #   join arrives in that register on any allocated edge, not only where
 #   the join is expected to hold that argument there
 #   (_join_register_conflicts()).
+# - unread-out-first: a block that needs more registers of a bank than are
+#   left beside the values living through it unread turns out enough of
+#   those at its top (_turn_out_unread()), before its instructions evict
+#   values they read.
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -174,6 +178,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-hint-any-edge",
         "entry-admits-unread",
         "entry-unread-to-memory",
+        "unread-out-first",
     }
 )
 
@@ -5890,6 +5895,9 @@ def _allocate_block(
         ):
             _free_register(state, argument, register, " (no uses)")
 
+    if "unread-out-first" in ctx.experiments:
+        _turn_out_unread(state, block)
+
     operations = block.operations
     num_operations = len(operations)
     index = 0
@@ -5907,6 +5915,92 @@ def _allocate_block(
         index += 1
 
     ctx.allocated_blocks.add(block)
+
+
+def _block_demand(
+    ctx: RegAllocContext, block: Block, bank: PressureBank, read: ValueSet
+) -> int | None:
+    """The most registers of `bank` that `block` needs at once for the values
+    it defines and the values of `read` (originals) it reads, from the top to
+    their last read there; None if the block clobbers registers, where calls
+    decide what stays."""
+    live: set[Value] = set()
+
+    def counted(value: Value) -> Value | None:
+        origin = _origin(ctx, value)
+        if origin in read:
+            return origin
+        if _is_temporary(block, bank, value):
+            return value
+        return None
+
+    for value in ctx.liveness[block].live_out:
+        if (key := counted(value)) is not None:
+            live.add(key)
+    for edge in block.outs:
+        for operand in edge.operands:
+            if (key := counted(operand.value)) is not None:
+                live.add(key)
+    peak = len(live)
+    for operation in reversed(block.operations):
+        if operation.name.has_trait(MI_CLOBBERS):
+            return None
+        peak = max(peak, len(live))
+        live.difference_update(operation.results)
+        for operand in operation.operands:
+            if (key := counted(operand.value)) is not None:
+                live.add(key)
+    return max(peak, len(live))
+
+
+def _turn_out_unread(state: RegAllocState, block: Block) -> None:
+    """Turn out, at the top of `block`, values that live through it unread,
+    as many as the block's own demand leaves no room for (unread-out-first).
+
+    Instruction-level eviction weighs one step: a value with a stack copy
+    costs only its restore, divided by the distance to it, while one without
+    costs its store in full. In a block that needs more registers than the
+    values living through it unread leave, that turns out the values the
+    block reads, one after another, each reloaded at its next read and
+    turned out again; ECDH's inlined squaring reloaded its two limb pointers
+    five times each while 17 values it never reads kept their registers.
+    One store and one restore after the block cost less. Values with a
+    recipe or a stack copy go first, then those needed latest."""
+    ctx = state.ctx
+    reads: ValueSet = set()
+    for operation in block.operations:
+        for operand in operation.operands:
+            reads.add(_origin(ctx, operand.value))
+    for bank in ctx.pressure_banks:
+        residents = [
+            value
+            for value in state.register
+            if bank.domain(value.type) and value_block(value) is not block
+        ]
+        read = {value for value in residents if value in reads}
+        unread = [
+            value
+            for value in residents
+            if value not in reads and state.current.get(value, value) not in reads
+        ]
+        if not unread:
+            continue
+        demand = _block_demand(ctx, block, bank, read)
+        if demand is None:
+            continue
+        excess = demand + len(unread) - len(bank.registers)
+        if excess <= 0:
+            continue
+        unread.sort(
+            key=lambda value: (
+                not _is_rematerializable(value),
+                value not in state.in_memory,
+                -_next_use_distance(state.next_uses, value),
+            )
+        )
+        top = _top_of(block)
+        for value in unread[:excess]:
+            _spill_value(state, value, top, " (unread in a full block)")
 
 
 def _seed_state(
