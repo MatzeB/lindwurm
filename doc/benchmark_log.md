@@ -46,6 +46,51 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 11:19 UTC — frozen all-suite round: bzip2 (049552da)
+
+Reported 2026-11-18 11:19 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 3, count pairs 3. Cycles llpc/llc GM **0.9058**, sum **0.9039**; Ir GM **0.9622**, sum **0.9685**. Raw llpc cycles change versus big-run GM **+0.01%**. Verified reused llc offset groups 12; fresh llpc groups 12; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| bzip2/blocks | 0.9060 | 0.9741 | +0.02% | -0.00% | 0.20% / 0.28% | sampled placement; layout=unknown/moving |
+| bzip2/decode | 0.8937 | 0.9793 | -0.02% | +0.00% | 0.58% / 0.27% | sampled placement; layout=unknown/moving |
+| bzip2/low-work | 0.9178 | 0.9338 | +0.03% | +0.00% | 0.31% / 0.34% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 3, count pairs 3. Cycles llpc/llc GM **0.8634**, sum **0.8588**; Ir GM **0.9162**, sum **0.9181**. Raw llpc cycles change versus big-run GM **+0.07%**. Verified reused llc offset groups 12; fresh llpc groups 12; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| bzip2/blocks | 0.8618 | 0.9219 | +0.08% | +0.00% | 0.29% / 0.17% | sampled placement; layout=unknown/moving |
+| bzip2/decode | 0.8385 | 0.9177 | -0.00% | -0.00% | 0.63% / 0.34% | sampled placement; layout=unknown/moving |
+| bzip2/low-work | 0.8906 | 0.9091 | +0.12% | +0.00% | 0.26% / 0.30% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 11:11 UTC — frozen all-suite round: zlib (049552da)
 
 Reported 2026-11-18 11:11 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
