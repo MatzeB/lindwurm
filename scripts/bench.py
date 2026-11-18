@@ -7437,6 +7437,29 @@ def command_external_suites(command: str) -> set[str]:
     return {spec.partition("=")[0] for spec in specs if "=" in spec}
 
 
+def command_option(command: str, option: str) -> str | None:
+    """The last value a recorded bench.py command line gives `option`
+    (`--pgo train` or `--pgo=train`), or None."""
+    words = shlex.split(command)
+    values = [value for name, value in pairwise(words) if name == option] + [
+        word.partition("=")[2] for word in words if word.startswith(option + "=")
+    ]
+    return values[-1] if values else None
+
+
+def saved_build_mode(data: dict[str, Any]) -> str:
+    """The build mode of a --json file: from its `lto` and `pgo` records,
+    or where a copy left them out, from the options of its recorded
+    command."""
+    command = str(data.get("command", ""))
+    lto = data.get("lto") or command_option(command, "--lto") or "off"
+    pgo = data.get("pgo")
+    if not isinstance(pgo, dict):
+        option = command_option(command, "--pgo")
+        pgo = {"mode": option} if option not in (None, "off") else None
+    return build_mode(str(lto), pgo)
+
+
 @dataclass(slots=True)
 class SavedResults:
     results: list[Result]
@@ -7451,7 +7474,7 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
     """The results of --json files, those of the same build mode, benchmark
     and configuration merged (merge_result(), the later file's counters
     taking precedence). A file's mode comes from its --lto and --pgo
-    records (build_mode())."""
+    records (saved_build_mode())."""
     by: dict[tuple[str, str, str], Result] = {}
     configs: dict[str, Config] = {}
     external: set[str] = set()
@@ -7476,9 +7499,7 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
                 pgo["mode"] = f"{pgo.get('mode')}/{record.get('mode')}"
             pgo["programs"].update(record.get("programs", {}))
         external.update(command_external_suites(data.get("command", "")))
-        mode = build_mode(
-            str(data.get("lto", "off")), record if isinstance(record, dict) else None
-        )
+        mode = saved_build_mode(data)
         for item in data["results"]:
             result = result_from_json(item)
             result.mode = mode

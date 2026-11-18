@@ -1654,7 +1654,9 @@ no toolchain and takes no benchmark names, and it always inlines the library
 the configurations in the order they first appear, the first file's first
 configuration being the base. A file's build mode comes from its `lto` and
 `pgo` records (`build_mode()`): `plain`, `ThinLTO`, `FullLTO`, `PGO`,
-`PGO+ThinLTO`. Results of different modes stay apart: the summary draws a
+`PGO+ThinLTO`. A copy that kept only some fields, such as the Doom and Quake
+files of a round, which leave the records out, takes them from the `--lto`
+and `--pgo` options of its recorded command (`saved_build_mode()`). Results of different modes stay apart: the summary draws a
 bar per mode, and with more than one mode the mode is the outer index of
 the workload table. Results of the same mode,
 benchmark and configuration combine: a counter takes the value of the later

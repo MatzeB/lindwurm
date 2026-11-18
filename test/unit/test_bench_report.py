@@ -188,6 +188,27 @@ def test_modes_stay_apart(tmp_path: Path) -> None:
     assert workloads["display"]["indexColumns"] == 3
 
 
+def test_saved_mode_from_command(tmp_path: Path) -> None:
+    """A copy of a --json file that kept the command but not the lto and pgo
+    records still gives its results their build mode."""
+    data = json.loads(PERF.read_text(encoding="utf-8"))
+    data["command"] += " --lto thin --pgo train"
+    copy = tmp_path / "copy.json"
+    copy.write_text(json.dumps(data), encoding="utf-8")
+    saved = bench.load_saved_results([copy])
+    assert {r.mode for r in saved.results} == {"PGO+ThinLTO"}
+    # The records win where they are kept, and --pgo off is no PGO.
+    assert bench.saved_build_mode({"command": "x --pgo=off", "lto": "full"}) == (
+        "FullLTO"
+    )
+    assert bench.saved_build_mode({"command": "x --pgo path:a.profdata"}) == "PGO"
+    assert (
+        bench.saved_build_mode({"command": "x --pgo train", "pgo": {"mode": "train"}})
+        == "PGO"
+    )
+    assert bench.saved_build_mode({}) == "plain"
+
+
 def test_build_mode() -> None:
     assert bench.build_mode("off", None) == "plain"
     assert bench.build_mode("thin", None) == "ThinLTO"
