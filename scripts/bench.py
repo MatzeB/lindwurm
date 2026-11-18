@@ -6799,6 +6799,23 @@ THEME_SCRIPT = (
 # no hook for what a row header shows, so the script gives each table its
 # own stylesheet and marks the cells of names, again whenever it renders
 # rows anew.
+# Shows or hides the whiskers of the per-suite chart: the `ranges` checkbox
+# draws its min and max measures (IDS) as a range or not at all, through the
+# chart's `marks`, and follows what the editor or its Reset makes of them.
+RANGE_SCRIPT = """(()=>{
+const box=document.getElementById('ranges'),table=document.getElementById('table0');
+if(!box||!table)return;
+const ids=IDS;
+box.addEventListener('change',()=>{const d=table.display;if(!d)return;
+const marks={...(d.chart&&d.chart.marks)};
+for(const id of ids)marks[id]=box.checked?'range':'none';
+table.display={...d,chart:{...d.chart,marks}}});
+table.addEventListener('pivoette-change',()=>{const d=table.display;
+const marks=(d&&d.chart&&d.chart.marks)||{};
+box.checked=ids.every(id=>marks[id]==='range')});
+})();"""
+
+
 NAME_SCRIPT = """(()=>{
 const names=new Set(NAMES);
 const css=new CSSStyleSheet();
@@ -7123,7 +7140,8 @@ def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, obj
                 {
                     "id": f"{agg}{k}_{event}",
                     "source": f"r{k}_{event}",
-                    "label": f"{label} {agg}",
+                    "label": f"{event} {agg}"
+                    + (f" {other.label}" if len(configs) > 2 else ""),
                     "agg": agg,
                     "format": RATIO_FORMAT,
                 }
@@ -7149,6 +7167,13 @@ def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, obj
                 "symmetric": True,
                 "colors": "series",
                 "barOrder": table.modes,
+                # The whiskers start hidden (RANGE_SCRIPT shows them); the
+                # hover readout and the table still list the extremes.
+                "marks": {
+                    str(column["id"]): "none"
+                    for column in columns
+                    if column["agg"] in ("min", "max")
+                },
             },
         },
         "height": min(1600, 120 + len(suites) * (10 + 18 * len(table.modes))),
@@ -7281,6 +7306,8 @@ PAGE_STYLE = (
     "h2{margin:40px 0 4px;font-size:12px;font-weight:650;color:var(--muted);"
     "text-transform:uppercase;letter-spacing:.06em}"
     "p.caption{margin:0;max-width:920px;color:var(--muted);font-size:13px}"
+    "label.toggle{display:inline-flex;gap:6px;align-items:center;"
+    "margin:14px 0 0;font-size:13px;color:var(--muted);cursor:pointer}"
     "pivoette-table,pivoette-editor{--pivoette-bg:var(--bg);"
     "--pivoette-index-bg:var(--bg);--pivoette-header-bg:var(--bg)}"
     "pivoette-table{display:block;margin:10px 0 22px}"
@@ -7327,8 +7354,9 @@ def write_html_report(
             "Ratios are another configuration's count over "
             f"{base}'s: a bar to the right of 1, {base} counts less. "
             + ("One bar per build mode, " if len(table.modes) > 1 else "Bars are ")
-            + "the geometric mean; whiskers span the lowest to the highest "
-            "workload. Edit shows the same numbers as a table, with a total.",
+            + "the geometric mean; min/max adds whiskers from the lowest to "
+            "the highest workload. Edit shows the same numbers as a table, "
+            "with a total.",
         ),
         (
             workloads_bundle(table, configs),
@@ -7355,9 +7383,18 @@ def write_html_report(
         "<h1>Benchmark Results</h1>",
         f"<p class=subtitle>{subtitle}</p>",
     ]
+    ranges = [
+        str(column["id"])
+        for column in tables[0][0]["view"]["columns"]  # ty: ignore[not-subscriptable]
+        if column["agg"] in ("min", "max")
+    ]
     for number, (bundle, caption) in enumerate(tables):
         parts.append(f"<h2>{html.escape(str(bundle['title']))}</h2>")
         parts.append(f"<p class=caption>{html.escape(caption)}</p>")
+        if number == 0 and ranges:
+            parts.append(
+                "<label class=toggle><input type=checkbox id=ranges> min/max</label>"
+            )
         parts.append(_embed_bundle(bundle, f"table{number}"))
     note = disturbed_note(results)
     if note:
@@ -7390,6 +7427,9 @@ def write_html_report(
         inline = inline.replace("<!--", r"<\x21--")
         parts.append(f"<script>{inline}</script>")
     parts.append(f"<script>{THEME_SCRIPT}</script>")
+    if ranges:
+        script = RANGE_SCRIPT.replace("IDS", json.dumps(ranges), 1)
+        parts.append(f"<script>{script}</script>")
     shown = {name for _suite, name in suites.values()}
     parts.append(f"<script>{name_script(shown)}</script>")
     write_atomically(path, "\n".join(parts))

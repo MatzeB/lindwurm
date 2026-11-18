@@ -134,6 +134,11 @@ def test_summary_and_workload_bundles() -> None:
         ("max1_Ir", "r1_Ir", "max"),
     ]
     assert columns[0]["label"] == "cycles llc/llpc"
+    assert columns[1]["label"] == "cycles min"
+    # The whiskers start hidden; the hover readout lists them either way.
+    assert summary["display"]["chart"]["marks"] == dict.fromkeys(
+        ["min1_cycles", "max1_cycles", "min1_Ir", "max1_Ir"], "none"
+    )
     assert summary["display"]["chart"]["baseline"] == 1
     assert summary["display"]["chart"]["barOrder"] == ["plain"]
     workloads = bench.workloads_bundle(table, configs)
@@ -292,6 +297,9 @@ def test_from_json_page(tmp_path: Path) -> None:
     # the page scrolls, not the table.
     assert workloads["height"] == "none"
     assert "#table1{width:max-content;min-width:100%}" in text
+    # A checkbox shows the summary's whiskers, off at first.
+    assert "<input type=checkbox id=ranges>" in text
+    assert 'const ids=["min1_cycles", "max1_cycles", "min1_Ir", "max1_Ir"];' in text
     # The page's colours reach the tables through Pivoette's inputs.
     assert "--pivoette-bg:var(--bg)" in text
     # The script that shortens long names knows those with a directory.

@@ -1561,10 +1561,13 @@ PATH` shows the same results as a page of exactly two Pivoette tables
 - per suite, in order of name, the geometric means of each other
   configuration's cycles and Ir ratios to the first one's (other/first),
   drawn as a chart: a bar per build mode, a panel for cycles and one for
-  Ir, the bars growing from 1, and across each bar a whisker from the
-  suite's lowest to its highest workload ratio (Pivoette draws `min` and
-  `max` measures as a range) (`summary_bundle()`); the editor shows the
-  same numbers as a table, with a total over all suites;
+  Ir, the bars growing from 1 (`summary_bundle()`); the editor shows the
+  same numbers as a table, with a total over all suites. The suite's
+  lowest and highest workload ratio are measures too (`min`, `max`): the
+  hover readout lists them, and a `min/max` checkbox above the chart draws
+  them as whiskers across the bars (`RANGE_SCRIPT`, which sets the chart's
+  `marks` through the element's `display`). It starts off, since the
+  extremes stretch the axis and shorten the bars;
 - every workload, one row per mode and workload (`workloads_bundle()`):
   mode, suite and name as an index, then the cycles and Ir ratios, a column
   of flags, the instructions ratio, and per configuration the counters, the
