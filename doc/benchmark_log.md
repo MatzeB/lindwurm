@@ -46,6 +46,115 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 10:31 UTC — frozen all-suite round: cpython (049552da)
+
+Reported 2026-11-18 10:31 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### CPython profile decision
+
+The native fixed canonical-key probe selected `4878d191293cb4597685a4c637d886af48068cdaa09d8f5c46857b6fb139d70a`, matching phase one: **False**. Both compilers use the same pinned selected profile. The retained phase-one profile is `d2c8cb0f03d3fc8fcdb4efd6cd74afdae13f85d330774243bfdc98387f5a9de6`. Function counters changed in 167 functions; function set/hash changes: 0/0. The new summary is {'functions': 8272, 'max_function_count': 70715803, 'total_count': 4828261448}. PGO deltas against the old round therefore include a training-profile change. ../cpython-profile-diff.json records the counter differences.
+
+### plain
+
+Timed pairs 26, count pairs 26. Cycles llpc/llc GM **0.9631**, sum **0.9543**; Ir GM **0.9576**, sum **0.9575**. Raw llpc cycles change versus big-run GM **-0.46%**. Verified reused llc offset groups 104; fresh llpc groups 104; provisional pairs 3. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| cpython/chaos | 0.9763 | 0.9481 | -0.32% | +0.00% | 1.25% / 0.64% | sampled placement; layout=unknown/moving |
+| cpython/coroutines | 0.9481 | 0.9632 | -3.21% | -1.28% | 3.29% / 0.33% | sampled placement; layout=unknown/moving |
+| cpython/deltablue | 0.9957 | 0.9607 | -1.19% | -0.00% | 0.71% / 0.57% | sampled placement; layout=unknown/moving |
+| cpython/fannkuch | 0.9279 | 0.9511 | -0.15% | -0.00% | 1.33% / 0.21% | sampled placement; layout=unknown/moving |
+| cpython/float | 0.9798 | 0.9618 | +0.67% | -0.01% | 0.46% / 0.48% | sampled placement; layout=unknown/moving |
+| cpython/generators | 1.0074 | 1.0114 | +2.44% | -0.06% | 1.06% / 4.73% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/go | 0.9853 | 0.9622 | -2.43% | +0.00% | 0.80% / 0.70% | sampled placement; layout=unknown/moving |
+| cpython/hexiom | 1.0029 | 0.9442 | +0.44% | -0.01% | 0.94% / 1.01% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/json_dumps | 0.9792 | 0.9543 | -1.22% | -0.45% | 1.50% / 1.24% | sampled placement; layout=unknown/moving |
+| cpython/json_loads | 1.0418 | 0.9127 | +0.24% | -0.10% | 1.41% / 0.57% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| cpython/logging | 0.9969 | 0.9561 | -1.54% | -0.04% | 2.84% / 1.10% | sampled placement; layout=unknown/moving |
+| cpython/nbody | 0.9909 | 0.9494 | +0.21% | -0.01% | 1.48% / 1.20% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/nqueens | 0.9891 | 0.9672 | +0.95% | -0.03% | 0.77% / 0.31% | sampled placement; layout=unknown/moving |
+| cpython/pickle | 1.0849 | 0.9167 | +0.43% | +0.55% | 1.33% / 14.59% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| cpython/pidigits | 1.0166 | 0.9933 | +0.20% | -0.01% | 0.23% / 0.47% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| cpython/raytrace | 0.9970 | 0.9686 | -0.05% | -0.00% | 1.90% / 4.99% | big-run PROVISIONAL; sampled placement; layout=unknown/moving |
+| cpython/regex_dna | 0.9428 | 0.9896 | -0.29% | +0.05% | 0.71% / 0.27% | sampled placement; layout=unknown/moving |
+| cpython/regex_effbot | 0.9361 | 0.9972 | +0.78% | +0.00% | 0.57% / 0.56% | PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling disturbance >5% |
+| cpython/richards | 0.9406 | 0.9432 | -1.39% | -0.01% | 2.01% / 0.92% | sampled placement; layout=unknown/moving |
+| cpython/scimark-fft | 0.9664 | 0.9397 | -0.43% | -0.00% | 1.21% / 1.75% | sampled placement; layout=unknown/moving |
+| cpython/scimark-montecarlo | 0.9495 | 0.9459 | -4.67% | -0.00% | 0.74% / 0.60% | sampled placement; layout=unknown/moving |
+| cpython/scimark-sor | 0.9592 | 0.9683 | -0.60% | -0.00% | 1.33% / 0.18% | sampled placement; layout=unknown/moving |
+| cpython/spectral_norm | 0.9785 | 0.9435 | +0.30% | +0.00% | 0.68% / 0.70% | sampled placement; layout=unknown/moving |
+| cpython/unpack-list | 0.7616 | 0.9608 | +5.12% | -0.00% | 5.92% / 2.35% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/unpack-tuple | 0.7734 | 0.9607 | -6.08% | -0.00% | 7.94% / 3.62% | sampled placement; layout=unknown/moving |
+| cpython/unpickle | 0.9781 | 0.9344 | +0.32% | +0.19% | 2.73% / 1.64% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- cpython/generators: cycles/llc 1.0074, delta vs big +2.44%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/json_loads: cycles/llc 1.0418, delta vs big +0.24%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- cpython/pickle: cycles/llc 1.0849, delta vs big +0.43%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- cpython/pidigits: cycles/llc 1.0166, delta vs big +0.20%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- cpython/unpack-list: cycles/llc 0.7616, delta vs big +5.12%; >1% slower than big run; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 26, count pairs 26. Cycles llpc/llc GM **0.9936**, sum **0.9978**; Ir GM **0.9837**, sum **0.9819**. Raw llpc cycles change versus big-run GM **+0.72%**. Verified reused llc offset groups 0; fresh llpc groups 104; provisional pairs 4. Profile/IR-changed workloads 26/26.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| cpython/chaos | 0.9820 | 0.9819 | -0.65% | +0.04% | 1.07% / 1.71% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/coroutines | 0.9327 | 0.9690 | -1.51% | -1.19% | 1.59% / 1.24% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/deltablue | 0.9806 | 0.9894 | +0.78% | +0.30% | 0.88% / 0.85% | PGO_PROFILE_CHANGED; IR_CHANGED; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/fannkuch | 0.9734 | 0.9869 | -0.24% | +0.24% | 0.79% / 9.96% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/float | 0.9758 | 0.9789 | -0.12% | +0.16% | 0.62% / 1.75% | PGO_PROFILE_CHANGED; IR_CHANGED; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/generators | 0.9879 | 1.0357 | -0.18% | +0.06% | 1.14% / 2.11% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/go | 0.9956 | 0.9983 | +1.00% | +0.45% | 0.71% / 1.13% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/hexiom | 0.9876 | 0.9887 | +0.42% | +0.09% | 1.15% / 1.03% | PGO_PROFILE_CHANGED; IR_CHANGED; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/json_dumps | 0.9579 | 0.9550 | +1.84% | -0.07% | 2.34% / 2.47% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/json_loads | 1.0455 | 0.9068 | +0.69% | +0.04% | 2.15% / 1.49% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; sampled placement; layout=unknown/moving |
+| cpython/logging | 1.0254 | 0.9849 | +2.15% | +0.20% | 4.04% / 5.14% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/nbody | 1.0030 | 0.9914 | +1.67% | +0.02% | 1.51% / 1.39% | PGO_PROFILE_CHANGED; IR_CHANGED; PROVISIONAL; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| cpython/nqueens | 0.9821 | 1.0130 | -0.03% | +0.20% | 1.09% / 1.51% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/pickle | 1.0033 | 0.9210 | -1.38% | +0.64% | 1.25% / 1.05% | PGO_PROFILE_CHANGED; IR_CHANGED; big-run PROVISIONAL; sampled placement; layout=unknown/moving |
+| cpython/pidigits | 1.0475 | 0.9950 | +0.15% | -0.01% | 0.26% / 0.26% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; sampled placement; layout=unknown/moving |
+| cpython/raytrace | 0.9622 | 0.9782 | +0.86% | -0.03% | 4.33% / 2.58% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/regex_dna | 0.9731 | 1.0340 | +0.90% | +0.07% | 0.43% / 0.35% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/regex_effbot | 0.9352 | 1.0367 | +2.42% | +0.00% | 1.44% / 17.50% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/richards | 0.9577 | 1.0004 | -0.49% | +0.52% | 3.44% / 4.89% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/scimark-fft | 1.0241 | 0.9630 | +1.72% | +0.16% | 3.05% / 0.69% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/scimark-montecarlo | 1.0107 | 0.9763 | +2.44% | +0.21% | 1.42% / 0.40% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/scimark-sor | 1.0041 | 0.9959 | +1.70% | +0.55% | 1.06% / 3.34% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/spectral_norm | 0.9799 | 0.9768 | +0.92% | +0.37% | 1.21% / 0.94% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+| cpython/unpack-list | 0.9160 | 0.9667 | +4.76% | +0.01% | 8.06% / 1.74% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/unpack-tuple | 1.2475 | 1.0159 | +2.38% | +0.01% | 1.40% / 0.94% | PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| cpython/unpickle | 0.9828 | 0.9482 | -3.25% | +0.20% | 2.02% / 4.33% | PGO_PROFILE_CHANGED; IR_CHANGED; sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- cpython/json_dumps: cycles/llc 0.9579, delta vs big +1.84%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/json_loads: cycles/llc 1.0455, delta vs big +0.69%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; sampled placement; layout=unknown/moving.
+- cpython/logging: cycles/llc 1.0254, delta vs big +2.15%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/nbody: cycles/llc 1.0030, delta vs big +1.67%; PGO_PROFILE_CHANGED; IR_CHANGED; PROVISIONAL; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown.
+- cpython/pidigits: cycles/llc 1.0475, delta vs big +0.15%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; sampled placement; layout=unknown/moving.
+- cpython/regex_effbot: cycles/llc 0.9352, delta vs big +2.42%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/scimark-fft: cycles/llc 1.0241, delta vs big +1.72%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/scimark-montecarlo: cycles/llc 1.0107, delta vs big +2.44%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/scimark-sor: cycles/llc 1.0041, delta vs big +1.70%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/unpack-list: cycles/llc 0.9160, delta vs big +4.76%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than big run; sampled placement; layout=unknown/moving.
+- cpython/unpack-tuple: cycles/llc 1.2475, delta vs big +2.38%; PGO_PROFILE_CHANGED; IR_CHANGED; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 09:17 UTC — final AES OpenSSL confirmation (049552da vs bd3f4017)
 
 Reported 2026-11-18 09:17:18 UTC. Frozen llpc `049552daadab1f381ef414763dcead1b0903e55a` versus llc -O3, compared with the preceding `bd3f4017` report. This includes AES last-round byte extraction (`5b6ce61b`); the unread-out-first allocator experiment is off. Intel i5-1340P laptop, LLVM 23.1.0, native AVX2, portable no-asm OpenSSL 4.1.0. All 22 workloads, plain and pinned-profile PGO+ThinLTO.
