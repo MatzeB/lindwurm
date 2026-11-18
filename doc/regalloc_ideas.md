@@ -1283,6 +1283,48 @@ or leave stack coverage inconsistent. Start behind an experiment, with
 upper-lane observation fixtures and suite-wide instruction, byte, frame-size
 and memory-access ledgers; a smaller slot is not automatically a speedup.
 
+## Carried values beyond the bank: KeccakF1600
+
+With PGO+ThinLTO, OpenSSL's `KeccakF1600` inlines `Round` and carries the 25
+lanes through one loop block of two rounds; the block needs about 41 GPRs
+at once. The loop-entry rules keep 14 lanes and nothing else in registers
+and demote 11 lanes and the round counter to their slots. The body is then
+allocated by the forward walk, whose evictions decide on their own where
+each next lane ends. At the back edge the two placements differ: the edge
+stores some next lanes the header wants in their slots, reloads others it
+wants in registers, and permutes the rest with register moves, all in a
+block in front of the header. The body also spills more values than llc's
+does. Counts, llvm-mca figures and the comparison with llc are in
+doc/benchmark_log.md (2026-11-18, the openssl entries).
+
+What was tried, none of it kept:
+
+- **Honour the header at the next values** (experiment `carried-homes`,
+  removed): a next value whose remaining job is to fill its argument's slot
+  (`_only_stored_ahead()`) is turned out first, like a doomed one, and one
+  sitting in its argument's header register costs the back edge's reload
+  to evict. The block compiled byte-identically: the header's votes do
+  reach the definitions (the loop is one block, and
+  `_inherit_tied_preferences()` carries them through the `andn`/`xor`
+  chains of chi); they lose because the wanted register is occupied when
+  the next lane is defined.
+- **Belady ranking** (farthest next use first, cost only breaking ties):
+  more stores and fewer reloads, slower under llvm-mca.
+- **Recolouring after allocation**: coalescing each back-edge move with the
+  range it copies, keeping the loop colourable with its registers, removes
+  one move of fourteen. Pressure is at the bank almost everywhere around
+  the back edge, so the permutation follows from which values are in
+  memory, not from the registers chosen.
+
+So the gap is the choice of what to spill, under demand far over the bank,
+not the alignment of the back edge. LLVM's greedy allocator gets fewer
+stores by splitting live ranges around the dense regions; the forward walk
+evicts whole ranges from the point of eviction on. A proposal would have to
+split: give a long-lived lane a register only between its dense reads and
+leave it in the slot otherwise, which `_fold_reload()` already serves for
+`xor` reads. That is a project of its own; BLAKE2b's remaining spills are the
+same shape on a smaller scale.
+
 ## Regression safety
 
 A proposal is ready for a default when its ledger lists every function that

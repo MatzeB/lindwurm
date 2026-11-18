@@ -1691,13 +1691,12 @@ the reports with the hand experiments are
   also reload 9 constant masks per block and use four `vpmovzxbd` for one
   `vpshufb`.
 - **Carried values beyond the bank (SHA3 PGO, BLAKE2b).** With PGO
-  `KeccakF1600` carries 25 lanes through one loop. llpc spills more of them
-  than llc and permutes them on the back edge (moves, stores and reloads in
-  a block before the header). Neither the profile nor any allocator
-  experiment changes it, and recolouring alone removes one move: which
-  values are in memory decides it. Choose per loop the carried values that
-  live in their slot for the whole loop (fewest reads per iteration), and
-  honour the back-edge hint at the definition of the others.
+  `KeccakF1600` carries 25 lanes through one loop and spills more of them
+  than llc, permuting them on the back edge. Honouring the header's
+  placement at the next values, Belady ranking and recolouring were tried
+  and do not help (doc/regalloc_ideas.md, "Carried values beyond the
+  bank"): what is spilled decides it. Left: live-range splitting around the
+  dense regions, a project of its own.
 - **Unread values through an overfull block (ECDH PGO).**
   `field_sqr`'s inlined squaring keeps 17 values it never reads in
   registers and reloads the two pointers it reads five times each. When a
