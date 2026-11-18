@@ -1556,7 +1556,7 @@ status, counters with their spread, static counts, code sizes and instruction
 classes, with the command, CPU, toolchain, configurations, external suite
 names (`external_suites`), `--lto` and `--pgo` record of the run. `--html
 PATH` shows the same results as a page of exactly two Pivoette tables
-(`<pivoette-table>`, each with a `<pivoette-editor>` below it):
+(`<pivoette-table>`, each with a `<pivoette-editor>` above it):
 
 - per suite, in order of name, the geometric means of each other
   configuration's cycles and Ir ratios to the first one's (other/first),
@@ -1593,8 +1593,11 @@ ratio for the first configuration first and workloads without one last. A
 click on a header sorts by it, and the flags column sorts by the number of
 flags.
 
-The editor opens on demand: each table reads as a plain table until its
-Edit button is pressed, which shows the panel and turns on the table's own
+The workload table is as tall as its rows (a bundle `height` of `none`)
+and, through the page's CSS, as wide as its columns, so the page scrolls
+and the table has no scroll bars of its own; its header scrolls away with
+the rows. The editor opens on demand: each table reads as a plain table
+until the Edit button above it is pressed, which shows the panel and turns on the table's own
 controls. There the reader filters suites or modes, removes and adds
 columns, pivots the workload table (and lists the summary's source rows),
 and switches between table and chart.

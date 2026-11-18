@@ -6722,14 +6722,15 @@ HTML_COUNT_FORMAT = {"fnName": "integer", "options": {"locale": "en-US"}}
 
 def _embed_bundle(bundle: dict[str, object], id: str) -> str:
     """A Pivoette bundle as a `<pivoette-table>` with its JSON as an inline
-    child script, safe to splice into an HTML page, and below it a
+    child script, safe to splice into an HTML page, and above it a
     `<pivoette-editor>`: an Edit button that opens the panel and the
     table's own editing controls on demand."""
     text = json.dumps(bundle).replace("</", "<\\/")
     return (
+        f'<pivoette-editor for="{id}"></pivoette-editor>\n'
         f'<pivoette-table id="{id}">\n'
         f'<script type="application/json">{text}</script>\n'
-        f'</pivoette-table>\n<pivoette-editor for="{id}"></pivoette-editor>'
+        "</pivoette-table>"
     )
 
 
@@ -7240,7 +7241,8 @@ def workloads_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, o
             "header": "plain",
             "scalePlacement": "header",
         },
-        "height": min(640, 90 + 28 * len(table.rows)),
+        # As tall as its rows: the page scrolls, not the table.
+        "height": "none",
     }
 
 
@@ -7267,8 +7269,11 @@ PAGE_STYLE = (
     "p.caption{margin:0;max-width:920px;color:var(--muted);font-size:13px}"
     "pivoette-table,pivoette-editor{--pivoette-bg:var(--bg);"
     "--pivoette-index-bg:var(--bg);--pivoette-header-bg:var(--bg)}"
-    "pivoette-table{display:block;margin:22px 0 10px}"
-    "pivoette-editor{display:block;margin:0 0 8px}"
+    "pivoette-table{display:block;margin:10px 0 22px}"
+    "pivoette-editor{display:block;margin:16px 0 0}"
+    # The workload table as wide as its columns, so that the page scrolls
+    # sideways too and the table has no scroll bars of its own.
+    "#table1{width:max-content;min-width:100%}"
     ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
     "background:var(--warn-bg);color:var(--warn);font-size:13px;"
     "overflow-wrap:anywhere}"

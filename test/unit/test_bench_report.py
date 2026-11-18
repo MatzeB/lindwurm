@@ -277,9 +277,15 @@ def test_from_json_page(tmp_path: Path) -> None:
         ("spec", "456.hmmer/train.leng100"),
         ("zstd", "decompress"),
     }
-    # The editor opens on demand; the tables are not always editable.
-    assert '<pivoette-table id="table0">' in text
-    assert '<pivoette-editor for="table0"></pivoette-editor>' in text
+    # The editor opens on demand, its Edit button above the table.
+    assert (
+        '<pivoette-editor for="table0"></pivoette-editor>\n<pivoette-table id="table0">'
+        in text
+    )
+    # The workload table is as tall as its rows and as wide as its columns:
+    # the page scrolls, not the table.
+    assert workloads["height"] == "none"
+    assert "#table1{width:max-content;min-width:100%}" in text
     # The page's colours reach the tables through Pivoette's inputs.
     assert "--pivoette-bg:var(--bg)" in text
     # The script that shortens long names knows those with a directory.
