@@ -5965,8 +5965,14 @@ def _turn_out_unread(state: RegAllocState, block: Block) -> None:
     turned out again; ECDH's inlined squaring reloaded its two limb pointers
     five times each while 17 values it never reads kept their registers.
     One store and one restore after the block cost less. Values with a
-    recipe or a stack copy go first, then those needed latest."""
+    recipe or a stack copy go first, then those needed latest. Blocks in
+    loops are left to the loop-entry rules."""
     ctx = state.ctx
+    # Inside a loop, the loop-entry rules have decided what stays in memory
+    # for the whole loop; turning out at a block's top on every round
+    # second-guesses them (SHA-256's rounds gained back-edge copies).
+    if ctx.flow is not None and ctx.flow.loops.node2loop[block].depth:
+        return
     reads: ValueSet = set()
     for operation in block.operations:
         for operand in operation.operands:
