@@ -1678,15 +1678,6 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   (x86/isel/byte_shuffles.py). Left: 256-bit chains whose bytes stay in
   their 128-bit half (one `vpshufb` with AVX2), chains through bitcasts, and
   composing with an existing PSHUFB or a two-source shuffle.
-- **SHA-1's message schedule, a loop-carried reader put first.** The
-  normal scheduler computed SHA-1's whole message schedule before its
-  rounds because the loop-carried rule put the old hash word's reader in
-  the last round, `((K + h0) + W[79]) + ...`, first in the walk; no latency
-  priority is needed (doc/scheduling.md, "Loop-carried values").
-  `--carried-readers-unreached` (off) leaves such a reader to the walk's
-  own order where, put first, it would leave more values waiting than a
-  register bank holds. Measured (benchmark log, 2026-11-18): only SHA-1
-  changes. Left: make it the default, or the rule.
 - **BLAKE2b cycles.** Reassociation after scheduling
   (`ir_transform/reassociate.py`) and reloads read by the LEA they feed after
   allocation (`_fold_allocated_reloads()`) take the hand edits' shapes; their

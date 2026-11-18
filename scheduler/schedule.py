@@ -1207,7 +1207,7 @@ def schedule_function(
     single_registers: frozenset[Register] = frozenset(),
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     pressure_banks: tuple[PressureBank, ...] = (),
-    carried_readers_unreached: bool = False,
+    carried_readers_unreached: bool = True,
 ) -> None:
     """`single_registers` are registers the allocator does not assign, such as
     the stack pointer, whose values may pass between blocks but, like those of

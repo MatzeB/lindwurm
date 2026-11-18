@@ -165,8 +165,9 @@ schedule, 64 words each read by five later ones, before the first round.
 The rounds then run their recurrence with nothing beside it, and the words
 wait in spilled registers.
 
-`carried_readers_unreached` (cg_test `--carried-readers-unreached`, off by
-default) leaves such a reader where the walk puts it, by register need,
+`carried_readers_unreached` (cg_test `--carried-readers-unreached`, on by
+default; `--no-carried-readers-unreached` puts every reader first) leaves
+such a reader where the walk puts it, by register need,
 when it is of a register value and, put first, would compute more values
 for later readers than a register bank holds (`_ReachedReaders`). SHA-1's
 reader leaves 72 general-purpose values waiting. In SHA-256/512, BLAKE2b,

@@ -211,7 +211,7 @@ def x86_schedule(
     scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy | None = None,
     statistics: PressureScheduleStatistics | None = None,
-    carried_readers_unreached: bool = False,
+    carried_readers_unreached: bool = True,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
     pressure scheduler on its result (doc/scheduling.md); what that did is
@@ -283,7 +283,7 @@ class X86PipelineOptions:
     # Leave readers of a carried value that its next value depends on, and
     # that would leave more values waiting than a register bank holds, where
     # the normal scheduler's own order puts them (scheduler/schedule.py).
-    carried_readers_unreached: bool = False
+    carried_readers_unreached: bool = True
     # Where the pressure scheduler adds what it did.
     schedule_statistics: PressureScheduleStatistics | None = None
     parallel_loads: bool = True

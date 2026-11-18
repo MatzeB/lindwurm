@@ -46,6 +46,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 03:44 UTC — carried readers left in place by default
+
+`--carried-readers-unreached` becomes the default (the entry below has its
+SHA-1 results); `--no-carried-readers-unreached` is the code of before.
+Ledger for the flip: main `87d493cb` in a frozen worktree, the option off
+against on, DynamoRIO counts (executed instructions, stack accesses,
+static instructions), native AVX2, plain builds:
+
+| suite | programs | changed |
+|---|---|---|
+| llvm-test-suite, `--code-size all` | 290 | 0 |
+| SPEC 2006 redistributable | 21 | 0 |
+| function | 39 | 0 |
+| bzip2 | 3 | 0 |
+| xz | 5 | 0 |
+| doom | 2 | 0 |
+| quake2 | 2 | 0 |
+
+The assembly of both runs that were compared file by file (SPEC 2006,
+llvm-test-suite) is byte-identical. With the ledger of the entry below
+(openssl, the default set, zstd, zlib, CPython), only SHA-1 changes. The
+rule needs a reader whose operands leave more values for later readers
+than a register bank holds; only SHA-1's unrolled message schedule does.
+PGO+ThinLTO builds were left out for this ledger.
+
 ## 2026-11-18 02:35 UTC — SHA-1: leave a reached carried reader in place
 
 Branch `fable52_sha1_sched` at `37b4c82c` with `--carried-readers-unreached`
