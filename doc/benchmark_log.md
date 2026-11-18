@@ -46,6 +46,828 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 16:26 UTC — frozen all-suite round: llvm-test-suite (049552da)
+
+Reported 2026-11-18 16:26 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 76, count pairs 346. Cycles llpc/llc GM **0.9660**, sum **0.9834**; Ir GM **0.9840**, sum **0.9765**. Raw llpc cycles change versus big-run GM **-1.19%**. Verified reused llc offset groups 304; fresh llpc groups 304; provisional pairs 13. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| Adobe-C++/functionobjects | 0.9841 | 0.8990 | -0.16% | +0.00% | 0.23% / 0.39% | sampled placement; layout=False |
+| Adobe-C++/loop_unroll | — | 0.9696 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Adobe-C++/simple_types_constant_folding | — | 0.9964 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/simple_types_loop_invariant | — | 0.8508 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/stepanov_abstraction | — | 0.9791 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/stepanov_vector | — | 0.9610 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| BenchmarkGame/Large/fasta | — | 0.9655 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/fannkuch | — | 0.9746 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/n-body | 0.9960 | 0.9509 | -0.03% | +0.00% | 0.32% / 0.29% | sampled placement; layout=False |
+| BenchmarkGame/nsieve-bits | 0.9935 | 0.9739 | -0.27% | +0.00% | 1.99% / 1.01% | sampled placement; layout=True |
+| BenchmarkGame/partialsums | — | 1.0038 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/puzzle | — | 1.0582 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| BenchmarkGame/recursive | 0.7940 | 0.8114 | +0.30% | +0.00% | 3.04% / 5.40% | sampled placement; layout=True |
+| BenchmarkGame/spectral-norm | 1.0001 | 0.8792 | -0.07% | +0.00% | 0.40% / 0.56% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Bitcode/Benchmarks/Halide/blur/halide_blur | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| CoyoteBench/almabench | — | 1.0099 | — | +0.00% | — / — | untimed: 82% of its cycles in libm; sampled placement; layout=False |
+| CoyoteBench/fftbench | — | 0.9654 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| CoyoteBench/huffbench | 0.9314 | 0.9354 | -0.19% | +0.00% | 0.44% / 1.83% | sampled placement; layout=True |
+| CoyoteBench/lpbench | — | 1.0019 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Dhrystone/dry | 1.0150 | 1.0000 | +1.28% | +0.00% | 2.15% / 3.43% | PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; >1% slower than big run; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Dhrystone/fldry | 1.0012 | 1.0000 | -0.12% | +0.00% | 2.86% / 0.35% | sampled placement; layout=False |
+| Linpack/linpack-pc | — | 1.0131 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| McGill/chomp | — | 0.9417 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| McGill/exptree | — | 1.0023 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| McGill/misr | — | 0.9984 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| McGill/queens | 1.0071 | 1.0117 | +0.05% | +0.00% | 0.19% / 0.45% | sampled placement; layout=True |
+| MicroBenchmarks/Builtins/Int128/Builtins | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopInterchange | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++-EH/spirit | — | 0.9856 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/Large/ray | — | 0.8484 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/Large/sphereflake | — | 1.0064 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/bigfib | — | 0.9993 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Misc-C++/bigfib@th_75000 | 0.9988 | 0.9995 | -0.03% | +0.00% | 0.28% / 0.27% | sampled placement; layout=False |
+| Misc-C++/mandel-text | 0.9731 | 0.9989 | +0.05% | +0.00% | 0.16% / 0.10% | sampled placement; layout=False |
+| Misc-C++/oopack_v1p8 | — | 0.9895 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/stepanov_container | — | 1.0044 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc-C++/stepanov_v1p2 | 1.0043 | 1.0005 | +0.00% | +0.00% | 0.03% / 0.03% | sampled placement; layout=False |
+| Misc/ReedSolomon | 0.9896 | 0.9089 | +0.06% | +0.00% | 0.25% / 0.09% | sampled placement; layout=unknown/moving |
+| Misc/dt | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/evalloop | — | 1.0045 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/fbench | — | 1.0083 | — | +0.00% | — / — | untimed: 70% of its cycles in libm; sampled placement; layout=False |
+| Misc/ffbench | — | 0.9916 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/flops | 0.9993 | 1.0008 | +0.09% | +0.00% | 0.67% / 0.04% | unsuitable opt-in: calibrates its work to elapsed time; compiler configurations execute different loop counts; sampled placement; layout=False |
+| Misc/flops-1 | 1.0000 | 1.0000 | +0.02% | +0.00% | 0.23% / 0.27% | sampled placement; layout=False |
+| Misc/flops-2 | 0.9976 | 1.0000 | +0.03% | +0.00% | 0.28% / 0.21% | sampled placement; layout=False |
+| Misc/flops-3 | 1.0059 | 0.9792 | -0.03% | +0.00% | 0.30% / 0.23% | sampled placement; layout=False |
+| Misc/flops-4 | 0.9995 | 1.0000 | -0.02% | +0.00% | 0.23% / 0.26% | sampled placement; layout=False |
+| Misc/flops-5 | 1.0038 | 0.9306 | +0.02% | +0.00% | 0.22% / 0.17% | sampled placement; layout=False |
+| Misc/flops-6 | 0.9905 | 0.9552 | -0.02% | +0.00% | 0.17% / 0.17% | sampled placement; layout=False |
+| Misc/flops-7 | 0.9991 | 1.0000 | -0.02% | +0.00% | 0.18% / 0.21% | sampled placement; layout=False |
+| Misc/flops-8 | 1.0051 | 0.9571 | +0.03% | +0.00% | 0.36% / 0.22% | sampled placement; layout=False |
+| Misc/fp-convert | — | 1.0004 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/himenobmtxpa | — | 0.9857 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/lowercase | — | 1.0000 | — | +0.00% | — / — | unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Misc/mandel | 0.9267 | 1.0109 | +0.16% | +0.00% | 1.55% / 0.36% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown |
+| Misc/mandel-2 | 1.0039 | 0.9376 | -0.03% | +0.00% | 0.19% / 0.46% | sampled placement; layout=False |
+| Misc/matmul_f64_4x4 | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/oourafft | — | 0.9407 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/perlin | — | 0.8133 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/pi | 0.9966 | 1.0000 | +0.12% | +0.00% | 0.37% / 0.39% | sampled placement; layout=True |
+| Misc/revertBits | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/richards_benchmark | 0.9994 | 0.9973 | +0.12% | +0.00% | 0.40% / 0.33% | sampled placement; layout=True |
+| Misc/salsa20 | 1.0280 | 0.9962 | +0.03% | +0.00% | 0.16% / 0.07% | >1% slower than llc; sampled placement; layout=False |
+| Misc/whetstone | — | 1.0146 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| MultiSource/Applications/ALAC/decode/alacconvert-decode | — | 0.9674 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/ALAC/encode/alacconvert-encode | — | 1.0487 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/Burg/burg | — | 0.9995 | — | -0.03% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/ClamAV/clamscan | — | 0.9872 | — | +0.03% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/JM/ldecod | — | 1.0063 | — | +0.09% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/JM/lencod | — | 0.9930 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/SIBsim4 | 1.0168 | 1.0542 | -0.19% | +0.00% | 0.43% / 0.10% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/SPASS | — | 0.9185 | — | -0.13% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/aha | — | 0.9219 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/d/make_dparser | — | 0.9979 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/hbd | — | 0.9965 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/hexxagon | — | 0.9403 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/kimwitu++/kc | — | 0.9966 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lambda-0.1.3/lambda | — | 0.8982 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lemon | — | 0.9526 | — | +0.03% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lua | — | 0.9475 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/minisat | — | 0.9807 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/obsequi/Obsequi | — | 0.9694 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/oggenc | — | 1.0116 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/sgefa | — | 0.9720 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/siod | 0.9949 | 0.9185 | +0.50% | -0.00% | 3.20% / 0.24% | sampled placement; layout=True |
+| MultiSource/Applications/spiff | — | 0.9935 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/sqlite3 | 1.0238 | 0.9532 | +0.06% | +0.04% | 1.33% / 0.21% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/treecc | — | 1.0094 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/viterbi | — | 1.0080 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/7zip/7zip-benchmark | — | 0.9563 | — | -0.05% | — / — | unsuitable opt-in: benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASCI_Purple/SMG2000/smg2000 | — | 0.9914 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/AMGmk | — | 0.9677 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/CrystalMk | — | 1.0246 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/IRSmk | — | 1.1459 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/drop3 | 1.0027 | 0.9988 | -0.50% | +0.00% | 1.05% / 0.71% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/BitBench/five11 | 0.8537 | 1.0118 | -14.62% | -0.00% | 0.81% / 3.69% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/uudecode | — | 0.7570 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/uuencode | — | 1.0098 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Bullet/bullet | — | 1.0327 | — | -0.01% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR | — | 1.0205 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels | — | 0.9496 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG | — | 1.0109 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT | — | 0.9627 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE | — | 1.0095 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD | — | 0.9696 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.9515 | 0.9423 | +0.04% | +0.00% | 0.98% / 0.60% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench | — | 0.9962 | — | +0.00% | — / — | unsuitable opt-in: time(NULL)-seeded inputs and sampling; configurations do not execute fixed work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC | — | 0.9900 | — | +0.00% | — / — | unsuitable opt-in: time(NULL)-seeded tracking and solver work; configurations do not execute fixed work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench | — | 0.9832 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | — | 1.0496 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG | — | 1.0540 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1.0252 | 1.0217 | +1.36% | +0.00% | 0.63% / 0.30% | >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Fhourstones/fhourstones | — | 0.9824 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/analyzer | — | 0.9809 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/distray | — | 1.0120 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/fourinarow | — | 1.1242 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/mason | 0.8373 | 0.8866 | +0.65% | +0.00% | 13.10% / 0.90% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/FreeBench/neural | — | 0.9817 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/pcompress2 | — | 0.9749 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/pifft | — | 1.0085 | — | +0.03% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/cfrac | — | 1.0025 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/espresso | — | 0.9723 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/gs | — | 0.9696 | — | +0.02% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/01-qbsort/qbsort | — | 1.0014 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/03-testtrie/testtrie | — | 0.9935 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/04-bisect/bisect | — | 0.8895 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/05-eks/eks | — | 0.9963 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/08-main/main | — | 1.0268 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/09-vor/vor | — | 1.0186 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/12-IOtest/iotest | 0.9409 | 1.0099 | -6.59% | +0.00% | 5.21% / 2.64% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/McCat/15-trie/trie | — | 1.0119 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/17-bintr/bintr | 0.9841 | 0.9664 | -1.23% | +0.00% | 1.81% / 4.04% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/McCat/18-imp/imp | — | 0.8941 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-basicmath | — | 1.0026 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-bitcount | — | 0.9839 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-susan | — | 1.1065 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-jpeg | — | 0.9776 | — | -1.68% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-lame | — | 1.0145 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-typeset | — | 1.0011 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/network-dijkstra | — | 1.0011 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/network-patricia | — | 1.0021 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/office-ispell | — | 0.9999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/office-stringsearch | — | 0.9954 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-blowfish | — | 1.0003 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-rijndael | — | 1.0735 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-sha | — | 0.8815 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-CRC32 | 0.9978 | 1.0000 | +0.52% | +0.00% | 0.94% / 1.31% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/MiBench/telecomm-FFT/telecomm-fft | — | 1.0008 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-adpcm | — | 0.9247 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-gsm | — | 1.1038 | — | -0.45% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/NPB-serial/is | — | 1.0159 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/bh | — | 0.8978 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/bisort | 0.9957 | 0.9725 | +0.54% | +0.00% | 0.89% / 1.55% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/em3d | 1.0001 | 1.0021 | +0.12% | +0.00% | 0.21% / 0.23% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/health | — | 0.8774 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/mst | — | 0.9536 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/perimeter | — | 0.9262 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/power | — | 0.9965 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/treeadd | 0.9995 | 0.9782 | +1.05% | +0.00% | 1.41% / 0.69% | PROVISIONAL; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/Olden/tsp | — | 0.9912 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/voronoi | 0.9966 | 0.9920 | -0.07% | +0.00% | 2.49% / 0.94% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/PAQ8p/paq8p | 1.0038 | 1.0108 | +0.41% | +0.09% | 2.00% / 1.03% | spread: up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/NP/np | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/city | — | 0.9831 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/deriv1 | — | 0.9998 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/deriv2 | — | 0.9998 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/employ | — | 1.0001 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/family | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/fsm | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/garage | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/life | 0.8520 | 1.0027 | -13.79% | +0.00% | 0.38% / 0.77% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/objects | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/ocean | — | 1.0017 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/office | — | 0.9998 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 0.9994 | 1.0000 | +0.00% | +0.00% | 0.93% / 0.39% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/Prolangs-C++/shapes | — | 0.9998 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/simul | — | 0.8844 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/trees | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/vcirc | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/TimberWolfMC/timberwolfmc | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/agrep | — | 1.0052 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/allroots | — | 1.0007 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/archie-client/archie | — | 0.9999 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/assembler | — | 0.9999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | — | 1.0051 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/cdecl | — | 1.0377 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/compiler | — | 0.9991 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/fixoutput | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/football | — | 0.9994 | — | +0.01% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/gnugo | — | 0.8096 | — | +0.94% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/loader | — | 0.9999 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/plot2fig | — | 0.9999 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/simulator | — | 0.9999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/unix-smail | — | — | — | — | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/unix-tbl | — | 0.9992 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/anagram | — | 1.0416 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/bc | — | 0.9869 | — | +0.05% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/ft | 1.0247 | 0.9741 | +3.34% | +0.00% | 6.14% / 1.16% | >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/ks | 0.9802 | 0.9615 | +0.08% | +0.00% | 7.57% / 0.56% | PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling disturbance >5% |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | 0.9459 | 0.9631 | +0.46% | -0.03% | 1.29% / 0.37% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/backprop | 1.0076 | 0.9985 | +1.16% | +0.00% | 1.19% / 1.17% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/hotspot | — | 0.9753 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/pathfinder | 0.9298 | 1.0002 | +1.06% | +0.00% | 1.43% / 0.35% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/srad | — | 0.9485 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 | — | 0.9802 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlFlow-dbl | — | 0.9976 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlFlow-flt | — | 1.0032 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlLoops-dbl | — | 1.0005 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlLoops-flt | — | 1.0005 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl | — | 0.9998 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/CrossingThresholds-flt | — | 0.9889 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Equivalencing-dbl | — | 0.9815 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Equivalencing-flt | — | 0.9998 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Expansion-dbl | — | 0.9943 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Expansion-flt | — | 0.9660 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl | — | 0.9922 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt | — | 0.9948 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl | — | 1.0002 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/IndirectAddressing-flt | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/InductionVariable-dbl | — | 0.9316 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/InductionVariable-flt | — | 0.9850 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LinearDependence-dbl | — | 1.0003 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LinearDependence-flt | — | 0.9880 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRerolling-dbl | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRerolling-flt | — | 0.9785 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl | — | 0.9940 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRestructuring-flt | — | 0.9941 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/NodeSplitting-dbl | — | 0.9855 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/NodeSplitting-flt | — | 0.9857 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Packing-dbl | — | 0.9870 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Packing-flt | — | 0.9870 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Recurrences-dbl | — | 0.9720 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Recurrences-flt | — | 0.9720 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Reductions-dbl | — | 0.9957 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Reductions-flt | — | 1.0012 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Searching-dbl | — | 0.9999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Searching-flt | — | 0.9998 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/StatementReordering-dbl | — | 0.9873 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/StatementReordering-flt | — | 0.9873 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Symbolics-dbl | — | 0.9557 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Symbolics-flt | — | 0.9439 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-3des | 0.9961 | 1.0837 | -0.03% | +0.00% | 0.08% / 0.07% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7709 | 0.9763 | +0.04% | +0.00% | 0.12% / 0.08% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-pc1 | — | 0.9351 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-rc4 | 0.9440 | 1.0198 | -1.68% | +0.00% | 1.43% / 0.32% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/netbench-crc | — | 1.0369 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/netbench-url | — | 1.0993 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/8b10b | 1.1386 | 1.0008 | +0.36% | +0.00% | 0.75% / 0.56% | >1% slower than llc; sampled placement; layout=True |
+| MultiSource/Benchmarks/VersaBench/beamformer | — | 0.9898 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/bmm | 0.9514 | 0.8776 | +0.15% | +0.00% | 0.15% / 0.11% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/dbms | — | 0.9999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/ecbdes | 0.9820 | 0.9614 | +0.04% | +0.00% | 0.03% / 0.03% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/llubenchmark/llu | 1.0124 | 0.9998 | +2.22% | +0.00% | 1.70% / 0.95% | >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mafft/pairlocalalign | — | 0.9897 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/adpcm/rawcaudio | — | 1.0000 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/adpcm/rawdaudio | — | 0.9260 | — | +0.00% | — / — | untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/g721/g721encode/encode | — | 1.0268 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/gsm/toast | — | 1.1100 | — | -0.47% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a/cjpeg | — | 1.1027 | — | -0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec/mpeg2decode | — | 0.9878 | — | -0.40% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/nbench | — | 0.9589 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/sim | — | 0.8999 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/tramp3d-v4 | — | 1.0054 | — | +0.02% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/datamining/correlation/correlation | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/datamining/covariance/covariance | — | 1.0003 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gemm/gemm | — | 1.0010 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gemver/gemver | — | 1.1053 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gesummv/gesummv | — | 1.0343 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/symm/symm | — | 1.0266 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/syr2k/syr2k | — | 0.7730 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/syrk/syrk | — | 0.8545 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/trmm/trmm | — | 1.0016 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/2mm/2mm | — | 1.0165 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/3mm/3mm | — | 1.0008 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/atax/atax | — | 1.0255 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/bicg/bicg | — | 1.1256 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/doitgen/doitgen | — | 0.9993 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/mvt/mvt | — | 1.0901 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | — | 0.9410 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/durbin/durbin | — | 0.9983 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/gramschmidt/gramschmidt | — | 1.0202 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/lu/lu | — | 0.9414 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | — | 0.9347 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/trisolv/trisolv | — | 1.0343 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/deriche/deriche | — | 0.9896 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/floyd-warshall/floyd-warshall | — | 1.0003 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/nussinov/nussinov | — | 1.0008 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/adi/adi | — | 0.9997 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/fdtd-2d/fdtd-2d | — | 0.9860 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/heat-3d/heat-3d | — | 0.9785 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/jacobi-1d/jacobi-1d | — | 0.9990 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/jacobi-2d/jacobi-2d | — | 1.0003 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/seidel-2d/seidel-2d | — | 1.0004 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Shootout-C++/EH/except | — | 0.9844 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/ackermann | 0.6676 | 0.9412 | +2.22% | +0.00% | 9.21% / 3.91% | >1% slower than big run; sampled placement; layout=True |
+| Shootout-C++/ary | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/ary2 | — | 0.9740 | — | +0.00% | — / — | untimed: at a size long enough to time it measures memory bandwidth; sampled placement; layout=False |
+| Shootout-C++/ary3 | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/fibo | 0.9762 | 0.7309 | -0.30% | +0.00% | 1.09% / 4.04% | sampled placement; layout=True |
+| Shootout-C++/hash | — | 0.9947 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/hash2 | — | 0.9839 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/heapsort | 0.9542 | 0.9469 | +0.42% | +0.00% | 0.24% / 0.13% | sampled placement; layout=True |
+| Shootout-C++/hello | — | 1.0000 | — | +0.00% | — / — | untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/lists | 0.9054 | 1.0014 | -9.35% | +0.00% | 0.82% / 0.72% | sampled placement; layout=False |
+| Shootout-C++/lists1 | — | 1.0033 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/lists1@3000000 | 0.8762 | 1.0033 | -12.66% | +0.00% | 0.38% / 1.70% | sampled placement; layout=False |
+| Shootout-C++/matrix | — | 0.9862 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/methcall | 1.1209 | 1.0000 | +4.92% | +0.00% | 13.51% / 0.35% | >1% slower than llc; >1% slower than big run; sampled placement; layout=True |
+| Shootout-C++/moments | — | 0.9775 | — | +0.00% | — / — | untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/nestedloop | — | 0.9998 | — | +0.00% | — / — | unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/objinst | — | 1.0000 | — | +0.00% | — / — | unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/random | 1.0002 | 1.0000 | +0.05% | +0.00% | 0.04% / 0.06% | sampled placement; layout=False |
+| Shootout-C++/reversefile | — | 0.9998 | — | +0.00% | — / — | untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/sieve | 1.0025 | 1.0002 | +0.29% | +0.00% | 0.51% / 0.21% | sampled placement; layout=False |
+| Shootout-C++/spellcheck | — | 0.9997 | — | +0.00% | — / — | untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/strcat | — | 1.0000 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/strcat@50000000 | 0.6815 | 1.0000 | -30.84% | +0.00% | 0.37% / 0.39% | unsuitable opt-in: 67% of the cycles in libstdc++ and libc, 16% unattributed; sampled placement; layout=True |
+| Shootout-C++/sumcol | — | 0.9998 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/sumcol@stdin5000000 | 0.9053 | 0.9989 | -9.32% | +0.00% | 1.20% / 1.07% | unsuitable opt-in: 94% of the cycles in libstdc++ and libc; sampled placement; layout=False |
+| Shootout-C++/wc | — | 1.0000 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/wc@stdin20000000 | 0.8987 | 1.0057 | -4.19% | +0.00% | 0.46% / 3.97% | sampled placement; layout=True |
+| Shootout-C++/wordfreq | — | 1.0000 | — | +0.00% | — / — | untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout/ackermann | — | 0.9417 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout/ackermann@12 | 0.9950 | 0.9412 | +0.00% | +0.00% | 1.83% / 0.42% | sampled placement; layout=True |
+| Shootout/ary3 | — | 1.0000 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout/fib2 | 1.0193 | 0.7308 | -0.32% | +0.00% | 1.85% / 0.29% | >1% slower than llc; sampled placement; layout=True |
+| Shootout/hash | — | 1.0094 | — | +0.00% | — / — | untimed: 77% of its cycles in libc, hashing strings and allocating; sampled placement; layout=False |
+| Shootout/heapsort | 0.9524 | 0.9468 | +0.46% | +0.00% | 0.47% / 0.35% | sampled placement; layout=True |
+| Shootout/hello | — | 1.0000 | — | +0.00% | — / — | untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/lists | 1.0062 | 0.9908 | -0.58% | +0.00% | 1.03% / 0.53% | sampled placement; layout=False |
+| Shootout/matrix | — | 1.0046 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout/methcall | 0.9500 | 1.0000 | +1.36% | +0.00% | 2.29% / 2.13% | >1% slower than big run; sampled placement; layout=True |
+| Shootout/nestedloop | — | 1.0000 | — | +0.00% | — / — | unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/objinst | — | 1.0000 | — | +0.00% | — / — | unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/random | 1.0003 | 1.0000 | +0.04% | +0.00% | 0.09% / 0.07% | sampled placement; layout=False |
+| Shootout/sieve | 0.9469 | 1.0041 | +0.01% | +0.00% | 1.17% / 1.07% | sampled placement; layout=True |
+| Shootout/strcat | — | 1.0000 | — | +0.00% | — / — | untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout/strcat@30000000 | 1.0038 | 1.0000 | +0.35% | +0.00% | 0.31% / 0.39% | unsuitable opt-in: 81% of the cycles in libc; PROVISIONAL; sampled placement; layout=False; llpc: sibling disturbance >5% |
+| SmallPT/smallpt | — | 0.9342 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Bubblesort | — | 1.0139 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/FloatMM | — | 0.9993 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/IntMM | — | 0.9951 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Stanford/Oscar | — | 0.9845 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Perm | — | 1.1751 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Puzzle | — | 0.9880 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Queens | — | 0.9482 | — | +0.00% | — / — | untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Quicksort | — | 0.9293 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/RealMM | — | 0.9996 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Towers | — | 0.8036 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Treesort | — | 1.0082 | — | +0.00% | — / — | untimed: fixed size, too short to time; sampled placement; layout=False |
+
+#### Slower points over 1%
+
+- Dhrystone/dry: cycles/llc 1.0150, delta vs big +1.28%; PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; >1% slower than big run; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown.
+- Misc/salsa20: cycles/llc 1.0280, delta vs big +0.03%; >1% slower than llc; sampled placement; layout=False.
+- MultiSource/Applications/SIBsim4: cycles/llc 1.0168, delta vs big -0.19%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- MultiSource/Applications/sqlite3: cycles/llc 1.0238, delta vs big +0.06%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1: cycles/llc 1.0252, delta vs big +1.36%; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Olden/treeadd: cycles/llc 0.9995, delta vs big +1.05%; PROVISIONAL; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown.
+- MultiSource/Benchmarks/Ptrdist/ft: cycles/llc 1.0247, delta vs big +3.34%; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Rodinia/backprop: cycles/llc 1.0076, delta vs big +1.16%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Rodinia/pathfinder: cycles/llc 0.9298, delta vs big +1.06%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/VersaBench/8b10b: cycles/llc 1.1386, delta vs big +0.36%; >1% slower than llc; sampled placement; layout=True.
+- MultiSource/Benchmarks/llubenchmark/llu: cycles/llc 1.0124, delta vs big +2.22%; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- Shootout-C++/ackermann: cycles/llc 0.6676, delta vs big +2.22%; >1% slower than big run; sampled placement; layout=True.
+- Shootout-C++/methcall: cycles/llc 1.1209, delta vs big +4.92%; >1% slower than llc; >1% slower than big run; sampled placement; layout=True.
+- Shootout/fib2: cycles/llc 1.0193, delta vs big -0.32%; >1% slower than llc; sampled placement; layout=True.
+- Shootout/methcall: cycles/llc 0.9500, delta vs big +1.36%; >1% slower than big run; sampled placement; layout=True.
+
+#### Failures / absent comparisons
+
+- Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- Bitcode/Benchmarks/Halide/blur/halide_blur: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- MicroBenchmarks/Builtins/Int128/Builtins: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopInterchange: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MultiSource/Benchmarks/Prolangs-C/unix-smail: llpc counts/time DYNAMORIO/untimed try --profiler callgrind: DynamoRIO rejected workload: instruction_counts: vfork/posix_spawn is unvalidated (shared-memory child); pid=390311 tid=390311 image=/home/matze/llparse_bench_state/codex2_all_suites/run-pp2t71o1/llpc/MultiSource_Benchmarks_Prolangs-C_unix-smail/0_alias syscall=clone3(435) flags=0x100004100; llc counts/time DYNAMORIO/untimed try --profiler callgrind: DynamoRIO rejected workload: instruction_counts: vfork/posix_spawn is unvalidated (shared-memory child); pid=390312 tid=390312 image=/home/matze/llparse_bench_state/codex2_all_suites/run-pp2t71o1/llc/MultiSource_Benchmarks_Prolangs-C_unix-smail/0_alias syscall=clone3(435) flags=0x100004100.
+
+### pgo-thin
+
+Timed pairs 76, count pairs 346. Cycles llpc/llc GM **0.9694**, sum **0.9849**; Ir GM **0.9876**, sum **0.9909**. Raw llpc cycles change versus big-run GM **-1.35%**. Verified reused llc offset groups 304; fresh llpc groups 304; provisional pairs 14. Profile/IR-changed workloads 271/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| Adobe-C++/functionobjects | 0.9881 | 0.9691 | -0.30% | -0.00% | 0.39% / 0.51% | trained-on-measured-input; sampled placement; layout=False |
+| Adobe-C++/loop_unroll | — | 0.9662 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Adobe-C++/simple_types_constant_folding | — | 1.0157 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/simple_types_loop_invariant | — | 0.8218 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/stepanov_abstraction | — | 0.9948 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Adobe-C++/stepanov_vector | — | 0.9914 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| BenchmarkGame/Large/fasta | — | 1.0754 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/fannkuch | — | 1.0470 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/n-body | 0.9671 | 0.9670 | -0.01% | +0.00% | 0.60% / 0.47% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| BenchmarkGame/nsieve-bits | 1.0270 | 0.8773 | -0.45% | +0.00% | 1.54% / 0.23% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| BenchmarkGame/partialsums | — | 1.0039 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| BenchmarkGame/puzzle | — | 1.0388 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| BenchmarkGame/recursive | 1.0421 | 0.9809 | -0.14% | +0.00% | 0.57% / 0.43% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| BenchmarkGame/spectral-norm | 0.9995 | 0.8793 | -0.00% | +0.00% | 0.50% / 0.51% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Bitcode/Benchmarks/Halide/blur/halide_blur | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian | — | — | — | — | — / — | unsuitable opt-in: bitcode input is not supported; bitcode input is not supported; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| CoyoteBench/almabench | — | 1.0127 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: 82% of its cycles in libm; sampled placement; layout=False |
+| CoyoteBench/fftbench | — | 0.9644 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| CoyoteBench/huffbench | 0.9849 | 1.0218 | +0.52% | +0.00% | 0.65% / 0.22% | trained-on-measured-input; sampled placement; layout=True |
+| CoyoteBench/lpbench | — | 1.0009 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Dhrystone/dry | 0.9984 | 1.0000 | -0.17% | +0.00% | 1.10% / 1.02% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Dhrystone/fldry | 1.0018 | 1.0000 | -0.10% | +0.00% | 1.15% / 1.18% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Linpack/linpack-pc | — | 0.9484 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| McGill/chomp | — | 0.9987 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| McGill/exptree | — | 0.9996 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| McGill/misr | — | 0.9995 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| McGill/queens | 0.9228 | 1.0248 | +0.06% | +0.00% | 0.18% / 0.19% | trained-on-measured-input; sampled placement; layout=True |
+| MicroBenchmarks/Builtins/Int128/Builtins | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopInterchange | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks | — | — | — | — | — / — | unsuitable opt-in: inline asm '=*r\|m' constraint is future work; inline asm '=*r\|m' constraint is future work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++-EH/spirit | — | 1.0089 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/Large/ray | — | 0.8830 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/Large/sphereflake | — | 1.0426 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/bigfib | — | 1.1220 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Misc-C++/bigfib@th_75000 | 1.0028 | 0.9996 | -0.05% | +0.00% | 0.57% / 0.24% | trained-on-measured-input; sampled placement; layout=False |
+| Misc-C++/mandel-text | 0.9726 | 0.9986 | +0.04% | +0.00% | 0.11% / 0.12% | trained-on-measured-input; sampled placement; layout=False |
+| Misc-C++/oopack_v1p8 | — | 0.9883 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc-C++/stepanov_container | — | 1.0291 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc-C++/stepanov_v1p2 | 0.9997 | 0.9996 | +0.05% | +0.00% | 0.05% / 0.03% | trained-on-measured-input; sampled placement; layout=False |
+| Misc/ReedSolomon | 0.9928 | 0.9247 | -0.05% | +0.00% | 0.92% / 0.11% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| Misc/dt | — | 0.9988 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/evalloop | — | 1.1212 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/fbench | — | 1.0060 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: 70% of its cycles in libm; sampled placement; layout=False |
+| Misc/ffbench | — | 0.9359 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/flops | 1.0049 | 1.0032 | +0.05% | +0.00% | 1.13% / 0.06% | trained-on-measured-input; unsuitable opt-in: calibrates its work to elapsed time; compiler configurations execute different loop counts; sampled placement; layout=False |
+| Misc/flops-1 | 1.0177 | 1.0000 | -0.12% | +0.00% | 0.39% / 1.34% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/flops-2 | 0.9927 | 1.0000 | -0.07% | +0.00% | 0.24% / 0.33% | trained-on-measured-input; sampled placement; layout=False |
+| Misc/flops-3 | 0.9996 | 1.0000 | -0.05% | +0.00% | 0.34% / 0.49% | trained-on-measured-input; sampled placement; layout=False |
+| Misc/flops-4 | 0.9994 | 1.0000 | -0.13% | +0.00% | 0.21% / 0.32% | trained-on-measured-input; sampled placement; layout=False |
+| Misc/flops-5 | 1.0271 | 0.9583 | +0.02% | +0.00% | 0.35% / 0.33% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/flops-6 | 1.0172 | 0.9565 | -0.11% | +0.00% | 0.21% / 0.18% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/flops-7 | 0.9998 | 1.0000 | -0.01% | +0.00% | 0.34% / 0.25% | trained-on-measured-input; sampled placement; layout=False |
+| Misc/flops-8 | 1.0172 | 0.9583 | +0.05% | +0.00% | 0.20% / 0.31% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/fp-convert | — | 1.0002 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Misc/himenobmtxpa | — | 0.9825 | — | -0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/lowercase | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Misc/mandel | 1.0050 | 1.0390 | -0.00% | +0.00% | 2.48% / 0.41% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=False; llpc: sibling activity unknown; llc: sibling activity unknown |
+| Misc/mandel-2 | 1.0112 | 1.0000 | +0.18% | +0.00% | 0.39% / 0.20% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/matmul_f64_4x4 | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/oourafft | — | 0.9106 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/perlin | — | 0.8577 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/pi | 0.9948 | 1.0000 | -0.03% | +0.00% | 0.17% / 0.40% | trained-on-measured-input; sampled placement; layout=True |
+| Misc/revertBits | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Misc/richards_benchmark | 0.9779 | 1.0001 | +0.07% | +0.00% | 0.37% / 0.43% | trained-on-measured-input; sampled placement; layout=True |
+| Misc/salsa20 | 1.0224 | 1.0350 | +0.01% | +0.00% | 0.15% / 0.06% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Misc/whetstone | — | 1.0084 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| MultiSource/Applications/ALAC/decode/alacconvert-decode | — | 0.9341 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/ALAC/encode/alacconvert-encode | — | 0.9548 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/Burg/burg | — | 1.0017 | — | -0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/ClamAV/clamscan | — | 0.9818 | — | +0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/JM/ldecod | — | 1.0108 | — | -0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/JM/lencod | — | 0.9856 | — | -0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/SIBsim4 | 1.0055 | 1.0336 | -0.03% | +0.00% | 0.19% / 0.25% | sampled placement; layout=unknown/moving |
+| MultiSource/Applications/SPASS | — | 0.9747 | — | +0.06% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/aha | — | 0.9485 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/d/make_dparser | — | 0.9839 | — | -0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/hbd | — | 0.9957 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/hexxagon | — | 0.9396 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/kimwitu++/kc | — | 1.0005 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lambda-0.1.3/lambda | — | 0.9402 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lemon | — | 1.0399 | — | +0.02% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/lua | — | 1.0521 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/minisat | — | 1.0055 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/obsequi/Obsequi | — | 1.0913 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/oggenc | — | 1.0159 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/sgefa | — | 0.9660 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/siod | 0.9619 | 0.9290 | +0.08% | +0.00% | 0.47% / 0.58% | trained-on-measured-input; sampled placement; layout=True |
+| MultiSource/Applications/spiff | — | 1.0215 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/sqlite3 | 0.9994 | 0.9855 | -1.80% | -0.23% | 1.22% / 0.17% | sampled placement; layout=unknown/moving |
+| MultiSource/Applications/treecc | — | 1.0255 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Applications/viterbi | — | 1.0117 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/7zip/7zip-benchmark | — | 0.9466 | — | -0.05% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASCI_Purple/SMG2000/smg2000 | — | 1.0066 | — | -0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/AMGmk | — | 0.9133 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/CrystalMk | — | 0.9979 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/ASC_Sequoia/IRSmk | — | 1.1353 | — | +0.23% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/drop3 | 1.0257 | 0.9988 | +0.11% | +0.00% | 0.93% / 0.44% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/BitBench/five11 | 0.8577 | 1.0129 | -14.77% | +0.00% | 0.49% / 0.65% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/uudecode | — | 0.8573 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/BitBench/uuencode | — | 1.0221 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Bullet/bullet | — | 1.0154 | — | -0.05% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR | — | 0.9954 | — | -0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels | — | 0.9628 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG | — | 0.9938 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT | — | 0.9649 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE | — | 0.9633 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD | — | 0.9266 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder/PathFinder | 0.7317 | 0.9154 | -0.05% | +0.00% | 0.94% / 0.46% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench | — | 1.0073 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: time(NULL)-seeded inputs and sampling; configurations do not execute fixed work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC | — | 1.0138 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: time(NULL)-seeded tracking and solver work; configurations do not execute fixed work; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench | — | 0.9819 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | — | 1.0273 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG | — | 1.0613 | — | +0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1.0173 | 1.0003 | +1.10% | +0.00% | 0.37% / 0.45% | trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Fhourstones/fhourstones | — | 0.9941 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/analyzer | — | 0.9821 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/distray | — | 1.0486 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/fourinarow | — | 1.0314 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/mason | 0.9807 | 0.9090 | +0.62% | +0.00% | 0.82% / 0.69% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/FreeBench/neural | — | 0.9896 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/pcompress2 | — | 0.9595 | — | -0.06% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/FreeBench/pifft | — | 0.9883 | — | +0.03% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/cfrac | — | 1.0143 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/espresso | — | 0.9787 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MallocBench/gs | — | 0.8841 | — | +0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/01-qbsort/qbsort | — | 1.0010 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/03-testtrie/testtrie | — | 0.9918 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/04-bisect/bisect | — | 0.9415 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/05-eks/eks | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/08-main/main | — | 1.0418 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/09-vor/vor | — | 1.0145 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/12-IOtest/iotest | 0.9007 | 0.9376 | +0.08% | +0.00% | 0.70% / 1.08% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/McCat/15-trie/trie | — | 1.0137 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/McCat/17-bintr/bintr | 0.9973 | 0.9984 | +0.50% | +0.00% | 4.75% / 4.19% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/McCat/18-imp/imp | — | 0.8878 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-basicmath | — | 1.0017 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-bitcount | — | 0.9489 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/automotive-susan | — | 1.1546 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-jpeg | — | 0.9711 | — | -1.72% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-lame | — | 1.0346 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/consumer-typeset | — | 0.9875 | — | -0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/network-dijkstra | — | 0.9330 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/network-patricia | — | 1.0045 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/office-ispell | — | 0.9997 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/office-stringsearch | — | 1.0026 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-blowfish | — | 1.0003 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-rijndael | — | 1.0749 | — | -0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/security-sha | — | 0.9805 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-CRC32 | 0.9996 | 1.0000 | +0.14% | +0.00% | 1.22% / 1.47% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/MiBench/telecomm-FFT/telecomm-fft | — | 1.0004 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-adpcm | — | 0.9435 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/MiBench/telecomm-gsm | — | 1.0787 | — | -1.57% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/NPB-serial/is | — | 1.0159 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/bh | — | 0.8932 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/bisort | 0.9949 | 0.9762 | +0.50% | +0.00% | 0.79% / 0.81% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/em3d | 1.0084 | 1.0007 | -0.04% | +0.00% | 0.29% / 0.14% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/health | — | 1.0152 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/mst | — | 1.0469 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/perimeter | — | 0.9367 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/power | — | 0.9094 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/treeadd | 1.0288 | 0.9746 | +0.18% | +0.00% | 1.35% / 1.27% | PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/Olden/tsp | — | 1.0029 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Olden/voronoi | 0.9804 | 0.9979 | -1.52% | +0.00% | 1.12% / 0.93% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/PAQ8p/paq8p | 1.0415 | 1.0035 | +2.65% | +0.13% | 2.97% / 0.87% | spread: up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/NP/np | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/city | — | 1.0604 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/deriv1 | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/deriv2 | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/employ | — | 1.0002 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/family | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/fsm | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/garage | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/life | 0.8412 | 0.9726 | -13.90% | +0.00% | 0.80% / 0.66% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/objects | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/ocean | — | 1.0018 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/office | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 0.9997 | 0.8286 | -0.15% | +0.00% | 0.70% / 0.79% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown |
+| MultiSource/Benchmarks/Prolangs-C++/shapes | — | 0.9991 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/simul | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/trees | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C++/vcirc | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/TimberWolfMC/timberwolfmc | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/agrep | — | 0.9942 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/allroots | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/archie-client/archie | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/assembler | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | — | 1.0073 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/cdecl | — | 1.0308 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/compiler | — | 0.9997 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/fixoutput | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/football | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/gnugo | — | 0.7861 | — | +1.17% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/loader | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/plot2fig | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/simulator | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/unix-smail | — | — | — | — | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Prolangs-C/unix-tbl | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/anagram | — | 0.9533 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/bc | — | 0.9760 | — | +0.06% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/ft | 0.9992 | 0.9746 | +4.21% | +0.00% | 9.26% / 2.78% | trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/ks | 0.8954 | 1.0094 | -0.04% | +0.00% | 0.29% / 0.31% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | 0.9841 | 0.9974 | -0.14% | -0.26% | 0.38% / 0.56% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/backprop | 1.0115 | 0.9987 | +1.97% | -0.02% | 1.15% / 1.10% | trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/hotspot | — | 0.9792 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/pathfinder | 0.8052 | 0.9340 | +1.04% | +0.00% | 0.45% / 0.61% | trained-on-measured-input; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Rodinia/srad | — | 0.9434 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 | — | 0.9899 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlFlow-dbl | — | 0.9778 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlFlow-flt | — | 0.9752 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlLoops-dbl | — | 1.0006 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/ControlLoops-flt | — | 1.0006 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl | — | 0.9994 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/CrossingThresholds-flt | — | 0.9884 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Equivalencing-dbl | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Equivalencing-flt | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Expansion-dbl | — | 0.9963 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Expansion-flt | — | 0.9689 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl | — | 1.0137 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt | — | 0.9987 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/IndirectAddressing-flt | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/InductionVariable-dbl | — | 0.9376 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/InductionVariable-flt | — | 1.0123 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LinearDependence-dbl | — | 0.9917 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LinearDependence-flt | — | 0.9777 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRerolling-dbl | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRerolling-flt | — | 0.9963 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl | — | 0.9929 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/LoopRestructuring-flt | — | 0.9928 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/NodeSplitting-dbl | — | 0.9855 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/NodeSplitting-flt | — | 0.9857 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Packing-dbl | — | 0.9866 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Packing-flt | — | 0.9866 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Recurrences-dbl | — | 0.9719 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Recurrences-flt | — | 0.9719 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Reductions-dbl | — | 0.9572 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Reductions-flt | — | 0.9572 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Searching-dbl | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Searching-flt | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/StatementReordering-dbl | — | 0.9873 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/StatementReordering-flt | — | 0.9873 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Symbolics-dbl | — | 0.9969 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/TSVC/Symbolics-flt | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-3des | 0.9960 | 1.0837 | -0.01% | +0.00% | 0.09% / 0.06% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-md5 | 0.7679 | 0.9774 | +0.01% | +0.00% | 0.18% / 0.16% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-pc1 | — | 0.8858 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/enc-rc4 | 0.9028 | 1.0189 | -6.08% | +0.00% | 3.55% / 0.19% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/netbench-crc | — | 1.0369 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/Trimaran/netbench-url | — | 1.0990 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/8b10b | 1.1361 | 1.0873 | +0.22% | +0.00% | 0.87% / 1.87% | >1% slower than llc; sampled placement; layout=True |
+| MultiSource/Benchmarks/VersaBench/beamformer | — | 1.0094 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/bmm | 1.0070 | 1.0067 | +0.53% | +0.00% | 0.75% / 0.11% | PROVISIONAL; sampled placement; layout=unknown/moving; llpc: sibling disturbance >5% |
+| MultiSource/Benchmarks/VersaBench/dbms | — | 0.9978 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/VersaBench/ecbdes | 0.9882 | 0.9893 | +0.03% | +0.00% | 0.03% / 0.03% | sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/llubenchmark/llu | 1.0102 | 0.8942 | +1.32% | +0.00% | 1.67% / 1.72% | trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mafft/pairlocalalign | — | 0.9964 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/adpcm/rawcaudio | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/adpcm/rawdaudio | — | 0.9445 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: under 200 million cycles with llc; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/g721/g721encode/encode | — | 0.9956 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/gsm/toast | — | 1.0847 | — | -1.66% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a/cjpeg | — | 1.2559 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec/mpeg2decode | — | 0.9063 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/nbench | — | 0.9698 | — | +0.01% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/sim | — | 0.9008 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| MultiSource/Benchmarks/tramp3d-v4 | — | 1.0112 | — | -0.01% | — / — | PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/datamining/correlation/correlation | — | 0.9999 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/datamining/covariance/covariance | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gemm/gemm | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gemver/gemver | — | 1.1052 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/gesummv/gesummv | — | 1.0473 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/symm/symm | — | 1.0243 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/syr2k/syr2k | — | 0.7714 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/syrk/syrk | — | 0.8552 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/blas/trmm/trmm | — | 1.0016 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/2mm/2mm | — | 1.0183 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/3mm/3mm | — | 1.0006 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/atax/atax | — | 1.0254 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/bicg/bicg | — | 1.1256 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/doitgen/doitgen | — | 0.9994 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/kernels/mvt/mvt | — | 1.0899 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | — | 0.9398 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/durbin/durbin | — | 0.9993 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/gramschmidt/gramschmidt | — | 1.0203 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/lu/lu | — | 0.9406 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | — | 0.9336 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/linear-algebra/solvers/trisolv/trisolv | — | 1.0352 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/deriche/deriche | — | 0.9896 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/floyd-warshall/floyd-warshall | — | 1.0556 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/medley/nussinov/nussinov | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/adi/adi | — | 0.9996 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/fdtd-2d/fdtd-2d | — | 0.9891 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/heat-3d/heat-3d | — | 0.9703 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/jacobi-1d/jacobi-1d | — | 1.0007 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/jacobi-2d/jacobi-2d | — | 1.0005 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Polybench/stencils/seidel-2d/seidel-2d | — | 1.0004 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Shootout-C++/EH/except | — | 1.0311 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/ackermann | 1.1135 | 1.0908 | +0.08% | +0.00% | 0.13% / 0.41% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout-C++/ary | — | 0.9531 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/ary2 | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: at a size long enough to time it measures memory bandwidth; sampled placement; layout=False |
+| Shootout-C++/ary3 | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/fibo | 0.7591 | 0.6934 | -0.06% | +0.00% | 0.79% / 0.84% | trained-on-measured-input; sampled placement; layout=True |
+| Shootout-C++/hash | — | 0.9950 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/hash2 | — | 1.0024 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/heapsort | 1.0203 | 0.9438 | +0.39% | +0.00% | 0.37% / 0.19% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout-C++/hello | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/lists | 0.8898 | 1.0014 | -10.56% | +0.00% | 0.76% / 1.40% | trained-on-measured-input; sampled placement; layout=False |
+| Shootout-C++/lists1 | — | 1.0028 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/lists1@3000000 | 0.8552 | 1.0019 | -14.55% | +0.00% | 0.67% / 4.41% | trained-on-measured-input; sampled placement; layout=False |
+| Shootout-C++/matrix | — | 1.0189 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout-C++/methcall | 1.0206 | 1.0000 | -0.58% | +0.00% | 1.16% / 0.35% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout-C++/moments | — | 0.9622 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/nestedloop | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/objinst | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout-C++/random | 1.0003 | 1.0000 | +0.04% | +0.00% | 0.07% / 0.08% | trained-on-measured-input; sampled placement; layout=False |
+| Shootout-C++/reversefile | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/sieve | 1.0140 | 0.9989 | +0.36% | +0.00% | 0.55% / 0.11% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=False |
+| Shootout-C++/spellcheck | — | 1.0001 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout-C++/strcat | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/strcat@50000000 | 0.6858 | 1.0000 | -29.94% | +0.00% | 0.47% / 6.29% | trained-on-measured-input; unsuitable opt-in: 67% of the cycles in libstdc++ and libc, 16% unattributed; sampled placement; layout=True |
+| Shootout-C++/sumcol | — | 0.9998 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/sumcol@stdin5000000 | 0.9139 | 1.0000 | -9.40% | +0.00% | 0.90% / 2.81% | trained-on-measured-input; unsuitable opt-in: 94% of the cycles in libstdc++ and libc; sampled placement; layout=False |
+| Shootout-C++/wc | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout-C++/wc@stdin20000000 | 0.9389 | 0.9724 | -4.84% | +0.00% | 0.43% / 3.26% | trained-on-measured-input; sampled placement; layout=True |
+| Shootout-C++/wordfreq | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: reads input it is not given; sampled placement; layout=False |
+| Shootout/ackermann | — | 1.0002 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout/ackermann@12 | 1.1095 | 1.0000 | +0.04% | +0.00% | 0.19% / 0.22% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout/ary3 | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout/fib2 | 0.7295 | 0.6934 | -0.37% | +0.00% | 2.39% / 1.01% | trained-on-measured-input; sampled placement; layout=True |
+| Shootout/hash | — | 0.9973 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: 77% of its cycles in libc, hashing strings and allocating; sampled placement; layout=False |
+| Shootout/heapsort | 1.0190 | 0.9438 | +0.38% | +0.00% | 0.50% / 0.29% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout/hello | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/lists | 0.9854 | 0.9897 | -0.68% | +0.00% | 0.43% / 0.45% | trained-on-measured-input; sampled placement; layout=False |
+| Shootout/matrix | — | 0.6354 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Shootout/methcall | 1.0002 | 1.0000 | +0.00% | +0.00% | 0.17% / 0.14% | trained-on-measured-input; sampled placement; layout=True |
+| Shootout/nestedloop | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/objinst | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; unsuitable opt-in: clang folds away the intended workload; only startup and output remain; untimed: only start-up and output remain; sampled placement; layout=False |
+| Shootout/random | 1.0003 | 1.0000 | +0.03% | +0.00% | 0.07% / 0.05% | trained-on-measured-input; sampled placement; layout=False |
+| Shootout/sieve | 1.0575 | 0.7314 | +0.23% | +0.00% | 0.56% / 0.40% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=True |
+| Shootout/strcat | — | 1.0000 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: too short as the suite runs it; a larger size is timed or skipped; sampled placement; layout=False |
+| Shootout/strcat@30000000 | 1.0032 | 1.0000 | +0.48% | +0.00% | 0.43% / 0.42% | trained-on-measured-input; unsuitable opt-in: 81% of the cycles in libc; sampled placement; layout=False |
+| SmallPT/smallpt | — | 1.0440 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Bubblesort | — | 0.9221 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/FloatMM | — | 0.9591 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/IntMM | — | 0.9847 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=False |
+| Stanford/Oscar | — | 1.0329 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Perm | — | 0.9038 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Puzzle | — | 1.4181 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Queens | — | 0.9690 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: not measured: runtime and layout sensitivity unknown; sampled placement; layout=unknown/moving |
+| Stanford/Quicksort | — | 1.1208 | — | -3.52% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/RealMM | — | 0.9786 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Towers | — | 0.9158 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+| Stanford/Treesort | — | 0.9971 | — | +0.00% | — / — | trained-on-measured-input; PGO_PROFILE_CHANGED; untimed: fixed size, too short to time; sampled placement; layout=False |
+
+#### Slower points over 1%
+
+- BenchmarkGame/nsieve-bits: cycles/llc 1.0270, delta vs big -0.45%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- BenchmarkGame/recursive: cycles/llc 1.0421, delta vs big -0.14%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Misc/flops-1: cycles/llc 1.0177, delta vs big -0.12%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Misc/flops-5: cycles/llc 1.0271, delta vs big +0.02%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Misc/flops-6: cycles/llc 1.0172, delta vs big -0.11%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Misc/flops-8: cycles/llc 1.0172, delta vs big +0.05%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Misc/mandel-2: cycles/llc 1.0112, delta vs big +0.18%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Misc/salsa20: cycles/llc 1.0224, delta vs big +0.01%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- MultiSource/Benchmarks/BitBench/drop3: cycles/llc 1.0257, delta vs big +0.11%; trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown.
+- MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1: cycles/llc 1.0173, delta vs big +1.10%; trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Olden/treeadd: cycles/llc 1.0288, delta vs big +0.18%; PROVISIONAL; big-run PROVISIONAL; >1% slower than llc; sampled placement; layout=unknown/moving; llpc: sibling activity unknown; llc: sibling activity unknown.
+- MultiSource/Benchmarks/PAQ8p/paq8p: cycles/llc 1.0415, delta vs big +2.65%; spread: up to 2.5%: 100 MB of tables, eight times the L3, and a fifth of its cycles wait for memory; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Ptrdist/ft: cycles/llc 0.9992, delta vs big +4.21%; trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Rodinia/backprop: cycles/llc 1.0115, delta vs big +1.97%; trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/Rodinia/pathfinder: cycles/llc 0.8052, delta vs big +1.04%; trained-on-measured-input; big-run PROVISIONAL; >1% slower than big run; sampled placement; layout=unknown/moving.
+- MultiSource/Benchmarks/VersaBench/8b10b: cycles/llc 1.1361, delta vs big +0.22%; >1% slower than llc; sampled placement; layout=True.
+- MultiSource/Benchmarks/llubenchmark/llu: cycles/llc 1.0102, delta vs big +1.32%; trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- Shootout-C++/ackermann: cycles/llc 1.1135, delta vs big +0.08%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Shootout-C++/heapsort: cycles/llc 1.0203, delta vs big +0.39%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Shootout-C++/methcall: cycles/llc 1.0206, delta vs big -0.58%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Shootout-C++/sieve: cycles/llc 1.0140, delta vs big +0.36%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=False.
+- Shootout/ackermann@12: cycles/llc 1.1095, delta vs big +0.04%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Shootout/heapsort: cycles/llc 1.0190, delta vs big +0.38%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+- Shootout/sieve: cycles/llc 1.0575, delta vs big +0.23%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=True.
+
+#### Failures / absent comparisons
+
+- Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- Bitcode/Benchmarks/Halide/blur/halide_blur: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian: llpc counts/time SETUP/untimed bitcode input is not supported; llc counts/time SETUP/untimed bitcode input is not supported.
+- MicroBenchmarks/Builtins/Int128/Builtins: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopInterchange: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks: llpc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work; llc counts/time SETUP/untimed inline asm '=*r|m' constraint is future work.
+- MultiSource/Benchmarks/Prolangs-C/unix-smail: llpc counts/time DYNAMORIO/untimed try --profiler callgrind: DynamoRIO rejected workload: instruction_counts: vfork/posix_spawn is unvalidated (shared-memory child); pid=439632 tid=439632 image=/home/matze/llparse_bench_state/codex2_all_suites/run-95wwugfn/llpc/MultiSource_Benchmarks_Prolangs-C_unix-smail/0_alias syscall=clone3(435) flags=0x100004100; llc counts/time DYNAMORIO/untimed try --profiler callgrind: DynamoRIO rejected workload: instruction_counts: vfork/posix_spawn is unvalidated (shared-memory child); pid=439633 tid=439633 image=/home/matze/llparse_bench_state/codex2_all_suites/run-95wwugfn/llc/MultiSource_Benchmarks_Prolangs-C_unix-smail/0_alias syscall=clone3(435) flags=0x100004100.
+
+
 ## 2026-11-18 14:45 UTC — frozen all-suite round: function (049552da)
 
 Reported 2026-11-18 14:45 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
