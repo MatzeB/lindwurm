@@ -1201,9 +1201,9 @@ selection are `sum(count * size)`.
 The console prints a table per number, programs by configuration with
 totals, and then for each program the `--summary-top` functions with the
 most executed bytes in the first configuration (static bytes when it ran
-without a profile), executed and static bytes side by side. HTML adds the
-same totals as a pivot table, and of every program the functions among the
-top ones by executed or static bytes in any configuration. JSON has
+without a profile), executed and static bytes side by side. HTML has the
+totals as columns of its workload table, per configuration, and no table of
+functions. JSON has
 `code_size` per result: each function's `insts`, `bytes`, `executed` and
 `executed_bytes`. With `--no-run`, only the static numbers. Workloads of
 one program, such as zstd's, each repeat its static numbers, and the totals
@@ -1553,43 +1553,87 @@ load". Instruction profiling keeps its own limit of an hour.
 
 `--json PATH` keeps a run's results: per benchmark and configuration the
 status, counters with their spread, static counts, code sizes and instruction
-classes, with the command, CPU, toolchain, configurations and external suite
-names (`external_suites`) of the run. `--html PATH` shows the same results as
-a page of Pivoette tables (`<pivoette-table>`, editable in place, with a
-`<pivoette-editor>` panel below each):
+classes, with the command, CPU, toolchain, configurations, external suite
+names (`external_suites`), `--lto` and `--pgo` record of the run. `--html
+PATH` shows the same results as a page of exactly two Pivoette tables
+(`<pivoette-table>`, each with a `<pivoette-editor>` below it):
 
-- the geometric means of each other configuration's cycles, instructions and
-  profiler instructions (Ir) relative to the first one's, per suite and, if
-  the page has several, over all, with the number of benchmarks and of those
-  below 1, where the first configuration counts more;
-- per counter, the benchmarks measured in both, the lowest ratio first: with
-  `-c llpc -c llc`, the benchmarks on which llpc is furthest behind llc;
-- the counters per benchmark, the static counts, the code sizes of
-  `--code-bytes` and the executed instruction classes, each with the ratio
-  to the first configuration, and the failures and disturbed runs.
+- per build mode and suite, the geometric means of each other
+  configuration's ratios to the first one's counts (other/first), cycles,
+  then Ir, then perf's instructions; the number of workloads; how many the
+  flags below call slower and faster; how many failed; and a Total row over
+  all workloads (`summary_bundle()`);
+- every workload, one row per mode and workload (`workloads_bundle()`):
+  mode, suite and name as an index, then the cycles and Ir ratios, a column
+  of flags, the instructions ratio, and per configuration the counters, the
+  static counts (instructions, `jmp`, `(%rsp)` accesses), the code sizes of
+  `--code-bytes`, the compile time, then the status and the Ir profiler.
+
+Cycles lead because they are what a change is for, and Ir follows as the
+counter that explains them. Everything else, the instruction classes and
+the functions of `--code-bytes` included, is in the terminal report, the
+JSON and `bench_diff.py`: a page of two tables leaves sorting and filtering
+to the reader. Both tables come from one list of rows, built in Python
+(`workload_table()`), one field per value: `r1_cycles` is the first other
+configuration's cycles ratio, `c0_Ir` the first configuration's Ir. A
+saved page's editor offers every field, shown or not.
+
+The ratios are drawn with Pivoette's `bar` renderer: a mini-bar from a
+tick at 1, green to the right where the first configuration counts less,
+orange to the left where it counts more, its number in ink within 1% of 1
+(`FLAG_MARGIN`). The flags (Pivoette's `flags` renderer) say per workload
+whether the first configuration is more than 1% slower or faster in cycles,
+or in the first counter with a ratio where none has cycles; whether cycles
+and Ir moved apart, each by more than 1%; whether the cycles of a
+configuration's repetitions range over more than 1% of their mean (noisy);
+whether a run was disturbed; whether a configuration failed. A chip's
+tooltip says why, with the workload's own numbers. The summary's slower and
+faster count the same flags. The workload table starts in the order of the
+rows: the modes as they first appear, the suites by name, in each the worst
+ratio for the first configuration first and workloads without one last. A
+click on a header sorts by it, and the flags column sorts by the number of
+flags.
+
+The editor opens on demand: each table reads as a plain table until its
+Edit button is pressed, which shows the panel and turns on the table's own
+controls. There the reader filters suites or modes, removes and adds
+columns, pivots the workload table (and lists the summary's source rows),
+and switches either table to a chart. The summary carries what a chart of
+it needs: bars that grow from 1 either way, a panel per counter, and its
+counts only in the hover readout.
 
 Count columns use comma thousands separators through Pivoette's integer
-formatter with the `en-US` locale. Values stay numeric for sorting and
-aggregation, and saved JSON is unchanged. Counter scaling and ratio precision
-remain the same.
+formatter with the `en-US` locale; counters are shown in millions, scaled by
+Pivoette, the scale in the header. Values stay numeric for sorting and
+aggregation, and saved JSON is unchanged.
 
-Each table holds the benchmarks of every suite together. A benchmark's suite
-is a column before its name: `llvm` for llvm-test-suite, an external suite's
-own name, `local` for `.ll` files. The name is the program's path in its
-suite: `SingleSource/Benchmarks/Misc/pi`, `MultiSource/Benchmarks/Olden/bh`,
-the test's path in an external build without the suite's name, the file's
-stem. The report in the terminal keeps the short names of SingleSource
-programs (`Misc/pi`); the command line takes either. Sorting,
-grouping and the editor see the whole name; a name wider than its column
-shows its start, an ellipsis and its last component
+The page's look follows the compiler example of Pivoette's demo: no frame,
+plain headers with one rule under the value columns, no zebra stripes (the
+hovered row is highlighted), and the tables on the page's own background,
+index columns and headers alike. The page sets that through the
+`--pivoette-bg`, `--pivoette-index-bg` and `--pivoette-header-bg` inputs,
+custom properties that reach into the tables' shadow roots; the ratio and
+flag colours are Pivoette's own, in light and dark. The page follows the
+system's colour scheme, and passes a viewer's explicit `data-theme` on the
+root element (as the claude.ai artifact viewer sets it) to the tables
+(`THEME_SCRIPT`).
+
+A benchmark's suite is a column before its name: `llvm` for
+llvm-test-suite, an external suite's own name, `local` for `.ll` files. The
+name is the program's path in its suite: `SingleSource/Benchmarks/Misc/pi`,
+`MultiSource/Benchmarks/Olden/bh`, the test's path in an external build
+without the suite's name, the file's stem. The report in the terminal keeps
+the short names of SingleSource programs (`Misc/pi`); the command line takes
+either. Sorting, filtering and the editor see the whole name; a name wider
+than its column shows its start, an ellipsis and its last component
 (`SingleSource/Benchmarks/Pol…/gemm`), with the whole name as the cell's
-tooltip and in what a copy of the cell takes. The tables render in shadow
-roots, where the page's CSS does not reach, and Pivoette has no hook for the
-text of a row header, so a small script of the page shortens them
-(`NAME_SCRIPT`): it adds a stylesheet to each table's shadow root and
-marks the cells of names whenever the table renders rows, and the
-stylesheet draws the short name over the cell. Pivoette sizes the column by
-the whole names, up to its own limit.
+tooltip and in what a copy of the cell takes. Pivoette has no hook for the
+text of an index cell, and what the page draws over one is no custom
+property, so a small script of the page shortens them (`NAME_SCRIPT`): it
+adds a stylesheet to each table's shadow root and marks the cells of names
+whenever the table renders rows, and the stylesheet draws the short name
+over the cell. Pivoette sizes the column by the whole names, up to its own
+limit.
 
 The selection options choose which benchmarks run and have nothing to do
 with these suites: `--set` names the benchmark list (`scripts/benchmarks.toml`
@@ -1598,7 +1642,9 @@ by default) and `--code-size` its SingleSource or MultiSource entries.
 The page loads the library from PIVOETTE_ELEMENT on GitHub Pages, so it needs
 the network to show anything. `--inline-pivoette[=SRC]` puts the library
 into the page instead, fetched from PIVOETTE_ELEMENT or from SRC, a URL or a
-file such as Pivoette's `dist-element/pivoette-element.js`; a download uses
+file such as Pivoette's `dist-element/pivoette-element.js` (`pnpm
+build:element` in a Pivoette checkout; a stale build lacks the renderers,
+`header: 'plain'` and the `--pivoette-*` inputs the page uses); a download uses
 Python's certificate store (`SSL_CERT_FILE` names another). Such a page loads
 nothing from elsewhere and can be published as it is, for instance as a
 claude.ai artifact: Pivoette bundles its React, and the page passes the
@@ -1609,10 +1655,15 @@ page from saved results alone: it compiles, runs and profiles nothing, needs
 no toolchain and takes no benchmark names, and it always inlines the library
 (`--inline-pivoette` chooses its source). Several files merge into one page,
 the configurations in the order they first appear, the first file's first
-configuration being the base. Results of the same benchmark and
-configuration combine: a counter takes the value of the later file, static
-counts, code sizes and instruction classes come from the later file that has
-them, and the first failure stays. So a DynamoRIO run (`-e ''`) and a perf
+configuration being the base. A file's build mode comes from its `lto` and
+`pgo` records (`build_mode()`): `plain`, `ThinLTO`, `FullLTO`, `PGO`,
+`PGO+ThinLTO`. Results of different modes stay apart, and with more than one
+mode the mode is the outer index of both tables. Results of the same mode,
+benchmark and configuration combine: a counter takes the value of the later
+file, static counts, code sizes and instruction classes come from the later
+file that has them, and the first failure stays. A plain and a PGO+ThinLTO
+round of several suites, each a counts and a timing file per mode, so give
+one page. So a DynamoRIO run (`-e ''`) and a perf
 run of the same programs give one page with Ir, cycles and instructions side
 by side:
 

@@ -3049,9 +3049,10 @@ def test_untimed_inputs_are_instruction_profiled(
     assert f"Ir ({selected}" in output
     assert f"{selected} executed instructions" in output
     text = args.html.read_text(encoding="utf-8")
-    assert '"metric": "Ir", "value": 10' in text
-    assert f"code size {what} alignment padding (ratio to llc)" in text
-    assert ("alignment padding included" in text) == padding
+    # Untimed, the workload keeps its Ir and its code sizes.
+    assert '"c0_Ir": 10' in text
+    assert f'"c0_executed_bytes": {executed_bytes}' in text
+    assert f"Sizes are the code size {what} alignment padding." in text
 
 
 def _rejected_dynamorio(*_args: object) -> None:
@@ -3168,9 +3169,11 @@ def test_callgrind_live_conditional_counts(tmp_path: Path) -> None:
         ),
     )
     html = tmp_path / "report.html"
+    # The page has no table of instruction classes, and one configuration
+    # gives it no ratios.
     bench.write_html_report(html, [result], [bench.Config("llc", "llc")], (), set())
-    assert "executed instruction classes (not cycles)" in html.read_text()
-    assert '"metric": "conditional_taken", "value": 4' in html.read_text()
+    assert "conditional_taken" not in html.read_text()
+    assert '"benchmark": "loop"' in html.read_text()
 
 
 @pytest.mark.skipif(
@@ -3401,13 +3404,13 @@ def test_code_size_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         "BUILD: b [llc] \n"
     )
     html = tmp_path / "report.html"
-    bench.write_html_report(html, results, configs, (), set(), top=1)
+    bench.write_html_report(html, results, configs, (), set())
     text = html.read_text(encoding="utf-8")
-    assert "code size without alignment padding (ratio to llpc)" in text
-    assert '"metric": "executed bytes", "value": 270' in text
-    assert '"function": "f", "config": "llc", "metric": "static bytes"' in text
-    assert '"function": "g"' not in text
-    assert "toFixed(3)" in text
+    # The programs' totals are columns of the workload table; functions
+    # have no table on the page.
+    assert "Sizes are the code size without alignment padding." in text
+    assert '"c1_executed_bytes": 270' in text
+    assert '"function"' not in text
 
 
 @pytest.mark.skipif(

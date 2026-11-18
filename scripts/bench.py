@@ -245,17 +245,17 @@ that ran and their bytes, as often as they ran (doc/bench.md, "Code size").
 It implies --profile unless --no-run. `--include-padding` counts the padding
 too.
 
-`--html PATH` writes the same results as an HTML page: the geometric means
-of the other configurations' cycles, instructions and Ir relative to the
-first one's per suite and over all, those ratios per benchmark with the
-worst for the first configuration first, a sortable pivot table of the
-counters and one of the static counts, each with the ratio to the first
-configuration, and those of --code-bytes. Every table lists the benchmarks
-of all suites together, the suite (`llvm` for llvm-test-suite, an external
-suite's name, `local` for .ll files) in a column before the name, which is
-the program's path in its suite (`SingleSource/Benchmarks/Misc/pi`). The
-tables are Pivoette's `<pivoette-table>` element, editable in place and with
-a `<pivoette-editor>` panel below each; the page loads them from
+`--html PATH` writes the same results as an HTML page of two tables: per
+build mode and suite the geometric means of the other configurations'
+cycles, Ir and instructions relative to the first one's, then every
+workload with those ratios as mini-bars, flags for what stands out, and each
+configuration's counters, static counts, code sizes and compile time. Both
+list the benchmarks of all suites together, the suite (`llvm` for
+llvm-test-suite, an external suite's name, `local` for .ll files) in a
+column before the name, which is the program's path in its suite
+(`SingleSource/Benchmarks/Misc/pi`). The tables are Pivoette's
+`<pivoette-table>` element, each with a `<pivoette-editor>` that opens on
+demand to sort, filter, pivot or chart it; the page loads them from
 PIVOETTE_ELEMENT, so viewing it needs network access, unless
 --inline-pivoette puts the library into the page. `--from-json
 RESULTS.json` (repeatable) writes that page from saved --json results,
@@ -812,6 +812,9 @@ class Result:
     # code_padding (--include-padding).
     code_size: dict[str, asm_summary.CodeSize] = field(default_factory=dict)
     code_padding: bool = False
+    # The build mode (build_mode()) of the run: results of one benchmark and
+    # configuration in different modes stay apart on a merged page.
+    mode: str = "plain"
 
 
 def fail(message: str) -> NoReturn:
@@ -6718,153 +6721,16 @@ HTML_COUNT_FORMAT = {"fnName": "integer", "options": {"locale": "en-US"}}
 
 
 def _embed_bundle(bundle: dict[str, object], id: str) -> str:
-    """A Pivoette bundle as an editable `<pivoette-table>` with its JSON as an
-    inline child script, safe to splice into an HTML page, and below it a
-    `<pivoette-editor>` panel of the table's view."""
+    """A Pivoette bundle as a `<pivoette-table>` with its JSON as an inline
+    child script, safe to splice into an HTML page, and below it a
+    `<pivoette-editor>`: an Edit button that opens the panel and the
+    table's own editing controls on demand."""
     text = json.dumps(bundle).replace("</", "<\\/")
     return (
-        f'<pivoette-table id="{id}" editable>\n'
+        f'<pivoette-table id="{id}">\n'
         f'<script type="application/json">{text}</script>\n'
         f'</pivoette-table>\n<pivoette-editor for="{id}"></pivoette-editor>'
     )
-
-
-def _ratio_axis(configs: list[Config], decimals: int) -> dict[str, object]:
-    """The config axis of a Pivoette table with a `ratio` member per non-base
-    config, computed in the browser from that config's and the base's own
-    cells rather than baked into the data, so it sits as a sibling of the
-    config members instead of a second measure."""
-    base = configs[0].label
-    return {
-        "field": "config",
-        "computed": [
-            {
-                "id": f"ratio_{other.label}",
-                "label": "ratio",
-                "inputs": {"base": {"member": base}, "other": {"member": other.label}},
-                # A string result bypasses Intl formatting, the only way to
-                # drop the leading 0 (Intl can't go below 1 integer digit).
-                "compute": (
-                    f"base ? (other / base).toFixed({decimals})"
-                    ".replace(/^0\\./, '.') : null"
-                ),
-                "place": {"after": other.label},
-            }
-            for other in configs
-            if other.label != base
-        ],
-    }
-
-
-def code_size_bundles(
-    results: list[Result],
-    configs: list[Config],
-    suites: dict[str, tuple[str, str]],
-    pivot_rows: list[dict[str, str]],
-    top: int,
-) -> list[dict[str, object]]:
-    """Pivoette tables of --code-bytes: the programs' totals per metric, and
-    of each program the `top` functions of most executed bytes, or static
-    bytes, in any configuration."""
-    rows = [
-        {
-            "suite": suites[r.benchmark][0],
-            "benchmark": suites[r.benchmark][1],
-            "config": r.config,
-            "metric": title,
-            "value": value,
-        }
-        for r in results
-        for metric, title in CODE_SIZE_METRICS
-        for value in [code_size_total(r, metric)]
-        if value is not None
-    ]
-    if not rows:
-        return []
-    names = list(dict.fromkeys(r.benchmark for r in results if r.code_size))
-    axis = _ratio_axis(configs, 3)
-    display = {
-        "frameless": True,
-        "hideRules": True,
-        "zebra": True,
-        "groupSpacing": 12,
-        "indexGap": 8,
-    }
-    bundles: list[dict[str, object]] = [
-        {
-            "title": f"{code_size_title(results)} (ratio to {configs[0].label})",
-            "data": {"rows": rows},
-            "view": {
-                "pivotRows": pivot_rows,
-                "pivotColumns": [{"field": "metric"}, axis],
-                "columns": [
-                    {
-                        "id": "value",
-                        "agg": "sum",
-                        "summaryAgg": "sum",
-                        "format": HTML_COUNT_FORMAT,
-                    }
-                ],
-                "showSummary": True,
-            },
-            "display": display,
-            "height": min(600, 90 + 28 * (len(names) + 1)),
-        }
-    ]
-    function_rows = []
-    for name in names if top else []:
-        programs = [r for r in results if r.benchmark == name and r.code_size]
-        chosen: set[str] = set()
-        for metric in ("executed_bytes", "bytes"):
-            for r in programs:
-                ranked = sorted(
-                    (
-                        (-value, function)
-                        for function, size in r.code_size.items()
-                        for value in [getattr(size, metric)]
-                        if value
-                    ),
-                )
-                chosen.update(function for _, function in ranked[:top])
-        for r in programs:
-            for function in sorted(chosen & set(r.code_size)):
-                size = r.code_size[function]
-                for metric, title in CODE_SIZE_METRICS[1::2]:
-                    value = getattr(size, metric)
-                    if value is not None:
-                        function_rows.append(
-                            {
-                                "suite": suites[name][0],
-                                "benchmark": suites[name][1],
-                                "function": function,
-                                "config": r.config,
-                                "metric": title,
-                                "value": value,
-                            }
-                        )
-    if function_rows:
-        bundles.append(
-            {
-                "title": f"code size of functions: per program the {top} with "
-                "the most executed or static bytes in any configuration"
-                + (
-                    ", alignment padding included"
-                    if any(r.code_padding for r in results)
-                    else ""
-                ),
-                "data": {"rows": function_rows},
-                "view": {
-                    "pivotRows": [*pivot_rows, {"field": "function", "sort": "asc"}],
-                    "pivotColumns": [{"field": "metric"}, axis],
-                    "columns": [
-                        {"id": "value", "agg": "sum", "format": HTML_COUNT_FORMAT}
-                    ],
-                },
-                "display": display,
-                "height": 600,
-            }
-        )
-    return bundles
 
 
 # The suite of llvm-test-suite programs and of local .ll files in reports.
@@ -6895,141 +6761,6 @@ def benchmark_suites(
         else:
             result[name] = (LLVM_SUITE, f"SingleSource/Benchmarks/{name}")
     return result
-
-
-# The counters ratio_bundles() compares.
-RATIO_METRICS = ("cycles", "instructions", "Ir")
-
-
-def ratio_bundles(
-    results: list[Result],
-    configs: list[Config],
-    suites: dict[str, tuple[str, str]],
-) -> list[dict[str, object]]:
-    """Pivoette tables of each other configuration's counters relative to
-    the first one's: the geometric mean of the ratios per suite and, where
-    there are several, over all, then per counter the benchmarks measured in
-    both, the lowest ratio, the worst for the first configuration, first."""
-    by = {(r.benchmark, r.config): r for r in results}
-    benchmarks = list(dict.fromkeys(r.benchmark for r in results))
-    base = configs[0].label
-    profilers = "/".join(sorted({r.profiler for r in results if "Ir" in r.counters}))
-    display = {
-        "frameless": True,
-        "hideRules": True,
-        "zebra": True,
-        "groupSpacing": 12,
-        "indexGap": 8,
-    }
-    means: list[dict[str, object]] = []
-    tables: list[dict[str, object]] = []
-    for other in configs[1:]:
-        for metric in RATIO_METRICS:
-            rows = []
-            for name in benchmarks:
-                mine, theirs = by.get((name, base)), by.get((name, other.label))
-                low = mine.counters.get(metric) if mine else None
-                high = theirs.counters.get(metric) if theirs else None
-                if low and high:
-                    rows.append(
-                        {
-                            "suite": suites[name][0],
-                            "benchmark": suites[name][1],
-                            "base": low,
-                            "other": high,
-                            "ratio": high / low,
-                        }
-                    )
-            if not rows:
-                continue
-            what = f"{metric} ({profilers})" if metric == "Ir" else metric
-            ratio = f"{other.label}/{base} {what}"
-            groups = sorted({str(row["suite"]) for row in rows})
-            for group in [*groups, "all"] if len(groups) > 1 else groups:
-                ratios = [
-                    float(row["ratio"])
-                    for row in rows
-                    if group in ("all", row["suite"])
-                ]
-                means.append(
-                    {
-                        "suite": group,
-                        "ratio": ratio,
-                        "geomean": math.exp(sum(map(math.log, ratios)) / len(ratios)),
-                        "benchmarks": len(ratios),
-                        "below": sum(value < 1 for value in ratios),
-                    }
-                )
-            tables.append(
-                {
-                    "title": f"{ratio}, the worst for {base} first",
-                    "data": {"rows": rows},
-                    "meta": {
-                        field: {"scale": ["mega"], "kind": ["count"]}
-                        for field in ("base", "other")
-                    },
-                    "view": {
-                        "columns": [
-                            {"id": "suite"},
-                            {"id": "benchmark"},
-                            *(
-                                {
-                                    "id": field,
-                                    "label": label,
-                                    "factor": 1e-6,
-                                    "format": HTML_COUNT_FORMAT,
-                                }
-                                for field, label in (
-                                    ("base", base),
-                                    ("other", other.label),
-                                )
-                            ),
-                            {
-                                "id": "ratio",
-                                "label": f"{other.label}/{base}",
-                                "format": {"options": {"decimals": 3}},
-                            },
-                        ],
-                        "sort": [{"field": "ratio", "direction": "asc"}],
-                    },
-                    "display": {
-                        **display,
-                        "scalePlacement": "header",
-                        "indexColumns": 2,
-                    },
-                    "height": min(600, 90 + 28 * len(rows)),
-                }
-            )
-    if not means:
-        return []
-    # The suites in order, whichever counters they have, and all of them last.
-    means.sort(key=lambda row: (row["suite"] == "all", str(row["suite"])))
-    summary = {
-        "title": f"geometric means of the ratios to {base} "
-        f"(below 1: benchmarks where {base} counts more)",
-        "data": {"rows": means},
-        "view": {
-            "pivotRows": [{"field": "suite"}],
-            "pivotColumns": [{"field": "ratio"}],
-            "columns": [
-                {
-                    "id": "geomean",
-                    "agg": "first",
-                    "format": {"options": {"decimals": 3}},
-                },
-                {"id": "benchmarks", "agg": "first", "format": HTML_COUNT_FORMAT},
-                {
-                    "id": "below",
-                    "label": "below 1",
-                    "agg": "first",
-                    "format": HTML_COUNT_FORMAT,
-                },
-            ],
-        },
-        "display": display,
-        "height": min(600, 120 + 28 * len({row["suite"] for row in means})),
-    }
-    return [summary, *tables]
 
 
 def pivoette_source(where: str) -> str:
@@ -7116,6 +6847,463 @@ def name_script(names: Collection[str]) -> str:
     return NAME_SCRIPT.replace("NAMES", listed.replace("</", "<\\/"), 1)
 
 
+# The counters whose ratios the page shows, in the order of its columns:
+# cycles lead, then the profiler's instructions (Ir), then perf's.
+RATIO_METRICS = ("cycles", "Ir", "instructions")
+# A ratio further than this from 1 is a difference the page flags, and
+# repetitions that range over more than this of their mean are noisy.
+FLAG_MARGIN = 0.01
+RATIO_FORMAT = {"options": {"decimals": 3}}
+
+
+def build_mode(lto: str, pgo: dict[str, Any] | None) -> str:
+    """The build mode of a run as the page names it: `plain`, `ThinLTO`,
+    `PGO`, `PGO+ThinLTO`, from its --lto and its --pgo record."""
+    parts = ["PGO"] if pgo else []
+    parts += {"thin": ["ThinLTO"], "full": ["FullLTO"]}.get(lto, [])
+    return "+".join(parts) or "plain"
+
+
+def _ratio_bar(span: float) -> dict[str, object]:
+    """Pivoette's `bar` renderer for a ratio of another configuration's
+    count to the base's: a mini-bar from a tick at 1, green to the right
+    where the base counts less, full at `span` from 1, and the number in
+    ink within FLAG_MARGIN of 1."""
+    return {
+        "fnName": "bar",
+        "options": {"center": 1, "span": span, "threshold": FLAG_MARGIN},
+    }
+
+
+def _spread(result: Result | None, event: str) -> float | None:
+    """How far the repetitions of a result's `event` range, relative to
+    their mean."""
+    if result is None or event not in result.spread:
+        return None
+    low, high = result.spread[event]
+    mean = result.counters.get(event)
+    return (high - low) / mean if mean else None
+
+
+def _event_field(event: str) -> str:
+    """The part of a field name that names a counter: `branch_misses`."""
+    return re.sub(r"\W", "_", event)
+
+
+@dataclass(slots=True)
+class WorkloadTable:
+    """The rows of every (mode, workload) of a page, one field per value,
+    and what the two tables show of them."""
+
+    rows: list[dict[str, object]]
+    # The counters with a ratio in some row, in RATIO_METRICS order.
+    ratios: list[str]
+    # The counters of the page, those of RATIO_METRICS first.
+    events: list[str]
+    # The modes in their order of appearance.
+    modes: list[str]
+
+
+def workload_table(
+    results: list[Result],
+    configs: list[Config],
+    suites: dict[str, tuple[str, str]],
+    events: tuple[str, ...],
+    untimed: set[str],
+) -> WorkloadTable:
+    """One row per mode and workload: its suite and name, per other
+    configuration `k` (1, 2, ...) the ratio of each counter to the base's
+    (`r1_cycles`), and per configuration `i` (0 the base) its counts
+    (`c0_cycles`, `c0_static_insts`, `c0_bytes`, `c0_compile`), with the
+    fields the flags read: `slower1`/`faster1` (1 or 0, by the first
+    counter with a ratio), `noise`, `disturbed`, `failed`. Untimed
+    workloads have no counters but Ir; missing values are left out."""
+    by = {(r.mode, r.benchmark, r.config): r for r in results}
+    keys = list(dict.fromkeys((r.mode, r.benchmark) for r in results))
+    shown = [e for e in RATIO_METRICS if e in events] + [
+        e for e in events if e not in RATIO_METRICS
+    ]
+
+    def count(result: Result | None, name: str, event: str) -> float | None:
+        if result is None or (event != "Ir" and name in untimed):
+            return None
+        return result.counters.get(event)
+
+    rows: list[dict[str, object]] = []
+    for mode, name in keys:
+        mine: list[Result | None] = [
+            by.get((mode, name, config.label)) for config in configs
+        ]
+        row: dict[str, object] = {
+            "mode": mode,
+            "suite": suites[name][0],
+            "benchmark": suites[name][1],
+        }
+        for k in range(1, len(configs)):
+            for event in RATIO_METRICS:
+                low, high = count(mine[0], name, event), count(mine[k], name, event)
+                if low and high:
+                    row[f"r{k}_{event}"] = high / low
+        for i, result in enumerate(mine):
+            if result is None:
+                continue
+            for event in shown:
+                row[f"c{i}_{_event_field(event)}"] = count(result, name, event)
+            for metric, value in result.static.items():
+                row[f"c{i}_static_{metric}"] = value
+            for metric, _title in CODE_SIZE_METRICS:
+                row[f"c{i}_{metric}"] = code_size_total(result, metric)
+            row[f"c{i}_compile"] = result.compile_seconds or None
+        problems = [
+            f"{r.config} {r.status}" + (f": {r.detail}" if r.detail else "")
+            for r in mine
+            if r is not None and r.status != "ok"
+        ]
+        row["status"] = "; ".join(problems) or "ok"
+        row["failed"] = int(bool(problems))
+        profilers = sorted({r.profiler for r in mine if r and "Ir" in r.counters})
+        row["profiler"] = "/".join(profilers) or None
+        noise = [s for r in mine if (s := _spread(r, "cycles")) is not None]
+        row["noise"] = max(noise, default=None)
+        row["disturbed"] = max((r.disturbed for r in mine if r), default=0.0)
+        rows.append({key: value for key, value in row.items() if value is not None})
+    fields = {key for row in rows for key in row}
+    ratios = [
+        event
+        for event in RATIO_METRICS
+        if any(re.fullmatch(rf"r\d+_{event}", key) for key in fields)
+    ]
+    if ratios:
+        for row in rows:
+            for k in range(1, len(configs)):
+                value = row.get(f"r{k}_{ratios[0]}")
+                if isinstance(value, float):
+                    row[f"slower{k}"] = int(value < 1 - FLAG_MARGIN)
+                    row[f"faster{k}"] = int(value > 1 + FLAG_MARGIN)
+    modes = list(dict.fromkeys(mode for mode, _ in keys))
+    # The modes in their order, the suites by name, in each the worst ratio
+    # for the base first and workloads without one last.
+    first = f"r1_{ratios[0]}" if ratios else ""
+    rows.sort(
+        key=lambda row: (
+            modes.index(str(row["mode"])),
+            str(row["suite"]),
+            first not in row,
+            row.get(first, 0),
+        )
+    )
+    return WorkloadTable(rows, ratios, shown, modes)
+
+
+def _ratio_label(event: str, other: str, base: str) -> str:
+    return f"{event} {other}/{base}"
+
+
+def _workload_flags(
+    table: WorkloadTable, configs: list[Config]
+) -> list[dict[str, object]]:
+    """The flag chips of the workload table (Pivoette's `flags` renderer):
+    per other configuration whether the base is slower or faster by more
+    than FLAG_MARGIN, in cycles or else the first counter measured, and
+    whether cycles and Ir moved apart; then noisy, disturbed and failed
+    runs."""
+    base = configs[0].label
+    flags: list[dict[str, object]] = []
+    first = table.ratios[0] if table.ratios else None
+    margin = f"{FLAG_MARGIN:.0%}"
+    for k, other in enumerate(configs[1:], start=1):
+        against = f" vs {other.label}" if len(configs) > 2 else ""
+        if first is not None:
+            field = f"r{k}_{first}"
+            what = "cycles" if first == "cycles" else f"{first} counts"
+            detail = f"'{first} ' + ((1 / {field} - 1) * 100).toFixed(1) + '%'"
+            flags += [
+                {
+                    "label": f"{base} slower{against}",
+                    "when": f"slower{k} == 1",
+                    "tone": "bad",
+                    "title": f"{base} takes more than {margin} more {what} "
+                    f"than {other.label}",
+                    "detail": detail,
+                },
+                {
+                    "label": f"{base} faster{against}",
+                    "when": f"faster{k} == 1",
+                    "tone": "good",
+                    "title": f"{base} takes more than {margin} fewer {what} "
+                    f"than {other.label}",
+                    "detail": detail,
+                },
+            ]
+        if "cycles" in table.ratios and "Ir" in table.ratios:
+            cycles, ir = f"r{k}_cycles", f"r{k}_Ir"
+            flags.append(
+                {
+                    "label": f"cycles vs Ir{against}",
+                    "when": f"{cycles} != null && {ir} != null && "
+                    f"({cycles} - 1) * ({ir} - 1) < 0 && "
+                    f"Math.abs({cycles} - 1) > {FLAG_MARGIN} && "
+                    f"Math.abs({ir} - 1) > {FLAG_MARGIN}",
+                    "tone": "accent",
+                    "title": f"cycles and Ir of {other.label}/{base} moved apart, "
+                    f"each by more than {margin}: latency or layout, not the "
+                    "amount of work",
+                    "detail": f"'cycles ' + {cycles}.toFixed(3) + ', Ir ' + "
+                    f"{ir}.toFixed(3)",
+                },
+            )
+    if any("noise" in row for row in table.rows):
+        flags.append(
+            {
+                "label": "noisy",
+                "when": f"noise > {FLAG_MARGIN}",
+                "tone": "warn",
+                "title": f"the cycles of a configuration's repetitions range "
+                f"over more than {margin} of their mean",
+                "detail": "(noise * 100).toFixed(1) + '%'",
+            }
+        )
+    flags += [
+        {
+            "label": "disturbed",
+            "when": f"disturbed > {DISTURBED}",
+            "tone": "warn",
+            "title": "another thread of the pinned core was busy during a run: "
+            "its cycles are too high",
+            "detail": "(disturbed * 100).toFixed(0) + '% of a run'",
+        },
+        {
+            "label": "failed",
+            "when": "failed == 1",
+            "tone": "bad",
+            "title": "a configuration failed to build, run or check",
+            "detail": "status",
+        },
+    ]
+    return flags
+
+
+def _ratio_meta(table: WorkloadTable, configs: list[Config]) -> dict[str, object]:
+    """The display names of the ratio fields, which charts title their
+    panels with."""
+    return {
+        f"r{k}_{event}": {
+            "displayName": _ratio_label(event, other.label, configs[0].label)
+        }
+        for event in table.ratios
+        for k, other in enumerate(configs[1:], start=1)
+    }
+
+
+def summary_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, object]:
+    """The page's first table: per mode and suite the geometric means of
+    the ratios to the base, cycles first, the number of workloads, and how
+    many of them the flags call slower or faster, with the total over all
+    suites below."""
+    base = configs[0].label
+    others = list(enumerate(configs[1:], start=1))
+    columns: list[dict[str, object]] = [
+        {
+            "id": f"g{k}_{event}",
+            "source": f"r{k}_{event}",
+            "label": _ratio_label(event, other.label, base),
+            "agg": "geomean",
+            "format": RATIO_FORMAT,
+            "render": _ratio_bar(0.1),
+        }
+        for event in table.ratios
+        for k, other in others
+    ]
+    columns.append(
+        {
+            "id": "workloads",
+            "source": "benchmark",
+            "label": "workloads",
+            "agg": "count",
+            "format": HTML_COUNT_FORMAT,
+        }
+    )
+    if table.ratios:
+        for k, other in others:
+            against = f" vs {other.label}" if len(others) > 1 else ""
+            columns += [
+                {
+                    "id": f"{side}{k}",
+                    "label": f"{base} {side}{against}",
+                    "agg": "sum",
+                    "format": HTML_COUNT_FORMAT,
+                }
+                for side in ("slower", "faster")
+            ]
+    columns.append({"id": "failed", "agg": "sum", "format": HTML_COUNT_FORMAT})
+    groups = {(row["mode"], row["suite"]) for row in table.rows}
+    return {
+        "title": f"per suite: geometric means of the ratios to {base}",
+        "data": {"rows": table.rows},
+        "meta": _ratio_meta(table, configs),
+        "view": {
+            "pivotRows": [
+                *([{"field": "mode"}] if len(table.modes) > 1 else []),
+                {"field": "suite", "sort": "asc"},
+            ],
+            "columns": columns,
+            "showSummary": True,
+        },
+        "display": {
+            "frameless": True,
+            "header": "plain",
+            # For the editor's Chart: the ratios as bars that grow from 1
+            # either way, a panel each; the counts only in the hover readout.
+            "chart": {
+                "baseline": 1,
+                "symmetric": True,
+                "marks": {
+                    str(column["id"]): "none"
+                    for column in columns
+                    if column["agg"] != "geomean"
+                },
+            },
+        },
+        "height": min(1000, 110 + 30 * (len(groups) + 1)),
+    }
+
+
+def workloads_bundle(table: WorkloadTable, configs: list[Config]) -> dict[str, object]:
+    """The page's second table: every workload, flat, its mode and suite
+    blanked where the row above shows the same; the ratios to the base,
+    cycles and Ir first, as mini-bars, the flags, the other ratios, then
+    each configuration's counts, static counts, code sizes and compile
+    time, the status and the Ir profiler. In the order of the rows, until a
+    click on a header sorts them."""
+    base = configs[0].label
+    others = list(enumerate(configs[1:], start=1))
+    fields = {key for row in table.rows for key in row}
+    index = [
+        *([{"id": "mode"}] if len(table.modes) > 1 else []),
+        {"id": "suite"},
+        {"id": "benchmark"},
+    ]
+
+    def ratios(events: list[str]) -> list[dict[str, object]]:
+        return [
+            {
+                "id": f"r{k}_{event}",
+                "label": _ratio_label(event, other.label, base),
+                "format": RATIO_FORMAT,
+                "render": _ratio_bar(0.25),
+            }
+            for event in events
+            for k, other in others
+        ]
+
+    flags = _workload_flags(table, configs)
+    counts: list[dict[str, object]] = []
+    meta = _ratio_meta(table, configs)
+    for event in table.events:
+        for i, config in enumerate(configs):
+            field = f"c{i}_{_event_field(event)}"
+            if field in fields:
+                meta[field] = {"scale": ["mega"], "kind": ["count"]}
+                counts.append(
+                    {
+                        "id": field,
+                        "label": f"{event} {config.label}",
+                        "factor": 1e-6,
+                        "format": HTML_COUNT_FORMAT,
+                    }
+                )
+    labels = {"insts": "static insts", "jmp": "jmp", "rsp": "(%rsp)"}
+    for metric, label in [
+        *((f"static_{m}", t) for m, t in labels.items()),
+        *CODE_SIZE_METRICS,
+    ]:
+        for i, config in enumerate(configs):
+            if f"c{i}_{metric}" in fields:
+                counts.append(
+                    {
+                        "id": f"c{i}_{metric}",
+                        "label": f"{label} {config.label}",
+                        "format": HTML_COUNT_FORMAT,
+                    }
+                )
+    for i, config in enumerate(configs):
+        if f"c{i}_compile" in fields:
+            counts.append(
+                {
+                    "id": f"c{i}_compile",
+                    "label": f"compile s {config.label}",
+                    "format": {"options": {"decimals": 1}},
+                }
+            )
+    return {
+        "title": f"workloads: ratios to {base}, flags, then the counts",
+        "data": {"rows": table.rows},
+        "meta": meta,
+        "view": {
+            "columns": [
+                *index,
+                *ratios([e for e in table.ratios if e in ("cycles", "Ir")]),
+                {
+                    "id": "flags",
+                    # The number of flags raised, which a click on the header
+                    # sorts by.
+                    "compute": " + ".join(
+                        f"(({flag['when']}) ? 1 : 0)" for flag in flags
+                    ),
+                    "render": {"fnName": "flags", "options": {"flags": flags}},
+                },
+                *ratios([e for e in table.ratios if e not in ("cycles", "Ir")]),
+                *counts,
+                {"id": "status"},
+                *(
+                    [{"id": "profiler", "label": "Ir profiler"}]
+                    if "profiler" in fields
+                    else []
+                ),
+            ],
+        },
+        "display": {
+            "indexColumns": len(index),
+            "frameless": True,
+            "header": "plain",
+            "scalePlacement": "header",
+        },
+        "height": min(640, 90 + 28 * len(table.rows)),
+    }
+
+
+# The page's look, after Pivoette's compiler example: the page's own
+# background under the tables, the index columns and the headers alike, set
+# through the `--pivoette-*` inputs that custom properties carry into the
+# tables' shadow roots; the ratio and flag colours are Pivoette's. Notes take
+# Pivoette's warning colours.
+PAGE_STYLE = (
+    ":root{color-scheme:light dark;"
+    "--bg:light-dark(#fff,#0f0f10);--fg:light-dark(#1d1d1f,#f2f2f7);"
+    "--muted:light-dark(#6e6e73,#a1a1a6);"
+    "--warn:light-dark(#8a5a00,#f1c463);--warn-bg:light-dark(#fdf1d6,#3a2f14)}"
+    ":root[data-theme=dark]{color-scheme:dark}"
+    ":root[data-theme=light]{color-scheme:light}"
+    "*{box-sizing:border-box}"
+    "body{margin:0;padding:48px 32px 72px;background:var(--bg);color:var(--fg);"
+    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
+    "font-size:14px;line-height:1.5}"
+    "h1{margin:0 0 6px;font-size:24px;font-weight:650;letter-spacing:-.01em}"
+    "p.subtitle{margin:0 0 32px;color:var(--muted);font-size:13px}"
+    "h2{margin:40px 0 4px;font-size:12px;font-weight:650;color:var(--muted);"
+    "text-transform:uppercase;letter-spacing:.06em}"
+    "p.caption{margin:0;max-width:920px;color:var(--muted);font-size:13px}"
+    "pivoette-table,pivoette-editor{--pivoette-bg:var(--bg);"
+    "--pivoette-index-bg:var(--bg);--pivoette-header-bg:var(--bg)}"
+    "pivoette-table{display:block;margin:22px 0 10px}"
+    "pivoette-editor{display:block;margin:0 0 8px}"
+    ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
+    "background:var(--warn-bg);color:var(--warn);font-size:13px;"
+    "overflow-wrap:anywhere}"
+    ".note ul{margin:6px 0 0;padding-left:18px}"
+)
+
+
 def write_html_report(
     path: Path,
     results: list[Result],
@@ -7123,200 +7311,63 @@ def write_html_report(
     events: tuple[str, ...],
     untimed: set[str],
     *,
-    top: int = 10,
     external: Collection[str] = (),
     pivoette: str | None = None,
     sources: list[str] | None = None,
     pgo: dict[str, Any] | None = None,
 ) -> None:
-    """The same results as report(), as an HTML page: the ratios of the
-    counters to the first configuration (ratio_bundles()), one Pivoette
-    pivot table for the timed events, one for static counts, those of
-    --code-bytes, and the same failure/disturbed-run notes report() prints
-    as text. With `pivoette`, the library's source, the page carries it
-    instead of loading it from PIVOETTE_ELEMENT; `sources` names the saved
-    results it shows; `pgo`, the run's --pgo record, adds the subtitle mark
-    and the note of programs trained on their measured input."""
-    by = {(r.benchmark, r.config): r for r in results}
+    """The results as an HTML page of two Pivoette tables: per mode and
+    suite the geometric means of the ratios to the first configuration
+    (summary_bundle()), then every workload with its ratios, flags and
+    counts (workloads_bundle()), and below them the same disturbed-run, PGO
+    and failure notes report() prints as text. With `pivoette`, the
+    library's source, the page carries it instead of loading it from
+    PIVOETTE_ELEMENT; `sources` names the saved results it shows; `pgo`,
+    the run's --pgo record, adds its notes."""
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
     suites = benchmark_suites(benchmarks, external)
-    # One table of all benchmarks, the suite a column in front of the name.
-    pivot_rows: list[dict[str, str]] = [
-        {"field": "suite", "sort": "asc"},
-        {"field": "benchmark", "sort": "asc"},
+    table = workload_table(results, configs, suites, events, untimed)
+    sized = any(r.code_size for r in results)
+    workloads = len(table.rows)
+    tables = [
+        (
+            summary_bundle(table, configs),
+            "Ratios are another configuration's count over "
+            f"{base}'s: above 1, green, {base} counts less. Slower and "
+            f"faster count the workloads whose ratio is more than "
+            f"{FLAG_MARGIN:.0%} from 1"
+            + (f" in {table.ratios[0]}" if table.ratios else "")
+            + "; Total is over all workloads.",
+        ),
+        (
+            workloads_bundle(table, configs),
+            "One row per workload"
+            + (" and mode" if len(table.modes) > 1 else "")
+            + "; click a header to sort, Edit to filter, pivot or chart. "
+            "Counts are means over the repetitions, in millions."
+            + (f" Sizes are the {code_size_title(results)}." if sized else ""),
+        ),
     ]
-
-    def rows_for(
-        names: list[str],
-        metrics: tuple[str, ...],
-        get: Callable[[str, str, str], float | None],
-    ) -> list[dict[str, object]]:
-        """One row per (metric, benchmark, config) with a value."""
-        return [
-            {
-                "suite": suites[name][0],
-                "benchmark": suites[name][1],
-                "config": config.label,
-                "metric": metric,
-                "value": value,
-                "profiler": by[name, config.label].profiler,
-            }
-            for metric in metrics
-            for name in names
-            for config in configs
-            if (name, config.label) in by
-            for value in [get(name, config.label, metric)]
-            if value is not None
-        ]
-
-    config_axis = _ratio_axis(configs, 2)
-
-    bundles = ratio_bundles(results, configs, suites)
-    if events:
-        rows = rows_for(
-            benchmarks,
-            events,
-            lambda name, label, metric: (
-                by[name, label].counters.get(metric)
-                if metric == "Ir" or name not in untimed
-                else None
-            ),
-        )
-        bundles.append(
-            {
-                "title": "counters (Ir: "
-                + "/".join(sorted({r.profiler for r in results}))
-                + "; mean; ratio to "
-                + base
-                + ")",
-                "data": {"rows": rows},
-                "meta": {"value": {"scale": ["mega"], "kind": ["count"]}},
-                "view": {
-                    "pivotRows": pivot_rows,
-                    "pivotColumns": [{"field": "metric"}, config_axis],
-                    "columns": [
-                        {
-                            "id": "value",
-                            "agg": "mean",
-                            "summaryAgg": "sum",
-                            "factor": 1e-6,
-                            "format": HTML_COUNT_FORMAT,
-                        }
-                    ],
-                    "showSummary": True,
-                },
-                "display": {
-                    "scalePlacement": "value",
-                    "frameless": True,
-                    "hideRules": True,
-                    "zebra": True,
-                    "groupSpacing": 12,
-                    "indexGap": 8,
-                },
-                # One row more for the totals.
-                "height": min(600, 90 + 28 * (len(benchmarks) + 1)),
-            }
-        )
-    static_rows = rows_for(
-        benchmarks,
-        ("insts", "jmp", "rsp"),
-        lambda name, label, metric: by[name, label].static.get(metric),
-    )
-    bundles.append(
-        {
-            "title": "static: instructions / jmp / (%rsp) accesses",
-            "data": {"rows": static_rows},
-            "view": {
-                "pivotRows": pivot_rows,
-                "pivotColumns": [{"field": "metric"}, config_axis],
-                "columns": [
-                    {"id": "value", "agg": "mean", "format": HTML_COUNT_FORMAT}
-                ],
-            },
-            "display": {
-                "frameless": True,
-                "hideRules": True,
-                "zebra": True,
-                "groupSpacing": 12,
-                "indexGap": 8,
-            },
-            "height": min(600, 90 + 28 * len(benchmarks)),
-        }
-    )
-    bundles.extend(code_size_bundles(results, configs, suites, pivot_rows, top))
-
-    summary_data = [
-        {
-            "suite": suites[result.benchmark][0],
-            "benchmark": suites[result.benchmark][1],
-            "config": result.config,
-            "metric": category,
-            "value": row[category],
-        }
-        for result in results
-        for row in result.instruction_summary
-        if row["scope"] == "benchmark"
-        for category in asm_summary.CATEGORIES
-    ]
-    if summary_data:
-        bundles.append(
-            {
-                "title": "executed instruction classes (not cycles)",
-                "data": {"rows": summary_data},
-                "view": {
-                    "pivotRows": pivot_rows,
-                    "pivotColumns": [{"field": "metric"}, config_axis],
-                    "columns": [
-                        {"id": "value", "agg": "sum", "format": HTML_COUNT_FORMAT}
-                    ],
-                },
-                "height": min(600, 90 + 28 * len(benchmarks)),
-            }
-        )
-
     versus = " vs ".join(c.label for c in configs)
-    plural = "" if len(benchmarks) == 1 else "s"
-    subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
+    plural = "" if workloads == 1 else "s"
+    subtitle = f"{workloads} workload{plural} &middot; {versus}"
+    if len(table.modes) > 1 or table.modes != ["plain"]:
+        subtitle += " &middot; " + html.escape(", ".join(table.modes))
     if sources:
-        subtitle += " &middot; from " + html.escape(", ".join(sources))
-    if pgo:
-        subtitle += f" &middot; PGO ({html.escape(str(pgo.get('mode')))})"
-    # Colors are Pivoette's own tokens (from its CSS), so the page
-    # and the tables it hosts read as one surface rather than two.
+        named = ", ".join(sources) if len(sources) <= 4 else f"{len(sources)} files"
+        subtitle += " &middot; from " + html.escape(named)
     parts = [
         "<!doctype html><meta charset=utf-8><meta name=viewport "
         'content="width=device-width, initial-scale=1">',
         "<title>Benchmark Results</title>",
-        "<style>"
-        ":root{color-scheme:light dark;"
-        "--bg:light-dark(#fff,#161618);--fg:light-dark(#1d1d1f,#f2f2f7);"
-        "--muted:light-dark(#6e6e73,#a1a1a6);--border:light-dark(#e2e2e5,#3a3a3d);"
-        "--accent:light-dark(#2a78d6,#3987e5);"
-        "--warn-bg:light-dark(#fdf3f3,#2a1a1a);--warn-border:light-dark(#f0c0be,#6b2b28);"
-        "--warn-fg:light-dark(#8a2420,#ff9d97)}"
-        ":root[data-theme=dark]{color-scheme:dark}"
-        ":root[data-theme=light]{color-scheme:light}"
-        "*{box-sizing:border-box}"
-        "body{margin:0;padding:48px 32px 72px;background:var(--bg);color:var(--fg);"
-        "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
-        "font-size:14px;line-height:1.5}"
-        "h1{margin:0 0 6px;font-size:24px;font-weight:650;letter-spacing:-.01em}"
-        "p.subtitle{margin:0 0 40px;color:var(--muted);font-size:13px}"
-        "h2{margin:40px 0 10px;font-size:12px;font-weight:650;color:var(--muted);"
-        "text-transform:uppercase;letter-spacing:.06em}"
-        "pivoette-table,pivoette-editor{display:block;margin:0 0 8px;"
-        "max-width:920px}"
-        ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
-        "border:1px solid var(--warn-border);background:var(--warn-bg);"
-        "color:var(--warn-fg);font-size:13px;overflow-wrap:anywhere}"
-        ".note ul{margin:6px 0 0;padding-left:18px}"
-        "</style>",
+        f"<style>{PAGE_STYLE}</style>",
         "<h1>Benchmark Results</h1>",
         f"<p class=subtitle>{subtitle}</p>",
     ]
-    for number, bundle in enumerate(bundles):
+    for number, (bundle, caption) in enumerate(tables):
         parts.append(f"<h2>{html.escape(str(bundle['title']))}</h2>")
+        parts.append(f"<p class=caption>{html.escape(caption)}</p>")
         parts.append(_embed_bundle(bundle, f"table{number}"))
     note = disturbed_note(results)
     if note:
@@ -7328,7 +7379,12 @@ def write_html_report(
     problems = [r for r in results if r.status != "ok"]
     if problems:
         parts.append('<div class="note"><strong>problems</strong><ul>')
-        parts.extend(f"<li>{html.escape(problem_line(r))}</li>" for r in problems)
+        parts.extend(
+            f"<li>{html.escape(problem_line(r))}"
+            + (f" ({html.escape(r.mode)})" if len(table.modes) > 1 else "")
+            + "</li>"
+            for r in problems
+        )
         parts.append("</ul></div>")
     # The library must load after the <pivoette-table> markup: it registers
     # the element via customElements.define() as soon as it runs, which
@@ -7422,10 +7478,11 @@ class SavedResults:
 
 
 def load_saved_results(paths: list[Path]) -> SavedResults:
-    """The results of --json files, those of the same benchmark and
-    configuration merged (merge_result(), the later file's counters taking
-    precedence)."""
-    by: dict[tuple[str, str], Result] = {}
+    """The results of --json files, those of the same build mode, benchmark
+    and configuration merged (merge_result(), the later file's counters
+    taking precedence). A file's mode comes from its --lto and --pgo
+    records (build_mode())."""
+    by: dict[tuple[str, str, str], Result] = {}
     configs: dict[str, Config] = {}
     external: set[str] = set()
     pgo: dict[str, Any] | None = None
@@ -7445,12 +7502,18 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
         if isinstance(record := data.get("pgo"), dict):
             if pgo is None:
                 pgo = {**record, "programs": {}}
+            elif record.get("mode") not in str(pgo.get("mode")).split("/"):
+                pgo["mode"] = f"{pgo.get('mode')}/{record.get('mode')}"
             pgo["programs"].update(record.get("programs", {}))
         external.update(command_external_suites(data.get("command", "")))
+        mode = build_mode(
+            str(data.get("lto", "off")), record if isinstance(record, dict) else None
+        )
         for item in data["results"]:
             result = result_from_json(item)
+            result.mode = mode
             configs.setdefault(result.config, Config(result.config, "unknown"))
-            key = (result.benchmark, result.config)
+            key = (mode, result.benchmark, result.config)
             if key in by:
                 merge_result(by[key], result)
             else:
@@ -7471,9 +7534,7 @@ def saved_events(results: list[Result]) -> tuple[str, ...]:
     )
 
 
-def write_saved_report(
-    paths: list[Path], output: Path, pivoette: str, top: int
-) -> None:
+def write_saved_report(paths: list[Path], output: Path, pivoette: str) -> None:
     """--from-json: the --html page of saved results, with the Pivoette
     library from `pivoette` in it, without compiling or running anything."""
     saved = load_saved_results(paths)
@@ -7483,7 +7544,6 @@ def write_saved_report(
         saved.configs,
         saved_events(saved.results),
         set(),
-        top=top,
         external=saved.external,
         pivoette=pivoette_source(pivoette),
         sources=[path.name for path in paths],
@@ -7855,7 +7915,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", type=Path, help="write the results here")
     parser.add_argument(
-        "--html", type=Path, help="write a Pivoette pivot-table report here"
+        "--html", type=Path, help="write the Pivoette report page (two tables) here"
     )
     parser.add_argument(
         "--inline-pivoette",
@@ -7889,7 +7949,6 @@ def main() -> None:
             args.from_json,
             args.html,
             args.inline_pivoette or PIVOETTE_ELEMENT,
-            args.summary_top,
         )
         return
     args.pgo, args.pgo_path = parse_pgo(args.pgo)
@@ -8653,6 +8712,8 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
     if args.callgrind and not args.no_run:
         events = (*events, "Ir")
     pgo_record = pgo_json(pgo, profiles, irs) if pgo != "off" else None
+    for result in results:
+        result.mode = build_mode(getattr(args, "lto", "off"), pgo_record)
     report(results, configs, events, untimed, top=getattr(args, "summary_top", 10))
     for line in pgo_notes(pgo_record):
         print(line)
@@ -8687,7 +8748,6 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
             configs,
             events,
             untimed,
-            top=getattr(args, "summary_top", 10),
             external=external_suites,
             pivoette=pivoette_source(args.inline_pivoette)
             if getattr(args, "inline_pivoette", None)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import math
+import re
 import subprocess
 import sys
 from copy import deepcopy
@@ -69,60 +69,132 @@ def test_merge_keeps_the_first_failure() -> None:
     assert (ok.status, ok.detail) == ("BUILD", "x")
 
 
-def test_ratio_bundles() -> None:
+def _table() -> tuple[Any, list[Any]]:
     saved = bench.load_saved_results([DYNAMORIO, PERF])
     benchmarks = sorted({r.benchmark for r in saved.results})
     suites = bench.benchmark_suites(benchmarks, saved.external)
-    assert suites == {
-        "Misc/mandel": ("llvm", "SingleSource/Benchmarks/Misc/mandel"),
-        "MultiSource/Benchmarks/Olden/bh": (
-            "llvm",
-            "MultiSource/Benchmarks/Olden/bh",
-        ),
-        "spec/456.hmmer/train.leng100": ("spec", "456.hmmer/train.leng100"),
-        "zstd/decompress": ("zstd", "decompress"),
-    }
-    summary, *tables = bench.ratio_bundles(saved.results, saved.configs, suites)
-    means = {
-        (row["ratio"], row["suite"]): (
-            row["geomean"],
-            row["benchmarks"],
-            row["below"],
-        )
-        for row in summary["data"]["rows"]
-    }
-    # Per suite, and over all where there are several.
-    assert means == {
-        ("llc/llpc cycles", "llvm"): (0.25, 1, 1),
-        ("llc/llpc cycles", "zstd"): (1.0, 1, 0),
-        ("llc/llpc cycles", "all"): (pytest.approx(0.5), 2, 1),
-        ("llc/llpc instructions", "llvm"): (0.5, 1, 1),
-        ("llc/llpc instructions", "zstd"): (1.0, 1, 0),
-        ("llc/llpc instructions", "all"): (pytest.approx(math.sqrt(0.5)), 2, 1),
-        ("llc/llpc Ir (dynamorio)", "llvm"): (0.5, 1, 1),
-        ("llc/llpc Ir (dynamorio)", "spec"): (2.0, 1, 0),
-        ("llc/llpc Ir (dynamorio)", "all"): (pytest.approx(1.0), 2, 1),
-    }
-    assert [table["title"] for table in tables] == [
-        "llc/llpc cycles, the worst for llpc first",
-        "llc/llpc instructions, the worst for llpc first",
-        "llc/llpc Ir (dynamorio), the worst for llpc first",
-    ]
-    ir = tables[2]
-    # bh failed to build with llpc, so it has no ratio.
-    assert [
-        (row["suite"], row["benchmark"], row["ratio"]) for row in ir["data"]["rows"]
-    ] == [
-        ("llvm", "SingleSource/Benchmarks/Misc/mandel", 0.5),
-        ("spec", "456.hmmer/train.leng100", 2.0),
-    ]
-    assert ir["view"]["sort"] == [{"field": "ratio", "direction": "asc"}]
+    events = bench.saved_events(saved.results)
+    return bench.workload_table(
+        saved.results, saved.configs, suites, events, set()
+    ), saved.configs
 
 
-def test_ratio_bundles_need_two_configs() -> None:
-    result = bench.Result("a", "llc", counters={"cycles": 1.0})
-    configs = [bench.Config("llc", "llc")]
-    assert bench.ratio_bundles([result], configs, {"a": ("local", "a")}) == []
+def test_workload_table() -> None:
+    table, _configs = _table()
+    assert table.ratios == ["cycles", "Ir", "instructions"]
+    assert table.events == ["cycles", "Ir", "instructions", "branch-misses"]
+    assert table.modes == ["plain"]
+    rows = {row["benchmark"]: row for row in table.rows}
+    mandel = rows["SingleSource/Benchmarks/Misc/mandel"]
+    assert (mandel["r1_cycles"], mandel["r1_Ir"], mandel["r1_instructions"]) == (
+        0.25,
+        0.5,
+        0.5,
+    )
+    assert (mandel["c0_cycles"], mandel["c1_cycles"]) == (4000.0, 1000.0)
+    assert mandel["c0_branch_misses"] == 10.0
+    assert (mandel["c0_executed_bytes"], mandel["c0_compile"]) == (8000, 0.5)
+    # Flagged by cycles, the first ratio: llpc is slower.
+    assert (mandel["slower1"], mandel["faster1"]) == (1, 0)
+    assert mandel["noise"] == pytest.approx(0.05)
+    assert mandel["disturbed"] == 0.25
+    # bh failed to build with llpc: no ratio, llc's counts, the failure.
+    bh = rows["MultiSource/Benchmarks/Olden/bh"]
+    assert not any(key.startswith("r1_") for key in bh)
+    assert "slower1" not in bh and bh["c1_Ir"] == 500.0
+    assert bh["status"].startswith("llpc BUILD") and bh["failed"] == 1
+    # The suites by name, in each the worst ratio for llpc first and
+    # workloads without one last.
+    assert [(row["suite"], row["benchmark"]) for row in table.rows] == [
+        ("llvm", "SingleSource/Benchmarks/Misc/mandel"),
+        ("llvm", "MultiSource/Benchmarks/Olden/bh"),
+        ("spec", "456.hmmer/train.leng100"),
+        ("zstd", "decompress"),
+    ]
+
+
+def test_summary_and_workload_bundles() -> None:
+    """Two tables: per suite the geometric means, cycles before Ir before
+    the rest, and every workload, its ratios as mini-bars and flags."""
+    table, configs = _table()
+    summary = bench.summary_bundle(table, configs)
+    assert summary["view"]["pivotRows"] == [{"field": "suite", "sort": "asc"}]
+    columns = summary["view"]["columns"]
+    assert [(c["id"], c.get("source"), c["agg"]) for c in columns] == [
+        ("g1_cycles", "r1_cycles", "geomean"),
+        ("g1_Ir", "r1_Ir", "geomean"),
+        ("g1_instructions", "r1_instructions", "geomean"),
+        ("workloads", "benchmark", "count"),
+        ("slower1", None, "sum"),
+        ("faster1", None, "sum"),
+        ("failed", None, "sum"),
+    ]
+    assert columns[0]["label"] == "cycles llc/llpc"
+    assert columns[0]["render"]["fnName"] == "bar"
+    assert summary["view"]["showSummary"] is True
+    assert summary["display"]["chart"]["marks"] == dict.fromkeys(
+        ["workloads", "slower1", "faster1", "failed"], "none"
+    )
+    workloads = bench.workloads_bundle(table, configs)
+    ids = [column["id"] for column in workloads["view"]["columns"]]
+    assert ids[:6] == [
+        "suite",
+        "benchmark",
+        "r1_cycles",
+        "r1_Ir",
+        "flags",
+        "r1_instructions",
+    ]
+    assert ids[6:9] == ["c0_cycles", "c1_cycles", "c0_Ir"]
+    assert ids[-2:] == ["status", "profiler"]
+    assert "sort" not in workloads["view"]
+    assert workloads["display"]["indexColumns"] == 2
+    flags = workloads["view"]["columns"][4]
+    labels = [flag["label"] for flag in flags["render"]["options"]["flags"]]
+    assert labels == [
+        "llpc slower",
+        "llpc faster",
+        "cycles vs Ir",
+        "noisy",
+        "disturbed",
+        "failed",
+    ]
+    assert workloads["meta"]["c0_cycles"] == {"scale": ["mega"], "kind": ["count"]}
+
+
+def test_modes_stay_apart(tmp_path: Path) -> None:
+    """A plain and a PGO+ThinLTO run of the same programs merge into one page
+    with the mode as the outer index, not into one result."""
+    data = json.loads(PERF.read_text(encoding="utf-8"))
+    data["lto"] = "thin"
+    data["pgo"] = {"mode": "train", "programs": {}}
+    for item in data["results"]:
+        item["counters"] = {"cycles": 2 * item["counters"]["cycles"]}
+    pgo = tmp_path / "pgo.json"
+    pgo.write_text(json.dumps(data), encoding="utf-8")
+    saved = bench.load_saved_results([PERF, pgo])
+    by = {(r.mode, r.benchmark, r.config): r for r in saved.results}
+    assert by["plain", "Misc/mandel", "llpc"].counters["cycles"] == 4000.0
+    assert by["PGO+ThinLTO", "Misc/mandel", "llpc"].counters == {"cycles": 8000.0}
+    suites = bench.benchmark_suites(
+        sorted({r.benchmark for r in saved.results}), saved.external
+    )
+    table = bench.workload_table(
+        saved.results, saved.configs, suites, ("cycles",), set()
+    )
+    assert table.modes == ["plain", "PGO+ThinLTO"]
+    assert [row["mode"] for row in table.rows] == ["plain"] * 2 + ["PGO+ThinLTO"] * 2
+    summary = bench.summary_bundle(table, saved.configs)
+    assert summary["view"]["pivotRows"][0] == {"field": "mode"}
+    workloads = bench.workloads_bundle(table, saved.configs)
+    assert workloads["view"]["columns"][0] == {"id": "mode"}
+    assert workloads["display"]["indexColumns"] == 3
+
+
+def test_build_mode() -> None:
+    assert bench.build_mode("off", None) == "plain"
+    assert bench.build_mode("thin", None) == "ThinLTO"
+    assert bench.build_mode("full", {"mode": "train"}) == "PGO+FullLTO"
 
 
 def test_benchmark_suites() -> None:
@@ -177,33 +249,21 @@ def test_from_json_page(tmp_path: Path) -> None:
     assert "from bench_report_dynamorio.json, bench_report_perf.json" in text
     assert "BUILD: MultiSource/Benchmarks/Olden/bh [llpc]" in text
     assert "busy (up to 25% of a run)" in text
-    titles = [bundle["title"] for bundle in bundles(text)]
-    assert titles[:4] == [
-        "geometric means of the ratios to llpc "
-        "(below 1: benchmarks where llpc counts more)",
-        "llc/llpc cycles, the worst for llpc first",
-        "llc/llpc instructions, the worst for llpc first",
-        "llc/llpc Ir (dynamorio), the worst for llpc first",
-    ]
-    counters = bundles(text)[4]
-    rows = counters["data"]["rows"]
+    summary, workloads = bundles(text)
+    assert summary["title"] == "per suite: geometric means of the ratios to llpc"
+    assert workloads["title"] == "workloads: ratios to llpc, flags, then the counts"
     # One table of every suite, the suite a column in front of the name.
-    assert counters["view"]["pivotRows"] == [
-        {"field": "suite", "sort": "asc"},
-        {"field": "benchmark", "sort": "asc"},
-    ]
-    assert {(row["suite"], row["benchmark"]) for row in rows} == {
+    assert {(row["suite"], row["benchmark"]) for row in workloads["data"]["rows"]} == {
         ("llvm", "SingleSource/Benchmarks/Misc/mandel"),
         ("llvm", "MultiSource/Benchmarks/Olden/bh"),
         ("spec", "456.hmmer/train.leng100"),
         ("zstd", "decompress"),
     }
-    # Only llc's of bh, which failed to build with llpc.
-    assert [
-        (row["config"], row["metric"])
-        for row in rows
-        if row["benchmark"] == "MultiSource/Benchmarks/Olden/bh"
-    ] == [("llc", "Ir")]
+    # The editor opens on demand; the tables are not always editable.
+    assert '<pivoette-table id="table0">' in text
+    assert '<pivoette-editor for="table0"></pivoette-editor>' in text
+    # The page's colours reach the tables through Pivoette's inputs.
+    assert "--pivoette-bg:var(--bg)" in text
     # The script that shortens long names knows those with a directory.
     assert (
         'new Set(["456.hmmer/train.leng100", "MultiSource/Benchmarks/Olden/bh", '
@@ -214,9 +274,6 @@ def test_from_json_page(tmp_path: Path) -> None:
 def test_html_count_formats_keep_numeric_data(tmp_path: Path) -> None:
     saved = bench.load_saved_results([DYNAMORIO, PERF])
     saved.results[0].static["insts"] = 1_234_567
-    saved.results[0].instruction_summary = [
-        {"scope": "benchmark", **dict.fromkeys(bench.asm_summary.CATEGORIES, 1_234_567)}
-    ]
     original = deepcopy(saved.results)
     inputs = [path.read_bytes() for path in (DYNAMORIO, PERF)]
     page = tmp_path / "report.html"
@@ -229,30 +286,27 @@ def test_html_count_formats_keep_numeric_data(tmp_path: Path) -> None:
         external=saved.external,
     )
     tables = bundles(page.read_text(encoding="utf-8"))
-    count_columns = {"value", "base", "other", "benchmarks", "below"}
+    assert len(tables) == 2
     for table in tables:
         for column in table["view"]["columns"]:
-            if column["id"] in count_columns:
+            ident = str(column["id"])
+            if re.fullmatch(r"[gr]\d+_\w+", ident):
+                assert column["format"] == {"options": {"decimals": 3}}
+            elif re.fullmatch(r"c\d+_(?!compile)\w+|workloads|slower1|faster1", ident):
                 assert column["format"] == {
                     "fnName": "integer",
                     "options": {"locale": "en-US"},
-                }
-            elif column["id"] in {"ratio", "geomean"}:
-                assert column["format"] == {"options": {"decimals": 3}}
+                }, ident
         for row in table["data"]["rows"]:
-            for field in count_columns & row.keys():
-                assert isinstance(row[field], (int, float))
-    by_title = {table["title"]: table for table in tables}
-    assert "executed instruction classes (not cycles)" in by_title
-    assert any(title.startswith("code size of functions:") for title in by_title)
-    static = by_title["static: instructions / jmp / (%rsp) accesses"]
-    assert any(row["value"] == 1_234_567 for row in static["data"]["rows"])
-    axis = static["view"]["pivotColumns"][1]
-    assert [member["compute"] for member in axis["computed"]] == [
-        r"base ? (other / base).toFixed(2).replace(/^0\./, '.') : null"
-    ]
-    counters = next(table for table in tables if table["title"].startswith("counters"))
-    assert counters["view"]["columns"][0]["factor"] == 1e-6
+            for field, value in row.items():
+                if re.fullmatch(r"[rc]\d+_\w+", field):
+                    assert isinstance(value, (int, float))
+    workloads = tables[1]
+    assert any(
+        row.get("c0_static_insts") == 1_234_567 for row in workloads["data"]["rows"]
+    )
+    cycles = next(c for c in workloads["view"]["columns"] if c["id"] == "c0_cycles")
+    assert cycles["factor"] == 1e-6
     assert saved.results == original
     assert [path.read_bytes() for path in (DYNAMORIO, PERF)] == inputs
 
