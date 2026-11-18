@@ -1296,6 +1296,8 @@ timing (see "CPU selection and interference").
 | llpc assembly | `<h>.s` | compiler file hash, interpreter (binary hash, installation, version), IR contents, cg_test.py options, `PYTHON*` variables, harness |
 | llc assembly | `<h>.s` | llc's resolved path and version, `-O3 -relocation-model=pic`, IR contents, `LLVM_*` variables, harness |
 | gcc assembly | `<h>.s` | bench-gcc's store path and version, its whole command, the contents of the source and its headers, CPU for `native`, environment, harness |
+| Linked image | `<h>.link`, JSON naming the image by SHA-256; the image is `<h>.exe`, keyed by that hash | the contents of every unit's assembly in order, the assembler (clang's resolved path and version, or bench-gcc's store path and version for gcc's output) and its environment, the linking driver (clang or clang++) and its environment, the link command without paths (libraries, `-lm`, `--emit-relocs`), the contents of every library given as a file, harness (see "Linked images") |
+| Static code sizes (`--code-bytes`) | `<h>.code_sizes` | the objects' fields of the linked image's key, objdump, `--include-padding`, harness |
 | Perf samples | `<h>.perf`, JSON of every measurement | runtime key (below), perf's path and version, the CPU number, CPU identity (vendor, family, model, stepping, microcode, flags), host, kernel, frequency governor and energy preference, turbo, SMT, address-space randomization, events, PMU, repetitions, harness |
 | DynamoRIO profile | `<h>.dynamorio.tar` | expected exit, runtime key, DynamoRIO's store path, version, client hash, options and format, CPU identity, kernel, harness |
 | Callgrind profile | `<h>.callgrind.tar` | expected exit, runtime key, Valgrind, options, the helper's source and compiler, process hint, CPU identity, kernel, harness |
@@ -1312,12 +1314,11 @@ private copy of its runtime directory, below the run's randomly named
 directory, and paths into that copy in its arguments and environment are
 keyed as the paths of the directory copied (`runtime_origin`), so that
 the key is the same in every run; a training profile's key names its
-training runs the same way. Objects and executables are no
-entries: each run links its own, which takes well under a second, and the
-measurements are keyed by what the executable is, not by how it was made.
-`--code-bytes` reads the static sizes from the objects each run, and the
-executed ones from the instruction rows, an entry: an identical executable
-takes them from the cache.
+training runs the same way. Measurements are keyed by what the
+executable is, not by how it was made (see "Linked images" for how it is
+made once). `--code-bytes` takes the static sizes from a `code_sizes`
+entry and the executed ones from the instruction rows: an identical
+executable takes both from the cache.
 
 - **The harness.** A key includes `code_identity()` of the bench.py code
   that makes the artifact: the source of that function, of the functions,
@@ -1395,6 +1396,43 @@ takes them from the cache.
 - **Profiles and the kernel.** Instruction counts include the code of the
   vDSO, which is the kernel's, so profile keys name the kernel release.
 
+### Linked images
+
+`link()` makes the executable of a configuration's assembly: it assembles
+every unit into `PROGRAM.objects/unit-N.o` and links them. The image
+depends on nothing else, not on the workload, its directory or the names
+of the files, so all workloads of a program are the same image, and so is
+each perf offset of them: every openssl workload links the same 699
+units per configuration. The cache therefore keeps it.
+
+- **Two entries.** A `link` entry, keyed by what decides the image (the
+  table above), holds the image's SHA-256; the image is the `exe` entry of
+  that hash. A hit hard-links the image to the run's `PROGRAM`, like any
+  pin, and hashes it: an image that does not match is linked again and
+  replaced. Two configurations whose assembly makes the same image, such
+  as llc and an llpc that change nothing, share its entry.
+- **Names are no input.** Neither clang nor GNU as records the name of the
+  file it assembles unless the assembly does with `.file`, which is then
+  its content, and the linker records no object or output path, as the
+  objects' fixed names keep clang's temporary names out. The run's paths
+  of the assembly are not in the key; their contents in order are.
+  `--offsets` pads the first unit's `.text`, which is other content
+  (`padded()`) and another image.
+- **Libraries.** A library given as a file, such as the archive an
+  external build made, is hashed; one given as a flag (`-lz`), the C
+  library and `libm` are named by the driver and its environment, Nix's
+  wrapper flags and PATH, which with the flake's toolchains are store
+  paths. `--toolchain path` takes the system's libraries by name, as its
+  executables' measurements do.
+- **Objects.** A hit makes no objects. `--code-bytes` reads the static
+  sizes from the `code_sizes` entry, keyed by the objects; where that
+  misses after a cached link, `object_code_sizes()` assembles the units
+  again. BOLT's `PROGRAM.relocs` is linked with `--emit-relocs` and is
+  another image.
+- **Downstream.** The run's `PROGRAM` is the same file it was before, so
+  `executable_identity()` and every measurement keyed by it are the same:
+  the cache changes how often bench.py links, not what runs.
+
 ### Reusing perf samples
 
 A perf entry keeps every measurement of its key, the latest last. Its
@@ -1450,7 +1488,8 @@ least and the most recently used of each were used.
   and keys each file by its device and inode. A file an entry names
   counts for that entry; any other for the first work directory that names
   it; a work directory thus counts only what entries do not have, the
-  executables, objects and profiles it made. Directories and symbolic links
+  objects and profiles it made; its executables are pins of image
+  entries. Directories and symbolic links
   count for their unit.
 - **Freed bytes.** Removing a unit frees a file's bytes only with its last
   name: the GC starts from each file's link count and takes off the names

@@ -4490,64 +4490,218 @@ def padded(asm: Path, offset: int) -> Path:
     return out
 
 
+def assembler(benchmark: Benchmark, gcc: bool) -> str:
+    """What link() assembles with: gcc's GNU as for gcc's output, which it
+    is written for, else the program's clang."""
+    return gcc_tool("gcc") if gcc else compiler(benchmark)
+
+
+def assemble(
+    benchmark: Benchmark, asms: list[Path], directory: Path, *, gcc: bool = False
+) -> list[Path]:
+    """Assemble `asms` into `directory` as `unit-N.o`, N their position.
+    Direct assemble-and-link gives unnamed assembly a random clang temporary
+    object filename in ELF STT_FILE symbols; stable object names make
+    complete executable bytes reproducible, nonexecuted symbol tables
+    included."""
+    directory.mkdir(exist_ok=True)
+    objects = []
+    for index, asm in enumerate(asms):
+        obj = directory / f"unit-{index}.o"
+        assembled = run(
+            [assembler(benchmark, gcc), "-c", "-o", str(obj), str(asm)],
+            env=GCC_ENV if gcc else None,
+        )
+        if assembled.returncode:
+            raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
+        objects.append(obj)
+    return objects
+
+
+def link_command(
+    benchmark: Benchmark, objects: list[str], exe: str, *, relocations: bool
+) -> list[str]:
+    return [
+        compiler(benchmark),
+        "-o",
+        exe,
+        *objects,
+        *benchmark.libraries,
+        "-lm",
+        *(["-Wl,--emit-relocs"] if relocations else []),
+    ]
+
+
+def object_key(benchmark: Benchmark, asms: list[Path], *, gcc: bool) -> object:
+    """What decides the objects link() makes of `asms`: their contents in
+    order, the assembler and the environment it runs in. Neither clang nor
+    GNU as records the name of its input unless the assembly says so with
+    `.file`, which is content; a padded variant is other content."""
+    return {
+        "assembly": [file_hash(asm) for asm in asms],
+        "assembler": (
+            {"store": GCC["store"], **gcc_version("gcc")}
+            if gcc
+            else tool_version(assembler(benchmark, gcc))
+        ),
+        "environment_sha256": digest(tool_environment(GCC_ENV if gcc else CLANG_ENV)),
+    }
+
+
+def link_key(
+    benchmark: Benchmark, asms: list[Path], *, relocations: bool, gcc: bool
+) -> object:
+    """What decides the executable link() makes of `asms`: the objects, the
+    linking driver, its environment (Nix's wrapper flags, which choose the
+    C library, and PATH) and its command without paths, and the contents
+    of every library given as a file; a library given as a flag (`-lz`) is
+    named, as the toolchain's own are, by the environment that finds it."""
+    return {
+        "objects": object_key(benchmark, asms, gcc=gcc),
+        "linker": tool_version(compiler(benchmark)),
+        "environment_sha256": digest(tool_environment(CLANG_ENV)),
+        "command": link_command(
+            benchmark,
+            [f"unit-{index}.o" for index in range(len(asms))],
+            "PROGRAM",
+            relocations=relocations,
+        )[1:],
+        "library_files": [
+            (library, file_hash(Path(library)))
+            for library in benchmark.libraries
+            if not library.startswith("-") and Path(library).is_file()
+        ],
+        "harness": code_identity(assemble, link_command),
+    }
+
+
+def cached_image(store: ArtifactStore, key: object, exe: Path) -> bool:
+    """Link the image the link entry of `key` names to `exe`, after checking
+    its SHA-256; False, for a real link, if there is none or it differs."""
+    manifest = store.path("link", key)
+    try:
+        sha256 = json.loads(manifest.read_text())["sha256"]
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        return False
+    bench_cache.touch(manifest)
+    if not bench_cache.pin(store.path("exe", sha256), exe):
+        return False
+    if file_hash(exe) != sha256:
+        print(
+            f"warning: {exe.name}: the cached image differs from its hash; linking",
+            file=sys.stderr,
+        )
+        exe.unlink()
+        return False
+    if not os.access(exe, os.X_OK):
+        # A copy where the state cannot hard-link.
+        exe.chmod(0o755)
+    return True
+
+
 def link(
     benchmark: Benchmark,
     asms: list[Path],
     *,
     relocations: bool = False,
     gcc: bool = False,
+    state: Path | None = None,
 ) -> Path:
     """Link the assembly of all translation units; the first one's name,
     without suffix, names the program, so padded variants get their own.
     `relocations` keeps the relocations in a separate `PROGRAM.relocs`, the
     input BOLT needs; the loaded code is the same. `gcc` assembles gcc's
     output with gcc, that is GNU as, which it is written for; linking is
-    the same for every configuration."""
+    the same for every configuration.
+
+    With `state`, the image is an entry of its cache: a `link` entry keyed
+    by everything that decides the image (`link_key()`) names it by its
+    SHA-256, and the image is the `exe` entry of that hash, which `exe`
+    then hard-links; it is checked against the hash on every use. A miss,
+    or an image that differs, assembles and links (doc/bench.md, "Linked
+    images"). The objects are then in `PROGRAM.objects`; a hit has none."""
     exe = asms[0].with_suffix("")
     if relocations:
         exe = exe.with_name(exe.name + ".relocs")
-    # Direct assemble-and-link gives unnamed assembly a random clang temporary
-    # object filename in ELF STT_FILE symbols. Stable object names make complete
-    # executable bytes reproducible, including nonexecuted symbol tables.
     directory = exe.with_name(exe.name + ".objects")
-    directory.mkdir(exist_ok=True)
-    objects = []
-    for index, asm in enumerate(asms):
-        obj = directory / f"unit-{index}.o"
-        assembler = gcc_tool("gcc") if gcc else compiler(benchmark)
-        assembled = run(
-            [assembler, "-c", "-o", str(obj), str(asm)],
-            env=GCC_ENV if gcc else None,
-        )
-        if assembled.returncode:
-            raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
-        objects.append(obj)
+    store = ArtifactStore(state) if state is not None else None
+    key = None
+    if store is not None:
+        key = link_key(benchmark, asms, relocations=relocations, gcc=gcc)
+        if cached_image(store, key, exe):
+            count_use("link", True)
+            shutil.rmtree(directory, ignore_errors=True)
+            return exe
+    # The linker may write into the file in place, and `exe` may be a link
+    # of an image entry.
+    exe.unlink(missing_ok=True)
+    objects = assemble(benchmark, asms, directory, gcc=gcc)
     result = run(
-        [
-            compiler(benchmark),
-            "-o",
-            str(exe),
-            *(str(obj) for obj in objects),
-            *benchmark.libraries,
-            "-lm",
-            *(["-Wl,--emit-relocs"] if relocations else []),
-        ]
+        link_command(
+            benchmark, [str(obj) for obj in objects], str(exe), relocations=relocations
+        )
     )
     if result.returncode:
         raise RuntimeError(f"link: {result.stderr.strip()[-200:]}")
+    if store is not None:
+        # The image first, then the entry that names it, which counts the
+        # miss. An image of the same hash that is there already is replaced:
+        # the same content, unless it was the one that differed.
+        sha256 = file_hash(exe)
+        image = store.path("exe", sha256)
+        store.data.mkdir(parents=True, exist_ok=True)
+        temporary = bench_cache.temporary_name(image)
+        try:
+            _link_file(str(exe), str(temporary))
+            os.replace(temporary, image)
+        finally:
+            temporary.unlink(missing_ok=True)
+        with store.file("link", key, refresh=True) as (path, _reused):
+            path.write_text(json.dumps({"sha256": sha256}))
     return exe
 
 
 def object_code_sizes(
-    exe: Path, *, padding: bool = False
+    benchmark: Benchmark,
+    asms: list[Path],
+    exe: Path,
+    *,
+    gcc: bool = False,
+    padding: bool = False,
+    state: Path | None = None,
 ) -> dict[str, asm_summary.CodeSize]:
-    """The code of the objects `link()` made `exe` of, the program's own
-    functions, by function: instructions and bytes, without padding unless
-    `padding`."""
+    """The code of the objects `link()` made `exe` of from `asms`, the
+    program's own functions, by function: instructions and bytes, without
+    padding unless `padding`. With `state`, they are an entry of its cache,
+    keyed by the objects; a miss after a cached link assembles `asms`
+    again."""
+    if state is None:
+        return _object_code_sizes(benchmark, asms, exe, gcc=gcc, padding=padding)
+    key = {
+        "objects": object_key(benchmark, asms, gcc=gcc),
+        "objdump": tool_version("objdump"),
+        "padding": padding,
+        "harness": code_identity(_object_code_sizes),
+    }
+    with ArtifactStore(state).file("code_sizes", key) as (path, reused):
+        if not reused:
+            sizes = _object_code_sizes(benchmark, asms, exe, gcc=gcc, padding=padding)
+            path.write_text(
+                json.dumps(
+                    {name: [size.insts, size.bytes] for name, size in sizes.items()}
+                )
+            )
+        rows = json.loads(path.read_text())
+    return {name: asm_summary.CodeSize(*row) for name, row in rows.items()}
+
+
+def _object_code_sizes(
+    benchmark: Benchmark, asms: list[Path], exe: Path, *, gcc: bool, padding: bool
+) -> dict[str, asm_summary.CodeSize]:
     directory = exe.with_name(exe.name + ".objects")
-    objects = sorted(
-        directory.glob("unit-*.o"), key=lambda path: int(path.stem.split("-")[1])
-    )
+    objects = [directory / f"unit-{index}.o" for index in range(len(asms))]
+    if not all(obj.is_file() for obj in objects):
+        objects = assemble(benchmark, asms, directory, gcc=gcc)
     result = run(["objdump", "-d", "--insn-width=15", *map(str, objects)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
@@ -5872,7 +6026,7 @@ def cached_bolt(
     unpacked = exe.with_name(exe.name + ".bolt.d")
     with store.archive("bolt.tar", key, unpacked) as (directory, reused):
         if not reused:
-            relocs = link(benchmark, asms, relocations=True, gcc=gcc)
+            relocs = link(benchmark, asms, relocations=True, gcc=gcc, state=build)
             collect_bolt(benchmark, exe, relocs, directory, expected_returncode)
             bolt_rows(exe, directory)
         count, uncovered = json.loads((directory / "results.json").read_text())
@@ -6151,10 +6305,17 @@ def measure(
 ) -> tuple[Result, str | None]:
     result = Result(benchmark.name, config.label, static=static_counts(asms))
     gcc = config.kind == "gcc"
-    exe = link(benchmark, asms, gcc=gcc)
+    exe = link(benchmark, asms, gcc=gcc, state=args.build)
     if getattr(args, "code_bytes", False):
         result.code_padding = getattr(args, "include_padding", False)
-        result.code_size = object_code_sizes(exe, padding=result.code_padding)
+        result.code_size = object_code_sizes(
+            benchmark,
+            asms,
+            exe,
+            gcc=gcc,
+            padding=result.code_padding,
+            state=args.build,
+        )
     output = execute(benchmark, exe)
     wrong = check_output(benchmark, output, expected)
     if wrong is not None:
@@ -6172,7 +6333,10 @@ def measure(
     for index in range(offsets):
         # The first translation unit's padding moves all the code after it.
         variant = link(
-            benchmark, [padded(asms[0], index * PAD_STEP), *asms[1:]], gcc=gcc
+            benchmark,
+            [padded(asms[0], index * PAD_STEP), *asms[1:]],
+            gcc=gcc,
+            state=args.build,
         )
         try:
             runs, disturbed = cached_perf(benchmark, variant, args, pmu, cpu)

@@ -111,7 +111,7 @@ def test_code_bytes(tmp_path: Path, _tools: dynamorio.Tools) -> None:
     assert compiled.returncode == 0, compiled.stderr
     benchmark = bench.Benchmark("bench_code_bytes", source)
     exe = bench.link(benchmark, [assembly])
-    sizes = bench.object_code_sizes(exe)
+    sizes = bench.object_code_sizes(benchmark, [assembly], exe)
     bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
     rows = bench.cached_instruction_rows(
         exe.with_suffix(".dynamorio"), exe, tmp_path / "state"
@@ -121,7 +121,7 @@ def test_code_bytes(tmp_path: Path, _tools: dynamorio.Tools) -> None:
     # The counts bench_code_bytes.ll states; the padding ran but does not count.
     assert sizes["spin"] == asm_summary.CodeSize(6, 11, 15, 29)
     assert asm_summary.summarize(instructions)["spin"].counts["padding"] > 0
-    sizes = bench.object_code_sizes(exe, padding=True)
+    sizes = bench.object_code_sizes(benchmark, [assembly], exe, padding=True)
     asm_summary.count_executed(sizes, instructions, padding=True)
     assert sizes["spin"] == asm_summary.CodeSize(9, 32, 17, 41)
 

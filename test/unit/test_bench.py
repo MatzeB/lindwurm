@@ -2058,6 +2058,142 @@ def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None
     assert hashes[0] == hashes[1]
 
 
+def test_link_key_misses_on_any_input_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Everything that decides the linked image is in its key: the ordered
+    assembly contents, assembler, linker, their environments, libraries,
+    flags and padding. The paths of the assembly are not."""
+    versions = {"clang": "clang 23", "clang++": "clang++ 23", "gcc": "gcc 15"}
+    monkeypatch.setattr(
+        bench, "tool_version", lambda tool: {"path": tool, "version": versions[tool]}
+    )
+    monkeypatch.setattr(
+        bench, "gcc_version", lambda tool: {"path": tool, "version": versions[tool]}
+    )
+    monkeypatch.setitem(bench.GCC, "store", "/nix/store/gcc")
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": "/bin", "NIX_LDFLAGS": "-L/a"})
+    monkeypatch.setattr(bench, "GCC_ENV", {"PATH": "/gcc/bin"})
+    first, second = tmp_path / "a.s", tmp_path / "b.s"
+    first.write_text("\t.text\nmain:\n\tret\n")
+    second.write_text("\t.data\nx:\n\t.long 1\n")
+    library = tmp_path / "libx.a"
+    library.write_bytes(b"archive")
+    benchmark = bench.Benchmark("p", tmp_path / "p.c", libraries=(str(library), "-lz"))
+
+    def key(asms: list[Path], **flags: bool) -> str:
+        return bench.digest(
+            bench.link_key(
+                benchmark,
+                asms,
+                relocations=flags.get("relocations", False),
+                gcc=flags.get("gcc", False),
+            )
+        )
+
+    base = key([first, second])
+    # Elsewhere, under other names: the same image.
+    moved = tmp_path / "other" / "unit.s"
+    moved.parent.mkdir()
+    shutil.copyfile(first, moved)
+    assert key([moved, second]) == base
+    monkeypatch.setitem(bench.CLANG_ENV, "TERM", "xterm")
+    assert key([first, second]) == base
+    changes = [
+        key([second, first]),
+        key([first]),
+        key([first, second], relocations=True),
+        key([first, second], gcc=True),
+        key([bench.padded(first, 64), second]),
+    ]
+    first.write_text("\t.text\nmain:\n\tnop\n\tret\n")
+    changes.append(key([first, second]))
+    first.write_text("\t.text\nmain:\n\tret\n")
+    assert key([first, second]) == base
+    library.write_bytes(b"other archive")
+    changes.append(key([first, second]))
+    library.write_bytes(b"archive")
+    benchmark.libraries = (str(library),)
+    changes.append(key([first, second]))
+    benchmark.libraries = (str(library), "-lz")
+    # C++ links with clang++.
+    with monkeypatch.context() as context:
+        context.setattr(bench, "compiler", lambda _benchmark: "clang++")
+        changes.append(key([first, second]))
+    versions["clang"] = "clang 23.1"
+    changes.append(key([first, second]))
+    versions["clang"] = "clang 23"
+    bench.CLANG_ENV["NIX_LDFLAGS"] = "-L/b"
+    changes.append(key([first, second]))
+    bench.CLANG_ENV["NIX_LDFLAGS"] = "-L/a"
+    bench.GCC_ENV["PATH"] = "/gcc2/bin"
+    changes.append(key([first, second], gcc=True))
+    versions["gcc"] = "gcc 15.3"
+    changes.append(key([first, second], gcc=True))
+    assert key([first, second]) == base
+    assert len({base, *changes}) == len(changes) + 1
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang") or not shutil.which("objdump"),
+    reason="needs native Linux clang linker and objdump",
+)
+def test_link_cache_hits_verifies_and_relinks(tmp_path: Path) -> None:
+    """A second run's link of the same assembly takes the image from the
+    state, through a hard link; an image that changed is linked again."""
+    source = tmp_path / "source.c"
+    source.write_text(
+        "__attribute__((noinline)) int f(int x) { return x + 1; }\n"
+        "int main(void) { return f(1) - 2; }\n"
+    )
+    original = tmp_path / "original.s"
+    bench.checked_run(["clang", "-O1", "-S", "-o", str(original), str(source)])
+    benchmark = bench.Benchmark("input", source)
+    state = tmp_path / "state"
+    asms = []
+    for name in ("run-1", "run-2", "run-3"):
+        asm = tmp_path / name / "input.s"
+        asm.parent.mkdir()
+        shutil.copyfile(original, asm)
+        asms.append(asm)
+    uses = bench.CACHE_USES.copy()
+
+    def made(hit: bool) -> int:
+        return bench.CACHE_USES["link", hit] - uses["link", hit]
+
+    plain = bench.link(benchmark, [original])
+    cold = bench.link(benchmark, [asms[0]], state=state)
+    assert (made(True), made(False)) == (0, 1)
+    assert cold.with_name("input.objects").is_dir()
+    sizes = bench.object_code_sizes(benchmark, [asms[0]], cold, state=state)
+    warm = bench.link(benchmark, [asms[1]], state=state)
+    assert (made(True), made(False)) == (1, 1)
+    assert warm.read_bytes() == cold.read_bytes() == plain.read_bytes()
+    assert os.access(warm, os.X_OK)
+    assert warm.stat().st_ino == cold.stat().st_ino
+    assert not warm.with_name("input.objects").exists()
+    # The code sizes come from the state too, without the objects.
+    assert bench.object_code_sizes(benchmark, [asms[1]], warm, state=state) == sizes
+    assert bench.object_code_sizes(benchmark, [original], plain) == sizes
+    # Padding is other content and another image.
+    bench.link(benchmark, [bench.padded(asms[1], 64)], state=state)
+    assert (made(True), made(False)) == (1, 2)
+    # An image whose content changed is not used, and is replaced.
+    image = state / "data" / f"{bench.digest(['exe', bench.file_hash(plain)])}.exe"
+    assert image.stat().st_ino == cold.stat().st_ino
+    image.unlink()
+    image.write_bytes(b"not the program")
+    relinked = bench.link(benchmark, [asms[2]], state=state)
+    assert (made(True), made(False)) == (1, 3)
+    assert relinked.read_bytes() == plain.read_bytes()
+    assert image.read_bytes() == plain.read_bytes()
+    assert bench.run([str(relinked)]).returncode == 0
+    assert bench.link(benchmark, [asms[0]], state=state).read_bytes() == (
+        plain.read_bytes()
+    )
+    assert (made(True), made(False)) == (2, 3)
+
+
 def test_self_rpath_is_dropped_from_linker_flags() -> None:
     environment = {
         "out": "/home/user/checkout/outputs/out",
@@ -3077,7 +3213,7 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     assert compiled.returncode == 0, compiled.stderr
     benchmark = bench.Benchmark("code_bytes", source)
     exe = bench.link(benchmark, [assembly])
-    sizes = bench.object_code_sizes(exe)
+    sizes = bench.object_code_sizes(benchmark, [assembly], exe)
     # Only the program's own functions, with @spin's padding left out.
     assert set(sizes) == {"spin", "main"}
     assert sizes["spin"] == bench.asm_summary.CodeSize(6, 11)
@@ -3090,7 +3226,7 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     assert sizes["spin"] == bench.asm_summary.CodeSize(6, 11, 15, 29)
     assert bench.asm_summary.summarize(instructions)["spin"].counts["padding"] > 0
     # With the padding, that after the return which aligns @main too.
-    sizes = bench.object_code_sizes(exe, padding=True)
+    sizes = bench.object_code_sizes(benchmark, [assembly], exe, padding=True)
     bench.asm_summary.count_executed(sizes, instructions, padding=True)
     assert sizes["spin"] == bench.asm_summary.CodeSize(9, 32, 17, 41)
 
