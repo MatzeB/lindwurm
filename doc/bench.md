@@ -1413,6 +1413,13 @@ units per configuration. The cache therefore keeps it.
   pin, and hashes it: an image that does not match is linked again and
   replaced. Two configurations whose assembly makes the same image, such
   as llc and an llpc that change nothing, share its entry.
+- **Once per image.** The workloads of a program run side by side, and
+  the store takes no locks, so each would link the image while the others
+  are linking it. After the builds and before the workloads, the run
+  therefore links each distinct image the cache does not have once
+  (`distinct_links()`, as `distinct_assembly()` does for the units),
+  different images side by side, and with `--code-bytes` makes their
+  code sizes from the objects; the workloads then find both.
 - **Names are no input.** Neither clang nor GNU as records the name of the
   file it assembles unless the assembly does with `.file`, which is then
   its content, and the linker records no object or output path, as the

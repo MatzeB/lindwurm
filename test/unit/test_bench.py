@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from subprocess import CompletedProcess
 from types import ModuleType
@@ -2354,6 +2355,55 @@ def test_object_cache_keeps_elf_names_and_code_sizes(
     symbols = bench.checked_run(["objdump", "-t", str(warm)])
     assert ("source-1.ll" if with_file else "unit-1.o") in symbols
     assert ".tmp-" not in symbols
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang") or not shutil.which("objdump"),
+    reason="needs native Linux clang linker and objdump",
+)
+def test_workloads_sharing_assembly_link_once(tmp_path: Path) -> None:
+    """Workloads of one program link one image: the run links each distinct
+    one before the workloads, which then all hit, side by side."""
+    source = tmp_path / "src" / "source.c"
+    source.parent.mkdir()
+    source.write_text("int main(void) { return 0; }\n")
+    original = tmp_path / "original.s"
+    bench.checked_run(["clang", "-O1", "-S", "-o", str(original), str(source)])
+    other = tmp_path / "other.s"
+    other.write_text(original.read_text() + "\t.data\nextra:\n\t.long 1\n")
+    state = tmp_path / "state"
+    programs = []
+    for config, assembly in (("llpc", original), ("llc", other)):
+        for index in range(4):
+            asm = tmp_path / config / f"workload-{index}" / "input.s"
+            asm.parent.mkdir(parents=True)
+            shutil.copyfile(assembly, asm)
+            programs.append((bench.Benchmark(f"program/{index}", source), [asm], False))
+    uses = bench.CACHE_USES.copy()
+
+    def links(hit: bool) -> int:
+        return bench.CACHE_USES["link", hit] - uses["link", hit]
+
+    missing = bench.distinct_links(programs, state)
+    assert [asms[0].parent.parent.name for _, asms, _ in missing] == ["llpc", "llc"]
+    for task in missing:
+        bench.link_distinct(task, state, code_padding=False)
+    assert (links(True), links(False)) == (0, 2)
+    assert bench.distinct_links(programs, state) == []
+    with ThreadPoolExecutor(8) as pool:
+        exes = list(
+            pool.map(
+                lambda program: bench.link(program[0], program[1], state=state),
+                programs,
+            )
+        )
+    assert (links(True), links(False)) == (8, 2)
+    assert len({exe.stat().st_ino for exe in exes}) == 2
+    # The code sizes of --code-bytes came with the link, before its hits
+    # removed the objects.
+    code = bench.CACHE_USES["code_sizes", False]
+    bench.object_code_sizes(programs[0][0], programs[0][1], exes[0], state=state)
+    assert bench.CACHE_USES["code_sizes", False] == code
 
 
 def test_self_rpath_is_dropped_from_linker_flags() -> None:

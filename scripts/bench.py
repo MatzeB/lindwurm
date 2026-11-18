@@ -4719,6 +4719,52 @@ def link(
     return exe
 
 
+def distinct_links(
+    programs: list[tuple[Benchmark, list[Path], bool]], build: Path
+) -> list[tuple[Benchmark, list[Path], bool]]:
+    """The links the run needs and the cache does not have, each once: of
+    `(program, assembly, gcc)`, the first of each link key whose entry is
+    missing.
+
+    The workloads of one program link the same image (openssl's, a SPEC
+    program's inputs), and the store takes no locks: workloads run side by
+    side would each link it while the others are linking it. A program
+    whose assembly cannot be read is left to its measure()."""
+    store = ArtifactStore(build)
+    seen: set[Path] = set()
+    missing = []
+    for benchmark, asms, gcc in programs:
+        try:
+            key = link_key(benchmark, asms, relocations=False, gcc=gcc)
+        except OSError:
+            # Left to measure(), which reports it.
+            continue
+        entry = store.path("link", key)
+        if entry not in seen:
+            seen.add(entry)
+            if not entry.exists():
+                missing.append((benchmark, asms, gcc))
+    return missing
+
+
+def link_distinct(
+    task: tuple[Benchmark, list[Path], bool],
+    build: Path,
+    code_padding: bool | None = None,
+) -> None:
+    """Make the link entry of one task of `distinct_links()` and, unless
+    `code_padding` is None, the code sizes entry of `--code-bytes` from its
+    objects, which a later hit of the link removes. A link that fails is
+    left to the program's measure(), which reports the error."""
+    benchmark, asms, gcc = task
+    with contextlib.suppress(RuntimeError):
+        exe = link(benchmark, asms, gcc=gcc, state=build)
+        if code_padding is not None:
+            object_code_sizes(
+                benchmark, asms, exe, gcc=gcc, padding=code_padding, state=build
+            )
+
+
 def object_code_sizes(
     benchmark: Benchmark,
     asms: list[Path],
@@ -8372,6 +8418,30 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
                 strict=True,
             )
         )
+
+    # Every distinct image once, before the workloads that share it run
+    # side by side; measure() then takes it from the cache.
+    links = distinct_links(
+        [
+            (benchmark, asms, config.kind == "gcc")
+            for benchmark, config in pairs
+            if (asms := built[benchmark.name, config.label][0]) is not None
+        ],
+        args.build,
+    )
+    if links:
+        info(f"linking {len(links)} distinct programs")
+        with ThreadPoolExecutor(args.build_jobs) as pool:
+            make = functools.partial(
+                link_distinct,
+                build=args.build,
+                code_padding=(
+                    getattr(args, "include_padding", False)
+                    if getattr(args, "code_bytes", False)
+                    else None
+                ),
+            )
+            list(pool.map(make, links))
 
     if args.events and not args.no_run:
         for line in (*describe_untimed(benchmarks), *describe_spread(benchmarks)):
