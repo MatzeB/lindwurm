@@ -46,6 +46,32 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 07:43 UTC — unread-out-first: turn out unread values before a full block
+
+Branch `fable52_ecdh_evict`, `--regalloc-experiment=unread-out-first`
+(code of `346a9519`, outside loops, turn-out at the block top) against main
+`fc950a90` in a frozen worktree; DynamoRIO counts (executed instructions,
+stack accesses, static instructions), native AVX2. Default off; the ledger
+says keep it so.
+
+| suite | instructions | notes |
+|---|---|---|
+| openssl PGO+ThinLTO | -0.27% | ecdh -1.55% (stack -17%), ecdsa -0.86%; modexp, rsa +0.02% (one more push/pop pair in `bn_sqr_recursive`) |
+| openssl plain | -0.16% | ecdh -0.43%, ecdsa -0.30%, modexp -0.19%, rsa -0.25%; `AES_encrypt` saves six more callee-saved registers for four fewer spill accesses, same instruction count |
+| default (126) | +0.01% | Shootout/matrix +1.02% (its loop nest gets two more copies per round), fdtd-2d +0.02%, himeno +0.03%; oourafft -0.07% |
+| zstd | +0.50% | `ZSTD_decompressSequences` +1.6 to +2.1%, `ZSTD_encodeSequences` +2.2%, `btGetAllMatches` +0.9 to +1.3%; row and fast match finders -1.4 to -2.1% |
+| zlib | +0.39% | `inflate` +0.9 to +2.3% |
+
+CPython was not run: zstd and zlib decided it. Stack totals in openssl
+plain rise (+2.1%) from push/pop and from `rbp`-based data pointers the
+count includes; `rsp` spill accesses fall. Two variants were measured on
+openssl only: applied in loops too, SHA-256's 8-round loop gained back-edge
+copies (+0.34%); ranking the unread values first at each eviction instead of
+turning them out kept ecdh PGO at -1.16% and plain -0.17% while
+`AES_encrypt` (+0.2%), `ChaCha20_ctr32` (+0.17%) and `bn_mod_add_fixed_top`
+(+2.8%) got worse. Ledgers: `~/bench_reports_keep/fable52_ecdh_evict/`
+(`v1/`, `v2/`, `v3/`).
+
 ## 2026-11-18 07:02 UTC: AES's last round reads bytes, no packs (`a0f7436b`)
 
 Lanes of a truncation read one by one are narrow lanes of the source

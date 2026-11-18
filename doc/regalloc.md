@@ -1753,6 +1753,16 @@ header does not read a register while one is free, also where the
 header block needs them all itself; `entry-unread-to-memory` is a
 proposal that sends such an argument to memory without trying a dormant
 resident's register first (both "Choosing loop-entry values").
+`unread-out-first` turns out, at the top of a block outside loops whose
+own demand leaves no room for the values living through it unread, enough
+of those values (with a recipe or a stack copy first, then those needed
+latest) before its instructions evict values they read
+(`_turn_out_unread()`). It answers OpenSSL's ECDH under PGO, whose inlined
+field squaring reloaded its two limb pointers five times each while values
+it never reads kept their registers, but it moves zstd's and zlib's
+decoders the other way; ranking those values first at each eviction
+instead of turning them out kept less of the gain and lost elsewhere
+(doc/benchmark_log.md, 2026-11-18).
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

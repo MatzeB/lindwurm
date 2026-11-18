@@ -1317,13 +1317,18 @@ What was tried, none of it kept:
   memory, not from the registers chosen.
 
 So the gap is the choice of what to spill, under demand far over the bank,
-not the alignment of the back edge. LLVM's greedy allocator gets fewer
-stores by splitting live ranges around the dense regions; the forward walk
-evicts whole ranges from the point of eviction on. A proposal would have to
-split: give a long-lived lane a register only between its dense reads and
-leave it in the slot otherwise, which `_fold_reload()` already serves for
-`xor` reads. That is a project of its own; BLAKE2b's remaining spills are the
-same shape on a smaller scale.
+not the alignment of the back edge. The forward walk splits ranges as it
+chooses values: an eviction ends a value's register range and the reload
+at its next read starts the next one. What it lacks here is a view of the
+stretch ahead when it picks a victim: each eviction is weighed alone, by
+the victim's own store and next read. A lane read densely in the next few
+instructions and one left alone until the other round look alike to that
+cost once both have slots. The lead is victim choice that weighs the
+demand of the region ahead, within the walk: keep a lane in its slot
+through a stretch where it is read once (`_fold_reload()` serves its `xor`
+reads), and give its register to one about to be read several times.
+`unread-out-first` is such a choice at a block boundary. BLAKE2b's
+remaining spills are the same shape on a smaller scale.
 
 ## Regression safety
 

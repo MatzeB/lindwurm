@@ -1692,13 +1692,15 @@ the reports with the hand experiments are
   than llc, permuting them on the back edge. Honouring the header's
   placement at the next values, Belady ranking and recolouring were tried
   and do not help (doc/regalloc_ideas.md, "Carried values beyond the
-  bank"): what is spilled decides it. Left: live-range splitting around the
-  dense regions, a project of its own.
+  bank"): what is spilled decides it. Left: victim choice that weighs the
+  demand of the stretch ahead, within the forward walk.
 - **Unread values through an overfull block (ECDH PGO).**
   `field_sqr`'s inlined squaring keeps 17 values it never reads in
-  registers and reloads the two pointers it reads five times each. When a
-  block's demand exceeds the bank, turn out the values it does not read at
-  its entry before evicting one it reads.
+  registers and reloads the two pointers it reads five times each.
+  `--regalloc-experiment=unread-out-first` turns them out at the block's
+  top and wins there, but loses more in zstd's and zlib's decoders
+  (benchmark log, 2026-11-18). Left: tell the ECDH block from those, or
+  price the reloads a full block repeats in the eviction cost.
 - **SHA-512: ALU ports.** Both compilers issue the same ALU uops; llpc
   saves only memory operations. Indexing `K512` through a pointer instead of
   a `lea` per round is the one cheap gain found.
