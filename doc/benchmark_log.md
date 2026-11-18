@@ -46,6 +46,148 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 14:45 UTC — frozen all-suite round: function (049552da)
+
+Reported 2026-11-18 14:45 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 39, count pairs 39. Cycles llpc/llc GM **0.9156**, sum **0.9026**; Ir GM **0.8950**, sum **0.8675**. Raw llpc cycles change versus big-run GM **+0.10%**. Verified reused llc offset groups 0; fresh llpc groups 156; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| function/ack/ref | 0.7017 | 0.9413 | -0.02% | +0.00% | 0.04% / 2.82% | sampled placement; layout=unknown/moving |
+| function/ack/test | 0.6964 | 0.9413 | -0.05% | +0.00% | 0.22% / 1.24% | sampled placement; layout=unknown/moving |
+| function/ack/train | 0.6990 | 0.9413 | -0.02% | +0.00% | 0.08% / 231.26% | sampled placement; layout=unknown/moving |
+| function/fannkuch/ref | 0.9676 | 0.9473 | -0.03% | +0.00% | 0.52% / 0.21% | sampled placement; layout=unknown/moving |
+| function/fannkuch/test | 0.9669 | 0.9473 | -0.19% | +0.00% | 0.47% / 0.21% | sampled placement; layout=unknown/moving |
+| function/fannkuch/train | 0.9660 | 0.9473 | -0.20% | +0.00% | 0.22% / 0.29% | sampled placement; layout=unknown/moving |
+| function/fib/ref | 1.0433 | 0.7106 | +0.06% | +0.00% | 8.65% / 0.43% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/fib/test | 1.0432 | 0.7106 | +0.11% | +0.00% | 0.83% / 0.16% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/fib/train | 1.0426 | 0.7106 | -0.08% | +0.00% | 1.00% / 0.66% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/fibFP/ref | 0.9866 | 1.0000 | -0.06% | +0.00% | 1.23% / 1.01% | sampled placement; layout=unknown/moving |
+| function/fibFP/test | 0.9872 | 1.0000 | -0.09% | +0.00% | 0.59% / 0.99% | sampled placement; layout=unknown/moving |
+| function/fibFP/train | 0.9885 | 1.0000 | -0.03% | +0.00% | 0.45% / 0.87% | sampled placement; layout=unknown/moving |
+| function/n-body/ref | 0.9824 | 0.9966 | +0.00% | +0.00% | 0.32% / 0.09% | sampled placement; layout=unknown/moving |
+| function/n-body/test | 0.9825 | 0.9966 | +0.02% | -0.00% | 0.14% / 0.22% | sampled placement; layout=unknown/moving |
+| function/n-body/train | 0.9826 | 0.9966 | +0.03% | +0.00% | 0.33% / 0.06% | sampled placement; layout=unknown/moving |
+| function/nsieve-bits/ref | 1.0214 | 0.9710 | +0.38% | +0.00% | 1.06% / 0.22% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-bits/test | 1.0213 | 0.9710 | +0.19% | +0.00% | 1.36% / 0.24% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-bits/train | 1.0235 | 0.9710 | +0.47% | +0.00% | 0.69% / 0.19% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-byte/ref | 0.9625 | 0.8411 | -2.35% | +0.00% | 1.34% / 1.40% | sampled placement; layout=unknown/moving |
+| function/nsieve-byte/test | 0.9670 | 0.8411 | +2.10% | +0.00% | 2.75% / 1.15% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/nsieve-byte/train | 0.9492 | 0.8411 | -0.17% | +0.00% | 1.32% / 1.62% | sampled placement; layout=unknown/moving |
+| function/puzzle/ref | 1.0011 | 1.0000 | +1.48% | +0.00% | 0.74% / 1.50% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/puzzle/test | 1.0029 | 1.0000 | +0.68% | +0.00% | 1.80% / 1.73% | sampled placement; layout=unknown/moving |
+| function/puzzle/train | 1.0032 | 1.0000 | +1.31% | +0.00% | 0.38% / 0.90% | >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/queens/ref | 0.9289 | 0.9828 | +0.01% | +0.00% | 0.23% / 0.09% | sampled placement; layout=unknown/moving |
+| function/queens/test | 0.9294 | 0.9828 | +0.18% | +0.00% | 0.51% / 0.14% | sampled placement; layout=unknown/moving |
+| function/queens/train | 0.9288 | 0.9828 | +0.06% | +0.00% | 0.26% / 0.11% | sampled placement; layout=unknown/moving |
+| function/salsa20/ref | 1.0185 | 0.9832 | -0.01% | +0.00% | 0.05% / 0.05% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/salsa20/test | 1.0189 | 0.9832 | +0.02% | +0.00% | 0.08% / 0.11% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/salsa20/train | 1.0187 | 0.9832 | +0.01% | +0.00% | 0.04% / 0.12% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/spectral-norm/ref | 1.0001 | 0.9323 | +0.03% | +0.00% | 0.24% / 0.05% | sampled placement; layout=unknown/moving |
+| function/spectral-norm/test | 0.9999 | 0.9323 | -0.01% | +0.00% | 0.04% / 0.06% | sampled placement; layout=unknown/moving |
+| function/spectral-norm/train | 1.0000 | 0.9323 | +0.02% | +0.00% | 0.03% / 0.03% | sampled placement; layout=unknown/moving |
+| function/tak/ref | 0.7191 | 0.5524 | +0.13% | +0.00% | 0.30% / 0.70% | sampled placement; layout=unknown/moving |
+| function/tak/test | 0.7155 | 0.5524 | +0.08% | +0.00% | 0.21% / 2.54% | sampled placement; layout=unknown/moving |
+| function/tak/train | 0.7163 | 0.5524 | +0.17% | +0.00% | 0.51% / 1.26% | sampled placement; layout=unknown/moving |
+| function/takFP/ref | 0.6966 | 0.9213 | +0.02% | +0.00% | 0.31% / 0.26% | sampled placement; layout=unknown/moving |
+| function/takFP/test | 0.6965 | 0.9213 | -0.06% | +0.00% | 0.34% / 0.07% | sampled placement; layout=unknown/moving |
+| function/takFP/train | 0.6966 | 0.9213 | -0.04% | +0.00% | 0.39% / 0.19% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- function/fib/ref: cycles/llc 1.0433, delta vs big +0.06%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/fib/test: cycles/llc 1.0432, delta vs big +0.11%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/fib/train: cycles/llc 1.0426, delta vs big -0.08%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/ref: cycles/llc 1.0214, delta vs big +0.38%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/test: cycles/llc 1.0213, delta vs big +0.19%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/train: cycles/llc 1.0235, delta vs big +0.47%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-byte/test: cycles/llc 0.9670, delta vs big +2.10%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/puzzle/ref: cycles/llc 1.0011, delta vs big +1.48%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/puzzle/train: cycles/llc 1.0032, delta vs big +1.31%; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/salsa20/ref: cycles/llc 1.0185, delta vs big -0.01%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/salsa20/test: cycles/llc 1.0189, delta vs big +0.02%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/salsa20/train: cycles/llc 1.0187, delta vs big +0.01%; >1% slower than llc; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 39, count pairs 39. Cycles llpc/llc GM **0.9718**, sum **0.9670**; Ir GM **0.9225**, sum **0.9184**. Raw llpc cycles change versus big-run GM **+0.14%**. Verified reused llc offset groups 0; fresh llpc groups 156; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| function/ack/ref | 0.9225 | 0.9336 | -0.01% | +0.00% | 0.04% / 0.09% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/ack/test | 0.9224 | 0.9336 | +0.02% | +0.00% | 0.05% / 0.25% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/ack/train | 0.9223 | 0.9336 | +0.01% | +0.00% | 0.07% / 0.11% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fannkuch/ref | 0.9746 | 1.0409 | +0.01% | +0.00% | 0.34% / 0.60% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fannkuch/test | 0.9746 | 1.0409 | +0.06% | +0.00% | 0.30% / 0.68% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fannkuch/train | 0.9753 | 1.0409 | +0.09% | +0.00% | 0.23% / 0.58% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fib/ref | 0.8053 | 0.6934 | -0.12% | +0.00% | 0.80% / 0.90% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fib/test | 0.8070 | 0.6934 | +0.06% | +0.00% | 1.53% / 0.40% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fib/train | 0.8062 | 0.6934 | -0.03% | +0.00% | 0.56% / 0.22% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/fibFP/ref | 1.0500 | 1.0000 | +0.02% | +0.00% | 0.07% / 1.92% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/fibFP/test | 1.0530 | 1.0000 | -0.02% | +0.00% | 0.12% / 0.61% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/fibFP/train | 1.0539 | 1.0000 | +0.02% | +0.00% | 0.06% / 0.84% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/n-body/ref | 0.9926 | 0.9981 | -0.02% | +0.00% | 0.51% / 0.08% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/n-body/test | 0.9930 | 0.9981 | -0.08% | +0.00% | 0.29% / 0.08% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/n-body/train | 0.9936 | 0.9981 | +0.08% | +0.00% | 0.69% / 0.72% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/nsieve-bits/ref | 1.0613 | 0.9709 | +0.09% | +0.00% | 0.07% / 0.05% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-bits/test | 1.0627 | 0.9709 | +0.10% | +0.00% | 0.27% / 0.06% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-bits/train | 1.0615 | 0.9709 | +0.10% | +0.00% | 0.20% / 0.11% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-byte/ref | 1.0604 | 0.7244 | +0.41% | +0.00% | 3.22% / 3.75% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-byte/test | 1.0522 | 0.7244 | -0.25% | +0.00% | 0.67% / 1.23% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/nsieve-byte/train | 1.0401 | 0.7244 | -0.20% | +0.00% | 1.33% / 1.58% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/puzzle/ref | 1.0061 | 1.0000 | +1.97% | +0.00% | 2.23% / 0.99% | trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/puzzle/test | 1.0021 | 1.0001 | +1.58% | +0.00% | 1.46% / 2.68% | trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/puzzle/train | 1.0021 | 1.0000 | +1.94% | +0.00% | 1.63% / 1.14% | trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving |
+| function/queens/ref | 0.9034 | 1.0216 | +0.07% | +0.00% | 0.23% / 0.06% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/queens/test | 0.9033 | 1.0216 | +0.20% | +0.00% | 0.40% / 0.15% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/queens/train | 0.9030 | 1.0216 | -0.07% | +0.00% | 0.27% / 0.05% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/salsa20/ref | 1.0183 | 0.9762 | -0.00% | +0.00% | 0.05% / 0.11% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/salsa20/test | 1.0160 | 0.9762 | +0.01% | +0.00% | 0.08% / 0.22% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/salsa20/train | 1.0181 | 0.9762 | +0.01% | +0.00% | 0.02% / 0.24% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| function/spectral-norm/ref | 1.0000 | 0.9325 | +0.00% | +0.00% | 0.03% / 0.02% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/spectral-norm/test | 0.9999 | 0.9325 | +0.01% | +0.00% | 0.06% / 0.07% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/spectral-norm/train | 1.0000 | 0.9325 | +0.01% | +0.00% | 0.07% / 0.03% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/tak/ref | 0.9532 | 0.8518 | -0.55% | +0.00% | 0.22% / 0.32% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/tak/test | 0.9593 | 0.8518 | +0.03% | +0.00% | 0.59% / 0.44% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/tak/train | 0.9596 | 0.8518 | +0.14% | +0.00% | 1.23% / 0.24% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/takFP/ref | 0.9240 | 0.9354 | +0.05% | +0.00% | 0.17% / 0.15% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/takFP/test | 0.9223 | 0.9354 | -0.10% | +0.00% | 0.10% / 0.14% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| function/takFP/train | 0.9240 | 0.9354 | +0.03% | +0.00% | 0.30% / 0.04% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- function/fibFP/ref: cycles/llc 1.0500, delta vs big +0.02%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/fibFP/test: cycles/llc 1.0530, delta vs big -0.02%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/fibFP/train: cycles/llc 1.0539, delta vs big +0.02%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/ref: cycles/llc 1.0613, delta vs big +0.09%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/test: cycles/llc 1.0627, delta vs big +0.10%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-bits/train: cycles/llc 1.0615, delta vs big +0.10%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-byte/ref: cycles/llc 1.0604, delta vs big +0.41%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-byte/test: cycles/llc 1.0522, delta vs big -0.25%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/nsieve-byte/train: cycles/llc 1.0401, delta vs big -0.20%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/puzzle/ref: cycles/llc 1.0061, delta vs big +1.97%; trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/puzzle/test: cycles/llc 1.0021, delta vs big +1.58%; trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/puzzle/train: cycles/llc 1.0021, delta vs big +1.94%; trained-on-measured-input; >1% slower than big run; sampled placement; layout=unknown/moving.
+- function/salsa20/ref: cycles/llc 1.0183, delta vs big -0.00%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/salsa20/test: cycles/llc 1.0160, delta vs big +0.01%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+- function/salsa20/train: cycles/llc 1.0181, delta vs big +0.01%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 12:43 UTC — frozen all-suite round: spec2006-redist (049552da)
 
 Reported 2026-11-18 12:43 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
@@ -100,19 +242,19 @@ All count workloads passed both configurations.
 
 ### pgo-thin
 
-Timed pairs 11, count pairs 21. Cycles llpc/llc GM **0.9695**, sum **1.0042**; Ir GM **0.9748**, sum **0.9905**. Raw llpc cycles change versus big-run GM **+0.69%**. Verified reused llc offset groups 44; fresh llpc groups 44; provisional pairs 1. Profile/IR-changed workloads 10/0.
+Timed pairs 11, count pairs 21. Cycles llpc/llc GM **0.9695**, sum **1.0042**; Ir GM **0.9748**, sum **0.9905**. Raw llpc cycles change versus big-run GM **+0.69%**. Verified reused llc offset groups 44; fresh llpc groups 44; provisional pairs 1. Profile/IR-changed workloads 0/0.
 
 | Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
 |---|---:|---:|---:|---:|---|---|
-| spec2006-redist/403.gcc/test.cccp | — | 0.9556 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/403.gcc/test.cccp | — | 0.9556 | — | +0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
 | spec2006-redist/403.gcc/train.integrate | 1.0020 | 0.9606 | +0.83% | +0.01% | 0.98% / 0.77% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llc: sibling disturbance >5% |
-| spec2006-redist/445.gobmk/test.capture | — | 0.9959 | — | -0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.connect | — | 0.9963 | — | -0.19% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.connect_rot | — | 0.9967 | — | -0.06% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.connection | — | 0.9992 | — | -0.14% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.connection_rot | — | 0.9992 | — | -0.11% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.cutstone | — | 0.9945 | — | -0.01% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
-| spec2006-redist/445.gobmk/test.dniwog | — | 1.0023 | — | -0.10% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.capture | — | 0.9959 | — | -0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect | — | 0.9963 | — | -0.19% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect_rot | — | 0.9967 | — | -0.06% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection | — | 0.9992 | — | -0.14% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection_rot | — | 0.9992 | — | -0.11% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.cutstone | — | 0.9945 | — | -0.01% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.dniwog | — | 1.0023 | — | -0.10% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
 | spec2006-redist/445.gobmk/train.arb | 1.0077 | 1.0124 | +0.82% | -0.07% | 0.22% / 0.22% | trained-on-measured-input; sampled placement; layout=unknown/moving |
 | spec2006-redist/445.gobmk/train.arend | 1.0029 | 0.9992 | +0.67% | -0.11% | 0.37% / 0.25% | trained-on-measured-input; sampled placement; layout=unknown/moving |
 | spec2006-redist/445.gobmk/train.arion | 1.0058 | 1.0032 | +0.64% | -0.08% | 0.21% / 0.39% | trained-on-measured-input; sampled placement; layout=unknown/moving |
@@ -121,9 +263,9 @@ Timed pairs 11, count pairs 21. Cycles llpc/llc GM **0.9695**, sum **1.0042**; I
 | spec2006-redist/445.gobmk/train.buzco | 1.0055 | 1.0006 | +0.84% | -0.07% | 0.25% / 0.21% | trained-on-measured-input; sampled placement; layout=unknown/moving |
 | spec2006-redist/445.gobmk/train.nicklas2 | 1.0025 | 1.0049 | +0.80% | -0.05% | 0.17% / 0.42% | trained-on-measured-input; sampled placement; layout=unknown/moving |
 | spec2006-redist/445.gobmk/train.nicklas4 | 1.0055 | 1.0059 | +0.35% | -0.10% | 0.22% / 0.37% | trained-on-measured-input; sampled placement; layout=unknown/moving |
-| spec2006-redist/456.hmmer/test.bombesin | — | 0.9860 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/456.hmmer/test.bombesin | — | 0.9860 | — | +0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
 | spec2006-redist/456.hmmer/train.leng100 | 1.0163 | 0.9835 | +0.42% | +0.00% | 3.06% / 3.87% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
-| spec2006-redist/462.libquantum/test.33_5 | — | 0.7808 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/462.libquantum/test.33_5 | — | 0.7808 | — | +0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
 | spec2006-redist/462.libquantum/train.143_25 | 0.6642 | 0.7644 | +0.40% | +0.00% | 2.42% / 0.85% | trained-on-measured-input; sampled placement; layout=unknown/moving |
 
 #### Slower points over 1%
