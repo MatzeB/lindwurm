@@ -46,6 +46,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 05:58 UTC — per-unit object cache, OpenSSL validation
+
+The object cache beneath linked images was checked with the retained plain
+native LLVM 23.1.0 assembly of OpenSSL `hash-sha1`, which links all 699 units.
+The compiler comparison is adcda928 versus the backend of main 47ccf742
+(same compiler contents as bd3f4017). Only this workload was executed for
+this focused cache check; no timings or compiler changes.
+
+| Link/control | Input units | Assembler invocations | Reuse |
+|---|---:|---:|---|
+| Base, cold object cache | 699 | 639 | 60 identical-content units |
+| Changed compiler, warm objects | 699 | 14 | 685 unchanged units |
+| Base, object/image cache disabled | 699 | 699 | none |
+| Changed compiler, object/image cache disabled | 699 | 699 | none |
+| Repeat, both cached images | 1,398 | 0 | image hits |
+
+The ordered assembly hashes identify exactly 14 changed units. All native
+committed-reference checks pass. Each compiler's complete ELF bytes and
+`executable_identity()` are identical across cached, uncached and repeat
+runs. DynamoRIO Ir, static instructions and `--code-bytes` results agree
+exactly, including a direct uncached parse of the controls' object files:
+
+| Compiler | Ir | Static/object instructions | Object code bytes |
+|---|---:|---:|---:|
+| base | 2,360,811,628 | 462,531 | 1,884,074 |
+| main | 2,172,073,926 | 462,331 | 1,883,248 |
+
+The controls disable object and image reuse; unrelated IR, assembly and
+exact-runtime profile caches remain enabled. A guard refused unexpected
+LLVM-to-assembly compilation, and none occurred. The shared default state
+was used, without GC or a state override. No remote compilation or timing.
+Commands, per-run counters, assembly-call audits, complete executable
+hashes and the report are under
+`~/bench_reports_keep/codex2_object_cache/`.
+
 ## 2026-11-18 05:19 UTC — openssl cases behind llc after bd3f4017
 
 Investigation of the workloads still over 1% behind llc in codex2's final

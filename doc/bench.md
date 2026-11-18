@@ -1296,6 +1296,7 @@ timing (see "CPU selection and interference").
 | llpc assembly | `<h>.s` | compiler file hash, interpreter (binary hash, installation, version), IR contents, cg_test.py options, `PYTHON*` variables, harness |
 | llc assembly | `<h>.s` | llc's resolved path and version, `-O3 -relocation-model=pic`, IR contents, `LLVM_*` variables, harness |
 | gcc assembly | `<h>.s` | bench-gcc's store path and version, its whole command, the contents of the source and its headers, CPU for `native`, environment, harness |
+| Assembled unit | `<h>.object`, JSON naming an object by SHA-256; the bytes are `<h>.o`, keyed by that hash | one unit’s assembly contents, assembler identity and environment, assembly command flags without paths, harness |
 | Linked image | `<h>.link`, JSON naming the image by SHA-256; the image is `<h>.exe`, keyed by that hash | the contents of every unit's assembly in order, the assembler (clang's resolved path and version, or bench-gcc's store path and version for gcc's output) and its environment, the linking driver (clang or clang++) and its environment, the link command without paths (libraries, `-lm`, `--emit-relocs`), the contents of every library given as a file, harness (see "Linked images") |
 | Static code sizes (`--code-bytes`) | `<h>.code_sizes` | the objects' fields of the linked image's key, objdump, `--include-padding`, harness |
 | Perf samples | `<h>.perf`, JSON of every measurement | runtime key (below), perf's path and version, the CPU number, CPU identity (vendor, family, model, stepping, microcode, flags), host, kernel, frequency governor and energy preference, turbo, SMT, address-space randomization, events, PMU, repetitions, harness |
@@ -1399,7 +1400,8 @@ executable takes both from the cache.
 ### Linked images
 
 `link()` makes the executable of a configuration's assembly: it assembles
-every unit into `PROGRAM.objects/unit-N.o` and links them. The image
+each missing unit into `PROGRAM.objects/unit-N.o`, reuses cached objects
+for the others, and links them. The image
 depends on nothing else, not on the workload, its directory or the names
 of the files, so all workloads of a program are the same image, and so is
 each perf offset of them: every openssl workload links the same 699
@@ -1424,11 +1426,19 @@ units per configuration. The cache therefore keeps it.
   wrapper flags and PATH, which with the flake's toolchains are store
   paths. `--toolchain path` takes the system's libraries by name, as its
   executables' measurements do.
-- **Objects.** A hit makes no objects. `--code-bytes` reads the static
-  sizes from the `code_sizes` entry, keyed by the objects; where that
-  misses after a cached link, `object_code_sizes()` assembles the units
-  again. BOLT's `PROGRAM.relocs` is linked with `--emit-relocs` and is
-  another image.
+- **Objects.** Each unit has an independent `object` manifest and a
+  content-addressed `o` entry, published and SHA-checked with the same
+  helpers as images. Its key includes assembly contents, assembler identity
+  and environment, command flags and harness; neither the source path nor
+  unit position is an input. On an image miss, only changed, missing or
+  corrupt units are assembled. Every object is pinned under its stable
+  `unit-N.o` name, so cache filenames never appear in ELF `STT_FILE`
+  symbols. Entries use atomic publication without locks and the existing
+  last-use eviction and inode accounting. A cached image makes no objects.
+  `--code-bytes` reads the static sizes from the `code_sizes` entry; a miss
+  after a cached link restores cached objects, assembling only unavailable
+  units. `object` hit/made counters report per-unit reuse. BOLT’s
+  `PROGRAM.relocs` is linked with `--emit-relocs` and is another image.
 - **Downstream.** The run's `PROGRAM` is the same file it was before, so
   `executable_identity()` and every measurement keyed by it are the same:
   the cache changes how often bench.py links, not what runs.

@@ -2200,6 +2200,162 @@ def test_link_cache_hits_verifies_and_relinks(tmp_path: Path) -> None:
     assert (made(True), made(False)) == (2, 3)
 
 
+def test_object_key_misses_on_assembler_flags_and_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    versions = {"clang": "clang 23", "gcc": "gcc 15"}
+    monkeypatch.setattr(
+        bench, "assembler", lambda _benchmark, gcc: "gcc" if gcc else "clang"
+    )
+    monkeypatch.setattr(bench, "tool_version", lambda tool: versions[tool])
+    monkeypatch.setattr(bench, "gcc_version", lambda tool: {"version": versions[tool]})
+    monkeypatch.setitem(bench.GCC, "store", "/nix/store/gcc")
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": "/clang/bin"})
+    monkeypatch.setattr(bench, "GCC_ENV", {"PATH": "/gcc/bin"})
+    asm = tmp_path / "a.s"
+    asm.write_text("ret\n")
+    benchmark = bench.Benchmark("input", tmp_path / "input.ll")
+    base = bench.object_key(benchmark, [asm], gcc=False)
+    moved = tmp_path / "other.s"
+    moved.write_bytes(asm.read_bytes())
+    assert bench.object_key(benchmark, [moved], gcc=False) == base
+    versions["clang"] = "clang 23.1"
+    assert bench.object_key(benchmark, [asm], gcc=False) != base
+    versions["clang"] = "clang 23"
+    bench.CLANG_ENV["NIX_CFLAGS_COMPILE"] = "-march=x86-64-v3"
+    assert bench.object_key(benchmark, [asm], gcc=False) != base
+    bench.CLANG_ENV.pop("NIX_CFLAGS_COMPILE")
+    assert bench.object_key(benchmark, [asm], gcc=True) != base
+    command = bench.assemble_command
+    with monkeypatch.context() as context:
+        context.setattr(
+            bench,
+            "assemble_command",
+            lambda *args, **kwargs: [*command(*args, **kwargs), "-g"],
+        )
+        assert bench.object_key(benchmark, [asm], gcc=False) != base
+    assert bench.object_key(benchmark, [asm], gcc=False) == base
+    asm.write_text("nop\nret\n")
+    assert bench.object_key(benchmark, [asm], gcc=False) != base
+
+
+def test_object_cache_reassembles_only_changed_or_corrupt_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A changed link input does not reassemble its 698 unchanged siblings.
+    Duplicate content shares a blob even at another unit index; corruption
+    falls back to assembly without overwriting existing pins in place."""
+    calls: list[str] = []
+
+    def assemble(command: list[str], **_kwargs: object) -> CompletedProcess[str]:
+        assert command[1:3] == ["-c", "-o"]
+        asm = Path(command[-1])
+        calls.append(asm.name)
+        Path(command[3]).write_bytes(b"object:" + asm.read_bytes())
+        return CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(bench, "run", assemble)
+    monkeypatch.setattr(bench, "assembler", lambda _benchmark, _gcc: "clang")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: "clang 23")
+    benchmark = bench.Benchmark("input", tmp_path / "input.ll")
+    asms = [tmp_path / f"{index}.s" for index in range(699)]
+    for index, asm in enumerate(asms):
+        asm.write_text(f"unit {index}\n")
+    state = tmp_path / "state"
+    cold = bench.assemble(benchmark, asms, tmp_path / "cold", state=state)
+    assert len(calls) == 699
+    warm = bench.assemble(benchmark, asms, tmp_path / "warm", state=state)
+    assert len(calls) == 699
+    assert cold[0].stat().st_ino == warm[0].stat().st_ino
+    for index in (1, 317, 698):
+        asms[index].write_text(f"changed {index}\n")
+    changed = bench.assemble(benchmark, asms, tmp_path / "changed", state=state)
+    assert len(calls) == 702
+    assert calls[-3:] == ["1.s", "317.s", "698.s"]
+    assert [obj.name for obj in changed] == [f"unit-{i}.o" for i in range(699)]
+    # The unit position is not part of the object content or its key.
+    reversed_objects = bench.assemble(
+        benchmark, list(reversed(asms)), tmp_path / "reverse", state=state
+    )
+    assert len(calls) == 702
+    assert reversed_objects[-1].read_bytes() == warm[0].read_bytes()
+    digest = bench.file_hash(changed[0])
+    blob = bench.ArtifactStore(state).path("o", digest)
+    blob.write_bytes(b"corruption")
+    repaired = bench.assemble(benchmark, asms, tmp_path / "repaired", state=state)
+    assert len(calls) == 703
+    assert calls[-1] == "0.s"
+    assert repaired[0].read_bytes() == b"object:unit 0\n"
+    assert blob.read_bytes() == repaired[0].read_bytes()
+    assert changed[0].read_bytes() == b"corruption"
+    # A missing blob or an unreadable manifest is also a miss.
+    blob.unlink()
+    bench.assemble(benchmark, asms[:1], tmp_path / "missing", state=state)
+    assert len(calls) == 704
+    manifest = next(
+        path
+        for path in (state / "data").glob("*.object")
+        if json.loads(path.read_text())["sha256"] == digest
+    )
+    manifest.write_text("invalid json")
+    bench.assemble(benchmark, asms[:1], tmp_path / "bad-manifest", state=state)
+    assert len(calls) == 705
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang") or not shutil.which("objdump"),
+    reason="needs native Linux clang linker and objdump",
+)
+@pytest.mark.parametrize("with_file", [False, True])
+def test_object_cache_keeps_elf_names_and_code_sizes(
+    tmp_path: Path, with_file: bool
+) -> None:
+    """Local symbols make the linker synthesize STT_FILE from unit-N.o when
+    .file is absent. Cache entry names must never reach those symbols."""
+    benchmark = bench.Benchmark("input", tmp_path / "input.ll")
+    asms = []
+    for index, text in enumerate(
+        (
+            ".globl main\n.type main,@function\nmain:\n call helper\n ret\n"
+            ".size main,.-main\n",
+            ".globl helper\n.type helper,@function\nhelper:\nlocal_helper:\n"
+            " xor %eax,%eax\n ret\n.size helper,.-helper\n",
+        )
+    ):
+        asm = tmp_path / f"original-{index}.s"
+        asm.write_text(
+            (f'.file "source-{index}.ll"\n' if with_file else "")
+            + ".text\n"
+            + text
+            + '.section .note.GNU-stack,"",@progbits\n'
+        )
+        asms.append(asm)
+    state = tmp_path / "state"
+    plain = bench.link(benchmark, asms)
+    plain_bytes = plain.read_bytes()
+    sizes = bench.object_code_sizes(benchmark, asms, plain)
+    identity = bench.executable_identity(plain)
+    # Fill object entries, then miss only the image by retaining relocations.
+    cached = bench.link(benchmark, asms, state=state)
+    assert cached.read_bytes() == plain_bytes
+    assert bench.executable_identity(cached) == identity
+    relocated = bench.link(benchmark, asms, relocations=True, state=state)
+    relocated_bytes = relocated.read_bytes()
+    raw_relocated = bench.link(benchmark, asms, relocations=True)
+    assert relocated_bytes == raw_relocated.read_bytes()
+    # A cached image has no objects. Its code-size miss restores object pins.
+    warm = bench.link(benchmark, asms, state=state)
+    assert not warm.with_name(warm.name + ".objects").exists()
+    assert bench.object_code_sizes(benchmark, asms, warm, state=state) == sizes
+    assert bench.object_code_sizes(
+        benchmark, asms, warm, padding=True, state=state
+    ) == bench.object_code_sizes(benchmark, asms, plain, padding=True)
+    assert bench.run([str(warm)]).returncode == 0
+    symbols = bench.checked_run(["objdump", "-t", str(warm)])
+    assert ("source-1.ll" if with_file else "unit-1.o") in symbols
+    assert ".tmp-" not in symbols
+
+
 def test_self_rpath_is_dropped_from_linker_flags() -> None:
     environment = {
         "out": "/home/user/checkout/outputs/out",

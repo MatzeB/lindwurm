@@ -4496,24 +4496,56 @@ def assembler(benchmark: Benchmark, gcc: bool) -> str:
     return gcc_tool("gcc") if gcc else compiler(benchmark)
 
 
+def assemble_command(
+    benchmark: Benchmark, asm: str, obj: str, *, gcc: bool
+) -> list[str]:
+    """The assembly command; callers use placeholders for paths in keys."""
+    return [assembler(benchmark, gcc), "-c", "-o", obj, asm]
+
+
+def assemble_unit(benchmark: Benchmark, asm: Path, obj: Path, *, gcc: bool) -> None:
+    """Assemble into a private object, never overwriting a pinned entry."""
+    obj.unlink(missing_ok=True)
+    assembled = run(
+        assemble_command(benchmark, str(asm), str(obj), gcc=gcc),
+        env=GCC_ENV if gcc else None,
+    )
+    if assembled.returncode:
+        raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
+
+
 def assemble(
-    benchmark: Benchmark, asms: list[Path], directory: Path, *, gcc: bool = False
+    benchmark: Benchmark,
+    asms: list[Path],
+    directory: Path,
+    *,
+    gcc: bool = False,
+    state: Path | None = None,
 ) -> list[Path]:
     """Assemble `asms` into `directory` as `unit-N.o`, N their position.
-    Direct assemble-and-link gives unnamed assembly a random clang temporary
-    object filename in ELF STT_FILE symbols; stable object names make
-    complete executable bytes reproducible, nonexecuted symbol tables
-    included."""
+    Stable object names keep random clang temporary names out of ELF STT_FILE
+    symbols. With `state`, each unit reuses a SHA-checked, content-addressed
+    object independently of the other units and their positions. Corrupt or
+    missing entries are reassembled, using the image cache's publication and
+    pinning (doc/bench.md, "Linked images")."""
     directory.mkdir(exist_ok=True)
+    store = ArtifactStore(state) if state is not None else None
     objects = []
     for index, asm in enumerate(asms):
         obj = directory / f"unit-{index}.o"
-        assembled = run(
-            [assembler(benchmark, gcc), "-c", "-o", str(obj), str(asm)],
-            env=GCC_ENV if gcc else None,
-        )
-        if assembled.returncode:
-            raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
+        key = None
+        if store is not None:
+            key = {
+                "object": object_key(benchmark, [asm], gcc=gcc),
+                "harness": code_identity(assemble_unit),
+            }
+            if cached_content(store, key, obj, manifest="object", content="o"):
+                count_use("object", True)
+                objects.append(obj)
+                continue
+        assemble_unit(benchmark, asm, obj, gcc=gcc)
+        if store is not None:
+            publish_content(store, key, obj, manifest="object", content="o")
         objects.append(obj)
     return objects
 
@@ -4545,6 +4577,7 @@ def object_key(benchmark: Benchmark, asms: list[Path], *, gcc: bool) -> object:
             else tool_version(assembler(benchmark, gcc))
         ),
         "environment_sha256": digest(tool_environment(GCC_ENV if gcc else CLANG_ENV)),
+        "command": assemble_command(benchmark, "ASSEMBLY", "OBJECT", gcc=gcc)[1:],
     }
 
 
@@ -4575,26 +4608,63 @@ def link_key(
     }
 
 
-def cached_image(store: ArtifactStore, key: object, exe: Path) -> bool:
-    """Link the image the link entry of `key` names to `exe`, after checking
-    its SHA-256; False, for a real link, if there is none or it differs."""
-    manifest = store.path("link", key)
+def cached_content(
+    store: ArtifactStore,
+    key: object,
+    out: Path,
+    *,
+    manifest: str,
+    content: str,
+) -> bool:
+    """Pin a manifest's content after verifying its SHA-256; False on a miss
+    or corruption. Objects and linked images share publication and GC rules."""
+    entry = store.path(manifest, key)
     try:
-        sha256 = json.loads(manifest.read_text())["sha256"]
+        sha256 = json.loads(entry.read_text())["sha256"]
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         return False
-    bench_cache.touch(manifest)
-    if not bench_cache.pin(store.path("exe", sha256), exe):
+    bench_cache.touch(entry)
+    if not bench_cache.pin(store.path(content, sha256), out):
         return False
-    if file_hash(exe) != sha256:
+    if file_hash(out) != sha256:
         print(
-            f"warning: {exe.name}: the cached image differs from its hash; linking",
+            f"warning: {out.name}: the cached {content} differs from its hash; "
+            "rebuilding",
             file=sys.stderr,
         )
-        exe.unlink()
+        out.unlink()
+        return False
+    return True
+
+
+def publish_content(
+    store: ArtifactStore,
+    key: object,
+    source: Path,
+    *,
+    manifest: str,
+    content: str,
+) -> None:
+    """Publish content first, then its input-key manifest, atomically and
+    without locks. Replacing a corrupt entry leaves older pins untouched."""
+    sha256 = file_hash(source)
+    entry = store.path(content, sha256)
+    store.data.mkdir(parents=True, exist_ok=True)
+    temporary = bench_cache.temporary_name(entry)
+    try:
+        _link_file(str(source), str(temporary))
+        os.replace(temporary, entry)
+    finally:
+        temporary.unlink(missing_ok=True)
+    with store.file(manifest, key, refresh=True) as (path, _reused):
+        path.write_text(json.dumps({"sha256": sha256}))
+
+
+def cached_image(store: ArtifactStore, key: object, exe: Path) -> bool:
+    """Pin a SHA-checked image and restore executable mode after a copy."""
+    if not cached_content(store, key, exe, manifest="link", content="exe"):
         return False
     if not os.access(exe, os.X_OK):
-        # A copy where the state cannot hard-link.
         exe.chmod(0o755)
     return True
 
@@ -4618,8 +4688,9 @@ def link(
     by everything that decides the image (`link_key()`) names it by its
     SHA-256, and the image is the `exe` entry of that hash, which `exe`
     then hard-links; it is checked against the hash on every use. A miss,
-    or an image that differs, assembles and links (doc/bench.md, "Linked
-    images"). The objects are then in `PROGRAM.objects`; a hit has none."""
+    or an image that differs, reuses or assembles the objects and links
+    (doc/bench.md, "Linked images"). The objects are then in
+    `PROGRAM.objects`; a hit has none."""
     exe = asms[0].with_suffix("")
     if relocations:
         exe = exe.with_name(exe.name + ".relocs")
@@ -4635,7 +4706,7 @@ def link(
     # The linker may write into the file in place, and `exe` may be a link
     # of an image entry.
     exe.unlink(missing_ok=True)
-    objects = assemble(benchmark, asms, directory, gcc=gcc)
+    objects = assemble(benchmark, asms, directory, gcc=gcc, state=state)
     result = run(
         link_command(
             benchmark, [str(obj) for obj in objects], str(exe), relocations=relocations
@@ -4644,20 +4715,7 @@ def link(
     if result.returncode:
         raise RuntimeError(f"link: {result.stderr.strip()[-200:]}")
     if store is not None:
-        # The image first, then the entry that names it, which counts the
-        # miss. An image of the same hash that is there already is replaced:
-        # the same content, unless it was the one that differed.
-        sha256 = file_hash(exe)
-        image = store.path("exe", sha256)
-        store.data.mkdir(parents=True, exist_ok=True)
-        temporary = bench_cache.temporary_name(image)
-        try:
-            _link_file(str(exe), str(temporary))
-            os.replace(temporary, image)
-        finally:
-            temporary.unlink(missing_ok=True)
-        with store.file("link", key, refresh=True) as (path, _reused):
-            path.write_text(json.dumps({"sha256": sha256}))
+        publish_content(store, key, exe, manifest="link", content="exe")
     return exe
 
 
@@ -4673,8 +4731,8 @@ def object_code_sizes(
     """The code of the objects `link()` made `exe` of from `asms`, the
     program's own functions, by function: instructions and bytes, without
     padding unless `padding`. With `state`, they are an entry of its cache,
-    keyed by the objects; a miss after a cached link assembles `asms`
-    again."""
+    keyed by the objects; a miss after a cached link restores their cached
+    objects, assembling only missing or corrupt units."""
     if state is None:
         return _object_code_sizes(benchmark, asms, exe, gcc=gcc, padding=padding)
     key = {
@@ -4685,7 +4743,9 @@ def object_code_sizes(
     }
     with ArtifactStore(state).file("code_sizes", key) as (path, reused):
         if not reused:
-            sizes = _object_code_sizes(benchmark, asms, exe, gcc=gcc, padding=padding)
+            sizes = _object_code_sizes(
+                benchmark, asms, exe, gcc=gcc, padding=padding, state=state
+            )
             path.write_text(
                 json.dumps(
                     {name: [size.insts, size.bytes] for name, size in sizes.items()}
@@ -4696,12 +4756,18 @@ def object_code_sizes(
 
 
 def _object_code_sizes(
-    benchmark: Benchmark, asms: list[Path], exe: Path, *, gcc: bool, padding: bool
+    benchmark: Benchmark,
+    asms: list[Path],
+    exe: Path,
+    *,
+    gcc: bool,
+    padding: bool,
+    state: Path | None = None,
 ) -> dict[str, asm_summary.CodeSize]:
     directory = exe.with_name(exe.name + ".objects")
     objects = [directory / f"unit-{index}.o" for index in range(len(asms))]
     if not all(obj.is_file() for obj in objects):
-        objects = assemble(benchmark, asms, directory, gcc=gcc)
+        objects = assemble(benchmark, asms, directory, gcc=gcc, state=state)
     result = run(["objdump", "-d", "--insn-width=15", *map(str, objects)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
