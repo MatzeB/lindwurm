@@ -46,6 +46,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 05:16 UTC — linked images from the cache (`27215b6b`)
+
+bench.py keeps linked images as cache entries (doc/bench.md, "Linked
+images"). openssl plain, `-c llpc -c llc`, DynamoRIO counts with
+`--code-bytes`, `--build-jobs 8 --profile-jobs 8`, twice in the default
+state: first without link entries (cold), then with them (warm). Report
+directory `~/bench_reports_keep/claude2_link_cache/`.
+
+- **Results.** The 44 results (22 workloads, 2 configurations) of the two
+  runs are identical: status, counters, instruction classes, static
+  counts and code sizes; only `compile_seconds` differs, as the cold run
+  also compiled llpc's 699 units.
+- **Images.** One image per configuration for all 22 workloads, the same
+  bytes in both runs.
+- **Link time.** A miss assembles 699 units and links: 17 to 39 s per
+  call with the other workloads running. Cold: 16 misses (the first wave
+  of workloads, linking side by side before an entry existed) and 28 hits;
+  warm: 44 hits. A hit is 0.02 s alone (one workload, `--no-run`); in the
+  parallel runs 0.1 s at least, 1.9 s median and 14 s at most, waiting on
+  the other threads of the process. Sum of link time per run: 497 s
+  cold, 123 s warm.
+- **Wall time.** 12m49s cold, which includes the llpc compile, and 8m55s
+  warm.
+- **State.** 2 `exe` entries (7 MiB, up to 39 names across the runs), 2
+  `link` and 2 `code_sizes` entries, no leftover temporaries.
+
+
 ## 2026-11-18 04:46 UTC — final OpenSSL confirmation (bd3f4017)
 
 Reported 2026-11-18 04:46:33 UTC. Frozen llpc `bd3f401725f4f96bf91238f51b9bb867a59950cf` versus llc -O3; historical llpc snapshots `adcda928` and `b436916c` are retained without retiming. Intel i5-1340P laptop, LLVM 23.1.0, native AVX2, portable no-asm OpenSSL 4.1.0 (upstream commit `2f4e3a5fec05394068cfa7379890ab552483a8a6`). All 22 workloads in plain and pinned-profile PGO+ThinLTO.
