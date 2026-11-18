@@ -46,6 +46,55 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 11:29 UTC — frozen all-suite round: xz (049552da)
+
+Reported 2026-11-18 11:29 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 5, count pairs 5. Cycles llpc/llc GM **0.9896**, sum **0.9953**; Ir GM **0.9542**, sum **0.9583**. Raw llpc cycles change versus big-run GM **+0.57%**. Verified reused llc offset groups 20; fresh llpc groups 20; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| xz/containers | 0.9936 | 0.9596 | +0.58% | -0.01% | 0.33% / 3.34% | sampled placement; layout=unknown/moving |
+| xz/decode | 0.9802 | 0.9281 | +0.54% | -0.02% | 0.48% / 0.40% | sampled placement; layout=unknown/moving |
+| xz/fast | 0.9709 | 0.9525 | +0.30% | -0.01% | 0.43% / 0.27% | sampled placement; layout=unknown/moving |
+| xz/filters-checks | 1.0001 | 0.9595 | +0.68% | -0.03% | 0.21% / 0.17% | sampled placement; layout=unknown/moving |
+| xz/normal | 1.0036 | 0.9719 | +0.74% | -0.00% | 0.52% / 0.18% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 5, count pairs 5. Cycles llpc/llc GM **0.9773**, sum **0.9758**; Ir GM **0.9620**, sum **0.9547**. Raw llpc cycles change versus big-run GM **+0.48%**. Verified reused llc offset groups 20; fresh llpc groups 20; provisional pairs 1. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| xz/containers | 0.9708 | 0.9567 | +0.23% | +0.05% | 0.70% / 6.57% | PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llc: sibling disturbance >5% |
+| xz/decode | 0.9886 | 0.9707 | +0.64% | +0.16% | 0.67% / 0.32% | sampled placement; layout=unknown/moving |
+| xz/fast | 0.9789 | 0.9864 | +0.35% | +0.10% | 0.37% / 0.59% | sampled placement; layout=unknown/moving |
+| xz/filters-checks | 0.9706 | 0.9487 | +0.63% | +0.01% | 0.16% / 0.22% | sampled placement; layout=unknown/moving |
+| xz/normal | 0.9775 | 0.9481 | +0.54% | +0.03% | 0.14% / 0.17% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+None.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 11:19 UTC — frozen all-suite round: bzip2 (049552da)
 
 Reported 2026-11-18 11:19 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
