@@ -280,7 +280,8 @@ class X86PipelineOptions:
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
-    # Leave readers of a carried value that its next value depends on where
+    # Leave readers of a carried value that its next value depends on, and
+    # that would leave more values waiting than a register bank holds, where
     # the normal scheduler's own order puts them (scheduler/schedule.py).
     carried_readers_unreached: bool = False
     # Where the pressure scheduler adds what it did.

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from copy import copy
-from dataclasses import fields
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Never
 
@@ -886,35 +886,82 @@ def _readers(value: Value, index: dict[Operation, int]) -> list[Operation]:
 
 
 def _reads_first(
-    old: Value,
     reader: Operation,
     definition: Operation,
     before: dict[Operation, list[Operation]],
-    skip_reached: bool,
-    reached: dict[Operation, set[Operation]],
 ) -> bool:
-    """Whether _add_loop_carried_order() puts `reader` of an old value in
-    front of `definition` of the new one. `reached` caches _reached() per
-    definition: readers added later only make it miss a skip."""
-    if (
+    """Whether _add_loop_carried_order() may put `reader` of an old value in
+    front of `definition` of the new one."""
+    return not (
         reader is definition
         or reader.has_trait(TERMINATOR)
         or reader in before[definition]
         or _depends_on(reader, definition, before)
-    ):
-        return False
-    if not skip_reached or isinstance(old.type, (StateType, AntiDependencyType)):
-        return True
-    if definition not in reached:
-        reached[definition] = _reached(definition, before)
-    return reader not in reached[definition]
+    )
+
+
+def _waiting_values(
+    reader: Operation,
+    block: Block,
+    before: dict[Operation, list[Operation]],
+    registers: frozenset[Register],
+) -> list[Value]:
+    """The register values that computing `reader` and what it needs first
+    leaves for operations of `block`, or its edges, that come later."""
+    inside = _reached(reader, before)
+    inside.add(reader)
+    waiting: list[Value] = []
+    for operation in inside:
+        if operation is reader:
+            continue
+        for result in operation.results:
+            if _holds_register(result, registers) and any(
+                isinstance(use, BlockEdgeOperand)
+                or (
+                    isinstance(use, OpOperand)
+                    and use.owner.block is block
+                    and use.owner not in inside
+                )
+                for use in result.uses
+            ):
+                waiting.append(result)
+    return waiting
+
+
+@dataclass(slots=True)
+class _ReachedReaders:
+    """Which readers of an old value _add_loop_carried_order() leaves where
+    the walk puts them (`carried_readers_unreached`): those of a register
+    value that its next value depends on already and that, put first, would
+    compute more values for later readers than a register bank holds.
+    `reached` caches _reached() per definition; readers added later only
+    make it miss a skip."""
+
+    block: Block
+    before: dict[Operation, list[Operation]]
+    registers: frozenset[Register]
+    banks: tuple[PressureBank, ...]
+    reached: dict[Operation, set[Operation]] = field(default_factory=dict)
+
+    def skip(self, old: Value, reader: Operation, definition: Operation) -> bool:
+        if not self.banks or isinstance(old.type, (StateType, AntiDependencyType)):
+            return False
+        if definition not in self.reached:
+            self.reached[definition] = _reached(definition, self.before)
+        if reader not in self.reached[definition]:
+            return False
+        waiting = _waiting_values(reader, self.block, self.before, self.registers)
+        return any(
+            sum(1 for value in waiting if bank.domain(value.type)) > len(bank.registers)
+            for bank in self.banks
+        )
 
 
 def _add_loop_carried_order(
     block: Block,
     before: dict[Operation, list[Operation]],
     index: dict[Operation, int],
-    skip_reached: bool = False,
+    reached_readers: _ReachedReaders | None = None,
 ) -> None:
     """Read the old value of a block argument before computing its next one.
 
@@ -929,14 +976,11 @@ def _add_loop_carried_order(
     out of its new block, so the edges of a successor that only this block
     reaches count as well.
 
-    With `skip_reached`, a reader of a register value that the new value
-    depends on already is left alone: it comes first anyway, and put first
-    in the list the walk would compute it, and all it reads, before the
-    operands that need the most registers (doc/scheduling.md, "Loop-carried
-    values"). Readers of a carried state, the loads of a block whose stores
-    pass their state along, still go first.
+    With `reached_readers`, some readers that the new value depends on
+    already are left alone: they come first anyway, and put first in the
+    list the walk would compute them, and all they read, before the operands
+    that need the most registers (doc/scheduling.md, "Loop-carried values").
     """
-    reached: dict[Operation, set[Operation]] = {}
     edges = list(block.outs)
     for edge in block.outs:
         if len(edge.dest.ins) == 1 and edge.dest is not block:
@@ -950,8 +994,9 @@ def _add_loop_carried_order(
             definition = value.owner
             argument = arguments[edge_operand.number]
             for reader in _readers(argument, index):
-                if _reads_first(
-                    argument, reader, definition, before, skip_reached, reached
+                if _reads_first(reader, definition, before) and not (
+                    reached_readers is not None
+                    and reached_readers.skip(argument, reader, definition)
                 ):
                     before[definition].insert(0, reader)
 
@@ -976,13 +1021,9 @@ def _add_loop_carried_order(
                 argument = use.owner.dest.arguments[use.number]
                 if argument in arguments:
                     for reader in _readers(argument, index):
-                        if _reads_first(
-                            argument,
-                            reader,
-                            definition,
-                            before,
-                            skip_reached,
-                            reached,
+                        if _reads_first(reader, definition, before) and not (
+                            reached_readers is not None
+                            and reached_readers.skip(argument, reader, definition)
                         ):
                             before[definition].insert(0, reader)
                 if argument not in seen:
@@ -1069,10 +1110,13 @@ def _add_flag_chain_order(
 
 
 def _schedule_dependencies(
-    block: Block, registers: frozenset[Register], carried_readers_unreached: bool
+    block: Block,
+    registers: frozenset[Register],
+    reached_reader_banks: tuple[PressureBank, ...] = (),
 ) -> None:
     """Order the operations of `block` the way libfirm's "normal" scheduler
-    (beschednormal.c) does; doc/scheduling.md explains it."""
+    (beschednormal.c) does; doc/scheduling.md explains it. Given banks,
+    readers of carried values follow _ReachedReaders."""
     operations = block.operations
     if not operations:
         return
@@ -1123,7 +1167,14 @@ def _schedule_dependencies(
                 tie_order[definition],
             ),
         )
-    _add_loop_carried_order(block, before, index, carried_readers_unreached)
+    _add_loop_carried_order(
+        block,
+        before,
+        index,
+        _ReachedReaders(block, before, registers, reached_reader_banks)
+        if reached_reader_banks
+        else None,
+    )
     if registers:
         _add_flag_chain_order(block, before, registers)
 
@@ -1168,9 +1219,10 @@ def schedule_function(
     the definition and the last read (doc/scheduling.md, "Flags across an
     edge"); elsewhere the repair restores it at the block's start.
 
-    `carried_readers_unreached` leaves the readers of a carried value that
-    its next value depends on already where their own readers put them
-    (_add_loop_carried_order()).
+    `carried_readers_unreached` leaves a reader of a carried value that its
+    next value depends on already where the walk puts it, where putting it
+    first would leave more values waiting than a bank of `pressure_banks`
+    holds (_add_loop_carried_order()).
 
     Ties between operations go by their place in the definition order of
     the function (mir/definition_order.py), which the lists are put into first:
@@ -1178,7 +1230,11 @@ def schedule_function(
     does not keep it."""
     sort_into_definition_order(function.blocks)
     for block in function.blocks:
-        _schedule_dependencies(block, unspillable_registers, carried_readers_unreached)
+        _schedule_dependencies(
+            block,
+            unspillable_registers,
+            pressure_banks if carried_readers_unreached else (),
+        )
         _fix_unspillable_register_ranges(block, unspillable_registers)
         _fix_unspillable_register_ranges(block, single_registers)
         _check_unspillable_register_ranges(block, single_registers)

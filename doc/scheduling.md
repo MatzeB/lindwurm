@@ -148,29 +148,45 @@ conditional branch; x86 rebases a compare's address onto the next value to
 join them again (doc/x86_macro_fusion.md, "Rebasing a compare past an
 increment").
 
-The readers go first in the definition's list, ahead of its operands. That
-is harmless where they are independent of the definition, as a load
-through the old pointer is of the incremented one, but a reader the new
-value depends on comes first anyway, and put first it takes the walk into
-everything it reads before the operands that need the most registers.
-SHA-1's loop is one block of 80 unrolled rounds, and LLVM's reassociation
-adds the old hash word into the last round's sum, `((K + h0) + W[79]) +
-...`. That reader starts the walk with `W[79]`, and with it the whole
-message schedule, 64 words each read by five later ones, before the first
-round: the rounds then run their recurrence with nothing beside it, and
-the words wait in spilled registers. `carried_readers_unreached` (cg_test
-`--carried-readers-unreached`, off by default) leaves such readers to the
-order of their own readers, so the walk follows the rounds and computes
-each word just before its round, as llc does
-(`test/x86/schedule/carried_reader_reached.mi`). Readers of a carried
-state keep going first: a block whose stores pass their state along the
-back edge has every load as such a reader, and the rule puts the loads at
-the top of the block. A state needs no register, so that is not what the
-rule is for, but it is the order these blocks had, and in BLAKE2b's loop
-moving the message loads down to their first readers cost spills. LLVM's machine scheduler
-gets that order from register pressure: its bottom-up list scheduler
-places a definition once its readers are placed, and in this block,
-over the register limit, the excess decides most of its picks.
+The readers go first in the definition's list, ahead of its operands.
+Where they are independent of the definition, as a load through the old
+pointer is of the incremented one, that only orders them. A reader the new
+value depends on comes first anyway, so putting it in front changes
+nothing but the walk's priority. Usually that helps: in a sum
+`s' = ((s + x0) + x1) + ...` the first link reads `s` early and the
+accumulator keeps its register along the chain, which the operand order
+alone would not do.
+
+It hurts where the reader's operands are a large shared DAG. SHA-1's loop
+is one block of 80 unrolled rounds, and LLVM's reassociation adds the old
+hash word into the last round's sum, `((K + h0) + W[79]) + ...`. That
+reader starts the walk with `W[79]`, and with it the whole message
+schedule, 64 words each read by five later ones, before the first round.
+The rounds then run their recurrence with nothing beside it, and the words
+wait in spilled registers.
+
+`carried_readers_unreached` (cg_test `--carried-readers-unreached`, off by
+default) leaves such a reader where the walk puts it, by register need,
+when it is of a register value and, put first, would compute more values
+for later readers than a register bank holds (`_ReachedReaders`). SHA-1's
+reader leaves 72 general-purpose values waiting. In SHA-256/512, BLAKE2b,
+siphash, adler32 and zstd's Huffman coder no such reader leaves more than
+12, and those readers stay first: adler32's `s2 + s1`, whose `s1` the next
+link reads as well, cost copies when it was left to the walk. With it,
+SHA-1's walk follows the rounds and computes each word just before its
+round, as llc does (`test/x86/schedule/carried_reader_reached.mi`).
+
+Readers of a carried state are never left: a block whose stores pass their
+state along the back edge has every load as such a reader, and the rule
+puts the loads at the top of the block. A state needs no register, so that
+is not what the rule is for, but it is the order these blocks had, and in
+BLAKE2b's loop moving the message loads down to their first readers cost
+spills.
+
+LLVM's machine scheduler gets SHA-1's order from register pressure. Its
+bottom-up list scheduler places a definition once its readers are placed,
+and in this block, over the register limit, the excess decides most of its
+picks.
 
 An update may reach the header through several join arguments. For an
 instruction that reads an argument of its own block, a bounded walk through

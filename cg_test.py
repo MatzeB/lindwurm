@@ -1211,8 +1211,9 @@ def main(argv: list[str] | None = None) -> None:
         "--carried-readers-unreached",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="schedule readers of a loop-carried value that its next value "
-        "depends on by register need, not first (default: off)",
+        help="leave a reader of a loop-carried value that its next value "
+        "depends on to the register-need order where putting it first would "
+        "leave more values waiting than a register bank holds (default: off)",
     )
     parser.add_argument(
         "--reassociate",

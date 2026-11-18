@@ -1683,9 +1683,9 @@ the hand experiments is `~/bench_reports_keep/fable52_openssl_gaps/report.md`.
   rounds because the loop-carried rule put the old hash word's reader in
   the last round, `((K + h0) + W[79]) + ...`, first in the walk; no latency
   priority is needed (doc/scheduling.md, "Loop-carried values").
-  `--carried-readers-unreached` (off) leaves readers the next value depends
-  on already to the walk's own order. Left: its count ledger and cycles,
-  then the default.
+  `--carried-readers-unreached` (off) leaves such a reader to the walk's
+  own order where, put first, it would leave more values waiting than a
+  register bank holds. Left: cycles, then the default.
 - **BLAKE2b cycles.** Reassociation after scheduling
   (`ir_transform/reassociate.py`) and reloads read by the LEA they feed after
   allocation (`_fold_allocated_reloads()`) take the hand edits' shapes; their
