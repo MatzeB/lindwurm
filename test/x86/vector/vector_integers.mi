@@ -230,27 +230,26 @@ func @trunc32_8 {
 //     %18:x.eflags = x.CMP8ri [255] %17:x.gr64<sub_8bit>
 //     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
 //     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
-//     %21:x.vr128 = x.PSRLDQri [1] %16:x.vr128
-//     %22:x.gr64<sub_32bit> = x.MOVPDI2DIrr %21:x.vr128
-//     %23:x.eflags = x.CMP8ri [128] %22:x.gr64<sub_8bit>
-//     %24:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %23:x.eflags
-//     %25:x.gr64<sub_32bit> = x.MOVZX32rr8 %24:x.gr64<sub_8bit>
-//     %26:x.gr64<sub_32bit>, %27:x.eflags = x.AND32rr %20:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
-//     %28:x.vr128 = x.PSRLDQri [2] %16:x.vr128
-//     %29:x.gr64<sub_32bit> = x.MOVPDI2DIrr %28:x.vr128
+//     %21:x.gr64<sub_32bit> = x.PEXTRWrri [0] %16:x.vr128
+//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.SHR32ri [8] %21:x.gr64<sub_32bit>
+//     %24:x.eflags = x.CMP8ri [128] %22:x.gr64<sub_8bit>
+//     %25:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %24:x.eflags
+//     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
+//     %27:x.gr64<sub_32bit>, %28:x.eflags = x.AND32rr %20:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+//     %29:x.gr64<sub_32bit> = x.PEXTRWrri [1] %16:x.vr128
 //     %30:x.eflags = x.CMP8ri [7] %29:x.gr64<sub_8bit>
 //     %31:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %30:x.eflags
 //     %32:x.gr64<sub_32bit> = x.MOVZX32rr8 %31:x.gr64<sub_8bit>
-//     %33:x.gr64<sub_32bit>, %34:x.eflags = x.AND32rr %26:x.gr64<sub_32bit>, %32:x.gr64<sub_32bit>
-//     %35:x.vr128 = x.PSRLDQri [3] %16:x.vr128
-//     %36:x.gr64<sub_32bit> = x.MOVPDI2DIrr %35:x.vr128
-//     %37:x.eflags = x.CMP8ri [255] %36:x.gr64<sub_8bit>
-//     %38:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %37:x.eflags
-//     %39:x.gr64<sub_32bit> = x.MOVZX32rr8 %38:x.gr64<sub_8bit>
-//     %40:x.gr64<sub_32bit>, %41:x.eflags = x.AND32rr %33:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %33:x.gr64<sub_32bit>, %34:x.eflags = x.AND32rr %27:x.gr64<sub_32bit>, %32:x.gr64<sub_32bit>
+//     %35:x.gr64<sub_32bit> = x.PEXTRWrri [1] %16:x.vr128
+//     %36:x.gr64<sub_32bit>, %37:x.eflags = x.SHR32ri [8] %35:x.gr64<sub_32bit>
+//     %38:x.eflags = x.CMP8ri [255] %36:x.gr64<sub_8bit>
+//     %39:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %38:x.eflags
+//     %40:x.gr64<sub_32bit> = x.MOVZX32rr8 %39:x.gr64<sub_8bit>
+//     %41:x.gr64<sub_32bit>, %42:x.eflags = x.AND32rr %33:x.gr64<sub_32bit>, %40:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %40, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%42:state, %43:x.rax, %44:x.rsp, %45:x.rbx, %46:x.rbp, %47:x.r12, %48:x.r13, %49:x.r14, %50:x.r15):
+//     > ^exit %0, %41, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
 // }
 // ```
 // Guard trunc16_8: trunc <8 x i16> %v to <8 x i8>; preserve matching lanes
@@ -316,51 +315,48 @@ func @trunc16_8 {
 //     %15:x.eflags = x.CMP8ri [255] %14:x.gr64<sub_8bit>
 //     %16:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %15:x.eflags
 //     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
-//     %18:x.vr128 = x.PSRLDQri [1] %13:x.vr128
-//     %19:x.gr64<sub_32bit> = x.MOVPDI2DIrr %18:x.vr128
-//     %20:x.eflags = x.CMP8ri [128] %19:x.gr64<sub_8bit>
-//     %21:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %20:x.eflags
-//     %22:x.gr64<sub_32bit> = x.MOVZX32rr8 %21:x.gr64<sub_8bit>
-//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
-//     %25:x.vr128 = x.PSRLDQri [2] %13:x.vr128
-//     %26:x.gr64<sub_32bit> = x.MOVPDI2DIrr %25:x.vr128
+//     %18:x.gr64<sub_32bit> = x.PEXTRWrri [0] %13:x.vr128
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SHR32ri [8] %18:x.gr64<sub_32bit>
+//     %21:x.eflags = x.CMP8ri [128] %19:x.gr64<sub_8bit>
+//     %22:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %21:x.eflags
+//     %23:x.gr64<sub_32bit> = x.MOVZX32rr8 %22:x.gr64<sub_8bit>
+//     %24:x.gr64<sub_32bit>, %25:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+//     %26:x.gr64<sub_32bit> = x.PEXTRWrri [1] %13:x.vr128
 //     %27:x.eflags = x.CMP8ri [7] %26:x.gr64<sub_8bit>
 //     %28:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %27:x.eflags
 //     %29:x.gr64<sub_32bit> = x.MOVZX32rr8 %28:x.gr64<sub_8bit>
-//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %23:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.PSRLDQri [3] %13:x.vr128
-//     %33:x.gr64<sub_32bit> = x.MOVPDI2DIrr %32:x.vr128
-//     %34:x.eflags = x.CMP8ri [255] %33:x.gr64<sub_8bit>
-//     %35:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %34:x.eflags
-//     %36:x.gr64<sub_32bit> = x.MOVZX32rr8 %35:x.gr64<sub_8bit>
-//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.AND32rr %30:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
-//     %39:x.vr128 = x.PSRLDQri [4] %13:x.vr128
-//     %40:x.gr64<sub_32bit> = x.MOVPDI2DIrr %39:x.vr128
+//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %24:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %32:x.gr64<sub_32bit> = x.PEXTRWrri [1] %13:x.vr128
+//     %33:x.gr64<sub_32bit>, %34:x.eflags = x.SHR32ri [8] %32:x.gr64<sub_32bit>
+//     %35:x.eflags = x.CMP8ri [255] %33:x.gr64<sub_8bit>
+//     %36:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %35:x.eflags
+//     %37:x.gr64<sub_32bit> = x.MOVZX32rr8 %36:x.gr64<sub_8bit>
+//     %38:x.gr64<sub_32bit>, %39:x.eflags = x.AND32rr %30:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
+//     %40:x.gr64<sub_32bit> = x.PEXTRWrri [2] %13:x.vr128
 //     %41:x.eflags = x.TEST8rr %40:x.gr64<sub_8bit>, %40:x.gr64<sub_8bit>
 //     %42:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %41:x.eflags
 //     %43:x.gr64<sub_32bit> = x.MOVZX32rr8 %42:x.gr64<sub_8bit>
-//     %44:x.gr64<sub_32bit>, %45:x.eflags = x.AND32rr %37:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
-//     %46:x.vr128 = x.PSRLDQri [5] %13:x.vr128
-//     %47:x.gr64<sub_32bit> = x.MOVPDI2DIrr %46:x.vr128
-//     %48:x.eflags = x.CMP8ri [57] %47:x.gr64<sub_8bit>
-//     %49:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %48:x.eflags
-//     %50:x.gr64<sub_32bit> = x.MOVZX32rr8 %49:x.gr64<sub_8bit>
-//     %51:x.gr64<sub_32bit>, %52:x.eflags = x.AND32rr %44:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
-//     %53:x.vr128 = x.PSRLDQri [6] %13:x.vr128
-//     %54:x.gr64<sub_32bit> = x.MOVPDI2DIrr %53:x.vr128
+//     %44:x.gr64<sub_32bit>, %45:x.eflags = x.AND32rr %38:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %46:x.gr64<sub_32bit> = x.PEXTRWrri [2] %13:x.vr128
+//     %47:x.gr64<sub_32bit>, %48:x.eflags = x.SHR32ri [8] %46:x.gr64<sub_32bit>
+//     %49:x.eflags = x.CMP8ri [57] %47:x.gr64<sub_8bit>
+//     %50:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %49:x.eflags
+//     %51:x.gr64<sub_32bit> = x.MOVZX32rr8 %50:x.gr64<sub_8bit>
+//     %52:x.gr64<sub_32bit>, %53:x.eflags = x.AND32rr %44:x.gr64<sub_32bit>, %51:x.gr64<sub_32bit>
+//     %54:x.gr64<sub_32bit> = x.PEXTRWrri [3] %13:x.vr128
 //     %55:x.eflags = x.CMP8ri [128] %54:x.gr64<sub_8bit>
 //     %56:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %55:x.eflags
 //     %57:x.gr64<sub_32bit> = x.MOVZX32rr8 %56:x.gr64<sub_8bit>
-//     %58:x.gr64<sub_32bit>, %59:x.eflags = x.AND32rr %51:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
-//     %60:x.vr128 = x.PSRLDQri [7] %13:x.vr128
-//     %61:x.gr64<sub_32bit> = x.MOVPDI2DIrr %60:x.vr128
-//     %62:x.eflags = x.CMP8ri [127] %61:x.gr64<sub_8bit>
-//     %63:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %62:x.eflags
-//     %64:x.gr64<sub_32bit> = x.MOVZX32rr8 %63:x.gr64<sub_8bit>
-//     %65:x.gr64<sub_32bit>, %66:x.eflags = x.AND32rr %58:x.gr64<sub_32bit>, %64:x.gr64<sub_32bit>
+//     %58:x.gr64<sub_32bit>, %59:x.eflags = x.AND32rr %52:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
+//     %60:x.gr64<sub_32bit> = x.PEXTRWrri [3] %13:x.vr128
+//     %61:x.gr64<sub_32bit>, %62:x.eflags = x.SHR32ri [8] %60:x.gr64<sub_32bit>
+//     %63:x.eflags = x.CMP8ri [127] %61:x.gr64<sub_8bit>
+//     %64:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %63:x.eflags
+//     %65:x.gr64<sub_32bit> = x.MOVZX32rr8 %64:x.gr64<sub_8bit>
+//     %66:x.gr64<sub_32bit>, %67:x.eflags = x.AND32rr %58:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %65, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%67:state, %68:x.rax, %69:x.rsp, %70:x.rbx, %71:x.rbp, %72:x.r12, %73:x.r13, %74:x.r14, %75:x.r15):
+//     > ^exit %0, %66, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%68:state, %69:x.rax, %70:x.rsp, %71:x.rbx, %72:x.rbp, %73:x.r12, %74:x.r13, %75:x.r14, %76:x.r15):
 // }
 // ```
 // Guard zext8_16: zext <8 x i8> %v to <8 x i16>; preserve matching lanes and

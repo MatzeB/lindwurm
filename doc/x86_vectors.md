@@ -71,7 +71,7 @@ converting between lanes and vectors (doc/vector_legalization.md,
 "Unrolling"); `lane_costs()` prices the conversions: an insert is one
 instruction where `_cheap_insert()` says so and a mask, a shift and an or
 otherwise, an extract one `pextrw`, one `pextrb/d/q` with SSE4.1, else a
-shuffle and a move.
+shuffle and a move, or for a byte a `pextrw` and, for an odd one, a shift.
 
 Element-wise intrinsics (`lane_intrinsic()` in `isel/vector_legalize.py`,
 LangRef's "element-wise" ones such as `fmuladd`, `sqrt`, the integer
@@ -412,7 +412,12 @@ Implemented operations:
   without the shifts, as LLVM's truncateVectorWithPACKSS packs them; so do
   qwords of a YMM register that fit in a word, `vextracti128` and one
   `vpackssdw` of the dwords instead of `vpshufd`, `vextracti128` and
-  `vpunpcklqdq`. Extensions unpack with zero or replicated sign
+  `vpunpcklqdq`. Lanes whose top half is zero, by their known bits or by
+  a `trunc nuw` to the narrow width, pack unsigned without the shifts
+  (`packuswb`, with SSE4.1 `packusdw`), as LLVM's
+  truncateVectorWithPACKUS packs them: dwords shifted right by 24 and
+  truncated to bytes are `psrld`, `packssdw`, `packuswb`
+  (`_top_bits()`). Extensions unpack with zero or replicated sign
   bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane. Where the
   lanes are a load only the extension reads, PMOVSX/PMOVZX reads them from
   memory (`_extend_load()`), as LLVM folds it; the memory operand is as wide
@@ -578,7 +583,9 @@ shift and an or. Qword lanes insert with `shufpd`, word lanes with
 `pinsrw`, and with SSE4.1 all integer lanes with `pinsrb/d/q` and floats
 with `insertps`, one instruction each; an insert into poison, the start of
 a splat, is one move. Lanes come out with `pextrw`, and with SSE4.1
-`pextrb/d/q`. An integer extension or truncation by a factor of four or
+`pextrb/d/q`; without it a byte is the `pextrw` of its word, shifted
+right by 8 for an odd byte (`_extract_byte_of_word()`), as LLVM's
+LowerEXTRACT_VECTOR_ELT takes it. An integer extension or truncation by a factor of four or
 more whose chunks would be narrower than 32 bits becomes a chain of casts
 by two (`_step_casts()`): `trunc <8 x i64>` to `<8 x i8>` goes through
 `i32` and `i16`. An extension of a padded vector does so too on SSE2,

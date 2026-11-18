@@ -136,8 +136,7 @@ func @ugt_5xi8 {
 // 	andnps	%xmm1, %xmm3
 // 	orps	%xmm3, %xmm2
 // 	movss	%xmm2, (%rdx)
-// 	psrldq	$4, %xmm2
-// 	movd	%xmm2, %eax
+// 	pextrw	$2, %xmm2, %eax
 // 	movb	%al, 4(%rdx)
 // 	retq
 // .section	.rodata

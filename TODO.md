@@ -1681,15 +1681,12 @@ the reports with the hand experiments are
   `blake2b_compress` still executes 8.7% more instructions than llc's and
   27% more stack accesses (spill stores and reloads, rbp stores): an
   allocator lead.
-- **Final-round byte extraction (AES).** `extractelement` of
-  `trunc nuw (lshr v, 24)` to `<4 x i8>` becomes a five-instruction pack
-  sequence where `vpextrb` of byte 4k+3 of `v` does (decrypt: the same after
-  `vpsrlvd`). Fold an extract of a truncation into a byte extract of the
-  source, and a byte-multiple `lshr` into the byte index; where the
-  truncation stays vector, use unsigned packs under `nuw`. Hand edit and
-  cycles in the benchmark log, 2026-11-18. With PGO, the inlined copies
-  also reload 9 constant masks per block and use four `vpmovzxbd` for one
-  `vpshufb`.
+- **AES with PGO: constant masks and byte extensions.** The final round's
+  bytes are `vpextrb` now (isel/truncated_lanes.py). With PGO, the copies
+  inlined into `CRYPTO_ctr128_encrypt` still reload 9 constant masks per
+  block (XMM rematerialization in the outer loop) and use four
+  `vpmovzxbd` where llc uses one `vpshufb` (insert-and-zero-extend chains
+  as one byte shuffle, an extension of x86/isel/byte_shuffles.py).
 - **Carried values beyond the bank (SHA3 PGO, BLAKE2b).** With PGO
   `KeccakF1600` carries 25 lanes through one loop and spills more of them
   than llc, permuting them on the back edge. Honouring the header's

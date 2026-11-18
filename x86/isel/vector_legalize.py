@@ -30,6 +30,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
+from isel.truncated_lanes import R_EXTRACT_TRUNCATED_LANE
 from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES
 from isel.vector_legalize import (
     OperationAction,
@@ -1154,7 +1155,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with
-        SSE4.1 one `pextrb/d/q` or `extractps`, else a shuffle and a move."""
+        SSE4.1 one `pextrb/d/q` or `extractps`, else a shuffle and a move,
+        or for a byte a `pextrw` and, for an odd one, a shift."""
         if typ.element_type == typ_i1 or lane_only(typ):
             # Lanes of masks, or of a type that only goes lane by lane.
             return 3, 2
@@ -1453,7 +1455,9 @@ def legalize_x86_vectors(
     """Check vector features, then legalize the function's vectors with the
     x86 policy (doc/vector_legalization.md): a small integer vector whose
     lanes scalar code reads in the load's block is loaded as one word
-    (isel/extracted_lanes.py), whole-vector zero tests become
+    (isel/extracted_lanes.py), a lane of a truncation read on its own is
+    a narrow lane of the source (isel/truncated_lanes.py), whole-vector
+    zero tests become
     or-reductions compared with zero (x86/isel/zero_tests.py), complete
     byte reconstructions become native-order loads (isel/loaded_bytes.py), wide
     integers bitcast from vectors pairs of i64, shuffle chains of constants and
@@ -1471,7 +1475,9 @@ def legalize_x86_vectors(
     ctx = RewriteContext(function)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation)
-    expanded = _run_rules(ctx, R_LOAD_WORD_FOR_LANES) or expanded
+    expanded = (
+        _run_rules(ctx, R_LOAD_WORD_FOR_LANES, R_EXTRACT_TRUNCATED_LANE) or expanded
+    )
     expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
     expanded = lower_wide_integer_bitcasts(function) or expanded
     # One scan: a word product reads the shuffles composed before it, and a

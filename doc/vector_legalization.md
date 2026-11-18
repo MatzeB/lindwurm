@@ -365,7 +365,8 @@ ran in as separate passes, so each sees what the ones before made, and
 shares a scan where that changes nothing: the shuffle chains, word
 products, vector intrinsics, permuted reductions and vector `llvm.round`
 take one, since each reads only what comes before it in the function and
-none matches what another emits. The word high products follow in a scan
+none matches what another emits; so do the loaded words for lanes and the
+lanes of truncations, which match extracts of different producers. The word high products follow in a scan
 of their own, as they read the products a vector `with.overflow` of words
 expands into; the narrowed truncations and the truncations as shuffles
 keep theirs, as the latter take the truncations the former make:
@@ -389,6 +390,21 @@ keep theirs, as the latter take the truncations the former make:
   measured slower than the moves it saves. Vectors of more than 64 bits
   keep their extracts, and so do those with a vector reader in the load's
   block or with lanes read only elsewhere.
+- `R_EXTRACT_TRUNCATED_LANE` (`isel/truncated_lanes.py`), in the same
+  scan: `extractelement (trunc V), k` at a constant k, the truncation
+  from W-bit to N-bit lanes, reads lane `k * W / N` of V cast to N-bit
+  lanes, and through a truncated `lshr V, C` whose lane k shifts by a
+  multiple of N below W, lane `k * W / N + C_k / N`; on a little-endian
+  target. The truncation is then not built for these readers: OpenSSL's
+  last AES round truncates the top bytes of four dwords and reads them
+  one by one as table indices, which x86 selected as a shift, two packs
+  with the shifts that make them exact and a move out before each byte
+  read, and now as one `pextrb $4k+3` each (`pextrw` and a shift on
+  SSE2), as llc does; its decryption shifts each lane by another amount
+  (`<24, 0, 8, 16>`), which the index takes the same way. combinespec
+  has the pieces for one reader of a cast only (moving the extract in
+  front of the cast, then `combine.trunc.vector-element-slice` of the
+  scalar truncation); LLVM's DAG combines the several readers.
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin

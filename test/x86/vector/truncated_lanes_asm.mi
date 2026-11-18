@@ -1,0 +1,442 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @top_bytes(<4 x i32>)
+declare i64 @lane_shifts(<4 x i32>)
+declare i64 @words(<2 x i64>)
+declare i64 @odd_shift(<4 x i32>)
+declare <4 x i8> @trunc_nuw(<4 x i32>)
+declare <4 x i16> @trunc_nuw_words(<4 x i32>)
+declare i64 @top_bytes_v2(<4 x i32>) #0
+declare i64 @lane_shifts_v2(<4 x i32>) #0
+declare i64 @words_v2(<2 x i64>) #0
+declare i64 @odd_shift_v2(<4 x i32>) #0
+declare <4 x i8> @trunc_nuw_v2(<4 x i32>) #0
+declare <4 x i16> @trunc_nuw_words_v2(<4 x i32>) #0
+attributes #0 = { "target-cpu"="x86-64-v2" }
+}
+g = import generic
+func @top_bytes {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc [flags=("nuw")] %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// top_bytes:
+// 	.cfi_startproc
+// 	pextrw	$3, %xmm0, %eax
+// 	shrl	$8, %eax
+// 	shll	$8, %eax
+// 	pextrw	$1, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$5, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$7, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lane_shifts {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 0, i32 8, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// lane_shifts:
+// 	.cfi_startproc
+// 	pextrw	$2, %xmm0, %eax
+// 	movzbl	%al, %eax
+// 	shll	$8, %eax
+// 	pextrw	$1, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$4, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$7, %xmm0, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @words {
+  ^entry(%0:state, %v:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 16, i64 48>"]
+    %s:llvm<<2 x i64>> = g.lshr %v, %1
+    %t:llvm<<2 x i16>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i16> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i16> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [16]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %r:llvm<i64> = g.or %za, %hb
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// words:
+// 	.cfi_startproc
+// 	pextrw	$1, %xmm0, %eax
+// 	pextrw	$7, %xmm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @odd_shift {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 12, i32 12, i32 12, i32 12>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// odd_shift:
+// 	.cfi_startproc
+// 	psrld	$12, %xmm0
+// 	pextrw	$2, %xmm0, %eax
+// 	movzbl	%al, %eax
+// 	shll	$8, %eax
+// 	movd	%xmm0, %ecx
+// 	movzbl	%cl, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$4, %xmm0, %ecx
+// 	movzbl	%cl, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrw	$6, %xmm0, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc_nuw {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i8>>):
+}
+// ```output
+// trunc_nuw:
+// 	.cfi_startproc
+// 	psrld	$24, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packuswb	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc_nuw_words {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i16>> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i16>>):
+}
+// ```output
+// trunc_nuw_words:
+// 	.cfi_startproc
+// 	psrld	$16, %xmm0
+// 	pslld	$16, %xmm0
+// 	psrad	$16, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @top_bytes_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc [flags=("nuw")] %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// top_bytes_v2:
+// 	.cfi_startproc
+// 	pextrb	$7, %xmm0, %eax
+// 	shll	$8, %eax
+// 	pextrb	$3, %xmm0, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$11, %xmm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$15, %xmm0, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lane_shifts_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 0, i32 8, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// lane_shifts_v2:
+// 	.cfi_startproc
+// 	pextrb	$4, %xmm0, %eax
+// 	shll	$8, %eax
+// 	pextrb	$3, %xmm0, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$9, %xmm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$14, %xmm0, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @words_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 16, i64 48>"]
+    %s:llvm<<2 x i64>> = g.lshr %v, %1
+    %t:llvm<<2 x i16>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i16> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i16> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [16]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %r:llvm<i64> = g.or %za, %hb
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// words_v2:
+// 	.cfi_startproc
+// 	pextrw	$1, %xmm0, %eax
+// 	pextrw	$7, %xmm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @odd_shift_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 12, i32 12, i32 12, i32 12>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc %s
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i8> = g.extract_element %t, %2
+    %za:llvm<i64> = g.zext %a
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<i8> = g.extract_element %t, %3
+    %zb:llvm<i64> = g.zext %b
+    %4:llvm<i64> = g.iconst [8]
+    %hb:llvm<i64> = g.shl %zb, %4
+    %ab:llvm<i64> = g.or %za, %hb
+    %5:llvm<i64> = g.iconst [2]
+    %c:llvm<i8> = g.extract_element %t, %5
+    %zc:llvm<i64> = g.zext %c
+    %6:llvm<i64> = g.iconst [16]
+    %hc:llvm<i64> = g.shl %zc, %6
+    %abc:llvm<i64> = g.or %ab, %hc
+    %7:llvm<i64> = g.iconst [3]
+    %d:llvm<i8> = g.extract_element %t, %7
+    %zd:llvm<i64> = g.zext %d
+    %8:llvm<i64> = g.iconst [24]
+    %hd:llvm<i64> = g.shl %zd, %8
+    %r:llvm<i64> = g.or %abc, %hd
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// odd_shift_v2:
+// 	.cfi_startproc
+// 	psrld	$12, %xmm0
+// 	movd	%xmm0, %eax
+// 	movzbl	%al, %eax
+// 	pextrb	$4, %xmm0, %ecx
+// 	shll	$8, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$8, %xmm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	pextrb	$12, %xmm0, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc_nuw_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i8>> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i8>>):
+}
+// ```output
+// trunc_nuw_v2:
+// 	.cfi_startproc
+// 	psrld	$24, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packuswb	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc_nuw_words_v2 {
+  attributes "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %t:llvm<<4 x i16>> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i16>>):
+}
+// ```output
+// trunc_nuw_words_v2:
+// 	.cfi_startproc
+// 	psrld	$16, %xmm0
+// 	packusdw	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

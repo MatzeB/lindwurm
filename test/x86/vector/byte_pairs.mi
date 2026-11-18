@@ -488,12 +488,11 @@ func @short {
 //     %28:x.vr128 = x.ORPSrr %22:x.vr128, %27:x.vr128
 //     %29:x.gr64<sub_32bit> = x.MOVPDI2DIrr %28:x.vr128
 //     %30:state = x.MOV8mr [(#2)] %0:state, %29:x.gr64<sub_8bit>, %4:x.gr64
-//     %31:x.vr128 = x.PSRLDQri [1] %28:x.vr128
-//     %32:x.gr64<sub_32bit> = x.MOVPDI2DIrr %31:x.vr128
-//     %33:state = x.MOV8mr [1(#2)] %30:state, %32:x.gr64<sub_8bit>, %4:x.gr64
-//     %34:x.vr128 = x.PSRLDQri [2] %28:x.vr128
-//     %35:x.gr64<sub_32bit> = x.MOVPDI2DIrr %34:x.vr128
-//     %36:state = x.MOV8mr [2(#2)] %33:state, %35:x.gr64<sub_8bit>, %4:x.gr64
+//     %31:x.gr64<sub_32bit> = x.PEXTRWrri [0] %28:x.vr128
+//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.SHR32ri [8] %31:x.gr64<sub_32bit>
+//     %34:state = x.MOV8mr [1(#2)] %30:state, %32:x.gr64<sub_8bit>, %4:x.gr64
+//     %35:x.gr64<sub_32bit> = x.PEXTRWrri [1] %28:x.vr128
+//     %36:state = x.MOV8mr [2(#2)] %34:state, %35:x.gr64<sub_8bit>, %4:x.gr64
 //     x.RET64
 //     > ^exit %36, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%37:state, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):

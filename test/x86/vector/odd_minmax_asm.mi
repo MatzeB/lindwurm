@@ -152,16 +152,10 @@ func @smax_7xi8 {
 // 	andnps	%xmm2, %xmm0
 // 	orps	%xmm0, %xmm3
 // 	movss	%xmm3, (%rdx)
-// 	movaps	%xmm3, %xmm0
-// 	psrldq	$4, %xmm0
-// 	movd	%xmm0, %eax
+// 	pextrw	$2, %xmm3, %eax
 // 	movb	%al, 4(%rdx)
-// 	movaps	%xmm3, %xmm0
-// 	psrldq	$5, %xmm0
-// 	movd	%xmm0, %eax
-// 	movb	%al, 5(%rdx)
-// 	psrldq	$6, %xmm3
-// 	movd	%xmm3, %eax
+// 	movb	%ah, 5(%rdx)
+// 	pextrw	$3, %xmm3, %eax
 // 	movb	%al, 6(%rdx)
 // 	retq
 // .section	.rodata

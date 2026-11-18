@@ -11,11 +11,12 @@ these emitters still select ordinary independently recognizable shuffles.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value, value_block
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_analysis.known_bits import num_sign_bits
+from isel.generic_analysis.known_bits import known_bits, num_sign_bits
 from isel.generic_ext_ops import I_SExtInReg, I_ZExtInReg
 from isel.generic_ops import (
     BuiltinCallProperties,
@@ -34,7 +35,7 @@ from llvm_ir.constants import (
     ConstantVector,
     UndefValue,
 )
-from llvm_ir.instructions import FLAG_NNEG
+from llvm_ir.instructions import FLAG_NNEG, FLAG_NUW
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import (
     IntegerType,
@@ -361,6 +362,8 @@ def _extract_lane(
             operation = new_mi_operation(op, block, op.properties_type(src2=index))
             _reg_op(ctx, operation, op.OP_src1, source)
             return add_reg_res(operation, op.RES_dst)
+        if width == 8:
+            return _extract_byte_of_word(ctx, block, source, index)
     if (
         typ.element_type is typ_float
         and index == 1
@@ -378,6 +381,29 @@ def _extract_lane(
         return value if g.is_selected(value, ctx.function) else Forward(value)
     op = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
     return isel._register_move(ctx, block, op, value)
+
+
+def _extract_byte_of_word(
+    ctx: X86ISel, block: Block, source: Value, index: int
+) -> Value:
+    """Byte `index` without SSE4.1's `pextrb`: `pextrw` of the word that
+    holds it, shifted down by a byte for an odd one, as LLVM's
+    LowerEXTRACT_VECTOR_ELT does; the bits above the byte are the reader's
+    to ignore."""
+    word = new_mi_operation(
+        ins.I_PEXTRWrri, block, ins.I_PEXTRWrri.properties_type(src2=index // 2)
+    )
+    _reg_op(ctx, word, ins.I_PEXTRWrri.OP_src1, source)
+    value = add_reg_res(word, ins.I_PEXTRWrri.RES_dst)
+    if index % 2 == 0:
+        return value
+    shift = new_mi_operation(
+        ins.I_SHR32ri, block, ins.I_SHR32ri.properties_type(src2=8)
+    )
+    add_reg_op(shift, ins.I_SHR32ri.OP_src1, value)
+    result = add_reg_res(shift, ins.I_SHR32ri.RES_dst)
+    add_reg_res(shift, ins.I_SHR32ri.RES_EFLAGS)
+    return result
 
 
 def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
@@ -2080,23 +2106,22 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         if saturated is not None:
             return saturated
     result: Value = source
-    # Copies of the sign bit at the top of each lane, which let a signed pack
-    # truncate without shifting first.
-    sign_bits = num_sign_bits(source) if width > target_width else 1
+    if width > target_width:
+        top = _top_bits(instruction, width, target_width)
     if vector_bits(source_type) == 256 and width > target_width:
         # The first halving in each half of the YMM register, then the two
         # halves joined into one XMM register; the rest as for 128 bits.
-        result = _halve_ymm(ctx, block, source, width, sign_bits)
+        result = _halve_ymm(ctx, block, source, width, top)
         width //= 2
-        sign_bits -= width
+        top = top.halved(width)
         outer = ctx.ymm
         ctx.ymm = False
         try:
-            return _truncate(ctx, block, result, width, target_width, sign_bits)
+            return _truncate(ctx, block, result, width, target_width, top)
         finally:
             ctx.ymm = outer
     if width > target_width:
-        return _truncate(ctx, block, result, width, target_width, sign_bits)
+        return _truncate(ctx, block, result, width, target_width, top)
     if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
         stem = "PMOVSX" if signed else "PMOVZX"
@@ -2163,12 +2188,41 @@ def _extend_load(
     return add_reg_res(operation, op.RES_dst)
 
 
+@dataclass(slots=True, frozen=True)
+class _TopBits:
+    """What the top of each lane of a truncated vector holds: copies of the
+    sign bit (at least 1) and zeros (perhaps none), which let a signed or
+    an unsigned pack truncate without shifting first."""
+
+    sign: int
+    zero: int
+
+    def halved(self, width: int) -> _TopBits:
+        """The same of the lanes of `width` bits that keep the low halves."""
+        return _TopBits(max(self.sign - width, 1), max(self.zero - width, 0))
+
+
+def _top_bits(truncation: Operation, width: int, target_width: int) -> _TopBits:
+    """The `_TopBits` of what `truncation` truncates from `width` to
+    `target_width` bits: what is known of its bits, and under `nuw` zeros
+    down to the target width, the lanes being poison otherwise."""
+    source = truncation.operands[0].value
+    known = known_bits(source)
+    zero = 0 if known is None else width - known.count_max_active_bits()
+    if (
+        truncation.name is generic_ops.I_Trunc
+        and truncation.props(generic_ops.CastProperties).flags & FLAG_NUW
+    ):
+        zero = max(zero, width - target_width)
+    return _TopBits(max(num_sign_bits(source), zero, 1), zero)
+
+
 def _halve_lanes(
     ctx: X86ISel,
     block: Block,
     value: Value,
     width: int,
-    sign_bits: int,
+    top: _TopBits,
     joined: bool,
 ) -> tuple[Value, MIOperationName]:
     """The first step of truncating `width`-bit lanes to half the width in
@@ -2179,9 +2233,13 @@ def _halve_lanes(
     sign (`sign_bits`), such as compare masks, are such a number already
     and pack as they are; so do qwords whose value fits in a word, when
     the halves of a YMM register are `joined`, since `packssdw` of their
-    dwords then leaves the low dword (LLVM's truncateVectorWithPACKSS)."""
+    dwords then leaves the low dword (LLVM's truncateVectorWithPACKSS).
+    Lanes whose top half is zero are an unsigned number of the narrow width
+    and pack unsigned (`packuswb`, SSE4.1's `packusdw`), as LLVM's
+    truncateVectorWithPACKUS: the last step of a `trunc nuw` to bytes, or of
+    dwords shifted right by 24."""
     if width == 64:
-        if joined and sign_bits > 48:
+        if joined and top.sign > 48:
             return value, ins.I_PACKSSDWrr
         return _unary(ctx, block, ins.I_PSHUFDri, value, 0x88), ins.I_PUNPCKLQDQrr
     shift, sign, pack = (
@@ -2189,18 +2247,22 @@ def _halve_lanes(
         if width == 32
         else (ins.I_PSLLWri, ins.I_PSRAWri, ins.I_PACKSSWBrr)
     )
-    if sign_bits > width // 2:
+    if top.sign > width // 2:
         return value, pack
+    if top.zero >= width // 2 and (
+        width == 16 or X86Feature.FeatureSSE41 in ctx.policy.features
+    ):
+        return value, ins.I_PACKUSWBrr if width == 16 else ins.I_PACKUSDWrr
     value = _unary(ctx, block, shift, value, width // 2)
     return _unary(ctx, block, sign, value, width // 2), pack
 
 
 def _halve_ymm(
-    ctx: X86ISel, block: Block, value: Value, width: int, sign_bits: int
+    ctx: X86ISel, block: Block, value: Value, width: int, top: _TopBits
 ) -> Value:
     """Lanes of half the width from a YMM register into an XMM one: halved
     in each half, then the halves joined (`_fold_halves()`)."""
-    halved, join = _halve_lanes(ctx, block, value, width, sign_bits, True)
+    halved, join = _halve_lanes(ctx, block, value, width, top, True)
     return _fold_halves(ctx, block, join, halved)
 
 
@@ -2210,14 +2272,14 @@ def _truncate(
     value: Value,
     width: int,
     target_width: int,
-    sign_bits: int,
+    top: _TopBits,
 ) -> Value | Forward:
     result = value
     while width > target_width:
-        halved, join = _halve_lanes(ctx, block, result, width, sign_bits, False)
+        halved, join = _halve_lanes(ctx, block, result, width, top, False)
         result = halved if width == 64 else _binary(ctx, block, join, halved, halved)
         width //= 2
-        sign_bits -= width
+        top = top.halved(width)
     return result if g.is_selected(result, ctx.function) else Forward(result)
 
 
