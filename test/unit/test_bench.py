@@ -2141,7 +2141,8 @@ def test_link_key_misses_on_any_input_change(
 def test_link_cache_hits_verifies_and_relinks(tmp_path: Path) -> None:
     """A second run's link of the same assembly takes the image from the
     state, through a hard link; an image that changed is linked again."""
-    source = tmp_path / "source.c"
+    source = tmp_path / "src" / "source.c"
+    source.parent.mkdir()
     source.write_text(
         "__attribute__((noinline)) int f(int x) { return x + 1; }\n"
         "int main(void) { return f(1) - 2; }\n"
@@ -2172,6 +2173,11 @@ def test_link_cache_hits_verifies_and_relinks(tmp_path: Path) -> None:
     assert os.access(warm, os.X_OK)
     assert warm.stat().st_ino == cold.stat().st_ino
     assert not warm.with_name("input.objects").exists()
+    # What measurements are keyed by is that of a direct link.
+    assert bench.executable_identity(warm) == bench.executable_identity(plain)
+    assert bench.runtime_key(benchmark, warm, state) == bench.runtime_key(
+        benchmark, plain, state
+    )
     # The code sizes come from the state too, without the objects.
     assert bench.object_code_sizes(benchmark, [asms[1]], warm, state=state) == sizes
     assert bench.object_code_sizes(benchmark, [original], plain) == sizes
