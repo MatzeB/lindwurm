@@ -46,6 +46,96 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-18 12:43 UTC — frozen all-suite round: spec2006-redist (049552da)
+
+Reported 2026-11-18 12:43 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
+
+Cycles: pinned perf7.2.9, P-core2, offsets0/16/32/48, three repetitions; point estimates are means of offset medians. DynamoRIO Ir is process instruction count, not cycles. Counts/builds/prewarming finish before coordinated TIMING START/END; native cache hits preserve executable bytes. llpc samples are fresh. llc is reused only when IR hash, native/LTO/profile flags, complete old/current ELF SHA and the saved measurement in the exact current runtime/protocol cache entry match. Failed verification gets a fresh llc sample.
+
+Deltas versus the big run divide new raw llpc counts by old raw llpc counts minus one; ratio deltas are also retained in JSON. Different profile/IR inputs are flagged, so these are not silently interpreted as pure compiler gains. All point slowdowns >1% are listed, including provisional results. Placement envelopes and repetition spreads are descriptive, not confidence intervals. Unknown layout sensitivity is moving. Provisional preserves missing samples, unknown sibling activity, sibling disturbance >5% or admission load >1.5. Untimed workloads are counted and do not enter cycle aggregates.
+
+### plain
+
+Timed pairs 11, count pairs 21. Cycles llpc/llc GM **0.9801**, sum **1.0139**; Ir GM **0.9510**, sum **0.9659**. Raw llpc cycles change versus big-run GM **-0.07%**. Verified reused llc offset groups 44; fresh llpc groups 44; provisional pairs 0. Profile/IR-changed workloads 0/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| spec2006-redist/403.gcc/test.cccp | — | 0.9721 | — | -0.01% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/403.gcc/train.integrate | 1.0274 | 0.9755 | +0.44% | -0.01% | 0.61% / 1.21% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.capture | — | 0.9885 | — | -0.03% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect | — | 0.9824 | — | -0.18% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect_rot | — | 0.9808 | — | -0.08% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection | — | 0.9798 | — | -0.15% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection_rot | — | 0.9827 | — | -0.12% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.cutstone | — | 0.9755 | — | -0.08% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.dniwog | — | 0.9786 | — | -0.12% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arb | 1.0279 | 0.9793 | -0.13% | -0.12% | 0.33% / 0.41% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arend | 1.0237 | 0.9797 | -0.01% | -0.12% | 0.19% / 0.18% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arion | 1.0267 | 0.9774 | +0.10% | -0.11% | 0.31% / 0.16% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.atari_atari | 1.0320 | 0.9789 | -0.44% | -0.10% | 0.47% / 0.33% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.blunder | 1.0473 | 0.9852 | -0.13% | -0.11% | 0.59% / 0.30% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.buzco | 1.0252 | 0.9780 | +0.03% | -0.10% | 0.16% / 0.28% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.nicklas2 | 1.0278 | 0.9778 | +0.09% | -0.11% | 0.22% / 0.13% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.nicklas4 | 1.0283 | 0.9774 | -0.20% | -0.12% | 0.24% / 0.26% | >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/456.hmmer/test.bombesin | — | 0.9852 | — | -0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/456.hmmer/train.leng100 | 0.9880 | 0.9526 | -0.57% | -0.00% | 1.47% / 3.02% | sampled placement; layout=unknown/moving |
+| spec2006-redist/462.libquantum/test.33_5 | — | 0.7366 | — | +0.00% | — / — | untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/462.libquantum/train.143_25 | 0.6241 | 0.7173 | +0.02% | +0.00% | 2.70% / 0.37% | sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- spec2006-redist/403.gcc/train.integrate: cycles/llc 1.0274, delta vs big +0.44%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.arb: cycles/llc 1.0279, delta vs big -0.13%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.arend: cycles/llc 1.0237, delta vs big -0.01%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.arion: cycles/llc 1.0267, delta vs big +0.10%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.atari_atari: cycles/llc 1.0320, delta vs big -0.44%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.blunder: cycles/llc 1.0473, delta vs big -0.13%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.buzco: cycles/llc 1.0252, delta vs big +0.03%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.nicklas2: cycles/llc 1.0278, delta vs big +0.09%; >1% slower than llc; sampled placement; layout=unknown/moving.
+- spec2006-redist/445.gobmk/train.nicklas4: cycles/llc 1.0283, delta vs big -0.20%; >1% slower than llc; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+### pgo-thin
+
+Timed pairs 11, count pairs 21. Cycles llpc/llc GM **0.9695**, sum **1.0042**; Ir GM **0.9748**, sum **0.9905**. Raw llpc cycles change versus big-run GM **+0.69%**. Verified reused llc offset groups 44; fresh llpc groups 44; provisional pairs 1. Profile/IR-changed workloads 10/0.
+
+| Workload | Cycles/llc | Ir/llc | Δ llpc cycles vs big | Δ llpc Ir vs big | Worst repeat spread llpc / llc | Flags |
+|---|---:|---:|---:|---:|---|---|
+| spec2006-redist/403.gcc/test.cccp | — | 0.9556 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/403.gcc/train.integrate | 1.0020 | 0.9606 | +0.83% | +0.01% | 0.98% / 0.77% | trained-on-measured-input; PROVISIONAL; big-run PROVISIONAL; sampled placement; layout=unknown/moving; llc: sibling disturbance >5% |
+| spec2006-redist/445.gobmk/test.capture | — | 0.9959 | — | -0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect | — | 0.9963 | — | -0.19% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connect_rot | — | 0.9967 | — | -0.06% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection | — | 0.9992 | — | -0.14% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.connection_rot | — | 0.9992 | — | -0.11% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.cutstone | — | 0.9945 | — | -0.01% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/test.dniwog | — | 1.0023 | — | -0.10% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arb | 1.0077 | 1.0124 | +0.82% | -0.07% | 0.22% / 0.22% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arend | 1.0029 | 0.9992 | +0.67% | -0.11% | 0.37% / 0.25% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.arion | 1.0058 | 1.0032 | +0.64% | -0.08% | 0.21% / 0.39% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.atari_atari | 1.0056 | 1.0202 | +0.73% | -0.05% | 0.39% / 0.39% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.blunder | 1.0155 | 1.0681 | +1.04% | -0.05% | 0.47% / 0.57% | trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.buzco | 1.0055 | 1.0006 | +0.84% | -0.07% | 0.25% / 0.21% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.nicklas2 | 1.0025 | 1.0049 | +0.80% | -0.05% | 0.17% / 0.42% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/445.gobmk/train.nicklas4 | 1.0055 | 1.0059 | +0.35% | -0.10% | 0.22% / 0.37% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+| spec2006-redist/456.hmmer/test.bombesin | — | 0.9860 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/456.hmmer/train.leng100 | 1.0163 | 0.9835 | +0.42% | +0.00% | 3.06% / 3.87% | trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving |
+| spec2006-redist/462.libquantum/test.33_5 | — | 0.7808 | — | +0.00% | — / — | PGO_PROFILE_CHANGED; untimed: test input: too short to time; sampled placement; layout=unknown/moving |
+| spec2006-redist/462.libquantum/train.143_25 | 0.6642 | 0.7644 | +0.40% | +0.00% | 2.42% / 0.85% | trained-on-measured-input; sampled placement; layout=unknown/moving |
+
+#### Slower points over 1%
+
+- spec2006-redist/445.gobmk/train.blunder: cycles/llc 1.0155, delta vs big +1.04%; trained-on-measured-input; >1% slower than llc; >1% slower than big run; sampled placement; layout=unknown/moving.
+- spec2006-redist/456.hmmer/train.leng100: cycles/llc 1.0163, delta vs big +0.42%; trained-on-measured-input; >1% slower than llc; sampled placement; layout=unknown/moving.
+
+#### Failures / absent comparisons
+
+All count workloads passed both configurations.
+
+
 ## 2026-11-18 11:40 UTC — frozen all-suite round: quake2 (049552da)
 
 Reported 2026-11-18 11:40 UTC. LLVM23.1.0, native AVX2 on the Intel laptop. All llpc builds use frozen `049552daadab1f381ef414763dcead1b0903e55a`, local only. Baseline: big run `5ad67310`.
