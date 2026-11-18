@@ -153,10 +153,9 @@ DEBUG = False
 #   join arrives in that register on any allocated edge, not only where
 #   the join is expected to hold that argument there
 #   (_join_register_conflicts()).
-# - unread-out-first: a block that needs more registers of a bank than are
-#   left beside the values living through it unread turns out enough of
-#   those at its top (_turn_out_unread()), before its instructions evict
-#   values they read.
+# - unread-out-first: in a block outside loops that needs more registers of
+#   a bank than the values living through it unread leave, evictions take
+#   those values first (_unread_first()), before values the block reads.
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -294,6 +293,9 @@ class RegAllocState:
     register: dict[Value, Register] = field(default_factory=dict)
     current: dict[Value, Value] = field(default_factory=dict)
     in_memory: ValueSet = field(default_factory=set)
+    # unread-out-first: values the current block never reads, which its
+    # demand leaves no register for; evictions take them first.
+    unread_first: ValueSet = field(default_factory=set)
     instructions_inserted: bool = False
     tied_preferences: dict[Value, tuple[Register, float]] = field(
         default_factory=dict, repr=False
@@ -1534,7 +1536,7 @@ def _evict_register(
     """
     victim: Value | None = None
     victim_register: Register | None = None
-    victim_key: tuple[bool, bool, float, int] | None = None
+    victim_key: tuple[bool, bool, bool, float, int] | None = None
     if loop is None and state.ctx.flow is not None:
         loop = state.ctx.flow.loops.node2loop[state.block]
     for register in register_class:
@@ -1560,7 +1562,7 @@ def _evict_register(
             cost = _spill_restore_cost(state, occupant)
         else:
             cost = _two_part_cost(state, occupant, distance)
-        key = (doomed, dormant, -cost, distance)
+        key = (doomed, dormant, occupant in state.unread_first, -cost, distance)
         if victim_key is None or key > victim_key:
             victim = occupant
             victim_register = register
@@ -5895,8 +5897,9 @@ def _allocate_block(
         ):
             _free_register(state, argument, register, " (no uses)")
 
+    state.unread_first.clear()
     if "unread-out-first" in ctx.experiments:
-        _turn_out_unread(state, block)
+        _unread_first(state, block)
 
     operations = block.operations
     num_operations = len(operations)
@@ -5953,9 +5956,10 @@ def _block_demand(
     return max(peak, len(live))
 
 
-def _turn_out_unread(state: RegAllocState, block: Block) -> None:
-    """Turn out, at the top of `block`, values that live through it unread,
-    as many as the block's own demand leaves no room for (unread-out-first).
+def _unread_first(state: RegAllocState, block: Block) -> None:
+    """Mark the values living through `block` unread as its first victims
+    where the block's own demand leaves no room for all of them
+    (unread-out-first, `RegAllocState.unread_first`).
 
     Instruction-level eviction weighs one step: a value with a stack copy
     costs only its restore, divided by the distance to it, while one without
@@ -5964,9 +5968,11 @@ def _turn_out_unread(state: RegAllocState, block: Block) -> None:
     block reads, one after another, each reloaded at its next read and
     turned out again; ECDH's inlined squaring reloaded its two limb pointers
     five times each while 17 values it never reads kept their registers.
-    One store and one restore after the block cost less. Values with a
-    recipe or a stack copy go first, then those needed latest. Blocks in
-    loops are left to the loop-entry rules."""
+    One store and one restore after the block cost less. Among the marked
+    values the usual cost decides, and only evictions the block needs
+    happen, where it needs them: turning the excess out at the top changed
+    which values Shootout's matrix kept for its loop nest, and its copies.
+    Blocks in loops are left to the loop-entry rules."""
     ctx = state.ctx
     # Inside a loop, the loop-entry rules have decided what stays in memory
     # for the whole loop; turning out at a block's top on every round
@@ -5997,16 +6003,7 @@ def _turn_out_unread(state: RegAllocState, block: Block) -> None:
         excess = demand + len(unread) - len(bank.registers)
         if excess <= 0:
             continue
-        unread.sort(
-            key=lambda value: (
-                not _is_rematerializable(value),
-                value not in state.in_memory,
-                -_next_use_distance(state.next_uses, value),
-            )
-        )
-        top = _top_of(block)
-        for value in unread[:excess]:
-            _spill_value(state, value, top, " (unread in a full block)")
+        state.unread_first.update(unread)
 
 
 def _seed_state(
