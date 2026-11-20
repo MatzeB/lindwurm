@@ -306,8 +306,27 @@ def _cmp(block: Block, pred: Predicate, lhs: Value, rhs: Value) -> Value:
     return _emit(block, ops.I_ICmp, lhs, rhs, typ=I1, pred=pred)
 
 
-def _select(block: Block, cond: Value, yes: Value, no: Value) -> Value:
-    return _emit(block, ops.I_Select, cond, yes, no)
+def _select(
+    block: Block,
+    cond: Value,
+    yes: Value,
+    no: Value,
+    hints: ops.SelectProperties | None = None,
+) -> Value:
+    """A word select; `hints` are those of the wide select it is a part of,
+    which describe the same condition."""
+    if hints is None:
+        return _emit(block, ops.I_Select, cond, yes, no)
+    return _emit(
+        block,
+        ops.I_Select,
+        cond,
+        yes,
+        no,
+        probabilities=hints.probabilities,
+        unpredictable=hints.unpredictable,
+        profiled=hints.profiled,
+    )
 
 
 def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
@@ -815,10 +834,11 @@ def _rewrite(
         result = _compare(operation, *inputs)
     elif name is ops.I_Select:
         cond, yes, no = inputs
+        hints = operation.props(ops.SelectProperties)
         result = _join(
             operation,
             [
-                _select(block, cond, a, b)
+                _select(block, cond, a, b, hints)
                 for a, b in zip(
                     _parts(block, yes),
                     _parts(block, no),

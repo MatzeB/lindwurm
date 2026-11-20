@@ -936,7 +936,11 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
             emit(block, ops.I_ExtractValue, member, (side,), indices=(index,))
             for side in (chosen, other)
         ]
-        picked = emit(block, ops.I_Select, member, (condition, *sides))
+        # Each member's select is a piece of this one: its probabilities,
+        # mark and flags describe the same condition.
+        picked = emit(
+            block, ops.I_Select, member, (condition, *sides), source=operation
+        )
         result = emit(block, ops.I_InsertValue, typ, (result, picked), indices=(index,))
     assert isinstance(result, Operation)
     replace_pure(operation, result)

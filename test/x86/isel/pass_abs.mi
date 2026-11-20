@@ -11,7 +11,7 @@ func @abs {
     %1:i32 = g.iconst [0]
     %neg:i32 = g.sub %1, %x
     %lt:i32<i1> = g.icmp [pred=$g.slt] %x, %1
-    %result:i32 = g.select %lt, %neg, %x
+    %result:i32 = g.select [probabilities=(0x30000000, 0x50000000)] %lt, %neg, %x
     g.return
     > ^exit %0, %result
   ^exit(%2:state, %3:i32[x.rax]):
@@ -21,7 +21,7 @@ func @abs {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign, probabilities=(0x30000000, 0x50000000)] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):

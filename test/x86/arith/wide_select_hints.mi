@@ -1,0 +1,31 @@
+// RUN: --run-pass=isel.wide_integers.lower_wide_integers
+// The word selects of a split i128 select keep its probabilities and
+// profiled mark: both pick on the same condition.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @pick(i1, i128, i128)
+}
+g = import generic
+func @pick {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i128>, %y:llvm<i128>):
+    %r:llvm<i128> = g.select [profiled=true, probabilities=(0x73333333, 0x0ccccccd)] %c, %x, %y
+    g.return
+    > ^abi_exit %0, %r
+  ^abi_exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// func @pick {
+//   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i128>, %y:llvm<i128>):
+//     %1:llvm<i64> = g.extract_integer [indices=(0)] %x
+//     %2:llvm<i64> = g.extract_integer [indices=(0)] %y
+//     %3:llvm<i64> = g.select [profiled=true, probabilities=(0x73333333, 0x0ccccccd)] %c, %1, %2
+//     %4:llvm<i64> = g.extract_integer [indices=(1)] %x
+//     %5:llvm<i64> = g.extract_integer [indices=(1)] %y
+//     %6:llvm<i64> = g.select [profiled=true, probabilities=(0x73333333, 0x0ccccccd)] %c, %4, %5
+//     %r:llvm<i128> = g.join_integers %3, %6
+//     g.return
+//     > ^abi_exit %0, %r
+//   ^abi_exit(%7:state, %8:llvm<i128>):
+// }
+// ```

@@ -769,7 +769,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             name="clobbers", python_type="RegisterUnits", field_spec=None
         )
         properties.append(property)
-    if iname(instance) in SELECT_HINTS:
+    if instance.get("!name") in SELECT_HINTS:
         properties.extend(SELECT_HINT_PROPERTIES)
 
     return OperandInfo(

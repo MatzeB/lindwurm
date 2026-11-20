@@ -35,7 +35,7 @@ literally, and a failed check leaves the file an update would write.
   @@ -22,7 +22,7 @@
    //     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
    //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
-   //     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
+   //     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign, probabilities=(0x30000000, 0x50000000)] %9:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
   -//     x.RET32
   +//     x.RET64
    //     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
