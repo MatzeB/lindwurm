@@ -46,6 +46,34 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 03:55 UTC — folly hash with farmhash.cpp compiled (686d5011)
+
+The folly suite with FarmHash's `farmhash.cpp` compiled by each
+configuration instead of linked prebuilt (compilerbench `be4cac6`, branch
+`claude_3_folly_aesni`), llparse `686d5011` (main, with AES-NI and `lddqu`
+selection), LLVM 23.1.0, DynamoRIO counts of the whole process, no timing.
+
+| hash workload | llpc Ir | llc Ir | llc / llpc |
+|---|---:|---:|---:|
+| hash-test (native) | 488M | 470M | 0.96 |
+| hash-train (native) | 3.21G | 3.11G | 0.97 |
+| hash-ref (native) | 12.0G | 11.7G | 0.97 |
+| hash-ref (x86-64-v3) | 12.1G | 11.7G | 0.97 |
+
+- `--march native` (Intel laptop): all 24 workloads build with llpc and llc
+  and match their references; all 24 together 79.3G against 79.5G. Only
+  hash changed. Its static code is 7,595 instructions and 520 `(%rsp)`
+  accesses with llpc, 7,232 and 377 with llc.
+- llpc's `farmhash.s` has the four `aesimc` of `farmhashsu`, as llc's does.
+  No kernel runs that variant. Instead, folly's `farmhash_test.cpp` (built
+  by clang 21, `-march=native`) was linked against each compiler's
+  `farmhash` object: all nine variants, `farmhashsu` included, match their
+  known answers with llpc and with llc.
+- `--march znver4`: hash compiles and links with llpc (four `aesimc`); the
+  laptop has no AVX-512, so both compilers' programs stop with SIGILL.
+- `--march x86-64-v3`: no AES-NI, no `aesimc`; hash passes with both.
+- Report: `~/bench_reports_keep/claude3_folly_aesni/report.md`.
+
 ## 2026-11-20 03:17 UTC — folly suite complete with llpc (d553f64f)
 
 The folly suite again (compilerbench `d0cff0b`, `claude_3_folly_pclmul`),

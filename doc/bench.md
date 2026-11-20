@@ -885,9 +885,11 @@ compiles and the reference regeneration.
   besides the SSE4.2 `crc32` intrinsics. Its CRC units carry `-mpclmul` in
   their compile commands, as folly's own build gives them: folly picks the
   hardware path at run time by SSE4.2 alone, and `--march x86-64-v3` does
-  not imply pclmul, so clang would reject the intrinsics. FarmHash's
-  `farmhash.cpp` uses AES-NI's `aesimc` and is linked prebuilt instead of
-  compiled.
+  not imply pclmul, so clang would reject the intrinsics. The hash
+  program compiles FarmHash's `farmhash.cpp`, whose variant for AES-NI
+  targets uses `aesimc`. No kernel runs that variant: the kernels call the
+  portable `Fingerprint64`, and FarmHash's `Hash32` prefers its SSE4.1
+  variant. folly's `farmhash_test.cpp` checks it against known answers.
 
 ```sh
 python scripts/bench.py --external-flake folly=~/dev/compilerbench/dcperf/folly \
