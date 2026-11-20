@@ -391,7 +391,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 ## External suites
 
 The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl`, `cpython`,
-`noncommercial/doom` and `noncommercial/quake2`, directories of the one
+`dcperf/folly`, `noncommercial/doom` and `noncommercial/quake2`, directories
+of the one
 repository `~/dev/compilerbench`, are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
@@ -850,6 +851,48 @@ This suite is **explicit opt-in only**, outside default and full rounds.
 Compiler-coverage failures, reduced LLVM inputs and unavailable comparisons
 are reported explicitly; failed units must not be replaced to obtain counts.
 Frozen compiler identities and results belong in `doc/benchmark_log.md`.
+
+### folly's datacenter-tax kernels (C++)
+
+`~/dev/compilerbench/dcperf/folly` takes the library kernels DCPerf's
+WDLBench measures, as six fixed-work drivers: F14 hash tables, byte and
+integer hashes, CRC-32C/CRC-32, varints and GroupVarint, `folly::to<>`
+conversions with their exceptions, and IOBuf chains, cursors and queues.
+It is the first C++ external suite, and the first whose programs link
+prebuilt shared libraries. Its README has the pins, the units each program
+compiles and the reference regeneration.
+
+- **What is compared.** Each program compiles its driver and the folly units
+  of its hot code; nixpkgs' prebuilt `libfolly.so` (GCC 15.3, glibc 2.42,
+  the runtime bench.py's clang++ links) and folly's dependencies provide the
+  rest, the same in every configuration. Instruction counts therefore include
+  that shared code unchanged on both sides.
+- **Linking.** The sources package keeps the link stanzas of CMake's
+  `build.ninja`. Their `LINK_LIBRARIES` name the shared libraries by absolute
+  store path with an `-Wl,-rpath`, which the harness passes through
+  unchanged; no harness change was needed for C++.
+- **Recording include directories.** Nix's compiler wrapper adds the include
+  directories of a derivation's `buildInputs` itself, and CMake then omits
+  them from `compile_commands.json` as implicit. The sources derivation
+  clears `NIX_CFLAGS_COMPILE` before configuring, so that the recorded
+  commands name every directory bench.py's own clang needs. A new suite with
+  `buildInputs` needs the same.
+- **Native reference builds.** The wrapper also drops `-march=native` unless
+  `NIX_ENFORCE_NO_NATIVE=0`; the suite's regeneration sets it, so that its
+  host-CPU cross-check compiles the SSE4.2 paths that bench.py's `--march
+  native` builds.
+- **Target intrinsics.** The checksum program needs `llvm.x86.pclmulqdq`
+  besides the SSE4.2 `crc32` intrinsics; FarmHash's `farmhash.cpp` uses
+  AES-NI's `aesimc` and is linked prebuilt instead of compiled.
+
+```sh
+python scripts/bench.py --external-flake folly=~/dev/compilerbench/dcperf/folly \
+  -c llpc -c llc --march native -e '' --profile --profiler dynamorio
+```
+
+This suite is **explicit opt-in only**, outside default and full rounds.
+Results and the compiler identities they measure belong in
+`doc/benchmark_log.md`.
 
 ### Doom playing the shareware demos
 

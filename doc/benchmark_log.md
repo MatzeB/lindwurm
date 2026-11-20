@@ -46,6 +46,35 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 01:59 UTC — folly suite, first llpc and llc counts (88f92157)
+
+First run of the new C++ external suite `dcperf/folly` (compilerbench
+`e9fe8ed`, branch `claude_3_dcperf_survey`), llparse `88f92157` (main, with
+the SSE4.2 crc32 selection), LLVM 23.1.0, `--march native` on the Intel
+laptop, DynamoRIO counts, no timing. Counts are of the whole process,
+including nixpkgs' prebuilt libfolly, libstdc++ and libc, which are the same
+for both compilers.
+
+| Workload | llpc Ir | llc Ir | llc / llpc |
+|---|---:|---:|---:|
+| f14-ref | 10.6G | 10.8G | 1.03 |
+| hash-ref | 12.1G | 11.7G | 0.97 |
+| checksum-ref | BUILD | 880M | — |
+| varint-ref | 6.29G | 6.28G | 1.00 |
+| conv-ref | 19.9G | 20.1G | 1.01 |
+| iobuf-ref | 8.99G | 9.04G | 1.01 |
+
+- All 18 measured workloads (test, train, ref per program) build with llc and
+  match their references; with llpc 15 do. checksum's four CRC units stop at
+  `llvm.x86.pclmulqdq`, which the backend does not select; its `crc32`
+  intrinsics select. test and train ratios are within 0.01 of ref's.
+- Static code: llpc emits 8–13 % more instructions than llc for every
+  program and 1.35–2.35 times the `(%rsp)` accesses (f14: 1,920 against
+  1,346; varint: 355 against 164; conv: 1,517 against 747; iobuf: 2,021
+  against 861).
+- hash is the one loss: 3 % more instructions than llc.
+- Report: `~/bench_reports_keep/claude3_folly_suite/report.md`.
+
 ## 2026-11-20 01:17 UTC — bzip2: branchless search explains the cycle win (049552da)
 
 Analysis of retained frozen 049552da versus LLVM 23.1.0 llc -O3 on the
