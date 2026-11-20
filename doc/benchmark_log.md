@@ -46,6 +46,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 02:47 UTC — gobmk plain and cpython unpack-tuple PGO behind llc (049552da)
+
+Investigation of two cases from the frozen all-suite round (entries
+below), on branch `fable52_gobmk_unpack`. Report:
+`~/bench_reports_keep/fable52_gobmk_unpack/report.md`.
+
+**Method.**
+- DynamoRIO counts per function and instruction.
+- Events and cycles are screen grade: `perf stat`, user-space `cpu_core`,
+  CPU 6, `nice -n 19`, outside timing windows, medians of 3–7
+  interleaved rounds.
+- Hand edits of llpc's assembly are relinked; the unchanged relinks are
+  byte-identical, and outputs were checked.
+
+**gobmk train, plain (1.024–1.047 cycles at 0.977–0.985 Ir).** The gap is
+in the front end, not mispredicts or cmov. train.arb on CPU 6:
+
+| event | llpc | llc |
+|---|---|---|
+| cycles | 11.93G | 11.58G |
+| `icache_data.stalls` | 624M | 433M |
+| taken branches | 2.068G | 1.999G |
+| branch misses | 186.3M | 183.7M |
+| executed cmov (DynamoRIO) | 96.1M | 85.1M |
+
+Code footprint:
+- Executed code: 67.9 GB against 63.2 GB (4.09 against 3.72 bytes per
+  instruction).
+- Lines run at least 1e5 times: 1367 against 1184.
+- Stack `mov`s: +1.04G, `push`/`pop`: −1.05G.
+- `lea sym(%rip)`: +168M.
+
+PGO+ThinLTO: the stall gap is 563M against 513M, and cycles are 0.997.
+
+| change (arb, CPU 6) | cycles | taken branches |
+|---|---|---|
+| `matchpat_loop` latch moved in front of its header (hand edit) | −0.55% | −34M |
+| `--x86-stack-argument-homes` | −0.5% (Ir −0.6%) | |
+| `--tail-duplication=0 --early-tail-duplication=0` | +1.2% | |
+
+**cpython unpack-tuple, PGO+ThinLTO (1.2475 cycles at 1.016 Ir).**
+`_PyEval_EvalFrameDefault` takes 1048M branches against llc's 650M. The
+pinned profile gives the hot arms 64–68%, below the layout's 4:1
+outlining bias, so the `STORE_FAST` pair's decref arm and the tuple
+unpack's incref arms stay on the hot path.
+
+| binary (CPU 6, 7 rounds) | cycles / llc | taken branches |
+|---|---|---|
+| llpc | 1.300 | 1103M |
+| decref arm out of line | 1.213 | 903M |
+| unpack arms flipped | 1.047 | 903M |
+| both | 1.023 | 703M |
+| llc | 1.000 | 697M |
+
+
 ## 2026-11-20 01:59 UTC — folly suite, first llpc and llc counts (88f92157)
 
 First run of the new C++ external suite `dcperf/folly` (compilerbench
