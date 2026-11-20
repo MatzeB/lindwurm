@@ -391,7 +391,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 ## External suites
 
 The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl`, `cpython`,
-`dcperf/folly`, `noncommercial/doom` and `noncommercial/quake2`, directories
+`dcperf/folly`, `dcperf/lz4_snappy`, `noncommercial/doom` and
+`noncommercial/quake2`, directories
 of the one
 repository `~/dev/compilerbench`, are
 **not part of default or full benchmark rounds**. Run them only when the user
@@ -775,6 +776,44 @@ defaults. Regenerate references only with `nix develop -c scripts/regen-referenc
 with clang/GCC agreement, independent hashes and system-xz stream checks.
 For instruction counts without timing, use
 `-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+### lz4 and snappy on the shared compression corpora
+
+`~/dev/compilerbench/dcperf/lz4_snappy` packages the two fast compressors of
+DCPerf's FeedSim services and lzbench: nixpkgs' lz4 1.10.0 and snappy 1.2.2
+sources, compiled directly into two programs, `lz4_bench` (C) and
+`snappy_bench` (C++), over the corpus derivation of zstd and zlib, so the
+ratios are comparable. Its README records the pins, licenses and workloads.
+
+- **Workloads.** `lz4-test`, `lz4-train` and `lz4-ref` cover lz4's fast
+  mode with acceleration, its default level and HC levels 9 and 12, as one
+  block (`LZ4_decompress_safe`) and as the command line's frame, decoded
+  whole and in 64 KiB pieces. `snappy-test`, `snappy-train` and
+  `snappy-ref` cover snappy's levels 1 and 2, uncompressed flat and into
+  64 KiB iovecs. `pgo-train-lz4` and `pgo-train-snappy` are the `--pgo`
+  training workloads over a part of the corpus, skipped otherwise.
+- **Target features.** snappy's `config.h` comes from the compiler's
+  predefined macros instead of CMake probes, so `-march` decides as it does
+  for every other unit: SSSE3 `pshufb`, SSE4.2 `crc32`, BMI2 `bzhi` and
+  AVX `lddqu` where the target has them. With SSE4.2, snappy hashes with
+  `crc32` and writes different bytes; the references are of that kind and
+  hold for x86-64-v2 and newer targets, not for plain x86-64.
+- **Inline assembly.** `snappy.cc` is compiled with
+  `-U__GCC_ASM_FLAG_OUTPUTS__`, which turns its flag-output tag decoder
+  (`=@ccz`) into snappy's plain C fallback for every configuration; the
+  backend has no flag outputs. Its `testl`/`cmovzq` and empty `asm`
+  statements stay.
+- **Independent checks.** The references are regenerated with
+  `nix develop -c scripts/regen-references`: clang and GCC for x86-64-v2
+  and clang for the host CPU must agree, every compressed result must
+  decode with Python's lz4 and python-snappy (cramjam's Rust snappy), every
+  lz4 frame must equal the lz4 command line's output, and every XXH64 that
+  of `xxhsum`.
+
+```sh
+python scripts/bench.py --external-flake lz4_snappy=~/dev/compilerbench/dcperf/lz4_snappy \
+  -c llpc -c llc -e '' --profile --profiler dynamorio
+```
 
 ### OpenSSL portable libcrypto on the shared corpora
 
