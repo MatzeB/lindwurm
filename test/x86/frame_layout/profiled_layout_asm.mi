@@ -1,23 +1,27 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Joins under profile data (doc/block_layout.md, "Joins and profile data"):
-// a function with a `function_entry_count` is `profiled`, and its layout
-// breaks CFG order at LLVM's ProfileLikelyProb, 51%, where one without
-// takes 4:1. Both diamonds take their common arm 64% of the time: the
-// profiled one falls through it into the join and moves the other arm
-// out of line; the static one keeps both arms in line, the common one next
-// to the join. A triangle under profile data needs 68%, since its arm
-// needs a jump back once outlined: it stays in line at 64% and moves out
-// at 75%, which without a profile stays in line too. A triangle joining at
-// its loop's latch keeps 4:1 where the arm runs more often than the loop
-// is entered: at 75% and a hundred iterations per entry, its arm stays in
-// the loop, and either way takes one branch per iteration. At two
-// iterations per entry it moves out of the loop, which is then entered by
-// falling through.
+// a function with a `function_entry_count` above 0 is `profiled`, and a
+// branch whose probabilities are its own `!prof` weights is
+// `profiled=true`. Where both hold, layout breaks CFG order at LLVM's
+// ProfileLikelyProb, 51%, where it otherwise takes 4:1. Both diamonds
+// take their common arm 64% of the time: the profiled one falls through it
+// into the join and moves the other arm out of line; the static one keeps
+// both arms in line, the common one next to the join. So does the
+// unweighted one, a profiled function's diamond whose branch training
+// never reached: its 62.5% is the static estimate. A triangle under
+// profile data needs 68%, since its arm needs a jump back once outlined:
+// it stays in line at 64% and moves out at 75%, which without a profile
+// stays in line too. A triangle joining at its loop's latch keeps 4:1
+// where the arm runs more often than the loop is entered: at 75% and a
+// hundred iterations per entry, its arm stays in the loop, and either way
+// takes one branch per iteration. At two iterations per entry it moves out
+// of the loop, which is then entered by falling through.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @diamond_profiled(i32, ptr)
 declare void @diamond_static(i32, ptr)
+declare void @diamond_unweighted(i32, ptr)
 declare void @triangle_profiled_64(i32, ptr)
 declare void @triangle_profiled_75(i32, ptr)
 declare void @triangle_static_75(i32, ptr)
@@ -33,7 +37,7 @@ func @diamond_profiled profiled {
     %2:llvm<i32> = g.iconst [1]
     %3:llvm<i32> = g.iconst [2]
     %g:llvm<ptr> = g.global [@g]
-    g.br [probabilities=(0x2e147ae1, 0x51eb851f)] %c
+    g.br [probabilities=(0x2e147ae1, 0x51eb851f), profiled=true] %c
     > ^rare %0
     > ^common %0
   ^rare(%4:state):
@@ -80,7 +84,7 @@ func @diamond_static {
     %2:llvm<i32> = g.iconst [1]
     %3:llvm<i32> = g.iconst [2]
     %g:llvm<ptr> = g.global [@g]
-    g.br [probabilities=(0x2e147ae1, 0x51eb851f)] %c
+    g.br [probabilities=(0x2e147ae1, 0x51eb851f), profiled=true] %c
     > ^rare %0
     > ^common %0
   ^rare(%4:state):
@@ -119,13 +123,59 @@ func @diamond_static {
 // 	jmp	g@PLT
 // 	.cfi_endproc
 // ```
+func @diamond_unweighted profiled {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    %g:llvm<ptr> = g.global [@g]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^rare %0
+    > ^common %0
+  ^rare(%4:state):
+    %5:state = g.store %2, %p, %4
+    g.br
+    > ^join %5
+  ^common(%6:state):
+    %7:state = g.store %3, %p, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %g, %p, %8
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %g, %p, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// diamond_unweighted:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	testl	%edi, %edi
+// 	jne	.LBB2_2
+// 	movl	$1, (%rsi)
+// 	jmp	.LBB2_3
+// .LBB2_2:
+// 	movl	$2, (%rsi)
+// .LBB2_3:
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	(%rsp), %rdi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	g@PLT
+// 	.cfi_endproc
+// ```
 func @triangle_profiled_64 profiled {
   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [1]
     %g:llvm<ptr> = g.global [@g]
-    g.br [probabilities=(0x2e147ae1, 0x51eb851f)] %c
+    g.br [probabilities=(0x2e147ae1, 0x51eb851f), profiled=true] %c
     > ^arm %0
     > ^join %0
   ^arm(%3:state):
@@ -145,9 +195,9 @@ func @triangle_profiled_64 profiled {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testl	%edi, %edi
-// 	jne	.LBB2_2
+// 	jne	.LBB3_2
 // 	movl	$1, (%rsi)
-// .LBB2_2:
+// .LBB3_2:
 // 	movq	%rsi, %rdi
 // 	movq	%rsi, (%rsp)
 // 	callq	g@PLT
@@ -163,7 +213,7 @@ func @triangle_profiled_75 profiled {
     %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [1]
     %g:llvm<ptr> = g.global [@g]
-    g.br [probabilities=(0x20000000, 0x60000000)] %c
+    g.br [probabilities=(0x20000000, 0x60000000), profiled=true] %c
     > ^arm %0
     > ^join %0
   ^arm(%3:state):
@@ -183,8 +233,8 @@ func @triangle_profiled_75 profiled {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testl	%edi, %edi
-// 	je	.LBB3_2
-// .LBB3_1:
+// 	je	.LBB4_2
+// .LBB4_1:
 // 	movq	%rsi, %rdi
 // 	movq	%rsi, (%rsp)
 // 	callq	g@PLT
@@ -192,10 +242,10 @@ func @triangle_profiled_75 profiled {
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	jmp	g@PLT
-// .LBB3_2:
+// .LBB4_2:
 // 	.cfi_def_cfa_offset 16
 // 	movl	$1, (%rsi)
-// 	jmp	.LBB3_1
+// 	jmp	.LBB4_1
 // 	.cfi_endproc
 // ```
 func @triangle_static_75 {
@@ -204,7 +254,7 @@ func @triangle_static_75 {
     %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [1]
     %g:llvm<ptr> = g.global [@g]
-    g.br [probabilities=(0x20000000, 0x60000000)] %c
+    g.br [probabilities=(0x20000000, 0x60000000), profiled=true] %c
     > ^arm %0
     > ^join %0
   ^arm(%3:state):
@@ -224,9 +274,9 @@ func @triangle_static_75 {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testl	%edi, %edi
-// 	jne	.LBB4_2
+// 	jne	.LBB5_2
 // 	movl	$1, (%rsi)
-// .LBB4_2:
+// .LBB5_2:
 // 	movq	%rsi, %rdi
 // 	movq	%rsi, (%rsp)
 // 	callq	g@PLT
@@ -248,7 +298,7 @@ func @latch_profiled_75 profiled {
     %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
     %v:llvm<i64>, %5:state = g.load %scevgep1, %4
     %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %1
-    g.br [probabilities=(0x60000000, 0x20000000)] %c
+    g.br [probabilities=(0x60000000, 0x20000000), profiled=true] %c
     > ^latch %5
     > ^arm %5
   ^arm(%6:state):
@@ -260,7 +310,7 @@ func @latch_profiled_75 profiled {
   ^latch(%8:state):
     %i.next:llvm<i64> = g.add %i, %3
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
-    g.br [probabilities=(0x01446f86, 0x7ebb907a)] %done
+    g.br [probabilities=(0x01446f86, 0x7ebb907a), profiled=true] %done
     > ^exit %8
     > ^loop %8, %i.next
   ^exit(%9:state):
@@ -272,18 +322,18 @@ func @latch_profiled_75 profiled {
 // latch_profiled_75:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	jmp	.LBB5_2
+// 	jmp	.LBB6_2
 // 	.p2align	5
-// .LBB5_1:
+// .LBB6_1:
 // 	incq	%rax
 // 	cmpq	%rax, %rsi
-// 	je	.LBB5_4
-// .LBB5_2:
+// 	je	.LBB6_4
+// .LBB6_2:
 // 	cmpq	$0, (%rdi,%rax,8)
-// 	je	.LBB5_1
+// 	je	.LBB6_1
 // 	movq	$1, (%rdi,%rax,8)
-// 	jmp	.LBB5_1
-// .LBB5_4:
+// 	jmp	.LBB6_1
+// .LBB6_4:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -299,7 +349,7 @@ func @latch_short_profiled_75 profiled {
     %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
     %v:llvm<i64>, %5:state = g.load %scevgep1, %4
     %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %1
-    g.br [probabilities=(0x60000000, 0x20000000)] %c
+    g.br [probabilities=(0x60000000, 0x20000000), profiled=true] %c
     > ^latch %5
     > ^arm %5
   ^arm(%6:state):
@@ -311,7 +361,7 @@ func @latch_short_profiled_75 profiled {
   ^latch(%8:state):
     %i.next:llvm<i64> = g.add %i, %3
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
-    g.br [probabilities=(0x40000000, 0x40000000)] %done
+    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %done
     > ^exit %8
     > ^loop %8, %i.next
   ^exit(%9:state):
@@ -323,19 +373,19 @@ func @latch_short_profiled_75 profiled {
 // latch_short_profiled_75:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// .LBB6_1:
+// .LBB7_1:
 // 	cmpq	$0, (%rdi,%rax,8)
-// 	jne	.LBB6_3
-// .LBB6_2:
+// 	jne	.LBB7_3
+// .LBB7_2:
 // 	incq	%rax
 // 	cmpq	%rax, %rsi
-// 	je	.LBB6_4
-// 	jmp	.LBB6_1
+// 	je	.LBB7_4
+// 	jmp	.LBB7_1
 // 	.p2align	4
-// .LBB6_3:
+// .LBB7_3:
 // 	movq	$1, (%rdi,%rax,8)
-// 	jmp	.LBB6_2
-// .LBB6_4:
+// 	jmp	.LBB7_2
+// .LBB7_4:
 // 	retq
 // 	.cfi_endproc
 // ```

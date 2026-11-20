@@ -696,6 +696,10 @@ def _check_successor_probabilities(ctx: MIVerifyContext, block: Block) -> None:
         else None
     )
     if probabilities is None:
+        if isinstance(properties, MIBlockProperties) and (
+            properties.profiled_probabilities
+        ):
+            ctx.error("Profiled mark without successor probabilities")
         return
     if len(probabilities) != len(block.outs) or len(probabilities) < 2:
         ctx.error(

@@ -621,6 +621,14 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         # As llvm2mir makes them: nothing to say beyond the type.
         return MIOperationProperties()
     probabilities = values.pop("probabilities", None)
+    # A terminator's `profiled` marks its probabilities; a select's is a field.
+    profiled = (
+        values.pop("profiled", False)
+        if name is not ops.I_Select and name.has_trait(TERMINATOR)
+        else False
+    )
+    if type(profiled) is not bool or (profiled and probabilities is None):
+        raise parse.fail("'profiled=true' requires probabilities")
     if isinstance(name, MIOperationName) and issubclass(
         name.properties_type, CallProperties
     ):
@@ -668,7 +676,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             assert isinstance(properties, ops.SelectProperties)
             properties.probabilities = probabilities
         elif name.has_trait(TERMINATOR):
-            set_successor_probabilities(block, probabilities)
+            set_successor_probabilities(block, probabilities, profiled)
         else:
             raise parse.fail("probabilities require a terminator or g.select")
     return properties

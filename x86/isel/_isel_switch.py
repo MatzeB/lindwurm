@@ -11,7 +11,7 @@ from ir.ir import Block, Operation, Value
 from isel import matchers as g
 from isel.isel import isel_block
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
-from mir.mifunction import set_successor_probabilities, successor_probabilities
+from mir.mifunction import copy_successor_probabilities
 from mir.mioperation import add_mi_operand, new_mi_operation
 from mir.mistate import type_state
 
@@ -81,7 +81,7 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
     add_reg_res(add, op.RES_EFLAGS)
     op = insn.I_JMP64r
     jump = new_mi_operation(op, block)
-    set_successor_probabilities(block, successor_probabilities(source))
+    copy_successor_probabilities(source, block)
     add_reg_op(jump, op.OP_dst, target)
     for edge in source.outs:
         isel._isel_jumptarget(

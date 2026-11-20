@@ -438,7 +438,16 @@ def _parse_successor_probabilities(
     if not parse.maybe_name("probabilities"):
         raise parse.fail("expected 'probabilities=(...)' after the properties")
     parse.expect(EQUAL)
-    set_successor_probabilities(block, parse.successor_probabilities())
+    probabilities = parse.successor_probabilities()
+    profiled = False
+    if parse.maybe(COMMA):
+        if not parse.maybe_name("profiled"):
+            raise parse.fail("expected 'profiled=true' after the probabilities")
+        parse.expect(EQUAL)
+        if not parse.maybe_name("true"):
+            raise parse.fail("expected 'profiled=true' after the probabilities")
+        profiled = True
+    set_successor_probabilities(block, probabilities, profiled)
 
 
 def _parse_trap(parse: Parser) -> TrapProperties:

@@ -166,14 +166,24 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
   probabilities. MIR text retains the existing spelling last in the
   terminator's brackets,
   `x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)]`
-  (doc/mir_syntax.md). `successor_probabilities(block)` in
+  (doc/mir_syntax.md). Probabilities that are the branch's own `!prof`
+  weights, measured or `__builtin_expect`'s, are marked as such
+  (`profiled_probabilities`, `profiled=true` after them in MIR text); a
+  branch PGO left without weights or one marked `!"unknown"` has the
+  estimate and no mark. Block layout takes profile odds only at marked
+  branches (doc/block_layout.md, "Joins and profile data").
+  `successor_probabilities(block)` in
   `mir/mifunction.py` reads them directly; the verifier diagnoses a tuple
   that does not match its outgoing edges. Edge slots are what CFG edits
   preserve: critical edge splitting keeps the slot
   of the split edge, block layout retargets edges in place, and a pass that
   splits a block (select lowering, masked memory, cmov conversion, branch
   condition splitting) moves the probabilities explicitly with the outgoing
-  edges. Shared suffix splits use `move_successor_probabilities()`. Late
+  edges. Shared suffix splits use `move_successor_probabilities()`, and
+  copies `copy_successor_probabilities()`; both carry the mark along. A
+  branch derived from a marked one (the parts of a split condition, the
+  tree of a lowered switch, a lowered select with its own weights) keeps
+  the mark; one a pass makes with weights of its own does not. Late
   combining rewrites arithmetic without replacing branch terminators. Return duplication replaces unconditional jumps with copies
   of single-successor returns or tail calls; conditional predecessor
   branches retain their terminators and ordered probability slots. Such
@@ -262,8 +272,8 @@ irreducible and closed cycles.
   approximate larger irreducible regions by LLVM's power iteration, with
   the `!irr_loop` header weights held fixed as LLVM holds them
   (analysis/README.md), and cap at 10^6.
-- Profile data beyond `!prof` branch weights: no `function_entry_count`,
-  no value profiles.
+- Profile data beyond `!prof` branch weights: `function_entry_count` only
+  as whether it is above 0 (`PROFILED`), no value profiles.
 - `MachineBlockPlacement`'s probability thresholds other than the hot edge:
   our layout has its own rules (doc/block_layout.md).
 

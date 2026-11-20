@@ -297,7 +297,12 @@ def _lower(
             destination, (state, value) if destination is merge else (state,)
         )
     # What llvm2mir found for a branch on the select's condition.
-    set_successor_probabilities(block, g.select_probabilities(select))
+    probabilities = g.select_probabilities(select)
+    set_successor_probabilities(
+        block,
+        probabilities,
+        probabilities is not None and select.props(ops.SelectProperties).profiled,
+    )
     replace_uses_with(select.results[0], result)
     name = ctx.function.value_names.pop(select.results[0], None)
     if name is not None:

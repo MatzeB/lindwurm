@@ -335,9 +335,10 @@ requires `edge × (1 − T) > other × T`):
 | function | join | branch | `T` | odds |
 |---|---|---|---|---|
 | without profile | any | any | 80% (`StaticLikelyProb`) | 4 : 1 |
-| profiled | a latch, the arm run more often than the loop is entered | any | 80% | 4 : 1 |
-| profiled | other | to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
-| profiled | other | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
+| profiled | any | without weights | 80% | 4 : 1 |
+| profiled | a latch, the arm run more often than the loop is entered | weighted | 80% | 4 : 1 |
+| profiled | other | weighted, to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
+| profiled | other | weighted, any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
 
 A profiled function is one whose LLVM function carries a
 `function_entry_count` above 0, which llvm2mir records as the `PROFILED`
@@ -346,8 +347,19 @@ keeps it. LLVM's `Function::hasProfileData()` also accepts a count of 0,
 but that is a function training never entered: PGO leaves its branches
 without weights, and the 51% would act on the static estimate, the guesses
 the 80% is there for. The path a workload takes only outside training
-(a dictionary mode, an error path) keeps the static odds that way. A branch to a triangle is one with two
-targets of which one is a successor of the other.
+(a dictionary mode, an error path) keeps the static odds that way.
+
+The same holds within a profiled function, branch by branch. PGO
+annotates only the branches training reached; one it never reached, or
+one a later pass built without weights (`!{!"unknown", !"pass"}`), has
+the static estimate too. A weighted branch is one whose probabilities are
+its own `!prof` weights (`profiled=true` beside them in MIR,
+doc/branch_probability.md, "Where they live"), and only it gets the
+profile odds. LLVM decides by the function alone. Weights that a pass
+copied onto another branch, as loop peeling does, still look measured.
+
+A branch to a triangle is one with two targets of which one is a
+successor of the other.
 
 The 80% guards against the static estimate: its probabilities are guesses
 (doc/branch_probability.md), and a wrong guess at 70% would cost the

@@ -43,6 +43,7 @@ from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_v
 from mir.mifunction import (
     MIFunction,
     get_value_name,
+    has_profiled_probabilities,
     set_successor_probabilities,
     set_value_name,
     successor_probabilities,
@@ -513,6 +514,7 @@ def _split(
     # The edge every part can leave by, and the one only the last part takes.
     early, last = (not_taken, taken) if is_and else (taken, not_taken)
     probabilities = successor_probabilities(block)
+    profiled = has_profiled_probabilities(block)
 
     def unique(stem: str) -> str:
         name = stem
@@ -587,6 +589,7 @@ def _split(
             set_successor_probabilities(
                 source,
                 _part_probabilities(probabilities, is_and, position, len(leaves)),
+                profiled,
             )
     position = function.blocks.index(block) + 1
     function.blocks[position:position] = tests

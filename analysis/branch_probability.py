@@ -422,10 +422,13 @@ def compute_successor_probabilities[NodeT](
     successors: Callable[[NodeT], Iterable[NodeT]],
     facts: BranchFacts[NodeT],
     loop_info: LoopInfo[NodeT] | None = None,
+    weighted: set[NodeT] | None = None,
 ) -> dict[NodeT, tuple[int, ...]]:
     """Probabilities of every reachable node with several successors, one
     numerator over DENOMINATOR per successor slot. `loop_info` must
-    describe the same graph; it is computed when not given."""
+    describe the same graph; it is computed when not given. `weighted`, if
+    given, receives the nodes whose probabilities are their metadata
+    weights rather than the estimate."""
     _, postorder = pre_and_postorder((entry,), successors)
     succs = {node: tuple(successors(node)) for node in postorder}
     reached = set(postorder)
@@ -454,6 +457,8 @@ def compute_successor_probabilities[NodeT](
             if weights is not None and len(weights) == count
             else None
         )
+        if probabilities is not None and weighted is not None:
+            weighted.add(node)
         if probabilities is None:
             probabilities = estimate.estimated_probabilities(node, facts)
         if probabilities is None:

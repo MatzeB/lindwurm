@@ -96,6 +96,10 @@ class MIBlockProperties:
     block_address: str | None = None
     # One numerator over 2^31 per outgoing edge slot; None if unknown.
     successor_probabilities: tuple[int, ...] | None = None
+    # The probabilities are the branch's own `!prof` weights, from a profile
+    # or `__builtin_expect`, or follow from such weights where a pass split
+    # the branch; False for the static estimate. Only with probabilities.
+    profiled_probabilities: bool = False
     # How often a profile saw control enter the block as a header of an
     # irreducible loop, from LLVM's `!irr_loop`; None if it says nothing.
     # It stays with the block's start when the block is split.
@@ -164,10 +168,21 @@ def successor_probabilities(block: Block) -> tuple[int, ...] | None:
     return properties.successor_probabilities
 
 
+def has_profiled_probabilities(block: Block) -> bool:
+    """Whether the block's probabilities come from `!prof` weights rather
+    than from the static estimate."""
+    properties = block.properties
+    return (
+        isinstance(properties, MIBlockProperties) and properties.profiled_probabilities
+    )
+
+
 def set_successor_probabilities(
-    block: Block, probabilities: tuple[int, ...] | None
+    block: Block, probabilities: tuple[int, ...] | None, profiled: bool = False
 ) -> None:
-    """Record one probability per outgoing edge, or forget them with None."""
+    """Record one probability per outgoing edge, or forget them with None.
+    `profiled` says they come from `!prof` weights."""
+    assert probabilities is not None or not profiled
     properties = block.properties
     if properties is None:
         if probabilities is None:
@@ -176,11 +191,22 @@ def set_successor_probabilities(
         block.properties = properties
     assert isinstance(properties, MIBlockProperties)
     properties.successor_probabilities = probabilities
+    properties.profiled_probabilities = profiled
+
+
+def copy_successor_probabilities(source: Block, destination: Block) -> None:
+    """Give `destination` the probabilities of `source`, and their origin,
+    for outgoing edges in the same order."""
+    set_successor_probabilities(
+        destination,
+        successor_probabilities(source),
+        has_profiled_probabilities(source),
+    )
 
 
 def move_successor_probabilities(source: Block, destination: Block) -> None:
     """Move edge metadata along with all of a block's outgoing edges."""
-    set_successor_probabilities(destination, successor_probabilities(source))
+    copy_successor_probabilities(source, destination)
     set_successor_probabilities(source, None)
 
 

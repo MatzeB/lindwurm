@@ -131,15 +131,20 @@ from mir.mifunction import (
     FRAME_ADDRESS_TAKEN,
     PROFILED,
     MIFunction,
+    copy_successor_probabilities,
     is_landing_pad,
-    set_successor_probabilities,
-    successor_probabilities,
 )
 from mir.mifunction import (
     get_value_name as get_value_name,
 )
 from mir.mifunction import (
+    set_successor_probabilities as set_successor_probabilities,
+)
+from mir.mifunction import (
     set_value_name as set_value_name,
+)
+from mir.mifunction import (
+    successor_probabilities as successor_probabilities,
 )
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -2414,9 +2419,7 @@ def _isel_call(
         )
     if invoke:
         # Normal destination, then landing pad: the generic invoke's order.
-        set_successor_probabilities(
-            block, successor_probabilities(g.value_block(llvm_call))
-        )
+        copy_successor_probabilities(g.value_block(llvm_call), block)
     returned_types = _isel_eh.abi_parts(llvm_function_type.return_type) or (
         llvm_function_type.return_type,
     )
@@ -3862,7 +3865,7 @@ def _isel_loop_infinite(ctx: X86ISel, source: Operation) -> None:
     for edge in source_block.outs:
         _isel_jumptarget(ctx, source_block, edge.dest)
     properties = MIOperationProperties()
-    set_successor_probabilities(block, successor_probabilities(source_block))
+    copy_successor_probabilities(source_block, block)
     new_mi_operation(LOOP_INFINITE, block, properties)
 
 
@@ -3887,7 +3890,7 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
         _isel_jumptarget(ctx, source_block, llvm_false_block)
         properties = I_JCC_1.properties_type(cond=ccode)
         # The edges are in the generic branch's order.
-        set_successor_probabilities(block, successor_probabilities(source_block))
+        copy_successor_probabilities(source_block, block)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
 
@@ -3906,7 +3909,7 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
     assert len(g.data_inputs(llvm_indirect_br)) == 1
     for edge in source_block.outs:
         _isel_jumptarget(ctx, source_block, edge.dest)
-    set_successor_probabilities(block, successor_probabilities(source_block))
+    copy_successor_probabilities(source_block, block)
     target = llvm_indirect_br.operands[0].value
     match = _match_load_address_operand(ctx, target)
     if match is not None:

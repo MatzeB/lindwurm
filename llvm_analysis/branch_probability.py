@@ -454,12 +454,17 @@ def _unlikely_successors(
     return result
 
 
-def llvm_branch_probabilities(function: Function) -> dict[BasicBlock, tuple[int, ...]]:
+def llvm_branch_probabilities(
+    function: Function, weighted: set[BasicBlock] | None = None
+) -> dict[BasicBlock, tuple[int, ...]]:
     """Each reachable block with several successors, and the probability
-    of each of its successor slots out of DENOMINATOR."""
+    of each of its successor slots out of DENOMINATOR. `weighted`, if
+    given, receives the blocks whose probabilities are their terminator's
+    `!prof` weights."""
     return compute_successor_probabilities(
         function.basic_blocks[0],
         BasicBlock.predecessors,
         BasicBlock.successors,
         LLVMBranchFacts(),
+        weighted=weighted,
     )

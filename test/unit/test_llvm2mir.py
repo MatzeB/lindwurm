@@ -42,7 +42,12 @@ from llvm_ir.instructions import Add
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY_STATE
-from mir.mifunction import PROFILED, get_value_name
+from mir.mifunction import (
+    PROFILED,
+    get_value_name,
+    has_profiled_probabilities,
+    successor_probabilities,
+)
 from mir.mioperation import MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType
 from mir.verify import MIVerifyContext, check_function
@@ -730,3 +735,33 @@ def test_function_entry_count_marks_profiled(prof: str | None, profiled: bool) -
     assert module is not None
     function = llvm2mir(module.functions[0])
     assert function.has_property(PROFILED) is profiled
+
+
+@pytest.mark.parametrize(
+    ("prof", "profiled"),
+    [
+        ('!{!"branch_weights", i32 36, i32 64}', True),
+        ('!{!"branch_weights", !"expected", i32 1, i32 2000}', True),
+        # A pass that made the branch says it has no weights.
+        ('!{!"unknown", !"instcombine"}', False),
+        # Training never reached the branch.
+        (None, False),
+    ],
+)
+def test_branch_weights_mark_profiled_probabilities(
+    prof: str | None, profiled: bool
+) -> None:
+    attachment = ", !prof !0" if prof is not None else ""
+    node = f"!0 = {prof}" if prof is not None else ""
+    module = parse(
+        StringIO(
+            "define void @f(i1 %c) {\n"
+            f"  br i1 %c, label %a, label %b{attachment}\n"
+            "a:\n  ret void\nb:\n  ret void\n}\n" + node
+        )
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    entry = function.blocks[0]
+    assert successor_probabilities(entry) is not None
+    assert has_profiled_probabilities(entry) is profiled

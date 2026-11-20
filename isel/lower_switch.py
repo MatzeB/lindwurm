@@ -53,6 +53,7 @@ from mir.jump_table import MIJumpTable, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
     get_value_name,
+    has_profiled_probabilities,
     set_successor_probabilities,
     set_value_name,
     successor_probabilities,
@@ -130,6 +131,9 @@ class SwitchContext:
     # Present when the switch had edge probabilities: the new branches get
     # theirs from it.
     masses: _Masses | None = None
+    # The switch's probabilities came from `!prof` weights, and so do the
+    # new branches'.
+    profiled: bool = False
 
 
 def _emit(
@@ -279,6 +283,7 @@ def _branch(
         set_successor_probabilities(
             block,
             probabilities_from_masses((masses.mass(yes_reach), masses.mass(no_reach))),
+            ctx.profiled,
         )
     return yes, no
 
@@ -375,7 +380,9 @@ def _jump_table(
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
     _emit(ctx, block, I_JumpTable, typ_void, (index,))
     if ctx.masses is not None and len(masses) > 1:
-        set_successor_probabilities(block, probabilities_from_masses(masses))
+        set_successor_probabilities(
+            block, probabilities_from_masses(masses), ctx.profiled
+        )
 
 
 def _materialize(
@@ -595,6 +602,7 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             32 if plan.bits <= 32 else 64,
             names,
             masses=masses,
+            profiled=has_profiled_probabilities(block),
         )
         set_successor_probabilities(block, None)
         for edge in tuple(block.outs):

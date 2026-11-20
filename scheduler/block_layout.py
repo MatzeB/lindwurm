@@ -47,9 +47,9 @@ both are guaranteed.
 How the order is chosen — libfirm's greedy block scheduler, with a
 preference for fall-through loop exits — and why, is in doc/block_layout.md.
 Forward joins require a strong bias before outlining their arms, a weaker
-one in functions with profile data (`PROFILED`); loop chains
-are compacted from inner scopes outward, and each loop is rotated to take
-the fewest branches within it.
+one at branches whose probabilities come from profile weights in functions
+with profile data (`PROFILED`); loop chains are compacted from inner scopes
+outward, and each loop is rotated to take the fewest branches within it.
 """
 
 from __future__ import annotations
@@ -87,6 +87,7 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     block_alignment,
+    has_profiled_probabilities,
     is_landing_pad,
     set_block_alignment,
 )
@@ -145,8 +146,10 @@ class _JoinOdds:
 
     def of(self, source: Block, join: Block, other: float) -> float:
         """The odds for an edge from `source` to `join` against a competing
-        predecessor whose edge into `join` runs `other` times."""
-        if not self.profiled:
+        predecessor whose edge into `join` runs `other` times. A branch
+        whose probabilities are the static estimate, one training never
+        reached or a pass made without weights, keeps STATIC_ODDS."""
+        if not self.profiled or not has_profiled_probabilities(source):
             return STATIC_ODDS
         triangle = source in self.triangles
         entries = self.latches.get(join)

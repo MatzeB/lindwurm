@@ -30,7 +30,7 @@ func @counted {
 //     %1:llvm<i64> = g.iconst [7]
 //     %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
 //     %2:llvm<i1> = g.freeze %hit
-//     g.br [probabilities=(0x00100000, 0x7ff00000)] %2
+//     g.br [probabilities=(0x00100000, 0x7ff00000), profiled=true] %2
 //     > ^select.true %0
 //     > ^select.end %0, %b
 //   ^select.true(%3:state):
@@ -60,7 +60,7 @@ func @summed {
 //     %1:llvm<i64> = g.iconst [7]
 //     %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
 //     %2:llvm<i1> = g.freeze %hit
-//     g.br [probabilities=(0x00100000, 0x7ff00000)] %2
+//     g.br [probabilities=(0x00100000, 0x7ff00000), profiled=true] %2
 //     > ^select.true %0
 //     > ^select.end %0, %sum
 //   ^select.true(%3:state) no_edge_hoist:

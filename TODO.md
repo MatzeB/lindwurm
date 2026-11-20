@@ -1287,8 +1287,9 @@ weights. The next stage, which waits for confirmation:
 - **Entry counts and the summary into MIR.** llvm2mir records only
   whether a function has a `!prof function_entry_count` above 0
   (`PROFILED`, which block layout reads for its join thresholds,
-  doc/block_layout.md, "Joins and profile data"). The count itself and the `ProfileSummary`
-  module flag are dropped. Hot and cold thresholds as ProfileSummaryInfo
+  doc/block_layout.md, "Joins and profile data"), and per branch whether
+  its probabilities are its own weights. The count itself and the
+  `ProfileSummary` module flag are dropped. Hot and cold thresholds as ProfileSummaryInfo
   computes them need both.
 - **llc's section prefixes, exactly.** `.text.hot.` and `.text.unlikely.`
   as CodeGenPrepare chooses them. llc does this with every profile, and
@@ -1305,6 +1306,13 @@ weights. The next stage, which waits for confirmation:
   functions. Allocation, layout alignment, tail duplication, edge-move
   hoisting (`_MIN_SHARE`), cmov conversion and demand placement need a
   ledger under skewed weights.
+- **Select weights through cmov conversion.** A `g.select` keeps its
+  probabilities and `profiled` mark until x86 selection; the `CMOV`s carry
+  neither, so the branch cmov conversion (`x86/cmov_conversion.py`) makes
+  of a group has the estimate. Carrying them onto the `CMOV`s would give
+  that branch its weights and the mark, and give the conversion's cost
+  model a measured predictability. LLVM's X86CmovConversion adds the new
+  edges without probabilities.
 - **Switch peeling.** SelectionDAG peels a case above 66% before building
   the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
   has no peeling.

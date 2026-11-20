@@ -195,7 +195,10 @@ def format_successor_probabilities(operation: Operation) -> str | None:
     ):
         return None
     probabilities = properties.successor_probabilities
-    return format_probabilities(probabilities) if probabilities is not None else None
+    if probabilities is None:
+        return None
+    text = format_probabilities(probabilities)
+    return f"{text}, profiled=true" if properties.profiled_probabilities else text
 
 
 def _type_info(name: str | None) -> str:

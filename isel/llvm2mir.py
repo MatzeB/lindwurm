@@ -937,11 +937,16 @@ def llvm2mir(
                     function, block, blocks[destination], landing_pad, edge_values
                 )
     # The successors in the order of the IR's, which the edges keep.
-    for source, probabilities in llvm_branch_probabilities(llvm_function).items():
+    weighted: set[BasicBlock] = set()
+    for source, probabilities in llvm_branch_probabilities(
+        llvm_function, weighted
+    ).items():
         terminator = source.terminator()
         if isinstance(terminator, IndirectBr):
             probabilities = _merged_probabilities(terminator, probabilities)
-        set_successor_probabilities(blocks[source], probabilities)
+        set_successor_probabilities(
+            blocks[source], probabilities, profiled=source in weighted
+        )
     for source, block in blocks.items():
         set_irr_loop_weight(block, irr_loop_header_weight(source.terminator().metadata))
     # What MIR keeps of each instruction is a copy of its fields, never the
