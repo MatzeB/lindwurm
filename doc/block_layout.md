@@ -335,7 +335,7 @@ requires `edge × (1 − T) > other × T`):
 | function | join | branch | `T` | odds |
 |---|---|---|---|---|
 | without profile | any | any | 80% (`StaticLikelyProb`) | 4 : 1 |
-| profiled | its loop's latch | any | 80% | 4 : 1 |
+| profiled | a latch, the arm run more often than the loop is entered | any | 80% | 4 : 1 |
 | profiled | other | to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
 | profiled | other | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
 
@@ -358,16 +358,23 @@ than the one that runs can still misplace a join that the static rule
 would have kept in line, as it does for llc.
 
 A join that is its loop's latch, a block with an edge back to the header,
-keeps the 80% under a profile too. Rotation can put the latch first and
-cut in front of it ("Rotation"): the edge that skips the arm becomes the
-back edge, the arm falls through and branches back, and each iteration
-takes one branch either way. Linking the skip edge as a fall-through
-instead takes the arm out of the loop's ring, and its iterations then
-take three. LLVM avoids this by choosing the loop's top before it builds
-the loop's chain (`findBestLoopTop()`), which our order of linking first
-and rotating after cannot. Under a profile it also leaves a block out of
-the loop's chain when it runs on fewer than one in five iterations
-(`LoopToColdBlockRatio`), the same 80%.
+can keep its arms in the loop instead. Rotation can then put the latch
+first and cut in front of it ("Rotation"): the edge that skips the arm
+becomes the back edge, the arm falls through and branches back, and each
+iteration takes one branch either way, at the price of a jump into the
+loop and a taken exit per entry. Linking the skip edge as a fall-through
+takes the arm out of the loop's ring instead: the loop is entered and left
+by falling through, and the arm takes two more branches each time it runs.
+Rotation itself puts branches within the loop first and cannot weigh the
+two, since linking has decided the ring by then. So under a profile, a
+latch keeps the 80% when the competing arm runs more often than its loop
+is entered, twice as often for a diamond's arm, whose likely arm needs no
+branch in the loop either way. LLVM weighs the same when it chooses the
+loop's top before building its chain (`findBestLoopTop()`,
+`FallThroughGains()`). A memo-clearing loop that decrements a reference
+in a third of its many iterations keeps its arm; cpython's tuple unpacking,
+three iterations per entry and an increment arm in a third of them, moves
+the arm out, as llc does.
 
 ### Worked example
 

@@ -109,11 +109,12 @@ PROFILE_ODDS = 51 / 49
 # With it, from a branch to a triangle, whose arm needs a jump back once
 # outlined: two thirds of 102%, 68%.
 PROFILE_TRIANGLE_ODDS = 102 / 48
-# A join that is its loop's latch keeps STATIC_ODDS even with profile data:
-# rotation lets either way into it take one branch per iteration, and an arm
-# outlined from the loop costs two more. The 80% matches the share of an
-# iteration below which LLVM leaves a block out of its loop's chain under a
-# profile (`LoopToColdBlockRatio`, 5).
+# A join that is its loop's latch keeps STATIC_ODDS even with profile data
+# where the competing arm runs more often than the loop is entered (twice as
+# often for a diamond's arm): rotation then lets either way into the latch
+# take one branch per iteration, for a branch into and one out of the loop
+# per entry, where the arm outlined from the loop takes two more each time
+# it runs. LLVM weighs the same in `findBestLoopTop()` (`FallThroughGains()`).
 
 
 @dataclass(slots=True)
@@ -138,27 +139,34 @@ class _JoinOdds:
     profiled: bool
     # Blocks branching to a triangle: one target is a successor of the other.
     triangles: set[Block]
-    # Blocks with an edge back to the header of their loop.
-    latches: set[Block]
+    # Blocks with an edge back to the header of their loop, and how often
+    # that loop is entered.
+    latches: dict[Block, float]
 
-    def of(self, source: Block, join: Block) -> float:
-        if not self.profiled or join in self.latches:
+    def of(self, source: Block, join: Block, other: float) -> float:
+        """The odds for an edge from `source` to `join` against a competing
+        predecessor whose edge into `join` runs `other` times."""
+        if not self.profiled:
             return STATIC_ODDS
-        if source in self.triangles:
-            return PROFILE_TRIANGLE_ODDS
-        return PROFILE_ODDS
+        triangle = source in self.triangles
+        entries = self.latches.get(join)
+        if entries is not None and other > (1 if triangle else 2) * entries:
+            return STATIC_ODDS
+        return PROFILE_TRIANGLE_ODDS if triangle else PROFILE_ODDS
 
 
 def _join_odds(
     function: MIFunction,
     blocks: list[Block],
     loops: LoopInfo[Block],
+    frequencies: BlockFrequencyInfo[Block],
     successors: Callable[[Block], list[Block]],
 ) -> _JoinOdds:
     if not function.has_property(PROFILED):
-        return _JoinOdds(False, set(), set())
+        return _JoinOdds(False, set(), {})
     triangles: set[Block] = set()
-    latches: set[Block] = set()
+    latches: dict[Block, float] = {}
+    entries: dict[Loop[Block], float] = {}
     for block in blocks:
         targets = successors(block)
         if len(block.outs) == 2 and len(targets) == 2:
@@ -166,9 +174,32 @@ def _join_odds(
             if first in successors(second) or second in successors(first):
                 triangles.add(block)
         loop = loops.node2loop[block]
-        if loop.depth > 0 and loop.members[0] in targets:
-            latches.add(block)
+        if loop.depth == 0 or loop.members[0] not in targets:
+            continue
+        if loop not in entries:
+            entries[loop] = _loop_entries(loop, loops, frequencies)
+        latches[block] = entries[loop]
     return _JoinOdds(True, triangles, latches)
+
+
+def _loop_entries(
+    loop: Loop[Block], loops: LoopInfo[Block], frequencies: BlockFrequencyInfo[Block]
+) -> float:
+    """How often control enters `loop` at its header from outside it."""
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    total = 0.0
+    for edge in header.ins:
+        source = edge.source
+        if loop in _ancestors(loops.node2loop.get(source)):
+            continue
+        for index, out in enumerate(source.outs):
+            if out is edge:
+                total += min(
+                    frequencies.edge_frequency(source, index),
+                    frequencies.bounded_weight(source),
+                )
+    return total
 
 
 def _diamond_constraints(
@@ -212,7 +243,7 @@ def _diamond_constraints(
         likely, other = (
             (first, second) if first.frequency > second.frequency else (second, first)
         )
-        if likely.frequency > odds.of(source, join) * other.frequency:
+        if likely.frequency > odds.of(source, join, other.frequency) * other.frequency:
             continue
         preferred.add((likely.target, join))
         rejected.add((other.target, join))
@@ -225,13 +256,13 @@ def _preserves_join_order(
     incoming: dict[Block, list[_Edge]],
     position: dict[Block, int],
     loops: LoopInfo[Block],
-    odds: float,
+    odds: _JoinOdds,
 ) -> bool:
     """Keep forward join predecessors inline absent a strong frequency bias.
 
     Outlining an ordinary triangle arm introduces a jump back to the join.
     Like LLVM's placement rule, require a candidate to carry more than
-    `odds` times a competing edge before breaking the CFG order. Loop
+    its `odds` times a competing edge before breaking the CFG order. Loop
     backedges and exits keep the separate rotation/exit policy.
     """
     # An unconditional predecessor cannot bypass a conditional arm itself.
@@ -249,7 +280,8 @@ def _preserves_join_order(
         if (
             start < position[other.source] < end
             and loops.node2loop[other.source] is loop
-            and edge.frequency <= odds * other.frequency
+            and edge.frequency
+            <= odds.of(edge.source, edge.target, other.frequency) * other.frequency
         ):
             return False
     return True
@@ -1045,7 +1077,7 @@ def layout_blocks(
     incoming: dict[Block, list[_Edge]] = {}
     for edge in edges:
         incoming.setdefault(edge.target, []).append(edge)
-    odds = _join_odds(function, blocks, loops, successors)
+    odds = _join_odds(function, blocks, loops, frequencies, successors)
     preferred, rejected = _diamond_constraints(edges, incoming, loops, odds)
     edges = [
         edge
@@ -1053,9 +1085,7 @@ def layout_blocks(
         if (edge.source, edge.target) not in rejected
         and (
             (edge.source, edge.target) in preferred
-            or _preserves_join_order(
-                edge, incoming, position, loops, odds.of(edge.source, edge.target)
-            )
+            or _preserves_join_order(edge, incoming, position, loops, odds)
         )
     ]
 
