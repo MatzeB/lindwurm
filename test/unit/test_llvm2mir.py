@@ -42,7 +42,7 @@ from llvm_ir.instructions import Add
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY_STATE
-from mir.mifunction import get_value_name
+from mir.mifunction import PROFILED, get_value_name
 from mir.mioperation import MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType
 from mir.verify import MIVerifyContext, check_function
@@ -708,3 +708,23 @@ def test_strictfp_refuses_default_environment_operations() -> None:
     assert module is not None
     with pytest.raises(ValueError, match="FAdd in a strictfp function"):
         llvm2mir(module.functions[-1])
+
+
+@pytest.mark.parametrize(
+    ("prof", "profiled"),
+    [
+        ('!{!"function_entry_count", i64 0}', True),
+        ('!{!"function_entry_count", i64 12345}', True),
+        # Sample profiles write -1 for a function they saw nothing of.
+        ('!{!"function_entry_count", i64 -1}', False),
+        ('!{!"synthetic_function_entry_count", i64 7}', False),
+        (None, False),
+    ],
+)
+def test_function_entry_count_marks_profiled(prof: str | None, profiled: bool) -> None:
+    attachment = " !prof !0" if prof is not None else ""
+    node = f"!0 = {prof}" if prof is not None else ""
+    module = parse(StringIO(f"define void @f(){attachment} {{ ret void }}\n{node}"))
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    assert function.has_property(PROFILED) is profiled

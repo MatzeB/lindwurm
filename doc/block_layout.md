@@ -300,33 +300,61 @@ which enters and leaves it by falling through. `layout_blocks()` takes the
 test for such a call from the target (`x86_calls_itself()`); without one,
 every loop is rotated.
 
-### Joins without profile information
+### Joins and profile data
 
 [LLVM's MachineBlockPlacement](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/MachineBlockPlacement.cpp)
-preserves CFG order unless estimated edge probabilities strongly favor breaking
+preserves CFG order unless edge probabilities strongly favor breaking
 it. In a triangle, placing the join before the conditional arm adds a jump back
 from that arm. In a diamond, placing the join before the other arm also risks
 extra taken branches when the estimates are wrong.
 
 Our greedy linker conservatively rejects a conditional forward edge to a join if another
 predecessor remains between its source and target in reverse postorder, in the
-same loop scope, unless the candidate carries more than four times the other
-edge's frequency (the static 80% bias used by LLVM). Backedges and loop exits
+same loop scope, unless the candidate carries more than `odds` times the
+other edge's frequency. Backedges and loop exits
 retain their separate policy. This covers nested triangles as well as diamonds;
 strongly cold arms can still be outlined. It is a constraint on the existing
 greedy algorithm, not a port of LLVM's full chain builder or tail duplication.
 
 A simple diamond needs one jump over a sibling arm whichever arm comes first.
 For balanced diamonds, keep the more frequent arm next to the join and put the
-other arm first, so the less frequent path pays for that jump. On an estimated
+other arm first, so the less frequent path pays for that jump. On a
 frequency tie, the original not-taken arm wins the fall-through into the join.
 This overrides reverse-postorder ties; blindly retaining that order can put a
 jump after every recursive call in Ackermann. Both arms must have a single
 incoming and outgoing edge, share the join's loop scope, and be the join's only
-predecessors. A bias stronger than four to one retains the outlining rule.
+predecessors. A bias stronger than `odds` retains the outlining rule.
 For more complex diamonds, unconditional join edges retain their greedy
 frequency ordering: reverse postorder alone does not establish which sibling
 arm should pay for the jump.
+
+The odds are LLVM's (`getLayoutSuccessorProbThreshold()` and the backward
+check of `hasBetterLayoutPredecessor()`, which for a threshold `T`
+requires `edge × (1 − T) > other × T`):
+
+| function | branch | `T` | odds |
+|---|---|---|---|
+| without profile | any | 80% (`StaticLikelyProb`) | 4 : 1 |
+| profiled | to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
+| profiled | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
+
+A profiled function is one whose LLVM function carries a
+`function_entry_count` (`Function::hasProfileData()`), which llvm2mir
+records as the `PROFILED` property (`profiled` in the MIR function header);
+instruction selection keeps it. A branch to a triangle is one with two
+targets of which one is a successor of the other.
+
+The 80% guards against the static estimate: its probabilities are guesses
+(doc/branch_probability.md), and a wrong guess at 70% would cost the
+common path a jump. A profile measures them, so layout trusts it with
+what the jumps actually cost. Outlining a diamond's arm saves the likely
+path the jump over its sibling and costs the other one a jump back: it
+pays above 50%. Outlining a triangle's arm makes the likely path fall
+through instead of branching over the arm, and costs the arm a taken
+branch to it and a jump back: it pays above two thirds. LLVM adds 2% to
+both against noise, and so do we. A profile trained on another workload
+than the one that runs can still misplace a join that the static rule
+would have kept in line, as it does for llc.
 
 ### Worked example
 
@@ -527,6 +555,8 @@ the cut by cost (step 6) came later.
 - `test/x86/frame_layout/loop_rotation.mi` runs layout alone on loops that
   skip an arm, reduced from nsieve-bits, ks and sieve, and
   `loop_rotation_asm.mi` shows their assembly.
+- `test/x86/frame_layout/profiled_layout_asm.mi`: diamonds and triangles
+  with the same weights in profiled and unprofiled functions.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
   forwarding past the end of a lifetime.

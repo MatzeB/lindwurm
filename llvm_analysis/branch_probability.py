@@ -104,6 +104,26 @@ def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None
     return None
 
 
+def function_entry_count(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
+    """The `!prof !{!"function_entry_count", i64 N}` among a function's
+    metadata attachments, as `Function::getEntryCount()` reads it: None
+    without one, and for the count -1 by which sample profiles say they saw
+    nothing. A synthetic count is no profile."""
+    for kind, node in metadata:
+        if kind != "prof" or not isinstance(node, MDTuple) or len(node.operands) < 2:
+            continue
+        name, count = node.operands[:2]
+        if not isinstance(name, MDString) or name.value != b"function_entry_count":
+            continue
+        if not isinstance(count, ValueAsMetadata) or not isinstance(
+            count.value, ConstantInt
+        ):
+            return None
+        value = count.value.value & ((1 << 64) - 1)
+        return None if value == (1 << 64) - 1 else value
+    return None
+
+
 def irr_loop_header_weight(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
     """The `!irr_loop !{!"loop_header_weight", i64 N}` among a terminator's
     metadata attachments: how often a profile saw control enter the block

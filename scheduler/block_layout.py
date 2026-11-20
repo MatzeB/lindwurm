@@ -46,7 +46,8 @@ both are guaranteed.
 
 How the order is chosen — libfirm's greedy block scheduler, with a
 preference for fall-through loop exits — and why, is in doc/block_layout.md.
-Forward joins require a strong bias before outlining their arms; loop chains
+Forward joins require a strong bias before outlining their arms, a weaker
+one in functions with profile data (`PROFILED`); loop chains
 are compacted from inner scopes outward, and each loop is rotated to take
 the fewest branches within it.
 """
@@ -80,6 +81,7 @@ from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrar
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
+    PROFILED,
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
@@ -96,6 +98,17 @@ from mir.mioperation import (
     WriteState,
 )
 from mir.traits import NO_CODE
+
+# The odds by which a forward edge must beat a competing predecessor of its
+# target before layout breaks CFG order for it, LLVM's MachineBlockPlacement
+# thresholds (`getLayoutSuccessorProbThreshold()`) as likely : other. Without
+# profile data, 80% (`StaticLikelyProb`), 4 : 1.
+STATIC_ODDS = 4.0
+# With it, 51% (`ProfileLikelyProb`).
+PROFILE_ODDS = 51 / 49
+# With it, from a branch to a triangle, whose arm needs a jump back once
+# outlined: two thirds of 102%, 68%.
+PROFILE_TRIANGLE_ODDS = 102 / 48
 
 
 @dataclass(slots=True)
@@ -116,12 +129,14 @@ def _diamond_constraints(
     edges: list[_Edge],
     incoming: dict[Block, list[_Edge]],
     loops: LoopInfo[Block],
+    odds: float,
 ) -> tuple[set[tuple[Block, Block]], set[tuple[Block, Block]]]:
     """Keep simple diamond arms inline with the likely arm next to the join.
 
     Either arm needs one jump over its sibling. Give that jump to the
     less frequent arm, using the original not-taken arm on a frequency tie
-    as the likely one. A strongly biased diamond keeps the outlining rule.
+    as the likely one. A diamond whose likely arm carries more than `odds`
+    times the other keeps the outlining rule.
     """
     outgoing: dict[Block, list[_Edge]] = {}
     for edge in edges:
@@ -151,7 +166,7 @@ def _diamond_constraints(
         likely, other = (
             (first, second) if first.frequency > second.frequency else (second, first)
         )
-        if likely.frequency > 4 * other.frequency:
+        if likely.frequency > odds * other.frequency:
             continue
         preferred.add((likely.target, join))
         rejected.add((other.target, join))
@@ -164,12 +179,13 @@ def _preserves_join_order(
     incoming: dict[Block, list[_Edge]],
     position: dict[Block, int],
     loops: LoopInfo[Block],
+    odds: float,
 ) -> bool:
     """Keep forward join predecessors inline absent a strong frequency bias.
 
     Outlining an ordinary triangle arm introduces a jump back to the join.
-    Like LLVM's static placement rule, require a candidate to carry more
-    than four times a competing edge before breaking the CFG order. Loop
+    Like LLVM's placement rule, require a candidate to carry more than
+    `odds` times a competing edge before breaking the CFG order. Loop
     backedges and exits keep the separate rotation/exit policy.
     """
     # An unconditional predecessor cannot bypass a conditional arm itself.
@@ -187,10 +203,25 @@ def _preserves_join_order(
         if (
             start < position[other.source] < end
             and loops.node2loop[other.source] is loop
-            and edge.frequency <= 4 * other.frequency
+            and edge.frequency <= odds * other.frequency
         ):
             return False
     return True
+
+
+def _join_odds(
+    block: Block, profiled: bool, successors: Callable[[Block], list[Block]]
+) -> float:
+    """The odds an edge out of `block` needs over a competing predecessor
+    of its target (`STATIC_ODDS` and the others)."""
+    if not profiled:
+        return STATIC_ODDS
+    targets = successors(block)
+    if len(block.outs) == 2 and len(targets) == 2:
+        first, second = targets
+        if first in successors(second) or second in successors(first):
+            return PROFILE_TRIANGLE_ODDS
+    return PROFILE_ODDS
 
 
 def _passed_state(operation: Operation) -> Value | None:
@@ -983,14 +1014,18 @@ def layout_blocks(
     incoming: dict[Block, list[_Edge]] = {}
     for edge in edges:
         incoming.setdefault(edge.target, []).append(edge)
-    preferred, rejected = _diamond_constraints(edges, incoming, loops)
+    profiled = function.has_property(PROFILED)
+    preferred, rejected = _diamond_constraints(
+        edges, incoming, loops, PROFILE_ODDS if profiled else STATIC_ODDS
+    )
+    odds = {block: _join_odds(block, profiled, successors) for block in blocks}
     edges = [
         edge
         for edge in edges
         if (edge.source, edge.target) not in rejected
         and (
             (edge.source, edge.target) in preferred
-            or _preserves_join_order(edge, incoming, position, loops)
+            or _preserves_join_order(edge, incoming, position, loops, odds[edge.source])
         )
     ]
 

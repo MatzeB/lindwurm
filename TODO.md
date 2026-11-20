@@ -1284,9 +1284,12 @@ places to measure first.
 optimized with a training profile. llpc already takes its `!prof` branch
 weights. The next stage, which waits for confirmation:
 
-- **Entry counts and the summary into MIR.** `!prof function_entry_count`
-  and the `ProfileSummary` module flag are dropped at llvm2mir. Hot and
-  cold thresholds as ProfileSummaryInfo computes them need both.
+- **Entry counts and the summary into MIR.** llvm2mir records only
+  whether a function has a `!prof function_entry_count` (`PROFILED`,
+  which block layout reads for its join thresholds, doc/block_layout.md,
+  "Joins and profile data"). The count itself and the `ProfileSummary`
+  module flag are dropped. Hot and cold thresholds as ProfileSummaryInfo
+  computes them need both.
 - **llc's section prefixes, exactly.** `.text.hot.` and `.text.unlikely.`
   as CodeGenPrepare chooses them. llc does this with every profile, and
   llpc writes everything into `.text`.
@@ -1297,9 +1300,11 @@ weights. The next stage, which waits for confirmation:
   `BlockFrequencyInfo.bounded_weight()` caps at 10^6 visits per entry,
   which flattens the hot loop nests of a `main`.
 - **Rules tuned on the static estimates.** Loop trip count 32 and 62.5%
-  comparisons were the only inputs so far. Allocation, layout alignment,
-  tail duplication, cmov conversion and demand placement need a ledger
-  under skewed weights.
+  comparisons were the only inputs so far. Block layout's joins take
+  LLVM's profile thresholds (51%, 68% for triangles) in profiled
+  functions. Allocation, layout alignment, tail duplication, edge-move
+  hoisting (`_MIN_SHARE`), cmov conversion and demand placement need a
+  ledger under skewed weights.
 - **Switch peeling.** SelectionDAG peels a case above 66% before building
   the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
   has no peeling.

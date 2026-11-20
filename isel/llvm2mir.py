@@ -29,6 +29,7 @@ from isel.generic_ops import CallProperties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     branch_weights,
+    function_entry_count,
     irr_loop_header_weight,
     llvm_branch_probabilities,
     select_probabilities,
@@ -74,6 +75,7 @@ from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
+    PROFILED,
     MIFunction,
     get_value_name,
     set_block_address,
@@ -787,6 +789,8 @@ def llvm2mir(
     personality = llvm_function.personality
     assert personality is None or isinstance(personality, Constant)
     function.personality = personality
+    if function_entry_count(llvm_function.metadata) is not None:
+        function.add_property(PROFILED)
     if module is not None:
         module.add(function)
     blocks: dict[BasicBlock, Block] = {}

@@ -50,6 +50,10 @@ DYNAMIC_STACK = Property("DYNAMIC_STACK")
 # The body reads its frame's address (`llvm.frameaddress`): the function
 # keeps a frame pointer.
 FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
+# The function has profile data: its LLVM function carries a
+# `function_entry_count`, so its branch weights come from a profile rather
+# than from heuristics (LLVM's `Function::hasProfileData()`).
+PROFILED = Property("PROFILED")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
@@ -61,6 +65,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (BLOCKS_LAYOUTED, "blocks_layouted"),
     (DYNAMIC_STACK, "dynamic_stack"),
     (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
+    (PROFILED, "profiled"),
 )
 
 
