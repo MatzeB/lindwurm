@@ -46,6 +46,51 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 10:24 UTC — profile-aware join thresholds in block layout (a7aa03cd on 08d45895)
+
+`fable52_profiled_layout`: functions with a `function_entry_count` break
+join order at LLVM's profile thresholds (51%, 68% from a branch to a
+triangle) instead of 4:1; a loop latch keeps 4:1 where the competing arm
+runs more often than the loop is entered (doc/block_layout.md, "Joins and
+profile data"). Counts only: DynamoRIO, executable rows, the frozen base
+`08d45895` (`-c base=llpc:PATH`) against the branch and `llc -O3`,
+PGO+ThinLTO (`--lto thin`), `--pgo train` except cpython, whose profile is
+pinned (`4878d191…`). "Taken" is taken conditional branches plus executed
+`jmp`. Report: `~/bench_reports_keep/fable52_profiled_layout/report.md`.
+
+| suite | instructions | executed bytes | taken | taken / llc | static bytes |
+|---|---|---|---|---|---|
+| cpython (26) | +0.04% | +0.32% | −4.86% | 0.938 | +0.30% |
+| zstd (4) | +0.02% | −0.14% | +1.46% | 1.261 | +0.36% |
+| zlib (4) | +0.03% | +0.26% | −1.05% | 1.066 | +0.37% |
+| bzip2 (3) | +0.03% | +0.23% | −0.25% | 1.012 | +0.15% |
+| xz (5) | +0.05% | +0.40% | −1.99% | 1.109 | +0.28% |
+| function (39) | +0.11% | +0.11% | +2.33% | 1.000 | +0.63% |
+| openssl (22) | +0.02% | +0.08% | −0.90% | 1.149 | +0.23% |
+| spec2006-redist (21) | +0.12% | +0.25% | −1.27% | 0.956 | +0.37% |
+| llvm-test-suite SingleSource (75) | 0.00% | 0.00% | −0.00% | 1.093 | +0.02% |
+
+- cpython: unpack-tuple 0.632 of base's taken branches (1.007 of llc's),
+  unpack-list 0.884; pickle 1.322, unpickle 1.047, regex_dna 1.040,
+  json_dumps 1.036 follow training weights that misdescribe the benchmark,
+  as llc's layout does (`_Pickler_write_bytes` 32.88M taken in both).
+- unpack-tuple, `73_ceval` relinked into the 049552da build, CPU 6, five
+  interleaved rounds, median cycles relative to llc: base 1.309, branch
+  1.033, the hand edits of 2026-11-20 02:47 1.021. The handler's tail
+  stays a jump out and back: its training weights give the decref 77%.
+- zstd: ref +3.5%, from `ZSTD_compressBlock_doubleFast_extDict_generic`,
+  which outlines an arm the ref run takes 98% of the time.
+- function: only fannkuch moves, +21% taken and +1.6% instructions. LLVM's
+  loop peeling put the loop latch's weights (28% continue) on the peeled
+  entry test, which the run takes 63% of the time.
+- Every latch kept at 4:1 (`44d6a0fb`) cost unpack-tuple 11.6% and zstd
+  2.8% more taken branches than the plain profile odds (`e748b4ca`); the
+  plain odds cost `Pickler_clear` 59%. The entry rule keeps both.
+- Plain builds are byte-identical: the 704 `.ll` inputs under `test/`,
+  and zlib (48 units) and bzip2 (24) built with `--no-run`.
+- Compile time: `73_ceval` alone 786 s against 788 s; per-unit medians in
+  a shared run 1.015, within the run's scatter.
+
 ## 2026-11-20 06:14 UTC — lz4 and snappy suite complete with llpc (f6c626b1)
 
 The lz4 and snappy suite again (compilerbench `63362d5`), llparse
