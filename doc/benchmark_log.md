@@ -46,6 +46,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 05:27 UTC — lz4 and snappy suite, first llpc and llc counts (08d45895)
+
+First run of the external suite `dcperf/lz4_snappy` (compilerbench
+`63362d5`, branch `claude_3_lz4_snappy`): nixpkgs' lz4 1.10.0 and snappy
+1.2.2 on the zstd/zlib corpus. llparse `08d45895` (main), LLVM 23.1.0,
+`--march native` on the Intel laptop, DynamoRIO counts of the whole
+process, no timing.
+
+| Workload | llpc Ir | llc Ir | llc / llpc |
+|---|---:|---:|---:|
+| lz4-test | 5.05G | 4.99G | 0.99 |
+| lz4-train | 7.32G | 7.36G | 1.00 |
+| lz4-ref | 18.0G | 18.1G | 1.01 |
+| snappy-test | BUILD | 1.09G | — |
+| snappy-train | BUILD | 4.77G | — |
+| snappy-ref | BUILD | 14.1G | — |
+
+- All 8 workloads (6 measured, 2 PGO training) build with llc and match
+  their references. With llpc the lz4 workloads do; lz4 calls no x86
+  intrinsics and has no inline assembly.
+- lz4 static code: llpc 49,359 instructions against 42,445 (+16 %), 8,604
+  `(%rsp)` accesses against 5,138 (1.67 times).
+- snappy fails in llpc's IR parser: clang 23 writes snappy's
+  `__attribute__((aligned(32)))` `DecompressAllTags` instantiations as
+  `align 32 prefalign(32)`, which the parser does not read. bench.py shows
+  the parser's last message, a follow-on "Use of undefined metadata
+  '!94'", not the first, "Expected '{', got 'prefalign'". With
+  ` prefalign(N)` removed from the IR by hand, llpc compiles all four
+  snappy units, and the program linked from them reproduces all four
+  references. Its code has the selected `crc32`, `vpshufb` and `bzhi`, and
+  the kept `testl`/`cmovzq` inline assembly; `lddqu` is read as an
+  unaligned load.
+- snappy at native calls `llvm.x86.sse42.crc32.32.32`,
+  `ssse3.pshuf.b.128`, `bmi.bzhi.32` and `avx.ldu.dq.256`; its flag-output
+  inline assembly is compiled out with `-U__GCC_ASM_FLAG_OUTPUTS__`.
+- Report: `~/bench_reports_keep/claude3_lz4_snappy/report.md`.
+
 ## 2026-11-20 03:50 UTC — cmov conversion helps Lua and hurts PAQ8 (049552da)
 
 Analysis only: frozen llpc 049552da and LLVM 23.1.0 llc -O3 on the
