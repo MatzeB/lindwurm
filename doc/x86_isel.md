@@ -1577,6 +1577,24 @@ for one variable, which it does, where llc calls again.
   bits are YMM pieces at most and a target intrinsic is not taken apart
   (doc/x86_vectors.md). AVX-512's `pternlog` intrinsics are in
   doc/x86_vectors.md, "Ternary Boolean expressions".
+- **AES-NI**: `llvm.x86.aesni.aesenc`, `aesenclast`, `aesdec`, `aesdeclast`,
+  `aesimc` and `aeskeygenassist` (clang's `_mm_aes*_si128`) are their
+  instructions with the `aes` feature, the VEX forms under AVX (x86/vex.py)
+  and EVEX with VL and VAES (x86/evex.py); the `.256` rounds are VAES's YMM
+  forms with `vaes` (`_aes()` in x86/isel/_isel_vectors.py). A load of the
+  round key, or of the one operand of AESIMC and AESKEYGENASSIST, that only
+  the call reads is the memory operand, aligned for SSE as with PCLMULQDQ;
+  the state of a round is never one, as LLVM does not commute them. The
+  `.512` rounds have no legal type.
+- **`lddqu`**: `llvm.x86.sse3.ldu.dq` and `llvm.x86.avx.ldu.dq.256`
+  (`_mm_lddqu_si128`, `_mm256_lddqu_si256`, snappy's 32-byte copies) are
+  rewritten into unaligned loads before vector legalization
+  (`unaligned_load_rule()` in x86/isel/memops.py), with SSE3 and AVX as
+  LLVM selects LDDQU: as a target intrinsic the 256-bit one would need
+  YMM pieces, which a graph with AVX alone or a costlier YMM choice does not
+  take, while a load splits. LDDQU reads what MOVDQU reads; it differed only
+  on CPUs before Core 2, for loads crossing a cache line, so the plain load
+  is what llpc emits where llc writes `lddqu`.
 - **Lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.

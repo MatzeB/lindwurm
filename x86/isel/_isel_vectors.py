@@ -60,6 +60,7 @@ from x86.gen.features import X86Feature
 from x86.gen.registers import CLS_VR128, CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
+    AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
@@ -2989,6 +2990,64 @@ def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
     return add_reg_res(operation, op.RES_dst)
 
 
+def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """An AES-NI intrinsic (`AES_INSTRUCTIONS`): AESENC, AESENCLAST, AESDEC
+    and AESDECLAST of a state and a round key, AESIMC of a round key and
+    AESKEYGENASSIST of one with its round constant, with the `aes` feature
+    as in LLVM; AVX functions get the VEX forms (x86/vex.py), VL ones with
+    VAES the EVEX forms (x86/evex.py). The 256-bit rounds are VAES's YMM
+    forms, which need the `vaes` feature. A load of the round key, or of
+    the single operand, that only the call reads is the memory operand; the
+    state is no operand of a memory form, as LLVM does not commute them.
+    SSE folds only a load aligned to 16 bytes."""
+    stem, bits = AES_INSTRUCTIONS[name]
+    arguments = g.call_arguments(call)
+    typ = g.call_properties(call).function_type.return_type
+    immediate = None
+    vectors = arguments
+    if stem == "AESKEYGENASSIST":
+        *vectors, selector = arguments
+        immediate = g.int_constant(selector)
+        if immediate is None:
+            raise ValueError(f"Invalid vector intrinsic: {name}")
+        immediate &= 0xFF
+    if (
+        not isinstance(typ, VectorType)
+        or vector_bits(typ) != bits
+        or len(vectors) != (1 if stem in ("AESIMC", "AESKEYGENASSIST") else 2)
+        or any(g.value_type(value) != typ for value in vectors)
+    ):
+        raise ValueError(f"Invalid vector intrinsic: {name}")
+    feature, spelling = (
+        (X86Feature.FeatureAES, "aes")
+        if bits == 128
+        else (X86Feature.FeatureVAES, "vaes")
+    )
+    if feature not in ctx.policy.features:
+        raise ValueError(f"{name} requires the {spelling} target feature")
+    block = isel_parent(ctx, call)
+    unary = len(vectors) == 1
+    register = getattr(ins, f"I_{stem}{'rri' if immediate is not None else 'rr'}")
+    memory = getattr(ins, f"I_{stem}{'rmi' if immediate is not None else 'rm'}")
+    match = _foldable_load(ctx, vectors[-1], hoist_consumer=call)
+    if match is None:
+        if unary:
+            return _unary(ctx, block, register, vectors[0], immediate)
+        return _binary(ctx, block, register, vectors[0], vectors[1])
+    load, address = match
+    op = _form(ctx, memory)
+    properties = None if immediate is None else op.properties_type(src2=immediate)
+    operation = new_mi_operation(op, block, properties)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    if unary:
+        isel._isel_address_op(ctx, operation, op.OP_src1, address)
+    else:
+        isel._isel_reg_op(ctx, operation, op.OP_src1, vectors[0])
+        isel._isel_address_op(ctx, operation, op.OP_src2, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
+
+
 # VPTERNLOG by lane width and vector width: register and memory form.
 _TERNARY_LOGIC_FORMS = {
     ("d", 128): (ins.I_VPTERNLOGDZ128rri, ins.I_VPTERNLOGDZ128rmi),
@@ -3374,6 +3433,8 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         return _carryless_multiply(ctx, call, name)
     if name in TERNARY_LOGIC:
         return _ternary_logic_intrinsic(ctx, call, name)
+    if name in AES_INSTRUCTIONS:
+        return _aes(ctx, call, name)
     if name in _MOVMSK:
         # The sign bits of the lanes, in a 32-bit register.
         (source,) = g.call_arguments(call)

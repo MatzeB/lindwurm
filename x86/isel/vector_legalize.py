@@ -87,6 +87,7 @@ from x86.isel.integer_multiply import (
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import (
+    AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
@@ -638,6 +639,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             return TARGET_INSTRUCTIONS[target][1] == 256
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 256
+        if target in AES_INSTRUCTIONS:
+            return AES_INSTRUCTIONS[target][1] == 256
         if target in TERNARY_LOGIC:
             return TERNARY_LOGIC[target] == 256
         if target in PMADD_INTRINSICS:

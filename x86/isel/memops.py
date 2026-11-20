@@ -10,16 +10,26 @@ equality only.
 `masked_memory_legality()` is the hook of `rewrite_masked_memory()`: the
 masked loads, stores, gathers and scatters that x86 selects as they are,
 after LLVM's `X86TTIImpl::isLegalMaskedLoad` and `isLegalMaskedGather`.
+
+`unaligned_load_rule()` turns SSE3's and AVX's `lddqu` intrinsics into the
+unaligned loads they are, before vector legalization.
 """
 
 from __future__ import annotations
 
 from functools import partial
 
+from ir.ir import Operation
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
+from isel import matchers as g
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
 from isel.memcmp import MemCmpPolicy
+from isel.rewrite import RewriteContext, RewriteRule
+from isel.rewrite_utils import emit
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
+from mir.mistate import input_state, state_result
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
@@ -157,3 +167,49 @@ def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
     # lookups in vector registers instead of extracting every index and
     # repacking every result, including around vector-dependent loops.
     return X86Feature.TuningFastGather in features or lanes * bits >= 128
+
+
+# `lddqu` by intrinsic: the feature LLVM selects it with, by its name.
+_UNALIGNED_LOADS = {
+    "llvm.x86.sse3.ldu.dq": (X86Feature.FeatureSSE3, "sse3"),
+    "llvm.x86.avx.ldu.dq.256": (X86Feature.FeatureAVX, "avx"),
+}
+
+
+def _unaligned_load(
+    features: X86Feature, _ctx: RewriteContext, call: Operation
+) -> bool:
+    """`llvm.x86.sse3.ldu.dq(p)` and `llvm.x86.avx.ldu.dq.256(p)`, which
+    clang's `_mm_lddqu_si128` and `_mm256_lddqu_si256` call: an unaligned
+    load of 16 or 32 bytes at `p`, at the call's state. A target intrinsic
+    stays whole and needs a legal type, so a graph without YMM pieces could
+    not take the 256-bit one; the load splits like any other. Its `lddqu`
+    differs from `movdqu` only on CPUs before Core 2 and in loads crossing
+    a cache line, which none since has treated differently. LLVM selects
+    them with SSE3 and AVX, and so does this."""
+    name = call.props(ops.BuiltinCallProperties).callee_name
+    feature, spelling = _UNALIGNED_LOADS[name]
+    if feature not in features:
+        raise ValueError(f"{name} requires the {spelling} target feature")
+    (pointer,) = g.call_arguments(call)
+    load = emit(
+        call.block,
+        ops.I_Load,
+        g.call_properties(call).function_type.return_type,
+        [pointer],
+        state=input_state(call),
+        properties=ops.LoadProperties(align=1),
+    )
+    replace_uses_with(g.result_value(call), g.result_value(load))
+    replace_uses_with(state_result(call), state_result(load))
+    invalidate_operation(call)
+    return True
+
+
+def unaligned_load_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    """The rule of `_unaligned_load()` for the features of `policy`."""
+    return RewriteRule(
+        partial(_unaligned_load, policy.features),
+        callees=tuple(_UNALIGNED_LOADS),
+        name="lddqu as an unaligned load",
+    )

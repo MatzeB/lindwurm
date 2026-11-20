@@ -1,0 +1,1611 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: AES-NI as AESENC/AESENCLAST/AESDEC/AESDECLAST/AESIMC and
+// AESKEYGENASSIST with the round constant as immediate, VEX forms under
+// AVX, VAES's YMM rounds; round keys loaded only by the call fold, for SSE
+// only aligned ones, and the state never does. aes.ll is the input;
+// cg.aes.t runs aes_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @expand_key_sse(ptr, <2 x i64>) #0
+declare <2 x i64> @encrypt_sse(ptr, <2 x i64>) #0
+declare void @decrypt_keys_sse(ptr, ptr) #0
+declare <2 x i64> @decrypt_sse(ptr, <2 x i64>) #0
+declare <2 x i64> @keygen_sse(<2 x i64>) #0
+declare <2 x i64> @keygen_load_sse(ptr) #0
+declare <2 x i64> @encrypt_unaligned_sse(<2 x i64>, ptr) #0
+declare <2 x i64> @encrypt_state_load_sse(ptr, <2 x i64>) #0
+declare void @expand_key_avx(ptr, <2 x i64>) #1
+declare <2 x i64> @encrypt_avx(ptr, <2 x i64>) #1
+declare void @decrypt_keys_avx(ptr, ptr) #1
+declare <2 x i64> @decrypt_avx(ptr, <2 x i64>) #1
+declare void @encrypt2_vaes(ptr, ptr, ptr) #2
+declare void @decrypt2_vaes(ptr, ptr, ptr) #2
+declare <2 x i64> @llvm.x86.aesni.aeskeygenassist(<2 x i64>, i8 immarg)
+declare <2 x i64> @llvm.x86.aesni.aesimc(<2 x i64>)
+declare <2 x i64> @llvm.x86.aesni.aesenc(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.x86.aesni.aesenclast(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.x86.aesni.aesdec(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.x86.aesni.aesdeclast(<2 x i64>, <2 x i64>)
+declare <4 x i64> @llvm.x86.aesni.aesenc.256(<4 x i64>, <4 x i64>)
+declare <4 x i64> @llvm.x86.aesni.aesenclast.256(<4 x i64>, <4 x i64>)
+declare <4 x i64> @llvm.x86.aesni.aesdec.256(<4 x i64>, <4 x i64>)
+declare <4 x i64> @llvm.x86.aesni.aesdeclast.256(<4 x i64>, <4 x i64>)
+attributes #0 = { nounwind "target-features"="+aes,+sse4.2" }
+attributes #1 = { nounwind "target-features"="+aes,+avx" }
+attributes #2 = { nounwind "target-features"="+aes,+avx2,+vaes" }
+}
+g = import generic
+func @expand_key_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %keys:llvm<ptr>, %key:llvm<<2 x i64>>):
+    %1:state = g.store [align=16] %key, %keys, %0
+    %2:llvm<i8> = g.iconst [1]
+    %t1:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %key, %2, %1
+    %k1.0:llvm<<4 x i32>> = g.bitcast %key
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s0:llvm<<4 x i32>> = g.shuffle_vector %k1.0, %4, %5
+    %k1.1:llvm<<4 x i32>> = g.xor %k1.0, %k1.s0
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s1:llvm<<4 x i32>> = g.shuffle_vector %k1.1, %6, %7
+    %k1.2:llvm<<4 x i32>> = g.xor %k1.1, %k1.s1
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s2:llvm<<4 x i32>> = g.shuffle_vector %k1.2, %8, %9
+    %k1.3:llvm<<4 x i32>> = g.xor %k1.2, %k1.s2
+    %t1.d:llvm<<4 x i32>> = g.bitcast %t1
+    %10:llvm<<4 x i32>> = g.poison
+    %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w1:llvm<<4 x i32>> = g.shuffle_vector %t1.d, %10, %11
+    %k1.x:llvm<<4 x i32>> = g.xor %k1.3, %w1
+    %k1:llvm<<2 x i64>> = g.bitcast %k1.x
+    %12:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %13:state = g.store [align=16] %k1, %p1, %3
+    %14:llvm<i8> = g.iconst [2]
+    %t2:llvm<<2 x i64>>, %15:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k1, %14, %13
+    %k2.0:llvm<<4 x i32>> = g.bitcast %k1
+    %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %17:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s0:llvm<<4 x i32>> = g.shuffle_vector %k2.0, %16, %17
+    %k2.1:llvm<<4 x i32>> = g.xor %k2.0, %k2.s0
+    %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s1:llvm<<4 x i32>> = g.shuffle_vector %k2.1, %18, %19
+    %k2.2:llvm<<4 x i32>> = g.xor %k2.1, %k2.s1
+    %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %21:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s2:llvm<<4 x i32>> = g.shuffle_vector %k2.2, %20, %21
+    %k2.3:llvm<<4 x i32>> = g.xor %k2.2, %k2.s2
+    %t2.d:llvm<<4 x i32>> = g.bitcast %t2
+    %22:llvm<<4 x i32>> = g.poison
+    %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w2:llvm<<4 x i32>> = g.shuffle_vector %t2.d, %22, %23
+    %k2.x:llvm<<4 x i32>> = g.xor %k2.3, %w2
+    %k2:llvm<<2 x i64>> = g.bitcast %k2.x
+    %24:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %25:state = g.store [align=16] %k2, %p2, %15
+    %26:llvm<i8> = g.iconst [4]
+    %t3:llvm<<2 x i64>>, %27:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k2, %26, %25
+    %k3.0:llvm<<4 x i32>> = g.bitcast %k2
+    %28:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %29:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s0:llvm<<4 x i32>> = g.shuffle_vector %k3.0, %28, %29
+    %k3.1:llvm<<4 x i32>> = g.xor %k3.0, %k3.s0
+    %30:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s1:llvm<<4 x i32>> = g.shuffle_vector %k3.1, %30, %31
+    %k3.2:llvm<<4 x i32>> = g.xor %k3.1, %k3.s1
+    %32:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %33:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s2:llvm<<4 x i32>> = g.shuffle_vector %k3.2, %32, %33
+    %k3.3:llvm<<4 x i32>> = g.xor %k3.2, %k3.s2
+    %t3.d:llvm<<4 x i32>> = g.bitcast %t3
+    %34:llvm<<4 x i32>> = g.poison
+    %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w3:llvm<<4 x i32>> = g.shuffle_vector %t3.d, %34, %35
+    %k3.x:llvm<<4 x i32>> = g.xor %k3.3, %w3
+    %k3:llvm<<2 x i64>> = g.bitcast %k3.x
+    %36:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %36
+    %37:state = g.store [align=16] %k3, %p3, %27
+    %38:llvm<i8> = g.iconst [8]
+    %t4:llvm<<2 x i64>>, %39:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k3, %38, %37
+    %k4.0:llvm<<4 x i32>> = g.bitcast %k3
+    %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %41:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s0:llvm<<4 x i32>> = g.shuffle_vector %k4.0, %40, %41
+    %k4.1:llvm<<4 x i32>> = g.xor %k4.0, %k4.s0
+    %42:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s1:llvm<<4 x i32>> = g.shuffle_vector %k4.1, %42, %43
+    %k4.2:llvm<<4 x i32>> = g.xor %k4.1, %k4.s1
+    %44:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %45:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s2:llvm<<4 x i32>> = g.shuffle_vector %k4.2, %44, %45
+    %k4.3:llvm<<4 x i32>> = g.xor %k4.2, %k4.s2
+    %t4.d:llvm<<4 x i32>> = g.bitcast %t4
+    %46:llvm<<4 x i32>> = g.poison
+    %47:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w4:llvm<<4 x i32>> = g.shuffle_vector %t4.d, %46, %47
+    %k4.x:llvm<<4 x i32>> = g.xor %k4.3, %w4
+    %k4:llvm<<2 x i64>> = g.bitcast %k4.x
+    %48:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %48
+    %49:state = g.store [align=16] %k4, %p4, %39
+    %50:llvm<i8> = g.iconst [16]
+    %t5:llvm<<2 x i64>>, %51:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k4, %50, %49
+    %k5.0:llvm<<4 x i32>> = g.bitcast %k4
+    %52:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %53:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s0:llvm<<4 x i32>> = g.shuffle_vector %k5.0, %52, %53
+    %k5.1:llvm<<4 x i32>> = g.xor %k5.0, %k5.s0
+    %54:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %55:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s1:llvm<<4 x i32>> = g.shuffle_vector %k5.1, %54, %55
+    %k5.2:llvm<<4 x i32>> = g.xor %k5.1, %k5.s1
+    %56:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %57:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s2:llvm<<4 x i32>> = g.shuffle_vector %k5.2, %56, %57
+    %k5.3:llvm<<4 x i32>> = g.xor %k5.2, %k5.s2
+    %t5.d:llvm<<4 x i32>> = g.bitcast %t5
+    %58:llvm<<4 x i32>> = g.poison
+    %59:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w5:llvm<<4 x i32>> = g.shuffle_vector %t5.d, %58, %59
+    %k5.x:llvm<<4 x i32>> = g.xor %k5.3, %w5
+    %k5:llvm<<2 x i64>> = g.bitcast %k5.x
+    %60:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %60
+    %61:state = g.store [align=16] %k5, %p5, %51
+    %62:llvm<i8> = g.iconst [32]
+    %t6:llvm<<2 x i64>>, %63:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k5, %62, %61
+    %k6.0:llvm<<4 x i32>> = g.bitcast %k5
+    %64:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %65:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s0:llvm<<4 x i32>> = g.shuffle_vector %k6.0, %64, %65
+    %k6.1:llvm<<4 x i32>> = g.xor %k6.0, %k6.s0
+    %66:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %67:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s1:llvm<<4 x i32>> = g.shuffle_vector %k6.1, %66, %67
+    %k6.2:llvm<<4 x i32>> = g.xor %k6.1, %k6.s1
+    %68:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %69:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s2:llvm<<4 x i32>> = g.shuffle_vector %k6.2, %68, %69
+    %k6.3:llvm<<4 x i32>> = g.xor %k6.2, %k6.s2
+    %t6.d:llvm<<4 x i32>> = g.bitcast %t6
+    %70:llvm<<4 x i32>> = g.poison
+    %71:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w6:llvm<<4 x i32>> = g.shuffle_vector %t6.d, %70, %71
+    %k6.x:llvm<<4 x i32>> = g.xor %k6.3, %w6
+    %k6:llvm<<2 x i64>> = g.bitcast %k6.x
+    %72:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %72
+    %73:state = g.store [align=16] %k6, %p6, %63
+    %74:llvm<i8> = g.iconst [64]
+    %t7:llvm<<2 x i64>>, %75:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k6, %74, %73
+    %k7.0:llvm<<4 x i32>> = g.bitcast %k6
+    %76:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %77:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s0:llvm<<4 x i32>> = g.shuffle_vector %k7.0, %76, %77
+    %k7.1:llvm<<4 x i32>> = g.xor %k7.0, %k7.s0
+    %78:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %79:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s1:llvm<<4 x i32>> = g.shuffle_vector %k7.1, %78, %79
+    %k7.2:llvm<<4 x i32>> = g.xor %k7.1, %k7.s1
+    %80:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %81:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s2:llvm<<4 x i32>> = g.shuffle_vector %k7.2, %80, %81
+    %k7.3:llvm<<4 x i32>> = g.xor %k7.2, %k7.s2
+    %t7.d:llvm<<4 x i32>> = g.bitcast %t7
+    %82:llvm<<4 x i32>> = g.poison
+    %83:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w7:llvm<<4 x i32>> = g.shuffle_vector %t7.d, %82, %83
+    %k7.x:llvm<<4 x i32>> = g.xor %k7.3, %w7
+    %k7:llvm<<2 x i64>> = g.bitcast %k7.x
+    %84:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %84
+    %85:state = g.store [align=16] %k7, %p7, %75
+    %86:llvm<i8> = g.iconst [-128]
+    %t8:llvm<<2 x i64>>, %87:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k7, %86, %85
+    %k8.0:llvm<<4 x i32>> = g.bitcast %k7
+    %88:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %89:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s0:llvm<<4 x i32>> = g.shuffle_vector %k8.0, %88, %89
+    %k8.1:llvm<<4 x i32>> = g.xor %k8.0, %k8.s0
+    %90:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %91:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s1:llvm<<4 x i32>> = g.shuffle_vector %k8.1, %90, %91
+    %k8.2:llvm<<4 x i32>> = g.xor %k8.1, %k8.s1
+    %92:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %93:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s2:llvm<<4 x i32>> = g.shuffle_vector %k8.2, %92, %93
+    %k8.3:llvm<<4 x i32>> = g.xor %k8.2, %k8.s2
+    %t8.d:llvm<<4 x i32>> = g.bitcast %t8
+    %94:llvm<<4 x i32>> = g.poison
+    %95:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w8:llvm<<4 x i32>> = g.shuffle_vector %t8.d, %94, %95
+    %k8.x:llvm<<4 x i32>> = g.xor %k8.3, %w8
+    %k8:llvm<<2 x i64>> = g.bitcast %k8.x
+    %96:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %96
+    %97:state = g.store [align=16] %k8, %p8, %87
+    %98:llvm<i8> = g.iconst [27]
+    %t9:llvm<<2 x i64>>, %99:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k8, %98, %97
+    %k9.0:llvm<<4 x i32>> = g.bitcast %k8
+    %100:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %101:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s0:llvm<<4 x i32>> = g.shuffle_vector %k9.0, %100, %101
+    %k9.1:llvm<<4 x i32>> = g.xor %k9.0, %k9.s0
+    %102:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %103:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s1:llvm<<4 x i32>> = g.shuffle_vector %k9.1, %102, %103
+    %k9.2:llvm<<4 x i32>> = g.xor %k9.1, %k9.s1
+    %104:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %105:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s2:llvm<<4 x i32>> = g.shuffle_vector %k9.2, %104, %105
+    %k9.3:llvm<<4 x i32>> = g.xor %k9.2, %k9.s2
+    %t9.d:llvm<<4 x i32>> = g.bitcast %t9
+    %106:llvm<<4 x i32>> = g.poison
+    %107:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w9:llvm<<4 x i32>> = g.shuffle_vector %t9.d, %106, %107
+    %k9.x:llvm<<4 x i32>> = g.xor %k9.3, %w9
+    %k9:llvm<<2 x i64>> = g.bitcast %k9.x
+    %108:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %108
+    %109:state = g.store [align=16] %k9, %p9, %99
+    %110:llvm<i8> = g.iconst [54]
+    %t10:llvm<<2 x i64>>, %111:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k9, %110, %109
+    %k10.0:llvm<<4 x i32>> = g.bitcast %k9
+    %112:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %113:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s0:llvm<<4 x i32>> = g.shuffle_vector %k10.0, %112, %113
+    %k10.1:llvm<<4 x i32>> = g.xor %k10.0, %k10.s0
+    %114:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %115:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s1:llvm<<4 x i32>> = g.shuffle_vector %k10.1, %114, %115
+    %k10.2:llvm<<4 x i32>> = g.xor %k10.1, %k10.s1
+    %116:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %117:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s2:llvm<<4 x i32>> = g.shuffle_vector %k10.2, %116, %117
+    %k10.3:llvm<<4 x i32>> = g.xor %k10.2, %k10.s2
+    %t10.d:llvm<<4 x i32>> = g.bitcast %t10
+    %118:llvm<<4 x i32>> = g.poison
+    %119:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w10:llvm<<4 x i32>> = g.shuffle_vector %t10.d, %118, %119
+    %k10.x:llvm<<4 x i32>> = g.xor %k10.3, %w10
+    %k10:llvm<<2 x i64>> = g.bitcast %k10.x
+    %120:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %120
+    %121:state = g.store [align=16] %k10, %p10, %111
+    g.return
+    > ^exit %121
+  ^exit(%122:state):
+}
+// ```output
+// expand_key_sse:
+// 	xorps	%xmm1, %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm0, %xmm2
+// 	shufps	$152, %xmm0, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	xorps	%xmm2, %xmm3
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm3, %xmm2
+// 	shufps	$152, %xmm3, %xmm2
+// 	xorps	%xmm2, %xmm3
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm3, %xmm2
+// 	shufps	$152, %xmm3, %xmm2
+// 	xorps	%xmm2, %xmm3
+// 	aeskeygenassist	$1, %xmm0, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm3
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm3, %xmm2
+// 	shufps	$152, %xmm3, %xmm2
+// 	movaps	%xmm3, %xmm4
+// 	xorps	%xmm2, %xmm4
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm4, %xmm2
+// 	shufps	$152, %xmm4, %xmm2
+// 	xorps	%xmm2, %xmm4
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm4, %xmm2
+// 	shufps	$152, %xmm4, %xmm2
+// 	xorps	%xmm2, %xmm4
+// 	aeskeygenassist	$2, %xmm3, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm4
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm4, %xmm2
+// 	shufps	$152, %xmm4, %xmm2
+// 	movaps	%xmm4, %xmm5
+// 	xorps	%xmm2, %xmm5
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm5, %xmm2
+// 	shufps	$152, %xmm5, %xmm2
+// 	xorps	%xmm2, %xmm5
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm5, %xmm2
+// 	shufps	$152, %xmm5, %xmm2
+// 	xorps	%xmm2, %xmm5
+// 	aeskeygenassist	$4, %xmm4, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm5
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm5, %xmm2
+// 	shufps	$152, %xmm5, %xmm2
+// 	movaps	%xmm5, %xmm6
+// 	xorps	%xmm2, %xmm6
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm6, %xmm2
+// 	shufps	$152, %xmm6, %xmm2
+// 	xorps	%xmm2, %xmm6
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm6, %xmm2
+// 	shufps	$152, %xmm6, %xmm2
+// 	xorps	%xmm2, %xmm6
+// 	aeskeygenassist	$8, %xmm5, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm6
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm6, %xmm2
+// 	shufps	$152, %xmm6, %xmm2
+// 	movaps	%xmm6, %xmm7
+// 	xorps	%xmm2, %xmm7
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm7, %xmm2
+// 	shufps	$152, %xmm7, %xmm2
+// 	xorps	%xmm2, %xmm7
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm7, %xmm2
+// 	shufps	$152, %xmm7, %xmm2
+// 	xorps	%xmm2, %xmm7
+// 	aeskeygenassist	$16, %xmm6, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm7
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm7, %xmm2
+// 	shufps	$152, %xmm7, %xmm2
+// 	movaps	%xmm7, %xmm8
+// 	xorps	%xmm2, %xmm8
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm8, %xmm2
+// 	shufps	$152, %xmm8, %xmm2
+// 	xorps	%xmm2, %xmm8
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm8, %xmm2
+// 	shufps	$152, %xmm8, %xmm2
+// 	xorps	%xmm2, %xmm8
+// 	aeskeygenassist	$32, %xmm7, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm8
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm8, %xmm2
+// 	shufps	$152, %xmm8, %xmm2
+// 	movaps	%xmm8, %xmm9
+// 	xorps	%xmm2, %xmm9
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm9, %xmm2
+// 	shufps	$152, %xmm9, %xmm2
+// 	xorps	%xmm2, %xmm9
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm9, %xmm2
+// 	shufps	$152, %xmm9, %xmm2
+// 	xorps	%xmm2, %xmm9
+// 	aeskeygenassist	$64, %xmm8, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm9
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm9, %xmm2
+// 	shufps	$152, %xmm9, %xmm2
+// 	movaps	%xmm9, %xmm10
+// 	xorps	%xmm2, %xmm10
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm10, %xmm2
+// 	shufps	$152, %xmm10, %xmm2
+// 	xorps	%xmm2, %xmm10
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm10, %xmm2
+// 	shufps	$152, %xmm10, %xmm2
+// 	xorps	%xmm2, %xmm10
+// 	aeskeygenassist	$128, %xmm9, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm10
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm10, %xmm2
+// 	shufps	$152, %xmm10, %xmm2
+// 	movaps	%xmm10, %xmm11
+// 	xorps	%xmm2, %xmm11
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm11, %xmm2
+// 	shufps	$152, %xmm11, %xmm2
+// 	xorps	%xmm2, %xmm11
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm11, %xmm2
+// 	shufps	$152, %xmm11, %xmm2
+// 	xorps	%xmm2, %xmm11
+// 	aeskeygenassist	$27, %xmm10, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm11
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm11, %xmm2
+// 	shufps	$152, %xmm11, %xmm2
+// 	movaps	%xmm11, %xmm12
+// 	xorps	%xmm2, %xmm12
+// 	xorps	%xmm2, %xmm2
+// 	shufps	$0, %xmm12, %xmm2
+// 	shufps	$152, %xmm12, %xmm2
+// 	xorps	%xmm2, %xmm12
+// 	shufps	$0, %xmm12, %xmm1
+// 	shufps	$152, %xmm12, %xmm1
+// 	xorps	%xmm1, %xmm12
+// 	aeskeygenassist	$54, %xmm11, %xmm1
+// 	pshufd	$255, %xmm1, %xmm1
+// 	xorps	%xmm1, %xmm12
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm3, 16(%rdi)
+// 	movups	%xmm4, 32(%rdi)
+// 	movups	%xmm5, 48(%rdi)
+// 	movups	%xmm6, 64(%rdi)
+// 	movups	%xmm7, 80(%rdi)
+// 	movups	%xmm8, 96(%rdi)
+// 	movups	%xmm9, 112(%rdi)
+// 	movups	%xmm10, 128(%rdi)
+// 	movups	%xmm11, 144(%rdi)
+// 	movups	%xmm12, 160(%rdi)
+// 	retq
+// ```
+func @encrypt_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %keys:llvm<ptr>, %block:llvm<<2 x i64>>):
+    %k0:llvm<<2 x i64>>, %1:state = g.load [align=16] %keys, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %k1:llvm<<2 x i64>>, %3:state = g.load [align=16] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %b0:llvm<<2 x i64>> = g.xor %block, %k0
+    %b1:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b0, %k1, %4
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %k2:llvm<<2 x i64>>, %7:state = g.load [align=16] %p2, %5
+    %b2:llvm<<2 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b1, %k2, %7
+    %9:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %9
+    %k3:llvm<<2 x i64>>, %10:state = g.load [align=16] %p3, %8
+    %b3:llvm<<2 x i64>>, %11:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b2, %k3, %10
+    %12:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %k4:llvm<<2 x i64>>, %13:state = g.load [align=16] %p4, %11
+    %b4:llvm<<2 x i64>>, %14:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b3, %k4, %13
+    %15:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %15
+    %k5:llvm<<2 x i64>>, %16:state = g.load [align=16] %p5, %14
+    %b5:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b4, %k5, %16
+    %18:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %k6:llvm<<2 x i64>>, %19:state = g.load [align=16] %p6, %17
+    %b6:llvm<<2 x i64>>, %20:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b5, %k6, %19
+    %21:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %21
+    %k7:llvm<<2 x i64>>, %22:state = g.load [align=16] %p7, %20
+    %b7:llvm<<2 x i64>>, %23:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b6, %k7, %22
+    %24:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %k8:llvm<<2 x i64>>, %25:state = g.load [align=16] %p8, %23
+    %b8:llvm<<2 x i64>>, %26:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b7, %k8, %25
+    %27:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %27
+    %k9:llvm<<2 x i64>>, %28:state = g.load [align=16] %p9, %26
+    %b9:llvm<<2 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b8, %k9, %28
+    %30:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %30
+    %k10:llvm<<2 x i64>>, %31:state = g.load [align=16] %p10, %29
+    %b10:llvm<<2 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenclast", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b9, %k10, %31
+    g.return
+    > ^exit %32, %b10
+  ^exit(%33:state, %34:llvm<<2 x i64>>):
+}
+// ```output
+// encrypt_sse:
+// 	xorps	(%rdi), %xmm0
+// 	aesenc	16(%rdi), %xmm0
+// 	aesenc	32(%rdi), %xmm0
+// 	aesenc	48(%rdi), %xmm0
+// 	aesenc	64(%rdi), %xmm0
+// 	aesenc	80(%rdi), %xmm0
+// 	aesenc	96(%rdi), %xmm0
+// 	aesenc	112(%rdi), %xmm0
+// 	aesenc	128(%rdi), %xmm0
+// 	aesenc	144(%rdi), %xmm0
+// 	aesenclast	160(%rdi), %xmm0
+// 	retq
+// ```
+func @decrypt_keys_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %dec:llvm<ptr>, %enc:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [10]
+    %e0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %1
+    %k0:llvm<<2 x i64>>, %2:state = g.load [align=16] %e0, %0
+    %3:llvm<i64> = g.iconst [0]
+    %d0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %3
+    %4:state = g.store [align=16] %k0, %d0, %2
+    %5:llvm<i64> = g.iconst [9]
+    %e1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %5
+    %k1:llvm<<2 x i64>>, %6:state = g.load [align=16] %e1, %4
+    %m1:llvm<<2 x i64>>, %7:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k1, %6
+    %8:llvm<i64> = g.iconst [1]
+    %d1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %8
+    %9:state = g.store [align=16] %m1, %d1, %7
+    %10:llvm<i64> = g.iconst [8]
+    %e2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %10
+    %k2:llvm<<2 x i64>>, %11:state = g.load [align=16] %e2, %9
+    %m2:llvm<<2 x i64>>, %12:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k2, %11
+    %13:llvm<i64> = g.iconst [2]
+    %d2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %13
+    %14:state = g.store [align=16] %m2, %d2, %12
+    %15:llvm<i64> = g.iconst [7]
+    %e3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %15
+    %k3:llvm<<2 x i64>>, %16:state = g.load [align=16] %e3, %14
+    %m3:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k3, %16
+    %18:llvm<i64> = g.iconst [3]
+    %d3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %18
+    %19:state = g.store [align=16] %m3, %d3, %17
+    %20:llvm<i64> = g.iconst [6]
+    %e4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %20
+    %k4:llvm<<2 x i64>>, %21:state = g.load [align=16] %e4, %19
+    %m4:llvm<<2 x i64>>, %22:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k4, %21
+    %23:llvm<i64> = g.iconst [4]
+    %d4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %23
+    %24:state = g.store [align=16] %m4, %d4, %22
+    %25:llvm<i64> = g.iconst [5]
+    %e5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %25
+    %k5:llvm<<2 x i64>>, %26:state = g.load [align=16] %e5, %24
+    %m5:llvm<<2 x i64>>, %27:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k5, %26
+    %d5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %25
+    %28:state = g.store [align=16] %m5, %d5, %27
+    %e6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %23
+    %k6:llvm<<2 x i64>>, %29:state = g.load [align=16] %e6, %28
+    %m6:llvm<<2 x i64>>, %30:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k6, %29
+    %d6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %20
+    %31:state = g.store [align=16] %m6, %d6, %30
+    %e7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %18
+    %k7:llvm<<2 x i64>>, %32:state = g.load [align=16] %e7, %31
+    %m7:llvm<<2 x i64>>, %33:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k7, %32
+    %d7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %15
+    %34:state = g.store [align=16] %m7, %d7, %33
+    %e8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %13
+    %k8:llvm<<2 x i64>>, %35:state = g.load [align=16] %e8, %34
+    %m8:llvm<<2 x i64>>, %36:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k8, %35
+    %d8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %10
+    %37:state = g.store [align=16] %m8, %d8, %36
+    %e9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %8
+    %k9:llvm<<2 x i64>>, %38:state = g.load [align=16] %e9, %37
+    %m9:llvm<<2 x i64>>, %39:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k9, %38
+    %d9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %5
+    %40:state = g.store [align=16] %m9, %d9, %39
+    %e10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %3
+    %k10:llvm<<2 x i64>>, %41:state = g.load [align=16] %e10, %40
+    %d10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %1
+    %42:state = g.store [align=16] %k10, %d10, %41
+    g.return
+    > ^exit %42
+  ^exit(%43:state):
+}
+// ```output
+// decrypt_keys_sse:
+// 	movups	160(%rsi), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	aesimc	144(%rsi), %xmm0
+// 	movups	%xmm0, 16(%rdi)
+// 	aesimc	128(%rsi), %xmm0
+// 	movups	%xmm0, 32(%rdi)
+// 	aesimc	112(%rsi), %xmm0
+// 	movups	%xmm0, 48(%rdi)
+// 	aesimc	96(%rsi), %xmm0
+// 	movups	%xmm0, 64(%rdi)
+// 	aesimc	80(%rsi), %xmm0
+// 	movups	%xmm0, 80(%rdi)
+// 	aesimc	64(%rsi), %xmm0
+// 	movups	%xmm0, 96(%rdi)
+// 	aesimc	48(%rsi), %xmm0
+// 	movups	%xmm0, 112(%rdi)
+// 	aesimc	32(%rsi), %xmm0
+// 	movups	%xmm0, 128(%rdi)
+// 	aesimc	16(%rsi), %xmm0
+// 	movups	%xmm0, 144(%rdi)
+// 	movups	(%rsi), %xmm0
+// 	movups	%xmm0, 160(%rdi)
+// 	retq
+// ```
+func @decrypt_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %keys:llvm<ptr>, %block:llvm<<2 x i64>>):
+    %k0:llvm<<2 x i64>>, %1:state = g.load [align=16] %keys, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %k1:llvm<<2 x i64>>, %3:state = g.load [align=16] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %b0:llvm<<2 x i64>> = g.xor %block, %k0
+    %b1:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b0, %k1, %4
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %k2:llvm<<2 x i64>>, %7:state = g.load [align=16] %p2, %5
+    %b2:llvm<<2 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b1, %k2, %7
+    %9:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %9
+    %k3:llvm<<2 x i64>>, %10:state = g.load [align=16] %p3, %8
+    %b3:llvm<<2 x i64>>, %11:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b2, %k3, %10
+    %12:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %k4:llvm<<2 x i64>>, %13:state = g.load [align=16] %p4, %11
+    %b4:llvm<<2 x i64>>, %14:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b3, %k4, %13
+    %15:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %15
+    %k5:llvm<<2 x i64>>, %16:state = g.load [align=16] %p5, %14
+    %b5:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b4, %k5, %16
+    %18:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %k6:llvm<<2 x i64>>, %19:state = g.load [align=16] %p6, %17
+    %b6:llvm<<2 x i64>>, %20:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b5, %k6, %19
+    %21:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %21
+    %k7:llvm<<2 x i64>>, %22:state = g.load [align=16] %p7, %20
+    %b7:llvm<<2 x i64>>, %23:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b6, %k7, %22
+    %24:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %k8:llvm<<2 x i64>>, %25:state = g.load [align=16] %p8, %23
+    %b8:llvm<<2 x i64>>, %26:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b7, %k8, %25
+    %27:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %27
+    %k9:llvm<<2 x i64>>, %28:state = g.load [align=16] %p9, %26
+    %b9:llvm<<2 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b8, %k9, %28
+    %30:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %30
+    %k10:llvm<<2 x i64>>, %31:state = g.load [align=16] %p10, %29
+    %b10:llvm<<2 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdeclast", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b9, %k10, %31
+    g.return
+    > ^exit %32, %b10
+  ^exit(%33:state, %34:llvm<<2 x i64>>):
+}
+// ```output
+// decrypt_sse:
+// 	xorps	(%rdi), %xmm0
+// 	aesdec	16(%rdi), %xmm0
+// 	aesdec	32(%rdi), %xmm0
+// 	aesdec	48(%rdi), %xmm0
+// 	aesdec	64(%rdi), %xmm0
+// 	aesdec	80(%rdi), %xmm0
+// 	aesdec	96(%rdi), %xmm0
+// 	aesdec	112(%rdi), %xmm0
+// 	aesdec	128(%rdi), %xmm0
+// 	aesdec	144(%rdi), %xmm0
+// 	aesdeclast	160(%rdi), %xmm0
+// 	retq
+// ```
+func @keygen_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %key:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [27]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %key, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// keygen_sse:
+// 	aeskeygenassist	$27, %xmm0, %xmm0
+// 	retq
+// ```
+func @keygen_load_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %key:llvm<<2 x i64>>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i8> = g.iconst [27]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %key, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// keygen_load_sse:
+// 	aeskeygenassist	$27, (%rdi), %xmm0
+// 	retq
+// ```
+func @encrypt_unaligned_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %block:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %key:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %block, %key, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// encrypt_unaligned_sse:
+// 	movups	(%rdi), %xmm1
+// 	aesenc	%xmm1, %xmm0
+// 	retq
+// ```
+func @encrypt_state_load_sse {
+  attributes nounwind "target-features"="+aes,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %key:llvm<<2 x i64>>):
+    %block:llvm<<2 x i64>>, %1:state = g.load [align=16] %p, %0
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %block, %key, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// encrypt_state_load_sse:
+// 	movups	(%rdi), %xmm1
+// 	aesenc	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// ```
+func @expand_key_avx {
+  attributes nounwind "target-features"="+aes,+avx"
+  ^entry(%0:state, %keys:llvm<ptr>, %key:llvm<<2 x i64>>):
+    %1:state = g.store [align=16] %key, %keys, %0
+    %2:llvm<i8> = g.iconst [1]
+    %t1:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %key, %2, %1
+    %k1.0:llvm<<4 x i32>> = g.bitcast %key
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s0:llvm<<4 x i32>> = g.shuffle_vector %k1.0, %4, %5
+    %k1.1:llvm<<4 x i32>> = g.xor %k1.0, %k1.s0
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s1:llvm<<4 x i32>> = g.shuffle_vector %k1.1, %6, %7
+    %k1.2:llvm<<4 x i32>> = g.xor %k1.1, %k1.s1
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k1.s2:llvm<<4 x i32>> = g.shuffle_vector %k1.2, %8, %9
+    %k1.3:llvm<<4 x i32>> = g.xor %k1.2, %k1.s2
+    %t1.d:llvm<<4 x i32>> = g.bitcast %t1
+    %10:llvm<<4 x i32>> = g.poison
+    %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w1:llvm<<4 x i32>> = g.shuffle_vector %t1.d, %10, %11
+    %k1.x:llvm<<4 x i32>> = g.xor %k1.3, %w1
+    %k1:llvm<<2 x i64>> = g.bitcast %k1.x
+    %12:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %13:state = g.store [align=16] %k1, %p1, %3
+    %14:llvm<i8> = g.iconst [2]
+    %t2:llvm<<2 x i64>>, %15:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k1, %14, %13
+    %k2.0:llvm<<4 x i32>> = g.bitcast %k1
+    %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %17:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s0:llvm<<4 x i32>> = g.shuffle_vector %k2.0, %16, %17
+    %k2.1:llvm<<4 x i32>> = g.xor %k2.0, %k2.s0
+    %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s1:llvm<<4 x i32>> = g.shuffle_vector %k2.1, %18, %19
+    %k2.2:llvm<<4 x i32>> = g.xor %k2.1, %k2.s1
+    %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %21:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k2.s2:llvm<<4 x i32>> = g.shuffle_vector %k2.2, %20, %21
+    %k2.3:llvm<<4 x i32>> = g.xor %k2.2, %k2.s2
+    %t2.d:llvm<<4 x i32>> = g.bitcast %t2
+    %22:llvm<<4 x i32>> = g.poison
+    %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w2:llvm<<4 x i32>> = g.shuffle_vector %t2.d, %22, %23
+    %k2.x:llvm<<4 x i32>> = g.xor %k2.3, %w2
+    %k2:llvm<<2 x i64>> = g.bitcast %k2.x
+    %24:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %25:state = g.store [align=16] %k2, %p2, %15
+    %26:llvm<i8> = g.iconst [4]
+    %t3:llvm<<2 x i64>>, %27:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k2, %26, %25
+    %k3.0:llvm<<4 x i32>> = g.bitcast %k2
+    %28:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %29:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s0:llvm<<4 x i32>> = g.shuffle_vector %k3.0, %28, %29
+    %k3.1:llvm<<4 x i32>> = g.xor %k3.0, %k3.s0
+    %30:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s1:llvm<<4 x i32>> = g.shuffle_vector %k3.1, %30, %31
+    %k3.2:llvm<<4 x i32>> = g.xor %k3.1, %k3.s1
+    %32:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %33:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k3.s2:llvm<<4 x i32>> = g.shuffle_vector %k3.2, %32, %33
+    %k3.3:llvm<<4 x i32>> = g.xor %k3.2, %k3.s2
+    %t3.d:llvm<<4 x i32>> = g.bitcast %t3
+    %34:llvm<<4 x i32>> = g.poison
+    %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w3:llvm<<4 x i32>> = g.shuffle_vector %t3.d, %34, %35
+    %k3.x:llvm<<4 x i32>> = g.xor %k3.3, %w3
+    %k3:llvm<<2 x i64>> = g.bitcast %k3.x
+    %36:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %36
+    %37:state = g.store [align=16] %k3, %p3, %27
+    %38:llvm<i8> = g.iconst [8]
+    %t4:llvm<<2 x i64>>, %39:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k3, %38, %37
+    %k4.0:llvm<<4 x i32>> = g.bitcast %k3
+    %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %41:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s0:llvm<<4 x i32>> = g.shuffle_vector %k4.0, %40, %41
+    %k4.1:llvm<<4 x i32>> = g.xor %k4.0, %k4.s0
+    %42:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s1:llvm<<4 x i32>> = g.shuffle_vector %k4.1, %42, %43
+    %k4.2:llvm<<4 x i32>> = g.xor %k4.1, %k4.s1
+    %44:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %45:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k4.s2:llvm<<4 x i32>> = g.shuffle_vector %k4.2, %44, %45
+    %k4.3:llvm<<4 x i32>> = g.xor %k4.2, %k4.s2
+    %t4.d:llvm<<4 x i32>> = g.bitcast %t4
+    %46:llvm<<4 x i32>> = g.poison
+    %47:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w4:llvm<<4 x i32>> = g.shuffle_vector %t4.d, %46, %47
+    %k4.x:llvm<<4 x i32>> = g.xor %k4.3, %w4
+    %k4:llvm<<2 x i64>> = g.bitcast %k4.x
+    %48:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %48
+    %49:state = g.store [align=16] %k4, %p4, %39
+    %50:llvm<i8> = g.iconst [16]
+    %t5:llvm<<2 x i64>>, %51:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k4, %50, %49
+    %k5.0:llvm<<4 x i32>> = g.bitcast %k4
+    %52:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %53:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s0:llvm<<4 x i32>> = g.shuffle_vector %k5.0, %52, %53
+    %k5.1:llvm<<4 x i32>> = g.xor %k5.0, %k5.s0
+    %54:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %55:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s1:llvm<<4 x i32>> = g.shuffle_vector %k5.1, %54, %55
+    %k5.2:llvm<<4 x i32>> = g.xor %k5.1, %k5.s1
+    %56:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %57:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k5.s2:llvm<<4 x i32>> = g.shuffle_vector %k5.2, %56, %57
+    %k5.3:llvm<<4 x i32>> = g.xor %k5.2, %k5.s2
+    %t5.d:llvm<<4 x i32>> = g.bitcast %t5
+    %58:llvm<<4 x i32>> = g.poison
+    %59:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w5:llvm<<4 x i32>> = g.shuffle_vector %t5.d, %58, %59
+    %k5.x:llvm<<4 x i32>> = g.xor %k5.3, %w5
+    %k5:llvm<<2 x i64>> = g.bitcast %k5.x
+    %60:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %60
+    %61:state = g.store [align=16] %k5, %p5, %51
+    %62:llvm<i8> = g.iconst [32]
+    %t6:llvm<<2 x i64>>, %63:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k5, %62, %61
+    %k6.0:llvm<<4 x i32>> = g.bitcast %k5
+    %64:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %65:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s0:llvm<<4 x i32>> = g.shuffle_vector %k6.0, %64, %65
+    %k6.1:llvm<<4 x i32>> = g.xor %k6.0, %k6.s0
+    %66:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %67:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s1:llvm<<4 x i32>> = g.shuffle_vector %k6.1, %66, %67
+    %k6.2:llvm<<4 x i32>> = g.xor %k6.1, %k6.s1
+    %68:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %69:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k6.s2:llvm<<4 x i32>> = g.shuffle_vector %k6.2, %68, %69
+    %k6.3:llvm<<4 x i32>> = g.xor %k6.2, %k6.s2
+    %t6.d:llvm<<4 x i32>> = g.bitcast %t6
+    %70:llvm<<4 x i32>> = g.poison
+    %71:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w6:llvm<<4 x i32>> = g.shuffle_vector %t6.d, %70, %71
+    %k6.x:llvm<<4 x i32>> = g.xor %k6.3, %w6
+    %k6:llvm<<2 x i64>> = g.bitcast %k6.x
+    %72:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %72
+    %73:state = g.store [align=16] %k6, %p6, %63
+    %74:llvm<i8> = g.iconst [64]
+    %t7:llvm<<2 x i64>>, %75:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k6, %74, %73
+    %k7.0:llvm<<4 x i32>> = g.bitcast %k6
+    %76:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %77:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s0:llvm<<4 x i32>> = g.shuffle_vector %k7.0, %76, %77
+    %k7.1:llvm<<4 x i32>> = g.xor %k7.0, %k7.s0
+    %78:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %79:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s1:llvm<<4 x i32>> = g.shuffle_vector %k7.1, %78, %79
+    %k7.2:llvm<<4 x i32>> = g.xor %k7.1, %k7.s1
+    %80:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %81:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k7.s2:llvm<<4 x i32>> = g.shuffle_vector %k7.2, %80, %81
+    %k7.3:llvm<<4 x i32>> = g.xor %k7.2, %k7.s2
+    %t7.d:llvm<<4 x i32>> = g.bitcast %t7
+    %82:llvm<<4 x i32>> = g.poison
+    %83:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w7:llvm<<4 x i32>> = g.shuffle_vector %t7.d, %82, %83
+    %k7.x:llvm<<4 x i32>> = g.xor %k7.3, %w7
+    %k7:llvm<<2 x i64>> = g.bitcast %k7.x
+    %84:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %84
+    %85:state = g.store [align=16] %k7, %p7, %75
+    %86:llvm<i8> = g.iconst [-128]
+    %t8:llvm<<2 x i64>>, %87:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k7, %86, %85
+    %k8.0:llvm<<4 x i32>> = g.bitcast %k7
+    %88:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %89:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s0:llvm<<4 x i32>> = g.shuffle_vector %k8.0, %88, %89
+    %k8.1:llvm<<4 x i32>> = g.xor %k8.0, %k8.s0
+    %90:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %91:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s1:llvm<<4 x i32>> = g.shuffle_vector %k8.1, %90, %91
+    %k8.2:llvm<<4 x i32>> = g.xor %k8.1, %k8.s1
+    %92:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %93:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k8.s2:llvm<<4 x i32>> = g.shuffle_vector %k8.2, %92, %93
+    %k8.3:llvm<<4 x i32>> = g.xor %k8.2, %k8.s2
+    %t8.d:llvm<<4 x i32>> = g.bitcast %t8
+    %94:llvm<<4 x i32>> = g.poison
+    %95:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w8:llvm<<4 x i32>> = g.shuffle_vector %t8.d, %94, %95
+    %k8.x:llvm<<4 x i32>> = g.xor %k8.3, %w8
+    %k8:llvm<<2 x i64>> = g.bitcast %k8.x
+    %96:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %96
+    %97:state = g.store [align=16] %k8, %p8, %87
+    %98:llvm<i8> = g.iconst [27]
+    %t9:llvm<<2 x i64>>, %99:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k8, %98, %97
+    %k9.0:llvm<<4 x i32>> = g.bitcast %k8
+    %100:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %101:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s0:llvm<<4 x i32>> = g.shuffle_vector %k9.0, %100, %101
+    %k9.1:llvm<<4 x i32>> = g.xor %k9.0, %k9.s0
+    %102:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %103:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s1:llvm<<4 x i32>> = g.shuffle_vector %k9.1, %102, %103
+    %k9.2:llvm<<4 x i32>> = g.xor %k9.1, %k9.s1
+    %104:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %105:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k9.s2:llvm<<4 x i32>> = g.shuffle_vector %k9.2, %104, %105
+    %k9.3:llvm<<4 x i32>> = g.xor %k9.2, %k9.s2
+    %t9.d:llvm<<4 x i32>> = g.bitcast %t9
+    %106:llvm<<4 x i32>> = g.poison
+    %107:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w9:llvm<<4 x i32>> = g.shuffle_vector %t9.d, %106, %107
+    %k9.x:llvm<<4 x i32>> = g.xor %k9.3, %w9
+    %k9:llvm<<2 x i64>> = g.bitcast %k9.x
+    %108:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %108
+    %109:state = g.store [align=16] %k9, %p9, %99
+    %110:llvm<i8> = g.iconst [54]
+    %t10:llvm<<2 x i64>>, %111:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.aesni.aeskeygenassist", function_type=llvm<"<2 x i64> (<2 x i64>, i8)">] %k9, %110, %109
+    %k10.0:llvm<<4 x i32>> = g.bitcast %k9
+    %112:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %113:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s0:llvm<<4 x i32>> = g.shuffle_vector %k10.0, %112, %113
+    %k10.1:llvm<<4 x i32>> = g.xor %k10.0, %k10.s0
+    %114:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %115:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s1:llvm<<4 x i32>> = g.shuffle_vector %k10.1, %114, %115
+    %k10.2:llvm<<4 x i32>> = g.xor %k10.1, %k10.s1
+    %116:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %117:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 0, i32 1, i32 2>"]
+    %k10.s2:llvm<<4 x i32>> = g.shuffle_vector %k10.2, %116, %117
+    %k10.3:llvm<<4 x i32>> = g.xor %k10.2, %k10.s2
+    %t10.d:llvm<<4 x i32>> = g.bitcast %t10
+    %118:llvm<<4 x i32>> = g.poison
+    %119:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %w10:llvm<<4 x i32>> = g.shuffle_vector %t10.d, %118, %119
+    %k10.x:llvm<<4 x i32>> = g.xor %k10.3, %w10
+    %k10:llvm<<2 x i64>> = g.bitcast %k10.x
+    %120:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %120
+    %121:state = g.store [align=16] %k10, %p10, %111
+    g.return
+    > ^exit %121
+  ^exit(%122:state):
+}
+// ```output
+// expand_key_avx:
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vshufps	$0, %xmm0, %xmm1, %xmm2
+// 	vshufps	$152, %xmm0, %xmm2, %xmm2
+// 	vxorps	%xmm2, %xmm0, %xmm2
+// 	vshufps	$0, %xmm2, %xmm1, %xmm3
+// 	vshufps	$152, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm2, %xmm2
+// 	vshufps	$0, %xmm2, %xmm1, %xmm3
+// 	vshufps	$152, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm2, %xmm2
+// 	vaeskeygenassist	$1, %xmm0, %xmm3
+// 	vpshufd	$255, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm2, %xmm2
+// 	vshufps	$0, %xmm2, %xmm1, %xmm3
+// 	vshufps	$152, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm2, %xmm3
+// 	vshufps	$0, %xmm3, %xmm1, %xmm4
+// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vxorps	%xmm4, %xmm3, %xmm3
+// 	vshufps	$0, %xmm3, %xmm1, %xmm4
+// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vxorps	%xmm4, %xmm3, %xmm3
+// 	vaeskeygenassist	$2, %xmm2, %xmm4
+// 	vpshufd	$255, %xmm4, %xmm4
+// 	vxorps	%xmm4, %xmm3, %xmm3
+// 	vshufps	$0, %xmm3, %xmm1, %xmm4
+// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vxorps	%xmm4, %xmm3, %xmm4
+// 	vshufps	$0, %xmm4, %xmm1, %xmm5
+// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vxorps	%xmm5, %xmm4, %xmm4
+// 	vshufps	$0, %xmm4, %xmm1, %xmm5
+// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vxorps	%xmm5, %xmm4, %xmm4
+// 	vaeskeygenassist	$4, %xmm3, %xmm5
+// 	vpshufd	$255, %xmm5, %xmm5
+// 	vxorps	%xmm5, %xmm4, %xmm4
+// 	vshufps	$0, %xmm4, %xmm1, %xmm5
+// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vxorps	%xmm5, %xmm4, %xmm5
+// 	vshufps	$0, %xmm5, %xmm1, %xmm6
+// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vxorps	%xmm6, %xmm5, %xmm5
+// 	vshufps	$0, %xmm5, %xmm1, %xmm6
+// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vxorps	%xmm6, %xmm5, %xmm5
+// 	vaeskeygenassist	$8, %xmm4, %xmm6
+// 	vpshufd	$255, %xmm6, %xmm6
+// 	vxorps	%xmm6, %xmm5, %xmm5
+// 	vshufps	$0, %xmm5, %xmm1, %xmm6
+// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vxorps	%xmm6, %xmm5, %xmm6
+// 	vshufps	$0, %xmm6, %xmm1, %xmm7
+// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vxorps	%xmm7, %xmm6, %xmm6
+// 	vshufps	$0, %xmm6, %xmm1, %xmm7
+// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vxorps	%xmm7, %xmm6, %xmm6
+// 	vaeskeygenassist	$16, %xmm5, %xmm7
+// 	vpshufd	$255, %xmm7, %xmm7
+// 	vxorps	%xmm7, %xmm6, %xmm6
+// 	vshufps	$0, %xmm6, %xmm1, %xmm7
+// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vxorps	%xmm7, %xmm6, %xmm7
+// 	vshufps	$0, %xmm7, %xmm1, %xmm8
+// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vxorps	%xmm8, %xmm7, %xmm7
+// 	vshufps	$0, %xmm7, %xmm1, %xmm8
+// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vxorps	%xmm8, %xmm7, %xmm7
+// 	vaeskeygenassist	$32, %xmm6, %xmm8
+// 	vpshufd	$255, %xmm8, %xmm8
+// 	vxorps	%xmm8, %xmm7, %xmm7
+// 	vshufps	$0, %xmm7, %xmm1, %xmm8
+// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vxorps	%xmm8, %xmm7, %xmm8
+// 	vshufps	$0, %xmm8, %xmm1, %xmm9
+// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vxorps	%xmm9, %xmm8, %xmm8
+// 	vshufps	$0, %xmm8, %xmm1, %xmm9
+// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vxorps	%xmm9, %xmm8, %xmm8
+// 	vaeskeygenassist	$64, %xmm7, %xmm9
+// 	vpshufd	$255, %xmm9, %xmm9
+// 	vxorps	%xmm9, %xmm8, %xmm8
+// 	vshufps	$0, %xmm8, %xmm1, %xmm9
+// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vxorps	%xmm9, %xmm8, %xmm9
+// 	vshufps	$0, %xmm9, %xmm1, %xmm10
+// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vxorps	%xmm10, %xmm9, %xmm9
+// 	vshufps	$0, %xmm9, %xmm1, %xmm10
+// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vxorps	%xmm10, %xmm9, %xmm9
+// 	vaeskeygenassist	$128, %xmm8, %xmm10
+// 	vpshufd	$255, %xmm10, %xmm10
+// 	vxorps	%xmm10, %xmm9, %xmm9
+// 	vshufps	$0, %xmm9, %xmm1, %xmm10
+// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vxorps	%xmm10, %xmm9, %xmm10
+// 	vshufps	$0, %xmm10, %xmm1, %xmm11
+// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vxorps	%xmm11, %xmm10, %xmm10
+// 	vshufps	$0, %xmm10, %xmm1, %xmm11
+// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vxorps	%xmm11, %xmm10, %xmm10
+// 	vaeskeygenassist	$27, %xmm9, %xmm11
+// 	vpshufd	$255, %xmm11, %xmm11
+// 	vxorps	%xmm11, %xmm10, %xmm10
+// 	vshufps	$0, %xmm10, %xmm1, %xmm11
+// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vxorps	%xmm11, %xmm10, %xmm11
+// 	vshufps	$0, %xmm11, %xmm1, %xmm12
+// 	vshufps	$152, %xmm11, %xmm12, %xmm12
+// 	vxorps	%xmm12, %xmm11, %xmm11
+// 	vshufps	$0, %xmm11, %xmm1, %xmm1
+// 	vshufps	$152, %xmm11, %xmm1, %xmm1
+// 	vxorps	%xmm1, %xmm11, %xmm11
+// 	vaeskeygenassist	$54, %xmm10, %xmm1
+// 	vpshufd	$255, %xmm1, %xmm1
+// 	vxorps	%xmm1, %xmm11, %xmm11
+// 	vmovups	%xmm0, (%rdi)
+// 	vmovups	%xmm2, 16(%rdi)
+// 	vmovups	%xmm3, 32(%rdi)
+// 	vmovups	%xmm4, 48(%rdi)
+// 	vmovups	%xmm5, 64(%rdi)
+// 	vmovups	%xmm6, 80(%rdi)
+// 	vmovups	%xmm7, 96(%rdi)
+// 	vmovups	%xmm8, 112(%rdi)
+// 	vmovups	%xmm9, 128(%rdi)
+// 	vmovups	%xmm10, 144(%rdi)
+// 	vmovups	%xmm11, 160(%rdi)
+// 	retq
+// ```
+func @encrypt_avx {
+  attributes nounwind "target-features"="+aes,+avx"
+  ^entry(%0:state, %keys:llvm<ptr>, %block:llvm<<2 x i64>>):
+    %k0:llvm<<2 x i64>>, %1:state = g.load [align=1] %keys, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %k1:llvm<<2 x i64>>, %3:state = g.load [align=1] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %b0:llvm<<2 x i64>> = g.xor %block, %k0
+    %b1:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b0, %k1, %4
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %k2:llvm<<2 x i64>>, %7:state = g.load [align=1] %p2, %5
+    %b2:llvm<<2 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b1, %k2, %7
+    %9:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %9
+    %k3:llvm<<2 x i64>>, %10:state = g.load [align=1] %p3, %8
+    %b3:llvm<<2 x i64>>, %11:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b2, %k3, %10
+    %12:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %k4:llvm<<2 x i64>>, %13:state = g.load [align=1] %p4, %11
+    %b4:llvm<<2 x i64>>, %14:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b3, %k4, %13
+    %15:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %15
+    %k5:llvm<<2 x i64>>, %16:state = g.load [align=1] %p5, %14
+    %b5:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b4, %k5, %16
+    %18:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %k6:llvm<<2 x i64>>, %19:state = g.load [align=1] %p6, %17
+    %b6:llvm<<2 x i64>>, %20:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b5, %k6, %19
+    %21:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %21
+    %k7:llvm<<2 x i64>>, %22:state = g.load [align=1] %p7, %20
+    %b7:llvm<<2 x i64>>, %23:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b6, %k7, %22
+    %24:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %k8:llvm<<2 x i64>>, %25:state = g.load [align=1] %p8, %23
+    %b8:llvm<<2 x i64>>, %26:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b7, %k8, %25
+    %27:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %27
+    %k9:llvm<<2 x i64>>, %28:state = g.load [align=1] %p9, %26
+    %b9:llvm<<2 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b8, %k9, %28
+    %30:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %30
+    %k10:llvm<<2 x i64>>, %31:state = g.load [align=1] %p10, %29
+    %b10:llvm<<2 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenclast", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b9, %k10, %31
+    g.return
+    > ^exit %32, %b10
+  ^exit(%33:state, %34:llvm<<2 x i64>>):
+}
+// ```output
+// encrypt_avx:
+// 	vxorps	(%rdi), %xmm0, %xmm0
+// 	vaesenc	16(%rdi), %xmm0, %xmm0
+// 	vaesenc	32(%rdi), %xmm0, %xmm0
+// 	vaesenc	48(%rdi), %xmm0, %xmm0
+// 	vaesenc	64(%rdi), %xmm0, %xmm0
+// 	vaesenc	80(%rdi), %xmm0, %xmm0
+// 	vaesenc	96(%rdi), %xmm0, %xmm0
+// 	vaesenc	112(%rdi), %xmm0, %xmm0
+// 	vaesenc	128(%rdi), %xmm0, %xmm0
+// 	vaesenc	144(%rdi), %xmm0, %xmm0
+// 	vaesenclast	160(%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @decrypt_keys_avx {
+  attributes nounwind "target-features"="+aes,+avx"
+  ^entry(%0:state, %dec:llvm<ptr>, %enc:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [10]
+    %e0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %1
+    %k0:llvm<<2 x i64>>, %2:state = g.load [align=1] %e0, %0
+    %3:llvm<i64> = g.iconst [0]
+    %d0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %3
+    %4:state = g.store [align=1] %k0, %d0, %2
+    %5:llvm<i64> = g.iconst [9]
+    %e1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %5
+    %k1:llvm<<2 x i64>>, %6:state = g.load [align=1] %e1, %4
+    %m1:llvm<<2 x i64>>, %7:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k1, %6
+    %8:llvm<i64> = g.iconst [1]
+    %d1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %8
+    %9:state = g.store [align=1] %m1, %d1, %7
+    %10:llvm<i64> = g.iconst [8]
+    %e2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %10
+    %k2:llvm<<2 x i64>>, %11:state = g.load [align=1] %e2, %9
+    %m2:llvm<<2 x i64>>, %12:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k2, %11
+    %13:llvm<i64> = g.iconst [2]
+    %d2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %13
+    %14:state = g.store [align=1] %m2, %d2, %12
+    %15:llvm<i64> = g.iconst [7]
+    %e3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %15
+    %k3:llvm<<2 x i64>>, %16:state = g.load [align=1] %e3, %14
+    %m3:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k3, %16
+    %18:llvm<i64> = g.iconst [3]
+    %d3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %18
+    %19:state = g.store [align=1] %m3, %d3, %17
+    %20:llvm<i64> = g.iconst [6]
+    %e4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %20
+    %k4:llvm<<2 x i64>>, %21:state = g.load [align=1] %e4, %19
+    %m4:llvm<<2 x i64>>, %22:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k4, %21
+    %23:llvm<i64> = g.iconst [4]
+    %d4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %23
+    %24:state = g.store [align=1] %m4, %d4, %22
+    %25:llvm<i64> = g.iconst [5]
+    %e5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %25
+    %k5:llvm<<2 x i64>>, %26:state = g.load [align=1] %e5, %24
+    %m5:llvm<<2 x i64>>, %27:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k5, %26
+    %d5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %25
+    %28:state = g.store [align=1] %m5, %d5, %27
+    %e6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %23
+    %k6:llvm<<2 x i64>>, %29:state = g.load [align=1] %e6, %28
+    %m6:llvm<<2 x i64>>, %30:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k6, %29
+    %d6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %20
+    %31:state = g.store [align=1] %m6, %d6, %30
+    %e7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %18
+    %k7:llvm<<2 x i64>>, %32:state = g.load [align=1] %e7, %31
+    %m7:llvm<<2 x i64>>, %33:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k7, %32
+    %d7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %15
+    %34:state = g.store [align=1] %m7, %d7, %33
+    %e8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %13
+    %k8:llvm<<2 x i64>>, %35:state = g.load [align=1] %e8, %34
+    %m8:llvm<<2 x i64>>, %36:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k8, %35
+    %d8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %10
+    %37:state = g.store [align=1] %m8, %d8, %36
+    %e9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %8
+    %k9:llvm<<2 x i64>>, %38:state = g.load [align=1] %e9, %37
+    %m9:llvm<<2 x i64>>, %39:state = g.builtin_call [callee_name="llvm.x86.aesni.aesimc", function_type=llvm<"<2 x i64> (<2 x i64>)">] %k9, %38
+    %d9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %5
+    %40:state = g.store [align=1] %m9, %d9, %39
+    %e10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %enc, %3
+    %k10:llvm<<2 x i64>>, %41:state = g.load [align=1] %e10, %40
+    %d10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %dec, %1
+    %42:state = g.store [align=1] %k10, %d10, %41
+    g.return
+    > ^exit %42
+  ^exit(%43:state):
+}
+// ```output
+// decrypt_keys_avx:
+// 	vmovups	160(%rsi), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	vaesimc	144(%rsi), %xmm0
+// 	vmovups	%xmm0, 16(%rdi)
+// 	vaesimc	128(%rsi), %xmm0
+// 	vmovups	%xmm0, 32(%rdi)
+// 	vaesimc	112(%rsi), %xmm0
+// 	vmovups	%xmm0, 48(%rdi)
+// 	vaesimc	96(%rsi), %xmm0
+// 	vmovups	%xmm0, 64(%rdi)
+// 	vaesimc	80(%rsi), %xmm0
+// 	vmovups	%xmm0, 80(%rdi)
+// 	vaesimc	64(%rsi), %xmm0
+// 	vmovups	%xmm0, 96(%rdi)
+// 	vaesimc	48(%rsi), %xmm0
+// 	vmovups	%xmm0, 112(%rdi)
+// 	vaesimc	32(%rsi), %xmm0
+// 	vmovups	%xmm0, 128(%rdi)
+// 	vaesimc	16(%rsi), %xmm0
+// 	vmovups	%xmm0, 144(%rdi)
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	%xmm0, 160(%rdi)
+// 	retq
+// ```
+func @decrypt_avx {
+  attributes nounwind "target-features"="+aes,+avx"
+  ^entry(%0:state, %keys:llvm<ptr>, %block:llvm<<2 x i64>>):
+    %k0:llvm<<2 x i64>>, %1:state = g.load [align=1] %keys, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %k1:llvm<<2 x i64>>, %3:state = g.load [align=1] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %b0:llvm<<2 x i64>> = g.xor %block, %k0
+    %b1:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b0, %k1, %4
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %k2:llvm<<2 x i64>>, %7:state = g.load [align=1] %p2, %5
+    %b2:llvm<<2 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b1, %k2, %7
+    %9:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %9
+    %k3:llvm<<2 x i64>>, %10:state = g.load [align=1] %p3, %8
+    %b3:llvm<<2 x i64>>, %11:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b2, %k3, %10
+    %12:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %k4:llvm<<2 x i64>>, %13:state = g.load [align=1] %p4, %11
+    %b4:llvm<<2 x i64>>, %14:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b3, %k4, %13
+    %15:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %15
+    %k5:llvm<<2 x i64>>, %16:state = g.load [align=1] %p5, %14
+    %b5:llvm<<2 x i64>>, %17:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b4, %k5, %16
+    %18:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %k6:llvm<<2 x i64>>, %19:state = g.load [align=1] %p6, %17
+    %b6:llvm<<2 x i64>>, %20:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b5, %k6, %19
+    %21:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %21
+    %k7:llvm<<2 x i64>>, %22:state = g.load [align=1] %p7, %20
+    %b7:llvm<<2 x i64>>, %23:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b6, %k7, %22
+    %24:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %24
+    %k8:llvm<<2 x i64>>, %25:state = g.load [align=1] %p8, %23
+    %b8:llvm<<2 x i64>>, %26:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b7, %k8, %25
+    %27:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %27
+    %k9:llvm<<2 x i64>>, %28:state = g.load [align=1] %p9, %26
+    %b9:llvm<<2 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b8, %k9, %28
+    %30:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %30
+    %k10:llvm<<2 x i64>>, %31:state = g.load [align=1] %p10, %29
+    %b10:llvm<<2 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdeclast", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %b9, %k10, %31
+    g.return
+    > ^exit %32, %b10
+  ^exit(%33:state, %34:llvm<<2 x i64>>):
+}
+// ```output
+// decrypt_avx:
+// 	vxorps	(%rdi), %xmm0, %xmm0
+// 	vaesdec	16(%rdi), %xmm0, %xmm0
+// 	vaesdec	32(%rdi), %xmm0, %xmm0
+// 	vaesdec	48(%rdi), %xmm0, %xmm0
+// 	vaesdec	64(%rdi), %xmm0, %xmm0
+// 	vaesdec	80(%rdi), %xmm0, %xmm0
+// 	vaesdec	96(%rdi), %xmm0, %xmm0
+// 	vaesdec	112(%rdi), %xmm0, %xmm0
+// 	vaesdec	128(%rdi), %xmm0, %xmm0
+// 	vaesdec	144(%rdi), %xmm0, %xmm0
+// 	vaesdeclast	160(%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @encrypt2_vaes {
+  attributes nounwind "target-features"="+aes,+avx2,+vaes"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %keys:llvm<ptr>):
+    %blocks:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [0]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %h0:llvm<<2 x i64>>, %3:state = g.load [align=16] %p0, %0
+    %4:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %4
+    %h1:llvm<<2 x i64>>, %5:state = g.load [align=16] %p1, %0
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %h2:llvm<<2 x i64>>, %7:state = g.load [align=16] %p2, %0
+    %8:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %8
+    %h3:llvm<<2 x i64>>, %9:state = g.load [align=16] %p3, %0
+    %10:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %10
+    %h4:llvm<<2 x i64>>, %11:state = g.load [align=16] %p4, %0
+    %12:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %h5:llvm<<2 x i64>>, %13:state = g.load [align=16] %p5, %0
+    %14:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %14
+    %h6:llvm<<2 x i64>>, %15:state = g.load [align=16] %p6, %0
+    %16:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %16
+    %h7:llvm<<2 x i64>>, %17:state = g.load [align=16] %p7, %0
+    %18:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %h8:llvm<<2 x i64>>, %19:state = g.load [align=16] %p8, %0
+    %20:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %20
+    %h9:llvm<<2 x i64>>, %21:state = g.load [align=16] %p9, %0
+    %22:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %22
+    %h10:llvm<<2 x i64>>, %23:state = g.load [align=16] %p10, %0
+    %24:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state, %15:state, %17:state, %19:state, %21:state, %23:state
+    %25:llvm<<2 x i64>> = g.poison
+    %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k0:llvm<<4 x i64>> = g.shuffle_vector %h0, %25, %26
+    %b0:llvm<<4 x i64>> = g.xor %blocks, %k0
+    %27:llvm<<2 x i64>> = g.poison
+    %28:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k1:llvm<<4 x i64>> = g.shuffle_vector %h1, %27, %28
+    %b1:llvm<<4 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b0, %k1, %24
+    %30:llvm<<2 x i64>> = g.poison
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k2:llvm<<4 x i64>> = g.shuffle_vector %h2, %30, %31
+    %b2:llvm<<4 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b1, %k2, %29
+    %33:llvm<<2 x i64>> = g.poison
+    %34:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k3:llvm<<4 x i64>> = g.shuffle_vector %h3, %33, %34
+    %b3:llvm<<4 x i64>>, %35:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b2, %k3, %32
+    %36:llvm<<2 x i64>> = g.poison
+    %37:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k4:llvm<<4 x i64>> = g.shuffle_vector %h4, %36, %37
+    %b4:llvm<<4 x i64>>, %38:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b3, %k4, %35
+    %39:llvm<<2 x i64>> = g.poison
+    %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k5:llvm<<4 x i64>> = g.shuffle_vector %h5, %39, %40
+    %b5:llvm<<4 x i64>>, %41:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b4, %k5, %38
+    %42:llvm<<2 x i64>> = g.poison
+    %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k6:llvm<<4 x i64>> = g.shuffle_vector %h6, %42, %43
+    %b6:llvm<<4 x i64>>, %44:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b5, %k6, %41
+    %45:llvm<<2 x i64>> = g.poison
+    %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k7:llvm<<4 x i64>> = g.shuffle_vector %h7, %45, %46
+    %b7:llvm<<4 x i64>>, %47:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b6, %k7, %44
+    %48:llvm<<2 x i64>> = g.poison
+    %49:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k8:llvm<<4 x i64>> = g.shuffle_vector %h8, %48, %49
+    %b8:llvm<<4 x i64>>, %50:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b7, %k8, %47
+    %51:llvm<<2 x i64>> = g.poison
+    %52:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k9:llvm<<4 x i64>> = g.shuffle_vector %h9, %51, %52
+    %b9:llvm<<4 x i64>>, %53:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenc.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b8, %k9, %50
+    %54:llvm<<2 x i64>> = g.poison
+    %55:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k10:llvm<<4 x i64>> = g.shuffle_vector %h10, %54, %55
+    %b10:llvm<<4 x i64>>, %56:state = g.builtin_call [callee_name="llvm.x86.aesni.aesenclast.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b9, %k10, %53
+    %57:state = g.store [align=1] %b10, %out, %56
+    g.return
+    > ^exit %57
+  ^exit(%58:state):
+}
+// ```output
+// encrypt2_vaes:
+// 	vmovups	(%rdx), %xmm0
+// 	vinserti128	$1, %xmm0, %ymm0, %ymm0
+// 	vxorps	(%rsi), %ymm0, %ymm0
+// 	vmovups	16(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	48(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	64(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	80(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	96(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	112(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	128(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	144(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenc	%ymm1, %ymm0, %ymm0
+// 	vmovups	160(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesenclast	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @decrypt2_vaes {
+  attributes nounwind "target-features"="+aes,+avx2,+vaes"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %keys:llvm<ptr>):
+    %blocks:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [0]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %2
+    %h0:llvm<<2 x i64>>, %3:state = g.load [align=16] %p0, %0
+    %4:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %4
+    %h1:llvm<<2 x i64>>, %5:state = g.load [align=16] %p1, %0
+    %6:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %6
+    %h2:llvm<<2 x i64>>, %7:state = g.load [align=16] %p2, %0
+    %8:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %8
+    %h3:llvm<<2 x i64>>, %9:state = g.load [align=16] %p3, %0
+    %10:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %10
+    %h4:llvm<<2 x i64>>, %11:state = g.load [align=16] %p4, %0
+    %12:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %12
+    %h5:llvm<<2 x i64>>, %13:state = g.load [align=16] %p5, %0
+    %14:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %14
+    %h6:llvm<<2 x i64>>, %15:state = g.load [align=16] %p6, %0
+    %16:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %16
+    %h7:llvm<<2 x i64>>, %17:state = g.load [align=16] %p7, %0
+    %18:llvm<i64> = g.iconst [8]
+    %p8:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %18
+    %h8:llvm<<2 x i64>>, %19:state = g.load [align=16] %p8, %0
+    %20:llvm<i64> = g.iconst [9]
+    %p9:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %20
+    %h9:llvm<<2 x i64>>, %21:state = g.load [align=16] %p9, %0
+    %22:llvm<i64> = g.iconst [10]
+    %p10:llvm<ptr> = g.gep [source_element_type=llvm<<2 x i64>>] %keys, %22
+    %h10:llvm<<2 x i64>>, %23:state = g.load [align=16] %p10, %0
+    %24:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state, %15:state, %17:state, %19:state, %21:state, %23:state
+    %25:llvm<<2 x i64>> = g.poison
+    %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k0:llvm<<4 x i64>> = g.shuffle_vector %h0, %25, %26
+    %b0:llvm<<4 x i64>> = g.xor %blocks, %k0
+    %27:llvm<<2 x i64>> = g.poison
+    %28:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k1:llvm<<4 x i64>> = g.shuffle_vector %h1, %27, %28
+    %b1:llvm<<4 x i64>>, %29:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b0, %k1, %24
+    %30:llvm<<2 x i64>> = g.poison
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k2:llvm<<4 x i64>> = g.shuffle_vector %h2, %30, %31
+    %b2:llvm<<4 x i64>>, %32:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b1, %k2, %29
+    %33:llvm<<2 x i64>> = g.poison
+    %34:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k3:llvm<<4 x i64>> = g.shuffle_vector %h3, %33, %34
+    %b3:llvm<<4 x i64>>, %35:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b2, %k3, %32
+    %36:llvm<<2 x i64>> = g.poison
+    %37:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k4:llvm<<4 x i64>> = g.shuffle_vector %h4, %36, %37
+    %b4:llvm<<4 x i64>>, %38:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b3, %k4, %35
+    %39:llvm<<2 x i64>> = g.poison
+    %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k5:llvm<<4 x i64>> = g.shuffle_vector %h5, %39, %40
+    %b5:llvm<<4 x i64>>, %41:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b4, %k5, %38
+    %42:llvm<<2 x i64>> = g.poison
+    %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k6:llvm<<4 x i64>> = g.shuffle_vector %h6, %42, %43
+    %b6:llvm<<4 x i64>>, %44:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b5, %k6, %41
+    %45:llvm<<2 x i64>> = g.poison
+    %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k7:llvm<<4 x i64>> = g.shuffle_vector %h7, %45, %46
+    %b7:llvm<<4 x i64>>, %47:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b6, %k7, %44
+    %48:llvm<<2 x i64>> = g.poison
+    %49:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k8:llvm<<4 x i64>> = g.shuffle_vector %h8, %48, %49
+    %b8:llvm<<4 x i64>>, %50:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b7, %k8, %47
+    %51:llvm<<2 x i64>> = g.poison
+    %52:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k9:llvm<<4 x i64>> = g.shuffle_vector %h9, %51, %52
+    %b9:llvm<<4 x i64>>, %53:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdec.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b8, %k9, %50
+    %54:llvm<<2 x i64>> = g.poison
+    %55:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %k10:llvm<<4 x i64>> = g.shuffle_vector %h10, %54, %55
+    %b10:llvm<<4 x i64>>, %56:state = g.builtin_call [callee_name="llvm.x86.aesni.aesdeclast.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %b9, %k10, %53
+    %57:state = g.store [align=1] %b10, %out, %56
+    g.return
+    > ^exit %57
+  ^exit(%58:state):
+}
+// ```output
+// decrypt2_vaes:
+// 	vmovups	(%rdx), %xmm0
+// 	vinserti128	$1, %xmm0, %ymm0, %ymm0
+// 	vxorps	(%rsi), %ymm0, %ymm0
+// 	vmovups	16(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	48(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	64(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	80(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	96(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	112(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	128(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	144(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdec	%ymm1, %ymm0, %ymm0
+// 	vmovups	160(%rdx), %xmm1
+// 	vinserti128	$1, %xmm1, %ymm1, %ymm1
+// 	vaesdeclast	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```

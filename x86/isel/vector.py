@@ -46,6 +46,22 @@ CARRYLESS_MULTIPLY: dict[str, int] = {
     "llvm.x86.pclmulqdq.256": 256,
 }
 
+# AES-NI rounds, by intrinsic: the stem of the instruction and the vector
+# width. AESENC and its kin take a round key second; AESIMC and
+# AESKEYGENASSIST one operand. The 256-bit forms are VAES's.
+AES_INSTRUCTIONS: dict[str, tuple[str, int]] = {
+    "llvm.x86.aesni.aesenc": ("AESENC", 128),
+    "llvm.x86.aesni.aesenclast": ("AESENCLAST", 128),
+    "llvm.x86.aesni.aesdec": ("AESDEC", 128),
+    "llvm.x86.aesni.aesdeclast": ("AESDECLAST", 128),
+    "llvm.x86.aesni.aesenc.256": ("AESENC", 256),
+    "llvm.x86.aesni.aesenclast.256": ("AESENCLAST", 256),
+    "llvm.x86.aesni.aesdec.256": ("AESDEC", 256),
+    "llvm.x86.aesni.aesdeclast.256": ("AESDECLAST", 256),
+    "llvm.x86.aesni.aesimc": ("AESIMC", 128),
+    "llvm.x86.aesni.aeskeygenassist": ("AESKEYGENASSIST", 128),
+}
+
 # AVX-512's ternary logic of three vectors under an 8-bit truth table, by
 # vector width: VPTERNLOGD and VPTERNLOGQ with VL, the same bits unmasked.
 TERNARY_LOGIC: dict[str, int] = {

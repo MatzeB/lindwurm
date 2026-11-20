@@ -1,0 +1,104 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: llvm.x86.sse3.ldu.dq and llvm.x86.avx.ldu.dq.256 as unaligned
+// loads (x86/isel/memops.py): one YMM load with AVX2, two XMM loads with
+// AVX alone, ordered before a later store. lddqu.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @copy32(ptr, ptr) #0
+declare <16 x i8> @ldu128(ptr) #1
+declare <16 x i8> @ldu128_add(ptr, <16 x i8>) #1
+declare void @ldu256_avx1(ptr, ptr) #2
+declare void @store_between(ptr, ptr) #0
+declare <32 x i8> @llvm.x86.avx.ldu.dq.256(ptr)
+declare <16 x i8> @llvm.x86.sse3.ldu.dq(ptr)
+attributes #0 = { nounwind "target-features"="+avx2" }
+attributes #1 = { nounwind "target-features"="+sse3" }
+attributes #2 = { nounwind "target-features"="+avx" }
+}
+g = import generic
+func @copy32 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<<32 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.ldu.dq.256", function_type=llvm<"<32 x i8> (ptr)">] %s, %0
+    %2:state = g.store [align=1] %v, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy32:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @ldu128 {
+  attributes nounwind "target-features"="+sse3"
+  ^entry(%0:state, %s:llvm<ptr>):
+    %v:llvm<<16 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse3.ldu.dq", function_type=llvm<"<16 x i8> (ptr)">] %s, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// ldu128:
+// 	movups	(%rdi), %xmm0
+// 	retq
+// ```
+func @ldu128_add {
+  attributes nounwind "target-features"="+sse3"
+  ^entry(%0:state, %s:llvm<ptr>, %x:llvm<<16 x i8>>):
+    %v:llvm<<16 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse3.ldu.dq", function_type=llvm<"<16 x i8> (ptr)">] %s, %0
+    %r:llvm<<16 x i8>> = g.add %v, %x
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// ldu128_add:
+// 	movups	(%rdi), %xmm1
+// 	paddb	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// ```
+func @ldu256_avx1 {
+  attributes nounwind "target-features"="+avx"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<<32 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.ldu.dq.256", function_type=llvm<"<32 x i8> (ptr)">] %s, %0
+    %w:llvm<<32 x i8>> = g.add %v, %v
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// ldu256_avx1:
+// 	vmovups	(%rsi), %xmm0
+// 	vpaddb	%xmm0, %xmm0, %xmm0
+// 	vmovups	16(%rsi), %xmm1
+// 	vmovups	%xmm0, (%rdi)
+// 	vpaddb	%xmm1, %xmm1, %xmm1
+// 	vmovups	%xmm1, 16(%rdi)
+// 	retq
+// ```
+func @store_between {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<<32 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.ldu.dq.256", function_type=llvm<"<32 x i8> (ptr)">] %s, %0
+    %2:llvm<<32 x i8>> = g.constant [constant="<32 x i8> zeroinitializer"]
+    %3:state = g.store [align=1] %2, %s, %1
+    %4:state = g.store [align=1] %v, %d, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// store_between:
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```

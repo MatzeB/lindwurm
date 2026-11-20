@@ -1255,7 +1255,7 @@ Operations on legal types are legal where selection has a packed form
 
 | Operation | Now | Next |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`) and `pternlog` (`TERNARY_LOGIC`) of 128 and 256 bits; a YMM form keeps their graph in YMM pieces | |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`), `pternlog` (`TERNARY_LOGIC`) and AES-NI with VAES (`AES_INSTRUCTIONS`) of 128 and 256 bits; `lddqu` becomes a load first (x86/isel/memops.py); a YMM form keeps their graph in YMM pieces | |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll; dword saturating arithmetic, and qword with SSE4.2, expanded | qword saturation without SSE4.2 through dword compares; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
