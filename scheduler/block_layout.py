@@ -109,6 +109,11 @@ PROFILE_ODDS = 51 / 49
 # With it, from a branch to a triangle, whose arm needs a jump back once
 # outlined: two thirds of 102%, 68%.
 PROFILE_TRIANGLE_ODDS = 102 / 48
+# A join that is its loop's latch keeps STATIC_ODDS even with profile data:
+# rotation lets either way into it take one branch per iteration, and an arm
+# outlined from the loop costs two more. The 80% matches the share of an
+# iteration below which LLVM leaves a block out of its loop's chain under a
+# profile (`LoopToColdBlockRatio`, 5).
 
 
 @dataclass(slots=True)
@@ -125,18 +130,59 @@ class _Edge:
     hottest_in: bool = False
 
 
+@dataclass(slots=True)
+class _JoinOdds:
+    """The odds a forward edge needs over a competing predecessor of its
+    target, by the function's profile and the shape around the edge."""
+
+    profiled: bool
+    # Blocks branching to a triangle: one target is a successor of the other.
+    triangles: set[Block]
+    # Blocks with an edge back to the header of their loop.
+    latches: set[Block]
+
+    def of(self, source: Block, join: Block) -> float:
+        if not self.profiled or join in self.latches:
+            return STATIC_ODDS
+        if source in self.triangles:
+            return PROFILE_TRIANGLE_ODDS
+        return PROFILE_ODDS
+
+
+def _join_odds(
+    function: MIFunction,
+    blocks: list[Block],
+    loops: LoopInfo[Block],
+    successors: Callable[[Block], list[Block]],
+) -> _JoinOdds:
+    if not function.has_property(PROFILED):
+        return _JoinOdds(False, set(), set())
+    triangles: set[Block] = set()
+    latches: set[Block] = set()
+    for block in blocks:
+        targets = successors(block)
+        if len(block.outs) == 2 and len(targets) == 2:
+            first, second = targets
+            if first in successors(second) or second in successors(first):
+                triangles.add(block)
+        loop = loops.node2loop[block]
+        if loop.depth > 0 and loop.members[0] in targets:
+            latches.add(block)
+    return _JoinOdds(True, triangles, latches)
+
+
 def _diamond_constraints(
     edges: list[_Edge],
     incoming: dict[Block, list[_Edge]],
     loops: LoopInfo[Block],
-    odds: float,
+    odds: _JoinOdds,
 ) -> tuple[set[tuple[Block, Block]], set[tuple[Block, Block]]]:
     """Keep simple diamond arms inline with the likely arm next to the join.
 
     Either arm needs one jump over its sibling. Give that jump to the
     less frequent arm, using the original not-taken arm on a frequency tie
-    as the likely one. A diamond whose likely arm carries more than `odds`
-    times the other keeps the outlining rule.
+    as the likely one. A diamond whose likely arm carries more than its
+    `odds` times the other keeps the outlining rule.
     """
     outgoing: dict[Block, list[_Edge]] = {}
     for edge in edges:
@@ -166,7 +212,7 @@ def _diamond_constraints(
         likely, other = (
             (first, second) if first.frequency > second.frequency else (second, first)
         )
-        if likely.frequency > odds * other.frequency:
+        if likely.frequency > odds.of(source, join) * other.frequency:
             continue
         preferred.add((likely.target, join))
         rejected.add((other.target, join))
@@ -207,21 +253,6 @@ def _preserves_join_order(
         ):
             return False
     return True
-
-
-def _join_odds(
-    block: Block, profiled: bool, successors: Callable[[Block], list[Block]]
-) -> float:
-    """The odds an edge out of `block` needs over a competing predecessor
-    of its target (`STATIC_ODDS` and the others)."""
-    if not profiled:
-        return STATIC_ODDS
-    targets = successors(block)
-    if len(block.outs) == 2 and len(targets) == 2:
-        first, second = targets
-        if first in successors(second) or second in successors(first):
-            return PROFILE_TRIANGLE_ODDS
-    return PROFILE_ODDS
 
 
 def _passed_state(operation: Operation) -> Value | None:
@@ -1014,18 +1045,17 @@ def layout_blocks(
     incoming: dict[Block, list[_Edge]] = {}
     for edge in edges:
         incoming.setdefault(edge.target, []).append(edge)
-    profiled = function.has_property(PROFILED)
-    preferred, rejected = _diamond_constraints(
-        edges, incoming, loops, PROFILE_ODDS if profiled else STATIC_ODDS
-    )
-    odds = {block: _join_odds(block, profiled, successors) for block in blocks}
+    odds = _join_odds(function, blocks, loops, successors)
+    preferred, rejected = _diamond_constraints(edges, incoming, loops, odds)
     edges = [
         edge
         for edge in edges
         if (edge.source, edge.target) not in rejected
         and (
             (edge.source, edge.target) in preferred
-            or _preserves_join_order(edge, incoming, position, loops, odds[edge.source])
+            or _preserves_join_order(
+                edge, incoming, position, loops, odds.of(edge.source, edge.target)
+            )
         )
     ]
 

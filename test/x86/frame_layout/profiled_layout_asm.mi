@@ -7,7 +7,9 @@
 // out of line; the static one keeps both arms in line, the common one next
 // to the join. A triangle under profile data needs 68%, since its arm
 // needs a jump back once outlined: it stays in line at 64% and moves out
-// at 75%, which without a profile stays in line too.
+// at 75%, which without a profile stays in line too. A triangle joining at
+// its loop's latch keeps 4:1 under a profile: at 75% its arm stays in the
+// loop, and either way takes one branch per iteration.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -16,6 +18,7 @@ declare void @diamond_static(i32, ptr)
 declare void @triangle_profiled_64(i32, ptr)
 declare void @triangle_profiled_75(i32, ptr)
 declare void @triangle_static_75(i32, ptr)
+declare void @latch_profiled_75(ptr, i64)
 declare void @g(ptr)
 }
 g = import generic
@@ -227,5 +230,56 @@ func @triangle_static_75 {
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	jmp	g@PLT
+// 	.cfi_endproc
+// ```
+func @latch_profiled_75 profiled {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %2
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
+    %v:llvm<i64>, %5:state = g.load %scevgep1, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %1
+    g.br [probabilities=(0x60000000, 0x20000000)] %c
+    > ^latch %5
+    > ^arm %5
+  ^arm(%6:state):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %7:state = g.store %3, %scevgep, %6
+    g.br
+    > ^latch %7
+  ^latch(%8:state):
+    %i.next:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x01446f86, 0x7ebb907a)] %done
+    > ^exit %8
+    > ^loop %8, %i.next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// latch_profiled_75:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	jmp	.LBB5_2
+// 	.p2align	5
+// .LBB5_1:
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	je	.LBB5_4
+// .LBB5_2:
+// 	cmpq	$0, (%rdi,%rax,8)
+// 	je	.LBB5_1
+// 	movq	$1, (%rdi,%rax,8)
+// 	jmp	.LBB5_1
+// .LBB5_4:
+// 	retq
 // 	.cfi_endproc
 // ```

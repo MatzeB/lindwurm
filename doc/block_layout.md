@@ -332,11 +332,12 @@ The odds are LLVM's (`getLayoutSuccessorProbThreshold()` and the backward
 check of `hasBetterLayoutPredecessor()`, which for a threshold `T`
 requires `edge × (1 − T) > other × T`):
 
-| function | branch | `T` | odds |
-|---|---|---|---|
-| without profile | any | 80% (`StaticLikelyProb`) | 4 : 1 |
-| profiled | to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
-| profiled | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
+| function | join | branch | `T` | odds |
+|---|---|---|---|---|
+| without profile | any | any | 80% (`StaticLikelyProb`) | 4 : 1 |
+| profiled | its loop's latch | any | 80% | 4 : 1 |
+| profiled | other | to a triangle | 2/3 × 51/50 = 68% | 102 : 48 |
+| profiled | other | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
 
 A profiled function is one whose LLVM function carries a
 `function_entry_count` (`Function::hasProfileData()`), which llvm2mir
@@ -355,6 +356,18 @@ branch to it and a jump back: it pays above two thirds. LLVM adds 2% to
 both against noise, and so do we. A profile trained on another workload
 than the one that runs can still misplace a join that the static rule
 would have kept in line, as it does for llc.
+
+A join that is its loop's latch, a block with an edge back to the header,
+keeps the 80% under a profile too. Rotation can put the latch first and
+cut in front of it ("Rotation"): the edge that skips the arm becomes the
+back edge, the arm falls through and branches back, and each iteration
+takes one branch either way. Linking the skip edge as a fall-through
+instead takes the arm out of the loop's ring, and its iterations then
+take three. LLVM avoids this by choosing the loop's top before it builds
+the loop's chain (`findBestLoopTop()`), which our order of linking first
+and rotating after cannot. Under a profile it also leaves a block out of
+the loop's chain when it runs on fewer than one in five iterations
+(`LoopToColdBlockRatio`), the same 80%.
 
 ### Worked example
 
@@ -556,7 +569,8 @@ the cut by cost (step 6) came later.
   skip an arm, reduced from nsieve-bits, ks and sieve, and
   `loop_rotation_asm.mi` shows their assembly.
 - `test/x86/frame_layout/profiled_layout_asm.mi`: diamonds and triangles
-  with the same weights in profiled and unprofiled functions.
+  with the same weights in profiled and unprofiled functions, and a
+  triangle joining at a loop latch.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
   forwarding past the end of a lifetime.
