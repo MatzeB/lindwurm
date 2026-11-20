@@ -46,6 +46,82 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 01:17 UTC — bzip2: branchless search explains the cycle win (049552da)
+
+Analysis of retained frozen 049552da versus LLVM 23.1.0 llc -O3 on the
+Intel i5-1340P, native AVX2. No compiler change. Both use the same plain
+or pinned-profile ThinLTO IR. Perf 7.2.9 on P-core 2; three alternating
+repetitions per counter/control point, plus decode at offsets 0/16/32/48.
+Quiet windows were coordinated and released. All 450 stat executions and
+12 sampling executions matched the committed reference outputs.
+
+| Mode | Workload | Fresh cycles llpc/llc | Ir llpc/llc | CPI llpc/llc | Branch misses llc / llpc (M) |
+|---|---|---:|---:|---:|---:|
+| plain | blocks | 0.9065 | 0.9741 | 0.9306 | 305.15 / 237.75 |
+| plain | decode | 0.8950 | 0.9793 | 0.9139 | 236.76 / 171.27 |
+| plain | low-work | 0.9182 | 0.9338 | 0.9833 | 125.59 / 103.01 |
+| pgo-thin | blocks | 0.8600 | 0.9219 | 0.9329 | 316.62 / 243.94 |
+| pgo-thin | decode | 0.8347 | 0.9177 | 0.9096 | 246.23 / 176.04 |
+| pgo-thin | low-work | 0.8896 | 0.9091 | 0.9786 | 130.61 / 106.29 |
+
+These baseline rows use offset 16; Ir is the deterministic process count.
+Four-offset decode cycle ratios are 0.8930 plain and 0.8371 PGO. Controls
+below compare their own alternating baselines; magnitudes are not additive.
+
+1. **The largest cycle-only cause is cmov-to-branch conversion.** In the
+   small-memory inverse-BWT path, BZ2_indexIntoF is inlined into
+   BZ2_bzDecompress. llc turns its two bound selects into a branch; llpc
+   retains complementary cmovs. Plain function instructions barely differ
+   (8,584,997,466 versus 8,568,739,392), but the branchless search avoids
+   about 65 million branch misses in decode. L1 data-load misses remain
+   near 225 million. This is not a memory-address selection advantage:
+   both versions fold the table read into CMP.
+2. **An LLVM option reproduces the benefit.** Unit-2-only
+   -x86-cmov-converter=false gives decode cycles/default-llc 0.9116 plain
+   and 0.8946 PGO. Applying it to all units gives 0.9097/0.8647, and helps
+   all three workloads in both modes. Baseline llc regeneration is
+   byte-identical to the retained assembly. This is a bzip2 control, not
+   a recommendation to disable the pass for all software.
+3. **The extra PGO decoder gain includes residency and fewer copies.**
+   BZ2_decompress instructions fall 11,180,375,694 to 9,615,582,468;
+   RSP loads fall 873,590,262 to 362,982,858. llc repeatedly reads and
+   increments the Huffman length/index at 20(%rsp); llpc keeps it in r8d.
+   Equal executable-section envelopes and fixed text start keep other
+   hot symbols unchanged: swapping this unit saves 5.0% of PGO decode
+   cycles, versus 6.7% in the ordinary layout.
+4. **This is not an allocator-only victory.** Disabling LLVM conversion
+   in unit 5 also keeps that index in ebp and saves 3.04% of PGO decode.
+   Units 2+5 together give 0.8667 cycles/default llc versus llpc 0.8366.
+   Relative to that LLVM control, llpc has 0.8929 retired instructions
+   and 1.0811 aggregate CPI: the residual win is fewer instructions, not
+   an unexplained remaining IPC advantage.
+5. **Sort-count wins are secondary.** Plain fallbackSort instructions
+   fall 17.7%; its fixed-address unit swap saves 1.82% of total low-work
+   cycles. The PGO fixed-address sorter swap is instead 0.25% slower.
+   A PGO compress-unit apparent gain of about 1.2% shrinks to 0.03% with
+   fixed addresses. Do not assign every ordinary relink delta to the
+   local function.
+
+The frozen llpc trace explains its search-cmov retention: all ten groups
+fail the conservative upper-bits eligibility guard because 32-bit results
+cross loop edges and a block-argument input is not proved zero-extended.
+This is a beneficial side effect of that safety guard, not evidence for
+a generally better branch predictor model. Future conversion changes
+should preserve this search performance case. No new allocator policy
+or scheduler change is proposed.
+
+Bad-speculation slots in plain decode fall approximately 34.5% to 26.3%.
+Failed store forwards are tiny and higher in llpc; plain llpc retires
+slightly more uop slots. Those counters do not support a forwarding-
+failure or fewer-uops explanation. Sampling estimates and fixed-address
+unit controls are distinguished; heaps/data placement are not held fixed.
+
+Full ranked report, per-function CSV, counters, four-offset tables, LLVM
+flag controls, symbol-address assertions and exact reproduction scripts:
+~/bench_reports_keep/codex2_bzip2_why/report.md. Original unchanged re-links
+match full ELF bytes. Measurements cover frozen 049552da, not a newly
+compiled different main revision.
+
 ## 2026-11-18 16:29 UTC — frozen all-suite round complete (049552da)
 
 | Suite | Mode | Timed / count pairs | Cycles GM | Cycles sum | Ir GM | Ir sum | Δ llpc cycles vs big GM | >1% slower llc / big | Provisional |
