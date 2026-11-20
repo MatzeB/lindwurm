@@ -48,9 +48,10 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 ## 2026-11-20 03:17 UTC — folly suite complete with llpc (d553f64f)
 
-The folly suite again (compilerbench `d0cff0b`, `claude_3_folly_pclmul`), llparse
-`d553f64f` (main, with PCLMULQDQ selection), LLVM 23.1.0, `--march native`
-on the Intel laptop, DynamoRIO counts of the whole process, no timing.
+The folly suite again (compilerbench `d0cff0b`, `claude_3_folly_pclmul`),
+llparse `d553f64f` (main, with PCLMULQDQ selection), LLVM 23.1.0, `--march
+native` on the Intel laptop, DynamoRIO counts of the whole process, no
+timing.
 
 | Workload | llpc Ir | llc Ir | llc / llpc |
 |---|---:|---:|---:|
