@@ -46,6 +46,91 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 03:50 UTC — cmov conversion helps Lua and hurts PAQ8 (049552da)
+
+Analysis only: frozen llpc 049552da and LLVM 23.1.0 llc -O3 on the
+Intel laptop, native AVX2. Retained all-suites plain and pinned-profile
+PGO+ThinLTO assembly and DynamoRIO instruction tables screen the nongame
+corpus. Assembly cmov differences are not assumed to be converter decisions:
+LLVM before/after `x86-cmov-conversion` snapshots and observational llpc
+callbacks establish those independently. Verified local entry aliases are
+normalized; failed observations remain unknown.
+
+The census accounts for 6,951 distinct IR units: 3,513 have a final
+integer cmov in either compiler and are traced; 3,438 do not. In that
+function scope LLVM removes 3,692 cmovs, all confirmed by their original
+virtual registers becoming phis; llpc converts 1,892 in 1,560 groups.
+Independent function counts show LLVM-only conversion in 1,122 unique
+IR-unit/function pairs, llpc-only in 75, and unequal counts in both in 106.
+These are not matched source-select identities across compilers. There
+are no unresolved observation failures. The only retained dynamic-profile
+gap is unix-smail. Signature attribution assigns 119.2B of 198.1B surviving
+main-image cmov executions (60.2%); ambiguous buckets remain unassigned.
+The largest attributed retained-cmov reason is loop profitability, 95.5B,
+then outside-innermost-loop scope, 18.6B, and upper-bit proof, 4.32B.
+Converted groups have no surviving cmov counter and get no invented weight.
+
+Five new single-function controls regenerate baseline assembly and ELF
+bytes identically before changing a conversion option. For LLVM the option
+is `-x86-cmov-converter=false`; for llpc it is the existing
+`--no-cmov-conversion`. Only the named function body is transplanted into
+the baseline unit, with an equal-size envelope. Every text symbol's
+ELF-relative address agrees between variants at each offset. Other
+functions retain their
+original bodies. These are PIE images with normal ASLR; runtime bases and
+heap/data positions are not pinned. Perf 7.2.9, P-core 2, offsets
+0/16/32/48, three alternating repetitions per offset in a coordinated quiet
+window. All 120 recorded control executions pass the original reference
+checks. No compiler changes or new suite-wide executions.
+
+OFF/ON below means conversion disabled / normal conversion in the **same**
+compiler, not llpc/llc. Each ratio combines the medians at the four offsets.
+Instructions here are retired perf instructions, not newly collected Ir.
+Lua and CoMD retain their catalog untimed flags; these are explicit controls.
+
+| Function / mode / compiler | OFF/ON cycles | Offset ratio range | OFF/ON instructions | OFF/ON branch misses |
+|---|---:|---:|---:|---:|
+| PAQ8 ContextMap::mix1 / PGO+ThinLTO / llpc | 0.95412 | 0.94534–0.96883 | 0.994335 | 0.88906 |
+| Lua luaH_getn / plain / llc | 1.00847 | 1.00731–1.01005 | 0.999869 | 0.94977 |
+| Lua tinsert / PGO+ThinLTO / llc | 1.00850 | 1.00683–1.00963 | 0.999859 | 0.93571 |
+| OpenSSL BN_nist_mod_256 / plain / llc | 0.99849 | 0.99510–1.00007 | 0.999891 | 0.99853 |
+| CoMD eamForce / plain / llc | 1.00233 | 0.99681–1.00962 | 0.980683 | 1.00616 |
+
+PAQ8 is a new negative control for our conversion heuristic: retaining ten
+cmovs across nine groups saves 4.59% whole-program cycles. LLVM converts
+none in this function. Static instructions fall 1,046 to 1,005, rsp loads
+90 to 81 and rsp stores 64 to 57; both frames reserve 88 local bytes. The
+measured effect includes allocation/copy consequences and fewer misses;
+it does not isolate a pure branch penalty. Eight converted groups have no
+own select profile by selection time; the remaining two-cmov group is
+about 66/34. Consuming existing profile weights alone is not a proven fix.
+
+Alignment maps the four prefix offsets to three distinct PAQ8 function
+entries, four Lua-length entries, one PGO Lua-insertion entry, and four
+each for NIST and CoMD. PGO insertion is a repeated fixed-placement result,
+not four independent hot placements. The raw address audit is retained.
+
+Lua has the same complementary binary-search cmov pair as bzip2, but here
+LLVM's conversion helps modestly and consistently. Our upper-bit guard
+rejects those pairs. This is a candidate performance opportunity, not proof
+that the correctness guard can simply be removed. Better high-bit proof
+across block edges must remain separate from profitability, and retain
+bzip2's slower-conversion case as a regression control. NIST's conversion
+is a memory-cmov selecting a GOT helper address outside loops; its effect
+is near neutral. CoMD has fewer instructions without conversion but no
+clear cycle direction across offsets. Its flags-reader guard must not be
+relaxed on this evidence.
+
+The coordinated fable52 gobmk/CPython report identifies front-end/layout
+causes in gobmk train.arb and CPython unpack-tuple PGO. Those are screen-
+grade controls, not cmov-converter ablations. Our hot gobmk train.arend
+conversion candidates remain unmeasured rather than duplicating that work.
+Several large xz/OpenSSL/SmallPT cmov-count differences are not converter
+removals in the hot functions. There is no basis for a blanket convert or
+retain rule. Full histogram, coverage gaps, per-loop records, raw controls,
+spreads and ranked proposals: `~/bench_reports_keep/codex2_cmov_survey/`.
+
+
 ## 2026-11-20 03:55 UTC — folly hash with farmhash.cpp compiled (686d5011)
 
 The folly suite with FarmHash's `farmhash.cpp` compiled by each
