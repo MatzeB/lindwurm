@@ -882,8 +882,12 @@ compiles and the reference regeneration.
   host-CPU cross-check compiles the SSE4.2 paths that bench.py's `--march
   native` builds.
 - **Target intrinsics.** The checksum program needs `llvm.x86.pclmulqdq`
-  besides the SSE4.2 `crc32` intrinsics; FarmHash's `farmhash.cpp` uses
-  AES-NI's `aesimc` and is linked prebuilt instead of compiled.
+  besides the SSE4.2 `crc32` intrinsics. Its CRC units carry `-mpclmul` in
+  their compile commands, as folly's own build gives them: folly picks the
+  hardware path at run time by SSE4.2 alone, and `--march x86-64-v3` does
+  not imply pclmul, so clang would reject the intrinsics. FarmHash's
+  `farmhash.cpp` uses AES-NI's `aesimc` and is linked prebuilt instead of
+  compiled.
 
 ```sh
 python scripts/bench.py --external-flake folly=~/dev/compilerbench/dcperf/folly \

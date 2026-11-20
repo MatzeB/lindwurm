@@ -46,6 +46,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 03:17 UTC — folly suite complete with llpc (d553f64f)
+
+The folly suite again (compilerbench `d0cff0b`, `claude_3_folly_pclmul`), llparse
+`d553f64f` (main, with PCLMULQDQ selection), LLVM 23.1.0, `--march native`
+on the Intel laptop, DynamoRIO counts of the whole process, no timing.
+
+| Workload | llpc Ir | llc Ir | llc / llpc |
+|---|---:|---:|---:|
+| f14-ref | 10.6G | 10.8G | 1.03 |
+| hash-ref | 12.1G | 11.7G | 0.97 |
+| checksum-ref | 882M | 880M | 1.00 |
+| varint-ref | 6.29G | 6.28G | 1.00 |
+| conv-ref | 19.9G | 20.1G | 1.01 |
+| iobuf-ref | 8.99G | 9.04G | 1.01 |
+| all 24 workloads | 79.4G | 79.5G | 1.00 |
+
+- All 24 workloads (18 measured, 6 PGO training) build with llpc and llc
+  and match their references. checksum's llpc code has 88 `pclmulqdq` and
+  497 `crc32` in its CRC units; test and train are 0.98 and 0.99.
+- checksum static code: llpc 5,267 instructions against 4,734 (+11 %),
+  478 `(%rsp)` accesses against 237. The other programs are unchanged from
+  the 88f92157 entry.
+- `--march x86-64-v3`: checksum needed `-mpclmul` on its CRC units (as
+  folly's build has it) for clang to compile them at all; with it, llpc
+  890M and llc 888M for checksum-ref.
+- Report: `~/bench_reports_keep/claude3_folly_pclmul/report.md`.
+
 ## 2026-11-20 02:47 UTC — gobmk plain and cpython unpack-tuple PGO behind llc (049552da)
 
 Investigation of two cases from the frozen all-suite round (entries
