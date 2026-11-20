@@ -46,6 +46,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 06:14 UTC — lz4 and snappy suite complete with llpc (f6c626b1)
+
+The lz4 and snappy suite again (compilerbench `63362d5`), llparse
+`f6c626b1` (main, which reads `prefalign(N)` and aligns functions as llc
+does), LLVM 23.1.0, `--march native` on the Intel laptop, DynamoRIO counts
+of the whole process, no timing.
+
+| Workload | llpc Ir | llc Ir | llc / llpc |
+|---|---:|---:|---:|
+| lz4-test | 5.05G | 4.99G | 0.99 |
+| lz4-train | 7.32G | 7.36G | 1.00 |
+| lz4-ref | 18.0G | 18.1G | 1.01 |
+| snappy-test | 1.08G | 1.09G | 1.01 |
+| snappy-train | 4.78G | 4.77G | 1.00 |
+| snappy-ref | 14.1G | 14.1G | 1.00 |
+| all 8 workloads | 54.9G | 55.1G | 1.00 |
+
+- All 8 workloads (6 measured, 2 PGO training) build with llpc and llc
+  and match their references.
+- snappy's four `DecompressAllTags` instantiations are aligned to 32 bytes
+  (`.p2align 5`) by both compilers.
+- snappy static code: llpc 7,682 instructions against 6,955 (+10 %),
+  1,192 `(%rsp)` accesses against 543 (2.2 times). lz4's counts, static
+  and executed, are those of the 08d45895 entry.
+
 ## 2026-11-20 05:27 UTC — lz4 and snappy suite, first llpc and llc counts (08d45895)
 
 First run of the external suite `dcperf/lz4_snappy` (compilerbench
