@@ -128,6 +128,17 @@ For a group in block `B` with condition `c`:
    needed only when the probe is less, are computed behind the branch,
    and the probe path is `shr; cmp mem; jge` as in llc.
 
+The branch takes its probabilities from the CMOVs: x86 selection copies a
+select's probabilities and `profiled` mark onto its CMOV as hints (the
+probabilities of moving in the second source and of keeping the first;
+`SelectHintProperties` in `x86/operands.py`), and the branch gets those of
+the first member with the select's own weights, else of the first with an
+estimate, reversed for a member on the negated condition. Commuting a CMOV
+swaps them with its sources. So a branch made of a profiled select is
+marked as one from LLVM's `!prof` would be, and block layout and the
+frequencies after it treat it alike (doc/block_layout.md). LLVM's
+X86CmovConversion adds its new edges without probabilities.
+
 Block layout places one of the empty blocks as the fallthrough and forwards
 the other, so a converted sift step is `ucomisd; ja` around one move.
 

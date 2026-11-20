@@ -92,6 +92,24 @@ def _single_use(value: Value) -> bool:
     return len(value.uses) == 1
 
 
+def _split_select_hints(outer: Operation, inner: Operation, is_and: bool) -> None:
+    """Give the selects of a split and/or their shares of what the original
+    knew of its condition, as the branches of a split condition get theirs:
+    `outer` selects on the first part, `inner` on the second."""
+    properties = outer.props(ops.SelectProperties)
+    hints = inner.props(ops.SelectProperties)
+    hints.flags = properties.flags
+    hints.unpredictable = properties.unpredictable
+    probabilities = properties.probabilities
+    if probabilities is None or len(probabilities) != 2:
+        properties.probabilities = None
+        properties.profiled = False
+        return
+    properties.probabilities = _part_probabilities(probabilities, is_and, 0, 2)
+    hints.probabilities = _part_probabilities(probabilities, is_and, 1, 2)
+    hints.profiled = properties.profiled
+
+
 def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
     """Turn a select of a scalar integer, pointer or floating-point value on a
     single-use and/or into a chain of selects, and so the inner selects of
@@ -114,6 +132,7 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
             continue
         is_and, first, second = parts
         inner = emit(select.block, ops.I_Select, typ, (second, true_value, false_value))
+        _split_select_hints(select, inner, is_and)
         select.operands[0].set(first)
         select.operands[1 if is_and else 2].set(inner.results[0])
         invalidate_operation(g.operation(condition))

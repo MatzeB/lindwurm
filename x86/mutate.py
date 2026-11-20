@@ -137,6 +137,7 @@ from .operands import (
     add_state_op,
     add_state_res,
     ccode_needs_parity,
+    select_hints,
 )
 from .placement import clone_properties
 
@@ -216,6 +217,10 @@ class CommutateCMov(CommutationInfo):
         super().commute(operation)
         properties = cast(ConditionProperties, operation.properties)
         properties.cond = negate_ccode(properties.cond)
+        # The probabilities follow the sources.
+        hints = select_hints(operation.properties)
+        if hints is not None and hints.probabilities is not None:
+            hints.probabilities = hints.probabilities[::-1]
 
 
 _COMMUTATE_CMOV = CommutateCMov(*_commutation(CONDITIONAL_MOVES))

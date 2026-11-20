@@ -13,12 +13,18 @@ from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
 from mir.registers import RegisterClass
 from mir_parse.scan import quote_string
-from mir_print.print import format_successor_probabilities
+from mir_print.print import format_probabilities, format_successor_probabilities
 from mir_print.print import print_context as mir_print_context
 
 from .fp80_expression import ExpressionProgram
 from .inline_asm import InlineAsmProperties, asm_operands_text
-from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
+from .operands import (
+    CCODE,
+    AddressProperties,
+    ConstantAddress,
+    RelocationType,
+    select_hints,
+)
 from .trap import TrapProperties
 
 
@@ -171,15 +177,28 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     for field in fields(properties):
         name = field.name
         # The parallel operand constraints already print next to the operands.
-        if name == "operand_constraints":
+        if name == "operand_constraints" or field.metadata.get("hint"):
             continue
         parts.append(_property_str(field, getattr(properties, name), function))
+    hints = format_select_hints(properties)
+    if hints is not None:
+        parts.append(hints)
     probabilities = format_successor_probabilities(operation)
     if probabilities is not None:
         parts.append(probabilities)
 
     if parts:
         out.write(f" [{', '.join(parts)}]")
+
+
+def format_select_hints(properties: object) -> str | None:
+    """A conditional move's select hints (`SelectHintProperties`), in the
+    spelling of a branch's successor probabilities; None without any."""
+    hints = select_hints(properties)
+    if hints is None or hints.probabilities is None:
+        return None
+    text = format_probabilities(hints.probabilities)
+    return f"{text}, profiled=true" if hints.profiled else text
 
 
 def print_context(out: TextIO) -> PrintContext:

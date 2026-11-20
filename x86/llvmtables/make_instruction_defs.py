@@ -49,6 +49,26 @@ FIELD_SPECS = {
     "YMMIndexAddress": "field(init=False, default_factory=YMMIndexAddress)",
 }
 
+# Conditional moves keep what the select they come from knew of its
+# condition, for the branch cmov conversion may make of them
+# (x86/cmov_conversion.py): its probabilities, the moved-in value first,
+# and whether they are the select's own `!prof` weights. They are hints,
+# printed by name after the operands' fields, and two moves that differ in
+# them alone are equal.
+SELECT_HINTS = frozenset(("CMOV16rr", "CMOV32rr", "CMOV64rr"))
+SELECT_HINT_PROPERTIES = (
+    Property(
+        "probabilities",
+        "tuple[int, ...] | None",
+        'field(default=None, compare=False, metadata={"hint": True})',
+    ),
+    Property(
+        "profiled",
+        "bool",
+        'field(default=False, compare=False, metadata={"hint": True})',
+    ),
+)
+
 OPERAND_TYPES = {
     "ccode": OperandType("CCodeOperand", None, "CCODE"),
     "i8imm": OperandType("ImmediateOperand", "8", "int"),
@@ -749,6 +769,8 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             name="clobbers", python_type="RegisterUnits", field_spec=None
         )
         properties.append(property)
+    if iname(instance) in SELECT_HINTS:
+        properties.extend(SELECT_HINT_PROPERTIES)
 
     return OperandInfo(
         properties=properties,

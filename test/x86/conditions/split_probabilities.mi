@@ -3,12 +3,18 @@
 // as SelectionDAG's FindMergedConditions does: with (pT, pF) = (3/4, 1/4)
 // the first branch leaves with pT/2 and goes on with pT/2 + pF, the second
 // leaves with pT/2 and goes on with pF, each normalized: (3/8, 5/8) and
-// (3/5, 2/5).
+// (3/5, 2/5). A select on such a condition becomes a chain of two, and its
+// probabilities split the same way: @select_or's outer select on %ten gets
+// (3/8, 5/8) and the inner one on %twenty (3/5, 2/5), both still marked
+// profiled; @select_and's estimate (1/4, 3/4) gives (5/8, 3/8) and (1/4,
+// 3/8) normalized, (2/5, 3/5), unmarked.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @a()
 declare void @split_or(i32, i32)
+declare i32 @select_or(i32, i32, i32, i32)
+declare i32 @select_and(i32, i32, i32, i32)
 }
 g = import generic
 func @split_or {
@@ -56,5 +62,57 @@ func @split_or {
 //     g.return
 //     > ^exit %8
 //   ^exit(%9:state):
+// }
+// ```
+func @select_or {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %p:llvm<i32>, %q:llvm<i32>):
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i32> = g.iconst [10]
+    %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+    %either:llvm<i1> = g.or %ten, %twenty
+    %r:llvm<i32> = g.select [profiled=true, probabilities=(0x60000000, 0x20000000)] %either, %p, %q
+    g.return
+    > ^abi_exit %0, %r
+  ^abi_exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @select_or {
+//   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %p:llvm<i32>, %q:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [10]
+//     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+//     %2:llvm<i32> = g.iconst [20]
+//     %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
+//     %3:llvm<i32> = g.select [profiled=true, probabilities=(0x4ccccccd, 0x33333333)] %twenty, %p, %q
+//     %r:llvm<i32> = g.select [profiled=true, probabilities=(0x30000000, 0x50000000)] %ten, %p, %3
+//     g.return
+//     > ^abi_exit %0, %r
+//   ^abi_exit(%4:state, %5:llvm<i32>):
+// }
+// ```
+func @select_and {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %p:llvm<i32>, %q:llvm<i32>):
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i32> = g.iconst [10]
+    %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+    %both:llvm<i1> = g.and %ten, %twenty
+    %r:llvm<i32> = g.select [probabilities=(0x20000000, 0x60000000)] %both, %p, %q
+    g.return
+    > ^abi_exit %0, %r
+  ^abi_exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @select_and {
+//   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %p:llvm<i32>, %q:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [10]
+//     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+//     %2:llvm<i32> = g.iconst [20]
+//     %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
+//     %3:llvm<i32> = g.select [probabilities=(0x33333333, 0x4ccccccd)] %twenty, %p, %q
+//     %r:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %ten, %3, %q
+//     g.return
+//     > ^abi_exit %0, %r
+//   ^abi_exit(%4:state, %5:llvm<i32>):
 // }
 // ```

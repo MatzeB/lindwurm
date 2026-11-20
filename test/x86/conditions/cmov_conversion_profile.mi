@@ -1,0 +1,286 @@
+// RUN: --run-pass=x86.cmov_conversion.x86_convert_cmovs
+// The branch of a converted group takes its probabilities from the select
+// hints of its CMOVs. @sift's one CMOV has its select's own weights (90% for
+// the right child), and its branch gets them, marked profiled. In
+// @sift_pair only the last of three CMOVs has weights, written on the
+// negated condition with its sources swapped: the branch on `less` gets
+// them reversed. @sift_unweighted's CMOV has none, nor does its branch.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sift(ptr, i64, i64)
+declare i64 @sift_pair(ptr, i64, i64)
+declare i64 @sift_unweighted(ptr, i64, i64)
+}
+g = import generic
+x = import x86
+func @sift profiled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+    %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    x.RET64
+    > ^exit %0, %3, %4, %5, %6, %7, %8, %9, %10
+  ^loop.preheader(%13:state):
+    x.JMP_1
+    > ^loop %13, %3
+  ^loop.loopexit(%14:state):
+    x.RET64
+    > ^exit %14, %24, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%15:state, %16:x.gr64):
+    %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %16:x.gr64
+    %18:state, %19:x.vr128 = x.MOVSDrm [16(#1,#2,8)] %15:state, %1:x.gr64, %17:x.gr64
+    %20:state, %21:x.eflags = x.UCOMISDrm [8(#2,#3,8)] %15:state, %19:x.vr128, %1:x.gr64, %17:x.gr64
+    %22:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+    %23:x.gr64 = x.LEA64r [2(#0)] %17:x.gr64
+    %24:x.gr64 = x.CMOV64rr [$x.float_above, probabilities=(0x73333333, 0x0ccccccd), profiled=true] %21:x.eflags, %22:x.gr64, %23:x.gr64
+    %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %15:state, %1:x.gr64, %24:x.gr64
+    %27:state = g.state_join %20:state, %18:state, %25:state
+    %28:state = x.MOVSDmr [(#2,#3,8)] %27:state, %26:x.vr128, %1:x.gr64, %16:x.gr64
+    %29:x.gr64 = x.LEA64r [2(#0,#1)] %24:x.gr64, %24:x.gr64
+    %30:x.eflags = x.CMP64rr %29:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %30:x.eflags
+    > ^loop_loop
+    > ^loop.loopexit %28
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %28, %24
+  ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+}
+// ```output
+// func @sift profiled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+//     %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+//     > ^loop.preheader %0
+//     > ^entry_done
+//   ^entry_done:
+//     x.RET64
+//     > ^exit %0, %3, %4, %5, %6, %7, %8, %9, %10
+//   ^loop.preheader(%13:state):
+//     x.JMP_1
+//     > ^loop %13, %3
+//   ^loop.loopexit(%14:state):
+//     x.RET64
+//     > ^exit %14, %26, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%15:state, %16:x.gr64):
+//     %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %16:x.gr64
+//     %18:state, %19:x.vr128 = x.MOVSDrm [16(#1,#2,8)] %15:state, %1:x.gr64, %17:x.gr64
+//     %20:state, %21:x.eflags = x.UCOMISDrm [8(#2,#3,8)] %15:state, %19:x.vr128, %1:x.gr64, %17:x.gr64
+//     %22:state = g.state_join %15:state, %20:state, %18:state
+//     x.JCC_1 [$x.float_above, probabilities=(0x73333333, 0x0ccccccd), profiled=true] %21:x.eflags
+//     > ^loop.cmov.true
+//     > ^loop.cmov.false
+//   ^loop.cmov.true:
+//     %23:x.gr64 = x.LEA64r [2(#0)] %17:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %22, %23
+//   ^loop.cmov.false:
+//     %24:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %22, %24
+//   ^loop.cmov.end(%25:state, %26:x.gr64):
+//     %27:state, %28:x.vr128 = x.MOVSDrm [(#1,#2,8)] %25:state, %1:x.gr64, %26:x.gr64
+//     %29:state = g.state_join %25:state, %25:state, %27:state
+//     %30:state = x.MOVSDmr [(#2,#3,8)] %29:state, %28:x.vr128, %1:x.gr64, %16:x.gr64
+//     %31:x.gr64 = x.LEA64r [2(#0,#1)] %26:x.gr64, %26:x.gr64
+//     %32:x.eflags = x.CMP64rr %31:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %32:x.eflags
+//     > ^loop_loop
+//     > ^loop.loopexit %30
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %30, %26
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+func @sift_pair profiled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+    %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %14:x.gr64 = x.LEA64r [(#0,#1)] %3:x.gr64, %13:x.gr64
+    x.RET64
+    > ^exit %0, %14, %4, %5, %6, %7, %8, %9, %10
+  ^loop.preheader(%15:state):
+    %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %15, %3, %16
+  ^loop.loopexit(%17:state):
+    %18:x.gr64 = x.LEA64r [(#0,#1)] %29:x.gr64, %34:x.gr64
+    x.RET64
+    > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%19:state, %20:x.gr64, %21:x.gr64):
+    %22:x.gr64 = x.LEA64r [(#0,#1)] %20:x.gr64, %20:x.gr64
+    %23:state, %24:x.gr64 = x.MOV64rm [8(#1,#2,8)] %19:state, %1:x.gr64, %22:x.gr64
+    %25:state, %26:x.eflags = x.CMP64rm [16(#2,#3,8)] %19:state, %24:x.gr64, %1:x.gr64, %22:x.gr64
+    %27:x.gr64 = x.LEA64r [1(#0)] %22:x.gr64
+    %28:x.gr64 = x.LEA64r [2(#0)] %22:x.gr64
+    %29:x.gr64 = x.CMOV64rr [$x.less] %26:x.eflags, %27:x.gr64, %28:x.gr64
+    %30:x.gr64 = x.CMOV64rr [$x.less] %26:x.eflags, %20:x.gr64, %22:x.gr64
+    %31:x.gr64 = x.CMOV64rr [$x.greater_equal, probabilities=(0x0ccccccd, 0x73333333), profiled=true] %26:x.eflags, %27:x.gr64, %28:x.gr64
+    %32:x.gr64, %33:x.eflags = x.XOR64rr %30:x.gr64, %31:x.gr64
+    %34:x.gr64 = x.LEA64r [(#0,#1)] %21:x.gr64, %32:x.gr64
+    %35:state, %36:x.gr64 = x.MOV64rm [(#1,#2,8)] %19:state, %1:x.gr64, %29:x.gr64
+    %37:state, %38:x.gr64 = x.MOV64rm [(#1,#2,8)] %19:state, %1:x.gr64, %31:x.gr64
+    %39:state = g.state_join %23:state, %25:state, %35:state, %37:state
+    %40:state = x.MOV64mr [(#2,#3,8)] %39:state, %36:x.gr64, %1:x.gr64, %20:x.gr64
+    %41:state = x.MOV64mr [(#2,#3,8)] %40:state, %38:x.gr64, %1:x.gr64, %29:x.gr64
+    %42:x.gr64 = x.LEA64r [2(#0,#1)] %29:x.gr64, %29:x.gr64
+    %43:x.eflags = x.CMP64rr %42:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %43:x.eflags
+    > ^loop_loop
+    > ^loop.loopexit %41
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %41, %29, %34
+  ^exit(%44:state, %45:x.rax, %46:x.rsp, %47:x.rbx, %48:x.rbp, %49:x.r12, %50:x.r13, %51:x.r14, %52:x.r15):
+}
+// ```output
+// func @sift_pair profiled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+//     %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+//     > ^loop.preheader %0
+//     > ^entry_done
+//   ^entry_done:
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %14:x.gr64 = x.LEA64r [(#0,#1)] %3:x.gr64, %13:x.gr64
+//     x.RET64
+//     > ^exit %0, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^loop.preheader(%15:state):
+//     %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %15, %3, %16
+//   ^loop.loopexit(%17:state):
+//     %18:x.gr64 = x.LEA64r [(#0,#1)] %31:x.gr64, %36:x.gr64
+//     x.RET64
+//     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%19:state, %20:x.gr64, %21:x.gr64):
+//     %22:x.gr64 = x.LEA64r [(#0,#1)] %20:x.gr64, %20:x.gr64
+//     %23:state, %24:x.gr64 = x.MOV64rm [8(#1,#2,8)] %19:state, %1:x.gr64, %22:x.gr64
+//     %25:state, %26:x.eflags = x.CMP64rm [16(#2,#3,8)] %19:state, %24:x.gr64, %1:x.gr64, %22:x.gr64
+//     %27:state = g.state_join %19:state, %23:state, %25:state
+//     %28:x.gr64 = x.LEA64r [2(#0)] %22:x.gr64
+//     %29:x.gr64 = x.LEA64r [1(#0)] %22:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x73333333, 0x0ccccccd), profiled=true] %26:x.eflags
+//     > ^loop.cmov.true
+//     > ^loop.cmov.false
+//   ^loop.cmov.true:
+//     x.JMP_1
+//     > ^loop.cmov.end %27, %28, %22, %29
+//   ^loop.cmov.false:
+//     x.JMP_1
+//     > ^loop.cmov.end %27, %29, %20, %28
+//   ^loop.cmov.end(%30:state, %31:x.gr64, %32:x.gr64, %33:x.gr64):
+//     %34:x.gr64, %35:x.eflags = x.XOR64rr %32:x.gr64, %33:x.gr64
+//     %36:x.gr64 = x.LEA64r [(#0,#1)] %21:x.gr64, %34:x.gr64
+//     %37:state, %38:x.gr64 = x.MOV64rm [(#1,#2,8)] %30:state, %1:x.gr64, %31:x.gr64
+//     %39:state, %40:x.gr64 = x.MOV64rm [(#1,#2,8)] %30:state, %1:x.gr64, %33:x.gr64
+//     %41:state = g.state_join %30:state, %30:state, %37:state, %39:state
+//     %42:state = x.MOV64mr [(#2,#3,8)] %41:state, %38:x.gr64, %1:x.gr64, %20:x.gr64
+//     %43:state = x.MOV64mr [(#2,#3,8)] %42:state, %40:x.gr64, %1:x.gr64, %31:x.gr64
+//     %44:x.gr64 = x.LEA64r [2(#0,#1)] %31:x.gr64, %31:x.gr64
+//     %45:x.eflags = x.CMP64rr %44:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %45:x.eflags
+//     > ^loop_loop
+//     > ^loop.loopexit %43
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %43, %31, %36
+//   ^exit(%46:state, %47:x.rax, %48:x.rsp, %49:x.rbx, %50:x.rbp, %51:x.r12, %52:x.r13, %53:x.r14, %54:x.r15):
+// }
+// ```
+func @sift_unweighted profiled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+    %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    x.RET64
+    > ^exit %0, %3, %4, %5, %6, %7, %8, %9, %10
+  ^loop.preheader(%13:state):
+    x.JMP_1
+    > ^loop %13, %3
+  ^loop.loopexit(%14:state):
+    x.RET64
+    > ^exit %14, %24, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%15:state, %16:x.gr64):
+    %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %16:x.gr64
+    %18:state, %19:x.vr128 = x.MOVSDrm [16(#1,#2,8)] %15:state, %1:x.gr64, %17:x.gr64
+    %20:state, %21:x.eflags = x.UCOMISDrm [8(#2,#3,8)] %15:state, %19:x.vr128, %1:x.gr64, %17:x.gr64
+    %22:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+    %23:x.gr64 = x.LEA64r [2(#0)] %17:x.gr64
+    %24:x.gr64 = x.CMOV64rr [$x.float_above] %21:x.eflags, %22:x.gr64, %23:x.gr64
+    %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %15:state, %1:x.gr64, %24:x.gr64
+    %27:state = g.state_join %20:state, %18:state, %25:state
+    %28:state = x.MOVSDmr [(#2,#3,8)] %27:state, %26:x.vr128, %1:x.gr64, %16:x.gr64
+    %29:x.gr64 = x.LEA64r [2(#0,#1)] %24:x.gr64, %24:x.gr64
+    %30:x.eflags = x.CMP64rr %29:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %30:x.eflags
+    > ^loop_loop
+    > ^loop.loopexit %28
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %28, %24
+  ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+}
+// ```output
+// func @sift_unweighted profiled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
+//     %12:x.eflags = x.CMP64rr %11:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+//     > ^loop.preheader %0
+//     > ^entry_done
+//   ^entry_done:
+//     x.RET64
+//     > ^exit %0, %3, %4, %5, %6, %7, %8, %9, %10
+//   ^loop.preheader(%13:state):
+//     x.JMP_1
+//     > ^loop %13, %3
+//   ^loop.loopexit(%14:state):
+//     x.RET64
+//     > ^exit %14, %26, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%15:state, %16:x.gr64):
+//     %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %16:x.gr64
+//     %18:state, %19:x.vr128 = x.MOVSDrm [16(#1,#2,8)] %15:state, %1:x.gr64, %17:x.gr64
+//     %20:state, %21:x.eflags = x.UCOMISDrm [8(#2,#3,8)] %15:state, %19:x.vr128, %1:x.gr64, %17:x.gr64
+//     %22:state = g.state_join %15:state, %20:state, %18:state
+//     x.JCC_1 [$x.float_above] %21:x.eflags
+//     > ^loop.cmov.true
+//     > ^loop.cmov.false
+//   ^loop.cmov.true:
+//     %23:x.gr64 = x.LEA64r [2(#0)] %17:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %22, %23
+//   ^loop.cmov.false:
+//     %24:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %22, %24
+//   ^loop.cmov.end(%25:state, %26:x.gr64):
+//     %27:state, %28:x.vr128 = x.MOVSDrm [(#1,#2,8)] %25:state, %1:x.gr64, %26:x.gr64
+//     %29:state = g.state_join %25:state, %25:state, %27:state
+//     %30:state = x.MOVSDmr [(#2,#3,8)] %29:state, %28:x.vr128, %1:x.gr64, %16:x.gr64
+//     %31:x.gr64 = x.LEA64r [2(#0,#1)] %26:x.gr64, %26:x.gr64
+//     %32:x.eflags = x.CMP64rr %31:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x7c000000, 0x04000000)] %32:x.eflags
+//     > ^loop_loop
+//     > ^loop.loopexit %30
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %30, %26
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```

@@ -29,6 +29,9 @@ def clone_properties(operation: Operation) -> MIOperationProperties | None:
             value = copy(value)
         elif not isinstance(
             value, (int, float, str, bool, Enum, RegisterClass, type(None))
+        ) and not (
+            # A conditional move's probabilities (x86/operands.py).
+            isinstance(value, tuple) and all(type(item) is int for item in value)
         ):
             return None
         setattr(properties, field.name, value)

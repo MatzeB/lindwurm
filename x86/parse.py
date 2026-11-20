@@ -74,6 +74,7 @@ from .operands import (
     Segment,
     XMMIndexAddress,
     YMMIndexAddress,
+    select_hints,
 )
 from .setcc import I_SETCC32r
 from .trap import I_TRAP_KEEP, TrapProperties
@@ -430,11 +431,8 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             raise parse.fail(f"no parser for property type '{field.type}'")
 
 
-def _parse_successor_probabilities(
-    parse: Parser, name: OperationName, block: Block
-) -> None:
-    if not name.has_trait(TERMINATOR):
-        raise parse.fail("successor probabilities require a terminator")
+def _parse_probabilities(parse: Parser) -> tuple[tuple[int, ...], bool]:
+    """`probabilities=(...)`, then optionally `, profiled=true`."""
     if not parse.maybe_name("probabilities"):
         raise parse.fail("expected 'probabilities=(...)' after the properties")
     parse.expect(EQUAL)
@@ -447,7 +445,27 @@ def _parse_successor_probabilities(
         if not parse.maybe_name("true"):
             raise parse.fail("expected 'profiled=true' after the probabilities")
         profiled = True
-    set_successor_probabilities(block, probabilities, profiled)
+    return probabilities, profiled
+
+
+def _parse_successor_probabilities(
+    parse: Parser, name: OperationName, block: Block
+) -> None:
+    if not name.has_trait(TERMINATOR):
+        raise parse.fail("successor probabilities require a terminator")
+    set_successor_probabilities(block, *_parse_probabilities(parse))
+
+
+def _parse_select_hints(parse: Parser, properties: object) -> None:
+    """A conditional move's select hints, `x86/print.py:format_select_hints()`
+    read back."""
+    hints = select_hints(properties)
+    assert hints is not None
+    probabilities, profiled = _parse_probabilities(parse)
+    if len(probabilities) != 2:
+        raise parse.fail("a conditional move's probabilities are two")
+    hints.probabilities = probabilities
+    hints.profiled = profiled
 
 
 def _parse_trap(parse: Parser) -> TrapProperties:
@@ -542,7 +560,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     printed = [
         field
         for field in fields(properties_type)
-        if field.name != "operand_constraints"
+        if field.name != "operand_constraints" and not field.metadata.get("hint")
     ]
     if not printed:
         properties = properties_type()
@@ -572,7 +590,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
         if not field.init:
             setattr(properties, field.name, values[field.name])
     if parse.maybe(COMMA):
-        _parse_successor_probabilities(parse, name, block)
+        if select_hints(properties) is not None:
+            _parse_select_hints(parse, properties)
+        else:
+            _parse_successor_probabilities(parse, name, block)
 
     parse.expect(RBRACKET)
     if parse.token is PIPE:

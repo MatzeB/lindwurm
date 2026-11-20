@@ -8316,7 +8316,14 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
         unordered = false_bits if both else true_bits
         result = _cmov(op, block, eflags, CCODE.FLOAT_UNORDERED, first, unordered)
     else:
-        properties = op.properties_type(cond=ccode)
+        # What the select knew of its condition goes with the move, for the
+        # branch cmov conversion may make of it.
+        hints = llvm_select.props(generic_ops.SelectProperties)
+        properties = op.properties_type(
+            cond=ccode,
+            probabilities=hints.probabilities,
+            profiled=hints.profiled and hints.probabilities is not None,
+        )
         operation = new_mi_operation(op, block, properties)
         add_reg_op(operation, op.OP_EFLAGS, eflags)
         if floating:

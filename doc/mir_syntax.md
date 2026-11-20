@@ -367,7 +367,13 @@ would produce; lowering transfers that estimate to the new branch's block.
 `profiled=true` beside it says the probabilities are the select's own
 `!prof` weights; after a terminator's probabilities, `probabilities=(...),
 profiled=true`, it says the same of the branch, or of the branch a pass
-split it from.
+split it from. A conditional move (`CMOV16rr`, `CMOV32rr`, `CMOV64rr`)
+keeps its select's hints in the same spelling after its condition,
+`x.CMOV64rr [$x.less, probabilities=(0x73333333, 0x0ccccccd),
+profiled=true] ...`: the probabilities of moving in the second source (the
+select's true value) and of keeping the first. These are hint fields of
+the generated properties, printed by name only when set and left out of
+the moves' equality (`SelectHintProperties` in `x86/operands.py`).
 
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,

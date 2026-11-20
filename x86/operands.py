@@ -10,9 +10,9 @@ ones, scalar floating point in XMM registers."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
-from typing import Protocol
+from typing import Protocol, cast
 
 from ir.ir import (
     INVALID_BLOCK,
@@ -522,6 +522,29 @@ def add_state_op(
 
 class ConditionProperties(Protocol):
     cond: CCODE
+
+
+class SelectHintProperties(Protocol):
+    """What a conditional move keeps of the select it comes from, for the
+    branch cmov conversion may make of it: the probabilities of the move
+    taking its second source (the select's true value) and keeping its
+    first, and whether they are the select's own `!prof` weights. They
+    follow the sources, not the condition: negating the condition and
+    swapping the sources swaps them. Fields marked `hint` in the generated
+    properties (x86/llvmtables/make_instruction_defs.py)."""
+
+    probabilities: tuple[int, ...] | None
+    profiled: bool
+
+
+def select_hints(properties: object) -> SelectHintProperties | None:
+    """`properties` as select hints, for an opcode whose properties have
+    them; else None."""
+    if not is_dataclass(properties) or not any(
+        field.metadata.get("hint") for field in fields(properties)
+    ):
+        return None
+    return cast(SelectHintProperties, properties)
 
 
 class ImmediateSourceProperties(Protocol):

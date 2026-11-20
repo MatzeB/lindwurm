@@ -1006,6 +1006,11 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
   DAGCombiner's normalization to select sequences, which x86 wants without
   CCMP: two compares and two conditional moves instead of two `setcc`, their
   combination and a test.
+  The select's probabilities split as a branch's do (below): the outer
+  select, now on `c1`, gets the share of the first part, the inner one on
+  `c2` that of the second, and both keep the `profiled` mark. Otherwise the
+  outer select would keep the probabilities of the whole condition for
+  `c1` alone, and the inner one would have none.
   It is a rewrite rule, `R_SELECT_CONDITION_CHAIN`, keyed on `I_Select`:
   a select it splits keeps splitting while its new condition is an and/or,
   and so does each inner select it makes, which the scan would not visit

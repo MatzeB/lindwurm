@@ -39,6 +39,7 @@ from mir.mifunction import (
     MIFunction,
     get_value_name,
     move_successor_probabilities,
+    set_successor_probabilities,
     set_value_name,
 )
 from mir.mioperation import (
@@ -63,7 +64,7 @@ from .gen.instructions import (
 )
 from .gen.registers import R_EFLAGS, X86SubReg
 from .latency import MISPREDICTION_PENALTY, instruction_latency
-from .operands import CCODE, ConditionProperties, add_reg_op
+from .operands import CCODE, ConditionProperties, add_reg_op, select_hints
 
 _CMOVS = (I_CMOV16rr, I_CMOV32rr, I_CMOV64rr)
 
@@ -589,6 +590,8 @@ def _convert(function: MIFunction, group: _Group) -> None:
     add_reg_op(branch, I_JCC_1.OP_EFLAGS, group.flags)
     block.add_successor(true_block)
     block.add_successor(false_block)
+    if (probabilities := _group_probabilities(group)) is not None:
+        set_successor_probabilities(block, *probabilities)
     new_mi_operation(I_JMP_1, true_block)
     true_block.add_successor(merge, (state, *taken))
     new_mi_operation(I_JMP_1, false_block)
@@ -609,6 +612,27 @@ def _convert(function: MIFunction, group: _Group) -> None:
     _sink_into_side(block, false_block)
     position = function.blocks.index(block) + 1
     function.blocks[position:position] = [true_block, false_block, merge]
+
+
+def _group_probabilities(group: _Group) -> tuple[tuple[int, ...], bool] | None:
+    """The probabilities of the branch on the group's condition, taken
+    first, from the select hints of its CMOVs: the first member with the
+    select's own weights, else the first with an estimate; whether they are
+    weights; None where no member has either."""
+    condition = _condition(group.cmovs[0])
+    found: tuple[tuple[int, ...], bool] | None = None
+    for cmov in group.cmovs:
+        hints = select_hints(cmov.properties)
+        if hints is None or hints.probabilities is None:
+            continue
+        probabilities = hints.probabilities
+        if _condition(cmov) is not condition:
+            probabilities = probabilities[::-1]
+        if hints.profiled:
+            return probabilities, True
+        if found is None:
+            found = probabilities, False
+    return found
 
 
 def _dependence_order(groups: list[_Group]) -> list[_Group]:

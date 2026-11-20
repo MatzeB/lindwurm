@@ -1306,13 +1306,10 @@ weights. The next stage, which waits for confirmation:
   functions. Allocation, layout alignment, tail duplication, edge-move
   hoisting (`_MIN_SHARE`), cmov conversion and demand placement need a
   ledger under skewed weights.
-- **Select weights through cmov conversion.** A `g.select` keeps its
-  probabilities and `profiled` mark until x86 selection; the `CMOV`s carry
-  neither, so the branch cmov conversion (`x86/cmov_conversion.py`) makes
-  of a group has the estimate. Carrying them onto the `CMOV`s would give
-  that branch its weights and the mark, and give the conversion's cost
-  model a measured predictability. LLVM's X86CmovConversion adds the new
-  edges without probabilities.
+- **Select weights in the cmov conversion's cost model.** The `CMOV`s
+  carry their select's probabilities and `profiled` mark into the branch
+  cmov conversion makes (doc/x86_cmov_conversion.md), but the decision
+  still assumes 75/25 for every group.
 - **Switch peeling.** SelectionDAG peels a case above 66% before building
   the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
   has no peeling.
