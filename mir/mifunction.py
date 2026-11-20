@@ -51,8 +51,10 @@ DYNAMIC_STACK = Property("DYNAMIC_STACK")
 # keeps a frame pointer.
 FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
 # The function has profile data: its LLVM function carries a
-# `function_entry_count`, so its branch weights come from a profile rather
-# than from heuristics (LLVM's `Function::hasProfileData()`).
+# `function_entry_count` above 0, so its branch weights come from a profile
+# rather than from heuristics. LLVM's `Function::hasProfileData()` also
+# counts 0, a function training never entered and whose branches the
+# profile left without weights.
 PROFILED = Property("PROFILED")
 
 # How each property spells itself in the function header. The printer walks

@@ -340,9 +340,13 @@ requires `edge × (1 − T) > other × T`):
 | profiled | other | any other | 51% (`ProfileLikelyProb`) | 51 : 49 |
 
 A profiled function is one whose LLVM function carries a
-`function_entry_count` (`Function::hasProfileData()`), which llvm2mir
-records as the `PROFILED` property (`profiled` in the MIR function header);
-instruction selection keeps it. A branch to a triangle is one with two
+`function_entry_count` above 0, which llvm2mir records as the `PROFILED`
+property (`profiled` in the MIR function header); instruction selection
+keeps it. LLVM's `Function::hasProfileData()` also accepts a count of 0,
+but that is a function training never entered: PGO leaves its branches
+without weights, and the 51% would act on the static estimate, the guesses
+the 80% is there for. The path a workload takes only outside training
+(a dictionary mode, an error path) keeps the static odds that way. A branch to a triangle is one with two
 targets of which one is a successor of the other.
 
 The 80% guards against the static estimate: its probabilities are guesses

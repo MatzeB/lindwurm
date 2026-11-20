@@ -789,7 +789,9 @@ def llvm2mir(
     personality = llvm_function.personality
     assert personality is None or isinstance(personality, Constant)
     function.personality = personality
-    if function_entry_count(llvm_function.metadata) is not None:
+    # A count of 0 means training never entered the function: its branches
+    # carry no profile weights, only the static estimate.
+    if (function_entry_count(llvm_function.metadata) or 0) > 0:
         function.add_property(PROFILED)
     if module is not None:
         module.add(function)

@@ -713,7 +713,9 @@ def test_strictfp_refuses_default_environment_operations() -> None:
 @pytest.mark.parametrize(
     ("prof", "profiled"),
     [
-        ('!{!"function_entry_count", i64 0}', True),
+        # Training never entered it: no branch weights, no profile.
+        ('!{!"function_entry_count", i64 0}', False),
+        ('!{!"function_entry_count", i64 1}', True),
         ('!{!"function_entry_count", i64 12345}', True),
         # Sample profiles write -1 for a function they saw nothing of.
         ('!{!"function_entry_count", i64 -1}', False),

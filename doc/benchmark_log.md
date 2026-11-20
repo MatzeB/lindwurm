@@ -46,6 +46,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 14:47 UTC — profile thresholds only with an entry count above 0
+
+`PROFILED` now needs a `function_entry_count` above 0. A count of 0 is a
+function training never entered; PGO left its branches without weights
+(zstd: 5410 of 5664 conditional `br`), so the 51% acted on the static
+estimate. Such a function now compiles as in the base `08d45895`, and
+layout is per function, so the numbers below follow exactly from the
+counts of the 10:24 entry with the count-0 functions' changes taken out
+(`zero_count.py` in its report directory). Taken branches against base:
+
+| | before | count > 0 |
+|---|---|---|
+| zstd (4) | 1.0146 | **0.9998** |
+| zstd ref | 1.0349 | 1.0034 |
+| cpython (26) | 0.9514 | **0.9493** |
+| cpython json_dumps | 1.0355 | 0.9928 |
+| cpython logging | 0.9936 | 0.9804 |
+| cpython json_loads | 1.0026 | 1.0012 |
+
+- The other suites have no count-0 function whose layout changed.
+- This corrects the 10:24 entry: zstd ref's
+  `ZSTD_compressBlock_doubleFast_extDict_generic` and json_dumps's loss
+  were count-0 functions on the static estimate, not training weights.
+  pickle, unpickle, regex_dna and fannkuch keep theirs.
+
 ## 2026-11-20 11:07 UTC — profile-aware join thresholds, cycles (a7aa03cd on 08d45895)
 
 The entry below, timed in a quiet window: frozen `08d45895` against

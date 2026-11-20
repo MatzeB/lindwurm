@@ -1285,9 +1285,9 @@ optimized with a training profile. llpc already takes its `!prof` branch
 weights. The next stage, which waits for confirmation:
 
 - **Entry counts and the summary into MIR.** llvm2mir records only
-  whether a function has a `!prof function_entry_count` (`PROFILED`,
-  which block layout reads for its join thresholds, doc/block_layout.md,
-  "Joins and profile data"). The count itself and the `ProfileSummary`
+  whether a function has a `!prof function_entry_count` above 0
+  (`PROFILED`, which block layout reads for its join thresholds,
+  doc/block_layout.md, "Joins and profile data"). The count itself and the `ProfileSummary`
   module flag are dropped. Hot and cold thresholds as ProfileSummaryInfo
   computes them need both.
 - **llc's section prefixes, exactly.** `.text.hot.` and `.text.unlikely.`
