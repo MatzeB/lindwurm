@@ -1561,6 +1561,22 @@ for one variable, which it does, where llc calls again.
   `_mm_crc32_u64` leaves, which llc keeps in the loop. LLVM's
   former `llvm.x86.sse42.crc32.64.8`, which it upgrades on reading, is not
   read (TODO.md, "Remaining atomics, bundles and intrinsics").
+- **Carry-less multiplication**: `llvm.x86.pclmulqdq` (clang's
+  `_mm_clmulepi64_si128`) is PCLMULQDQ with the `pclmul` feature, its VEX
+  form under AVX (x86/vex.py) and its EVEX form with VL and `vpclmulqdq`
+  (x86/evex.py); `llvm.x86.pclmulqdq.256` is VPCLMULQDQ's YMM form with the
+  `vpclmulqdq` feature, in a graph of YMM pieces, so it needs AVX2 here
+  where llc takes AVX (`_carryless_multiply()` in
+  x86/isel/_isel_vectors.py). Bit 0 of the immediate picks the qword of
+  the first operand, bit 4 that of the second. A load that only the call
+  reads is the memory operand, as for CRC32 moving the call to the load's
+  state; a load of the first operand takes the second's place with the
+  immediate's halves exchanged, as LLVM's `PCLMULCommuteImm` does. The SSE
+  form, as LLVM's `memop`, folds only a load aligned to 16 bytes; VEX
+  folds any. `llvm.x86.pclmulqdq.512` has no legal type: vectors of 512
+  bits are YMM pieces at most and a target intrinsic is not taken apart
+  (doc/x86_vectors.md). AVX-512's `pternlog` intrinsics are in
+  doc/x86_vectors.md, "Ternary Boolean expressions".
 - **Lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.

@@ -87,7 +87,9 @@ from x86.isel.integer_multiply import (
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import (
+    CARRYLESS_MULTIPLY,
     TARGET_INSTRUCTIONS,
+    TERNARY_LOGIC,
     element_bits,
     lane_only,
     require_vector_features,
@@ -634,6 +636,10 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         if target in TARGET_INSTRUCTIONS:
             # An AVX2 intrinsic of 256 bits is its YMM instruction.
             return TARGET_INSTRUCTIONS[target][1] == 256
+        if target in CARRYLESS_MULTIPLY:
+            return CARRYLESS_MULTIPLY[target] == 256
+        if target in TERNARY_LOGIC:
+            return TERNARY_LOGIC[target] == 256
         if target in PMADD_INTRINSICS:
             return target == "llvm.x86.avx2.pmadd.wd"
         if target.startswith("llvm.vector.reduce."):

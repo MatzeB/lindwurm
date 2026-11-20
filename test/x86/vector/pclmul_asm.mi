@@ -1,0 +1,329 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: llvm.x86.pclmulqdq as PCLMULQDQ for SSE and its VEX form for AVX,
+// llvm.x86.pclmulqdq.256 as VPCLMULQDQ's YMM form, with the selector as the
+// immediate. A load only the call reads is the memory operand, a first one
+// with the selector's halves exchanged (`$1` becomes `$16`); SSE folds only
+// an aligned load. pclmul.ll is the input; cg.pclmul.t runs pclmul_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x i64> @sse00(<2 x i64>, <2 x i64>) #0
+declare <2 x i64> @sse01(<2 x i64>, <2 x i64>) #0
+declare <2 x i64> @sse10(<2 x i64>, <2 x i64>) #0
+declare <2 x i64> @sse11(<2 x i64>, <2 x i64>) #0
+declare <2 x i64> @sse_load(<2 x i64>, ptr) #0
+declare <2 x i64> @sse_load_first(ptr, <2 x i64>) #0
+declare <2 x i64> @sse_unaligned(<2 x i64>, ptr) #0
+declare <2 x i64> @avx00(<2 x i64>, <2 x i64>) #1
+declare <2 x i64> @avx01(<2 x i64>, <2 x i64>) #1
+declare <2 x i64> @avx10(<2 x i64>, <2 x i64>) #1
+declare <2 x i64> @avx11(<2 x i64>, <2 x i64>) #1
+declare <2 x i64> @avx_unaligned(<2 x i64>, ptr) #1
+declare <2 x i64> @avx_load_first(ptr, <2 x i64>) #1
+declare void @ymm00(ptr, ptr, ptr) #2
+declare void @ymm01(ptr, ptr, ptr) #2
+declare void @ymm10(ptr, ptr, ptr) #2
+declare void @ymm11(ptr, ptr, ptr) #2
+declare void @ymm_load_first(ptr, ptr, ptr) #2
+declare <2 x i64> @llvm.x86.pclmulqdq(<2 x i64>, <2 x i64>, i8 immarg)
+declare <4 x i64> @llvm.x86.pclmulqdq.256(<4 x i64>, <4 x i64>, i8 immarg)
+attributes #0 = { nounwind "target-features"="+pclmul,+sse4.2" }
+attributes #1 = { nounwind "target-features"="+pclmul,+avx" }
+attributes #2 = { nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq" }
+}
+g = import generic
+func @sse00 {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// sse00:
+// 	pclmulqdq	$0, %xmm1, %xmm0
+// 	retq
+// ```
+func @sse01 {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [1]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// sse01:
+// 	pclmulqdq	$1, %xmm1, %xmm0
+// 	retq
+// ```
+func @sse10 {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [16]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// sse10:
+// 	pclmulqdq	$16, %xmm1, %xmm0
+// 	retq
+// ```
+func @sse11 {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [17]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// sse11:
+// 	pclmulqdq	$17, %xmm1, %xmm0
+// 	retq
+// ```
+func @sse_load {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %b:llvm<<2 x i64>>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i8> = g.iconst [1]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// sse_load:
+// 	pclmulqdq	$1, (%rdi), %xmm0
+// 	retq
+// ```
+func @sse_load_first {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<<2 x i64>>):
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i8> = g.iconst [1]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// sse_load_first:
+// 	pclmulqdq	$16, (%rdi), %xmm0
+// 	retq
+// ```
+func @sse_unaligned {
+  attributes nounwind "target-features"="+pclmul,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %b:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [17]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// sse_unaligned:
+// 	movups	(%rdi), %xmm1
+// 	pclmulqdq	$17, %xmm1, %xmm0
+// 	retq
+// ```
+func @avx00 {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// avx00:
+// 	vpclmulqdq	$0, %xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @avx01 {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [1]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// avx01:
+// 	vpclmulqdq	$1, %xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @avx10 {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [16]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// avx10:
+// 	vpclmulqdq	$16, %xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @avx11 {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<i8> = g.iconst [17]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// avx11:
+// 	vpclmulqdq	$17, %xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @avx_unaligned {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %b:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [16]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// avx_unaligned:
+// 	vpclmulqdq	$16, (%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @avx_load_first {
+  attributes nounwind "target-features"="+pclmul,+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<<2 x i64>>):
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [16]
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// avx_load_first:
+// 	vpclmulqdq	$1, (%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @ymm00 {
+  attributes nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq"
+  ^entry(%0:state, %r:llvm<ptr>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i8> = g.iconst [0]
+    %m:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, i8)">] %a, %b, %4, %3
+    %6:state = g.store [align=1] %m, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ymm00:
+// 	vmovups	(%rsi), %ymm0
+// 	vpclmulqdq	$0, (%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @ymm01 {
+  attributes nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq"
+  ^entry(%0:state, %r:llvm<ptr>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i8> = g.iconst [1]
+    %m:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, i8)">] %a, %b, %4, %3
+    %6:state = g.store [align=1] %m, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ymm01:
+// 	vmovups	(%rsi), %ymm0
+// 	vpclmulqdq	$1, (%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @ymm10 {
+  attributes nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq"
+  ^entry(%0:state, %r:llvm<ptr>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i8> = g.iconst [16]
+    %m:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, i8)">] %a, %b, %4, %3
+    %6:state = g.store [align=1] %m, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ymm10:
+// 	vmovups	(%rsi), %ymm0
+// 	vpclmulqdq	$16, (%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @ymm11 {
+  attributes nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq"
+  ^entry(%0:state, %r:llvm<ptr>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i8> = g.iconst [17]
+    %m:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, i8)">] %a, %b, %4, %3
+    %6:state = g.store [align=1] %m, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ymm11:
+// 	vmovups	(%rsi), %ymm0
+// 	vpclmulqdq	$17, (%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @ymm_load_first {
+  attributes nounwind "target-features"="+pclmul,+avx2,+vpclmulqdq"
+  ^entry(%0:state, %r:llvm<ptr>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %twice:llvm<<4 x i64>> = g.add %b, %b
+    %4:llvm<i8> = g.iconst [1]
+    %m:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, i8)">] %a, %twice, %4, %3
+    %6:state = g.store [align=1] %m, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ymm_load_first:
+// 	vmovups	(%rdx), %ymm0
+// 	vpaddq	%ymm0, %ymm0, %ymm0
+// 	vpclmulqdq	$16, (%rsi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```

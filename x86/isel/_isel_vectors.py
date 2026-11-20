@@ -60,7 +60,9 @@ from x86.gen.features import X86Feature
 from x86.gen.registers import CLS_VR128, CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
+    CARRYLESS_MULTIPLY,
     TARGET_INSTRUCTIONS,
+    TERNARY_LOGIC,
     element_bits,
     lane_index,
     vector_bits,
@@ -2929,6 +2931,141 @@ def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
     return add_reg_res(operation, op.RES_dst)
 
 
+def _commuted_selector(immediate: int) -> int:
+    """The PCLMULQDQ selector with the operands exchanged: bit 0 picks the
+    qword of the first, bit 4 that of the second (LLVM's
+    `PCLMULCommuteImm`)."""
+    return ((immediate >> 4) | (immediate << 4)) & 0xFF
+
+
+def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """`llvm.x86.pclmulqdq(a, b, imm)` and `.256`: in each 128-bit lane the
+    carry-less product of the qword of `a` that bit 0 of `imm` selects and
+    that of `b` bit 4 selects. PCLMULQDQ needs the `pclmul` feature, the YMM
+    form `vpclmulqdq`, as LLVM's patterns do; AVX functions get the VEX form
+    (x86/vex.py) and VL ones the EVEX form (x86/evex.py). A load of either
+    operand that only the call reads is the memory operand, the first with
+    the selector's halves exchanged; SSE's form needs it 16-byte aligned."""
+    bits = CARRYLESS_MULTIPLY[name]
+    a, b, selector = g.call_arguments(call)
+    immediate = g.int_constant(selector)
+    typ = g.call_properties(call).function_type.return_type
+    if (
+        immediate is None
+        or not isinstance(typ, VectorType)
+        or vector_bits(typ) != bits
+        or any(g.value_type(value) != typ for value in (a, b))
+    ):
+        raise ValueError(f"Invalid vector intrinsic: {name}")
+    feature, spelling = (
+        (X86Feature.FeaturePCLMUL, "pclmul")
+        if bits == 128
+        else (X86Feature.FeatureVPCLMULQDQ, "vpclmulqdq")
+    )
+    if feature not in ctx.policy.features:
+        raise ValueError(f"{name} requires the {spelling} target feature")
+    immediate &= 0xFF
+    block = isel_parent(ctx, call)
+    # LLVM's x86 intrinsics are not `speculatable`: the call stays in the
+    # state chain, and the fold moves it to the load's state.
+    match = _foldable_load(ctx, b, hoist_consumer=call)
+    first = a
+    if match is None or isel._is_independent_load(ctx, match[0]):
+        other = _foldable_load(ctx, a, hoist_consumer=call)
+        if other is not None and (
+            match is None or not isel._is_independent_load(ctx, other[0])
+        ):
+            first, match = b, other
+            immediate = _commuted_selector(immediate)
+    if match is None:
+        return _binary(ctx, block, ins.I_PCLMULQDQrri, a, b, immediate)
+    load, address = match
+    op = _form(ctx, ins.I_PCLMULQDQrmi)
+    operation = new_mi_operation(op, block, op.properties_type(src3=immediate))
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    isel._isel_reg_op(ctx, operation, op.OP_src1, first)
+    isel._isel_address_op(ctx, operation, op.OP_src2, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
+
+
+# VPTERNLOG by lane width and vector width: register and memory form.
+_TERNARY_LOGIC_FORMS = {
+    ("d", 128): (ins.I_VPTERNLOGDZ128rri, ins.I_VPTERNLOGDZ128rmi),
+    ("q", 128): (ins.I_VPTERNLOGQZ128rri, ins.I_VPTERNLOGQZ128rmi),
+    ("d", 256): (ins.I_VPTERNLOGDZ256rri, ins.I_VPTERNLOGDZ256rmi),
+    ("q", 256): (ins.I_VPTERNLOGQZ256rri, ins.I_VPTERNLOGQZ256rmi),
+}
+
+
+def _permuted_table(table: int, order: tuple[int, int, int]) -> int:
+    """The truth table `table` of operands a, b, c (bit `a << 2 | b << 1 |
+    c`) for the operands `order` names in their place: `order[i]` is the
+    operand that comes to stand at position i."""
+    result = 0
+    for index in range(8):
+        new = ((index >> 2) & 1, (index >> 1) & 1, index & 1)
+        old = [0, 0, 0]
+        for position, original in enumerate(order):
+            old[original] = new[position]
+        if table >> (old[0] << 2 | old[1] << 1 | old[2]) & 1:
+            result |= 1 << index
+    return result
+
+
+def _ternary_logic_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """`llvm.x86.avx512.pternlog.{d,q}.{128,256}(a, b, c, imm)`: each bit of
+    the result is bit `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with
+    AVX-512F and VL as in LLVM. A load only the call reads is the memory
+    operand, the third: one of `a` or `b` takes its place, the truth table
+    permuted to match, as LLVM's patterns do. 512 bits are no legal type."""
+    bits = TERNARY_LOGIC[name]
+    *operands, selector = g.call_arguments(call)
+    table = g.int_constant(selector)
+    typ = g.call_properties(call).function_type.return_type
+    if (
+        table is None
+        or not isinstance(typ, VectorType)
+        or vector_bits(typ) != bits
+        or any(g.value_type(value) != typ for value in operands)
+    ):
+        raise ValueError(f"Invalid vector intrinsic: {name}")
+    features = ctx.policy.features
+    if (
+        X86Feature.FeatureAVX512 not in features
+        or X86Feature.FeatureVLX not in features
+    ):
+        raise ValueError(f"{name} requires the avx512f and avx512vl target features")
+    table &= 0xFF
+    register, memory = _TERNARY_LOGIC_FORMS[name.split(".")[-2], bits]
+    block = isel_parent(ctx, call)
+    match = None
+    # The third operand as it is, else the second or the first in its place.
+    for order in ((0, 1, 2), (0, 2, 1), (1, 2, 0)):
+        ordered = tuple(operands[index] for index in order)
+        match = isel._match_load_address_operand(
+            ctx, ordered[2], hoist_consumer=call, hoist_inputs=ordered
+        )
+        if match is not None:
+            operands = list(ordered)
+            table = _permuted_table(table, order)
+            break
+    op = register if match is None else memory
+    operation = new_mi_operation(op, block, op.properties_type(src4=table))
+    if match is not None:
+        load, _ = match
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    for spec, value in zip((op.OP_src1, op.OP_src2), operands[:2], strict=True):
+        isel._isel_reg_op(ctx, operation, spec, value)
+    if match is None:
+        isel._isel_reg_op(ctx, operation, op.OP_src3, operands[2])
+    else:
+        load, address = match
+        isel._isel_address_op(ctx, operation, op.OP_src3, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
+
+
 _MOVMSK = {
     "llvm.x86.sse2.pmovmskb.128": "I_PMOVMSKBrr",
     "llvm.x86.sse.movmsk.ps": "I_MOVMSKPSrr",
@@ -3233,6 +3370,10 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         )
     if name in TARGET_INSTRUCTIONS:
         return _target_instruction(ctx, call, name)
+    if name in CARRYLESS_MULTIPLY:
+        return _carryless_multiply(ctx, call, name)
+    if name in TERNARY_LOGIC:
+        return _ternary_logic_intrinsic(ctx, call, name)
     if name in _MOVMSK:
         # The sign bits of the lanes, in a 32-bit register.
         (source,) = g.call_arguments(call)

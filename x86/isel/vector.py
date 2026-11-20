@@ -38,6 +38,23 @@ TARGET_INSTRUCTIONS: dict[str, tuple[str, int]] = {
     "llvm.x86.avx2.pblendvb": ("I_PBLENDVBrr0", 256),
 }
 
+# Carry-less multiplication of a qword of each operand per 128-bit lane, by
+# vector width: PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit
+# form: vectors of 512 bits are YMM pieces at most.
+CARRYLESS_MULTIPLY: dict[str, int] = {
+    "llvm.x86.pclmulqdq": 128,
+    "llvm.x86.pclmulqdq.256": 256,
+}
+
+# AVX-512's ternary logic of three vectors under an 8-bit truth table, by
+# vector width: VPTERNLOGD and VPTERNLOGQ with VL, the same bits unmasked.
+TERNARY_LOGIC: dict[str, int] = {
+    "llvm.x86.avx512.pternlog.d.128": 128,
+    "llvm.x86.avx512.pternlog.q.128": 128,
+    "llvm.x86.avx512.pternlog.d.256": 256,
+    "llvm.x86.avx512.pternlog.q.256": 256,
+}
+
 
 def element_bits(typ: VectorType) -> int:
     if typ.scalable:

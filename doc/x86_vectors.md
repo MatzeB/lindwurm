@@ -1255,7 +1255,7 @@ Operations on legal types are legal where selection has a packed form
 
 | Operation | Now | Next |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), whose YMM form keeps their graph in YMM pieces | |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`) and `pternlog` (`TERNARY_LOGIC`) of 128 and 256 bits; a YMM form keeps their graph in YMM pieces | |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll; dword saturating arithmetic, and qword with SSE4.2, expanded | qword saturation without SSE4.2 through dword compares; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
@@ -1450,6 +1450,14 @@ legalization and do not require projecting the expression into a ZMM value.
 
 The intermediate must have one use and be in the consumer block so that
 both original operations disappear without sinking invariant work into loops.
+
+The intrinsics `llvm.x86.avx512.pternlog.{d,q}.{128,256}`, which folly's
+AVX-512 CRC-32C calls, are VPTERNLOGD/Q with their truth table as the
+immediate, with AVX-512F and VL as in LLVM
+(`_ternary_logic_intrinsic()`). A load of the third operand is the memory
+operand; one of the second or first takes that place with the table
+permuted (`_permuted_table()`), keeping tied the operand llc ties. The
+512-bit forms have no legal type.
 At least one of its inputs must be local, preserving placement opportunities.
 A nonconstant leaf must have no use outside the folded expression and becomes
 the tied destination, and must also be defined in the consumer block. Otherwise the existing two-instruction form remains:

@@ -361,6 +361,12 @@ ISel does not handle builtin"; the SSE4.2 CRC32 ones are done (doc/x86_isel.md,
 not `speculatable`, so llvm2mir keeps them in the state chain, where CSE and
 placement cannot merge or hoist a loop-invariant one. A target list of the
 ones that cannot trap (CRC32, BZHI, BEXTR, PSHUFB, ...) could take them out.
+PCLMULQDQ and AVX-512 `pternlog` of 128 and 256 bits are done too. Not yet,
+for DCPerf candidates at znver4: `llvm.x86.avx.ldu.dq.256` (snappy's
+`_mm256_lddqu_si256`, an unaligned load: best rewritten to one before
+legalization so that XMM graphs split it), `pternlog.d.512` (xxhash's
+AVX-512 XXH3) and `pclmulqdq.512`, both waiting for ZMM values; and AES-NI
+(`llvm.x86.aesni.*`, libaegis), one instruction each like `pshufb`.
 Regressions: `test/x86/memory/atomics_isel.mi`, `atomics_asm.mi`,
 `test/x86/arith/wide_atomic.mi` and `odd_wide_atomic.mi` cover native forms
 and rejected wide accesses. The missing intrinsic/bundle cases need minimized
