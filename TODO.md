@@ -354,6 +354,13 @@ CMPXCHG16B and atomic FP/vector accesses remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
 selectors have no lowering for `llvm.prefetch`, `llvm.returnaddress`,
 `llvm.frameaddress` or `llvm.ptrmask`; setjmp/longjmp remains excluded.
+x86 target intrinsics are selected one at a time, any other fails with "X86
+ISel does not handle builtin"; the SSE4.2 CRC32 ones are done (doc/x86_isel.md,
+"Arithmetic"). Not yet: `llvm.x86.sse42.crc32.64.8`, which LLVM upgrades to
+`.32.8` and a `zext` on reading (no IR upgrades here); and x86 intrinsics are
+not `speculatable`, so llvm2mir keeps them in the state chain, where CSE and
+placement cannot merge or hoist a loop-invariant one. A target list of the
+ones that cannot trap (CRC32, BZHI, BEXTR, PSHUFB, ...) could take them out.
 Regressions: `test/x86/memory/atomics_isel.mi`, `atomics_asm.mi`,
 `test/x86/arith/wide_atomic.mi` and `odd_wide_atomic.mi` cover native forms
 and rejected wide accesses. The missing intrinsic/bundle cases need minimized

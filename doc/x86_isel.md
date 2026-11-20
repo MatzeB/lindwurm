@@ -1544,6 +1544,23 @@ for one variable, which it does, where llc calls again.
   log2(width) rounds that each move the bits that travel an odd multiple of
   a power of two, their masks from the parallel suffix XOR of the mask's
   complement (LLVM's `clmul(x, -1)`); the code is as long as llc's.
+- **CRC32**: `llvm.x86.sse42.crc32.32.8`, `.32.16`, `.32.32` and `.64.64`,
+  which clang's `_mm_crc32_u8` to `_u64` and `__builtin_ia32_crc32qi` to
+  `di` call, are `crc32b`, `crc32w`, `crc32l` and `crc32q`
+  (`x86/isel/_isel_intrinsics.py`). The CRC operand is tied to the result;
+  a load of the data of its width that only the call reads is the memory
+  operand. LLVM's x86 intrinsics are `memory(none)` but not `speculatable`,
+  so llvm2mir keeps the call in the state chain; as it has no effects, the
+  fold moves it to the load's state like other pure consumers. LLVM selects
+  them with the `crc32` feature only, which `-msse4.2` and `-mcrc32` give,
+  and so do we; without it, selection refuses, as llc cannot select them
+  either. The 64-bit form reads only the low half of the CRC it continues
+  and writes the 32-bit CRC zero-extended: `operand_bits()` of
+  x86/mutate.py says the first, x86/extension.py the second, so late
+  combining drops the `movl %eax, %eax` that clang's `zext`/`trunc` around
+  `_mm_crc32_u64` leaves, which llc keeps in the loop. LLVM's
+  former `llvm.x86.sse42.crc32.64.8`, which it upgrades on reading, is not
+  read (TODO.md, "Remaining atomics, bundles and intrinsics").
 - **Lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.

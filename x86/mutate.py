@@ -68,6 +68,10 @@ from .gen.instructions import (
     I_CMP16mi,
     I_CMP32mi,
     I_CMP64mi32,
+    I_CRC32r64m8,
+    I_CRC32r64m64,
+    I_CRC32r64r8,
+    I_CRC32r64r64,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32mr,
@@ -1511,13 +1515,24 @@ def value_bits(value: Value) -> int | None:
     return None
 
 
+# The operand index of the CRC a 64-bit `crc32` continues, by form.
+_CRC32_64: dict[object, int] = {
+    name: cast(ReadRegister, name.OP_src1).operand_index
+    for name in (I_CRC32r64r8, I_CRC32r64m8, I_CRC32r64r64, I_CRC32r64m64)
+}
+
+
 def operand_bits(operation: Operation, index: int) -> int | None:
     """How many low bits of its register operand `index` of `operation`
     reads, for regalloc/check.py; None for all of them. The base and index
     of a 32-bit `lea` are whole registers, but the low 32 bits of the sum
-    are all it keeps, and they depend on the low 32 bits of each alone."""
+    are all it keeps, and they depend on the low 32 bits of each alone.
+    The 64-bit `crc32` reads only the low 32 bits of the CRC it continues."""
     if operation.name is I_LEA64_32r:
         return 32
+    crc = _CRC32_64.get(operation.name)
+    if crc is not None:
+        return 32 if index == crc else None
     constraint = operand_constraints(operation)[index]
     if (
         isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))

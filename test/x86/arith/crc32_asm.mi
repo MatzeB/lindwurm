@@ -1,0 +1,307 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: the SSE4.2 CRC32 intrinsics as CRC32 of each width, with a load
+// only the call reads as the memory operand, before a store to its bytes
+// too; a volatile load apart. The 64-bit form reads the low half of its
+// CRC and clears the upper half of its result: no `movl` zero-extends
+// around it, in the loop neither. crc32.ll is the input; cg.crc32.t runs
+// crc32_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @crc8(i32, i8) #0
+declare i32 @crc16(i32, i16) #0
+declare i32 @crc32(i32, i32) #0
+declare i64 @crc64(i64, i64) #0
+declare i32 @crc8_load(i32, ptr) #0
+declare i32 @crc16_load(i32, ptr) #0
+declare i32 @crc32_load(i32, ptr) #0
+declare i64 @crc64_load(i64, ptr) #0
+declare i32 @crc32_store_between(i32, ptr) #0
+declare i32 @crc8_volatile(i32, ptr) #0
+declare i32 @crc64_narrow(i32, i64) #0
+declare i64 @crc64_zext(i64, i64) #0
+declare i32 @crc64_loop(i32, ptr, i64) #0
+declare i32 @crc8_loop(i32, ptr, i64) #0
+declare i32 @llvm.x86.sse42.crc32.32.8(i32, i8)
+declare i32 @llvm.x86.sse42.crc32.32.16(i32, i16)
+declare i32 @llvm.x86.sse42.crc32.32.32(i32, i32)
+declare i64 @llvm.x86.sse42.crc32.64.64(i64, i64)
+attributes #0 = { nounwind "target-features"="+crc32" }
+}
+g = import generic
+func @crc8 {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %v:llvm<i8>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.8", function_type=llvm<"i32 (i32, i8)">] %crc, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// crc8:
+// 	movl	%edi, %eax
+// 	crc32b	%sil, %eax
+// 	retq
+// ```
+func @crc16 {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %v:llvm<i16>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.16", function_type=llvm<"i32 (i32, i16)">] %crc, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// crc16:
+// 	movl	%edi, %eax
+// 	crc32w	%si, %eax
+// 	retq
+// ```
+func @crc32 {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.32", function_type=llvm<"i32 (i32, i32)">] %crc, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// crc32:
+// 	movl	%edi, %eax
+// 	crc32l	%esi, %eax
+// 	retq
+// ```
+func @crc64 {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i64>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.64.64", function_type=llvm<"i64 (i64, i64)">] %crc, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// crc64:
+// 	movl	%edi, %eax
+// 	crc32q	%rsi, %rax
+// 	retq
+// ```
+func @crc8_load {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load %p, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.8", function_type=llvm<"i32 (i32, i8)">] %crc, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// crc8_load:
+// 	movl	%edi, %eax
+// 	crc32b	(%rsi), %eax
+// 	retq
+// ```
+func @crc16_load {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.16", function_type=llvm<"i32 (i32, i16)">] %crc, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// crc16_load:
+// 	movl	%edi, %eax
+// 	crc32w	(%rsi), %eax
+// 	retq
+// ```
+func @crc32_load {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.32", function_type=llvm<"i32 (i32, i32)">] %crc, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// crc32_load:
+// 	movl	%edi, %eax
+// 	crc32l	(%rsi), %eax
+// 	retq
+// ```
+func @crc64_load {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i64>, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.64.64", function_type=llvm<"i64 (i64, i64)">] %crc, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// crc64_load:
+// 	movl	%edi, %eax
+// 	crc32q	(%rsi), %rax
+// 	retq
+// ```
+func @crc32_store_between {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i32> = g.iconst [0]
+    %3:state = g.store [align=1] %2, %p, %1
+    %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.32", function_type=llvm<"i32 (i32, i32)">] %crc, %v, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// crc32_store_between:
+// 	movl	%edi, %eax
+// 	crc32l	(%rsi), %eax
+// 	movl	$0, (%rsi)
+// 	retq
+// ```
+func @crc8_volatile {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.8", function_type=llvm<"i32 (i32, i8)">] %crc, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// crc8_volatile:
+// 	movzbl	(%rsi), %esi
+// 	movl	%edi, %eax
+// 	crc32b	%sil, %eax
+// 	retq
+// ```
+func @crc64_narrow {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %v:llvm<i64>):
+    %wide:llvm<i64> = g.zext %crc
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.64.64", function_type=llvm<"i64 (i64, i64)">] %wide, %v, %0
+    %narrow:llvm<i32> = g.trunc %r
+    g.return
+    > ^exit %1, %narrow
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// crc64_narrow:
+// 	movl	%edi, %eax
+// 	crc32q	%rsi, %rax
+// 	retq
+// ```
+func @crc64_zext {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i64>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.64.64", function_type=llvm<"i64 (i64, i64)">] %crc, %v, %0
+    %narrow:llvm<i32> = g.trunc %r
+    %wide:llvm<i64> = g.zext %narrow
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// crc64_zext:
+// 	movl	%edi, %eax
+// 	crc32q	%rsi, %rax
+// 	retq
+// ```
+func @crc64_loop {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0, %crc
+    > ^loop.preheader %0
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %1, %crc
+  ^loop(%5:state, %i:llvm<i64>, %c:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %6:state = g.load [align=8] %scevgep, %5
+    %wide:llvm<i64> = g.zext %c
+    %r:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.64.64", function_type=llvm<"i64 (i64, i64)">] %wide, %v, %6
+    %next:llvm<i64> = g.add %i, %3
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    %narrow:llvm<i32> = g.trunc %r
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^loop.loopexit %7
+    > ^loop %7, %next, %narrow
+  ^loop.loopexit(%8:state):
+    g.br
+    > ^done %8, %narrow
+  ^done(%9:state, %result:llvm<i32>):
+    g.return
+    > ^exit %9, %result
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// crc64_loop:
+// 	xorl	%ecx, %ecx
+// 	movq	%rdi, %rax
+// 	testq	%rdx, %rdx
+// 	je	.LBB12_3
+// 	.p2align	5
+// .LBB12_1:
+// 	crc32q	(%rsi,%rcx,8), %rax
+// 	incq	%rcx
+// 	cmpq	%rcx, %rdx
+// 	jne	.LBB12_1
+// 	retq
+// .LBB12_3:
+// 	retq
+// ```
+func @crc8_loop {
+  attributes nounwind "target-features"="+crc32"
+  ^entry(%0:state, %crc:llvm<i32>, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0, %crc
+    > ^loop.preheader %0
+  ^loop.preheader(%3:state):
+    g.br
+    > ^loop %3, %1, %crc
+  ^loop(%4:state, %i:llvm<i64>, %c:llvm<i32>):
+    %address:llvm<ptr> = g.ptr_add %p, %i
+    %v:llvm<i8>, %5:state = g.load %address, %4
+    %r:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.x86.sse42.crc32.32.8", function_type=llvm<"i32 (i32, i8)">] %c, %v, %5
+    %next:llvm<i64> = g.add %i, %2
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^loop.loopexit %6
+    > ^loop %6, %next, %r
+  ^loop.loopexit(%7:state):
+    g.br
+    > ^done %7, %r
+  ^done(%8:state, %result:llvm<i32>):
+    g.return
+    > ^exit %8, %result
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// crc8_loop:
+// 	xorl	%ecx, %ecx
+// 	movq	%rdi, %rax
+// 	testq	%rdx, %rdx
+// 	je	.LBB13_3
+// 	.p2align	5
+// .LBB13_1:
+// 	crc32b	(%rsi,%rcx), %eax
+// 	incq	%rcx
+// 	cmpq	%rcx, %rdx
+// 	jne	.LBB13_1
+// 	retq
+// .LBB13_3:
+// 	retq
+// ```

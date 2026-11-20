@@ -36,6 +36,10 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   LLVM drops it without PREFETCHI.
 - `x86.bmi.bzhi.32`/`.64` is BZHI: only code compiled for BMI2 calls it.
 - `x86.bmi.bextr.32`/`.64` is BEXTR, for code compiled for BMI.
+- `x86.sse42.crc32.32.8`, `.32.16`, `.32.32` and `.64.64` are CRC32, with a
+  load of the data of its width that only the call reads as the memory
+  operand. It needs the `crc32` feature, as in LLVM. The 64-bit form leaves
+  the upper half of its result zero (x86/extension.py).
 - `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
   LLVM promotes them: PDEP deposits the low source bits at the mask's set
   bits, so mask bits above the width only fill result bits nobody reads;
@@ -109,6 +113,14 @@ _DEPOSIT_EXTRACT = {
     ("pdep", 64): (insn.I_PDEP64rr, insn.I_PDEP64rm),
     ("pext", 32): (insn.I_PEXT32rr, insn.I_PEXT32rm),
     ("pext", 64): (insn.I_PEXT64rr, insn.I_PEXT64rm),
+}
+# CRC32 by `llvm.x86.sse42.crc32.<crc bits>.<data bits>`: the register and
+# the memory form of the data operand.
+_CRC32 = {
+    "llvm.x86.sse42.crc32.32.8": (insn.I_CRC32r32r8, insn.I_CRC32r32m8, 8),
+    "llvm.x86.sse42.crc32.32.16": (insn.I_CRC32r32r16, insn.I_CRC32r32m16, 16),
+    "llvm.x86.sse42.crc32.32.32": (insn.I_CRC32r32r32, insn.I_CRC32r32m32, 32),
+    "llvm.x86.sse42.crc32.64.64": (insn.I_CRC32r64r64, insn.I_CRC32r64m64, 64),
 }
 
 # The instruction and the condition of its overflow, by intrinsic and width.
@@ -507,6 +519,37 @@ def _deposit_extract(ctx: X86ISel, llvm_call: Operation, name: str, base: str) -
     return add_reg_res(operation, register.RES_dst)
 
 
+def _crc32(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
+    """`llvm.x86.sse42.crc32.N.M(crc, data)`: CRC32, the CRC-32C of `data`
+    continuing `crc`, with a load of the data that only the call reads as
+    the memory operand. LLVM selects it with the `crc32` feature only, which
+    `-msse4.2` brings; without it there is no fallback."""
+    register, memory, bits = _CRC32[name]
+    if X86Feature.FeatureCRC32 not in ctx.policy.features:
+        raise ValueError(f"{name} requires the crc32 target feature")
+    block = isel_parent(ctx, llvm_call)
+    crc, data = g.call_arguments(llvm_call)
+    # LLVM's x86 intrinsics are not `speculatable`, so llvm2mir keeps the call
+    # in the state chain; CRC32 has no effects, so it moves to the load's
+    # state as the hoisted consumer, and the call passes its state on.
+    match = isel._match_load_address_operand(ctx, data, hoist_consumer=llvm_call)
+    if match is not None:
+        load, address = match
+        if (load.props(MemoryAccessProperties).memory_bits or bits) == bits:
+            operation = new_mi_operation(memory, block)
+            isel._isel_state_op(
+                ctx, operation, memory.OP_state, isel._state_input(ctx, load)
+            )
+            isel._isel_reg_op(ctx, operation, memory.OP_src1, crc)
+            isel._isel_address_op(ctx, operation, memory.OP_src2, address)
+            isel_map_state(ctx, load, add_state_res(operation, memory.RES_state))
+            return add_reg_res(operation, memory.RES_dst)
+    operation = new_mi_operation(register, block)
+    add_reg_op(operation, register.OP_src1, _selected(ctx, crc))
+    add_reg_op(operation, register.OP_src2, _selected(ctx, data))
+    return add_reg_res(operation, register.RES_dst)
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -549,6 +592,8 @@ def select_intrinsic(
         result = _bextr(ctx, llvm_call, name)
     elif base in ("pdep", "pext"):
         result = _deposit_extract(ctx, llvm_call, name, base)
+    elif name in _CRC32:
+        result = _crc32(ctx, llvm_call, name)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)

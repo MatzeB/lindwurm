@@ -14,6 +14,7 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
   the bits it shifts in from the top, and `shr` moves a zero extension of
   its operand down by as many bits; a left shift by a constant, or an `lea`
   of just a scaled index, moves one up.
+- 64-bit `crc32` writes its 32-bit CRC zero-extended to 64 bits.
 - `movmsk` writes one bit per lane, zero above them, and `pextrb`/`pextrw`
   the lane's 8 or 16 bits.
 - `setcc` writes 0 or 1 into the low byte, which is zero from bit 1 on
@@ -36,6 +37,10 @@ from .gen.instructions import (
     I_AND64ri32,
     I_BEXTR64rm,
     I_BEXTR64rr,
+    I_CRC32r64m8,
+    I_CRC32r64m64,
+    I_CRC32r64r8,
+    I_CRC32r64r64,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32ri,
@@ -92,6 +97,9 @@ _MOVMSK_LANES: dict[object, int] = {
     I_PMOVMSKBrr: 16,
     I_VPMOVMSKBrr: 16,
 }
+
+# The 64-bit CRC32 forms, whose last result is the 32-bit CRC in 64 bits.
+_CRC32_64 = (I_CRC32r64r8, I_CRC32r64m8, I_CRC32r64r64, I_CRC32r64m64)
 
 # The bits of the lane a `pextrb`/`pextrw` writes, zero-extended.
 _EXTRACT_BITS: dict[object, int] = {
@@ -255,6 +263,8 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         bits = _lea_zero_bits(known, result, address, width)
         if bits is not None and bits < width:
             facts.append(Extension(bits, ZERO))
+    elif name in _CRC32_64 and result is operation.results[-1]:
+        facts.append(Extension(32, ZERO))
     elif (lanes := _MOVMSK_LANES.get(name)) is not None:
         facts.append(Extension(lanes, ZERO))
     elif (bits := _EXTRACT_BITS.get(name)) is not None:
