@@ -46,6 +46,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 17:55 UTC — profile odds only at branches with their own weights (a4af0ebf on 08d45895)
+
+Measured, not derived: a4af0ebf (entry count above 0, and 51%/68% only
+where a branch carries its own `!prof` weights) against the frozen base
+`08d45895` and llc, PGO+ThinLTO, DynamoRIO counts, all nine suites of the
+10:24 entry. Taken branches (conditional taken plus `jmp`) against base:
+
+| suite | v3 (10:24) | count > 0 (14:47) | a4af0ebf | static bytes v3 → a4af0ebf |
+|---|---|---|---|---|
+| zstd (4) | 1.0146 | 0.9998 | **0.9976** | +0.36% → +0.03% |
+| zstd ref | 1.0349 | 1.0034 | 0.9987 | |
+| cpython (26) | 0.9514 | 0.9493 | **0.9493** | +0.30% → +0.20% |
+| zlib, bzip2, xz, function, openssl, spec2006-redist, llvm-test-suite | | | as v3 | 0–0.13% smaller than v3 |
+
+- zstd: besides the count-0 function (−63.6M taken in zstd ref),
+  `ZSTD_count_2segments` takes 9.6M fewer: a profiled function whose hot
+  branches have no weights of their own, now back on 4:1. Instructions
+  unchanged (1.0000).
+- cpython: the per-workload numbers are those derived at 14:47 (json_dumps
+  0.9928, logging 0.9804; `py_encode_basestring_ascii` 80.3M taken, as
+  base). unpack-tuple 0.632, unpack-list 0.884 and pickle 1.322 are
+  unchanged; within 0.0015 elsewhere.
+- In the other seven suites the executed code is the same as v3's (taken
+  identical to 0.1M); only code the benchmarks do not run changed.
+- Unweighted conditional `br` in functions with a count above 0: zstd 30%,
+  cpython 19.5%.
+
 ## 2026-11-20 14:47 UTC — profile thresholds only with an entry count above 0
 
 `PROFILED` now needs a `function_entry_count` above 0. A count of 0 is a
