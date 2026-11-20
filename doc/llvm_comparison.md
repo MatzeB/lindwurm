@@ -572,6 +572,46 @@ over possibly aliasing stores) and [strength reduction](strength_reduction.md)
 (reuse a live scaled step). Smaller wins in `R_DrawPlanes` come from fewer
 stack accesses.
 
+## bzip2: llc converts selects into branches that mispredict
+
+llpc leads llc on bzip2 by about 10% in cycles in plain mode and about 14%
+with PGO and ThinLTO (decoder: 0.89 and 0.84), with only 4% and 8% fewer
+instructions. The rest is not IPC magic. LLVM's late cmov-to-branch
+conversion (`X86CmovConversion`) turns the two data-dependent selects of
+`BZ2_indexIntoF`, the binary search of the Huffman decoder, into branches,
+and the decoder mispredicts them: whole-workload branch misses are 236.8M
+for llc and 171.3M for llpc, while the decode function's instruction count
+differs by 0.19%. `-mllvm -x86-cmov-converter=false` for that one unit
+recovers 8.8% (plain) and 10.5% (PGO) of the decode cycles and removes about
+64M and 67M misses. Layout is not the cause: with the executable section
+padded to equal size, the 63 hot symbols at identical addresses keep the gain.
+
+llpc has the same conversion
+([x86_cmov_conversion.md](x86_cmov_conversion.md)) and does not apply it
+here, but by accident of a guard, not through a better model of the search:
+its conservative eligibility guard (upper bits of 32-bit CMOVs and loop-edge
+uses; a branch does not zero-extend as CMOV32 does) rejects these groups.
+This also means the win is a data-dependent choice:
+where the selected side is predictable, as in most loops, the branch is
+right and keeping the CMOV would lose.
+
+Two further points. The PGO Huffman loop is partly downstream of the
+conversion: with the option off in the other unit alone, LLVM keeps `zn` in
+`%ebp` instead of a stack slot and saves 3.0% with unchanged branch misses.
+Against LLVM with the option off in both units (0.867 of default llc), llpc
+(0.837) retires 0.893 as many instructions at a 1.081 times higher
+aggregate CPI, so what remains is fewer instructions, not better IPC. The
+sorter adds little (plain -1.8%, PGO +0.25%); failed store forwards and L1
+misses do not differ.
+
+What this means for the comparison: the lead is largely llc's heuristic
+paying for a hard-to-predict search, which its fixed 75% predicted-side
+model does not capture, and llpc's share is a guard that happens to hold. Do not copy a conversion rule from this
+case; if the guard is ever relaxed, a cmov whose condition comes from loaded
+data and feeds the next address needs a misprediction estimate, not the
+fixed 75%. Counters, offsets, controls and the per-function table are in the
+[benchmark log](benchmark_log.md#2026-11-20-0117-utc-bzip2-branchless-search-explains-the-cycle-win-049552da).
+
 ## zstd: fewer instructions, no single cause
 
 llpc leads llc on zstd by 1.8% in cycles with 3.9% fewer instructions
