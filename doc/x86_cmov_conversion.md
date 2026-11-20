@@ -94,7 +94,20 @@ half as fast as the depth).
 
 In a profitable loop, a group converts when each of its CMOVs gains at least
 a quarter of a misprediction: the depth of its condition must exceed the
-optimized depth of its inputs by `penalty / 4`. Like LLVM, a CMOV whose
+optimized depth of its inputs by `penalty / 4`.
+
+With a profile, a group whose CMOVs carry their select's own weights (see
+"The rewrite") replaces both guesses. The branch goes the likely way a
+share `q` of the time, so a CMOV's optimized input depth is its sides'
+depths weighed by `q` and `1 - q`, and the mispredictions the gain has to
+pay for are `1 - q` of the penalty: what a predictor that only learned the
+bias would miss. A 90/10 group needs a tenth of a penalty, a 50/50 one half
+of it. Weights say how often a branch goes each way, not how predictable
+its pattern is; a 50/50 branch that alternates is predicted well. The
+bias bounds what a branch on random data costs, the case cmovs are for,
+and the requirement errs towards keeping the CMOV. LLVM's pass uses no
+probabilities; CodeGenPrepare's rule that a select above 99% becomes a
+branch (doc/isel.md) runs earlier, before any of this. Like LLVM, a CMOV whose
 result is only used as the address of a load keeps its group branchless: a
 tree search's next node is what a branch mispredicts.
 

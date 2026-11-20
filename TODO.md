@@ -1306,10 +1306,15 @@ weights. The next stage, which waits for confirmation:
   functions. Allocation, layout alignment, tail duplication, edge-move
   hoisting (`_MIN_SHARE`), cmov conversion and demand placement need a
   ledger under skewed weights.
-- **Select weights in the cmov conversion's cost model.** The `CMOV`s
-  carry their select's probabilities and `profiled` mark into the branch
-  cmov conversion makes (doc/x86_cmov_conversion.md), but the decision
-  still assumes 75/25 for every group.
+- **Cmov conversion beyond the bias.** Weights tell how often a branch
+  goes each way, not how well it is predicted; the conversion now assumes
+  the bias's mispredictions (doc/x86_cmov_conversion.md). What the
+  measured cases leave open: `!unpredictable` is not carried onto CMOVs
+  yet; selects instcombine rebuilt (`!"unknown"`) and those of min/max
+  intrinsics have no weights at all; and the critical-path gain
+  overestimates loops that are not latency-bound (PAQ8 `ContextMap::mix1`
+  keeps converting at 70-77% with weights, bzip2's binary searches would
+  convert at 50/50 if the upper-bits guard let them).
 - **Switch peeling.** SelectionDAG peels a case above 66% before building
   the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
   has no peeling.

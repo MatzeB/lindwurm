@@ -15,10 +15,15 @@ the block that depends on a CMOV result moves behind the branch, with the
 terminator and the pure operations only they read, and state crossing the
 split is joined first, as select diamonds do (isel/lower_selects.py).
 Pure operations whose values only one side passes on move into that side.
+
+A CMOV's select hints (`SelectHintProperties`) give the branch its
+probabilities, and where they are the select's own weights, the decision
+weighs the sides and the mispredictions by them.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -106,6 +111,10 @@ class _Group:
     flags: Value = field(repr=False)
     # In an order where a CMOV comes after the CMOVs of the group it reads.
     cmovs: list[Operation] = field(repr=False)
+    # The share of executions in which the branch on the first member's
+    # condition is taken, from the select's own `!prof` weights; None
+    # without them.
+    taken: float | None = None
 
 
 def _block_order(operations: list[Operation]) -> list[Operation]:
@@ -200,6 +209,10 @@ def _collect_groups(blocks: list[Block]) -> list[_Group]:
         for flags, cmovs in by_flags.items():
             if _group_supported(flags, cmovs):
                 group = _Group(block, flags, _block_order(cmovs))
+                found = _group_probabilities(group)
+                if found is not None and found[1]:
+                    taken, not_taken = found[0]
+                    group.taken = taken / (taken + not_taken)
                 moved = _dependent_operations(group)
                 if any(
                     cmov.operands[index].value.owner in moved
@@ -214,13 +227,39 @@ def _collect_groups(blocks: list[Block]) -> list[_Group]:
     return groups
 
 
-def _optimized_cmov_depth(true_depth: int, false_depth: int) -> int:
-    """A converted CMOV's input depth: one side predicted 75% of the time, the
-    other 25%, whichever way round gives more."""
+def _optimized_cmov_depth(
+    true_depth: int, false_depth: int, true_share: float | None = None
+) -> int:
+    """A converted CMOV's input depth: without a profile, one side predicted
+    75% of the time, the other 25%, whichever way round gives more; with
+    one, the sides weighed by how often each is taken (`true_share` for the
+    second source, the one moved in)."""
+    if true_share is not None:
+        return math.ceil(true_share * true_depth + (1 - true_share) * false_depth)
     return max(
         -(-(true_depth * 3 + false_depth) // 4),
         -(-(false_depth * 3 + true_depth) // 4),
     )
+
+
+def _true_share(group: _Group, cmov: Operation) -> float | None:
+    """How often `cmov` of `group` moves in its second source, by the
+    group's profile; None without one."""
+    if group.taken is None:
+        return None
+    if _condition(cmov) is _condition(group.cmovs[0]):
+        return group.taken
+    return 1 - group.taken
+
+
+def _misprediction_share(group: _Group) -> float:
+    """The share of executions the branch is assumed mispredicted: a quarter
+    without a profile, as LLVM assumes; with one, those that go the rarer
+    way, what a predictor that only learned the bias would miss. A
+    well-predicted branch costs less, a 50/50 one more."""
+    if group.taken is None:
+        return 0.25
+    return min(group.taken, 1 - group.taken)
 
 
 @dataclass(slots=True)
@@ -279,7 +318,7 @@ def _compute_depths(
     after each iteration."""
     header = order[0]
     loop_blocks = set(order)
-    cmovs = {cmov for group in groups for cmov in group.cmovs}
+    cmovs = {cmov: group for group in groups for cmov in group.cmovs}
     per_iteration: list[_Depths] = []
     loop_depths: list[tuple[int, int]] = []
     previous: _Depths | None = None
@@ -313,6 +352,7 @@ def _compute_depths(
                     optimized = _optimized_cmov_depth(
                         depths.value(operation.operands[_TRUE].value)[1],
                         depths.value(operation.operands[_FALSE].value)[1],
+                        _true_share(cmovs[operation], operation),
                     )
                 latency = instruction_latency(operation)
                 depths.operations[operation] = (
@@ -357,9 +397,10 @@ def _feeds_load_address(cmov: Operation) -> bool:
 
 
 def _worth_converting_group(group: _Group, depths: _Depths) -> bool:
-    """Each CMOV must gain at least a quarter of a misprediction: its
-    condition must be that much deeper than the value a branch would wait
-    for."""
+    """Each CMOV must gain what the branch's mispredictions cost, a quarter
+    of the penalty without a profile: its condition must be that much
+    deeper than the value a branch would wait for."""
+    misses = _misprediction_share(group) * MISPREDICTION_PENALTY
     for cmov in group.cmovs:
         if _feeds_load_address(cmov):
             return False
@@ -367,8 +408,9 @@ def _worth_converting_group(group: _Group, depths: _Depths) -> bool:
         value = _optimized_cmov_depth(
             depths.value(cmov.operands[_TRUE].value)[0],
             depths.value(cmov.operands[_FALSE].value)[0],
+            _true_share(group, cmov),
         )
-        if value > condition or (condition - value) * 4 < MISPREDICTION_PENALTY:
+        if value > condition or condition - value < misses:
             return False
     return True
 
