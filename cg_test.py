@@ -1370,12 +1370,18 @@ def main(argv: list[str] | None = None) -> None:
             else Module("mir", target_triple=mir_module.target.triple.encode())
         )
     else:
+        errors: list[str] = []
         llvm_module = parse(
             StringIO(text),
             resolve_target=resolve_target,
             llvm_intrinsic_attributes=args.llvm_intrinsic_attributes,
+            errors=errors,
         )
         if llvm_module is None:
+            # Name the cause last too, where a caller that keeps only the
+            # last line (scripts/bench.py) finds it.
+            if len(errors) > 1:
+                sys.stderr.write(f"{len(errors)} errors, the first: {errors[0]}\n")
             sys.exit(1)
     if args.run_pass is not None and (args.start_before or args.start_after):
         parser.error("--run-pass cannot be combined with --start-before/--start-after")

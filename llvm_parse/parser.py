@@ -1248,6 +1248,7 @@ class Parser:
             message = f"line {line}: {message}"
         sys.stderr.write(f"{message}\n")
         self._errors.append(message)
+        self._scanner.diagnostics.append(message)
 
     def _next(self) -> None:
         self._t = self._scanner.scan()
@@ -4468,6 +4469,7 @@ def parse(
     *,
     resolve_target: TargetResolver | None = None,
     llvm_intrinsic_attributes: bool = False,
+    errors: list[str] | None = None,
 ) -> Module | None:
     """Read LLVM IR, optionally resolving target headers before definitions.
 
@@ -4481,6 +4483,10 @@ def parse(
     written with, as LLVM's reader does (llvm_ir/intrinsics.py). Unlike
     LLVM's reader, it keeps the argument and return attributes as written:
     the table has no `immarg`, `captures(none)` or `range(...)`.
+
+    Problems are written to stderr as they are found, and appended to
+    `errors` if given. The parser carries on after one to report more, so
+    the first is the cause and later ones may only follow from it.
 
     The module is what the text says, where LLVM's reader changes some of
     it: constant expressions stay as written (LLVM folds `bitcast (float
@@ -4498,6 +4504,8 @@ def parse(
     parser = Parser(scanner, resolve_target=resolve_target)
     parser.begin()
     module = parser.parse()
+    if errors is not None:
+        errors.extend(scanner.diagnostics)
     if scanner.had_error():
         # A lexical error the parser managed to step over still means the
         # module is not what the file said.

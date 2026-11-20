@@ -94,9 +94,12 @@ class Scanner:
     #: The line the token `scan()` returned last started on. The parser reads
     #: one token ahead, so its own position is no use for placing a message.
     token_line: int
+    #: Every message reported on the input, the parser's too, in order.
+    diagnostics: list[str]
 
     def __init__(self, istream: TextIO) -> None:
         self._istream = istream
+        self.diagnostics = []
         self._c = ""
         self._error = False
         self._line = 1
@@ -129,7 +132,9 @@ class Scanner:
         return self._error
 
     def _report(self, message: str) -> None:
-        stderr.write(f"line {self._line}: {message}\n")
+        message = f"line {self._line}: {message}"
+        stderr.write(f"{message}\n")
+        self.diagnostics.append(message)
         self._error = True
 
     def _scan_while(self, accept: Callable[[str], bool]) -> str:
