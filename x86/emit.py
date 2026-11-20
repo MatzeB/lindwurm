@@ -402,6 +402,20 @@ def symbol_directives(
     return directives
 
 
+def function_alignment(declaration: Function, default: int) -> int:
+    """The alignment a function is emitted with: its preferred alignment,
+    `prefalign(N)`, or else the target's `default` (the policy's, 1 when
+    optimizing for size), raised to its minimum `align N`.
+
+    As llc emits for an assembler other than its own, `.p2align` of that
+    value: llc's integrated assembler takes the minimum, and pads to the
+    preferred one only as far as the function's size calls for
+    (`.prefalign`, which neither GNU as nor older clang know).
+    """
+    preferred = declaration.preferred_alignment or default
+    return max(preferred, declaration.alignment, 1)
+
+
 def _begin_function(
     out: TextIO,
     name: str,

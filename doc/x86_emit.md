@@ -44,6 +44,27 @@ backend is x86-64-only. An explicit option such as
 target triple makes `cg_test.py` emit Mach-O syntax, and clang's integrated
 assembler produces the Mach-O object file.
 
+## Function alignment
+
+A function starts at `.p2align` of the alignment `function_alignment()`
+computes from its LLVM header: its preferred alignment, `prefalign(N)`, or
+else the policy's `function_alignment` (16 bytes, as llc's
+`X86TargetLowering` prefers, none in a function optimized for size), raised
+to its minimum `align N`. That is LLVM's
+`MachineFunction::getPreferredAlignment()`, and so an explicit preference
+wins over `optsize`, and `prefalign(1)` asks for no padding at all. Clang 23
+writes `align N prefalign(N)` for a function declared aligned (snappy's
+`DecompressAllTags` is `align 32 prefalign(32)`), and `prefalign(N)` alone
+for `-fpreferred-function-alignment`.
+
+llc writes the same `.p2align` for an assembler other than its own. With its
+integrated assembler it writes `.p2align` of the minimum and, when the
+preferred alignment is larger, `.prefalign`, which pads only as far as the
+function's size calls for: to the smaller of the preferred alignment and
+the size rounded up to a power of two. GNU as and clang before 23 do not
+know `.prefalign`, and we do not know encoded sizes, so a small function
+gets more padding here than in llc's object files.
+
 ## Conditional branch direction
 
 Fall-through elimination takes priority: when either successor follows,

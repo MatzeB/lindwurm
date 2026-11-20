@@ -99,6 +99,7 @@ id_asm = _identifier("asm")
 id_sideeffect = _identifier("sideeffect")
 id_inteldialect = _identifier("inteldialect")
 id_gc = _identifier("gc")
+id_prefalign = _identifier("prefalign")
 id_prefix = _identifier("prefix")
 id_prologue = _identifier("prologue")
 

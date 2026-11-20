@@ -1,0 +1,181 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// Keep: each function's `.p2align`: `prefalign(N)` or else 16 bytes (none
+// under optsize/minsize), raised to `align N`; as llc -no-integrated-as.
+// function_alignment.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @plain()
+declare void @declared_aligned() align 32 prefalign(32)
+declare void @preferred_above_minimum() align 8 prefalign(64)
+declare void @minimum_above_preferred() align 64 prefalign(16)
+declare void @preferred_unaligned() prefalign(1)
+declare void @minimum_only() align 32
+declare void @size() optsize
+declare void @size_preferred() optsize prefalign(32)
+declare void @size_minimum() minsize align 4
+}
+g = import generic
+func @plain {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	plain
+// .p2align	4, 0x90
+// .type	plain,@function
+// plain:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end0:
+// .size	plain, .Lfunc_end0-plain
+// 	.cfi_endproc
+// ```
+func @declared_aligned {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	declared_aligned
+// .p2align	5, 0x90
+// .type	declared_aligned,@function
+// declared_aligned:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end1:
+// .size	declared_aligned, .Lfunc_end1-declared_aligned
+// 	.cfi_endproc
+// ```
+func @preferred_above_minimum {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	preferred_above_minimum
+// .p2align	6, 0x90
+// .type	preferred_above_minimum,@function
+// preferred_above_minimum:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end2:
+// .size	preferred_above_minimum, .Lfunc_end2-preferred_above_minimum
+// 	.cfi_endproc
+// ```
+func @minimum_above_preferred {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	minimum_above_preferred
+// .p2align	6, 0x90
+// .type	minimum_above_preferred,@function
+// minimum_above_preferred:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end3:
+// .size	minimum_above_preferred, .Lfunc_end3-minimum_above_preferred
+// 	.cfi_endproc
+// ```
+func @preferred_unaligned {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	preferred_unaligned
+// .type	preferred_unaligned,@function
+// preferred_unaligned:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end4:
+// .size	preferred_unaligned, .Lfunc_end4-preferred_unaligned
+// 	.cfi_endproc
+// ```
+func @minimum_only {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	minimum_only
+// .p2align	5, 0x90
+// .type	minimum_only,@function
+// minimum_only:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end5:
+// .size	minimum_only, .Lfunc_end5-minimum_only
+// 	.cfi_endproc
+// ```
+func @size {
+  attributes optsize
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	size
+// .type	size,@function
+// size:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end6:
+// .size	size, .Lfunc_end6-size
+// 	.cfi_endproc
+// ```
+func @size_preferred {
+  attributes optsize
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	size_preferred
+// .p2align	5, 0x90
+// .type	size_preferred,@function
+// size_preferred:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end7:
+// .size	size_preferred, .Lfunc_end7-size_preferred
+// 	.cfi_endproc
+// ```
+func @size_minimum {
+  attributes minsize
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	size_minimum
+// .p2align	2, 0x90
+// .type	size_minimum,@function
+// size_minimum:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end8:
+// .size	size_minimum, .Lfunc_end8-size_minimum
+// 	.cfi_endproc
+// ```

@@ -91,6 +91,7 @@ from scheduler.pressure import PressureScheduleStatistics, print_schedule_statis
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
+    function_alignment,
     function_comdat_group,
     name_unnamed_globals,
     x86_emit_exception_data,
@@ -517,7 +518,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         function_number=state.function_number,
         linkage=declaration.linkage,
         symbol_names=ctx.symbol_names,
-        alignment=policy.function_alignment,
+        alignment=function_alignment(declaration, policy.function_alignment),
         object_format=ctx.object_format,
         visibility=declaration.visibility,
         avx=X86Feature.FeatureAVX in policy.features,

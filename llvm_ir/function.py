@@ -39,6 +39,10 @@ class Function(GlobalObject):
     # An intrinsic the input called without declaring it, as the assembler
     # allows. The printer writes the declaration out: its output is complete.
     declared_implicitly: bool = field(init=False, default=False)
+    # `prefalign(N)`: the alignment the code generator gives the function
+    # when it optimizes for speed, in place of the target's default; 0 if
+    # the input does not say. The minimum, `align N`, is `alignment`.
+    preferred_alignment: int = field(init=False, default=0)
     # The name of the garbage collector strategy: `gc "name"`.
     gc: bytes | None = field(init=False, default=None)
     # Where among the operands the constants hung off a function are, if it

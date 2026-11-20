@@ -1233,6 +1233,13 @@ and we align nothing but functions.
   twelve exiting branches still comes out at under three iterations; try
   weighing entries by frequency once timings of the probability change
   are in.
+- Functions start at llc's alignment for an assembler other than its own,
+  `.p2align` of `prefalign(N)` or 16 bytes (doc/x86_emit.md, "Function
+  alignment"). llc 23's integrated assembler pads only as far as a
+  function's size calls for (`.prefalign`), so in its objects a function
+  of 8 bytes or less starts less aligned and the next one moves up. Writing
+  `.prefalign` ourselves needs clang 23's assembler (GNU as 2.46 and clang
+  21 reject it); computing it needs encoded sizes, which we do not have.
 - `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
   positions of a function in a cache line; single-position timings of these
   benchmarks are not to be trusted.

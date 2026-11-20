@@ -16,6 +16,11 @@
   0:
     ret void
   }
+  define void @preferred_alignment() comdat($group) align 32 prefalign(32) {
+  0:
+    ret void
+  }
+  declare void @preferred_only() prefalign(64)
   define void @in_own_comdat() comdat {
   0:
     ret void
@@ -37,7 +42,7 @@
   0:
     ret void
   }
-  define hidden coldcc noundef ptr @everything(ptr noundef %p) local_unnamed_addr #0 section "s" comdat($group) align 8 gc "g" prefix i8 1 prologue i8 2 personality ptr @personality_routine !note !0 {
+  define hidden coldcc noundef ptr @everything(ptr noundef %p) local_unnamed_addr #0 section "s" comdat($group) align 8 prefalign(16) gc "g" prefix i8 1 prologue i8 2 personality ptr @personality_routine !note !0 {
   0:
     ret ptr %p
   }
@@ -47,7 +52,7 @@
   0:
     ret void
   }
-  define void @align_among_attributes() nounwind #0 align 16 {
+  define void @align_among_attributes() nounwind #0 align 16 prefalign(16) {
   0:
     ret void
   }
@@ -68,6 +73,18 @@
   $ check() { printf '%s\n' "$@" | python -m llvm_parse.parser; }
   $ check 'declare void @f() align 3'
   line 1: Alignment is not a power of two
+  [1]
+  $ check 'declare void @f() prefalign(3)'
+  line 1: Alignment is not a power of two
+  [1]
+  $ check 'declare void @f() prefalign(0)'
+  line 1: Alignment is not a power of two
+  [1]
+  $ check 'declare void @f() prefalign 16'
+  line 1: Expected '(', got '16'
+  [1]
+  $ check 'declare void @f() prefalign(16) align 16'
+  line 1: Expected global, got 'align'
   [1]
   $ check 'declare void @f() comdat($nowhere)'
   Use of undefined comdat '$nowhere'

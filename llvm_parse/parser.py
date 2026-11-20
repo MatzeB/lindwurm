@@ -409,6 +409,7 @@ from .identifiers import (
     id_poison,
     id_ppc_fp128,
     id_preallocated,
+    id_prefalign,
     id_prefix,
     id_presplitcoroutine,
     id_private,
@@ -621,7 +622,16 @@ CONSTANT_EXPR_VECTOR_OPS = {
 
 # What follows the attributes of a function header, in this order.
 FUNCTION_HEADER_PROPERTIES = frozenset(
-    (id_section, id_partition, id_comdat, id_gc, id_prefix, id_prologue, id_personality)
+    (
+        id_section,
+        id_partition,
+        id_comdat,
+        id_prefalign,
+        id_gc,
+        id_prefix,
+        id_prologue,
+        id_personality,
+    )
 )
 
 # The constant expressions an alias may name without a type in front.
@@ -1774,6 +1784,8 @@ class Parser:
             function.comdat = self._parse_comdat_reference(name)
         if self._maybe_eat(id_align) is not None:
             function.alignment = self._parse_alignment() or 0
+        if self._maybe_eat(id_prefalign) is not None:
+            function.preferred_alignment = self._parse_preferred_alignment()
         function.gc = self._maybe_parse_string_property(id_gc)
         if self._maybe_eat(id_prefix) is not None:
             function.set_prefix_data(self._parse_type_and_constant())
@@ -1806,6 +1818,15 @@ class Parser:
             self._error("Huge alignments are not supported yet")
             return None
         return alignment
+
+    def _parse_preferred_alignment(self) -> int:
+        """The `(N)` behind `prefalign`: a power of two, 0 after an error."""
+        if self._expect(lparen) is None:
+            return 0
+        alignment = self._parse_alignment()
+        if self._expect(rparen) is None:
+            return 0
+        return alignment or 0
 
     def _parse_type_and_value(self) -> Value:
         value_type = self._parse_type()

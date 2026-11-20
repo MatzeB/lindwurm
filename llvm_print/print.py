@@ -1321,6 +1321,8 @@ def print_function(
             out.write(")")
     if function.alignment:
         out.write(f" align {function.alignment}")
+    if function.preferred_alignment:
+        out.write(f" prefalign({function.preferred_alignment})")
     if function.gc is not None:
         out.write(f" gc {format_string(function.gc)}")
     for keyword, constant in (
