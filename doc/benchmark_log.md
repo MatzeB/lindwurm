@@ -46,6 +46,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-20 11:07 UTC — profile-aware join thresholds, cycles (a7aa03cd on 08d45895)
+
+The entry below, timed in a quiet window: frozen `08d45895` against
+`a7aa03cd` (both as `llpc:PATH` worktrees) and `llc -O3`, PGO+ThinLTO,
+CPU 2, perf 7.2.9, `--offsets 4 --all-offsets -r 3`. cpython uses the
+pinned profile, zstd and fannkuch `--pgo train`. bench reused its own
+verified samples of base and llc for nine of the cpython workloads; the
+branch and the rest were measured fresh. Cycles:
+
+| workload | branch / base | branch / llc | base / llc |
+|---|---|---|---|
+| cpython unpack-tuple | **0.825** | 1.029 | 1.248 |
+| cpython unpack-list | **0.917** | 0.840 | 0.916 |
+| cpython pickle | 1.065 | 1.068 | 1.003 |
+| cpython json_dumps | 1.013 | 0.970 | 0.958 |
+| cpython unpickle | 1.003 | 0.986 | 0.983 |
+| cpython regex_dna | 1.016 | 0.989 | 0.973 |
+| cpython chaos | 1.005 | 0.987 | 0.982 |
+| cpython raytrace | 0.996 | 0.959 | 0.962 |
+| cpython coroutines | 1.001 | 0.933 | 0.933 |
+| cpython richards | 0.998 | 0.956 | 0.958 |
+| cpython float | 1.000 | 0.980 | 0.979 |
+| zstd ref | 1.005 | 1.004 | 0.999 |
+| fannkuch ref | 1.000 | 0.975 | 0.975 |
+
+- The eleven cpython workloads together: 0.97 of base's cycles, 0.96 of
+  llc's (19.7G against 20.2G and 20.5G).
+- pickle loses 6.5% at +1% instructions, the training weights of the
+  entry below. Branch misses fall 0–3% everywhere.
+- fannkuch's 21% more taken branches cost no cycles (±2–3% spread);
+  zstd ref's 3.5% cost 0.5%.
+
 ## 2026-11-20 10:24 UTC — profile-aware join thresholds in block layout (a7aa03cd on 08d45895)
 
 `fable52_profiled_layout`: functions with a `function_entry_count` break
