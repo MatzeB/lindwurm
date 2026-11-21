@@ -1,0 +1,391 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// indirectbr_multi.ll after the transfer: the indirectbrs that share a
+// target are merged into one in a dispatch block (^indirectbr.dispatch).
+// Every source jumps there with its values for every target's arguments,
+// undefined for a target it does not reach, and with what its target
+// address is computed from: where all sources read the target from a
+// table as their last effect, the read and its address arithmetic move
+// into the dispatch, so the jump reads the table itself (`jmpq
+// *(%r8,%rax,8)`). Values a target used without a phi reach it through
+// block arguments again. After allocation, tail duplication copies the
+// dispatch back into the handlers. In @overwrite the sources write after
+// their reads, which stay where they are.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@table = internal constant [5 x ptr] [ptr blockaddress(@run, %halt), ptr blockaddress(@run, %add), ptr blockaddress(@run, %mul), ptr blockaddress(@run, %neg), ptr blockaddress(@run, %repeat)]
+declare i64 @run(ptr, i64, i64)
+declare i32 @groups(i32, i32)
+@slot = internal global ptr blockaddress(@overwrite, %old)
+declare i32 @overwrite(i1)
+}
+g = import generic
+func @run {
+  block_addresses ["add", "mul", "neg", "repeat", "halt"]
+  ^entry(%0:state, %code:llvm<ptr>, %start:llvm<i64>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %count, %1
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.undef
+    %5:llvm<ptr> = g.undef
+    %6:llvm<i64> = g.undef
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.undef
+    %9:llvm<ptr> = g.undef
+    %10:llvm<i64> = g.undef
+    %table:llvm<ptr> = g.global [@table]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^halt %0, %start
+    > ^go %0
+  ^go(%11:state):
+    %go.op:llvm<i32>, %12:state = g.load %code, %11
+    %13:state = g.state_join %12:state, %11:state
+    %go.index:llvm<i64> = g.sext %go.op
+    %go.pc:llvm<ptr> = g.ptr_add %code, %2
+    g.br
+    > ^indirectbr.dispatch %13, %go.index, %start, %start, %go.pc, %count, %start, %go.pc, %count, %start, %go.pc, %count, %start, %go.pc, %count
+  ^add(%14:state, %add.acc:llvm<i64>, %add.pc:llvm<ptr>, %add.n:llvm<i64>) block_address="add":
+    %add.imm:llvm<i32>, %15:state = g.load %add.pc, %14
+    %add.oppc:llvm<ptr> = g.ptr_add %add.pc, %2
+    %add.op:llvm<i32>, %16:state = g.load %add.oppc, %14
+    %17:state = g.state_join %15:state, %16:state, %14:state
+    %add.index:llvm<i64> = g.sext %add.op
+    %add.wide:llvm<i64> = g.sext %add.imm
+    %add.r:llvm<i64> = g.add %add.acc, %add.wide
+    %add.next:llvm<ptr> = g.ptr_add %add.pc, %3
+    g.br
+    > ^indirectbr.dispatch %17, %add.index, %add.r, %add.r, %add.next, %add.n, %add.r, %add.next, %add.n, %add.r, %add.next, %add.n, %add.r, %add.next, %add.n
+  ^mul(%18:state, %mul.acc:llvm<i64>, %mul.pc:llvm<ptr>, %mul.n:llvm<i64>) block_address="mul":
+    %mul.imm:llvm<i32>, %19:state = g.load %mul.pc, %18
+    %mul.oppc:llvm<ptr> = g.ptr_add %mul.pc, %2
+    %mul.op:llvm<i32>, %20:state = g.load %mul.oppc, %18
+    %21:state = g.state_join %19:state, %20:state, %18:state
+    %mul.index:llvm<i64> = g.sext %mul.op
+    %mul.wide:llvm<i64> = g.sext %mul.imm
+    %mul.r:llvm<i64> = g.mul %mul.acc, %mul.wide
+    %mul.next:llvm<ptr> = g.ptr_add %mul.pc, %3
+    g.br
+    > ^indirectbr.dispatch %21, %mul.index, %mul.r, %mul.r, %mul.next, %mul.n, %mul.r, %mul.next, %mul.n, %mul.r, %mul.next, %mul.n, %mul.r, %mul.next, %mul.n
+  ^neg(%22:state, %neg.acc:llvm<i64>, %neg.pc:llvm<ptr>, %neg.n:llvm<i64>) block_address="neg":
+    %neg.op:llvm<i32>, %23:state = g.load %neg.pc, %22
+    %24:state = g.state_join %23:state, %22:state
+    %neg.index:llvm<i64> = g.sext %neg.op
+    %neg.r:llvm<i64> = g.sub %1, %neg.acc
+    %neg.next:llvm<ptr> = g.ptr_add %neg.pc, %2
+    g.br
+    > ^indirectbr.dispatch %24, %neg.index, %neg.r, %neg.r, %neg.next, %neg.n, %neg.r, %neg.next, %neg.n, %4, %5, %6, %neg.r, %neg.next, %neg.n
+  ^repeat(%25:state, %rep.acc:llvm<i64>, %rep.pc:llvm<ptr>, %rep.n:llvm<i64>) block_address="repeat":
+    %rep.n.left:llvm<i64> = g.sub %rep.n, %7
+    %again:llvm<i1> = g.icmp [pred=$g.ne] %rep.n.left, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^restart %25
+    > ^cont %25
+  ^restart(%26:state):
+    %restart.op:llvm<i32>, %27:state = g.load %code, %26
+    %28:state = g.state_join %27:state, %26:state
+    %restart.index:llvm<i64> = g.sext %restart.op
+    %add.acc.restart:llvm<i64> = g.add %rep.acc, %1
+    %restart.pc:llvm<ptr> = g.ptr_add %code, %2
+    g.br
+    > ^indirectbr.dispatch %28, %restart.index, %add.acc.restart, %add.acc.restart, %restart.pc, %rep.n.left, %add.acc.restart, %restart.pc, %rep.n.left, %add.acc.restart, %restart.pc, %rep.n.left, %add.acc.restart, %restart.pc, %rep.n.left
+  ^cont(%29:state):
+    %cont.op:llvm<i32>, %30:state = g.load %rep.pc, %29
+    %31:state = g.state_join %30:state, %29:state
+    %cont.index:llvm<i64> = g.sext %cont.op
+    %cont.next:llvm<ptr> = g.ptr_add %rep.pc, %2
+    g.br
+    > ^indirectbr.dispatch %31, %cont.index, %rep.acc, %rep.acc, %cont.next, %rep.n.left, %rep.acc, %cont.next, %rep.n.left, %rep.acc, %cont.next, %rep.n.left, %8, %9, %10
+  ^indirectbr.dispatch(%32:state, %33:llvm<i64>, %34:llvm<i64>, %35:llvm<i64>, %36:llvm<ptr>, %37:llvm<i64>, %38:llvm<i64>, %39:llvm<ptr>, %40:llvm<i64>, %41:llvm<i64>, %42:llvm<ptr>, %43:llvm<i64>, %44:llvm<i64>, %45:llvm<ptr>, %46:llvm<i64>):
+    %47:llvm<i64> = g.mul [flags=("nsw")] %33, %3
+    %48:llvm<ptr> = g.ptr_add %table, %47
+    %49:llvm<ptr>, %50:state = g.load %48, %32
+    g.indirect_br [probabilities=(0x0686bcf1, 0x0ba57543, 0x126216f2, 0x24944924, 0x36dd6db6)] %49
+    > ^halt %50, %34
+    > ^add %50, %35, %36, %37
+    > ^mul %50, %38, %39, %40
+    > ^neg %50, %41, %42, %43
+    > ^repeat %50, %44, %45, %46
+  ^halt(%51:state, %result:llvm<i64>) block_address="halt":
+    g.return
+    > ^exit %51, %result
+  ^exit(%52:state, %53:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	run
+// .p2align	4, 0x90
+// .type	run,@function
+// run:
+// 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	je	.LBB0_9
+// 	movslq	(%rdi), %rax
+// 	leaq	4(%rdi), %rcx
+// 	leaq	table(%rip), %r8
+// 	movq	%rcx, %r9
+// 	jmpq	*(%r8,%rax,8)
+// 	.p2align	4
+// .LBB0_2:
+// .LBA3_run_repeat:
+// 	decq	%rdx
+// 	je	.LBB0_4
+// 	movslq	(%rdi), %rax
+// 	movq	%rcx, %r9
+// 	jmpq	*(%r8,%rax,8)
+// .LBB0_4:
+// 	movslq	(%r9), %rax
+// 	addq	$4, %r9
+// 	jmpq	*(%r8,%rax,8)
+// 	.p2align	4
+// .LBB0_5:
+// .LBA3_run_neg:
+// 	negq	%rsi
+// 	movslq	(%r9), %rax
+// 	addq	$4, %r9
+// 	jmpq	*(%r8,%rax,8)
+// 	.p2align	4
+// .LBB0_6:
+// .LBA3_run_mul:
+// 	movslq	(%r9), %rax
+// 	imulq	%rax, %rsi
+// 	movslq	4(%r9), %rax
+// 	addq	$8, %r9
+// 	jmpq	*(%r8,%rax,8)
+// 	.p2align	4
+// .LBB0_7:
+// .LBA3_run_add:
+// 	movslq	(%r9), %rax
+// 	addq	%rax, %rsi
+// 	movslq	4(%r9), %rax
+// 	addq	$8, %r9
+// 	jmpq	*(%r8,%rax,8)
+// .LBB0_8:
+// .LBA3_run_halt:
+// 	movq	%rsi, %rax
+// 	retq
+// .LBB0_9:
+// 	movq	%rsi, %rax
+// 	retq
+// .Lfunc_end0:
+// .size	run, .Lfunc_end0-run
+// 	.cfi_endproc
+// ```
+func @groups {
+  block_addresses ["left", "both", "right", "far", "small", "large", "out"]
+  ^entry(%0:state, %k:llvm<i32>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %first:llvm<i1> = g.icmp [pred=$g.eq] %k, %1
+    %2:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %left)"]
+    %3:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %both)"]
+    %entry.target:llvm<ptr> = g.select [probabilities=(0x30000000, 0x50000000)] %first, %2, %3
+    %4:llvm<i32> = g.undef
+    %5:llvm<i32> = g.undef
+    %6:llvm<i32> = g.undef
+    %7:llvm<i1> = g.undef
+    %8:llvm<i32> = g.iconst [1]
+    %9:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %both)"]
+    %10:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %far)"]
+    %11:llvm<i32> = g.iconst [100]
+    %12:llvm<i32> = g.undef
+    %13:llvm<i32> = g.iconst [2]
+    %14:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %right)"]
+    %15:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %out)"]
+    %16:llvm<i32> = g.undef
+    %17:llvm<i32> = g.undef
+    %18:llvm<i32> = g.iconst [3]
+    %19:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %far)"]
+    %20:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %out)"]
+    %21:llvm<i32> = g.undef
+    %22:llvm<i32> = g.iconst [7]
+    %23:llvm<i32> = g.iconst [85]
+    %24:llvm<i32> = g.iconst [200]
+    %25:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %small)"]
+    %26:llvm<ptr> = g.constant [constant="ptr blockaddress(@groups, %large)"]
+    g.br
+    > ^indirectbr.dispatch %0, %entry.target, %x, %4, %5, %6, %7
+  ^left(%27:state) block_address="left":
+    %second:llvm<i1> = g.icmp [pred=$g.eq] %k, %8
+    %left.target:llvm<ptr> = g.select %second, %9, %10
+    %left.x:llvm<i32> = g.add %x, %11
+    g.br
+    > ^indirectbr.dispatch %27, %left.target, %left.x, %left.x, %12, %36, %37
+  ^both(%28:state, %both.v:llvm<i32>) block_address="both":
+    %third:llvm<i1> = g.icmp [pred=$g.eq] %k, %13
+    %both.target:llvm<ptr> = g.select %third, %14, %15
+    %both.r:llvm<i32> = g.mul %both.v, %18
+    g.br
+    > ^pick %28
+  ^pick(%29:state):
+    g.br
+    > ^indirectbr.dispatch %29, %both.target, %16, %17, %both.r, %both.r, %third
+  ^right(%30:state) block_address="right":
+    %right.target:llvm<ptr> = g.select %37, %19, %20
+    %right.r:llvm<i32> = g.add %36, %22
+    g.br
+    > ^indirectbr.dispatch %30, %right.target, %21, %right.r, %right.r, %36, %37
+  ^indirectbr.dispatch(%31:state, %32:llvm<ptr>, %33:llvm<i32>, %34:llvm<i32>, %35:llvm<i32>, %36:llvm<i32>, %37:llvm<i1>):
+    g.indirect_br [probabilities=(0x10000000, 0x20000000, 0x20000000, 0x10000000, 0x20000000)] %32
+    > ^left %31
+    > ^both %31, %33
+    > ^far %31, %34
+    > ^right %31
+    > ^out %31, %35
+  ^far(%38:state, %far.v:llvm<i32>) block_address="far":
+    %far.r:llvm<i32> = g.xor %far.v, %23
+    %fourth:llvm<i1> = g.icmp [pred=$g.ult] %far.r, %24
+    %far.target:llvm<ptr> = g.select %fourth, %25, %26
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %far.target
+    > ^small %38
+    > ^large %38
+  ^small(%39:state) block_address="small":
+    g.return
+    > ^exit %39, %far.r
+  ^large(%40:state) block_address="large":
+    %large.r:llvm<i32> = g.sub %1, %far.r
+    g.return
+    > ^exit %40, %large.r
+  ^out(%41:state, %out.v:llvm<i32>) block_address="out":
+    g.return
+    > ^exit %41, %out.v
+  ^exit(%42:state, %43:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	groups
+// .p2align	4, 0x90
+// .type	groups,@function
+// groups:
+// 	.cfi_startproc
+// 	testl	%edi, %edi
+// 	leaq	.LBA6_groups_both(%rip), %rax
+// 	leaq	.LBA6_groups_left(%rip), %rcx
+// 	cmovneq	%rax, %rcx
+// 	movl	%esi, %r9d
+// 	jmpq	*%rcx
+// .LBB1_1:
+// .LBA6_groups_far:
+// 	xorl	$85, %r10d
+// 	cmpl	$200, %r10d
+// 	leaq	.LBA6_groups_large(%rip), %rax
+// 	leaq	.LBA6_groups_small(%rip), %rcx
+// 	cmovbq	%rcx, %rax
+// 	jmpq	*%rax
+// .LBB1_2:
+// .LBA6_groups_out:
+// 	movq	%r11, %rax
+// 	retq
+// 	.p2align	4
+// .LBB1_3:
+// .LBA6_groups_both:
+// 	cmpl	$2, %edi
+// 	leaq	.LBA6_groups_out(%rip), %rcx
+// 	leaq	.LBA6_groups_right(%rip), %rdx
+// 	cmoveq	%rdx, %rcx
+// 	sete	%dl
+// 	leal	(%r9,%r9,2), %r11d
+// 	movzbl	%dl, %edx
+// 	movl	%r11d, %r8d
+// 	jmpq	*%rcx
+// 	.p2align	4
+// .LBB1_4:
+// .LBA6_groups_right:
+// 	testb	$1, %dl
+// 	leaq	.LBA6_groups_out(%rip), %rcx
+// 	leaq	.LBA6_groups_far(%rip), %r9
+// 	cmovneq	%r9, %rcx
+// 	leal	7(%r8), %r9d
+// 	movl	%r9d, %r10d
+// 	movl	%r9d, %r11d
+// 	jmpq	*%rcx
+// 	.p2align	4
+// .LBB1_5:
+// .LBA6_groups_left:
+// 	cmpl	$1, %edi
+// 	leaq	.LBA6_groups_far(%rip), %rcx
+// 	cmoveq	%rax, %rcx
+// 	leal	100(%rsi), %r10d
+// 	movl	%r10d, %r9d
+// 	jmpq	*%rcx
+// .LBB1_6:
+// .LBA6_groups_small:
+// 	movl	%r10d, %eax
+// 	retq
+// .LBB1_7:
+// .LBA6_groups_large:
+// 	movl	%r10d, %eax
+// 	negl	%eax
+// 	retq
+// .Lfunc_end1:
+// .size	groups, .Lfunc_end1-groups
+// 	.cfi_endproc
+// ```
+func @overwrite {
+  block_addresses ["old", "new"]
+  ^entry(%0:state, %which:llvm<i1>):
+    %slot:llvm<ptr> = g.global [@slot]
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@overwrite, %new)"]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<ptr> = g.constant [constant="ptr blockaddress(@overwrite, %new)"]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %which
+    > ^first %0
+    > ^second %0
+  ^first(%7:state):
+    %first.target:llvm<ptr>, %8:state = g.load %slot, %7
+    %9:state = g.store %1, %slot, %8
+    g.br
+    > ^indirectbr.dispatch %9, %first.target, %2, %3
+  ^second(%10:state):
+    %second.target:llvm<ptr>, %11:state = g.load %slot, %10
+    %12:state = g.store %4, %slot, %11
+    g.br
+    > ^indirectbr.dispatch %12, %second.target, %5, %6
+  ^indirectbr.dispatch(%13:state, %14:llvm<ptr>, %15:llvm<i32>, %16:llvm<i32>):
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %14
+    > ^old %13, %15
+    > ^new %13, %16
+  ^old(%17:state, %old.r:llvm<i32>) block_address="old":
+    g.return
+    > ^exit %17, %old.r
+  ^new(%18:state, %new.r:llvm<i32>) block_address="new":
+    g.return
+    > ^exit %18, %new.r
+  ^exit(%19:state, %20:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	overwrite
+// .p2align	4, 0x90
+// .type	overwrite,@function
+// overwrite:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB2_2
+// 	movq	slot(%rip), %rax
+// 	leaq	.LBA9_overwrite_new(%rip), %rcx
+// 	movq	%rcx, slot(%rip)
+// 	movl	$2, %ecx
+// 	movl	$20, %edx
+// 	jmpq	*%rax
+// .LBB2_2:
+// 	movq	slot(%rip), %rax
+// 	leaq	.LBA9_overwrite_new(%rip), %rcx
+// 	movq	%rcx, slot(%rip)
+// 	movl	$1, %ecx
+// 	movl	$10, %edx
+// 	jmpq	*%rax
+// .LBB2_3:
+// .LBA9_overwrite_old:
+// 	movq	%rcx, %rax
+// 	retq
+// .LBB2_4:
+// .LBA9_overwrite_new:
+// 	movq	%rdx, %rax
+// 	retq
+// .Lfunc_end2:
+// .size	overwrite, .Lfunc_end2-overwrite
+// 	.cfi_endproc
+// ```

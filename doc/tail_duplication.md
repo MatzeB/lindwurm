@@ -121,7 +121,9 @@ excluded. A predecessor may itself carry a landing label; copying a tail
 after that label preserves what computed gotos enter.
 
 Before allocation, each computed-goto label has at most one indirect
-source. Critical-edge splitting can then put the label on the unique edge
+source: `llvm2mir` merges `indirectbr`s that share targets into one
+dispatch (doc/x86_isel.md, "Computed gotos"), which duplication copies
+back into the handlers. Critical-edge splitting can then put the label on the unique edge
 block that performs that path's transfers. After allocation, copies may
 share a landing label: each keeps the assigned physical homes of its
 incoming values. No new edge transfers or critical-edge splitting run.

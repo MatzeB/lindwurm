@@ -18,11 +18,32 @@ adds never-taken exits so every reachable block has a path to an end
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import copy
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, fields
 from typing import Any
 
-from ir.ir import Block, Operation, OperationName, Value
+from graph.dominance import DominatorTree, compute_dominator_tree
+from ir.ir import (
+    Block,
+    BlockEdgeOperand,
+    Operation,
+    OperationName,
+    OpOperand,
+    Type,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+    value_block,
+)
+from ir.mutate import invalidate_operation, remove_edge, replace_uses_with
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
 from isel.calls import build_call_properties, call_kind, callee_properties
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
@@ -78,19 +99,22 @@ from mir.mifunction import (
     PROFILED,
     MIFunction,
     get_value_name,
+    has_profiled_probabilities,
     set_block_address,
     set_irr_loop_weight,
     set_landing_pad,
     set_successor_probabilities,
     set_value_name,
+    successor_probabilities,
 )
 from mir.mimodule import MIModule
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import join_states, type_state
+from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
+from .rewrite_utils import emit_undef
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -99,6 +123,7 @@ from .state import (
     is_parallel_load,
     llvm_instruction_needs_state,
 )
+from .unread_loads import unordered_load
 
 LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.Alloca: ops.I_Alloca,
@@ -623,22 +648,358 @@ def _transfer_block_addresses(
         return
     labels = block_labels(llvm_function)
     function.block_addresses = tuple(labels[source] for source in taken)
-    entered: set[BasicBlock] = set()
     for source in llvm_function.basic_blocks:
         terminator = source.terminator()
         if not isinstance(terminator, IndirectBr):
             continue
         for destination in _destinations(terminator):
-            if destination in entered:
-                # Each indirect branch would have to leave the same values
-                # in the same places, where moves have no edge of their own.
-                raise NotImplementedError(
-                    f"@{llvm_function.name}: %{labels[destination]} is the "
-                    "target of several indirectbr"
-                )
-            entered.add(destination)
             if destination in taken:
                 set_block_address(blocks[destination], labels[destination])
+
+
+def _merge_indirect_branches(function: MIFunction, sources: list[Block]) -> None:
+    """Make every block that `indirectbr`s enter the target of one only.
+
+    An indirect edge cannot be split: the branch lands on its target's
+    label, so the moves into the target's arguments happen in the target,
+    and two indirect branches entering it would have to leave its arguments
+    in the same places. Clang's code never has that shape, as it routes all
+    computed gotos of a function through one `indirectbr`; other optimizers
+    duplicate them, as interpreters want. The `indirectbr`s of `sources`
+    that share a target, directly or through others, are merged into one in
+    a dispatch block of their own, as clang emits them: each
+    source jumps there with its address and, for every argument of every
+    target of the group, the value it passes, or an undefined value for a
+    target it does not reach (it cannot jump there). The dispatch block
+    jumps indirectly, with the group's targets as its successors, in the
+    order they first appear. Post-allocation tail duplication copies the
+    dispatch back into the sources (doc/tail_duplication.md)."""
+    group_of: dict[Block, int] = {}
+    groups: list[list[Block]] = []
+    for source in sources:
+        joined = sorted(
+            {group_of[edge.dest] for edge in source.outs if edge.dest in group_of}
+        )
+        if not joined:
+            group = len(groups)
+            groups.append([])
+        else:
+            group = joined[0]
+            for other in joined[1:]:
+                groups[group].extend(groups[other])
+                groups[other] = []
+        groups[group].append(source)
+        for member in groups[group]:
+            for edge in member.outs:
+                group_of[edge.dest] = group
+    merged = False
+    for members in groups:
+        if len(members) > 1:
+            _merge_indirect_group(function, sorted(members, key=function.blocks.index))
+            merged = True
+    if merged:
+        _repair_dominance(function)
+
+
+def _repair_dominance(function: MIFunction) -> None:
+    """Give the values whose definitions no longer dominate their uses block
+    arguments where the paths meet again (ir/ssa_construction.py).
+
+    A target that one `indirectbr` entered could use what its source's
+    dominators define without a phi. Behind the dispatch block, which the
+    other sources reach too, that definition may no longer dominate it.
+    Every such value is defined again, as undefined, at the start of the
+    entry block: a path that did not pass its definition is one the
+    program never took to that use."""
+    tree = compute_dominator_tree(
+        function.blocks[0], predecessor_blocks, successor_blocks
+    )
+    uses: dict[Value, list[tuple[Block, OpOperand | BlockEdgeOperand]]] = {}
+    for block in function.blocks:
+        operands: list[OpOperand | BlockEdgeOperand] = [
+            operand for operation in block.operations for operand in operation.operands
+        ]
+        operands.extend(operand for edge in block.outs for operand in edge.operands)
+        for operand in operands:
+            value = operand.value
+            if not isinstance(value.type, StateType) and not _dominates_use(
+                tree, value, block
+            ):
+                uses.setdefault(value, []).append((block, operand))
+    if not uses:
+        return
+    construct = SSAConstruct()
+    entry = function.blocks[0]
+    for index, value in enumerate(uses):
+        ssa_write(ssa_values(construct, entry), index, _undefined(function, value.type))
+        ssa_write(ssa_values(construct, value_block(value)), index, value)
+    for block in function.blocks:
+        ssa_seal_predecessors(ssa_values(construct, block))
+    for index, (value, places) in enumerate(uses.items()):
+        for block, operand in places:
+            operand.set(ssa_read(ssa_values(construct, block), index, value.type))
+
+
+def _undefined(function: MIFunction, typ: Type) -> Value:
+    """An undefined value of the MIR type `typ` of an LLVM value."""
+    assert isinstance(typ, LLVMValueType)
+    return emit_undef(function, typ.llvm_type)
+
+
+def _dominates_use(tree: DominatorTree[Block], value: Value, block: Block) -> bool:
+    """Whether `value` is available in `block`: defined there or in a block
+    that dominates it. Unreachable code is left alone."""
+    defining = value_block(value)
+    if defining is block or defining not in tree.nodes or block not in tree.nodes:
+        return True
+    return tree.dominates(defining, block)
+
+
+def _merge_indirect_group(function: MIFunction, members: list[Block]) -> None:
+    """One dispatch block for the `indirectbr`s ending `members`.
+
+    Where every member reads its target from memory as its last effect, the
+    read moves into the dispatch, and with it the pure operations that only
+    compute its address, as far as all members compute it alike: what
+    differs between them (the opcode) goes on the edges, what they share
+    (the table) is used in place. The dispatch then has the read next to
+    its jump, which selection makes the jump's memory operand."""
+    targets: list[Block] = []
+    for member in members:
+        for edge in member.outs:
+            if edge.dest not in targets:
+                targets.append(edge.dest)
+    dispatch = Block(parent=function)
+    set_value_name(dispatch, "indirectbr.dispatch")
+    function.blocks.insert(function.blocks.index(members[-1]) + 1, dispatch)
+    state = dispatch.add_argument(type_state)
+    loads = [_sinkable_target_load(member) for member in members]
+    first = loads[0]
+    read: _Sunk | None = None
+    if first is not None and all(
+        load is not None and load.properties == first.properties for load in loads
+    ):
+        read = _unify_sunk(
+            [load.results[0] for load in loads if load is not None], root=True
+        )
+    if read is None:
+        leaves = [[member.terminator().operands[0].value for member in members]]
+    else:
+        leaves = _sunk_leaves(read)
+    # A leaf all members share is used as it is; any other is an argument.
+    leaf_values: list[Value] = [
+        values[0]
+        if all(value is values[0] for value in values)
+        else dispatch.add_argument(values[0].type)
+        for values in leaves
+    ]
+    slots: dict[Block, list[Value]] = {
+        target: [
+            dispatch.add_argument(argument.type) for argument in target.arguments[1:]
+        ]
+        for target in targets
+    }
+    sums = [0] * len(targets)
+    known = profiled = True
+    for position, member in enumerate(members):
+        terminator = member.terminator()
+        edges = {edge.dest: edge for edge in member.outs}
+        probabilities = successor_probabilities(member)
+        if probabilities is None:
+            known = False
+        else:
+            for edge, probability in zip(member.outs, probabilities, strict=True):
+                sums[targets.index(edge.dest)] += probability
+        profiled = profiled and has_profiled_probabilities(member)
+        values = [member.outs[0].operands[0].value]
+        values.extend(
+            values_of[position]
+            for values_of, leaf in zip(leaves, leaf_values, strict=True)
+            if leaf.owner is dispatch
+        )
+        for target in targets:
+            edge = edges.get(target)
+            for number, argument in enumerate(target.arguments[1:], start=1):
+                values.append(
+                    edge.operands[number].value
+                    if edge is not None
+                    else _undefined(function, argument.type)
+                )
+        for edge in list(member.outs):
+            remove_edge(edge)
+        invalidate_operation(terminator)
+        load = loads[position]
+        if read is not None and load is not None:
+            # Nothing after the read writes: it may as well happen in the
+            # dispatch, after all of the member's effects.
+            read_state, before = load.results[1], load.operands[1].value
+            replace_uses_with(read_state, before)
+            values = [before if value is read_state else value for value in values]
+            _remove_sunk(read, position)
+        member.operations.append(
+            Operation(ops.I_Br, member, ops.generic_properties(ops.I_Br, {}))
+        )
+        member.add_successor(dispatch, values)
+        set_successor_probabilities(member, None)
+    if read is None:
+        target_address = leaf_values[0]
+    else:
+        # The target's read, after the members' effects.
+        target_address, state = _build_sunk(dispatch, read, iter(leaf_values), state)
+    jump = Operation(
+        ops.I_IndirectBr, dispatch, ops.generic_properties(ops.I_IndirectBr, {})
+    )
+    jump.add_operand(target_address)
+    dispatch.operations.append(jump)
+    for target in targets:
+        dispatch.add_successor(target, [state, *slots[target]])
+    if known:
+        # The sources' odds, each source counted alike.
+        merged = [total // len(members) for total in sums]
+        merged[merged.index(max(merged))] += (1 << 31) - sum(merged)
+        set_successor_probabilities(dispatch, tuple(merged), profiled=profiled)
+
+
+@dataclass(slots=True)
+class _Sunk:
+    """A position of the target's computation that every member has: the
+    operation of each member there (the load at the root, pure operations
+    below it), or the member values that become leaves (`operations` empty)."""
+
+    operations: list[Operation]
+    values: list[Value]
+    children: list[_Sunk]
+    # What the dispatch's copy is, kept apart from the members' operations,
+    # which are gone by the time it is built.
+    name: OperationName | None = None
+    properties: object = None
+    type: Type | None = None
+
+
+def _unify_sunk(values: list[Value], *, root: bool = False) -> _Sunk:
+    """The computation of `values`, one per member, as far as the members
+    agree (`_sinks()`). The `root` is the members' target loads."""
+    owners = [value.owner for value in values]
+    first = owners[0]
+    if not isinstance(first, Operation) or not all(
+        _sinks(owner, value, first, root)
+        for owner, value in zip(owners, values, strict=True)
+    ):
+        return _Sunk([], values, [])
+    operations = [owner for owner in owners if isinstance(owner, Operation)]
+    arity = len(first.operands) - 1 if root else len(first.operands)
+    children = [
+        _unify_sunk([operation.operands[number].value for operation in operations])
+        for number in range(arity)
+    ]
+    return _Sunk(
+        operations,
+        values,
+        children,
+        first.name,
+        copy.copy(first.properties),
+        first.results[0].type,
+    )
+
+
+def _sinks(owner: object, value: Value, first: Operation, root: bool) -> bool:
+    """Whether a member's operation joins the dispatch's copy of `first`:
+    the same operation, properties, operand count and result type, and its
+    value the operation's result. Below the root, only a pure operation
+    (without state) whose result only the position above reads, and none
+    that reads a load, which stays next to the load to be folded into it
+    (`movslq (%r9), %rax`)."""
+    if not (
+        isinstance(owner, Operation)
+        and (owner.name is ops.I_Load) is root
+        and owner.name is first.name
+        and owner.properties == first.properties
+        and len(owner.operands) == len(first.operands)
+        and owner.results[0].type == first.results[0].type
+        and value is owner.results[0]
+    ):
+        return False
+    if root:
+        return True
+    return (
+        len(owner.results) == 1
+        and len(value.uses) == 1
+        and not any(
+            isinstance(operand.value.type, StateType)
+            or (
+                isinstance(operand.value.owner, Operation)
+                and operand.value.owner.name is ops.I_Load
+            )
+            for operand in owner.operands
+        )
+    )
+
+
+def _sunk_leaves(node: _Sunk) -> list[list[Value]]:
+    """The member values the sunk computation reads, in building order."""
+    if not node.operations:
+        return [node.values]
+    return [leaf for child in node.children for leaf in _sunk_leaves(child)]
+
+
+def _build_sunk(
+    dispatch: Block, node: _Sunk, leaves: Iterator[Value], state: Value
+) -> tuple[Value, Value]:
+    """The computation of `node` in `dispatch`; for the root, the load, also
+    its state, else `state` unchanged."""
+    if not node.operations:
+        return next(leaves), state
+    assert node.name is not None and node.type is not None
+    operation = Operation(node.name, dispatch, copy.copy(node.properties))
+    for child in node.children:
+        operation.add_operand(_build_sunk(dispatch, child, leaves, state)[0])
+    result = operation.add_result(node.type)
+    if node.name is ops.I_Load:
+        operation.add_operand(state)
+        state = operation.add_result(type_state)
+    dispatch.operations.append(operation)
+    return result, state
+
+
+def _remove_sunk(node: _Sunk, member: int) -> None:
+    """Remove the operations of `member` that the dispatch now performs."""
+    if not node.operations:
+        return
+    invalidate_operation(node.operations[member])
+    for child in node.children:
+        _remove_sunk(child, member)
+
+
+def _sinkable_target_load(member: Block) -> Operation | None:
+    """The read of the address the `indirectbr` ending `member` jumps to, if
+    it can move into a dispatch block: a plain load in `member` whose value
+    only the jump reads, after which nothing in `member` writes (its state
+    goes to the edges, directly or through a state join only they read)."""
+    target = member.terminator().operands[0].value
+    load = target.owner
+    if (
+        not isinstance(load, Operation)
+        or load.block is not member
+        or not unordered_load(load)
+        or len(target.uses) != 1
+        or len(load.results) != 2
+        or len(load.operands) != 2
+        or load.results[1].type is not type_state
+    ):
+        return None
+    edge_states = {edge.operands[0] for edge in member.outs}
+    for use in load.results[1].uses:
+        if use in edge_states:
+            continue
+        join = use.owner if isinstance(use, OpOperand) else None
+        if (
+            not isinstance(join, Operation)
+            or join.name is not STATE_JOIN
+            or join.block is not member
+            or any(other not in edge_states for other in join.results[0].uses)
+        ):
+            return None
+    return load
 
 
 def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
@@ -975,5 +1336,14 @@ def llvm2mir(
             assert isinstance(properties, CallProperties)
             properties = callee_properties(target, properties)
         operation.properties = properties
+    # After the instructions' properties: the merged indirectbrs are gone.
+    _merge_indirect_branches(
+        function,
+        [
+            blocks[source]
+            for source in llvm_function.basic_blocks
+            if isinstance(source.terminator(), IndirectBr)
+        ],
+    )
     end_infinite_loops(function)
     return function

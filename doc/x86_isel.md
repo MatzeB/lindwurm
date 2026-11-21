@@ -510,9 +510,27 @@ the address lands is a label, which MIR keeps as the text LLVM writes behind
   moves into the join's arguments happen there. Block layout never forwards
   or removes a labeled block, so the label always marks the edge's moves.
 - A block that two `indirectbr` enter would need both to leave its
-  arguments in the same places, without an edge of its own for the moves;
-  `llvm2mir` rejects that. Clang makes all computed gotos of a function go
-  through one `indirectbr`, so its code does not have that shape.
+  arguments in the same places, without an edge of its own for the moves.
+  Clang makes all computed gotos of a function go through one
+  `indirectbr`; other optimizers duplicate them into the handlers, which
+  is the shape interpreters want. `llvm2mir` merges the `indirectbr`s that
+  share a target, directly or through others, into one in a dispatch block
+  of their own (`_merge_indirect_branches()`), as clang emits them: each
+  source jumps there with its values for every target's arguments,
+  undefined for a target it does not reach, and its targets are the
+  group's, in the order they first appear, with the sources' odds
+  averaged. A value a target used without a phi, which its one source's
+  dominators defined, may not dominate it behind the dispatch any more; it
+  gets block arguments where the paths meet (`ir/ssa_construction.py`),
+  undefined on paths that never passed its definition. Where every source
+  reads its target from memory as its last effect, the read moves into the
+  dispatch, with the pure address arithmetic that all sources share
+  (`_unify_sunk()`): what differs, such as the opcode, goes on the edges,
+  what they share, such as the table, is used in place, and an operation
+  that reads a load stays next to it, so that a sign extension still folds
+  into the load. A source that writes after its read keeps it. Tail
+  duplication copies the dispatch back into the sources after allocation
+  (`doc/tail_duplication.md`), so each handler jumps on itself again.
 - A `blockaddress` in code is `lea` of a RIP-relative symbol of LLVM's
   spelling, `blockaddress(@f, %label)`, which the emitter turns into the
   label; data refers to the same label (`doc/x86_emit.md`).

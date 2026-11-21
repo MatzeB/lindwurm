@@ -481,15 +481,23 @@ enabled by default; the planner retains a comparison fallback. See
 ## Computed gotos: what is left
 
 `indirectbr` and `blockaddress` work (doc/x86_isel.md, "Computed gotos");
-evalloop builds and passes. Left:
+evalloop builds and passes. Several `indirectbr` per target are merged into
+one dispatch in `llvm2mir`, and the target read folds into
+`jmp *table(,%index,8)`, also through the dispatch's state join. Left:
 
-- Fold the load of the target into `jmp *table(,%index,8)`, as llc does.
 - Allocated computed-goto tails are copied into handlers, with SSA repair
   and local inverse-copy elimination (doc/tail_duplication.md). Remaining:
   materialize a constant opcode directly in its call register on the
   dispatch backedge rather than copying it from a preserved register.
-- A block that several `indirectbr` enter is rejected in `llvm2mir`; clang
-  merges computed gotos into one, but other optimizers may duplicate it.
+- A merged dispatch passes every target's arguments from every source, so
+  sources that reach few of a large group's targets still feed all of
+  them, with undefined values; the edges' moves of those are free, but
+  allocation still sees the arguments. Splitting a group by targets, or
+  passing only what a target needs beyond what its sources share, would
+  shrink them.
+- The entry of indirectbr_multi.ll's `run` materializes the table twice
+  and shuffles three registers before its first dispatch, where llc does
+  one `lea`.
 
 ## Late combining: flags liveness across blocks
 
