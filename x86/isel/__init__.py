@@ -91,6 +91,7 @@ from isel.mir_state import (
     sink_load_state,
     standing_states,
 )
+from isel.unread_loads import unordered_load
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
@@ -4073,19 +4074,19 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
     """Jump to a `blockaddress`, retaining every possible landing edge.
 
     A sole target read can be the jump's memory operand if no effect is
-    crossed and its output state goes directly to the successors. State
-    joins or other readers of that state would need a definition before the
-    terminator; keep those loads separate.
+    crossed and its output state goes to the successors, directly or
+    through a state join with other reads only, as an interpreter's
+    dispatch joins the opcode's read with the table's
+    (`_dispatch_state_join()`). Other readers of that state would need a
+    definition before the terminator; keep those loads separate.
     """
     source_block = g.value_block(llvm_indirect_br)
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     assert len(g.data_inputs(llvm_indirect_br)) == 1
-    for edge in source_block.outs:
-        _isel_jumptarget(ctx, source_block, edge.dest)
-    copy_successor_probabilities(source_block, block)
     target = llvm_indirect_br.operands[0].value
     match = _match_load_address_operand(ctx, target)
+    join = None
     if match is not None:
         load, _ = match
         edge_states = {edge.operands[0] for edge in source_block.outs}
@@ -4095,16 +4096,72 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
             if result.type is type_state
             for use in result.uses
         ):
-            match = None
+            join = _dispatch_state_join(load, edge_states)
+            if join is None:
+                match = None
     if match is not None:
         load, address = match
         jump = new_mi_operation(I_JMP64m, block)
-        _isel_state_op(ctx, jump, I_JMP64m.OP_state, _state_input(ctx, load))
+        if join is None:
+            _isel_state_op(ctx, jump, I_JMP64m.OP_state, _state_input(ctx, load))
+        else:
+            # The read waits for the join's other reads too, which nothing
+            # orders against it; the jump's state is then the join's. The
+            # mapping has to stand before the edges ask for the join.
+            inputs = [
+                operand.value
+                for operand in join.operands
+                if operand.value.owner is not load
+            ]
+            if (own := optional_input_state(load)) is not None and own not in inputs:
+                inputs.append(own)
+            selected = new_mi_operation(STATE_JOIN, block)
+            for state in inputs:
+                _set_or_enqueue_state(ctx, add_mi_operand(selected, type_state), state)
+            add_mi_operand(jump, type_state).set(selected.add_result(type_state))
         _isel_address_op(ctx, jump, I_JMP64m.OP_dst, address)
-        isel_map_state(ctx, load, add_state_res(jump, I_JMP64m.RES_state))
-    else:
+        state = add_state_res(jump, I_JMP64m.RES_state)
+        isel_map_state(ctx, load, state)
+        if join is not None:
+            ctx.state_joins[join.results[0]] = state
+    for edge in source_block.outs:
+        _isel_jumptarget(ctx, source_block, edge.dest)
+    copy_successor_probabilities(source_block, block)
+    if match is None:
         jump = new_mi_operation(I_JMP64r, block)
         _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, target)
+
+
+def _dispatch_state_join(
+    load: Operation, edge_states: set[BlockEdgeOperand]
+) -> Operation | None:
+    """The state join through which a computed goto's target read reaches
+    the edges: the read's state has no other reader, the join's result goes
+    to the edges alone, and the join's other inputs are reads, the block's
+    incoming state or the read's own input. Ordering the target read after
+    them changes nothing it reads, so the jump can read it and stand for
+    the join. None for any other shape."""
+    states = [result for result in load.results if result.type is type_state]
+    if len(states) != 1 or len(states[0].uses) != 1:
+        return None
+    use = states[0].uses[0]
+    join = use.owner if isinstance(use, OpOperand) else None
+    if (
+        not isinstance(join, Operation)
+        or join.name is not STATE_JOIN
+        or join.block is not load.block
+        or any(use not in edge_states for use in join.results[0].uses)
+    ):
+        return None
+    own = optional_input_state(load)
+    for operand in join.operands:
+        value = operand.value
+        owner = value.owner
+        if value is states[0] or value is own or isinstance(owner, Block):
+            continue
+        if not (isinstance(owner, Operation) and unordered_load(owner)):
+            return None
+    return join
 
 
 def _last_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:

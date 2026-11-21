@@ -92,33 +92,29 @@ func @interpret {
 // .LBB0_4:
 // 	addq	%rdx, %rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // 	.p2align	4
 // .LBB0_5:
 // .LBA9_interpret_double:
 // 	addq	%rdx, %rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // 	.p2align	5
 // .LBB0_6:
 // .LBA9_interpret_negate:
 // 	negq	%rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // 	.p2align	4
 // .LBB0_7:
 // .LBA9_interpret_add:
 // 	addq	$3, %rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // .LBB0_8:
 // .LBA9_interpret_halt:
 // 	movq	%rdx, %rax
@@ -126,15 +122,13 @@ func @interpret {
 // .LBB0_9:
 // 	addq	$3, %rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // .LBB0_10:
 // 	negq	%rdx
 // 	movslq	(%rax), %rsi
-// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
-// 	jmpq	*%rsi
+// 	jmpq	*(%rcx,%rsi,8)
 // .Lfunc_end0:
 // .size	interpret, .Lfunc_end0-interpret
 // 	.cfi_endproc

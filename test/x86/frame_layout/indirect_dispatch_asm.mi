@@ -83,9 +83,8 @@ func @dispatch_values {
 // 	movq	%r15, %rdi
 // 	callq	observe@PLT
 // 	movq	(%r14), %rax
-// 	movq	(%rbx,%rax,8), %rax
 // 	leaq	8(%r14), %rcx
-// 	jmpq	*%rax
+// 	jmpq	*(%rbx,%rax,8)
 // 	.p2align	4
 // .LBB0_1:
 // .LBA15_dispatch_values_pop:
@@ -95,9 +94,8 @@ func @dispatch_values {
 // 	movq	%r15, %rdi
 // 	callq	observe@PLT
 // 	movq	(%r14), %rax
-// 	movq	(%rbx,%rax,8), %rax
 // 	leaq	8(%r14), %rcx
-// 	jmpq	*%rax
+// 	jmpq	*(%rbx,%rax,8)
 // 	.p2align	4
 // .LBB0_2:
 // .LBA15_dispatch_values_dispatch:
@@ -106,9 +104,8 @@ func @dispatch_values {
 // 	movq	%r15, %rdi
 // 	callq	observe@PLT
 // 	movq	(%r14), %rax
-// 	movq	(%rbx,%rax,8), %rax
 // 	leaq	8(%r14), %rcx
-// 	jmpq	*%rax
+// 	jmpq	*(%rbx,%rax,8)
 // 	.p2align	4
 // .LBB0_3:
 // .LBA15_dispatch_values_push:
@@ -118,9 +115,8 @@ func @dispatch_values {
 // 	movq	%r15, %rdi
 // 	callq	observe@PLT
 // 	movq	(%r14), %rax
-// 	movq	(%rbx,%rax,8), %rax
 // 	leaq	8(%r14), %rcx
-// 	jmpq	*%rax
+// 	jmpq	*(%rbx,%rax,8)
 // 	.p2align	4
 // .LBB0_4:
 // .LBA15_dispatch_values_add:
@@ -129,9 +125,8 @@ func @dispatch_values {
 // 	movq	%r15, %rdi
 // 	callq	observe@PLT
 // 	movq	(%r14), %rax
-// 	movq	(%rbx,%rax,8), %rax
 // 	leaq	8(%r14), %rcx
-// 	jmpq	*%rax
+// 	jmpq	*(%rbx,%rax,8)
 // .LBB0_5:
 // .LBA15_dispatch_values_halt:
 // 	movq	dispatch_sp@GOTPCREL(%rip), %rax

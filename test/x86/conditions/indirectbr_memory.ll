@@ -72,8 +72,9 @@ new:
   ret i32 43
 }
 
-; The parallel reads join their states before entering the successors. A
-; memory jump must not leave that join depending on its terminator result.
+; The parallel reads join their states before entering the successors. The
+; memory jump reads the target after the other read, and its state stands
+; for the join, which so never depends on the terminator's result.
 define i32 @joined_dispatch(i64 %index, ptr %input) {
 entry:
   %slot = getelementptr [2 x ptr], ptr @joined_targets, i64 0, i64 %index

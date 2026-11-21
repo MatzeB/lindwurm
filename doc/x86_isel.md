@@ -523,17 +523,22 @@ the address lands is a label, which MIR keeps as the text LLVM writes behind
 A sole target-table read becomes `JMP64m`, folding the read into
 `jmp *table(,%index,8)`. The ordinary load matcher excludes volatile/atomic
 reads, shared target values and intervening effects. Its output state must
-be unused or feed the outgoing edges directly: the jump's state result can
-then replace it without a state join depending on the terminator in its own
-block. Other shapes keep `JMP64r`; in particular, an intervening store must
-not change the target already read. Both forms retain the same outgoing
-edges, label ownership and probabilities.
+be unused, feed the outgoing edges directly, or reach them through a state
+join that only the edges read and whose other inputs are reads, the
+block's incoming state or the read's own input, as an interpreter's
+dispatch joins the opcode's read with the table's
+(`_dispatch_state_join()`). The jump's state result then replaces the
+read's, or the join's: the jump reads after the join's other inputs, which
+changes nothing it reads, and no state join depends on the terminator in
+its own block. Other shapes keep `JMP64r`; in particular, an intervening
+store must not change the target already read. Both forms retain the same
+outgoing edges, label ownership and probabilities.
 
-Not done: duplicating the dispatch into each handler (llc's tail duplication
-of indirect branches), which can improve prediction. Values used by only
-some handlers can also make the shared dispatch reload or rematerialize
-unneeded inputs; that requires placement and register-allocation evidence,
-not replacing LEA with ADD by itself.
+The dispatch is duplicated into each handler after allocation, as llc's
+tail duplication of indirect branches does (`doc/tail_duplication.md`).
+Values used by only some handlers can make the shared dispatch reload or
+rematerialize unneeded inputs; that requires placement and
+register-allocation evidence, not replacing LEA with ADD by itself.
 
 ## Addresses
 

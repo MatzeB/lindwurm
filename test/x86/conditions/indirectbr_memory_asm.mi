@@ -230,10 +230,9 @@ func @joined_dispatch {
 // ```output
 // joined_dispatch:
 // 	.cfi_startproc
-// 	leaq	joined_targets(%rip), %rax
-// 	movq	(%rax,%rdi,8), %rax
 // 	movl	(%rsi), %esi
-// 	jmpq	*%rax
+// 	leaq	joined_targets(%rip), %rax
+// 	jmpq	*(%rax,%rdi,8)
 // .LBB5_1:
 // .LBA15_joined_dispatch_one:
 // 	leal	47(%rsi), %eax
