@@ -218,6 +218,9 @@ _NO_EFFECT = frozenset(
         "inlinehint",
         "optnone",
         "local_unnamed_addr",
+        # The size of the block an allocator returns, from C's alloc_size
+        # (jemalloc's je_malloc): for the optimizer's object sizes only.
+        "allocsize",
         # Permissions about floating point.
         "no-trapping-math",
         "no-infs-fp-math",
