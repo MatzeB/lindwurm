@@ -391,7 +391,7 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 ## External suites
 
 The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl`, `cpython`,
-`dcperf/folly`, `dcperf/lz4_snappy`, `noncommercial/doom` and
+`dcperf/folly`, `dcperf/lz4_snappy`, `jemalloc`, `noncommercial/doom` and
 `noncommercial/quake2`, directories
 of the one
 repository `~/dev/compilerbench`, are
@@ -813,6 +813,42 @@ ratios are comparable. Its README records the pins, licenses and workloads.
 ```sh
 python scripts/bench.py --external-flake lz4_snappy=~/dev/compilerbench/dcperf/lz4_snappy \
   -c llpc -c llc -e '' --profile --profiler dynamorio
+```
+
+### jemalloc replaying allocation traces
+
+`~/dev/compilerbench/jemalloc` compiles nixpkgs' jemalloc 5.3.1, all 67
+units of the library, into two programs: `replay`, which replays allocation
+traces, and `jemalloc_bench`, fixed-work kernels after jemalloc's own
+`test/stress` patterns. jemalloc is configured once, in a derivation, with
+the prefix `je_`, so it never becomes the process's malloc. Its README
+records the pins, the traces' origins and licenses, and the workloads.
+
+- **Traces.** Our recordings of CPython 3.13 (`PYTHONMALLOC=malloc`),
+  sqlite3 and clang 21, made in the build sandbox with address
+  randomization off, so that they repeat bit for bit, and published traces:
+  Android bionic's SQLite benchmark trace and two of AOSP memory_replay's
+  app traces. They are committed, compressed, so that the workloads stay
+  the same when nixpkgs changes; the flake's `recordedTraces` and
+  `publicTraces` make them again.
+- **Checks.** Every allocation is tagged and checked at realloc and free;
+  zeroing, alignment and usable sizes are checked, and jemalloc's per-thread
+  byte counters must equal the drivers' sums. Decay is off
+  (`je_malloc_conf`), as clock-driven purging would make the work vary.
+- **Code shape.** Initial-exec TLS for jemalloc's thread state, C11 atomics
+  (`lock`-prefixed instructions, `cmpxchg`, `xchg`, fences), `pause` as
+  inline assembly, `ffs`, `clz` and `popcount` builtins, and a
+  `allocsize` function attribute on the allocation entry points.
+- **Outside the compared code.** compilerbench's `scripts/dso_share.py`
+  finds the replays almost entirely in jemalloc and the replayer; the
+  kernels spend a part in the glibc mutexes jemalloc locks its arenas with
+  on uncached paths, and in the page faults of fresh large blocks. The
+  drivers keep jemalloc's copies and zeroing small, and never copy or
+  compare with a call of the C library themselves.
+
+```sh
+python scripts/bench.py --external-flake jemalloc=~/dev/compilerbench/jemalloc \
+  -c llpc -c llc -c gcc -e '' --profile --profiler dynamorio
 ```
 
 ### OpenSSL portable libcrypto on the shared corpora
