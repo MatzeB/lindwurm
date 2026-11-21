@@ -46,6 +46,48 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 04:08 UTC — jemalloc suite: trace replays and kernels (2fc73177 on 4dc6ac35)
+
+llparse `claude_3_jemalloc` (`2fc73177`: `allocsize` accepted by
+`check_attributes()`, on main `4dc6ac35`), compilerbench `claude_3_jemalloc`
+`d471c1e`: jemalloc 5.3.1's 67 units compiled by each configuration,
+replaying committed allocation traces and running six kernels.
+`--march native` on the i5-1340P, DynamoRIO Ir, llc and clang from LLVM
+23.1.0, gcc 15.3.0. 12/12 workloads pass with all three; before
+`2fc73177` llpc refused every program (`@je_malloc: unsupported function
+attribute allocsize`) and failed no other unit.
+
+| workload | llpc | llc | gcc |
+|---|---:|---:|---:|
+| replay-python-ref | 18.9G | 19.8G (1.05) | 18.9G (1.00) |
+| replay-sqlite-ref | 23.1G | 24.0G (1.04) | 22.9G (0.99) |
+| replay-clang-ref | 19.3G | 20.2G (1.05) | 19.7G (1.02) |
+| replay-bionic-sqlite-ref | 27.8G | 29.0G (1.04) | 27.6G (0.99) |
+| replay-aosp-gmail-ref | 18.8G | 19.6G (1.04) | 19.0G (1.01) |
+| kernels-ref | 14.9G | 15.2G (1.02) | 14.7G (0.98) |
+| total (12 workloads) | 136G | 141G (1.04) | 136G (1.00) |
+
+Static instructions / jmp / (%rsp) accesses of `jemalloc_bench`: llpc
+111,350 / 4,599 / 16,454, llc 104,727 / 3,943 / 5,565, gcc 153,097 /
+5,122 / 9,553. In the assembly of all units, both use initial-exec TLS
+(`je_tsd_tls@GOTTPOFF`; llc folds `%fs:` into the memory operands, llpc
+adds the thread pointer to a register), the same `lock`-prefixed
+instructions, `pause` and tzcnt/popcnt/lzcnt counts; llpc writes `fence
+seq_cst` (8, in `tsd_global_slow_inc`/`dec` and the thread-event units) as
+`mfence`, llc as `lock orl $0, -64(%rsp)`.
+
+Cycles outside the compiled code (compilerbench `scripts/dso_share.py`,
+CPU 4), percent, llpc / llc / gcc: replays 6 to 9 (bionic-sqlite 1), of
+which 3 to 4 kernel time (first touch of fresh pages), the rest jemalloc's
+own calls of glibc (`pthread_mutex_trylock` for its arena locks,
+`memmove` for moving reallocations); kernels-ref 17.7 / 19.7 / 17.8, mostly
+`pthread_mutex_trylock` on the uncached paths and page faults;
+replay-train 31 to 32, a short run with the start-up faults of five traces.
+Two earlier driver versions put the replays at 17 to 21 (clang-built
+drivers called libc's `memcpy`/`memcmp` for variable-length tags) and
+kernels-train at 50 (`rallocx` moving megabytes); both are fixed in the
+suite.
+
 ## 2026-11-21 02:20 UTC — folly suite compiled from source, cycle shares (1814f9ef)
 
 llparse `1814f9ef` (main), compilerbench `claude_3_folly_source` `edbe5ba`:
