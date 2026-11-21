@@ -7,6 +7,7 @@ from io import StringIO
 
 import pytest
 
+from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from x86.policy import UnsupportedAttributeError, check_attributes
 
@@ -26,12 +27,16 @@ attributes #1 = { nounwind sspstrong }
 """
 
 
-def test_allocsize_has_no_effect() -> None:
+def function(name: str) -> Function:
     module = parse(StringIO(SOURCE))
-    check_attributes(next(f for f in module.functions if f.name == "alloc"))
+    assert module is not None
+    return next(f for f in module.functions if f.name == name)
+
+
+def test_allocsize_has_no_effect() -> None:
+    check_attributes(function("alloc"))
 
 
 def test_stack_protector_refused() -> None:
-    module = parse(StringIO(SOURCE))
     with pytest.raises(UnsupportedAttributeError, match="sspstrong"):
-        check_attributes(next(f for f in module.functions if f.name == "guarded"))
+        check_attributes(function("guarded"))
