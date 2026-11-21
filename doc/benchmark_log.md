@@ -46,6 +46,78 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 05:15 UTC — jemalloc PGO+ThinLTO (caf402f8)
+
+Frozen compiler `caf402f8b2c9330522ceb99d55ed4901e0be8772`, LLVM 23,
+`--march native --lto thin --pgo train`, compilerbench `3e2806b`, immutable
+flake output `r0inmk9pd1zx727sszn8qxd6aqkaiyg9-jemalloc-bench-5.3.1`.
+All 136 distinct IR units compile with llpc and llc. All ten regular
+workloads pass both backends. The two `pgo-train-*` workloads are training
+only; the four test/train rows below are auxiliary, leaving six references.
+The later compilerbench `169711f` trainer skip markers were not needed by
+this frozen selection.
+
+Quiet-window perf 7.2.9, P-core 2, prefix offsets 0/16/32/48, three runs per
+offset, average of offset medians; DynamoRIO counts collected separately.
+Ratios below are llpc/llc. Six-reference cycles geomean **0.94888**, sum
+ratio **0.95171**; Ir geomean **0.95137**. **kernels-ref is 5.5% slower**,
+while all five replay references are faster. No compiler changes.
+
+| Workload | Cycles | Ir | Role |
+|---|---:|---:|---|
+| kernels-ref | 1.05519 | 1.03424 | reference |
+| replay-aosp-gmail-ref | 0.95564 | 0.93645 | reference |
+| replay-bionic-sqlite-ref | 0.89545 | 0.93098 | reference |
+| replay-clang-ref | 0.94549 | 0.93089 | reference |
+| replay-python-ref | 0.92091 | 0.93614 | reference |
+| replay-sqlite-ref | 0.92838 | 0.94365 | reference |
+| kernels-test | 1.04131 | 1.01503 | auxiliary |
+| kernels-train | 1.05632 | 1.01019 | auxiliary |
+| replay-test | 0.98012 | 0.95160 | auxiliary |
+| replay-train | 0.94009 | 0.94019 | auxiliary |
+
+Profile use is verified, not just requested: kernel training is seed 99;
+replay training is AOSP systemui, absent from measured traces. Their
+profile SHA-256 values start `bb985322a3e0` and `06b834cb69a4`. The same two
+profiles and all 136 IR hashes are retained across count/timing phases.
+All workloads report zero profile hash mismatches or unprofiled-function
+warnings. IR contains 458 function-entry-count nodes, 3,189 branch-weight
+nodes and 11,267 conditional branches with profile metadata. Observational
+instrumentation of `je_malloc_default` confirms profiled layout policy and
+54 profiled blocks among 127. Cold zero-count functions need not execute.
+Timing makes no assembly units: 1,360 assembly hits, 136 IR hits; object
+cache 804 hits/12 made, link cache 88 hits/12 made (including offset images).
+
+The kernel regression's first lead is `je_ecache_alloc`: +354,238,620 body
+instructions, including +66,934,422 RSP-relative loads/stores. Its hot load
+and SHRX are separate in llpc while llc folds the load into SHRX. Whole
+kernel image RSP loads/stores are 617,582,780 versus 491,677,144, but llpc
+has fewer push/pop instructions, 91,064,609 versus 183,457,247. Static RSP
+counts are 24,269 versus 10,705. These include frame/save operations, not
+only spills; RBP memory is not classified as stack because it may be a
+general-purpose base. llpc executes 3,450,563 MFENCEs; llc uses the same
+number of locked ORs. These are follow-up leads, not isolated causes.
+Replay `main` saves roughly 1.0–1.53 billion body instructions depending on
+the trace, so wins also include inlined driver fast paths. No fence,
+trylock or TLS timing control was performed.
+
+Qualification: kernel instructions vary despite identical reference output.
+Two extra runs per unchanged binary give, including the original, llpc Ir
+10,661,904,879–10,780,160,308; llc 10,423,271,955–10,483,531,292. The
+independent-range ratio envelope is 1.0170–1.0342, not a confidence interval.
+The table retains the original sample. Allocator address-state sensitivity
+is possible; its precise source is unproven. Kernel body counts exclude
+padding and still show the excess. Prefix offsets need not produce four
+different hot-loop alignments; ASLR was not disabled. Short auxiliary test
+rows lack known sibling-disturbance readings; reference readings are known,
+with maximum reported activity 3.906%. Offset ranges/raw samples remain in
+the report. No matching plain quiet-cycle baseline was available; the
+retained plain Ir comparison uses byte-identical compiler files and the
+same profiler and is labelled combined PGO+ThinLTO, not PGO alone.
+
+Report, exact commands, per-offset ranges, raw counts, profile/IR audits and
+plain-count comparison: `~/bench_reports_keep/codex2_jemalloc_pgo/report.md`.
+
 ## 2026-11-21 UTC — allocation attributes in the clang 23 corpus (caf402f8)
 
 No timing: a survey of the 13,948 `.ll` modules in the shared bench state
