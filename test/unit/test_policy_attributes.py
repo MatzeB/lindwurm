@@ -22,8 +22,18 @@ define void @guarded() #1 {
   ret void
 }
 
+define noalias ptr @malloc(i64 %n) #2 {
+  ret ptr null
+}
+
+define void @free(ptr allocptr %p) #3 {
+  ret void
+}
+
 attributes #0 = { nounwind allocsize(0) }
 attributes #1 = { nounwind sspstrong }
+attributes #2 = { allocsize(0) allockind("alloc") "alloc-family"="malloc" }
+attributes #3 = { allockind("free") "alloc-family"="malloc" }
 """
 
 
@@ -35,6 +45,13 @@ def function(name: str) -> Function:
 
 def test_allocsize_has_no_effect() -> None:
     check_attributes(function("alloc"))
+
+
+@pytest.mark.parametrize("name", ["malloc", "free"])
+def test_allocator_kind_and_family_have_no_effect(name: str) -> None:
+    """A definition that clang or linking marks as an allocator, as a
+    library defining malloc itself would be."""
+    check_attributes(function(name))
 
 
 def test_stack_protector_refused() -> None:

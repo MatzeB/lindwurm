@@ -46,6 +46,23 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 UTC — allocation attributes in the clang 23 corpus (caf402f8)
+
+No timing: a survey of the 13,948 `.ll` modules in the shared bench state
+(all clang 23.1; folly, snappy, lz4, jemalloc, openssl, CPython, zstd,
+SPEC and the llvm-test-suite among them) for what the allocation
+attributes could give llpc (doc/memory_disambiguation.md, "Allocation
+attributes").
+
+- `allocsize` in 3,192 modules: on 4,225 declarations (malloc 2,111,
+  calloc 952, `_Znwm` 486, realloc 401, `_Znam` 236, memalign 8, the
+  `je_*` entry points 30) and 18 definitions, all of them jemalloc's
+  `je_*`. 3,841 have a `noalias` return, which disambiguation already uses;
+  the 402 without are `_Znwm`/`_Znam` (387) and `je_realloc`/`je_rallocx`.
+- `allockind` in 3,577 modules, `"alloc-family"` in 3,595, `allocptr` in
+  2,900, `allocalign` in 8: on declarations only, none on a definition.
+- `llvm.objectsize` in none: the optimizer folds it.
+
 ## 2026-11-21 04:08 UTC — jemalloc suite: trace replays and kernels (2fc73177 on 4dc6ac35)
 
 llparse `claude_3_jemalloc` (`2fc73177`: `allocsize` accepted by

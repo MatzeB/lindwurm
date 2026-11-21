@@ -61,6 +61,7 @@ def _function(name: str, *, rewrite: bool = True) -> MIFunction:
         ("obj_arguments", False),
         ("obj_global_argument", False),
         ("obj_fresh_argument", True),
+        ("obj_sized_argument", False),
         ("call_other_object", True),
         ("call_same_object", False),
         ("call_reads_argument", True),

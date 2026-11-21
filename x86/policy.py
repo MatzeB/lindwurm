@@ -218,9 +218,17 @@ _NO_EFFECT = frozenset(
         "inlinehint",
         "optnone",
         "local_unnamed_addr",
-        # The size of the block an allocator returns, from C's alloc_size
-        # (jemalloc's je_malloc): for the optimizer's object sizes only.
+        # What an allocator is and returns, for the optimizer
+        # (doc/memory_disambiguation.md, "Allocation attributes"): the
+        # size of the block, from C's alloc_size (jemalloc's je_malloc);
+        # alloc, realloc or free and how the block starts out; the family
+        # whose free releases it. Clang writes them on the C library's
+        # allocators by name, on a definition only from alloc_size or
+        # after linking. A fresh block is a separate object only through
+        # `noalias` on the return, which is read where calls are.
         "allocsize",
+        "allockind",
+        "alloc-family",
         # Permissions about floating point.
         "no-trapping-math",
         "no-infs-fp-math",

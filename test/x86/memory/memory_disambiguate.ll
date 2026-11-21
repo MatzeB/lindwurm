@@ -91,6 +91,10 @@ define i32 @stored_direct(ptr %p, i32 %value) {
 @second = global i32 0
 @second_alias = alias i32, ptr @second
 declare noalias ptr @fresh(i64)
+; `allocsize` without `noalias`, as operator new where clang may not assume
+; a fresh block, or realloc, which may return its argument: a size, no
+; object of its own.
+declare ptr @sized(i64) allocsize(0)
 
 define void @obj_globals(i32 %x) {
   %old = load i32, ptr @first, align 4
@@ -145,6 +149,16 @@ define void @obj_global_argument(ptr %q, i32 %x) {
 
 define void @obj_fresh_argument(ptr %q, i32 %x) {
   %new = call ptr @fresh(i64 16)
+  %slot = getelementptr i8, ptr %new, i64 8
+  %old = load i32, ptr %slot, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4
+  store i32 %sum, ptr %slot, align 4
+  ret void
+}
+
+define void @obj_sized_argument(ptr %q, i32 %x) {
+  %new = call ptr @sized(i64 16)
   %slot = getelementptr i8, ptr %new, i64 8
   %old = load i32, ptr %slot, align 4
   %sum = add i32 %old, %x

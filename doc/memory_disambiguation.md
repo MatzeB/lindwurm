@@ -75,6 +75,36 @@ Unknown always answers "may alias". There are no object sizes, no
 "based on" walk through selects and block arguments, and no metadata yet
 (see the plan below).
 
+### Allocation attributes
+
+LLVM describes allocators with function attributes: `allocsize(N[, M])`
+(the block has argument N, times argument M, bytes), `allockind(...)`
+(alloc, realloc or free; uninitialized, zeroed or aligned),
+`"alloc-family"` (whose free releases it), and the parameter attributes
+`allocalign` and `allocptr`. Clang writes them on the C library's and the
+C++ runtime's allocators by name, and `allocsize` for C's `alloc_size`.
+They are read and printed back, the policy accepts them on a definition
+as facts (`_NO_EFFECT` in `x86/policy.py`), and nothing here uses them,
+for these reasons:
+
+- **Aliasing comes from `noalias`.** A fresh block is an object of its own
+  only when the return is `noalias`, the rule above. `allocsize` without it
+  promises nothing of the kind: `realloc` may return its argument, and
+  clang leaves `noalias` off `operator new` unless it may assume a sane
+  one. The test `obj_sized_argument` keeps such a result a pointer from
+  anywhere.
+- **Sizes have no client.** Of the queries above none bounds an access by
+  the size of its object, not even for allocas and globals, whose sizes
+  are known; an allocator's size would only join those if that proof is
+  added, and it needs constant arguments. Expanded `memcpy`, `memset` and
+  `memcmp` take their length from the call, not from the object.
+- **The optimizer has used them already.** Our input is optimized IR:
+  `llvm.objectsize` is folded before code generation
+  (LowerConstantIntrinsics), and loads from a fresh or zeroed block, or
+  pairs of allocation and free, are gone where LLVM could see them.
+- **No speculation.** `allocsize` says nothing of whether the result is
+  null, so it allows no load to be executed earlier.
+
 ## Policy
 
 A `DisambiguationPolicy` says which proofs the queries may use and how far
