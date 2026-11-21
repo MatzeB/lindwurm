@@ -161,7 +161,9 @@ register operand. For the others, selection makes `unreachable` a
 one GR64 operand per callee-saved register, reading the entry argument, which
 the allocator follows to whatever value holds the caller's value on that
 path. Functions without tables keep the plain `TRAP`: nothing can unwind
-them or read their rows.
+them or read their rows. In a preserve_none function, which keeps RBP
+alone, the other operands read an uncommitted ARBITRARY, which takes no
+register.
 
 Not every trap strictly needs this. Correctness asks for it after a call
 that may throw, which an exception unwinds through while the call runs. A
@@ -287,6 +289,13 @@ register R, the set of locations holding the caller's value of R before
 each instruction. A location is a register or a frame slot named by its
 offset from the CFA, which covers pushes, spill slots, the frame pointer's
 save slot and slots addressed through RBP alike.
+
+The callee-saved registers are those the function's convention keeps, read
+from its exit block's arguments (`saved_registers()` in x86/callee_saves.py):
+all of RBX, RBP and R12 to R15 for C, RBP alone for preserve_none, whose
+callers expect the others changed. The rows leave the others at the CIE's
+rule, with no directive, as llc's do, and a call where one is lost is no
+error.
 
 - At entry: R itself.
 - An instruction writing a register or a slot removes it from every set;

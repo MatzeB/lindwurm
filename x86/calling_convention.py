@@ -2,9 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
+from llvm_ir.calling_convention import (
+    CALLING_CONVENTION_NAMES,
+    COLD,
+    FAST,
+    PRESERVE_ALL,
+    PRESERVE_MOST,
+    PRESERVE_NONE,
+    X86_64_SYSV,
+    C,
+)
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
@@ -26,6 +37,7 @@ from .gen.registers import (
     R_EFLAGS,
     R_R8,
     R_R9,
+    R_R11,
     R_R12,
     R_R13,
     R_R14,
@@ -61,6 +73,48 @@ CALL_CLOBBERS: RegisterUnits = (
     | R_EFLAGS.register_units
     | CLS_VR128X.register_units
 )
+
+# preserve_none saves RBP alone (LLVM's CSR_64_NoneRegs): a call of it
+# changes RBX and R12 to R15 too.
+PRESERVE_NONE_CALLEE_SAVED = (R_RSP, R_RBP)
+PRESERVE_NONE_CALL_CLOBBERS: RegisterUnits = CALL_CLOBBERS
+for register in GR_CALLEE_SAVED:
+    if register not in PRESERVE_NONE_CALLEE_SAVED:
+        PRESERVE_NONE_CALL_CLOBBERS |= register.register_units
+
+# The conventions that CC_X86_64 and RetCC_X86_64 assign as C and whose
+# callees save C's registers: C, fastcc (which changes the ABI only under
+# -tailcallopt) and x86_64_sysvcc.
+_AS_C = frozenset((C, FAST, X86_64_SYSV))
+# Assigned as C, but their callees save more than C's registers (coldcc
+# CSR_64_MostRegs, preserve_most and preserve_all theirs): a call may take
+# them for C, and keeps less in registers than it could; a definition
+# would change registers its callers expect it to keep.
+_AS_C_CALLS = frozenset((COLD, PRESERVE_MOST, PRESERVE_ALL))
+
+
+def supported_convention(convention: int, *, for_call: bool) -> bool:
+    """Whether `convention_rules()` knows the convention."""
+    return (
+        convention in _AS_C
+        or (for_call and convention in _AS_C_CALLS)
+        or convention == PRESERVE_NONE
+    )
+
+
+def convention_rules(convention: int, *, for_call: bool) -> int:
+    """The convention whose rules `decide_calling_conv()` applies for an
+    LLVM calling convention number: C or PRESERVE_NONE. A convention with
+    other rules is refused."""
+    if convention in _AS_C or (for_call and convention in _AS_C_CALLS):
+        return C
+    if convention == PRESERVE_NONE:
+        return PRESERVE_NONE
+    name = CALLING_CONVENTION_NAMES.get(convention, f"cc {convention}")
+    raise ValueError(
+        f"Unsupported calling convention {name}"
+        + (" in a definition" if convention in _AS_C_CALLS else "")
+    )
 
 
 def _sse_vector(typ: LLVMType) -> bool:
@@ -145,6 +199,26 @@ def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
 
 
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
+# CC_X86_64_Preserve_None's registers for i32 and i64, pointers included:
+# the ones C's callees save first, so that a preserve_none function can call
+# C ones without saving its arguments; neither RBP (the frame pointer), R10
+# (`nest`) nor RBX (a base pointer). Narrower integers fall through to C's
+# rules, which promote them to i32 and give them the first of
+# GR_PARAMETER_REGS still free, everything else C's.
+PRESERVE_NONE_GR_PARAMETER_REGS = (
+    R_R12,
+    R_R13,
+    R_R14,
+    R_R15,
+    R_RDI,
+    R_RSI,
+    R_RDX,
+    R_RCX,
+    R_R8,
+    R_R9,
+    R_R11,
+    R_RAX,
+)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
 FP_RETURN_REGS = CLS_VR128.members[:2]
@@ -264,6 +338,25 @@ def _return_registers(
     return return_values
 
 
+def _first_free(registers: Sequence[Register], taken: set[Register]) -> Register | None:
+    """The first of `registers` no earlier argument took, which it takes,
+    as CCAssignToReg allocates."""
+    for register in registers:
+        if register not in taken:
+            taken.add(register)
+            return register
+    return None
+
+
+def _integer_registers(typ: LLVMType, preserve_none: bool) -> Sequence[Register]:
+    """The registers an integer or pointer part may take: C's, or with
+    preserve_none those of i32 and i64 (pointers and integers of 17 to 64
+    bits, which promote to them) or C's for narrower ones."""
+    if preserve_none and (not isinstance(typ, LLVMIntegerType) or typ.bits > 16):
+        return PRESERVE_NONE_GR_PARAMETER_REGS
+    return GR_PARAMETER_REGS
+
+
 def decide_calling_conv(
     llvm_function_type: LLVMFunctionType,
     for_call: bool,
@@ -272,6 +365,7 @@ def decide_calling_conv(
     *,
     returns_sret: bool = False,
     vector_bits: int = 128,
+    convention: int = C,
 ) -> CallingConvention:
     """Register and stack locations used to pass arguments and return values.
 
@@ -288,16 +382,25 @@ def decide_calling_conv(
     A vector of up to 16 bytes past the eighth register goes on the stack,
     in a 16-byte slot of its own alignment; one of 32 bytes would need a
     32-byte aligned area and is rejected.
+
+    `convention` is the LLVM calling convention (`convention_rules()`).
+    preserve_none passes integers in PRESERVE_NONE_GR_PARAMETER_REGS, the
+    two words of an i128 each on its own, and returns as C; its callee
+    saves RBP alone.
     """
+    preserve_none = convention_rules(convention, for_call=for_call) == PRESERVE_NONE
+    if preserve_none and llvm_function_type.variable_arguments:
+        raise ValueError("Unsupported variadic preserve_none function")
     callee_saves: list[Register] = []
     if for_call:
-        clobbers = CALL_CLOBBERS
+        clobbers = PRESERVE_NONE_CALL_CLOBBERS if preserve_none else CALL_CLOBBERS
     else:
-        callee_saves.extend(GR_CALLEE_SAVED)
+        callee_saves.extend(
+            PRESERVE_NONE_CALLEE_SAVED if preserve_none else GR_CALLEE_SAVED
+        )
         clobbers = 0
 
-    num_gr_parameter_regs = len(GR_PARAMETER_REGS)
-    gr_parameter_index = 0
+    taken: set[Register] = set()
     fp_parameter_index = 0
     if argument_types is None:
         llvm_parameter_types: Sequence[LLVMType] = tuple(
@@ -336,9 +439,12 @@ def decide_calling_conv(
         # Too many members for the registers: LLVM demotes the result to an
         # sret argument in front of the others, which the callee returns in
         # RAX (CanLowerReturn, insertSRetIncomingArgument).
-        arguments.append(GR_PARAMETER_REGS[0])
-        argument_locations.append(GR_PARAMETER_REGS[0])
-        gr_parameter_index = 1
+        pointer = _first_free(
+            _integer_registers(LLVMPointerType(0), preserve_none), taken
+        )
+        assert pointer is not None
+        arguments.append(pointer)
+        argument_locations.append(pointer)
         return_values = [R_RAX]
     else:
         return_values = registers
@@ -390,17 +496,40 @@ def decide_calling_conv(
                     stack_offset += 8
                 continue
             if isinstance(llvm_parameter_type, LLVMIntegerType):
+                if llvm_parameter_type.bits == 128 and preserve_none:
+                    # Each word takes a register of its own, as the i64
+                    # rule of CC_X86_64_Preserve_None comes first. Words
+                    # that find none fall through to CC_X86_64_I128, which
+                    # puts both in a 16-byte block on the stack.
+                    words = [
+                        _first_free(PRESERVE_NONE_GR_PARAMETER_REGS, taken)
+                        for _ in range(2)
+                    ]
+                    if words[0] is not None and words[1] is None:
+                        # The low word in RAX, the high one on the stack:
+                        # llc 23 crashes on it, so there is no ABI to match.
+                        raise ValueError(
+                            "Unsupported preserve_none i128 argument split "
+                            "between RAX and the stack"
+                        )
+                    if words[0] is None:
+                        stack_offset = (stack_offset + 15) & -16
+                        argument_locations.extend((stack_offset, stack_offset + 8))
+                        stack_offset += 16
+                    else:
+                        arguments.extend(cast(list[Register], words))
+                        argument_locations.extend(cast(list[Register], words))
+                    continue
                 if llvm_parameter_type.bits == 128:
                     # CC_X86_64_I128: the pair is wholly in registers or wholly
                     # on a 16-byte-aligned stack slot. Keep a leftover register
                     # available for a later scalar argument.
-                    if gr_parameter_index + 2 <= num_gr_parameter_regs:
-                        pair = GR_PARAMETER_REGS[
-                            gr_parameter_index : gr_parameter_index + 2
-                        ]
+                    free = [r for r in GR_PARAMETER_REGS if r not in taken]
+                    if len(free) >= 2:
+                        pair = free[:2]
+                        taken.update(pair)
                         arguments.extend(pair)
                         argument_locations.extend(pair)
-                        gr_parameter_index += 2
                     else:
                         stack_offset = (stack_offset + 15) & -16
                         argument_locations.extend((stack_offset, stack_offset + 8))
@@ -410,11 +539,13 @@ def decide_calling_conv(
                     # Nonstandard widths legalize as independent i64 pieces;
                     # unlike i128, they may straddle registers and the stack.
                     for _ in range(2):
-                        if gr_parameter_index < num_gr_parameter_regs:
-                            register = GR_PARAMETER_REGS[gr_parameter_index]
+                        register = _first_free(
+                            _integer_registers(LLVMIntegerType(64), preserve_none),
+                            taken,
+                        )
+                        if register is not None:
                             arguments.append(register)
                             argument_locations.append(register)
-                            gr_parameter_index += 1
                         else:
                             argument_locations.append(stack_offset)
                             stack_offset += 8
@@ -423,14 +554,15 @@ def decide_calling_conv(
                 pass
             else:
                 raise Exception(f"TODO: arg type {llvm_parameter_type}")
-            if gr_parameter_index < num_gr_parameter_regs:
-                register = GR_PARAMETER_REGS[gr_parameter_index]
+            register = _first_free(
+                _integer_registers(llvm_parameter_type, preserve_none), taken
+            )
+            if register is not None:
                 arguments.append(register)
                 argument_locations.append(register)
             else:
                 argument_locations.append(stack_offset)
                 stack_offset += 8
-            gr_parameter_index += 1
 
     return CallingConvention(
         arguments=arguments,

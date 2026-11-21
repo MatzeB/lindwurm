@@ -5,7 +5,8 @@ ordinary calls, and returns receive register constraints directly on their
 arguments, operands and results. Semantic types and incoming extension facts
 remain attached to values; only required extensions introduce operations. Calls
 keep their original state operand/result. Stack arguments, aggregates, variadics,
-invokes, and special calling conventions remain generic.
+invokes, `musttail` calls and the calling conventions `supported_convention()`
+does not know remain generic.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
 from mir.registers import Register
 
-from ..calling_convention import decide_calling_conv
+from ..calling_convention import decide_calling_conv, supported_convention
 from .legalize import X86_SCALAR_LEGALIZATION
 
 
@@ -130,11 +131,6 @@ def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension
     return ABIExtension(kind, typ.bits, extent)
 
 
-# LLVM's calling conventions whose x86-64 boundaries the C rules describe:
-# C (0) and fastcc (8), which CC_X86_64 assigns as C, extensions included.
-_C_LIKE_CONVENTIONS = frozenset((0, 8))
-
-
 def _return_extension(
     typ: LLVMType,
     attributes: tuple[Attribute, ...],
@@ -176,14 +172,16 @@ def plan_x86_abi(function: MIFunction) -> None:
     )
     convention = None
     if (
-        source.calling_convention in _C_LIKE_CONVENTIONS
+        supported_convention(source.calling_convention, for_call=False)
         and not function_type.variable_arguments
         and all(_supported_attributes(arg.attributes) for arg in source.arguments)
         and _supported_attributes(source.return_attributes)
         and all(_scalar_type(typ) for typ in function_type.parameter_types)
         and _scalar_type(function_type.return_type)
     ):
-        convention = decide_calling_conv(function_type, for_call=False)
+        convention = decide_calling_conv(
+            function_type, for_call=False, convention=source.calling_convention
+        )
     plan = ABIPlan(
         convention,
         tuple(_extension(arg.type, arg.attributes) for arg in source.arguments),
@@ -210,7 +208,9 @@ def plan_x86_abi(function: MIFunction) -> None:
                 # `tail` and `notail` are hints; a musttail call needs its
                 # own lowering.
                 or g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL
-                or g.call_properties(call).calling_convention not in _C_LIKE_CONVENTIONS
+                or not supported_convention(
+                    g.call_properties(call).calling_convention, for_call=True
+                )
                 or not _scalar_type(g.call_properties(call).function_type.return_type)
                 or not all(
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
@@ -224,6 +224,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                     argument_types=[
                         g.value_type(arg) for arg in g.call_arguments(call)
                     ],
+                    convention=g.call_properties(call).calling_convention,
                 ),
                 tuple(
                     _extension(

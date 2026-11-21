@@ -9,8 +9,10 @@ from dataclasses import dataclass, field
 
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block, Operation, Value
+from isel.calling_convention import StackBlock
 from isel.isel import ISelContext
 from mir.mistack import StackObject
+from mir.registers import Register
 
 from ..operands import CCODE
 from ..policy import DEFAULT_POLICY, X86Policy
@@ -55,6 +57,22 @@ class X86ISel(ISelContext):
     # (`CallingConvention.return_pointer`).
     return_pointer: Value | None = field(default=None, repr=False)
     fp80_scratch: StackObject | None = None
+    # The incoming argument slot at each offset from the stack pointer of
+    # the entry, by offset and size: one object for the load of an argument
+    # and the store of a tail call forwarding stack arguments there, so
+    # that the two are seen to share their bytes (`_incoming_slot()`).
+    incoming_slots: dict[tuple[int, int], StackObject] = field(
+        default_factory=dict, repr=False
+    )
+    # The entry's values of argument registers no named argument takes, for
+    # `va_start` and a musttail call forwarding variadic arguments.
+    received_registers: dict[Register, Value] = field(default_factory=dict, repr=False)
+    # Where each argument passed on the stack arrived: its offset, or its
+    # block for a `byval` one; a tail call passing it on at the same place
+    # leaves it there.
+    stack_arguments: dict[Value, int | StackBlock] = field(
+        default_factory=dict, repr=False
+    )
     # The frame slot of each static alloca selected so far.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)
     # The selected operations of each dynamic alloca, stacksave and

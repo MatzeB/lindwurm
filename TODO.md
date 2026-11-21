@@ -109,10 +109,13 @@ interpreter instruction-count comparison:
   base through allocation, prologue/epilogue and unwind modeling. RSP after
   spills/dynamic adjustments is not a valid substitute for frame semantics.
 
-The experimental tail-call interpreter is a separate future boundary:
-`preserve-none.ll` shows llpc using the C-ABI argument register where LLVM
-uses the preserve-none register assignment. The suite explicitly selects
-the portable computed-goto loop and emits neither that ABI nor `musttail`.
+The experimental tail-call interpreter's ABI is implemented: `preserve_nonecc`
+takes LLVM 23's register assignment (`preserve-none.ll` reads R12) and every
+`musttail` call jumps or is refused with its reason (doc/x86_isel.md,
+"Calls"). clang 23's `ceval.c` with `Py_TAIL_CALL_INTERP` compiles and
+assembles, its 693 `musttail` calls jumps; the interpreter has not been
+built or run. The suite still selects the portable computed-goto loop; a
+tail-call configuration would need its own build and reference outputs.
 
 ## GCC comparison: backend leads
 
@@ -294,11 +297,15 @@ backends and the i128 helper calls too.
 aggregates or accept wide-integer members. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
 bridges, including atomic invoke result drains and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
-memory results on tail calls/invokes, and `_match_tail_call()` declines
-aggregate/wide arguments and byval forwarding: its eligibility check does not
-account for multipart argument placement. Other calling conventions and
-attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI attributes
-need lowering. Vectors at boundaries: those of 256 bits pass in YMM
+memory results on tail calls/invokes, and `_tail_call_obstacle()` declines
+aggregate/wide arguments, stack arguments and byval forwarding for calls
+other than `musttail` ones, whose placement it checks: LLVM's sibling calls
+jump where incoming stack arguments are already in place, which our
+`musttail` stores over the incoming slots could serve. Calling conventions
+other than C's, `fastcc`, `x86_64_sysvcc` and preserve_none are refused
+(`coldcc`, `preserve_mostcc` and `preserve_allcc` are called as C), and
+attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI
+attributes need lowering. Vectors at boundaries: those of 256 bits pass in YMM
 registers with AVX2; left are vectors split across registers (256 bits
 in XMM halves without AVX, 512 bits in two YMM with AVX2 or a ZMM with
 AVX-512F), which needs vector legalization to hand the boundary its pieces,
@@ -306,10 +313,17 @@ vectors of 32 bytes on the stack (a 32-byte aligned outgoing area), and AVX
 without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
-General `musttail` stack forwarding also needs lowering or a clear rejection;
-it must not silently fall back to an ordinary call outside the supported subset.
+`musttail` stack forwarding loads the incoming stack arguments at the entry:
+from there their values occupy registers, often callee-saved ones, or frame
+slots, which can keep a fast path inside the frame (`shrink_wrapped` in
+`test/x86/calls/musttail_asm.mi`); llc loads them just before the stores.
+Refused `musttail` cases: stack arguments with a dynamic stack, results in
+memory or on the x87 stack, another sret pointer, and an indirect target with
+every GR64_TC register an argument; also preserve_none's i128 split between
+RAX and the stack, on which llc 23 crashes.
 Regressions: `test/x86/calls/aggregate_arguments_asm.mi`,
-`memory_arguments_asm.mi`, `tailcall_asm.mi`, and the rejection cases in
+`memory_arguments_asm.mi`, `tailcall_asm.mi`, `preserve_none_asm.mi`,
+`musttail_asm.mi`, `cg.tail_dispatch.t`, and the rejection cases in
 `test/unit/test_x86_calling_convention.py` and `test_isel_varargs.py`.
 See doc/x86_isel.md, "Calls"; result-table switches have their own
 [remaining steps](#switch-lowering-remaining-steps).

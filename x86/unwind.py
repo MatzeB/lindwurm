@@ -52,7 +52,7 @@ from mir.notes import Notes
 from mir.registers import Register, assigned_register
 from mir.traits import UNSCHEDULED
 
-from .callee_saves import PUSH_ORDER
+from .callee_saves import PUSH_ORDER, saved_registers
 from .combine import operand_value, result
 from .gen.instructions import (
     I_ADD64ri32,
@@ -474,7 +474,13 @@ def _row(
             f"@{function.name}: the CFA is neither RSP- nor RBP-relative here"
         )
     saved: list[Location | None] = []
+    kept = saved_registers(function)
     for index, register_saved in enumerate(PUSH_ORDER):
+        if register_saved not in kept:
+            # The caller does not expect it back (preserve_none): the rows
+            # keep the CIE's rule, as llc's do.
+            saved.append(current.saved[index])
+            continue
         held = state.locations[index]
         both = held if after is None else held & after.locations[index]
         candidates = both if both or call else held

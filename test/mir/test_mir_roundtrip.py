@@ -35,6 +35,8 @@ TEST_DIR = Path(__file__).parents[1]
 UNSUPPORTED = frozenset(
     {
         "address_spaces",
+        # Each of its functions is refused, by design (cg.tail_dispatch.t).
+        "calling_convention_reject",
         "calls",
         "exceptions",
         "fannkuch",

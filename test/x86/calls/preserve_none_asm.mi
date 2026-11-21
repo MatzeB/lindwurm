@@ -1,0 +1,583 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: preserve_nonecc's argument registers, stack slots, results and
+// saves, as llc 23 -O2 assigns them; preserve_none.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%big = type { i64, i64, i64, i64 }
+declare void @use(i64)
+declare void @use_i32(i32)
+declare void @use_i8(i8)
+declare void @use_double(double)
+declare void @use_vector(<4 x float>)
+declare void @c_function()
+declare preserve_nonecc void @pn_function()
+declare preserve_nonecc i64 @pn_many(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
+declare preserve_nonecc void @twelve_then_stack(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
+declare preserve_nonecc void @narrow(i8, i16, i32, ptr)
+declare preserve_nonecc i64 @narrow_after_five(i64, i64, i64, i64, i64, i8, i64)
+declare preserve_nonecc i64 @bytes(i8, i8, i8, i8, i8, i8, i8, i64)
+declare preserve_nonecc i64 @wide(i64, i128)
+declare preserve_nonecc i64 @wide_stack(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i128)
+declare preserve_nonecc void @floating(double, float, <4 x float>, i64)
+declare preserve_nonecc { i64, i64 } @pair(i64, i64)
+declare preserve_nonecc void @aggregates({ i64, i64 }, [2 x i32])
+declare preserve_nonecc void @sret(ptr sret(%big), i64)
+declare preserve_nonecc %big @memory_result(i64)
+declare preserve_nonecc void @byval(i64, ptr byval(%big), i64)
+declare preserve_nonecc i64 @calls_c(i64, i64)
+declare i64 @c_calls_pn(i64, i64)
+declare preserve_nonecc i64 @pn_calls_pn(i64, i64)
+declare preserve_nonecc void @clobbers()
+declare void @c_tail_calls_pn()
+declare preserve_nonecc void @pn_tail_calls_c()
+declare i64 @c_passes_many(i64)
+declare preserve_nonecc void @trap(i64) #0
+attributes #0 = { uwtable }
+}
+g = import generic
+func @twelve_then_stack {
+  ^entry(%0:state, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %a8:llvm<i64>, %a9:llvm<i64>, %a10:llvm<i64>, %a11:llvm<i64>, %a12:llvm<i64>, %a13:llvm<i64>):
+    %use:llvm<ptr> = g.global [@use]
+    %1:state = g.call [function_type=llvm<"void (i64)">] %use, %a0, %0
+    %2:state = g.call [function_type=llvm<"void (i64)">] %use, %a4, %1
+    %3:state = g.call [function_type=llvm<"void (i64)">] %use, %a10, %2
+    %4:state = g.call [function_type=llvm<"void (i64)">] %use, %a11, %3
+    %5:state = g.call [function_type=llvm<"void (i64)">] %use, %a12, %4
+    %6:state = g.call [function_type=llvm<"void (i64)">] %use, %a13, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// twelve_then_stack:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	16(%rsp), %rbx
+// 	movq	24(%rsp), %r14
+// 	movq	%rdi, %r15
+// 	movq	%r12, %rdi
+// 	movq	%r11, %r12
+// 	movq	%rax, %r13
+// 	callq	use@PLT
+// 	movq	%r15, %rdi
+// 	callq	use@PLT
+// 	movq	%r12, %rdi
+// 	callq	use@PLT
+// 	movq	%r13, %rdi
+// 	callq	use@PLT
+// 	movq	%rbx, %rdi
+// 	callq	use@PLT
+// 	movq	%r14, %rdi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// 	.cfi_endproc
+// ```
+func @narrow {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i16>, %c:llvm<i32>, %d:llvm<ptr>):
+    %use_i8:llvm<ptr> = g.global [@use_i8]
+    %1:state = g.call [function_type=llvm<"void (i8)">] %use_i8, %a, %0
+    %use_i32:llvm<ptr> = g.global [@use_i32]
+    %b32:llvm<i32> = g.zext %b
+    %2:state = g.call [function_type=llvm<"void (i32)">] %use_i32, %b32, %1
+    %3:state = g.call [function_type=llvm<"void (i32)">] %use_i32, %c, %2
+    %use:llvm<ptr> = g.global [@use]
+    %di:llvm<i64> = g.ptrtoint %d
+    %4:state = g.call [function_type=llvm<"void (i64)">] %use, %di, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// narrow:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%esi, %ebx
+// 	callq	use_i8@PLT
+// 	movzwl	%bx, %edi
+// 	callq	use_i32@PLT
+// 	movq	%r12, %rdi
+// 	callq	use_i32@PLT
+// 	movq	%r13, %rdi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// 	.cfi_endproc
+// ```
+func @narrow_after_five {
+  ^entry(%0:state, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %b:llvm<i8>, %c:llvm<i64>):
+    %x:llvm<i64> = g.zext %b
+    %r:llvm<i64> = g.add %x, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// narrow_after_five:
+// 	.cfi_startproc
+// 	movzbl	%sil, %esi
+// 	leaq	(%rsi,%rdx), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bytes {
+  ^entry(%0:state, %b0:llvm<i8>, %b1:llvm<i8>, %b2:llvm<i8>, %b3:llvm<i8>, %b4:llvm<i8>, %b5:llvm<i8>, %b6:llvm<i8>, %c:llvm<i64>):
+    %x:llvm<i64> = g.zext %b6
+    %r:llvm<i64> = g.add %x, %c
+    %y:llvm<i64> = g.zext %b5
+    %r2:llvm<i64> = g.add %r, %y
+    g.return
+    > ^exit %0, %r2
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// bytes:
+// 	.cfi_startproc
+// 	movq	8(%rsp), %rax
+// 	movzbl	%al, %eax
+// 	addq	%r12, %rax
+// 	movzbl	%r9b, %r9d
+// 	addq	%r9, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide {
+  ^entry(%0:state, %x:llvm<i64>, %a:llvm<i128>):
+    %t:llvm<i64> = g.trunc %a
+    %1:llvm<i128> = g.iconst [64]
+    %s:llvm<i128> = g.lshr %a, %1
+    %h:llvm<i64> = g.trunc %s
+    %r:llvm<i64> = g.xor %t, %h
+    %r2:llvm<i64> = g.xor %r, %x
+    g.return
+    > ^exit %0, %r2
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// wide:
+// 	.cfi_startproc
+// 	movq	%r13, %rax
+// 	xorq	%r14, %rax
+// 	xorq	%r12, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_stack {
+  ^entry(%0:state, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %a8:llvm<i64>, %a9:llvm<i64>, %a10:llvm<i64>, %a11:llvm<i64>, %y:llvm<i64>, %x:llvm<i128>):
+    %t:llvm<i64> = g.trunc %x
+    %1:llvm<i128> = g.iconst [64]
+    %s:llvm<i128> = g.lshr %x, %1
+    %h:llvm<i64> = g.trunc %s
+    %r:llvm<i64> = g.xor %t, %h
+    %r2:llvm<i64> = g.xor %r, %y
+    g.return
+    > ^exit %0, %r2
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// wide_stack:
+// 	.cfi_startproc
+// 	movq	8(%rsp), %rax
+// 	movq	24(%rsp), %rcx
+// 	movq	32(%rsp), %rdx
+// 	xorq	%rdx, %rcx
+// 	xorq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @floating {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<float>, %v:llvm<<4 x float>>, %x:llvm<i64>):
+    %use_double:llvm<ptr> = g.global [@use_double]
+    %1:state = g.call [function_type=llvm<"void (double)">] %use_double, %a, %0
+    %use_vector:llvm<ptr> = g.global [@use_vector]
+    %2:state = g.call [function_type=llvm<"void (<4 x float>)">] %use_vector, %v, %1
+    %use:llvm<ptr> = g.global [@use]
+    %3:state = g.call [function_type=llvm<"void (i64)">] %use, %x, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// floating:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	%xmm2, (%rsp)
+// 	callq	use_double@PLT
+// 	movups	(%rsp), %xmm0
+// 	callq	use_vector@PLT
+// 	movq	%r12, %rdi
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// 	.cfi_endproc
+// ```
+func @pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<{ i64, i64 }> = g.undef
+    %r0:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %1, %b
+    %r1:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %r0, %a
+    g.return
+    > ^exit %0, %r1
+  ^exit(%2:state, %3:llvm<{ i64, i64 }>):
+}
+// ```output
+// pair:
+// 	.cfi_startproc
+// 	movq	%r13, %rax
+// 	movq	%r12, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @aggregates {
+  ^entry(%0:state, %a:llvm<{ i64, i64 }>, %b:llvm<[2 x i32]>):
+    %use:llvm<ptr> = g.global [@use]
+    %x:llvm<i64> = g.extract_value [indices=(1)] %a
+    %1:state = g.call [function_type=llvm<"void (i64)">] %use, %x, %0
+    %use_i32:llvm<ptr> = g.global [@use_i32]
+    %y:llvm<i32> = g.extract_value [indices=(1)] %b
+    %2:state = g.call [function_type=llvm<"void (i32)">] %use_i32, %y, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// aggregates:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%r13, %rdi
+// 	callq	use@PLT
+// 	movq	%r15, %rdi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use_i32@PLT
+// 	.cfi_endproc
+// ```
+func @sret {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<i64>):
+    %1:state = g.store %a, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// sret:
+// 	.cfi_startproc
+// 	movq	%r13, (%r12)
+// 	movq	%r12, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @memory_result {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<%big> = g.constant [constant="%big zeroinitializer"]
+    %r:llvm<%big> = g.insert_value [indices=(0)] %1, %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<%big>):
+}
+// ```output
+// memory_result:
+// 	.cfi_startproc
+// 	movq	%r13, (%r12)
+// 	xorl	%eax, %eax
+// 	movq	%rax, 8(%r12)
+// 	movq	%rax, 16(%r12)
+// 	movq	%rax, 24(%r12)
+// 	movq	%r12, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byval {
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %v:llvm<i64>, %2:state = g.load %q, %0
+    %use:llvm<ptr> = g.global [@use]
+    %3:state = g.call [function_type=llvm<"void (i64)">] %use, %v, %2
+    %4:state = g.call [function_type=llvm<"void (i64)">] %use, %a, %3
+    %5:state = g.call [function_type=llvm<"void (i64)">] %use, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// byval:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	24(%rsp), %rdi
+// 	callq	use@PLT
+// 	movq	%r12, %rdi
+// 	callq	use@PLT
+// 	movq	%r13, %rdi
+// 	callq	use@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @calls_c {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c_function:llvm<ptr> = g.global [@c_function]
+    %1:state = g.call [function_type=llvm<"void ()">] %c_function, %0
+    %r:llvm<i64> = g.add %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// calls_c:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	addq	%r13, %r12
+// 	callq	c_function@PLT
+// 	movq	%r12, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @c_calls_pn {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %pn_function:llvm<ptr> = g.global [@pn_function]
+    %1:state = g.call [calling_convention=21, function_type=llvm<"void ()">] %pn_function, %0
+    %r:llvm<i64> = g.add %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// c_calls_pn:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %rbx, -48
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	leaq	(%rdi,%rsi), %rax
+// 	movq	%rax, (%rsp)
+// 	callq	pn_function@PLT
+// 	movq	(%rsp), %rax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pn_calls_pn {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %pn_function:llvm<ptr> = g.global [@pn_function]
+    %1:state = g.call [calling_convention=21, function_type=llvm<"void ()">] %pn_function, %0
+    %r:llvm<i64> = g.add %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// pn_calls_pn:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	(%r12,%r13), %rax
+// 	movq	%rax, (%rsp)
+// 	callq	pn_function@PLT
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clobbers {
+  ^entry(%0:state):
+    %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("7e7b7262787d2c7e7b7231327d2c7e7b7231337d2c7e7b7231347d2c7e7b7231357d2c7e7b7262707d"), function_type=llvm<"void ()">, side_effects=true] %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// clobbers:
+// 	.cfi_startproc
+// 	movq	%rbp, %rax
+// 	.cfi_register %rbp, %rax
+// 	#APP
+// 	#NO_APP
+// 	movq	%rax, %rbp
+// 	.cfi_restore %rbp
+// 	retq
+// 	.cfi_endproc
+// ```
+func @c_tail_calls_pn {
+  ^entry(%0:state):
+    %pn_function:llvm<ptr> = g.global [@pn_function]
+    %1:state = g.call [calling_convention=21, function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %pn_function, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// c_tail_calls_pn:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %rbx, -48
+// 	callq	pn_function@PLT
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pn_tail_calls_c {
+  ^entry(%0:state):
+    %c_function:llvm<ptr> = g.global [@c_function]
+    %1:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %c_function, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// pn_tail_calls_c:
+// 	.cfi_startproc
+// 	jmp	c_function@PLT
+// 	.cfi_endproc
+// ```
+func @c_passes_many {
+  ^entry(%0:state, %x:llvm<i64>):
+    %pn_many:llvm<ptr> = g.global [@pn_many]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [6]
+    %7:llvm<i64> = g.iconst [7]
+    %8:llvm<i64> = g.iconst [8]
+    %9:llvm<i64> = g.iconst [9]
+    %10:llvm<i64> = g.iconst [10]
+    %11:llvm<i64> = g.iconst [11]
+    %12:llvm<i64> = g.iconst [12]
+    %13:llvm<i64> = g.iconst [13]
+    %r:llvm<i64>, %14:state = g.call [calling_convention=21, function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)">] %pn_many, %x, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %0
+    %s:llvm<i64> = g.add %r, %x
+    g.return
+    > ^exit %14, %s
+  ^exit(%15:state, %16:llvm<i64>):
+}
+// ```output
+// c_passes_many:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %rbx, -48
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movl	$12, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$13, %eax
+// 	movq	%rax, 8(%rsp)
+// 	movl	$1, %r13d
+// 	movl	$2, %r14d
+// 	movl	$3, %r15d
+// 	movq	%rdi, 16(%rsp)
+// 	movl	$4, %edi
+// 	movl	$5, %esi
+// 	movl	$6, %edx
+// 	movl	$7, %ecx
+// 	movl	$8, %r8d
+// 	movl	$9, %r9d
+// 	movl	$10, %r11d
+// 	movl	$11, %eax
+// 	movq	16(%rsp), %r12
+// 	callq	pn_many@PLT
+// 	addq	16(%rsp), %rax
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trap {
+  attributes uwtable
+  ^entry(%0:state, %a:llvm<i64>):
+    %use:llvm<ptr> = g.global [@use]
+    %1:state = g.call [function_type=llvm<"void (i64)">] %use, %a, %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+// ```output
+// trap:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%r12, %rdi
+// 	callq	use@PLT
+// 	ud2
+// 	.cfi_endproc
+// ```

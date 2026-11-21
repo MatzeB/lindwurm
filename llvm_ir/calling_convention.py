@@ -4,21 +4,27 @@ from __future__ import annotations
 # default. The ones with a keyword are listed here, any other is written
 # `cc <number>`.
 C = 0
+FAST = 8
+COLD = 9
+PRESERVE_MOST = 14
+PRESERVE_ALL = 15
+PRESERVE_NONE = 21
+X86_64_SYSV = 78
 
 CALLING_CONVENTION_KEYWORDS: dict[str, int] = {
     "ccc": C,
-    "fastcc": 8,
-    "coldcc": 9,
+    "fastcc": FAST,
+    "coldcc": COLD,
     "ghccc": 10,
     "anyregcc": 13,
-    "preserve_mostcc": 14,
-    "preserve_allcc": 15,
+    "preserve_mostcc": PRESERVE_MOST,
+    "preserve_allcc": PRESERVE_ALL,
     "swiftcc": 16,
     "cxx_fast_tlscc": 17,
     "tailcc": 18,
     "cfguard_checkcc": 19,
     "swifttailcc": 20,
-    "preserve_nonecc": 21,
+    "preserve_nonecc": PRESERVE_NONE,
     "x86_stdcallcc": 64,
     "x86_fastcallcc": 65,
     "arm_apcscc": 66,
@@ -31,7 +37,7 @@ CALLING_CONVENTION_KEYWORDS: dict[str, int] = {
     "spir_func": 75,
     "spir_kernel": 76,
     "intel_ocl_bicc": 77,
-    "x86_64_sysvcc": 78,
+    "x86_64_sysvcc": X86_64_SYSV,
     "win64cc": 79,
     "x86_vectorcallcc": 80,
     "x86_intrcc": 83,

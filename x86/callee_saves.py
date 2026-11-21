@@ -40,6 +40,14 @@ from .gen.registers import CLS_GR64, R_R12, R_R13, R_R14, R_R15, R_RBP, R_RBX
 PUSH_ORDER = (R_RBP, R_R15, R_R14, R_R13, R_R12, R_RBX)
 
 
+def saved_registers(function: MIFunction) -> frozenset[Register]:
+    """The registers of PUSH_ORDER that `function` keeps for its caller:
+    those its exit block takes back. C's convention keeps all of them,
+    preserve_none RBP alone, and passes arguments in R12 to R15."""
+    kept = {assigned_register(argument) for argument in function.exit().arguments}
+    return frozenset(register for register in PUSH_ORDER if register in kept)
+
+
 @dataclass(slots=True)
 class SpillSlot:
     """The spills filling a slot and the reloads reading it."""
@@ -131,9 +139,10 @@ def incoming_values(
             if source is not None:
                 users[source].append(value)
     result: dict[Register, set[Value]] = {}
+    saved = saved_registers(function)
     for argument in function.entry().arguments:
         register = assigned_register(argument)
-        if register not in PUSH_ORDER:
+        if register not in saved:
             continue
         # Every copy-like value starts in, whichever register it is in.
         members: set[Value] = set(inputs)

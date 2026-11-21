@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
 from math import gcd
@@ -122,6 +122,7 @@ from mir.arbitrary import (
     ArbitraryProperties,
     is_arbitrary,
     is_arbitrary_instance,
+    new_arbitrary,
 )
 from mir.block_address import constant_block_address_symbol
 from mir.dead_arguments import remove_unused_block_arguments
@@ -441,6 +442,8 @@ from ..gen.registers import (
     R_RBP,
     R_RCX,
     R_RDX,
+    R_RIP,
+    R_RSP,
     X86SubReg,
 )
 from ..generic_ops import (
@@ -1371,15 +1374,34 @@ def _vector_register_bits(policy: X86Policy) -> int:
     return 256 if X86Feature.FeatureAVX in policy.features else 128
 
 
+def _incoming_slot(ctx: X86ISel, location: int, size: int, align: int) -> StackObject:
+    """The incoming argument slot of `size` bytes at byte `location` of the
+    caller's stack arguments, one object for every access."""
+    key = (location, size)
+    slot = ctx.incoming_slots.get(key)
+    if slot is None:
+        slot = StackObject(size, align, incoming_offset=8 + location)
+        ctx.incoming_slots[key] = slot
+    return slot
+
+
+def _forwards_stack_arguments(function: MIFunction) -> bool:
+    """Whether a `musttail` call may store to the incoming arguments, as one
+    passing stack arguments does (`_isel_call()`)."""
+    return any(
+        operation.name is generic_ops.I_Call
+        and g.call_properties(operation).tail_kind is TailCallKind.MUSTTAIL
+        for block in function
+        for operation in block
+    )
+
+
 def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
     """Load an argument of `typ` from its incoming stack slot at the entry."""
     extended = typ is typ_x86_fp80
     vector = isinstance(typ, LLVMVectorType)
-    slot = StackObject(
-        16 if extended or vector else 8,
-        16 if extended or vector else 8,
-        incoming_offset=8 + location,
-    )
+    wide = extended or vector
+    slot = _incoming_slot(ctx, location, 16 if wide else 8, 16 if wide else 8)
     op = (
         _isel_fp80.opcodes.LOAD80
         if extended
@@ -1392,11 +1414,15 @@ def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
         else I_MOV64rm
     )
     operation = new_mi_operation(op, ctx.entry)
-    if ctx.policy.stack_argument_homes and not extended:
-        # Nothing writes the slot: no tail call passes stack arguments
-        # (_match_tail_call()), and only a memory argument's block has its
-        # address taken. So the load depends on the frame alone, like a
-        # reload, and may run anywhere and again.
+    if (
+        ctx.policy.stack_argument_homes
+        and not extended
+        and not _forwards_stack_arguments(ctx.source)
+    ):
+        # Nothing writes the slot: only a musttail call passes stack
+        # arguments (_match_tail_call()), and only a memory argument's block
+        # has its address taken. So the load depends on the frame alone,
+        # like a reload, and may run anywhere and again.
         add_state_op(operation, op.OP_state, frame_setup(ctx.function))
         add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
         add_state_res(operation, op.RES_state)
@@ -1409,6 +1435,22 @@ def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
     return add_reg_res(operation, op.RES_dst)
 
 
+# What a variadic call may pass in registers besides its named arguments:
+# the integer and vector argument registers, and in AL the count of the
+# vector ones. A musttail call forwarding variadic arguments passes on what
+# the function received in them.
+_VARIADIC_REGISTERS = (*GR_PARAMETER_REGS, *FP_PARAMETER_REGS, R_RAX)
+
+
+def _received_register(ctx: X86ISel, register: Register) -> Value:
+    """The entry's value of an argument register no named argument takes."""
+    value = ctx.received_registers.get(register)
+    if value is None:
+        value = ctx.entry.add_argument(FixedRegisterResult(register))
+        ctx.received_registers[register] = value
+    return value
+
+
 def _setup_function_arguments(ctx: X86ISel) -> None:
     """Capture incoming values before the body can overwrite their locations."""
     arguments = ctx.source.entry().arguments[1:]
@@ -1417,6 +1459,16 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
     )
     convention = ctx.calling_convention
     register_values = dict(zip(convention.arguments, ctx.arguments, strict=True))
+    if any(
+        operation.name is generic_ops.I_Call
+        and g.call_properties(operation).forwards_variadic_arguments
+        for block in ctx.source
+        for operation in block
+    ):
+        # What a musttail call forwards arrives with the named arguments.
+        for register in _VARIADIC_REGISTERS:
+            if register not in register_values:
+                _received_register(ctx, register)
     locations = iter(convention.argument_locations)
     if convention.return_pointer:
         location = next(locations)
@@ -1463,9 +1515,10 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             continue
         if isinstance(location, StackBlock):
             # The caller copied the memory there: its address is the value.
-            block_slot = StackObject(
-                location.size, location.align, incoming_offset=8 + location.offset
+            block_slot = _incoming_slot(
+                ctx, location.offset, location.size, location.align
             )
+            ctx.stack_arguments[llvm_arg] = location
             isel_map_value(ctx, llvm_arg, _stack_pointer(ctx, block_slot))
             continue
         if not isinstance(location, int):
@@ -1478,6 +1531,7 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                 argument.type = replace(source_type.register_constraint)
             isel_map_value(ctx, llvm_arg, argument)
             continue
+        ctx.stack_arguments[llvm_arg] = location
         isel_map_value(
             ctx, llvm_arg, _incoming_stack_value(ctx, location, g.value_type(llvm_arg))
         )
@@ -1518,7 +1572,7 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         if register in register_values:
             value = register_values[register]
         else:
-            value = ctx.entry.add_argument(FixedRegisterResult(register))
+            value = _received_register(ctx, register)
         op = I_MOV64mr if index < 6 else I_MOVUPSmr
         offset = index * 8 if index < 6 else 48 + (index - 6) * 16
         operation = new_mi_operation(op, ctx.entry)
@@ -1661,10 +1715,11 @@ def _repeat_move_quadwords(
 def _copy_byval(
     ctx: X86ISel,
     stack_access: _MemoryAccess,
-    pointer: Value,
+    pointer: Value | StackObject,
     location: StackBlock,
     area_pointer: Value | None,
     source_alignment: int,
+    destination_slot: StackObject | None = None,
 ) -> None:
     """Copy the memory a `byval` argument points to into its block of the
     outgoing arguments, in the call's state chain, as LLVM's
@@ -1672,18 +1727,23 @@ def _copy_byval(
     alignments, overlapping final chunks and store budget. If the plan
     exceeds that budget, `rep movsq` copies the quadwords and ordinary
     moves copy the tail. The outgoing block is private; overlapping tail
-    chunks do not imply overlapping source/destination ranges."""
+    chunks do not imply overlapping source/destination ranges.
+    `destination_slot` replaces the outgoing block, for a tail call's
+    temporary copy and the incoming block it fills (`_isel_call()`)."""
     if location.align > STACK_ALIGNMENT:
         # Dynamic call areas have no outgoing StackObject for frame layout
         # to validate. They have the same stack-alignment limit as static ones.
         raise ValueError("Byval stack alignment above 16 bytes is unsupported")
     source = pointer
-    if not g.is_selected(source, ctx.function):
+    if not isinstance(source, StackObject) and not g.is_selected(source, ctx.function):
         selected = _isel_value_now(ctx, source)
         assert selected is not None
         source = selected
-    if area_pointer is not None:
-        destination: Value | StackObject = area_pointer
+    if destination_slot is not None:
+        destination: Value | StackObject = destination_slot
+        base = 0
+    elif area_pointer is not None:
+        destination = area_pointer
         base = location.offset
     else:
         destination = StackObject(
@@ -1707,7 +1767,14 @@ def _copy_byval(
         offset = location.size & -8
         if offset:
             _repeat_move_quadwords(
-                ctx, stack_access, source, destination, base, offset // 8
+                ctx,
+                stack_access,
+                _stack_pointer(ctx, source)
+                if isinstance(source, StackObject)
+                else source,
+                destination,
+                base,
+                offset // 8,
             )
         chunks = plan_memory_accesses(
             location.size - offset,
@@ -2184,8 +2251,75 @@ def _call_convention(
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,
             vector_bits=_vector_register_bits(ctx.policy),
+            convention=g.call_properties(llvm_call).calling_convention,
         )
     )
+
+
+def _passed_in_place(
+    ctx: X86ISel,
+    llvm_call: Operation,
+    argument_index: int | None,
+    location: Register | int | StackBlock,
+) -> bool:
+    """Whether a tail call's stack argument is the caller's own incoming
+    one at the same place, which needs no store or copy: a `byval`
+    argument forwarded as such, or a scalar one."""
+    if isinstance(location, Register) or argument_index is None:
+        return False
+    argument = g.call_arguments(llvm_call)[argument_index]
+    if _isel_eh.abi_parts(g.value_type(argument)) is not None:
+        return False
+    return ctx.stack_arguments.get(argument) == location
+
+
+def _tail_byval_sources(
+    ctx: X86ISel,
+    llvm_call: Operation,
+    stack_access: _MemoryAccess,
+    arguments: Sequence[
+        tuple[Value, OperandConstraintType | None, LLVMType, int | None]
+    ],
+    convention: CallingConvention,
+) -> dict[int, StackObject]:
+    """Copy the memory of each `byval` argument a tail call does not pass on
+    in place to a temporary in the frame, before anything overwrites the
+    incoming arguments: the memory may be one of them, as when a call swaps
+    two. By the argument's position in `arguments`."""
+    temporaries: dict[int, StackObject] = {}
+    for position, ((argument, _, typ, argument_index), location) in enumerate(
+        zip(arguments, convention.argument_locations, strict=True)
+    ):
+        if (
+            not isinstance(location, StackBlock)
+            or typ is typ_x86_fp80
+            or isinstance(typ, LLVMVectorType)
+            or _passed_in_place(ctx, llvm_call, argument_index, location)
+        ):
+            continue
+        assert argument_index is not None
+        source = g.call_arguments(llvm_call)[argument_index]
+        if g.matches(source, generic_ops.I_Alloca) or isinstance(
+            g.payload(source), LLVMGlobalValue
+        ):
+            # An alloca or a global is no incoming argument: copied as is.
+            continue
+        memory = memory_arguments(
+            (call_argument_attributes(llvm_call, argument_index),), ctx.data_layout
+        )[0]
+        assert memory is not None
+        temporary = StackObject(location.size, min(location.align, STACK_ALIGNMENT))
+        _copy_byval(
+            ctx,
+            stack_access,
+            argument,
+            location,
+            None,
+            memory.source_alignment,
+            temporary,
+        )
+        temporaries[position] = temporary
+    return temporaries
 
 
 def _isel_call(
@@ -2207,6 +2341,9 @@ def _isel_call(
         if invoke or tail:
             raise _isel_inline_asm.InlineAsmError("inline asm as invoke or tail call")
         return _isel_inline_asm.select_inline_asm(ctx, llvm_call)
+    if not tail and g.call_properties(llvm_call).tail_kind is TailCallKind.MUSTTAIL:
+        # `_match_tail_call()` refuses with a reason what is in tail position.
+        raise ValueError("Unsupported musttail call: it is not in tail position")
     anchor = llvm_call
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
@@ -2303,16 +2440,24 @@ def _isel_call(
                     index - 1,
                 )
             )
-    for (argument, _, typ, argument_index), location in zip(
-        arguments, calling_convention.argument_locations, strict=True
+    # A tail call stores its stack arguments over the incoming ones, whose
+    # values the entry loaded, and copies byval memory from where it might
+    # itself be: from a temporary first (`_tail_byval_sources()`).
+    byval_sources = (
+        _tail_byval_sources(ctx, llvm_call, stack_access, arguments, calling_convention)
+        if tail
+        else {}
+    )
+    for position, ((argument, _, typ, argument_index), location) in enumerate(
+        zip(arguments, calling_convention.argument_locations, strict=True)
     ):
+        if tail and _passed_in_place(ctx, llvm_call, argument_index, location):
+            continue
         if isinstance(location, StackBlock) and typ is typ_x86_fp80:
-            if tail:
-                raise ValueError(
-                    "An fp80 stack argument cannot be forwarded by a tail call"
-                )
             slot = (
-                area_pointer
+                _incoming_slot(ctx, location.offset, location.size, location.align)
+                if tail
+                else area_pointer
                 if area_pointer is not None
                 else StackObject(
                     location.size, location.align, outgoing_offset=location.offset
@@ -2326,12 +2471,10 @@ def _isel_call(
             )
             continue
         if isinstance(location, StackBlock) and isinstance(typ, LLVMVectorType):
-            if tail:
-                raise ValueError(
-                    "A vector stack argument cannot be forwarded by a tail call"
-                )
             slot = (
-                area_pointer
+                _incoming_slot(ctx, location.offset, 16, 16)
+                if tail
+                else area_pointer
                 if area_pointer is not None
                 else StackObject(16, 16, outgoing_offset=location.offset)
             )
@@ -2342,9 +2485,27 @@ def _isel_call(
                 argument,
             )
             continue
+        if isinstance(location, StackBlock) and tail:
+            temporary = byval_sources.get(position)
+            assert argument_index is not None
+            memory = memory_arguments(
+                (call_argument_attributes(llvm_call, argument_index),),
+                ctx.data_layout,
+            )[0]
+            assert memory is not None
+            _copy_byval(
+                ctx,
+                stack_access,
+                argument if temporary is None else temporary,
+                location,
+                None,
+                memory.source_alignment
+                if temporary is None
+                else min(location.align, STACK_ALIGNMENT),
+                _incoming_slot(ctx, location.offset, location.size, location.align),
+            )
+            continue
         if isinstance(location, StackBlock):
-            if tail:
-                raise ValueError("A tail call cannot pass memory byval")
             assert argument_index is not None
             memory = memory_arguments(
                 (call_argument_attributes(llvm_call, argument_index),), ctx.data_layout
@@ -2362,11 +2523,13 @@ def _isel_call(
         if not isinstance(location, int):
             continue
         slot: Value | StackObject = (
-            area_pointer
+            _incoming_slot(ctx, location, 8, 8)
+            if tail
+            else area_pointer
             if area_pointer is not None
             else StackObject(8, 8, outgoing_offset=location)
         )
-        location = location if area_pointer is not None else 0
+        location = location if area_pointer is not None and not tail else 0
         # A narrow argument's upper bits are unspecified by the ABI.
         op = (
             I_MOVSSmr
@@ -2483,7 +2646,18 @@ def _isel_call(
         else:
             _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
 
-    if llvm_function_type.variable_arguments:
+    if tail and g.call_properties(llvm_call).forwards_variadic_arguments:
+        # The variadic arguments the function received stay where they are:
+        # in the registers the named ones leave, and AL counts them all.
+        named = set(calling_convention.arguments)
+        for register in _VARIADIC_REGISTERS:
+            if register not in named:
+                add_mi_operand(
+                    operation,
+                    FixedRegisterOperand(register),
+                    _received_register(ctx, register),
+                )
+    elif llvm_function_type.variable_arguments:
         # SysV AL counts vector registers used by all arguments, including
         # named parameters, not just the variadic part.
         count = sum(
@@ -3962,57 +4136,89 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     The block's last state must come from a call, or a call nothing waits
     for must compute the returned value (_last_call()). Pure
     instructions may stand anywhere, but a load, store, or trapping
-    operation after the call keeps an ordinary call/return. The current ABI
-    supports register arguments only;
-    return values must be forwarded unchanged, with matching types and no
-    other uses. Frame-dependent argument conventions need separate lowering.
-    Conservatively decline any function with an alloca,
-    because its storage must remain alive until the callee has returned.
+    operation after the call keeps an ordinary call/return. A call that
+    cannot jump stays one (`_tail_call_obstacle()`), except a `musttail`
+    call: that is an error, with the reason.
     """
-    function = ctx.source
-    if ctx.calling_convention.return_pointer or any(
-        register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
-        for register in ctx.calling_convention.return_values
-    ):
-        return None
     call = _last_call(ctx, llvm_return)
     if call is None:
         return None
+    obstacle = _tail_call_obstacle(ctx, llvm_return, call)
+    if obstacle is None:
+        return call
+    if g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL:
+        raise ValueError(f"Unsupported musttail call: {obstacle}")
+    return None
+
+
+def _tail_call_obstacle(
+    ctx: X86ISel, llvm_return: Operation, call: Operation
+) -> str | None:
+    """Why `call`, the last call before `llvm_return`, cannot be a tail jump;
+    None if it can.
+
+    Return values must be forwarded unchanged, with matching types and no
+    other uses, and the callee must keep the registers the caller's caller
+    expects kept. Arguments must be in registers, except for a `musttail`
+    call: its prototype matches the caller's, so its stack arguments take
+    the places of the incoming ones, and `_isel_call()` stores them there.
+    A plain or `tail` call declines any function with an alloca, because
+    its storage must remain alive until the callee has returned; the
+    `musttail` marker promises that the callee does not access it, as
+    `tail` does, and a byval copy of it is made before the epilogue.
+    """
+    function = ctx.source
+    properties = g.call_properties(call)
+    musttail = properties.tail_kind is TailCallKind.MUSTTAIL
+    if ctx.calling_convention.return_pointer:
+        return "the result is returned in memory"
+    if any(
+        register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
+        for register in ctx.calling_convention.return_values
+    ):
+        return "the result is returned on the x87 stack"
     # A plain call is eligible too, but `notail` forbids a jump, and
     # `"disable-tail-calls"` leaves only `musttail` calls jumps, as in llc.
-    tail_kind = g.call_properties(call).tail_kind
-    if tail_kind is TailCallKind.NOTAIL or (
-        not ctx.policy.tail_calls and tail_kind is not TailCallKind.MUSTTAIL
+    if properties.tail_kind is TailCallKind.NOTAIL or (
+        not ctx.policy.tail_calls and not musttail
     ):
-        return None
-    if any(
+        return "tail calls are disabled"
+    caller_type = cast(LLVMFunctionType, g.function_declaration(function).value_type)
+    if not musttail and (
+        caller_type.variable_arguments or properties.forwards_variadic_arguments
+    ):
+        return "the caller is variadic"
+    if not musttail and any(
         _isel_eh.scalar_parts(g.value_type(arg)) is not None
         or g.value_type(arg) is typ_x86_fp80
         for arg in g.call_arguments(call)
     ):
-        # An i128, struct or array passes as several parts, which the count
-        # of arguments below does not see: its stack placement needs a
-        # separate eligibility check.
-        return None
-    if (
-        len(g.call_arguments(call)) > len(GR_PARAMETER_REGS)
-        or cast(
-            LLVMFunctionType, g.function_declaration(function).value_type
-        ).variable_arguments
-    ):
-        return None
-    if [operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]]:
+        # An i128, struct or array passes as several parts; only a musttail
+        # call, whose prototype is the caller's, has them placed checked.
+        return "an argument passes in several parts"
+    returned = [
+        operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
+    ]
+    if returned:
+        undefined = (
+            musttail
+            and not g.data_uses(call)
+            and (
+                is_arbitrary_instance(returned[0])
+                or g.matches(returned[0], generic_ops.I_UndefValue)
+                or g.matches(returned[0], generic_ops.I_PoisonValue)
+            )
+        )
         if (
-            g.call_properties(call).function_type.return_type is llvm_typ_void
-            or g.value_block(llvm_return).outs[0].operands[1].value
-            is not g.result_value(call)
-            or len(g.data_uses(call)) != 1
-            or g.call_properties(call).function_type.return_type
-            != cast(
-                LLVMFunctionType, g.function_declaration(function).value_type
-            ).return_type
+            properties.function_type.return_type is llvm_typ_void
+            or not (
+                undefined
+                or (returned[0] is g.result_value(call) and len(g.data_uses(call)) == 1)
+            )
+            or properties.function_type.return_type != caller_type.return_type
         ):
-            return None
+            # A musttail call's `ret undef` returns the callee's result.
+            return "the call's result is not what the function returns"
         result_type = g.result_value(call).type
         result_constraint = (
             result_type.register_constraint
@@ -4031,27 +4237,47 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
             is not return_constraint.subregister_index
         ):
             # A tail jump cannot move the callee's result after it returns.
-            return None
-    elif g.call_properties(call).function_type.return_type is not llvm_typ_void:
-        return None
+            return "the callee returns the result elsewhere"
+    elif properties.function_type.return_type is not llvm_typ_void:
+        return "the call's result is not what the function returns"
+    caller_cc = g.function_declaration(function).calling_convention
+    convention = _call_convention(ctx, call, tail=True)
+    if convention.return_pointer:
+        return "the callee returns its result in memory"
+    if convention.clobbers & _callee_saved_units(ctx):
+        # A C function's caller expects RBX and R12 to R15 back, which a
+        # preserve_none callee need not keep.
+        return "the callee does not keep the registers the caller keeps"
     target = call.operands[0].value
-    if not isinstance(g.payload(target), LLVMGlobalValue):
-        caller_cc = g.function_declaration(function).calling_convention
-        if (
-            caller_cc not in (0, 8)
-            or g.call_properties(call).calling_convention != caller_cc
-        ):
-            return None
-        convention = _call_convention(ctx, call, tail=True)
-        if convention.return_pointer or convention.stack_end():
+    indirect = not isinstance(g.payload(target), LLVMGlobalValue)
+    if indirect and properties.calling_convention != caller_cc:
+        return "an indirect callee has another calling convention"
+    stack_end = convention.stack_end()
+    if stack_end:
+        if not musttail:
             # Reusing the caller's incoming argument slots needs separate
             # lowering; the ordinary outgoing area dies in the epilogue.
-            return None
-    if any(inst.name is generic_ops.I_Alloca for block in function for inst in block):
-        return None
-    unsupported_attributes = {"byval", "inalloca", "preallocated"}
+            return "arguments are passed on the stack"
+        if stack_end > ctx.calling_convention.stack_end():
+            return "the callee takes more stack arguments than the caller"
+        if ctx.function.has_property(DYNAMIC_STACK):
+            return "stack arguments in a function with a dynamic stack"
+    taken = set(convention.arguments)
+    if properties.forwards_variadic_arguments:
+        taken.update(_VARIADIC_REGISTERS)
+    if indirect and set(_TAIL_TARGET_REGISTERS) <= taken:
+        # The target needs a register no argument takes and no epilogue
+        # restores; llc runs out of registers here.
+        return "the arguments leave no register for an indirect target"
+    if not musttail and any(
+        inst.name is generic_ops.I_Alloca for block in function for inst in block
+    ):
+        return "the function has an alloca"
+    unsupported_attributes = {"inalloca", "preallocated"}
+    if not musttail:
+        unsupported_attributes.add("byval")
     attributes = [
-        *g.call_properties(call).argument_attributes,
+        *properties.argument_attributes,
         *(arg.attributes for arg in g.function_declaration(function).arguments),
     ]
     declaration = g.payload(target)
@@ -4060,7 +4286,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     if any(
         attr.name in unsupported_attributes for group in attributes for attr in group
     ):
-        return None
+        return "an argument is byval, inalloca or preallocated"
     # An sret call may be a tail call where it passes our own sret pointer:
     # the callee returns that pointer in RAX for us, as llc allows.
     call_sret = sret_index(
@@ -4071,8 +4297,23 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         or call_sret is None
         or g.call_arguments(call)[call_sret] is not ctx.sret_argument
     ):
-        return None
-    return call
+        return "the call does not pass on the function's own sret pointer"
+    return None
+
+
+# The registers of GR64_TC an indirect tail jump's target can be in.
+_TAIL_TARGET_REGISTERS = tuple(
+    register for register in CLS_GR64_TC.members if register not in (R_RIP, R_RSP)
+)
+
+
+def _callee_saved_units(ctx: X86ISel) -> int:
+    units = 0
+    for callee_saved in ctx.callee_saves:
+        register = assigned_register(callee_saved.entry)
+        if register is not None and register is not R_RSP:
+            units |= register.register_units
+    return units
 
 
 def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
@@ -4259,13 +4500,18 @@ def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:
 
 
 def _keep_callee_saves(ctx: X86ISel, trap: Operation) -> None:
-    """Give a TRAP_KEEP the caller's values of the callee-saved registers."""
+    """Give a TRAP_KEEP the caller's values of the callee-saved registers.
+    A register the convention does not save (preserve_none's RBX and R12 to
+    R15) reads an uncommitted ARBITRARY, which takes no register."""
     entries = {
         assigned_register(callee_saved.entry): callee_saved.entry
         for callee_saved in ctx.callee_saves
     }
     for register in PUSH_ORDER:
-        add_mi_operand(trap, RegisterClassOperand(CLS_GR64), entries[register])
+        value = entries.get(register)
+        if value is None:
+            value = new_arbitrary(trap.block, CLS_GR64)
+        add_mi_operand(trap, RegisterClassOperand(CLS_GR64), value)
 
 
 def _isel_int_constant(ctx: X86ISel, value: int, bits: int) -> Value:
@@ -8680,6 +8926,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         byval=memory_arguments(parameter_attributes, data_layout),
         returns_sret=sret is not None,
         vector_bits=_vector_register_bits(policy),
+        convention=declaration.calling_convention,
     )
     if not data_layout.little_endian or data_layout.pointer_size_bits() != 64:
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")

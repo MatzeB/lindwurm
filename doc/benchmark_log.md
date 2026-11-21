@@ -46,6 +46,20 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 06:30 UTC — calling conventions in the corpus; tail-call ceval.c (claude_2_preserve_none on ccc1b3db)
+
+No timing. The 13,948 clang 23 `.ll` modules in the shared bench state use
+no calling convention but C and `fastcc` (35,143 definitions, 2,726
+declarations, 179,989 calls and invokes) and no `musttail`: refusing the
+other conventions (doc/x86_isel.md, "Calls") turns no benchmark away.
+
+CPython 3.14.10's `Python/ceval.c` with `Py_TAIL_CALL_INTERP` set, from
+clang 23.1 `-O3` (hardening off): 231 `preserve_nonecc` handlers and 693
+`musttail` calls. llpc compiles all of it in 24 s, every `musttail` call a
+jump, and the assembly assembles: 254 indirect tail jumps, llc 23 `-O3`
+250; both keep the two calls from `_PyEval_EvalFrameDefault` into the
+handlers. The interpreter was not built or run.
+
 ## 2026-11-21 05:15 UTC — jemalloc PGO+ThinLTO (caf402f8)
 
 Frozen compiler `caf402f8b2c9330522ceb99d55ed4901e0be8772`, LLVM 23,

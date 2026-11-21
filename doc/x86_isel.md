@@ -2507,6 +2507,40 @@ this hook.
   clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
+- **Calling conventions** (`convention_rules()` in
+  x86/calling_convention.py): C, `fastcc` (which changes the ABI only under
+  `-tailcallopt`) and `x86_64_sysvcc` take the rules above. `coldcc`,
+  `preserve_mostcc` and `preserve_allcc` assign as C, but their callees
+  save more registers: calls of them are treated as C calls, which keeps
+  less in registers across them than it could, and a definition, whose
+  callers would rely on registers it changes, is refused. So is any other
+  convention (`ghccc`, `tailcc` with its callee-popped arguments, ...); a
+  convention is never silently taken for C.
+- **preserve_none** (`preserve_nonecc`, LLVM's `CC_X86_64_Preserve_None`),
+  which clang emits for tail-call interpreters: i32, i64 and pointer
+  arguments take `r12`, `r13`, `r14`, `r15`, `rdi`, `rsi`, `rdx`, `rcx`,
+  `r8`, `r9`, `r11` and `rax`, in that order: the registers C's callees
+  save come first, so a handler can call C functions without saving its
+  own arguments. Everything else falls through to C's rules, sharing the
+  registers taken: an `i8` or `i16` (and `i1`) promotes to i32 there and
+  takes the first of `rdi` ... `r9` still free, so that `(i8, i64)` passes
+  in `edi` and `r12`. An i128's words take a register each, or both a
+  16-byte stack block; one split between `rax` and the stack crashes llc
+  23 and is refused. Floating-point and vector arguments, byval memory
+  (on the stack, ahead of the register rules, as LLVM 23 has it; LLVM 21
+  still passed the pointer in a register), results and the hidden result
+  pointer (the first free integer register, `r12`) are as in C, as is the
+  `rax` of an `sret` function. The callee saves `rbp` alone
+  (`CSR_64_NoneRegs`): a definition's only callee-save values are RSP and
+  RBP, and a call clobbers RBX and R12 to R15 too
+  (`PRESERVE_NONE_CALL_CLOBBERS`), so a C function calling one saves them
+  in its prologue and spills what lives across the call, as llc does.
+  The registers a function saves for its caller are derived from its exit
+  block's arguments (`saved_registers()` in x86/callee_saves.py): push and
+  pop slots, unwind rows and `TRAP_KEEP` (whose other operands read an
+  uncommitted ARBITRARY) follow them, and the R12 to R15 a preserve_none
+  function receives arguments in are no caller's values. Variadic
+  preserve_none functions are refused.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`
   otherwise. Stack arguments are stored into the outgoing area before the
@@ -2534,8 +2568,9 @@ this hook.
   a bounded tail (`_repeat_move_quadwords()`), since a byval copy must be
   inline. Tail chunks may overlap within the private copy's byte range;
   different byval inputs may overlap each other. This does not permit
-  aliasing an outgoing argument block with its source. LLVM's CopyViaTemp
-  concerns tail-call argument shuffling; our byval calls are not tail calls.
+  aliasing an outgoing argument block with its source; a `musttail` call,
+  which stores its byval blocks over the incoming ones, copies through
+  temporaries where a source may be one of them (below).
   ABI stack alignments above sixteen still require unsupported stack
   realignment and are rejected. The callee's pointer is
   the address of its incoming block, which it may write. An `sret` pointer
@@ -2545,14 +2580,16 @@ this hook.
   function's own `sret` pointer on as the callee's: as in llc, it jumps, and
   the callee's RAX is the function's result. Other calls from functions
   with `sret` arguments, and calls passing `byval` memory, are not tail
-  calls; llc also jumps where an incoming `byval` block goes on unchanged
-  to the same stack position, which needs stack arguments in tail calls.
-- **Tail calls** (`_match_tail_call()`): a `ret` of a call's result
-  with at most six arguments, no allocas in the function, no byval-like
+  calls, unless `musttail`; llc also jumps where an incoming `byval` block
+  goes on unchanged to the same stack position.
+- **Tail calls** (`_match_tail_call()`, `_tail_call_obstacle()`): a `ret`
+  of a call's result whose arguments are all in registers (none in
+  several parts), with no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump
-  through the GOT under `-fno-plt`. An indirect call with matching supported
-  calling conventions and register-only ABI arguments becomes `jmp *reg`
-  or `jmp *mem`. The LLVM `tail` marker is not needed:
+  through the GOT under `-fno-plt`. The callee has to keep every register
+  the caller saves for its own caller: a preserve_none function may jump
+  to a C one, not the other way round. An indirect call with the caller's
+  calling convention becomes `jmp *reg` or `jmp *mem`. The LLVM `tail` marker is not needed:
   without allocas the callee cannot reach the frame it replaces. A `notail`
   call stays a call, and in a function with `"disable-tail-calls"="true"`
   every call but a `musttail` one does, as in llc's `LowerCall()`
@@ -2592,15 +2629,48 @@ this hook.
   their boundary around return duplication are unchanged.
 
   LLVM's `isEligibleForSiblingCallOpt` additionally handles incoming stack
-  arguments already at matching offsets, compatible preserved-register
-  masks across conventions, and some forwarded byval cases. We retain the
-  conservative register-only subset: an outgoing stack area cannot survive
-  our epilogue, even when the caller has enough incoming space. Byval,
-  inalloca, preallocated and frame-local arguments stay ordinary calls; sret
-  forwarding must pass the function's own sret pointer. General `musttail`
-  stack forwarding and variadic-caller forwarding require separate lowering;
-  the supported register-only `musttail` form still overrides disabled tail
-  optimization.
+  arguments already at matching offsets and some forwarded byval cases.
+  Calls other than `musttail` ones keep to the register-only subset: an
+  outgoing stack area cannot survive our epilogue, and only a `musttail`
+  call's prototype guarantees that its stack arguments fit the incoming
+  area. Byval, inalloca, preallocated and frame-local arguments stay
+  ordinary calls; sret forwarding must pass the function's own sret
+  pointer.
+- **`musttail`**: the call must jump, `"disable-tail-calls"` or not, and
+  what `_tail_call_obstacle()` finds in its way is an error naming it
+  (`Unsupported musttail call: ...`), as is a `musttail` call selection
+  meets anywhere but before its return; it never stays a call. The LLVM
+  verifier makes its prototype, convention and ABI attributes the
+  caller's, and the marker promises that the callee touches none of the
+  caller's allocas, so these lift the restrictions above:
+  - Stack arguments take the places of the incoming ones, as in llc's
+    LowerCall: the jump's stores write the caller's incoming slots, the
+    same `StackObject`s the entry loads read (`_incoming_slot()`), so the
+    loads stay in front of them on the state chain; a function with a
+    `musttail` call never uses `stack_argument_homes`, whose reloads could
+    follow the stores. An argument passed on in its own incoming slot, a
+    scalar or a byval block, is not stored again (`_passed_in_place()`).
+    The loads happen at the entry: a value lives in a register or the
+    frame from there, which can keep a fast path in the frame (see
+    TODO.md).
+  - byval memory is copied into the incoming block before the epilogue,
+    directly from an alloca or a global, otherwise through a temporary in
+    the frame, copied first (`_tail_byval_sources()`), since the source
+    may be an incoming block itself, as when a call swaps two.
+  - Allocas do not keep the call from jumping; a byval copy of one is
+    made before the epilogue frees it.
+  - A variadic caller forwarding its variadic arguments (`...` in the
+    call) hands on what it received: entry arguments for the integer and
+    vector argument registers the named arguments leave and for RAX (AL
+    counts the vector registers), operands of the jump in those
+    registers; stack ones stay where they are. Thunks get
+    `addq $8, %rdi; jmp target`, as from llc.
+
+  Refused: a result in memory or on the x87 stack, an sret pointer other
+  than the caller's, stack arguments in a function with a dynamic stack,
+  and an indirect target for which the arguments leave no register of
+  GR64_TC (all twelve of preserve_none's taken; llc runs out of registers
+  there).
 - **Small memory intrinsics**: generic MIR expansion handles constant-size,
   nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
   vector and scalar legalization, and `llvm.memcpy.inline`/`memset.inline`

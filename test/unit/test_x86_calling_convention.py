@@ -5,8 +5,15 @@ from __future__ import annotations
 
 import pytest
 
-from isel.calling_convention import StackBlock
+from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
+from llvm_ir.calling_convention import (
+    COLD,
+    FAST,
+    PRESERVE_MOST,
+    PRESERVE_NONE,
+    X86_64_SYSV,
+)
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
     ArrayType,
@@ -14,6 +21,7 @@ from llvm_ir.types import (
     IntegerType,
     PointerType,
     StructType,
+    Type,
     VectorType,
     typ_double,
     typ_float,
@@ -28,11 +36,20 @@ from x86.calling_convention import (
 from x86.gen.registers import (
     R_R8,
     R_R9,
+    R_R11,
+    R_R12,
+    R_R13,
+    R_R14,
+    R_R15,
     R_RAX,
+    R_RBP,
+    R_RBX,
     R_RCX,
     R_RDI,
     R_RDX,
     R_RSI,
+    R_RSP,
+    R_XMM0,
     R_XMM1,
     R_XMM2,
     R_YMM0,
@@ -223,3 +240,112 @@ def test_unsupported_wide_vector_boundaries_are_rejected(
         decide_calling_conv(
             FunctionType(typ_void, types, False), for_call=True, vector_bits=vector_bits
         )
+
+
+# preserve_none, as llc 23 -O2 assigns it (test/x86/calls/preserve_none.ll).
+PRESERVE_NONE_REGISTERS = [
+    R_R12,
+    R_R13,
+    R_R14,
+    R_R15,
+    R_RDI,
+    R_RSI,
+    R_RDX,
+    R_RCX,
+    R_R8,
+    R_R9,
+    R_R11,
+    R_RAX,
+]
+
+
+def _preserve_none(
+    *types: Type, result: Type = i64, for_call: bool = False
+) -> CallingConvention:
+    return decide_calling_conv(
+        FunctionType(result, types, False),
+        for_call=for_call,
+        convention=PRESERVE_NONE,
+    )
+
+
+def test_preserve_none_integers_take_its_twelve_registers_then_the_stack() -> None:
+    convention = _preserve_none(*(i64,) * 6, ptr, *(i32,) * 7)
+    assert convention.argument_locations == [*PRESERVE_NONE_REGISTERS, 0, 8]
+
+
+@pytest.mark.parametrize(
+    "types,locations",
+    [
+        # Narrower integers take C's registers: the first one still free.
+        ((IntegerType(8), IntegerType(16), i32, ptr), [R_RDI, R_RSI, R_R12, R_R13]),
+        (
+            (*(i64,) * 5, IntegerType(8), i64),
+            [*PRESERVE_NONE_REGISTERS[:5], R_RSI, R_RDX],
+        ),
+        (
+            (*(IntegerType(8),) * 7, i64),
+            [R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9, 0, R_R12],
+        ),
+        # An i128's words each take a register; on the stack, a 16-byte block.
+        ((i64, IntegerType(128)), [R_R12, R_R13, R_R14]),
+        ((*(i64,) * 13, IntegerType(128)), [*PRESERVE_NONE_REGISTERS, 0, 16, 24]),
+        # Floating point and vectors as C, the integers apart.
+        (
+            (typ_double, typ_float, VectorType(typ_float, 4), i64),
+            [R_XMM0, R_XMM1, R_XMM2, R_R12],
+        ),
+        ((StructType((i64, i64)), ArrayType(i32, 2)), [R_R12, R_R13, R_R14, R_R15]),
+    ],
+)
+def test_preserve_none_assignment(
+    types: tuple[Type, ...], locations: list[object]
+) -> None:
+    assert _preserve_none(*types).argument_locations == locations
+
+
+def test_preserve_none_hidden_result_pointer_takes_r12() -> None:
+    convention = _preserve_none(i64, result=StructType((i64,) * 4))
+    assert convention.return_pointer
+    assert convention.argument_locations == [R_R12, R_R13]
+    assert convention.return_values == [R_RAX]
+
+
+def test_preserve_none_saves_rbp_alone() -> None:
+    assert _preserve_none().callee_saves == [R_RSP, R_RBP]
+    clobbers = _preserve_none(for_call=True).clobbers
+    for register in (R_RBX, R_R12, R_R13, R_R14, R_R15, R_RAX, R_R11):
+        assert clobbers & register.register_units
+    for register in (R_RBP, R_RSP):
+        assert not clobbers & register.register_units
+
+
+def test_preserve_none_refuses_an_i128_split_between_rax_and_the_stack() -> None:
+    with pytest.raises(ValueError, match="split between RAX and the stack"):
+        _preserve_none(*(i64,) * 11, IntegerType(128))
+
+
+@pytest.mark.parametrize(
+    "convention,for_call,accepted",
+    [
+        (FAST, False, True),
+        (X86_64_SYSV, False, True),
+        (COLD, True, True),
+        (COLD, False, False),
+        (PRESERVE_MOST, False, False),
+        (10, True, False),  # ghccc
+        (18, False, False),  # tailcc pops its stack arguments
+    ],
+)
+def test_conventions_other_than_c(
+    convention: int, for_call: bool, accepted: bool
+) -> None:
+    function_type = FunctionType(i64, (i64,), False)
+    if accepted:
+        result = decide_calling_conv(
+            function_type, for_call=for_call, convention=convention
+        )
+        assert result.argument_locations == [R_RDI]
+    else:
+        with pytest.raises(ValueError, match="Unsupported calling convention"):
+            decide_calling_conv(function_type, for_call=for_call, convention=convention)
