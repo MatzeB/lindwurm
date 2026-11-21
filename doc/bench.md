@@ -897,15 +897,20 @@ Frozen compiler identities and results belong in `doc/benchmark_log.md`.
 WDLBench measures, as six fixed-work drivers: F14 hash tables, byte and
 integer hashes, CRC-32C/CRC-32, varints and GroupVarint, `folly::to<>`
 conversions with their exceptions, and IOBuf chains, cursors and queues.
-It is the first C++ external suite, and the first whose programs link
-prebuilt shared libraries. Its README has the pins, the units each program
-compiles and the reference regeneration.
+It is the first C++ external suite. Its README has the pins, the units each
+program compiles and the reference regeneration.
 
-- **What is compared.** Each program compiles its driver and the folly units
-  of its hot code; nixpkgs' prebuilt `libfolly.so` (GCC 15.3, glibc 2.42,
-  the runtime bench.py's clang++ links) and folly's dependencies provide the
-  rest, the same in every configuration. Instruction counts therefore include
-  that shared code unchanged on both sides.
+- **What is compared.** Each program compiles its driver and every folly
+  unit it runs, and `conv` also double-conversion's; no program links
+  `libfolly.so`. nixpkgs' folly gives only the headers (CMake's
+  `$<COMPILE_ONLY:Folly::folly_deps>`). What stays prebuilt is the C and
+  C++ runtime (glibc 2.42, GCC 15.3's libstdc++ and libgcc_s) and, for
+  `iobuf`, glog's CHECK failure path. Instruction counts include the shared
+  runtime code unchanged on both sides, and in `conv`, `f14` and `iobuf`
+  that is a fair share: glibc's `memcpy`, `memcmp`, `strncmp` and `malloc`
+  under `std::string`, F14's node and string tables and IOBuf's copies, and
+  the unwinder under `to<>`'s exceptions. compilerbench's
+  `scripts/dso_share.py` measures the share per workload and configuration.
 - **Linking.** The sources package keeps the link stanzas of CMake's
   `build.ninja`. Their `LINK_LIBRARIES` name the shared libraries by absolute
   store path with an `-Wl,-rpath`, which the harness passes through
@@ -932,7 +937,7 @@ compiles and the reference regeneration.
 
 ```sh
 python scripts/bench.py --external-flake folly=~/dev/compilerbench/dcperf/folly \
-  -c llpc -c llc --march native -e '' --profile --profiler dynamorio
+  -c llpc -c llc -c gcc --march native -e '' --profile --profiler dynamorio
 ```
 
 This suite is **explicit opt-in only**, outside default and full rounds.

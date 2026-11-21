@@ -46,6 +46,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 02:20 UTC — folly suite compiled from source, cycle shares (1814f9ef)
+
+llparse `1814f9ef` (main), compilerbench `claude_3_folly_source` `edbe5ba`:
+every folly unit the six programs run, and double-conversion for `conv`,
+compiled by each configuration; no program links `libfolly.so`.
+`--march native` on the i5-1340P, DynamoRIO Ir, llc and clang from LLVM
+23.1.0, gcc 15.3.0. 24/24 workloads pass with all three; llpc fails no
+unit. The counts are not comparable with earlier folly entries: before,
+DynamoRIO counted the prebuilt `libfolly.so`'s code the same on all sides.
+
+| family (test + train + ref + pgo-train) | llpc | llc | gcc |
+|---|---:|---:|---:|
+| checksum | 1.39G | 1.38G (0.99) | 1.33G (0.96) |
+| conv | 24.9G | 25.2G (1.01) | 24.8G (0.99) |
+| f14 | 14.4G | 14.8G (1.03) | 14.0G (0.97) |
+| hash | 17.0G | 16.4G (0.97) | 22.9G (1.35) |
+| iobuf | 12.1G | 12.2G (1.01) | 13.3G (1.09) |
+| varint | 7.96G | 8.09G (1.02) | 8.37G (1.05) |
+| total | 77.9G | 78.1G (1.00) | 84.6G (1.09) |
+
+Static instructions / (%rsp) accesses, llpc against llc: conv 22,526 /
+2,485 against 20,376 / 1,008; iobuf 15,005 / 2,275 against 13,362 / 1,044;
+f14 13,309 / 2,001 against 12,021 / 1,371.
+
+Cycles outside the code the configuration compiled (compilerbench
+`scripts/dso_share.py`, `perf record -e cycles:u` on CPU 4, kernel share
+from system time), in percent of each ref workload:
+
+| ref workload | llpc | llc | gcc | where |
+|---|---:|---:|---:|---|
+| checksum | 2.7 | 2.3 | 2.0 | kernel (start-up) |
+| conv | 19.3 | 19.5 | 14.5 | glibc `memmove` (string appends), Conv.cpp's `strncmp`, `malloc`; libgcc_s/libstdc++ unwinding `to<>`'s exceptions |
+| f14 | 25.4 | 24.2 | 23.9 | glibc `malloc`/`free` (node and string tables) |
+| hash | 0.9 | 0.8 | 0.5 | |
+| iobuf | 34.1 | 32.1 | 26.9 | glibc `memmove` (IOBuf copies), `memcmp` (driver checks), `malloc` |
+| varint | 5.2 | 4.5 | 4.7 | kernel (first-touch page faults) |
+
+Before the change (clang 21, x86-64-v2 builds), prebuilt double-conversion
+took 25 % of conv-ref, and varint-ref spent 41 % in the kernel and 15 % at
+kernel entries, faulting in per-round buffers that glibc unmapped: the
+drivers now keep freed memory (`mallopt`) and varint its buffers. The
+train workloads keep 10 to 13 % of kernel time in varint, which is short.
+Per kernel (clang 21): conv's `errors` 36 %, `format` 23 %, `parse` 20 %,
+`double` 9 %; f14's `node` 44.5 %, `string` 29 %, the others 5 to 15 %
+(kernel at start-up); iobuf's `frames` 62.5 %, `append` 24 %, `cursor` 18 %.
+
+llpc's iobuf-ref spends 9.7 to 11.0 % of its cycles in glibc's
+`_int_malloc` against llc's 4.3 to 4.9 % (three runs each), at the same
+share of sampled instructions (5.8 % and 5.4 %): the allocator does the same work but
+stalls more next to llpc's code.
+
 ## 2026-11-21 01:27 UTC — select weights on CMOVs and in cmov conversion (d4896652 on 05c4a84b)
 
 Base `05c4a84b`; "carry" `e2e202a2` (CMOVs keep their select's
