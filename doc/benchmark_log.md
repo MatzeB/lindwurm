@@ -46,6 +46,58 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-21 01:27 UTC — select weights on CMOVs and in cmov conversion (d4896652 on 05c4a84b)
+
+Base `05c4a84b`; "carry" `e2e202a2` (CMOVs keep their select's
+probabilities, cmov conversion's branch gets them); "new" `d4896652` (the
+conversion's cost model weighs by them). PGO+ThinLTO, llc LLVM 23.1.0.
+
+CMOVs before cmov conversion, by what they carry, and groups in innermost
+loops (`cg_test.py --stop-before=x86.cmov_conversion.x86_convert_cmovs`
+over every unit):
+
+| suite | CMOVs | own weights | estimate | none | converted | of them weighted | changed by `d4896652` |
+|---|---|---|---|---|---|---|---|
+| zstd | 1726 | 87 | 135 | 1504 | 0 | 0 | 0 |
+| zlib | 66 | 13 | 0 | 53 | 0 | 0 | 0 |
+| bzip2 | 135 | 37 | 0 | 98 | 0 | 0 | 0 |
+| xz | 581 | 370 | 3 | 208 | 0 | 0 | 0 |
+| cpython | 4058 | 1487 | 769 | 1802 | 9 | 1 | 0 |
+| openssl | 897 | 162 | 260 | 475 | 8 | 7 | 0 |
+| llvm-test-suite (126) | 315 | 121 | 22 | 172 | 18 | 6 | 6 |
+| PAQ8p | 238 | 60 | 30 | 148 | 19 | 9 | 1 |
+
+DynamoRIO counts, ratio to base:
+
+| suite | config | instructions | taken (jcc + jmp) |
+|---|---|---|---|
+| llvm-test-suite (126) | carry | 1.0000 | 1.0000 (assembly identical) |
+| | new | 1.0000 | 1.0000 (hash, hash2: +162 instructions, −42 taken in 5.3G) |
+| PAQ8p | carry | 1.0000 | 0.9875 (`ContextMap::mix1` −49.35M) |
+| | new | 1.0001 | 0.9876 (the 93/7 group converts: +6.6M instructions) |
+| cpython (26) | new | 1.0003 | 1.0001 |
+| openssl (22) | new | 1.0000 | 1.0000 |
+
+- cpython: only `list_sort_impl` differs in assembly (block order around
+  converted branches). pickle's +1.7% instructions are in
+  `save`/`PyMemoTable_Set` of the unchanged `_pickle` unit: the memo table
+  hashes object addresses.
+- openssl: `bn_add`, `bn_gcd`, `bn_mod` change their block order; counts
+  equal to the fourth decimal.
+
+PAQ8p train cycles, CPU 2, perf 7.2.9, `--offsets 4 --all-offsets -r 3`
+(min–max over the 12 runs):
+
+| config | cycles | ratio | range | branch misses |
+|---|---|---|---|---|
+| base | 44.10G | | 43.90–44.36G | 302.8M |
+| carry | 43.88G | 0.9949 of base | 43.76–44.04G | 297.0M |
+| new | 43.84G | 0.9992 of carry | 43.70–44.01G | 298.0M |
+| llc | 43.00G | 0.9750 of base | 42.91–43.04G | 248.4M |
+
+The ranges overlap: carry's half percent is at most the weighted
+branches' layout, and the 93/7 conversion is noise.
+
 ## 2026-11-20 17:55 UTC — profile odds only at branches with their own weights (a4af0ebf on 08d45895)
 
 Measured, not derived: a4af0ebf (entry count above 0, and 51%/68% only
