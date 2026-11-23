@@ -133,12 +133,12 @@ fn narrow(cx: &mut Context, value: ValueId, register_class: RegisterClass) {
 /// its allocatable registers at some point: a narrowed value keeps the class for its whole
 /// life, which the allocator cannot split, while a copy holds it for one instruction.
 ///
-/// `make_copy(context, before, value)` inserts a copy of `value` in front of `before` and
-/// returns it.
+/// `make_copy(context, before, value, class)` inserts a copy of `value` in front of `before`,
+/// for a register of `class`, and returns it.
 pub fn constrain_operand_classes(
     cx: &mut Context,
     function: &MIFunction,
-    make_copy: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
+    make_copy: &mut dyn FnMut(&mut Context, OperationId, ValueId, Option<RegisterClass>) -> ValueId,
     copy_register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,
     unallocatable_units: &RegisterUnits,
     min_registers: usize,
@@ -173,10 +173,9 @@ pub fn constrain_operand_classes(
                         }
                     }
                 }
-                let copy = make_copy(cx, operation, value);
-                let Type::Class(mut copy_type) = cx.value(copy).ty.clone() else { panic!("a register class copy") };
-                copy_type.class = register_class;
-                cx.set_value_type(copy, Type::Class(copy_type));
+                let copy = make_copy(cx, operation, value, Some(register_class));
+                let Type::Class(copy_type) = cx.value(copy).ty.clone() else { panic!("a register class copy") };
+                assert_eq!(copy_type.class, register_class);
                 cx.set_operand(operand, Some(copy));
                 let position = positions[&operation];
                 let ValueProducer::Operation(copy_operation) = cx.value(copy).owner else { panic!("a copy operation") };

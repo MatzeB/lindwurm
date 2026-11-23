@@ -45,7 +45,8 @@ use crate::x86::registers::{
     sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
 };
 
-use super::support::frame_setup;
+use super::class_constraints::subclass_of;
+use super::support::{frame_setup, operand_constraints, set_operand_constraint};
 use super::trap::fold_trap;
 
 /// A frame slot the allocator spills into: its index in `MIFunction::stack_objects`
@@ -143,6 +144,26 @@ pub struct CommutationInfo {
     pub kind: CommuteKind,
 }
 
+/// The parts of their values two swapped operands read go with the values: an operand reading
+/// the XMM register inside a YMM value (`x.vr256<sub_xmm>`) passes that view on to the position
+/// the value moves to, which would otherwise read an XMM value as a YMM one. A tie stays with
+/// its position.
+fn swap_views(cx: &mut Context, operation: OperationId, index0: usize, index1: usize) {
+    let constraints = operand_constraints(cx, operation);
+    let (Some(Type::Class(first)), Some(Type::Class(second))) = (&constraints[index0], &constraints[index1]) else {
+        return;
+    };
+    if (first.subregister, first.outer) == (second.subregister, second.outer) {
+        return;
+    }
+    let (mut first, mut second) = (*first, *second);
+    std::mem::swap(&mut first.class, &mut second.class);
+    std::mem::swap(&mut first.subregister, &mut second.subregister);
+    std::mem::swap(&mut first.outer, &mut second.outer);
+    set_operand_constraint(cx, operation, index0, Type::Class(first));
+    set_operand_constraint(cx, operation, index1, Type::Class(second));
+}
+
 impl CommutationInfo {
     /// Swap the two operands of `operation`, and do what `kind` asks besides.
     pub fn commute(&self, cx: &mut Context, operation: OperationId) {
@@ -152,6 +173,7 @@ impl CommutationInfo {
         let value1 = cx.operand(operand1).value;
         cx.set_operand(operand0, value1);
         cx.set_operand(operand1, value0);
+        swap_views(cx, operation, self.index0, self.index1);
         let opcode = opcode_of(cx, operation).expect("an x86 instruction");
         match self.kind {
             CommuteKind::Natural => {}
@@ -384,7 +406,23 @@ pub fn copy_cheaper(cx: &Context, value: ValueId) -> bool {
 /// A copy of `value` in front of `before`; a narrow value is copied with `movl`, which leaves
 /// the copy a narrow value too, and so is one with `narrow`, which is read as one
 /// (`narrow_reads()`).
-pub fn make_copy(cx: &mut Context, before: OperationId, value: ValueId, narrow: bool) -> ValueId {
+///
+/// `register_class` is the class the copy is for, None for the value's own. A smaller class of
+/// the same registers becomes the copy's. One of XMM registers takes a YMM value's low half
+/// (`copy_low_half()`): the move by the value's width would write a YMM register.
+pub fn make_copy(
+    cx: &mut Context,
+    before: OperationId,
+    value: ValueId,
+    narrow: bool,
+    register_class: Option<RegisterClass>,
+) -> ValueId {
+    if let Some(class) = register_class
+        && vector_bytes(cx, value) == 32
+        && class.members().all(|register| CLS_VR128X.contains(register))
+    {
+        return copy_low_half(cx, before, value, class);
+    }
     let extended = extended_class(cx, value);
     let opcode = if narrow || is_narrow(cx, value) {
         MOV32rr
@@ -405,7 +443,44 @@ pub fn make_copy(cx: &mut Context, before: OperationId, value: ValueId, narrow: 
         .build(cx)
         .expect("a register copy");
     widen_moved(cx, built.op, extended);
-    built.result("dst")
+    let result = built.result("dst");
+    if let Some(class) = register_class
+        && let Type::Class(mut constraint) = cx.value(result).ty.clone()
+        && class != constraint.class
+        && subclass_of(class, constraint.class)
+    {
+        constraint.class = class;
+        cx.set_value_type(result, Type::Class(constraint));
+    }
+    result
+}
+
+/// `vmovaps` of the XMM register inside the YMM register of `value` (`x.vr256<sub_xmm>`) into
+/// one of `register_class`, in front of `before`: the copy an operand of XMM registers reading a
+/// YMM value needs, which the scalar instructions reading a broadcast's low element tie or
+/// commute to.
+fn copy_low_half(cx: &mut Context, before: OperationId, value: ValueId, register_class: RegisterClass) -> ValueId {
+    let source_class = match cx.value(value).ty.clone() {
+        Type::Class(constraint) => constraint.class,
+        Type::Register(fixed) => {
+            if CLS_VR256.contains(fixed.register) { CLS_VR256 } else { CLS_VR256X }
+        }
+        other => panic!("a vector copy of {other:?}"),
+    };
+    let block = block_of(cx, before);
+    let built = MachineBuilder::new(VMOVAPSrr, block)
+        .before(before)
+        .reg("src", Input::Now(value))
+        .build(cx)
+        .expect("a register copy");
+    let mut source = ClassConstraint::new(source_class);
+    source.subregister = Some(sub_xmm);
+    set_operand_constraint(cx, built.op, 0, Type::Class(source));
+    let result = built.result("dst");
+    let Type::Class(mut constraint) = cx.value(result).ty.clone() else { panic!("a class result") };
+    constraint.class = register_class;
+    cx.set_value_type(result, Type::Class(constraint));
+    result
 }
 
 /// `xchg` of two general purpose registers in front of `before`: `first` comes out in the

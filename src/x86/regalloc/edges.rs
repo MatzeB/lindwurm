@@ -42,7 +42,7 @@ pub fn set_register(cx: &mut Context, value: ValueId, register: Register) {
 
 /// Copy `value` into `register` as a new value.
 pub fn emit_move(env: &mut Env, at: OperationId, value: ValueId, register: Register) -> ValueId {
-    let copy = duplicate_value(env, at, value);
+    let copy = duplicate_value(env, at, value, None);
     set_register(env.cx, copy, register);
     copy
 }

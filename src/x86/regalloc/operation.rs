@@ -81,7 +81,7 @@ pub fn try_preserve(
             state.preservation_points.insert(original, SpillPoint { block, after, value: current });
         }
     }
-    let saved = copy_value(env, state, current, before);
+    let saved = copy_value(env, state, current, before, None);
     env.ctx.origin.insert(saved, original);
     let old_register = state.register[&original];
     free_register(&env.ctx, state, current, old_register);
@@ -246,7 +246,7 @@ pub fn pin_fixed_and_tied(
                 fixed_units.insert(&expected_register.units());
                 continue;
             };
-            let copy = copy_value(env, state, current_value, operation);
+            let copy = copy_value(env, state, current_value, operation, None);
             if last_uses.contains(&operand) {
                 let remaining: Vec<OperandId> = operands
                     .iter()
@@ -403,6 +403,20 @@ pub fn pin_fixed_and_tied(
                 continue;
             }
 
+            let mut current_register = current_register;
+            if current_register.is_none() && narrower(env.cx, origin(&env.ctx, operand_value), Some(tied_constraint.class)) {
+                // The operand reads a part of the value, the XMM register inside a YMM one:
+                // restored whole first, it gives the tied register a copy of that part.
+                let original = origin(&env.ctx, operand_value);
+                let Type::Class(original_type) = env.cx.value(original).ty.clone() else { panic!("a class value") };
+                let wanted = reload_class(env.cx, &env.ctx, original, original_type.class);
+                let reload_register = take_register(env, state, wanted, operation, pinned, RegisterUnits::EMPTY, 0, None);
+                current_value = restore_value(env, state, original, operation, reload_register);
+                current_register = Some(reload_register);
+                env.cx.set_operand(operand, Some(current_value));
+                pinned.insert(current_value);
+            }
+
             // Grab new or desired_register register and copy into.
             let mut copy_to_register = None;
             if let Some(register) = desired
@@ -428,7 +442,7 @@ pub fn pin_fixed_and_tied(
                 continue;
             };
 
-            let copy = copy_value(env, state, current_value, operation);
+            let copy = copy_value(env, state, current_value, operation, Some(tied_constraint.class));
             if last_use && !shared.is_empty() {
                 // The value dies at the instruction, which still reads it through another
                 // operand, not at this copy.
@@ -438,6 +452,7 @@ pub fn pin_fixed_and_tied(
                 free_register(&env.ctx, state, current_value, current_register);
             }
             env.cx.set_operand(operand, Some(copy));
+            read_copy_whole(env.cx, operation, operand, copy);
             assign_register(env, state, copy, copy_to_register);
             last_uses.insert(operand);
             continue;
@@ -560,13 +575,33 @@ pub fn resolve_operands(
                 }
                 continue;
             };
+            let tied_result = results[tied_to];
+            let Type::Class(tied_constraint) = env.cx.value(tied_result).ty.clone() else {
+                panic!("a tied result in a register class")
+            };
+            let mut register = register;
+            if narrower(env.cx, origin(&env.ctx, operand_value), Some(tied_constraint.class)) {
+                // The operand reads a part of its value, the XMM register inside a YMM one: the
+                // tied result starts from a copy of that part.
+                let (value, copied) = copy_into_class(
+                    env,
+                    state,
+                    operation,
+                    operands,
+                    operand,
+                    current_value,
+                    register,
+                    tied_constraint.class,
+                    pinned,
+                    last_uses,
+                );
+                current_value = value;
+                register = copied;
+            }
             if last_uses.contains(&operand) {
                 free_register(&env.ctx, state, current_value, register);
             }
             // Immediate allocate register to tied result.
-            let tied_result = results[tied_to];
-            assert!(matches!(env.cx.value(tied_result).ty, Type::Class(_)));
-            // TODO (Python): deal with subregisters?
             assign_register(env, state, tied_result, register);
             pinned.insert(tied_result);
             continue;
@@ -805,6 +840,8 @@ pub fn allocate_operation(
     }
 
     pin_fixed_and_tied(env, state, operation, &operands, &results, &constraints, num_constraints, &mut pinned, last_uses);
+    // A commutation or a copy of part of a value changed the constraints in place.
+    let constraints = constraints_of(env.cx, operation);
     let early: Vec<ValueId> = results
         .iter()
         .copied()

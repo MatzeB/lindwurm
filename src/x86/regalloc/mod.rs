@@ -92,7 +92,7 @@ fn constrain(cx: &mut Context, function: &MIFunction, narrow: &std::collections:
     class_constraints::constrain_operand_classes(
         cx,
         function,
-        &mut |cx, before, value| hooks::make_copy(cx, before, value, narrow.contains(&value)),
+        &mut |cx, before, value, class| hooks::make_copy(cx, before, value, narrow.contains(&value), class),
         &|cx, v| hooks::copy_register_class(cx, v),
         units,
         4,

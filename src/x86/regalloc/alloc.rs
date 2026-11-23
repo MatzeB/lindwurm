@@ -289,9 +289,9 @@ fn spill_slot_bytes(cx: &Context, moves: &Moves, value: ValueId) -> u64 {
 }
 
 /// `make_copy` of the function's move hooks.
-pub fn make_copy(env: &mut Env, before: OperationId, value: ValueId) -> ValueId {
+pub fn make_copy(env: &mut Env, before: OperationId, value: ValueId, register_class: Option<RegisterClass>) -> ValueId {
     let narrow = env.ctx.moves.narrow.contains(&value);
-    hooks::make_copy(env.cx, before, value, narrow)
+    hooks::make_copy(env.cx, before, value, narrow, register_class)
 }
 
 /// `swap` of the function's move hooks: two narrow values swap narrow.
@@ -463,7 +463,7 @@ pub fn copy_into_class(
     last_uses: &mut OrderedSet<OperandId>,
 ) -> (ValueId, Register) {
     let target = take_register(env, state, register_class, operation, pinned, RegisterUnits::EMPTY, 0, None);
-    let copy = copy_value(env, state, value, operation);
+    let copy = copy_value(env, state, value, operation, Some(register_class));
     if last_uses.contains(&operand) {
         let remaining: Vec<OperandId> =
             operands.iter().copied().filter(|&o| o != operand && value_of_operand(env.cx, o) == value).collect();
@@ -475,6 +475,7 @@ pub fn copy_into_class(
         }
     }
     env.cx.set_operand(operand, Some(copy));
+    read_copy_whole(env.cx, operation, operand, copy);
     assign_register(env, state, copy, target);
     pinned.insert(copy);
     last_uses.insert(operand);
@@ -839,24 +840,73 @@ pub fn current_value(ctx: &RegAllocContext, state: &RegAllocState, value: ValueI
     state.current.get(&origin(ctx, value)).copied()
 }
 
-/// A new value with `value`'s contents in front of `before`: a copy, or the definition executed
-/// again where that is no dearer than a move (AS_CHEAP_AS_MOVE). Recomputing does not read the
-/// register the value is in, so that one need not survive until here, and the zeroing `xor` a
-/// tied `setcc` result starts from turns into one more `mov $0` rather than a `mov` from another
-/// register.
-pub fn duplicate_value(env: &mut Env, before: OperationId, value: ValueId) -> ValueId {
+/// A new value with `value`'s contents in front of `before`, for a register of `register_class`
+/// (`make_copy`): a copy, or the definition executed again where that is no dearer than a move
+/// (AS_CHEAP_AS_MOVE). Recomputing does not read the register the value is in, so that one need
+/// not survive until here, and the zeroing `xor` a tied `setcc` result starts from turns into one
+/// more `mov $0` rather than a `mov` from another register. A class of smaller registers takes a
+/// copy of the part they hold: the definition would write all of the value.
+pub fn duplicate_value(
+    env: &mut Env,
+    before: OperationId,
+    value: ValueId,
+    register_class: Option<RegisterClass>,
+) -> ValueId {
     let original = origin(&env.ctx, value);
     if let Some(owner) = owner_of(env.cx, original)
         && env.cx.has_trait(owner, &Trait::AsCheapAsMove)
         && is_rematerializable(env.cx, original)
+        && !narrower(env.cx, original, register_class)
     {
         return hooks::rematerialize(env.cx, before, original);
     }
-    make_copy(env, before, value)
+    make_copy(env, before, value, register_class)
 }
 
-pub fn copy_value(env: &mut Env, state: &mut RegAllocState, value: ValueId, insert_before: OperationId) -> ValueId {
-    let copy = duplicate_value(env, insert_before, value);
+/// Whether the registers of `register_class` are smaller than those of `value`'s class, and hold
+/// only a part of it.
+pub fn narrower(cx: &Context, value: ValueId, register_class: Option<RegisterClass>) -> bool {
+    match (register_class, &cx.value(value).ty) {
+        (Some(class), Type::Class(constraint)) => class_units(class) < class_units(constraint.class),
+        _ => false,
+    }
+}
+
+/// How many register units a register of `register_class` has: a YMM register those of the XMM
+/// register inside it and more.
+fn class_units(register_class: RegisterClass) -> u32 {
+    static UNITS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    let units = UNITS.get_or_init(|| {
+        (0..crate::x86::registers::CLASS_COUNT)
+            .map(|i| {
+                RegisterClass(i as u16).members().map(|register| register.units().iter_units().count() as u32).max().unwrap_or(0)
+            })
+            .collect()
+    });
+    units[usize::from(register_class.0)]
+}
+
+/// Let `operand` of `operation`, which read a part of a value, read all of `copy` where that
+/// holds just the part (a copy into a class of smaller registers, `make_copy`).
+pub fn read_copy_whole(cx: &mut Context, operation: OperationId, operand: OperandId, copy: ValueId) {
+    let number = cx.operand(operand).number;
+    let Some(Type::Class(mut constraint)) = super::support::operand_constraints(cx, operation)[number].clone() else { return };
+    let Type::Class(copy_type) = &cx.value(copy).ty else { return };
+    if constraint.subregister.is_some() && class_units(copy_type.class) < class_units(constraint.class) {
+        constraint.class = copy_type.class;
+        constraint.subregister = None;
+        super::support::set_operand_constraint(cx, operation, number, Type::Class(constraint));
+    }
+}
+
+pub fn copy_value(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    value: ValueId,
+    insert_before: OperationId,
+    register_class: Option<RegisterClass>,
+) -> ValueId {
+    let copy = duplicate_value(env, insert_before, value, register_class);
     state.instructions_inserted = true;
     copy
 }

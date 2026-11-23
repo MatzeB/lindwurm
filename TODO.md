@@ -3,7 +3,7 @@
 ## Python reference pin
 
 `python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
-against (`git submodule status`). Currently `21e63d2f` (Python main of 2026-11-02): the whole-pipeline
+against (`git submodule status`). Currently `1714fa6d` (Python main of 2026-11-01): the whole-pipeline
 assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on
 all 512 corpus files (the 2 errors are inputs real LLVM rejects too). Python changed behaviour after it
 (allocator spill placement from `55dbeb56`, 11-02 evening, on); moving the pin forward shows what is left
