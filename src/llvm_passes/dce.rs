@@ -55,7 +55,7 @@ impl LiveInstructions {
                     // A debug record keeps nothing alive.
                     OperandOwner::DebugRecord(_) => {}
                     _ => {
-                        let all = live_marks(module, self.function)?;
+                        let all = live_marks(module, self.function, Removable::Any)?;
                         let answer = all.contains(id.creation_index());
                         let _ = self.all.set(all);
                         return Ok(answer);
@@ -110,9 +110,55 @@ enum Reference {
 /// cycles. The input and completed output undergo module verification.
 pub fn eliminate_dead_code(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
     crate::llvm_passes::verify_between_passes(module)?;
-    let removed = eliminate_dead_code_impl(module, function)?;
+    let removed = eliminate_dead_code_impl(module, function, Removable::Any)?;
     crate::llvm_passes::verify_between_passes(module)?;
     Ok(removed)
+}
+
+/// Dead code elimination as Python's strength reduction does it (`_delete_dead`,
+/// `_REMOVABLE`): arithmetic, casts, address computations, compares, selects and phis go; a
+/// call that became unused stays, also a pure one such as `llvm.smax`.
+pub(super) fn eliminate_dead_lsr_code(
+    module: &mut Module,
+    function: FunctionId,
+) -> Result<usize, IrError> {
+    crate::llvm_passes::verify_between_passes(module)?;
+    let removed = eliminate_dead_code_impl(module, function, Removable::AsStrengthReduction)?;
+    crate::llvm_passes::verify_between_passes(module)?;
+    Ok(removed)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Removable {
+    /// Whatever has no effect.
+    Any,
+    /// Only what Python's strength reduction removes.
+    AsStrengthReduction,
+}
+
+fn strength_reduction_removes(opcode: &crate::llvm_ir::Opcode) -> bool {
+    use crate::llvm_ir::Opcode::*;
+    matches!(
+        opcode,
+        Add | Sub
+            | Mul
+            | Shl
+            | LShr
+            | AShr
+            | And
+            | Or
+            | Xor
+            | UDiv
+            | Trunc
+            | SExt
+            | ZExt
+            | PtrToInt
+            | BitCast
+            | GetElementPtr
+            | ICmp
+            | Phi
+            | Select
+    )
 }
 
 /// Eliminate dead code throughout a module with one verification at each
@@ -122,7 +168,7 @@ pub fn eliminate_dead_code_in_module(module: &mut Module) -> Result<usize, IrErr
     let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
     let mut removed = 0;
     for function in functions {
-        removed += eliminate_dead_code_impl(module, function)?;
+        removed += eliminate_dead_code_impl(module, function, Removable::Any)?;
     }
     crate::llvm_passes::verify_between_passes(module)?;
     Ok(removed)
@@ -143,7 +189,11 @@ pub(super) fn live_instructions(
 }
 
 /// The instructions of `function` that its roots reach: every live instruction is marked.
-fn live_marks(module: &Module, function: FunctionId) -> Result<Marks, IrError> {
+fn live_marks(
+    module: &Module,
+    function: FunctionId,
+    removable: Removable,
+) -> Result<Marks, IrError> {
     let data = module.function(function)?;
     if data.declaration {
         return Ok(Marks::default());
@@ -154,7 +204,10 @@ fn live_marks(module: &Module, function: FunctionId) -> Result<Marks, IrError> {
     }
     for &block in data.blocks() {
         for &id in module.block(block)?.instructions() {
-            if !module.instruction_is_removable_if_unused(id)? {
+            if !module.instruction_is_removable_if_unused(id)?
+                || (removable == Removable::AsStrengthReduction
+                    && !strength_reduction_removes(&module.instruction(id)?.opcode))
+            {
                 work.push(Reference::Instruction(id));
             }
         }
@@ -229,8 +282,12 @@ fn live_marks(module: &Module, function: FunctionId) -> Result<Marks, IrError> {
     Ok(live)
 }
 
-fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
-    let live = live_marks(module, function)?;
+fn eliminate_dead_code_impl(
+    module: &mut Module,
+    function: FunctionId,
+    removable: Removable,
+) -> Result<usize, IrError> {
+    let live = live_marks(module, function, removable)?;
     let mut dead = Vec::new();
     for &block in module.function(function)?.blocks() {
         dead.extend(

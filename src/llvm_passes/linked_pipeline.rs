@@ -2,9 +2,9 @@
 use super::{
     CongruentIvReport, ExitConditionPreparation, ExitValueReport, GepPreparationError,
     IncrementPlacementReport, LsrSolutionReport, ShadowInduction, SolutionOutcome,
-    StrengthReduceError, eliminate_dead_code, form_lcssa,
-    linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps, place_lsr_increments,
-    prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
+    StrengthReduceError, form_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop,
+    lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
+    reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
     reduce_simple_countdown_in_loop, remove_trivial_phis, replace_congruent_ivs,
     rewrite_lsr_exit_values, simplify_loop,
 };
@@ -209,7 +209,7 @@ pub fn run_lsr_pipeline(
                     congruent.merged_phis += merged;
                     congruent.moved_increments += moved;
                     let function = module.block(entry.header)?.parent;
-                    let removed = eliminate_dead_code(module, function)?;
+                    let removed = super::dce::eliminate_dead_lsr_code(module, function)?;
                     if let Some(solution) = &mut entry.formula_solution {
                         solution.removed_instructions += removed;
                     }
@@ -250,7 +250,8 @@ pub fn run_lsr_pipeline(
         }
     }
     if !report.enclosing_congruent_ivs.is_empty() {
-        report.enclosing_removed_instructions = eliminate_dead_code(module, function)?;
+        report.enclosing_removed_instructions =
+            super::dce::eliminate_dead_lsr_code(module, function)?;
     }
     crate::llvm_passes::verify_between_passes(module)?;
     Ok(report)
@@ -340,7 +341,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
                 .as_ref()
                 .is_some_and(ExitValueReport::changed)
         {
-            let removed = eliminate_dead_code(module, function)?;
+            let removed = super::dce::eliminate_dead_lsr_code(module, function)?;
             if let Some(solution) = &mut entry.formula_solution {
                 solution.removed_instructions = removed;
             }

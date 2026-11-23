@@ -1,10 +1,7 @@
 //! General formula selection/application for a prepared native loop.
-use super::{
-    eliminate_dead_code,
-    lsr_expand::{
-        ApplicationError, ApplicationPlan, ChainExpansionError, ChainExpansionPlan,
-        ExpansionInputs, ExpressionExpander,
-    },
+use super::lsr_expand::{
+    ApplicationError, ApplicationPlan, ChainExpansionError, ChainExpansionPlan, ExpansionInputs,
+    ExpressionExpander,
 };
 use crate::llvm_analysis::{
     iv_users::collect_counter_uses,
@@ -114,7 +111,7 @@ pub fn apply_lsr_solution_in_loop(
         materialize_lsr_solution_in_loop(module, header, layout, policy, options, None)?;
     if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
         let function = module.block(header)?.parent;
-        report.removed_instructions = eliminate_dead_code(module, function)?;
+        report.removed_instructions = super::dce::eliminate_dead_lsr_code(module, function)?;
     }
     Ok(report)
 }
