@@ -145,16 +145,9 @@ impl Selector<'_> {
                     .any(|names| {
                         names.iter().any(|a| {
                             let text = format!("{a:?}");
-                            [
-                                "inalloca",
-                                "preallocated",
-                                "byref",
-                                "inreg",
-                                "nest",
-                                "returned",
-                            ]
-                            .iter()
-                            .any(|bad| text.contains(bad))
+                            ["inalloca", "preallocated", "byref", "inreg", "nest"]
+                                .iter()
+                                .any(|bad| text.contains(bad))
                         })
                     })
                 {
@@ -166,7 +159,7 @@ impl Selector<'_> {
                     .iter()
                     .map(|&a| matchers::value_type(self.cx, a))
                     .collect();
-                let (byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
+                let (mut byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
                     Some(name) => super::memory_arguments::declared_memory_arguments(
                         self.data,
                         &self.layout,
@@ -176,19 +169,24 @@ impl Selector<'_> {
                     .unwrap_or_default(),
                     None => (Vec::new(), None),
                 };
+                // Python reads a parameter's `byval` from the call's attributes and the declared
+                // function's together.
+                byval.resize(types.len(), None);
+                for (index, slot) in byval.iter_mut().enumerate() {
+                    if slot.is_none()
+                        && let Some(attributes) = view.argument_attributes.get(index)
+                    {
+                        *slot = super::memory_arguments::call_site_memory_argument(
+                            attributes,
+                            &self.layout,
+                        )?;
+                    }
+                }
                 let call_sret = declared_sret.is_some()
                     || view
                         .argument_attributes
                         .iter()
                         .any(|a| format!("{a:?}").contains("sret"));
-                if byval.iter().all(Option::is_none)
-                    && view
-                        .argument_attributes
-                        .iter()
-                        .any(|a| format!("{a:?}").contains("byval"))
-                {
-                    return Err("this call's calling convention is not planned yet (byval of an undeclared callee)".into());
-                }
                 crate::x86::abi::decide_calling_conv_full(
                     &result,
                     &types,

@@ -92,6 +92,56 @@ pub fn memory_argument(
     Ok(Some((size.max(1) as i64, align.max(8) as i64)))
 }
 
+/// The memory a `byval` argument written at a call passes (size, alignment), from the call's own
+/// attributes, as [`memory_argument`] does from a declaration's: the type's allocation size, at
+/// least 8 bytes aligned, or more as its `align` asks, else the type's ABI alignment.
+pub fn call_site_memory_argument(
+    attributes: &[crate::mir::DataValue],
+    layout: &crate::llvm_ir::DataLayout,
+) -> Result<Option<(i64, i64)>> {
+    use crate::mir::{DataValue, Type as MirType};
+    let field = |fields: &[(String, DataValue)], name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, v)| v.clone())
+    };
+    let (mut byval, mut align) = (None, None);
+    for attribute in attributes {
+        let DataValue::Constructor(_, fields) = attribute else {
+            continue;
+        };
+        match field(fields, "name") {
+            Some(DataValue::String(name)) if name == "byval" => {
+                let Some(DataValue::Type(MirType::Llvm(text))) = field(fields, "argument") else {
+                    return Err("byval without a type".into());
+                };
+                byval = Some(text);
+            }
+            Some(DataValue::String(name)) if name == "align" => {
+                if let Some(DataValue::Number(n)) = field(fields, "argument") {
+                    align = n.parse::<u64>().ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(text) = byval else {
+        return Ok(None);
+    };
+    let ty = crate::mir::LlvmType::from_mir_text(&text);
+    let ty = ty
+        .resolved()
+        .to_llvm()
+        .ok_or("a byval type the layout cannot size")?;
+    let align = match align {
+        Some(a) => a,
+        None => layout.abi_alignment(&ty).map_err(|e| e.to_string())?,
+    };
+    let size = layout.alloc_size(&ty).map_err(|e| e.to_string())?;
+    Ok(Some((size.max(1) as i64, align.max(8) as i64)))
+}
+
 impl Selector<'_> {
     /// Copy the memory a `byval` argument points to into its block of the outgoing arguments, in
     /// the call's state chain, as LLVM's CreateCopyOfByValArgument does. Blocks of up to 32 bytes

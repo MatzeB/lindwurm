@@ -95,3 +95,11 @@ fn vector_members_of_a_returned_struct_are_extracted_like_scalar_ones() {
         "x86_select_vector_struct_return.mi",
     );
 }
+
+#[test]
+fn byval_arguments_of_an_indirect_call_come_from_the_call_site() {
+    golden(
+        "x86_select_byval_indirect.ll",
+        "x86_select_byval_indirect.mi",
+    );
+}
