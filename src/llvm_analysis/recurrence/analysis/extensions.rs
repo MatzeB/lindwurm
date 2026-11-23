@@ -166,11 +166,13 @@ impl LoopRecurrences<'_> {
         if narrow.base.is_some() || self.has_variant_terms(read.header, narrow)? {
             return Ok(None);
         }
+        self.entry_guards(read.header)?;
+        let counts = self.counts_for(&narrow.start, extension.signed)?;
         let guards = &self.range_guards[&read.header];
         if narrow.has_zero_step() {
             let proven = self
                 .expressions
-                .range_with(&narrow.start, extension.signed, guards, &self.range_counts)?
+                .range_with(&narrow.start, extension.signed, guards, &counts)?
                 .is_some();
             // A whole-form extension is exact even if invariant arithmetic
             // wraps. Opening a recurrence requires the separate range proof.
@@ -198,15 +200,13 @@ impl LoopRecurrences<'_> {
         if !self.local(read.header, read.value)? || !narrow.step.is_constant() {
             return Ok(None);
         }
-        let Some(Some(count)) = self.range_counts.get(&read.header) else {
+        let Some(count) = self.count_of(read.header)? else {
             return Ok(None);
         };
-        let Some(start) = self.expressions.range_with(
-            &narrow.start,
-            extension.signed,
-            guards,
-            &self.range_counts,
-        )?
+        let guards = &self.range_guards[&read.header];
+        let Some(start) =
+            self.expressions
+                .range_with(&narrow.start, extension.signed, guards, &counts)?
         else {
             return Ok(None);
         };
@@ -215,8 +215,8 @@ impl LoopRecurrences<'_> {
             return Ok(None);
         }
         let span = ValueRange {
-            low: start.low.clone().min(&start.low + &step * count),
-            high: start.high.clone().max(&start.high + &step * count),
+            low: start.low.clone().min(&start.low + &step * &count),
+            high: start.high.clone().max(&start.high + &step * &count),
         };
         if !span.fits(narrow.start.bits, extension.signed) {
             return Ok(None);
@@ -246,12 +246,11 @@ impl LoopRecurrences<'_> {
                 step,
             } = self.expressions.term(*term)?.clone()
         {
-            let known_step = self.expressions.range_with(
-                &step,
-                true,
-                &self.range_guards[&header],
-                &self.range_counts,
-            )?;
+            self.entry_guards(header)?;
+            let counts = self.counts_for(&step, true)?;
+            let known_step =
+                self.expressions
+                    .range_with(&step, true, &self.range_guards[&header], &counts)?;
             if known_step.is_some_and(|range| extension.signed || range.low >= BigInt::zero()) {
                 let start = self.extend_proven(&start, extension, header)?;
                 let step = self.extend_proven(

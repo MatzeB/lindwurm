@@ -108,6 +108,10 @@ impl LoopInfo<'_> {
             .get(&header)
             .map(|&index| &self.data.loops[index]))
     }
+    /// The place of a loop in [`LoopInfo::loops`].
+    pub fn loop_index(&self, header: BlockId) -> Option<usize> {
+        self.data.headers.get(&header).copied()
+    }
     pub fn innermost_loop(&self, block: BlockId) -> Result<Option<&Loop>, IrError> {
         self.check_block(block)?;
         Ok(self

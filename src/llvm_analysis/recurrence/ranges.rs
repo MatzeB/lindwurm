@@ -2,6 +2,7 @@
 use super::*;
 use crate::llvm_ir::{InstructionId, Opcode, ValueKind};
 use num_traits::ToPrimitive;
+use std::collections::HashSet;
 
 /// Inclusive bounds in the requested signed/unsigned interpretation. None from
 /// a range query means no nonwrapping interval was established, never an empty
@@ -110,6 +111,32 @@ impl RecurrenceExpressions<'_> {
         signed: bool,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.range_with(value, signed, &Guards::new(), &Counts::new())
+    }
+    /// The loops whose backedge counts [`Self::range_with`] asks for with `value`: those of the
+    /// recurrences its walk meets, each once, an outer recurrence before those of its start
+    /// and step.
+    pub(super) fn range_recurrence_headers(
+        &self,
+        value: &Linear,
+        signed: bool,
+    ) -> Result<Vec<BlockId>, RecurrenceError> {
+        self.check(value)?;
+        let mut pending = vec![Key::form(value, signed)];
+        let mut seen = HashSet::new();
+        let mut headers = Vec::new();
+        while let Some(key) = pending.pop() {
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            if let Node::Term(term) = &key.node
+                && let Term::Recurrence { header, .. } = self.term(*term)?
+                && !headers.contains(header)
+            {
+                headers.push(*header);
+            }
+            pending.extend(self.range_dependencies(&key)?.into_iter().rev());
+        }
+        Ok(headers)
     }
     pub(super) fn range_with(
         &self,

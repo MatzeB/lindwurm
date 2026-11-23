@@ -195,8 +195,7 @@ impl LoopRecurrences<'_> {
         header: BlockId,
     ) -> Result<Option<BigInt>, RecurrenceError> {
         self.check_header(header)?;
-        self.prepare_ranges()?;
-        Ok(self.range_counts[&header].clone())
+        self.count_of(header)
     }
     /// Bounds in this loop's entry-guard context, including enclosing-loop
     /// recurrences for which a nonwrapping backedge bound was established.
@@ -208,13 +207,10 @@ impl LoopRecurrences<'_> {
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.check_header(header)?;
         self.linear_varies(header, value)?; // Includes ownership/function checks.
-        self.prepare_ranges()?;
-        self.expressions.range_with(
-            value,
-            signed,
-            &self.range_guards[&header],
-            &self.range_counts,
-        )
+        self.entry_guards(header)?;
+        let counts = self.counts_for(value, signed)?;
+        self.expressions
+            .range_with(value, signed, &self.range_guards[&header], &counts)
     }
     /// Bounds without this loop's entry guards, retaining proven enclosing-loop
     /// counts. Useful when a reusable register must not depend on a use's guard.
@@ -226,9 +222,9 @@ impl LoopRecurrences<'_> {
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.check_header(header)?;
         self.linear_varies(header, value)?;
-        self.prepare_ranges()?;
+        let counts = self.counts_for(value, signed)?;
         self.expressions
-            .range_with(value, signed, &Guards::new(), &self.range_counts)
+            .range_with(value, signed, &Guards::new(), &counts)
     }
     /// A nonwrapping interval for a complete scalar expression across this
     /// loop, including `extra_iterations` beyond its maximum backedge count.
@@ -274,59 +270,92 @@ impl LoopRecurrences<'_> {
         range.high += last.high.max(BigInt::from(0));
         Ok(range.fits(bits, signed).then_some(range))
     }
-    pub(super) fn prepare_ranges(&mut self) -> Result<(), RecurrenceError> {
-        if self.ranges_prepared || self.ranges_preparing {
-            return Ok(());
-        }
-        self.ranges_preparing = true;
-        let result = self.compute_ranges();
-        self.ranges_preparing = false;
-        if result.is_ok() {
-            self.ranges_prepared = true;
-        }
-        result
-    }
-    fn compute_ranges(&mut self) -> Result<(), RecurrenceError> {
-        let mut loops: Vec<_> = self
+    /// Where a loop stands among the function's loops for its backedge count: outer loops
+    /// first, loops of one depth as the function lays out their headers. The count of a loop
+    /// may rest on the counts of the loops before it, never on those after it.
+    fn loop_order(&self, header: BlockId) -> Result<(usize, usize), RecurrenceError> {
+        let natural = self
             .loops
-            .loops()
-            .iter()
-            .map(|natural| (natural.depth(), natural.header()))
-            .collect();
-        loops.sort_by_key(|(depth, _)| *depth);
-        for (_, header) in loops {
-            self.entry_guards(header)?;
-            let natural = self.loops.loop_for_header(header)?.unwrap();
-            let mut candidates = vec![header];
-            candidates.extend(natural.backedge_sources());
-            let mut seen = HashSet::new();
-            let mut best: Option<BigInt> = None;
-            for block in candidates {
-                if !seen.insert(block) {
-                    continue;
-                }
-                // Every backedge must pass this test. A conditional latch alone
-                // does not bound executions that use a different latch.
-                let Some(tree) = self.loops.dominance_info().dominator_tree() else {
-                    continue;
-                };
-                if !self
-                    .loops
-                    .loop_for_header(header)?
-                    .unwrap()
-                    .backedge_sources()
-                    .iter()
-                    .all(|&latch| tree.dominates(block, latch))
-                {
-                    continue;
-                }
-                if let Some(count) = self.exit_count(header, block)? {
-                    best = Some(best.map_or(count.clone(), |best| best.min(count)));
-                }
-            }
-            self.range_counts.insert(header, best);
+            .loop_for_header(header)?
+            .ok_or(RecurrenceError::InvalidLoop(header))?;
+        Ok((natural.depth(), self.loops.loop_index(header).unwrap()))
+    }
+    /// The backedge count of a loop, found when it is first asked for (as Python's
+    /// `LoopRecurrences.max_backedge_count`), not for all the loops of the function at once.
+    /// While the count of a loop is being found, the loops from it on have none.
+    pub(super) fn count_of(&mut self, header: BlockId) -> Result<Option<BigInt>, RecurrenceError> {
+        let order = self.loop_order(header)?;
+        if self
+            .ranges_preparing
+            .last()
+            .is_some_and(|&limit| order >= limit)
+        {
+            return Ok(None);
         }
-        Ok(())
+        if !self.range_counts.contains_key(&header) {
+            self.ranges_preparing.push(order);
+            let count = self.compute_count(header);
+            self.ranges_preparing.pop();
+            self.range_counts.insert(header, count?);
+        }
+        Ok(self.range_counts[&header].clone())
+    }
+    /// The backedge counts a range of `value` asks for ([`RecurrenceExpressions::range_with`]).
+    pub(super) fn counts_for(
+        &mut self,
+        value: &Linear,
+        signed: bool,
+    ) -> Result<super::super::ranges::Counts, RecurrenceError> {
+        let mut counts = super::super::ranges::Counts::new();
+        for header in self.expressions.range_recurrence_headers(value, signed)? {
+            // A recurrence of a block that is no loop header any more has no count.
+            if self.loops.loop_for_header(header)?.is_none() {
+                continue;
+            }
+            let order = self.loop_order(header)?;
+            if self
+                .ranges_preparing
+                .last()
+                .is_some_and(|&limit| order >= limit)
+            {
+                continue;
+            }
+            let count = self.count_of(header)?;
+            counts.insert(header, count);
+        }
+        Ok(counts)
+    }
+    fn compute_count(&mut self, header: BlockId) -> Result<Option<BigInt>, RecurrenceError> {
+        self.entry_guards(header)?;
+        let natural = self.loops.loop_for_header(header)?.unwrap();
+        let mut candidates = vec![header];
+        candidates.extend(natural.backedge_sources());
+        let mut seen = HashSet::new();
+        let mut best: Option<BigInt> = None;
+        for block in candidates {
+            if !seen.insert(block) {
+                continue;
+            }
+            // Every backedge must pass this test. A conditional latch alone
+            // does not bound executions that use a different latch.
+            let Some(tree) = self.loops.dominance_info().dominator_tree() else {
+                continue;
+            };
+            if !self
+                .loops
+                .loop_for_header(header)?
+                .unwrap()
+                .backedge_sources()
+                .iter()
+                .all(|&latch| tree.dominates(block, latch))
+            {
+                continue;
+            }
+            if let Some(count) = self.exit_count(header, block)? {
+                best = Some(best.map_or(count.clone(), |best| best.min(count)));
+            }
+        }
+        Ok(best)
     }
     fn exit_count(
         &mut self,
@@ -377,10 +406,11 @@ impl LoopRecurrences<'_> {
         }
         let signed = matches!(predicate, Slt | Sle | Sgt | Sge);
         let bits = left.start.bits;
+        let counts = self.counts_for(&right.start, signed)?;
         let guards = &self.range_guards[&header];
-        let mut bound =
-            self.expressions
-                .range_with(&right.start, signed, guards, &self.range_counts)?;
+        let mut bound = self
+            .expressions
+            .range_with(&right.start, signed, guards, &counts)?;
         if !signed && let Some(guard) = guards.get(&rhs) {
             bound = match bound {
                 Some(bound) => bound.intersect(guard),

@@ -41,8 +41,9 @@ pub struct LoopRecurrences<'m> {
     cache: HashMap<(bool, Read), Option<Expression>>,
     range_guards: HashMap<BlockId, super::ranges::Guards>,
     range_counts: super::ranges::Counts,
-    ranges_prepared: bool,
-    ranges_preparing: bool,
+    /// The loops whose backedge counts are being found, innermost request last, each as its
+    /// place in the order of [`Self::loop_order`].
+    ranges_preparing: Vec<(usize, usize)>,
 }
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
@@ -56,8 +57,7 @@ impl<'m> LoopRecurrences<'m> {
             cache: HashMap::new(),
             range_guards: HashMap::new(),
             range_counts: HashMap::new(),
-            ranges_prepared: false,
-            ranges_preparing: false,
+            ranges_preparing: Vec::new(),
         })
     }
     /// The immutable graph underlying these descriptions.
@@ -668,8 +668,8 @@ impl<'m> LoopRecurrences<'m> {
                 });
             }
         }
-        self.prepare_ranges()?;
-        self.describe_iterative(read, self.ranges_prepared)
+        // A description made while a backedge count is being found does not extend by ranges.
+        self.describe_iterative(read, self.ranges_preparing.is_empty())
     }
     fn describe_iterative(
         &mut self,
