@@ -86,7 +86,10 @@ right: ret i64 0
 }
 
 #[test]
-fn dominating_binary_reuse_covers_plain_opcodes_literal_bits_and_distant_values() {
+fn binary_reuse_is_limited_to_the_instructions_just_before_as_in_python() {
+    // Python's `_binop` only looks at the six instructions before the insertion point (`_scan`):
+    // an identical instruction in a dominating block or further up is not found, and a new one
+    // is emitted.
     for (opcode, name) in [
         (Opcode::Add, "add"),
         (Opcode::Sub, "sub"),
@@ -110,8 +113,8 @@ right: ret i8 0
         let before = end(&m, f);
         let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
         let rhs = e.integer_constant(8, 3).unwrap();
-        assert_eq!(e.binary(opcode, n, rhs, before).unwrap(), existing);
-        assert!(e.inserted().is_empty());
+        assert_ne!(e.binary(opcode, n, rhs, before).unwrap(), existing);
+        assert_eq!(e.inserted().len(), 1);
         e.module().verify().unwrap();
     }
     let source = "define i8 @f(i8 noundef %n) {\nentry:\n %existing=add i8 %n,255\n".to_owned()
@@ -126,8 +129,8 @@ right: ret i8 0
     let before = end(&m, f);
     let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
     let minus = e.integer_constant(8, -1).unwrap();
-    assert_eq!(e.binary(Opcode::Add, n, minus, before).unwrap(), existing);
-    assert!(e.inserted().is_empty());
+    assert_ne!(e.binary(Opcode::Add, n, minus, before).unwrap(), existing);
+    assert_eq!(e.inserted().len(), 1);
     e.module().verify().unwrap();
 }
 

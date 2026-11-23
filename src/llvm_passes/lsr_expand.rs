@@ -361,9 +361,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
                     return Ok(value);
                 }
-                if let Some(value) = self.reusable_binary(opcode, lhs, rhs, &ty, at)? {
-                    return Ok(value);
-                }
             }
             if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
                 return Ok(value);
@@ -431,104 +428,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let bits = self.bits(&self.module.value(lhs)?.ty)?;
         let mask = (BigInt::from(1) << bits) - 1;
         Ok(((delta & mask) == BigInt::from(0)).then_some(base))
-    }
-    fn reusable_binary(
-        &self,
-        opcode: Opcode,
-        lhs: ValueId,
-        rhs: ValueId,
-        ty: &Type,
-        before: InstructionId,
-    ) -> Result<Option<ValueId>, ExpansionError> {
-        let Type::Integer(bits) = *self.module.resolve_type(ty)? else {
-            return Ok(None);
-        };
-        if !chain_definedness::stable(self.module, lhs)?
-            || !chain_definedness::stable(self.module, rhs)?
-        {
-            return Ok(None);
-        }
-        let mask = (BigInt::from(1) << bits) - 1;
-        let equal = |a: ValueId, b: ValueId| -> Result<bool, ExpansionError> {
-            if a == b {
-                return Ok(true);
-            }
-            Ok(match (self.integer(a)?, self.integer(b)?) {
-                (Some(a), Some(b)) => (a & &mask) == (b & &mask),
-                _ => false,
-            })
-        };
-        // Both-constant requests were folded above. Start with the operand
-        // whose identity cannot differ merely through literal spelling.
-        let root = if self.integer(lhs)?.is_some() {
-            rhs
-        } else {
-            lhs
-        };
-        let mut candidates = Vec::new();
-        for &slot in self.module.value(root)?.uses() {
-            let crate::llvm_ir::OperandOwner::Instruction(id) = self.module.operand(slot)?.owner
-            else {
-                continue;
-            };
-            let inst = self.module.instruction(id)?;
-            if inst.opcode != opcode
-                || inst.operands().len() != 2
-                || inst.integer_flags() != Some(IntegerFlags::default())
-                || !inst.metadata().is_empty()
-            {
-                continue;
-            }
-            let (Some(a), Some(b)) = (
-                self.module.operand(inst.operands()[0])?.value,
-                self.module.operand(inst.operands()[1])?.value,
-            ) else {
-                continue;
-            };
-            if equal(a, lhs)? && equal(b, rhs)? {
-                candidates.push(id);
-            }
-        }
-        // Check the chosen emission point, including any hoisting, rather
-        // than relying on availability only at a later original request.
-        self.first_available(candidates, ty, before)
-    }
-    fn first_available(
-        &self,
-        candidates: Vec<InstructionId>,
-        ty: &Type,
-        before: InstructionId,
-    ) -> Result<Option<ValueId>, ExpansionError> {
-        let mut ordered = Vec::new();
-        for id in candidates {
-            let instruction = self.module.instruction(id)?;
-            let Some(result) = instruction.result else {
-                continue;
-            };
-            if self.module.block(instruction.parent)?.parent != self.function()
-                || &self.module.value(result)?.ty != ty
-                || !self.placement.available(self.module, result, before)?
-            {
-                continue;
-            }
-            let block = self
-                .module
-                .function(self.function())?
-                .blocks()
-                .iter()
-                .position(|&b| b == instruction.parent)
-                .ok_or(IrError::BrokenLink)?;
-            let position = self
-                .module
-                .block(instruction.parent)?
-                .instructions()
-                .iter()
-                .position(|&i| i == id)
-                .ok_or(IrError::BrokenLink)?;
-            ordered.push((block, position, result));
-        }
-        ordered.sort_unstable_by_key(|&(block, position, _)| (block, position));
-        Ok(ordered.first().map(|&(_, _, result)| result))
     }
     fn scan_cast(
         &self,
