@@ -241,6 +241,41 @@ impl<'m> LoopRecurrences<'m> {
             },
         )
     }
+    /// The pointer and literal byte offset of a constant byte GEP that GEP lowering made (Python's
+    /// `PtrAddConstantExpr`); the offset is none where it is not a literal integer.
+    fn constant_byte_offset(
+        &self,
+        value: ValueId,
+    ) -> Result<Option<(ValueId, Option<BigInt>)>, RecurrenceError> {
+        let module = self.expressions.module;
+        let Some(Constant::GetElementPtr {
+            properties,
+            operands,
+        }) = &module.value(value)?.constant
+        else {
+            return Ok(None);
+        };
+        if !properties.ptr_add || operands.len() != 2 {
+            return Ok(None);
+        }
+        let base = module
+            .operand(operands[0])?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let offset = module
+            .operand(operands[1])?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let literal = matches!(module.value(offset)?.constant, Some(Constant::Integer(_)));
+        Ok(Some((
+            base,
+            if literal {
+                self.constant_integer(offset)?
+            } else {
+                None
+            },
+        )))
+    }
     fn combine(
         &mut self,
         ty: Type,
@@ -851,6 +886,24 @@ impl<'m> LoopRecurrences<'m> {
                             continue;
                         }
                     }
+                    // As SCEV, a constant byte offset from a global (the byte GEP constant of GEP
+                    // lowering, Python's `PtrAddConstantExpr`) is the global plus the offset, so
+                    // that addresses into one global share it.
+                    if extension.is_none()
+                        && let Some((base, offset)) = self.constant_byte_offset(value)?
+                    {
+                        match offset {
+                            Some(offset) => {
+                                events.push(Event::ConstantOffset(read, offset, bits));
+                                events.push(Event::Enter(Read {
+                                    extension: None,
+                                    ..read.value(base)
+                                }));
+                            }
+                            None => events.push(Event::Finish(read, None)),
+                        }
+                        continue;
+                    }
                     let ValueKind::Instruction(id) = node.kind else {
                         events.push(Event::Finish(read, None));
                         continue;
@@ -1092,6 +1145,23 @@ impl<'m> LoopRecurrences<'m> {
                 }
                 Event::Alias(read) => {
                     let result = results.pop().unwrap();
+                    events.push(Event::Finish(read, result));
+                }
+                Event::ConstantOffset(read, offset, bits) => {
+                    let base = results.pop().unwrap();
+                    let result = match base {
+                        Some(base) => {
+                            let ty = self.expressions.module.value(read.value)?.ty.clone();
+                            let offset = Expression {
+                                ty: ty.clone(),
+                                start: self.expressions.constant(bits, offset)?,
+                                step: self.expressions.constant(bits, 0)?,
+                                base: None,
+                            };
+                            self.combine(ty, &base, &offset, 1)?
+                        }
+                        None => None,
+                    };
                     events.push(Event::Finish(read, result));
                 }
                 Event::Structural(read, id, count) => {
@@ -1357,6 +1427,8 @@ enum Event {
     MergePhi(Read, Vec<ValueId>, usize, Option<Option<Expression>>),
     Enclosing(Read, BlockId),
     Alias(Read),
+    /// A constant byte offset from a pointer constant, once its pointer was described.
+    ConstantOffset(Read, BigInt, u32),
     Finish(Read, Option<Expression>),
     Ranged(Read),
     Store(Read, Option<Expression>),
