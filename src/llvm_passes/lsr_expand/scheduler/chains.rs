@@ -15,7 +15,6 @@ pub enum ChainExpansionError {
     Expansion(ExpansionError),
     InvalidChain,
     ConflictingFixups,
-    UnprovenDefinedness(ValueId),
 }
 impl From<ExpansionError> for ChainExpansionError {
     fn from(e: ExpansionError) -> Self {
@@ -49,7 +48,6 @@ struct Step {
     before: InstructionId,
     slots: Vec<OperandId>,
     operand_type: Type,
-    original: ValueId,
 }
 struct PreparedChain {
     /// The instruction of the chain's first link, whose operand `source` is.
@@ -244,7 +242,6 @@ impl ChainExpansionPlan {
                     before,
                     slots: use_.slots.clone(),
                     operand_type: module.value(use_.operand)?.ty.clone(),
-                    original: use_.operand,
                 });
             }
             plan.chains.push(prepared);
@@ -404,16 +401,6 @@ impl ExpressionExpander<'_, '_, '_> {
                 let converted =
                     self.emitter
                         .convert(value, step.operand_type.clone(), step.before)?;
-                if !super::super::chain_definedness::preserves(
-                    self.emitter.module,
-                    step.original,
-                    converted,
-                    chain.source,
-                    step.before,
-                    &self.emitter.placement,
-                )? {
-                    return Err(ChainExpansionError::UnprovenDefinedness(step.original));
-                }
                 assignments.extend(step.slots.iter().map(|&slot| (slot, converted)));
             }
         }

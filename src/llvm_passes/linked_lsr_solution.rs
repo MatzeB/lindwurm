@@ -357,15 +357,7 @@ fn select_and_materialize(
     let inputs = ExpansionInputs::capture_for_loop(analysis, header)?;
     let expander = ExpressionExpander::new(module, function, layout, &inputs)?;
     let applied = if let Some(chains) = &chain_plan {
-        match expander.apply_with_chains(&plan, chains) {
-            Ok(applied) => applied,
-            Err(ApplicationError::Chain(ChainExpansionError::UnprovenDefinedness(_))) => {
-                // All emissions and source edits rolled back. Rebuild ordinary
-                // uses, candidates and costs without suppressing any chain link.
-                return Ok(Materialization::WithoutChains(chain_count));
-            }
-            Err(error) => return Err(error.into()),
-        }
+        expander.apply_with_chains(&plan, chains)?
     } else {
         expander.apply(&plan)?
     };

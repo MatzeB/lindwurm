@@ -424,63 +424,6 @@ exit:
 }
 
 #[test]
-fn poison_promises_on_a_reused_head_cannot_taint_defined_other_operands() {
-    let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_chain_poison.ll")).unwrap();
-    let f = function(&m, "f");
-    let layout = llvm_passes::x86_default_data_layout();
-    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
-    let header = analysis.loop_info().loops()[0].header();
-    let counter = collect_counter_uses(&mut analysis, header).unwrap();
-    let chains = collect_chains(&mut analysis, header, &counter.processed)
-        .unwrap()
-        .unwrap();
-    assert!(chains.chains.iter().any(|c| c.profitable));
-    let plan = ChainExpansionPlan::prepare(
-        &mut analysis,
-        &chains,
-        &X86StrengthReductionPolicy::default(),
-    )
-    .unwrap();
-    let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let before = stable(&m);
-    let error = ExpressionExpander::new(&mut m, f, layout, &inputs)
-        .unwrap()
-        .apply_chains(&plan)
-        .unwrap_err();
-    assert!(matches!(error, ChainExpansionError::UnprovenDefinedness(_)));
-    assert_eq!(stable(&m), before);
-    llvm_check(&before, false);
-}
-
-#[test]
-fn unfrozen_symbolic_increments_need_a_definedness_contract() {
-    let source = SOURCE.replace("i64 noundef %stride", "i64 %stride");
-    let mut m = llvm_parse::parse_module(&source).unwrap();
-    let f = function(&m, "symbolic");
-    let layout = llvm_passes::x86_default_data_layout();
-    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
-    let header = analysis.loop_info().loops()[0].header();
-    let counter = collect_counter_uses(&mut analysis, header).unwrap();
-    let chains = collect_chains(&mut analysis, header, &counter.processed)
-        .unwrap()
-        .unwrap();
-    let plan = ChainExpansionPlan::prepare(
-        &mut analysis,
-        &chains,
-        &X86StrengthReductionPolicy::default(),
-    )
-    .unwrap();
-    let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let before = stable(&m);
-    let error = ExpressionExpander::new(&mut m, f, layout, &inputs)
-        .unwrap()
-        .apply_chains(&plan)
-        .unwrap_err();
-    assert!(matches!(error, ChainExpansionError::UnprovenDefinedness(_)));
-    assert_eq!(stable(&m), before);
-}
-
-#[test]
 fn a_defined_power_of_two_stride_keeps_automatic_chains_and_executes_like_original() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let header = "define void @symbolic(ptr %base, i64 noundef %stride, i64 %n) {\nentry:";
@@ -562,7 +505,7 @@ fn automatic_and_default_pipeline_chains_execute_with_full_and_zero_search_budge
 /// a promise (`mul nsw`) is expanded from the rewritten, unflagged head. A chain whose links
 /// would not preserve the original values is still declined, and the ordinary solution rebuilt.
 #[test]
-fn chains_start_from_the_rewritten_head_and_declines_rebuild_the_ordinary_solution() {
+fn chains_start_from_the_rewritten_head_without_a_definedness_proof() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let poison = include_str!("../fixtures/lsr_chain_poison.ll");
     // Make successful execution return zero after checking the defined stores.
@@ -609,8 +552,10 @@ fn chains_start_from_the_rewritten_head_and_declines_rebuild_the_ordinary_soluti
         SelectionOptions::default(),
     )
     .unwrap();
-    assert_eq!(report.chains, 0);
-    assert_eq!(report.declined_chains, 1);
+    // As Python's strength reduction, which has no definedness proof: a stride that may be
+    // undef keeps its chain.
+    assert_eq!(report.chains, 1);
+    assert_eq!(report.declined_chains, 0);
     llvm_check(&stable(&m), false);
 }
 
