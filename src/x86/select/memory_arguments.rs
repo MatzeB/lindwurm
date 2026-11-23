@@ -7,7 +7,9 @@ use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 
-const UNSUPPORTED: [&str; 9] = [
+// Python's selection looks only at `byval`, `align` and `sret` of a parameter (`returned` changes
+// nothing there); these are refused until their lowering is checked against it.
+const UNSUPPORTED: [&str; 8] = [
     "byref",
     "inreg",
     "nest",
@@ -16,7 +18,6 @@ const UNSUPPORTED: [&str; 9] = [
     "swiftasync",
     "inalloca",
     "preallocated",
-    "returned",
 ];
 
 /// What each parameter of the declared function `name` passes in memory (the size and alignment

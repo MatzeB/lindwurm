@@ -48,3 +48,8 @@ fn loads_stores_globals_allocas_and_pointer_sums() {
 fn ptrtoaddr_is_selected_like_ptrtoint() {
     golden("x86_select_ptrtoaddr.ll", "x86_select_ptrtoaddr.mi");
 }
+
+#[test]
+fn a_returned_parameter_does_not_change_the_calling_convention() {
+    golden("x86_select_returned.ll", "x86_select_returned.mi");
+}
