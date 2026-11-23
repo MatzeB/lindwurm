@@ -1,10 +1,17 @@
-//! Combine exact byte-access idioms before scalar legalization (Python's `isel/byte_combine.py`).
+//! Combine exact byte accesses and integer fields before scalar legalization (Python's
+//! `isel/byte_combine.py`).
 //!
 //! A target opts in with the largest profitable unaligned access. OR trees of zero-extended loads
 //! tiling the bytes of a value become a wide load, optionally BSwap and ZExt. A leaf may already
 //! be 2 or 4 bytes wide. Consecutive exclusive state chains storing slices of one integer become
 //! a wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted. Loads must
 //! share an input state, or form an exclusive linear chain.
+//!
+//! A complete vector assembled from the byte/word/dword slices of one native integer is a
+//! bitcast. The fields must exactly tile a 32- or 64-bit word in the layout's lane order;
+//! partial, mixed-source and permuted fields stay intact. Shared intermediate vectors keep their
+//! users. This local rewrite does not access memory and does not need the target's
+//! unaligned-access limit.
 use super::rewrite::{RewriteContext, matchers};
 use super::store_merging::base_offset;
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
@@ -331,12 +338,13 @@ fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool
     true
 }
 
-fn store_slice<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<(ValueId, u32)> {
-    if !simple(cx, store) {
-        return None;
-    }
-    let mut value = matchers::data_inputs(cx.context, store)[0];
-    if cx.value_type(value) != LlvmType::Integer(8)
+/// One complete `bits`-wide field of an integer, and its field number.
+fn integer_slice<X>(
+    cx: &RewriteContext<'_, X>,
+    mut value: ValueId,
+    bits: u32,
+) -> Option<(ValueId, u32)> {
+    if cx.value_type(value) != LlvmType::Integer(bits)
         || !matchers::matches(cx.context, value, &[GenericOp::Trunc])
     {
         return None;
@@ -347,16 +355,107 @@ fn store_slice<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<(Val
         let amount =
             matchers::int_constant(cx.context, matchers::input_value(cx.context, value, 1))
                 .and_then(BigInt::to_i64)?;
-        let LlvmType::Integer(bits) = cx.value_type(value) else {
+        let LlvmType::Integer(width) = cx.value_type(value) else {
             return None;
         };
-        if amount < 0 || amount % 8 != 0 || amount > i64::from(bits) - 8 {
+        let bits = i64::from(bits);
+        if amount < 0 || amount % bits != 0 || amount > i64::from(width) - bits {
             return None;
         }
-        shift = (amount / 8) as u32;
+        shift = (amount / bits) as u32;
         value = matchers::input_value(cx.context, value, 0);
     }
     Some((value, shift))
+}
+
+fn store_slice<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<(ValueId, u32)> {
+    if !simple(cx, store) {
+        return None;
+    }
+    integer_slice(cx, matchers::data_inputs(cx.context, store)[0], 8)
+}
+
+/// Replace complete InsertElement reconstruction of a word with BitCast (Python's
+/// `rewrite_integer_slices`).
+///
+/// Keep the scalar width native: this runs after vector type legalization, so introducing new
+/// wide-integer/vector bridges here would be too late. Both logical and arithmetic shifts supply
+/// identical complete fields.
+pub fn rewrite_integer_slices<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> bool {
+    let result = cx.result(operation);
+    let ty = cx.value_type(result);
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = &ty
+    else {
+        return false;
+    };
+    let LlvmType::Integer(bits) = **element else {
+        return false;
+    };
+    if ![8, 16, 32].contains(&bits) || *count < 2 {
+        return false;
+    }
+    let count = *count;
+    let Some(width) = u64::from(bits)
+        .checked_mul(count)
+        .filter(|width| [32, 64].contains(width))
+    else {
+        return false;
+    };
+    let little = cx.layout.little_endian();
+    let mut value = result;
+    let mut source: Option<ValueId> = None;
+    let mut seen = HashSet::new();
+    for _ in 0..count {
+        if !matchers::matches(cx.context, value, &[GenericOp::InsertElement]) {
+            return false;
+        }
+        let Some(index) =
+            matchers::int_constant(cx.context, matchers::input_value(cx.context, value, 2))
+                .and_then(BigInt::to_u64)
+                .filter(|&index| index < count && !seen.contains(&index))
+        else {
+            return false;
+        };
+        let field = if little { index } else { count - 1 - index };
+        let Some(part) = integer_slice(cx, matchers::input_value(cx.context, value, 1), bits)
+        else {
+            return false;
+        };
+        if u64::from(part.1) != field
+            || cx.value_type(part.0) != LlvmType::Integer(width as u32)
+            || source.is_some_and(|source| source != part.0)
+        {
+            return false;
+        }
+        source = Some(part.0);
+        seen.insert(index);
+        value = matchers::input_value(cx.context, value, 0);
+    }
+    let mut source = source.expect("a vector of at least two lanes");
+    // Every lane is overwritten, regardless of the initial vector. Keep intermediate users, and
+    // bypass bitcasts rather than moving an FP producer's bits through an integer register and
+    // back to a vector.
+    while matchers::matches(cx.context, source, &[GenericOp::Bitcast]) {
+        source = matchers::input_value(cx.context, source, 0);
+    }
+    let replacement = if cx.value_type(source) == ty {
+        super::rewrite::builder::Arg::Value(source)
+    } else {
+        super::rewrite::builder::Arg::Op(
+            cx.build(GenericOp::Bitcast)
+                .before(operation)
+                .ty(&ty)
+                .operand(source)
+                .emit()
+                .expect("a bitcast"),
+        )
+    };
+    super::rewrite::builder::replace_pure(cx.context, operation, &replacement);
+    true
 }
 
 fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
