@@ -18,6 +18,10 @@ jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
 (ssh config maps `nix76` to `nix76.local`; use `-e 'ssh -o HostName=nix76.lan'` when mDNS fails). Compare with
 `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N`.
 
+Corpus sample at pin `f0abfaf8` (2026-11-23, `--sample 50 --seed 2026`): 44 exact, 4 differ, 2 fail in Python. All 4
+differences start in strength reduction (other induction variables); every later stage matched on the 46 compiled
+files. Smallest: `70350099…` (doom `st_lib.c`, 24 asm diff lines), then `7dcbf16b…`, `45d9b1b6…`, `d97e5e54…`.
+
 Errors on the benchmark corpus are tracked in a ledger: `scripts/corpus_errors.py ~/dev/llparse_bench_ll/ledger`
 compiles every file with the release `cg_test` and, for each failure, runs Python on the same file; a failure only
 counts when Python succeeds (`rust-only`). `results.tsv` has a row per file, `summary.txt` the rust-only failures by
