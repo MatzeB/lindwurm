@@ -27,18 +27,20 @@ func @series {
     %acc.next:llvm<double> = g.fadd %shifted, %term
     %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ne] %n, %i.next
-    g.br [probabilities=(0x7e000000, 0x02000000)] %more
+    %10:llvm<i1> = g.freeze %more
+    g.br [probabilities=(0x7e000000, 0x02000000)] %10
     > ^loop.cond.split %9
     > ^exit %9
-  ^loop.cond.split(%10:state):
+  ^loop.cond.split(%11:state):
     %small:llvm<i1> = g.fcmp [pred=$g.olt] %acc.next, %3
-    g.br [probabilities=(0x7df7df7e, 0x02082082)] %small
-    > ^loop %10, %i.next, %acc.next
-    > ^exit %10
-  ^exit(%11:state):
+    %12:llvm<i1> = g.freeze %small
+    g.br [probabilities=(0x7df7df7e, 0x02082082)] %12
+    > ^loop %11, %i.next, %acc.next
+    > ^exit %11
+  ^exit(%13:state):
     g.return
-    > ^abi_exit %11, %acc.next
-  ^abi_exit(%12:state, %13:llvm<double>):
+    > ^abi_exit %13, %acc.next
+  ^abi_exit(%14:state, %15:llvm<double>):
 }
 func @scale {
   ^entry(%0:state, %x:llvm<float>):

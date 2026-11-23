@@ -1943,6 +1943,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_distribute_multiply(),
         rule_split_multiply(),
         rule_relative_load(),
+        crate::isel::generic_rewrite::rule_widen_signed_byte_compose(),
         rule_bswap(),
         crate::isel::generic_rewrite::rule_integer_slices(),
         crate::isel::generic_rewrite::rule_load_window(),

@@ -1122,6 +1122,196 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
     true
 }
 
+/// A single term of a big-endian byte composition: a byte, sign or zero extended, optionally
+/// shifted left (Python `_ByteTerm`).
+struct ByteTerm {
+    /// The i8 load's result.
+    byte: ValueId,
+    /// Whether its own extend is a `sext` (not a `zext`).
+    signed: bool,
+    /// Bits shifted left, a multiple of 8.
+    shift: u32,
+    /// The old leaf extend: the insertion point for the new one, so it stays next to its load
+    /// for memory-operand folding.
+    anchor: OperationId,
+}
+
+/// Python `_match_byte_term`: `internal` collects the extend (and shift) to invalidate once the
+/// tree is rebuilt.
+fn match_byte_term(
+    cx: &RewriteContext<'_, GenericExtra>,
+    mut value: ValueId,
+    internal: &mut Vec<OperationId>,
+) -> Option<ByteTerm> {
+    let single = |v: ValueId| cx.context.value(v).uses().len() == 1;
+    let mut shift = 0;
+    if matchers::matches(cx.context, value, &[GenericOp::Shl]) && single(value) {
+        let owner = matchers::defining_op(cx.context, value)?;
+        let inputs = matchers::data_inputs(cx.context, owner);
+        let amount = u32::try_from(matchers::int_constant(cx.context, inputs[1])?).ok()?;
+        if !(1..=16).contains(&amount) || amount % 8 != 0 {
+            return None;
+        }
+        shift = amount;
+        internal.push(owner);
+        value = inputs[0];
+    }
+    if !(matchers::matches(cx.context, value, &[GenericOp::Sext, GenericOp::Zext]) && single(value))
+    {
+        return None;
+    }
+    let owner = matchers::defining_op(cx.context, value)?;
+    let byte = matchers::data_inputs(cx.context, owner)[0];
+    if cx.value_type(byte) != LlvmType::Integer(8)
+        || cx.value_type(value) != LlvmType::Integer(32)
+        || !matchers::matches(cx.context, byte, &[GenericOp::Load])
+        || !single(byte)
+    {
+        return None;
+    }
+    internal.push(owner);
+    Some(ByteTerm {
+        byte,
+        signed: matchers::matches(cx.context, value, &[GenericOp::Sext]),
+        shift,
+        anchor: owner,
+    })
+}
+
+/// The terms of a tree of `or`s of byte terms, most deeply nested operand first (Python
+/// `_match_byte_compose`).
+fn match_byte_compose(
+    cx: &RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+    internal: &mut Vec<OperationId>,
+) -> Option<Vec<ByteTerm>> {
+    if matchers::matches(cx.context, value, &[GenericOp::Or])
+        && cx.context.value(value).uses().len() == 1
+    {
+        // Parent before children: the tree is torn down root first.
+        let owner = matchers::defining_op(cx.context, value)?;
+        let inputs = matchers::data_inputs(cx.context, owner);
+        internal.push(owner);
+        let mut terms = match_byte_compose(cx, inputs[0], internal)?;
+        terms.extend(match_byte_compose(cx, inputs[1], internal)?);
+        return Some(terms);
+    }
+    match_byte_term(cx, value, internal).map(|term| vec![term])
+}
+
+/// `sext i32 (composed big-endian value) to i64` composes directly at i64, dropping the i32
+/// intermediate and its final extend (Python `_rewrite_widen_signed_byte_compose`). A `zext nneg`
+/// counts as `sext`; a plain `zext` does not.
+///
+/// SQLite decodes N-byte (N<4) big-endian signed integers by sign-extending the most significant
+/// byte to i32 and zero-extending the rest, shifting each into place and or-ing them together,
+/// then sign-extends the i32 result to i64 (`sqlite3VdbeSerialGet`); llc builds the value
+/// directly in 64-bit registers from a sign-extending byte load. This holds exactly when the
+/// most significant byte, the term with the largest shift, is the one sign-extended and leaves
+/// headroom in the i32 (`shift + 8 < 32`, so at most 3 bytes).
+fn rewrite_widen_signed_byte_compose(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let opcode = cx.context.opcode(operation);
+    // A `zext nneg` is a sign extension of what is not poison; a plain `zext` of a negative
+    // composition would keep bits 32 to 63 clear.
+    let nneg = matches!(matchers::generic(cx.context, operation),
+        GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
+    if opcode != GenericOp::Sext.id() && !(opcode == GenericOp::Zext.id() && nneg) {
+        return false;
+    }
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    if cx.value_type(cx.result(operation)) != LlvmType::Integer(64)
+        || cx.value_type(source) != LlvmType::Integer(32)
+        || cx.context.value(source).uses().len() != 1
+    {
+        return false;
+    }
+    let mut internal = Vec::new();
+    let Some(terms) = match_byte_compose(cx, source, &mut internal) else {
+        return false;
+    };
+    if terms.len() < 2 {
+        return false;
+    }
+    // The first of the largest shifts, as Python's max().
+    let mut top = 0;
+    for (index, term) in terms.iter().enumerate() {
+        if term.shift > terms[top].shift {
+            top = index;
+        }
+    }
+    if !terms[top].signed
+        || terms
+            .iter()
+            .enumerate()
+            .any(|(index, term)| index != top && term.signed)
+        || terms[top].shift + 8 >= 32
+    {
+        return false;
+    }
+    let bits64 = LlvmType::Integer(64);
+    let mut built: Option<ValueId> = None;
+    for term in &terms {
+        // Anchored at the old leaf extend's position, right after its load: x86 selection only
+        // folds a load into an extending move when nothing stateful comes between them.
+        let wide = emit(
+            cx,
+            term.anchor,
+            if term.signed {
+                GenericOp::Sext
+            } else {
+                GenericOp::Zext
+            },
+            &[term.byte],
+            &bits64,
+            0,
+            None,
+        );
+        let shifted = if term.shift != 0 {
+            let amount = constant(cx, operation, &bits64, BigInt::from(term.shift));
+            // A negative signed byte shifts ones out: no `nuw`.
+            let flags = if term.signed {
+                FLAG_NSW
+            } else {
+                FLAG_NUW | FLAG_NSW
+            };
+            emit(
+                cx,
+                operation,
+                GenericOp::Shl,
+                &[wide, amount],
+                &bits64,
+                flags,
+                None,
+            )
+        } else {
+            wide
+        };
+        built = Some(match built {
+            None => shifted,
+            Some(built) => emit(
+                cx,
+                operation,
+                GenericOp::Or,
+                &[built, shifted],
+                &bits64,
+                0,
+                None,
+            ),
+        });
+    }
+    replace(cx, operation, built.expect("two terms"));
+    // Top down: a parent has cleared its operand links when its child is reached.
+    for dead in internal {
+        cx.context.invalidate_operation(dead);
+    }
+    true
+}
+
+pub fn rule_widen_signed_byte_compose() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(rewrite_widen_signed_byte_compose)
+        .on_operations(&[GenericOp::Sext, GenericOp::Zext])
+}
+
 pub fn rule_relative_load() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| rewrite_relative_load(cx, op))
         .on_callee_prefixes(&["llvm.load.relative."])
@@ -1233,8 +1423,8 @@ fn llvm_noundef(attributes: &[crate::llvm_ir::Attribute]) -> bool {
 }
 
 /// The declaration of the function `name` in the module's data.
-fn declared_function<'a>(
-    cx: &'a RewriteContext<'_, GenericExtra>,
+fn declared_function<'a, X>(
+    cx: &'a RewriteContext<'_, X>,
     name: &str,
 ) -> Option<&'a crate::llvm_ir::Function> {
     let data = cx.data.as_ref()?;
@@ -1247,7 +1437,7 @@ fn declared_function<'a>(
 
 /// Whether `value` is an argument of its function that the function's declaration marks
 /// `noundef`: neither undef nor poison.
-fn noundef_argument(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
+fn noundef_argument<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
     let crate::ir::ValueProducer::Block(block) = cx.context.value(value).owner else {
         return false;
     };
@@ -1263,9 +1453,15 @@ fn noundef_argument(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bo
         .is_some_and(llvm_noundef)
 }
 
-/// Whether the value is known not to be undef or poison.
-fn known_defined(cx: &RewriteContext<'_, GenericExtra>, operand: ValueId) -> bool {
+/// Whether `value` is neither undef nor poison by how it is made (Python's
+/// `matchers.known_defined`): a `freeze`, a global address, a scalar integer or floating-point
+/// constant, a constant without undef or poison in it, a `noundef` argument or the result of a
+/// call whose return attributes say `noundef`. Nothing is derived through operations.
+pub fn known_defined<X>(cx: &RewriteContext<'_, X>, operand: ValueId) -> bool {
     use GenericOp::*;
+    if noundef_argument(cx, operand) {
+        return true;
+    }
     let crate::ir::ValueProducer::Operation(producer) = cx.context.value(operand).owner else {
         return false;
     };

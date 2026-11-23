@@ -59,31 +59,35 @@ func @main {
     %s111:llvm<ptr> = g.ptr_add %array, %4
     %v111:llvm<i64>, %28:state = g.load %s111, %25
     %29:state = g.state_join %26:state, %27:state, %28:state
-    g.br [probabilities=(0x70000000, 0x10000000)] %sum.ok
+    %30:llvm<i1> = g.freeze %sum.ok
+    g.br [probabilities=(0x70000000, 0x10000000)] %30
     > ^prepare.cond.split %29
     > ^bad %29
-  ^prepare.cond.split(%30:state):
+  ^prepare.cond.split(%31:state):
     %a:llvm<i1> = g.icmp [pred=$g.eq] %v100, %3
-    g.br [probabilities=(0x6db6db6e, 0x12492492)] %a
-    > ^prepare.cond.split.1 %30
-    > ^bad %30
-  ^prepare.cond.split.1(%31:state):
-    %b:llvm<i1> = g.icmp [pred=$g.eq] %v104, %9
-    g.br [probabilities=(0x6aaaaaab, 0x15555555)] %b
-    > ^prepare.cond.split.2 %31
+    %32:llvm<i1> = g.freeze %a
+    g.br [probabilities=(0x6db6db6e, 0x12492492)] %32
+    > ^prepare.cond.split.1 %31
     > ^bad %31
-  ^prepare.cond.split.2(%32:state):
+  ^prepare.cond.split.1(%33:state):
+    %b:llvm<i1> = g.icmp [pred=$g.eq] %v104, %9
+    %34:llvm<i1> = g.freeze %b
+    g.br [probabilities=(0x6aaaaaab, 0x15555555)] %34
+    > ^prepare.cond.split.2 %33
+    > ^bad %33
+  ^prepare.cond.split.2(%35:state):
     %c:llvm<i1> = g.icmp [pred=$g.eq] %v111, %13
-    g.br [probabilities=(0x66666666, 0x1999999a)] %c
-    > ^good %32
-    > ^bad %32
-  ^good(%33:state):
-    %r:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %ok, %33
+    %36:llvm<i1> = g.freeze %c
+    g.br [probabilities=(0x66666666, 0x1999999a)] %36
+    > ^good %35
+    > ^bad %35
+  ^good(%37:state):
+    %r:llvm<i32>, %38:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %ok, %37
     g.return
-    > ^exit %34, %1
-  ^bad(%35:state):
-    %r2:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %failed, %sum, %v104, %35
+    > ^exit %38, %1
+  ^bad(%39:state):
+    %r2:llvm<i32>, %40:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %failed, %sum, %v104, %39
     g.return
-    > ^exit %36, %17
-  ^exit(%37:state, %38:llvm<i32>):
+    > ^exit %40, %17
+  ^exit(%41:state, %42:llvm<i32>):
 }

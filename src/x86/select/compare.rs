@@ -1094,14 +1094,14 @@ impl Selector<'_> {
         block: crate::ir::BlockId,
     ) -> Result<(CondCode, ValueId)> {
         let mut value = value;
-        // A private freeze of a comparison needs no boolean materialization.
+        // A private freeze of a comparison needs no boolean materialization: the machine
+        // comparison chooses concrete flags even for a poison input. The comparison may have other
+        // users: they need not see the frozen bits.
         if matchers::matches(self.cx, value, &[GenericOp::Freeze])
             && self.cx.value(value).uses().len() == 1
         {
             let inner = matchers::input_value(self.cx, value, 0);
-            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp])
-                && self.cx.value(inner).uses().len() == 1
-            {
+            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp]) {
                 value = inner;
             }
         }

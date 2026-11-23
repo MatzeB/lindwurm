@@ -598,6 +598,34 @@ fn part_probabilities(
         .collect()
 }
 
+/// `part`, frozen at the end of `block` (before `branch` if it is there) unless it is known to
+/// be defined (Python `_frozen`).
+///
+/// A branch on undef or poison is undefined behavior, as in LLVM IR, and a combined condition
+/// can be defined where a part is not: `and undef, false` is false. A branch on that undef part
+/// alone would be undefined where the source branch was not, so each new branch tests its part
+/// frozen. Selection drops the freeze.
+fn frozen<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    part: ValueId,
+    branch: OperationId,
+) -> ValueId {
+    if crate::isel::generic_rewrite::known_defined(cx, part) {
+        return part;
+    }
+    let i1 = crate::mir::LlvmType::Integer(1);
+    let in_block = cx.context.operation(branch).block == Some(block);
+    let builder = cx.build(GenericOp::Freeze).ty(&i1).operand(part);
+    let builder = if in_block {
+        builder.before(branch)
+    } else {
+        builder.at_end(block)
+    };
+    let freeze = builder.emit().expect("a freeze");
+    cx.result(freeze)
+}
+
 fn split<X>(
     cx: &mut RewriteContext<'_, X>,
     block: BlockId,
@@ -624,7 +652,8 @@ fn split<X>(
     // The and/or tree goes; its parts are what the branches test.
     let condition = matchers::operand_value(cx.context, cx.context.operation(branch).operands()[0]);
     let branch_operand = cx.context.operation(branch).operands()[0];
-    cx.context.set_operand(branch_operand, Some(leaves[0]));
+    let first = frozen(cx, block, leaves[0], branch);
+    cx.context.set_operand(branch_operand, Some(first));
     let mut tree = vec![matchers::defining_op(cx.context, condition).expect("an operation")];
     let mut index = 0;
     while index < tree.len() {
@@ -676,10 +705,11 @@ fn split<X>(
                 let end = cx.context.block(source).operations().len();
                 cx.context.move_operation(operation, source, end);
             }
+            let part = frozen(cx, source, leaf, branch);
             cx.build(GenericOp::Br)
                 .at_end(source)
                 .like(branch)
-                .operand(leaf)
+                .operand(part)
                 .emit()
                 .expect("a branch");
         }

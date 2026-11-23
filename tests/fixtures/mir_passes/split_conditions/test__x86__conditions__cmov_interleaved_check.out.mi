@@ -28,22 +28,24 @@ func @check {
     %result:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, ptr, i64, i64)">] %interleaved, %p, %out, %n, %3, %0
     %stored:llvm<i64>, %5:state = g.load %out, %4
     %ok.result:llvm<i1> = g.icmp [pred=$g.eq] %result, %expected
-    g.br [probabilities=(0x60000000, 0x20000000)] %ok.result
+    %6:llvm<i1> = g.freeze %ok.result
+    g.br [probabilities=(0x60000000, 0x20000000)] %6
     > ^entry.cond.split %5
     > ^fail %5
-  ^entry.cond.split(%6:state):
+  ^entry.cond.split(%7:state):
     %ok.stored:llvm<i1> = g.icmp [pred=$g.eq] %stored, %expected
-    g.br [probabilities=(0x55555555, 0x2aaaaaab)] %ok.stored
-    > ^pass %6
-    > ^fail %6
-  ^pass(%7:state):
+    %8:llvm<i1> = g.freeze %ok.stored
+    g.br [probabilities=(0x55555555, 0x2aaaaaab)] %8
+    > ^pass %7
+    > ^fail %7
+  ^pass(%9:state):
     g.return
-    > ^exit %7, %2
-  ^fail(%8:state):
-    %9:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (ptr)">] %puts, %name, %8
+    > ^exit %9, %2
+  ^fail(%10:state):
+    %11:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr)">] %puts, %name, %10
     g.return
-    > ^exit %10, %1
-  ^exit(%11:state, %12:llvm<i32>):
+    > ^exit %12, %1
+  ^exit(%13:state, %14:llvm<i32>):
 }
 func @main {
   ^entry(%0:state):
