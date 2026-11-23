@@ -119,7 +119,7 @@ checks where their semantics actually agree.
 
 ## Iteration procedure
 
-Enter `nix develop path:.` once. Use a consistent `CARGO_TARGET_DIR` for a
+Enter `nix develop` once. Use a consistent `CARGO_TARGET_DIR` for a
 workstream; switching target directories rebuilds the same dependencies.
 Set `LLVM_OPT` to the LLVM `opt` executable, with matching `lli` beside it.
 Some integration helpers skip LLVM verification/execution when it is unset.

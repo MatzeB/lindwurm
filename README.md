@@ -9,10 +9,14 @@ verifier switch and profiling.
 Enter the pinned Rust environment and run the example:
 
 ```sh
-nix develop path:.
+nix develop
 cargo run --example graph
 cargo run --example graph -- examples/count.mi
 ```
+
+Use plain `nix develop`, not `nix develop path:.`: the `path:` form copies the whole
+directory, including `target/` and the `python/` submodule, into the Nix store, which can fill the disk.
+Plain `nix develop` in a git checkout only copies tracked files.
 
 With no argument, [examples/graph.rs](examples/graph.rs) constructs a counting
 loop through the Rust API. With a filename, it parses an existing `.mi` file.
@@ -155,7 +159,7 @@ To compare printed Rust output against the original Python llparse printer,
 run the corpus comparison with the original project's Python environment:
 
 ```sh
-nix develop path:. -c cargo build --example llvm_roundtrip
+nix develop -c cargo build --example llvm_roundtrip
 python/.venv/bin/python scripts/compare_llvm_roundtrip.py --require-python python/test
 python/.venv/bin/python scripts/compare_llvm_roundtrip.py ~/dev/llvm-project/llvm/test
 ```
@@ -198,7 +202,7 @@ outputs; the Rust text-based pass implementations have been removed.
 Compare the supported stage against Python llparse with:
 
 ```sh
-nix develop path:. -c cargo build --example x86_strength_reduce
+nix develop -c cargo build --example x86_strength_reduce
 python/.venv/bin/python scripts/compare_x86_strength_reduce.py --ignore-local-names python/test
 ```
 
