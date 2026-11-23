@@ -19,10 +19,16 @@ jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
 Errors on the benchmark corpus are tracked in a ledger: `scripts/corpus_errors.py ~/dev/llparse_bench_ll/ledger`
 compiles every file with the release `cg_test` and, for each failure, runs Python on the same file; a failure only
 counts when Python succeeds (`rust-only`). `results.tsv` has a row per file, `summary.txt` the rust-only failures by
-message. `--failing [--only REGEX]` reruns just the failed files (to check a fix), `--limit N` takes a prefix.
-Fix one message per commit and rerun with `--failing --only`. Baseline on the first 2482 files (sorted by name):
-555 rust-only failures; after `f0x` and `dead_on_return(N)`: `ptrtoaddr` 112, `returned` ABI 67, `not a vector` 65,
-timeouts 62, vector lane constants 41, `llvm.load.relative` 41, `llvm.prefetch` attributes 6, operand bundles 4.
+message. `--failing [--only REGEX]` reruns just the failed files (to check a fix), `--limit N` takes a prefix,
+`--resume` continues an interrupted run. Fix one message per commit and rerun with `--failing --only`.
+
+Status (Python `12cae39e`, 14,935 files, 2026-11-23): 14,892 compile; the 43 others fail in Python too (41 errors, 2
+timeouts); no rust-only failure is left. This says nothing about the *assembly*: a file that compiles may still differ
+from Python's (e.g. `inflate` after strength reduction, and the large files that are far from exact). Compare with
+`scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N`. The slowest files take about a
+minute or more in Rust (Python 16 s on the same): LSR rebuilds its description cache per step where Python keeps one manager
+per function; making that faster changes the order of descriptions and so the output, so it is a fidelity task (see the
+second agent's report: stage 2 was shelved because it moved 5 of 7 large files away from Python).
 
 The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
 Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
