@@ -79,3 +79,11 @@ fn floating_lanes_of_split_vector_constants_are_floating_constants() {
         "x86_select_float_splat_lanes.mi",
     );
 }
+
+#[test]
+fn constant_ptrtoaddr_expands_like_ptrtoint() {
+    golden(
+        "x86_select_ptrtoaddr_constant.ll",
+        "x86_select_ptrtoaddr_constant.mi",
+    );
+}

@@ -18,10 +18,11 @@ pub struct ConstantExpr {
     pub operands: Vec<(LlvmType, String)>,
 }
 
-const OPCODES: [&str; 9] = [
+const OPCODES: [&str; 10] = [
     "getelementptr",
     "inttoptr",
     "ptrtoint",
+    "ptrtoaddr",
     "bitcast",
     "addrspacecast",
     "trunc",
@@ -131,7 +132,7 @@ pub fn parse_constant_expr(text: &str) -> Option<ConstantExpr> {
     }
     if matches!(
         opcode,
-        "inttoptr" | "ptrtoint" | "bitcast" | "addrspacecast" | "trunc"
+        "inttoptr" | "ptrtoint" | "ptrtoaddr" | "bitcast" | "addrspacecast" | "trunc"
     ) {
         let operand = parts.first()?;
         let at = operand.rfind(" to ")?;

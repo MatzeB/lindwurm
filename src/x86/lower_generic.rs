@@ -362,9 +362,11 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(operands) = operands else {
         return false;
     };
-    let casts: [(&str, GenericOp); 5] = [
+    // Python expands a constant `ptrtoaddr` as `ptrtoint` (isel/expand.py).
+    let casts: [(&str, GenericOp); 6] = [
         ("inttoptr", Inttoptr),
         ("ptrtoint", Ptrtoint),
+        ("ptrtoaddr", Ptrtoint),
         ("bitcast", Bitcast),
         ("addrspacecast", AddrSpaceCast),
         ("trunc", Trunc),
