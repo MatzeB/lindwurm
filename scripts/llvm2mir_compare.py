@@ -10,6 +10,7 @@ Run `cargo build --bin cg_test` first.
 """
 
 import argparse
+import random
 import shlex
 import collections
 import os
@@ -68,12 +69,29 @@ def main() -> None:
         action="store_true",
         help="compare the assembly of the whole pipeline (no --stop-after), file by file",
     )
+    parser.add_argument(
+        "--corpus",
+        type=Path,
+        action="append",
+        default=[],
+        help="compare the `.ll` files below this directory (searched recursively; may be repeated) "
+        "instead of the Python repo's tests",
+    )
+    parser.add_argument(
+        "--sample",
+        type=int,
+        help="compare only this many of the files, chosen by a fixed seed (a large --corpus)",
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
-    files = args.files or sorted(
-        str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll")
-    )
+    if args.corpus:
+        default = sorted(str(p.resolve()) for directory in args.corpus for p in directory.rglob("*.ll"))
+    else:
+        default = sorted(str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll"))
+    if args.sample is not None and args.sample < len(default):
+        default = sorted(random.Random(0).sample(default, args.sample))
+    files = args.files or default
     suffix = "" if args.stop_after == "isel.llvm2mir.llvm2mir" else "-" + args.stop_after.rsplit(".", 1)[-1]
     def suffix_of(stage: str) -> str:
         return "" if stage == "isel.llvm2mir.llvm2mir" else "-" + stage.rsplit(".", 1)[-1]
@@ -104,7 +122,11 @@ def main() -> None:
             command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", *extra, str(given)]
         else:
             command = [repo / ".venv/bin/python", "cg_test.py", *stop, *extra, path]
-        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+        try:
+            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            target.write_text("")
+            return
         target.write_text(result.stdout if result.returncode == 0 else "")
 
     def split_functions(text: str) -> dict[str, str]:
@@ -130,7 +152,10 @@ def main() -> None:
         if source_dir is not None:
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         env = dict(os.environ, LLPARSE_KEEP_GOING="1")
-        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300, env=env)
+        try:
+            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300, env=env)
+        except subprocess.TimeoutExpired:
+            return path, "error", "cg_test timed out"
         (rust / key(path)).write_text(result.stdout)
         if result.returncode != 0:
             return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
@@ -166,7 +191,10 @@ def main() -> None:
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         else:
             command = [BIN, *stop, *extra, path]
-        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+        try:
+            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            return path, "error", "cg_test timed out"
         (rust / key(path)).write_text(result.stdout)
         if result.returncode != 0:
             return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]

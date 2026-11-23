@@ -91,6 +91,7 @@ attribute_kinds! {
     NoAlias => ("noalias", Flag, [Parameter, Return]),
     NoBuiltin => ("nobuiltin", Flag, [Function]),
     NoCallback => ("nocallback", Flag, [Function]),
+    NoCreateUndefOrPoison => ("nocreateundeforpoison", Flag, [Function]),
     NoDivergenceSource => ("nodivergencesource", Flag, [Function]),
     NoCapture => ("nocapture", Flag, [Parameter]),
     NoDuplicate => ("noduplicate", Flag, [Function]),

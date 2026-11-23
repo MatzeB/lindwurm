@@ -9,6 +9,13 @@ all 516 corpus files (the 2 errors are inputs real LLVM rejects too). Python cha
 (allocator spill placement from `55dbeb56`, 11-02 evening, on); moving the pin forward shows what is left
 to port. Move it with `git -C python checkout <sha>` and commit `python`.
 
+Extra comparison inputs: the `.ll` files of the benchmark runs (llvm-test-suite and external suites: cpython, zstd,
+jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
+`/home/matze/llparse_bench_state/data/` and are copied to `~/dev/llparse_bench_ll/` with
+`rsync -a --include='*.ll' --exclude='*' nix76:/home/matze/llparse_bench_state/data/ ~/dev/llparse_bench_ll/`
+(ssh config maps `nix76` to `nix76.local`; use `-e 'ssh -o HostName=nix76.lan'` when mDNS fails). Compare with
+`python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N`.
+
 The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
 Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
 
