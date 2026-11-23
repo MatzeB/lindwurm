@@ -33,6 +33,13 @@ pub struct GenericExtra {
     pub made: HashSet<OperationId>,
     /// The loop tree, computed when a rule first asks; no rule changes the CFG.
     pub loops: Option<LoopInfo<BlockId>>,
+    /// Whether `((x >> c) & m) << s` with c > s becomes `(x >> (c - s)) & (m << s)`, one
+    /// instruction fewer where nothing else absorbs the left shift (LLVM's
+    /// shouldFoldConstantShiftPairToMask()).
+    pub shift_pair_masks: bool,
+    /// Left shifts an address absorbs as its index scale (x86: 1, 2 and 3); such an index keeps
+    /// its narrow mask and the scale.
+    pub index_scale_shifts: Vec<u32>,
 }
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
@@ -1850,7 +1857,8 @@ pub fn rule_narrow_shifted_load() -> RewriteRule<GenericExtra> {
 fn low_mask_bits(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, bits: u32) -> Option<u32> {
     let mask = matchers::int_constant(cx.context, value)? & ((BigInt::from(1) << bits) - 1);
     let mask: BigInt = mask;
-    ((&mask & (&mask + 1)) == BigInt::from(0)).then(|| mask.bits() as u32)
+    (mask != BigInt::from(0) && (&mask & (&mask + 1)) == BigInt::from(0))
+        .then(|| mask.bits() as u32)
 }
 
 /// A low mask covering all bits of a zero-extended value is redundant.
@@ -2831,15 +2839,25 @@ pub fn rule_distribute_multiply() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| distribute_multiply(cx, op)).on_operations(&[GenericOp::Mul])
 }
 
-/// `((x >> c) & m) << s` with c <= s is `(x & (m << c)) << (s - c)`: the right shift only made
-/// room for a left shift that puts the bits back. A scaled index then needs no shift at all
-/// (LLVM's foldMaskedShiftToScaledMask). Multiplication by 2**s, as GEP expansion scales an
-/// index, counts as the shift. The product is exactly the same integer, so the flags stay.
+/// `((x >> c) & m) << s`, with m a low mask, in one shift and a mask (Python
+/// `_fold_shifted_mask_scale`).
+///
+/// With c <= s it is `(x & (m << c)) << (s - c)`: the right shift only made room for a left shift
+/// that puts the bits back. A scaled index then needs no shift at all, which LLVM's x86 selection
+/// gets from foldMaskedShiftToScaledMask. With c > s and the target's `shift_pair_masks` it is
+/// `(x >> (c - s)) & (m << s)`, LLVM's visitSHL folding the shift pair after pulling the mask
+/// out: an instruction decoder's `((insn >> 14) & 0xff) * 16` becomes `shr $10; and $0xff0`. That
+/// case stays away from an index the address scales anyway, whose narrow mask is the cheaper one.
+///
+/// Multiplication by 2**s, as GEP expansion scales an index, counts as the shift, and a zero
+/// extension of the masked field may lie in between: the field is then rebuilt in its own width
+/// and extended. The product is exactly the same integer, so a left shift keeps the flags.
 fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a shift or multiplication");
     let inputs = matchers::data_inputs(cx.context, operation);
-    let (masked, amount) = (inputs[0], inputs[1]);
-    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+    let (mut masked, amount) = (inputs[0], inputs[1]);
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Integer(bits) = ty else {
         return false;
     };
     let Some(factor) = matchers::int_constant(cx.context, amount).cloned() else {
@@ -2852,12 +2870,21 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         ((&factor & (&factor - 1)) == BigInt::from(0))
             .then(|| (factor.bits() as u32).wrapping_sub(1))
     };
+    let extension = single_use_of(cx, masked, GenericOp::Zext);
+    if let Some(extension) = extension {
+        masked = matchers::data_inputs(cx.context, extension)[0];
+    }
     let (Some(scale), Some(mask_operation)) = (scale, single_use_of(cx, masked, GenericOp::And))
     else {
         return false;
     };
+    let field_type = cx.value_type(masked);
+    let LlvmType::Integer(field_bits) = field_type else {
+        return false;
+    };
     let mask_inputs = matchers::data_inputs(cx.context, mask_operation);
     let (shifted, mask) = (mask_inputs[0], mask_inputs[1]);
+    let width = low_mask_bits(cx, mask, field_bits);
     let (Some(mask_value), Some(shift_operation)) = (
         matchers::int_constant(cx.context, mask).cloned(),
         single_use_of(cx, shifted, GenericOp::Lshr),
@@ -2870,30 +2897,68 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     else {
         return false;
     };
-    if shift == 0 || shift > scale {
+    if shift == 0 || shift >= field_bits {
         return false;
     }
-    let mut moved: BigInt = (mask_value << shift) & ((BigInt::from(1) << bits) - 1);
-    if bits > 1 && moved >= BigInt::from(1) << (bits - 1) {
-        moved -= BigInt::from(1) << bits;
+    let mut value;
+    let remaining;
+    if shift <= scale {
+        let moved = signed_low_bits(&(mask_value << shift), field_bits);
+        let bound = constant(cx, operation, &field_type, moved);
+        value = emit(
+            cx,
+            operation,
+            GenericOp::And,
+            &[source, bound],
+            &field_type,
+            0,
+            None,
+        );
+        remaining = scale - shift;
+    } else if folds_shift_pair(cx, operation, scale, width, shift, field_bits) {
+        let width = width.expect("a low mask");
+        let amount = constant(cx, operation, &field_type, BigInt::from(shift - scale));
+        value = emit(
+            cx,
+            operation,
+            GenericOp::Lshr,
+            &[source, amount],
+            &field_type,
+            0,
+            None,
+        );
+        let bound = constant(
+            cx,
+            operation,
+            &field_type,
+            ((BigInt::from(1) << width) - 1) << scale,
+        );
+        value = emit(
+            cx,
+            operation,
+            GenericOp::And,
+            &[value, bound],
+            &field_type,
+            0,
+            None,
+        );
+        remaining = 0;
+    } else {
+        return false;
     }
-    let ty = LlvmType::Integer(bits);
-    let flags = match matchers::generic(cx.context, operation) {
-        GenericProps::BinOp(b) => b.flags.0,
-        _ => 0,
-    };
-    let bound = constant(cx, operation, &ty, moved);
-    let mut value = emit(
-        cx,
-        operation,
-        GenericOp::And,
-        &[source, bound],
-        &ty,
-        0,
-        None,
-    );
-    if scale > shift {
-        let amount = constant(cx, operation, &ty, scale - shift);
+    if let Some(extension) = extension {
+        let flags = match matchers::generic(cx.context, extension) {
+            GenericProps::Cast(cast) => cast.flags.0,
+            _ => 0,
+        };
+        value = emit(cx, operation, GenericOp::Zext, &[value], &ty, flags, None);
+    }
+    if remaining != 0 {
+        let flags = match matchers::generic(cx.context, operation) {
+            GenericProps::BinOp(b) => b.flags.0,
+            _ => 0,
+        };
+        let amount = constant(cx, operation, &ty, BigInt::from(remaining));
         value = emit(
             cx,
             operation,
@@ -2905,9 +2970,41 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         );
     }
     replace(cx, operation, value);
+    if let Some(extension) = extension {
+        cx.context.invalidate_operation(extension);
+    }
     cx.context.invalidate_operation(mask_operation);
     cx.context.invalidate_operation(shift_operation);
     true
+}
+
+/// Whether `((x >> shift) & (2**width - 1)) << scale` with shift > scale becomes a right shift and
+/// a mask: the target asks for it, the field is a low mask that fits its width after scaling,
+/// below a 32-bit signed immediate, and no address absorbs the scale anyway.
+fn folds_shift_pair(
+    cx: Cx<'_, '_>,
+    operation: OperationId,
+    scale: u32,
+    width: Option<u32>,
+    shift: u32,
+    field_bits: u32,
+) -> bool {
+    let Some(width) = width else {
+        return false;
+    };
+    if !cx.extra.shift_pair_masks || scale == 0 {
+        return false;
+    }
+    if shift + width >= field_bits || scale + width > field_bits.min(31) {
+        return false;
+    }
+    let result = cx.result(operation);
+    !cx.extra.index_scale_shifts.contains(&scale)
+        || !cx.context.value(result).uses().iter().all(|&u| {
+            let operand = cx.context.operand(u);
+            matches!(operand.owner, crate::ir::OperandOwner::Operation(owner)
+                if cx.context.opcode(owner) == GenericOp::PtrAdd.id() && operand.number == 1)
+        })
 }
 
 pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
@@ -2943,7 +3040,7 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     else {
         return false;
     };
-    if shift + width != narrow {
+    if shift >= narrow || shift + width != narrow {
         return false;
     }
     let narrow_type = LlvmType::Integer(narrow);

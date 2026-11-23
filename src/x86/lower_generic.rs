@@ -2109,6 +2109,12 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         free_narrow_bits: 32,
         cheap_factors: vec![3, 5, 9],
         free_load_extensions: true,
+        // LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are as cheap as masks on
+        // the CPU, a shift pair becomes shift and mask.
+        shift_pair_masks: !policy
+            .features
+            .contains(super::features::TuningFastScalarShiftMasks),
+        index_scale_shifts: vec![1, 2, 3],
         ..GenericExtra::default()
     };
     let mut cx =
