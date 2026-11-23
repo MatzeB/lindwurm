@@ -328,6 +328,9 @@ impl Attribute {
                 AttributeKind::Dereferenceable | AttributeKind::DereferenceableOrNull => {
                     *value != 0
                 }
+                // `dead_on_return(N)`: the first N bytes the callee may not rely on being kept;
+                // the bare flag means all of the pointee.
+                AttributeKind::DeadOnReturn => *value != 0,
                 _ => false,
             },
             Self::AllocationSize {

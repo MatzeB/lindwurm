@@ -16,6 +16,14 @@ jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
 (ssh config maps `nix76` to `nix76.local`; use `-e 'ssh -o HostName=nix76.lan'` when mDNS fails). Compare with
 `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N`.
 
+Errors on the benchmark corpus are tracked in a ledger: `scripts/corpus_errors.py ~/dev/llparse_bench_ll/ledger`
+compiles every file with the release `cg_test` and, for each failure, runs Python on the same file; a failure only
+counts when Python succeeds (`rust-only`). `results.tsv` has a row per file, `summary.txt` the rust-only failures by
+message. `--failing [--only REGEX]` reruns just the failed files (to check a fix), `--limit N` takes a prefix.
+Fix one message per commit and rerun with `--failing --only`. Baseline on the first 2482 files (sorted by name):
+555 rust-only failures; after `f0x` and `dead_on_return(N)`: `ptrtoaddr` 112, `returned` ABI 67, `not a vector` 65,
+timeouts 62, vector lane constants 41, `llvm.load.relative` 41, `llvm.prefetch` attributes 6, operand bundles 4.
+
 The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
 Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
 

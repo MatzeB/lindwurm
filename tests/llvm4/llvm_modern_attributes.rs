@@ -175,3 +175,25 @@ fn integer_payload_classification_is_distinct_from_structured_attribute_syntax()
     assert_eq!(AttributeKind::Captures.form(), AttributeForm::Captures);
     assert_eq!(AttributeKind::Range.form(), AttributeForm::Range);
 }
+
+#[test]
+fn dead_on_return_takes_an_optional_byte_count_on_pointers() {
+    // `dead_on_return(N)`: the first N bytes the callee may not rely on being kept.
+    let module = llvm_parse::parse_module(
+        "declare void @g(ptr dead_on_return(12) dereferenceable(12))\n\
+         define void @f(ptr nofree noundef nonnull align 4 captures(none) dead_on_return(12) dereferenceable(12) %0) {\n  \
+           call void @g(ptr dead_on_return(12) dereferenceable(12) %0)\n  ret void\n}\n\
+         define void @h(ptr dead_on_return %0) {\n  ret void\n}\n",
+    )
+    .unwrap();
+    let printed = stable(&module);
+    assert!(printed.contains("dead_on_return(12)"), "{printed}");
+    assert!(llvm_parse::parse_module("declare void @f(ptr dead_on_return(0))\n").is_err());
+    assert!(llvm_parse::parse_module("declare void @f(i32 dead_on_return(4))\n").is_err());
+    assert!(
+        llvm_parse::parse_module(
+            "declare void @f(ptr dereferenceable_or_null(4) dead_on_return(x))\n"
+        )
+        .is_err()
+    );
+}

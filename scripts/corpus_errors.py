@@ -45,6 +45,7 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--bin", type=Path, default=ROOT / "target/release/cg_test")
     parser.add_argument("--limit", type=int, help="only the first N files (sorted)")
+    parser.add_argument("--only", help="with --failing: only the files whose Rust message matches this regex")
     parser.add_argument("--resume", action="store_true", help="continue an interrupted run")
     args = parser.parse_args()
 
@@ -58,7 +59,9 @@ def main() -> None:
         files = [
             line.split("\t")[1]
             for line in results_path.read_text().splitlines()
-            if line and not line.startswith("ok\t")
+            if line
+            and not line.startswith("ok\t")
+            and (not args.only or re.search(args.only, line.split("\t")[2]))
         ]
     else:
         files = sorted(str(p) for p in args.corpus.rglob("*.ll"))
