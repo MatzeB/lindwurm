@@ -71,9 +71,16 @@ pub(super) struct Nodes {
     interned: HashMap<Node, NodeId>,
     projected: HashMap<ProjectionKey, NodeId>,
     lowered: HashMap<NodeId, NodeId>,
+    /// The steps of a sum or product: Python's `_add` and `_product` emit them one after the
+    /// other without remembering them, so only the six instructions before the insertion point
+    /// can supply one again (`_scan`), not an earlier expansion that began with the same operands.
+    steps: HashSet<NodeId>,
     counter_forms: HashMap<NodeId, (BlockId, Expression)>,
 }
 impl Nodes {
+    pub fn is_step(&self, id: NodeId) -> bool {
+        self.steps.contains(&id)
+    }
     pub fn counter_form(&self, id: NodeId) -> Option<&(BlockId, Expression)> {
         self.counter_forms.get(&id)
     }
@@ -458,12 +465,16 @@ impl Nodes {
                         }
                         operands.sort_by_key(|&n| self.depth(n));
                         let mut total = operands[0];
-                        for &operand in &operands[1..] {
+                        for (index, &operand) in operands.iter().enumerate().skip(1) {
                             total = self.make(
                                 ty.clone(),
                                 Kind::Binary(Opcode::Mul, total, operand),
                                 e,
                             )?;
+                            // The whole product is remembered like any expanded node.
+                            if index + 1 < operands.len() {
+                                self.steps.insert(total);
+                            }
                         }
                         Ok(total)
                     }
@@ -608,6 +619,7 @@ impl Nodes {
                             )?
                         };
                         total = self.make(ty.clone(), Kind::ByteGep(total, offset), e)?;
+                        self.steps.insert(total);
                     } else {
                         let (op, operand) = if self.negative(operand) {
                             (Opcode::Sub, self.negate_scale(operand, e)?)
@@ -622,6 +634,7 @@ impl Nodes {
                             (total, operand)
                         };
                         total = self.make(ty.clone(), Kind::Binary(op, lhs, rhs), e)?;
+                        self.steps.insert(total);
                         index += 1;
                     }
                 }

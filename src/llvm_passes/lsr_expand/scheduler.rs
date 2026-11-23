@@ -225,10 +225,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         while let Some(task) = work.pop() {
             match task {
                 Work::Visit(key) => {
-                    if self.expanded.contains_key(&key) {
+                    // A step of a sum or product is emitted again each time: the whole sum
+                    // was looked up before it was lowered to its steps.
+                    let step = self.nodes.is_step(key.node);
+                    if !step && self.expanded.contains_key(&key) {
                         continue;
                     }
-                    if let Some(value) = self.tested_value(key)? {
+                    if !step && let Some(value) = self.tested_value(key)? {
                         self.expanded.insert(key, value);
                         continue;
                     }
