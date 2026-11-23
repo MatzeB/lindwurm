@@ -232,6 +232,32 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 env.ctx.filled_on_entry.insert(argument);
             }
         }
+        if carried.is_none()
+            && let Type::Class(class) = env.cx.value(argument).ty.clone()
+        {
+            let number = env.cx.value(argument).number;
+            let operand = env.cx.edge(model_edge).operands()[number];
+            let incoming = origin(
+                &env.ctx,
+                env.cx.operand(operand).value.expect("an incoming value"),
+            );
+            let ahead = next_uses.lookahead(argument);
+            let leader = |v: ValueId| env.ctx.spill_leader.get(&v).copied().unwrap_or(v);
+            if model.in_memory.contains(&incoming)
+                && leader(argument) == leader(incoming)
+                && class
+                    .class
+                    .members()
+                    .all(|register| clobbered(&ahead.affinity_clobbers, register))
+            {
+                // Preserve the existing stack copy when no register can avoid a later clobber,
+                // including across phi transfers. Other edges reconcile both the register and
+                // stack copy.
+                stack_object(env, argument);
+                state.in_memory.insert(argument);
+                env.ctx.filled_on_entry.insert(argument);
+            }
+        }
         let argument_type = env.cx.value(argument).ty.clone();
         if let Type::Register(fixed) = &argument_type {
             // Entry and exit arguments are pinned by the calling convention.
@@ -468,15 +494,13 @@ impl EntryOrder {
     }
 }
 
-/// Whether a block in a loop had better take `value` in memory than in `register`: its next use
-/// runs less than a quarter as often as the block, and on the way the register is either clobbered
-/// on some path or only stored, into the slot of an argument already demoted to memory.
+/// Whether a loop join's incoming register cannot profitably reach a use.
 ///
-/// In the register, the value would be stored where the clobber evicts it, inside the loop, and its
-/// slot refilled or its register restored on the back edges, every round, for a use that rarely
-/// comes; a join where the paths through a loop meet would reload it only to store it again. In
-/// memory, it is stored only where it changes and reloaded only where it is used. A value the
-/// loop's own path reads soon stays: its use is hot.
+/// An unavoidable local clobber before its first read makes the register useless even for hot
+/// later reads. Otherwise keep the cold-use policy: reject a register only when the next reads run
+/// less than a quarter as often as the join and it may be clobbered, or arrives mostly in memory.
+/// Keeping the stack home stores only where the value changes, rather than restoring it at a join
+/// merely to spill it again before a call.
 pub fn lost_before_use(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -489,18 +513,21 @@ pub fn lost_before_use(
     let Some(&loop_id) = flow.loops.node_to_loop.get(&block) else {
         return false;
     };
-    if flow.loops.loops[loop_id.0].depth == 0
-        || !matches!(cx.value(value).ty, Type::Class(_))
-        || 4.0 * ahead.use_weight >= weight(ctx, block)
-    {
+    if flow.loops.loops[loop_id.0].depth == 0 || !matches!(cx.value(value).ty, Type::Class(_)) {
+        return false;
+    }
+    // A clobber in this block before the first use destroys the incoming register on every path.
+    // Restoring it at the join can only feed a spill, regardless of how often a later block is
+    // expected to read the value.
+    if clobbered(&ahead.local_before_use, register) {
+        return true;
+    }
+    if 4.0 * ahead.use_weight >= weight(ctx, block) {
         return false;
     }
     clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
 }
 
-/// Whether most of what flows into argument `value` of `block`, weighed by how often each
-/// allocated predecessor runs, comes from memory: a join that the paths through a loop reach
-/// mostly with the value of a demoted loop argument, unchanged.
 pub fn arrives_in_memory(
     cx: &Context,
     ctx: &RegAllocContext,
