@@ -6,7 +6,9 @@ Input: LLVM TableGen's JSON dump of X86.td (see above) and the pinned Python rep
 (each step is skipped when its result is there): `nix build .#tablegen --out-link build/gen`
 (the dump, 199 MB, in the Nix store), `make -C python generated` (Python's own tables, which the
 generator imports) and `scripts/generate_x86_tables.py`. `LLPARSE_X86_DUMP` names another dump
-directory, `PYTHON` another interpreter. Moving the `python/` pin regenerates them. Regeneration
+directory, `PYTHON` another interpreter. The generator runs when a hash of its inputs changes (the generator, the
+Python repository's sources, `flake.lock`, the dump's store path), not when a timestamp does; the last hash is
+`OUT_DIR/x86_tables/inputs.hash`. Moving the `python/` pin regenerates them. Regeneration
 at the pin was byte-identical to the tables that used to be checked in.
 
 ## Pinned input (Nix)

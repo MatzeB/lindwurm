@@ -1,14 +1,18 @@
 //! Generates the x86 tables (src/x86/gen_tables/mod.rs includes them from OUT_DIR).
 //!
 //! The tables come from LLVM's TableGen dump of X86.td and from the Python repository, the
-//! pinned submodule `python/` (doc/x86_tables_plan.md). Three steps, each skipped when its result
-//! exists:
+//! pinned submodule `python/` (doc/x86_tables_plan.md). Three steps:
 //!
 //! 1. The dump: `LLPARSE_X86_DUMP` names a directory with `x86.json` and `X86GenInstrInfo.inc`;
 //!    otherwise `build/gen`, which `nix build .#tablegen --out-link build/gen` makes and this
 //!    script makes itself when it is missing.
 //! 2. Python's own generated tables (`make -C python`), which the generator reads.
 //! 3. `scripts/generate_x86_tables.py` into OUT_DIR.
+//!
+//! The generator runs when a hash of its inputs differs from the one of the last run (kept in
+//! OUT_DIR): the contents of the generator, of the Python repository's sources, of `flake.lock`
+//! and of the dump, which is named by its Nix store path (the path is a hash of the contents) and
+//! read when it is anywhere else. A timestamp that changes without the contents does nothing.
 //!
 //! `PYTHON` names the interpreter (default `python3`).
 
@@ -20,19 +24,26 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("x86_tables");
     let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_string());
 
-    // Rerun when an input changes. `python/x86` and `python/mir` hold what the generator imports;
-    // moving the submodule's pin rewrites them.
+    // Cargo reruns this script when a timestamp below changes; the hash below decides whether the
+    // tables are made again. The Python repository's sources are everything in it but its
+    // virtual environment, caches, tests and build products.
     for path in [
         "scripts/generate_x86_tables.py",
         "flake.lock",
         "flake.nix",
-        "python/x86",
-        "python/mir",
-        "python/regalloc",
-        "python/llvm_ir",
         "build/gen",
     ] {
         println!("cargo:rerun-if-changed={path}");
+    }
+    for entry in std::fs::read_dir(root.join("python"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !IGNORED.contains(&name.as_str()) {
+            println!("cargo:rerun-if-changed=python/{name}");
+        }
     }
     println!("cargo:rerun-if-env-changed=LLPARSE_X86_DUMP");
     println!("cargo:rerun-if-env-changed=PYTHON");
@@ -70,10 +81,32 @@ fn main() {
         ))
         .arg("generated"));
 
+    let mut hash = Fnv::new();
+    hash.file(&root.join("scripts/generate_x86_tables.py"));
+    hash.file(&root.join("flake.lock"));
+    hash.tree(&root.join("python"), &root.join("python"));
+    let store = dump.canonicalize().unwrap_or_else(|_| dump.clone());
+    if store.starts_with("/nix/store") {
+        hash.bytes(store.to_string_lossy().as_bytes());
+    } else {
+        hash.file(&dump.join("x86.json"));
+        hash.file(&dump.join("X86GenInstrInfo.inc"));
+    }
+    let stamp = out.join("inputs.hash");
+    let wanted = format!("{:016x}\n", hash.0);
+    let tables = ["features", "registers", "instructions", "folds"];
+    let current = tables
+        .iter()
+        .all(|table| out.join(format!("{table}.rs")).exists())
+        && std::fs::read_to_string(&stamp).is_ok_and(|text| text == wanted);
+    if current {
+        return;
+    }
+
     std::fs::create_dir_all(&out).expect("create OUT_DIR/x86_tables");
     run(Command::new(&python)
         .arg(root.join("scripts/generate_x86_tables.py"))
-        .args(["features", "registers", "instructions", "folds"])
+        .args(tables)
         .arg("--dump")
         .arg(&dump)
         .arg("--check-python")
@@ -82,11 +115,76 @@ fn main() {
         .arg(&out)
         .current_dir(&root));
 
-    for table in ["features", "registers", "instructions", "folds"] {
+    for table in tables {
         assert!(
-            Path::new(&out).join(format!("{table}.rs")).exists(),
+            out.join(format!("{table}.rs")).exists(),
             "the generator wrote no {table}.rs"
         );
+    }
+    std::fs::write(&stamp, wanted).expect("write the inputs hash");
+}
+
+/// What the Python repository holds that is no source of the tables.
+const IGNORED: &[&str] = &[
+    ".git",
+    ".venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "build",
+    "test",
+    "target",
+];
+
+/// FNV-1a, 64 bits: enough to notice a change, and fast in a build script.
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Self {
+        Fnv(0xcbf29ce484222325)
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+
+    fn file(&mut self, path: &Path) {
+        self.bytes(path.to_string_lossy().as_bytes());
+        match std::fs::read(path) {
+            Ok(contents) => self.bytes(&contents),
+            Err(_) => self.bytes(b"<missing>"),
+        }
+    }
+
+    /// The Python sources below `dir`, in a fixed order.
+    fn tree(&mut self, base: &Path, dir: &Path) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if IGNORED.contains(&name.as_str()) {
+                continue;
+            }
+            if path.is_dir() {
+                self.tree(base, &path);
+            } else if name.ends_with(".py") || name == "Makefile" || name == "flake.lock" {
+                self.bytes(
+                    path.strip_prefix(base)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .as_bytes(),
+                );
+                self.file(&path);
+            }
+        }
     }
 }
 
