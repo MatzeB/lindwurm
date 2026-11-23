@@ -13,12 +13,15 @@ use crate::x86::schedule::pressure::{
     LiveValues, compute_liveness, instruction_pressure, x86_pressure_banks,
 };
 
-pub const NAMES: [&str; 7] = [
+pub const NAMES: [&str; 10] = [
     "regalloc.liveness",
     "regalloc.pressure",
     "regalloc.loops",
     "regalloc.flow",
     "regalloc.state",
+    "cfg.frequency",
+    "cfg.dominators",
+    "cfg.postdominators",
     "x86.unwind.cfi_rows",
     "x86.lsda.exception_table",
 ];
@@ -36,6 +39,9 @@ pub fn run(
         "regalloc.loops" => loops_notes(context, function),
         "regalloc.flow" => flow_notes(context, function),
         "regalloc.state" => state_notes(context, function),
+        "cfg.frequency" => crate::mir::cfg_analyses::frequency_notes(context, function),
+        "cfg.dominators" => crate::mir::cfg_analyses::dominator_notes(context, function),
+        "cfg.postdominators" => crate::mir::cfg_analyses::postdominator_notes(context, function),
         "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function)
             .unwrap_or_else(|error| {
                 let mut notes = Notes::default();

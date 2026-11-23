@@ -1,4 +1,5 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
+pub mod cfg_analyses;
 pub mod dead_code;
 pub mod generic;
 pub mod llvm_type;
@@ -577,6 +578,37 @@ pub mod branch_probability {
             .collect()
     }
 
+    /// The probabilities a block's terminator records for its successor slots, if it does.
+    pub fn successor_probabilities(context: &Context, block: BlockId) -> Option<Vec<u64>> {
+        context
+            .block(block)
+            .operations()
+            .last()
+            .and_then(|&t| {
+                context
+                    .operation(t)
+                    .properties::<super::OperationProperties>()
+            })
+            .and_then(|p| p.successor_probabilities.clone())
+            .map(|p| p.into_iter().map(u64::from).collect())
+    }
+
+    /// The weights of the successor slots of a block with several successors, each at least 1,
+    /// which `mir_branch_probabilities` normalizes: the block's own probabilities if it has
+    /// them, otherwise the estimate (Python `successor_weights`).
+    pub fn successor_weights(
+        context: &Context,
+        loops: &LoopInfo<BlockId>,
+        block: BlockId,
+        exit: BlockId,
+    ) -> Vec<u64> {
+        successor_probabilities(context, block)
+            .unwrap_or_else(|| estimated_weights(context, loops, block, exit))
+            .into_iter()
+            .map(|n| n.max(1))
+            .collect()
+    }
+
     /// The probabilities of the successor slots of every block in `loops`, which must describe
     /// the function's current CFG.
     pub fn mir_branch_probabilities(
@@ -599,19 +631,7 @@ pub mod branch_probability {
                 probabilities.insert(block, vec![1.0; outs.len()]);
                 continue;
             }
-            let numerators: Vec<u64> = context
-                .block(block)
-                .operations()
-                .last()
-                .and_then(|&t| {
-                    context
-                        .operation(t)
-                        .properties::<super::OperationProperties>()
-                })
-                .and_then(|p| p.successor_probabilities.clone())
-                .map(|p| p.into_iter().map(u64::from).collect())
-                .unwrap_or_else(|| estimated_weights(context, loops, block, exit));
-            let floored: Vec<u64> = numerators.iter().map(|&n| n.max(1)).collect();
+            let floored = successor_weights(context, loops, block, exit);
             let total: u64 = floored.iter().sum();
             probabilities.insert(
                 block,

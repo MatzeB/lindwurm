@@ -173,3 +173,36 @@ pub fn compute_dominator_tree<N: Copy + Eq + Hash>(
         preorder,
     }
 }
+
+/// The dominance frontier of each node of `tree`: the nodes where its dominance ends, which it
+/// does not strictly dominate but one of whose predecessors it dominates (Python
+/// `dominance_frontiers`). Cooper, Harvey and Kennedy's walk: from each predecessor of a node up
+/// the tree to the node's immediate dominator. Frontiers are ordered by when the walk finds them,
+/// the nodes in the tree's preorder; unreachable predecessors are ignored.
+pub fn dominance_frontiers<N: Copy + Eq + Hash>(
+    tree: &DominatorTree<N>,
+    predecessors: impl Fn(N) -> Vec<N>,
+) -> HashMap<N, Vec<N>> {
+    let mut frontiers: HashMap<N, Vec<N>> =
+        tree.preorder.iter().map(|&n| (n, Vec::new())).collect();
+    for &join in &tree.preorder {
+        let stop = tree.nodes[&join].idom;
+        for source in predecessors(join) {
+            if !tree.is_reachable(source) {
+                continue;
+            }
+            let mut runner = Some(source);
+            while let Some(node) = runner {
+                if Some(node) == stop {
+                    break;
+                }
+                let frontier = frontiers.get_mut(&node).expect("a node of the tree");
+                if !frontier.contains(&join) {
+                    frontier.push(join);
+                }
+                runner = tree.nodes[&node].idom;
+            }
+        }
+    }
+    frontiers
+}
