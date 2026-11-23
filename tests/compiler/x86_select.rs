@@ -71,3 +71,11 @@ fn vector_float_lanes_may_be_bit_words_or_values() {
 fn llvm_load_relative_is_expanded_to_a_stateful_load_and_pointer_adds() {
     golden("x86_select_load_relative.ll", "x86_select_load_relative.mi");
 }
+
+#[test]
+fn floating_lanes_of_split_vector_constants_are_floating_constants() {
+    golden(
+        "x86_select_float_splat_lanes.ll",
+        "x86_select_float_splat_lanes.mi",
+    );
+}

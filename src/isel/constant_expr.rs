@@ -164,6 +164,25 @@ pub fn operand_const(ty: &LlvmType, value: &str) -> Option<Const> {
         (LlvmType::Integer(_), number) if number.parse::<num_bigint::BigInt>().is_ok() => {
             Const::Int(ty.clone(), number.parse().ok()?)
         }
+        (
+            LlvmType::Half
+            | LlvmType::BFloat
+            | LlvmType::Float
+            | LlvmType::Double
+            | LlvmType::X86Fp80
+            | LlvmType::Fp128
+            | LlvmType::PpcFp128,
+            text,
+        ) => {
+            // A floating lane or operand is a floating constant, spelled as `llvm2mir` spells
+            // them, whatever LLVM wrote (`0x40091EB851EB851F`, `f0x…`, `1.5e+00`).
+            let llvm = ty.to_llvm()?;
+            let bits = crate::llvm_text::floating::parse_floating_bits(&llvm, text)?;
+            match crate::llvm_print::format_value_literal(&llvm, bits) {
+                Some(spelling) => Const::Float(ty.clone(), spelling),
+                None => Const::Text(ty.clone(), text.to_string()),
+            }
+        }
         (_, text) => Const::Text(ty.clone(), text.to_string()),
     })
 }

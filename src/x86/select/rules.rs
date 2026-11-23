@@ -39,7 +39,16 @@ impl Selector<'_> {
         }
         let outer = self.ymm;
         self.ymm = self.is_ymm_operation(operation);
-        let result = self.select_value_operation(operation, op);
+        // An error names the innermost operation it was found in.
+        let result = self
+            .select_value_operation(operation, op)
+            .map_err(|message| {
+                if message.contains("(while selecting ") {
+                    message
+                } else {
+                    format!("{message} (while selecting g.{})", op.spelling())
+                }
+            });
         self.ymm = outer;
         result
     }
