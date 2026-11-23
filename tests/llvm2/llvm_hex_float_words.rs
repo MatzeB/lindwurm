@@ -210,3 +210,18 @@ fn f0x_words_carry_the_bits_of_any_floating_type_by_digit_count() {
     );
     assert!(module.is_ok(), "{module:?}");
 }
+
+#[test]
+fn a_nan_written_as_a_double_fits_a_narrower_type_only_without_lost_payload_bits() {
+    // As LLVM's APFloat and Python's float_format.convert (test_nan_payload_must_fit).
+    for (constant, valid) in [
+        ("float 0x7FF8000020000000", true),
+        ("float 0x7FF4000000000000", true),
+        ("float 0x7FF8000000000042", false),
+        ("float 0x7FF0000000000001", false),
+        ("half 0x7FF8000000000001", false),
+    ] {
+        let parsed = llvm_parse::parse_module(&format!("@g = global {constant}\n"));
+        assert_eq!(parsed.is_ok(), valid, "{constant}");
+    }
+}

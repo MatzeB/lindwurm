@@ -154,17 +154,24 @@ fn convert(bits: u128, source: Format, target: Format) -> Option<(u128, bool)> {
             payload,
             signaling,
         } => {
+            // The payload keeps its distance from the quiet bit, as hardware does; as for LLVM's
+            // APFloat, the NaN changes if payload bits are lost.
             let shift = target.precision as i32 - source.precision as i32;
-            let payload = if shift >= 0 {
-                payload.checked_shl(shift as u32)?
+            let (payload, exact) = if shift >= 0 {
+                (payload.checked_shl(shift as u32)?, true)
             } else {
-                payload >> (-shift as u32)
+                let lost = payload & ((1u128 << (-shift as u32)) - 1);
+                (payload >> (-shift as u32), lost == 0)
             };
-            Value::Nan {
-                negative,
-                payload,
-                signaling,
-            }
+            let (bits, _) = encode_value(
+                target,
+                Value::Nan {
+                    negative,
+                    payload,
+                    signaling,
+                },
+            )?;
+            return Some((bits, exact));
         }
         value => value,
     };
