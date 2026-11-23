@@ -2,7 +2,7 @@ use super::dfs::pre_and_postorder;
 use std::collections::HashMap;
 use std::hash::Hash;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DomTreeNode<N> {
     pub node: N,
     pub idom: Option<N>,
@@ -12,7 +12,7 @@ pub struct DomTreeNode<N> {
     pub last: usize,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DominatorTree<N> {
     pub root: N,
     pub nodes: HashMap<N, DomTreeNode<N>>,

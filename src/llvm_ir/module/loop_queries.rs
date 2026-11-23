@@ -1,5 +1,6 @@
 //! Natural loops discovered from dominance backedges, with module ownership.
 use super::*;
+use std::sync::Arc;
 
 /// A natural loop. Header block handles identify loops within this analysis;
 /// membership includes nested loops. Block lists follow function layout.
@@ -68,6 +69,13 @@ impl Loop {
 pub struct LoopInfo<'a> {
     cfg: ControlFlowGraph<'a>,
     dominance: DominanceInfo<'a>,
+    data: Arc<LoopData>,
+}
+
+/// The natural loops of one control flow graph: its own data, shared by the views of the same
+/// graph (`CfgData`).
+#[derive(Debug)]
+pub(super) struct LoopData {
     loops: Vec<Loop>,
     headers: HashMap<BlockId, usize>,
     innermost: HashMap<BlockId, BlockId>,
@@ -84,7 +92,7 @@ impl LoopInfo<'_> {
     }
     /// Natural loops in function header-layout order; depth records nesting.
     pub fn loops(&self) -> &[Loop] {
-        &self.loops
+        &self.data.loops
     }
     fn check_block(&self, block: BlockId) -> Result<(), IrError> {
         if self.cfg.module.block(block)?.parent != self.function() {
@@ -94,14 +102,19 @@ impl LoopInfo<'_> {
     }
     pub fn loop_for_header(&self, header: BlockId) -> Result<Option<&Loop>, IrError> {
         self.check_block(header)?;
-        Ok(self.headers.get(&header).map(|&index| &self.loops[index]))
+        Ok(self
+            .data
+            .headers
+            .get(&header)
+            .map(|&index| &self.data.loops[index]))
     }
     pub fn innermost_loop(&self, block: BlockId) -> Result<Option<&Loop>, IrError> {
         self.check_block(block)?;
         Ok(self
+            .data
             .innermost
             .get(&block)
-            .map(|header| &self.loops[self.headers[header]]))
+            .map(|header| &self.data.loops[self.data.headers[header]]))
     }
 
     /// Whether a natural loop's ordinary reachable result uses are closed by
@@ -165,6 +178,13 @@ impl Module {
             return Err(IrError::InvalidEntryBlock);
         }
         let dominance = cfg.dominance_info()?;
+        if let Some(data) = cfg.data.loops.get() {
+            return Ok(LoopInfo {
+                data: Arc::clone(data),
+                cfg,
+                dominance,
+            });
+        }
         let mut loops = Vec::new();
         let positions: HashMap<_, _> = cfg
             .blocks()
@@ -270,12 +290,16 @@ impl Module {
                 }
             }
         }
-        Ok(LoopInfo {
-            cfg,
-            dominance,
+        let data = Arc::new(LoopData {
             loops,
             headers,
             innermost,
+        });
+        let _ = cfg.data.loops.set(Arc::clone(&data));
+        Ok(LoopInfo {
+            cfg,
+            dominance,
+            data,
         })
     }
 }

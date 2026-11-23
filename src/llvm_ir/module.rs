@@ -2381,6 +2381,8 @@ pub struct Module {
     named_metadata: Vec<Option<NamedMetadata>>,
     attribute_groups: Vec<AttributeGroup>,
     attribute_group_numbers: HashMap<u64, AttributeGroupId>,
+    /// Control flow analyses kept between requests; not part of the module's state.
+    analyses: cfg_queries::AnalysisCache,
 }
 
 impl Default for Module {
@@ -2430,6 +2432,7 @@ impl Module {
             named_metadata: Vec::new(),
             attribute_groups: Vec::new(),
             attribute_group_numbers: HashMap::new(),
+            analyses: cfg_queries::AnalysisCache::default(),
         }
     }
 
@@ -5875,7 +5878,7 @@ impl Module {
         &self,
         function: FunctionId,
     ) -> Result<Option<DominatorTree<BlockId>>, IrError> {
-        Ok(self.control_flow_graph(function)?.dominator_tree())
+        Ok(self.control_flow_graph(function)?.dominator_tree().cloned())
     }
 
     fn first_non_phi(&self, block: BlockId) -> Result<InstructionId, IrError> {

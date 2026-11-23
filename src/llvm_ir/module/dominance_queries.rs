@@ -1,34 +1,37 @@
 //! Reusable value availability at ordinary instruction and PHI-edge uses.
+use super::cfg_queries::CfgData;
 use super::{
     BlockId, ControlFlowGraph, FunctionId, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, ValueId, ValueKind,
 };
 use crate::graph::dominance::DominatorTree;
+use std::cell::RefCell;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 
-/// Immutable module-borrowed analysis. CFG successors, instruction positions,
-/// and invoke edge dominance are computed once. Rebuild after changing the IR.
+/// Immutable module-borrowed analysis. The CFG successors and the dominator tree are the
+/// graph's own data, shared with other views of the same graph; invoke edge dominance is
+/// computed once, and the positions of a block's instructions when one of them is first
+/// compared. Rebuild after changing the IR.
 #[derive(Debug)]
 pub struct DominanceInfo<'a> {
     module: &'a Module,
     function: FunctionId,
-    tree: Option<DominatorTree<BlockId>>,
-    successors: HashMap<BlockId, Vec<BlockId>>,
-    positions: HashMap<InstructionId, usize>,
+    data: Arc<CfgData>,
+    /// Positions within their blocks, of the blocks asked about so far.
+    positions: RefCell<HashMap<InstructionId, usize>>,
     invoke_edges: HashMap<InstructionId, (BlockId, bool)>,
 }
 
 impl<'a> ControlFlowGraph<'a> {
     pub fn dominance_info(&self) -> Result<DominanceInfo<'a>, IrError> {
         let module = self.module;
+        let data = Arc::clone(&self.data);
         let tree = self.dominator_tree();
-        let mut positions = HashMap::new();
         let mut invoke_edges = HashMap::new();
-        let mut successors = HashMap::new();
         for &block in self.blocks() {
-            successors.insert(block, self.successors(block)?.to_vec());
+            self.successors(block)?;
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
-                positions.insert(id, position);
                 let instruction = module.instruction(id)?;
                 if instruction.opcode.is_terminator()
                     && position + 1 != module.block(block)?.instructions().len()
@@ -38,7 +41,7 @@ impl<'a> ControlFlowGraph<'a> {
                 if instruction.opcode != Opcode::Invoke || instruction.result.is_none() {
                     continue;
                 }
-                let Some(tree) = &tree else { continue };
+                let Some(tree) = tree else { continue };
                 if !tree.is_reachable(block) {
                     continue;
                 }
@@ -68,9 +71,8 @@ impl<'a> ControlFlowGraph<'a> {
         Ok(DominanceInfo {
             module,
             function: self.function(),
-            tree,
-            successors,
-            positions,
+            data,
+            positions: RefCell::new(HashMap::new()),
             invoke_edges,
         })
     }
@@ -119,7 +121,28 @@ impl DominanceInfo<'_> {
         self.function
     }
     pub fn dominator_tree(&self) -> Option<&DominatorTree<BlockId>> {
-        self.tree.as_ref()
+        self.data.tree()
+    }
+
+    /// The position of an instruction of this function within its block.
+    fn position(&self, id: InstructionId) -> Result<usize, IrError> {
+        if let Some(&position) = self.positions.borrow().get(&id) {
+            return Ok(position);
+        }
+        let block = self
+            .module
+            .instruction(id)
+            .map_err(|_| IrError::BrokenLink)?
+            .parent;
+        let data = self.module.block(block).map_err(|_| IrError::BrokenLink)?;
+        if data.parent != self.function {
+            return Err(IrError::BrokenLink);
+        }
+        let mut positions = self.positions.borrow_mut();
+        for (position, &instruction) in data.instructions().iter().enumerate() {
+            positions.insert(instruction, position);
+        }
+        positions.get(&id).copied().ok_or(IrError::BrokenLink)
     }
 
     fn check_block(&self, block: BlockId) -> Result<(), IrError> {
@@ -136,7 +159,7 @@ impl DominanceInfo<'_> {
     /// iteratively, without materializing all blocks' frontiers.
     pub fn dominance_frontier(&self, block: BlockId) -> Result<Vec<BlockId>, IrError> {
         self.check_block(block)?;
-        let Some(tree) = &self.tree else {
+        let Some(tree) = self.data.tree() else {
             return Ok(Vec::new());
         };
         if !tree.is_reachable(block) {
@@ -145,7 +168,7 @@ impl DominanceInfo<'_> {
         let mut members = HashSet::new();
         let mut pending = vec![block];
         while let Some(source) = pending.pop() {
-            for &target in &self.successors[&source] {
+            for &target in &self.data.successors()[&source] {
                 if !tree.strictly_dominates(block, target) {
                     members.insert(target);
                 }
@@ -180,7 +203,7 @@ impl DominanceInfo<'_> {
         for &block in definitions.iter().chain(live_in.unwrap_or(&[])) {
             self.check_block(block)?;
         }
-        let Some(tree) = &self.tree else {
+        let Some(tree) = self.data.tree() else {
             return Ok(Vec::new());
         };
         let definitions: HashSet<_> = definitions.iter().copied().collect();
@@ -198,7 +221,7 @@ impl DominanceInfo<'_> {
         while let Some((level, position)) = roots.pop() {
             let mut pending = vec![tree.preorder[position]];
             while let Some(source) = pending.pop() {
-                for &target in &self.successors[&source] {
+                for &target in &self.data.successors()[&source] {
                     if tree.depth(target) > level || !visited_frontiers.insert(target) {
                         continue;
                     }
@@ -249,10 +272,10 @@ impl DominanceInfo<'_> {
         {
             return Err(IrError::CrossFunction);
         }
-        if successor_index >= self.successors[&source].len() {
+        if successor_index >= self.data.successors()[&source].len() {
             return Err(IrError::InvalidEdgeSelection);
         }
-        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        let tree = self.data.tree().ok_or(IrError::InvalidDominanceUse)?;
         if !tree.is_reachable(source) {
             return Ok(true);
         }
@@ -294,7 +317,7 @@ impl DominanceInfo<'_> {
         {
             return Err(IrError::CrossFunction);
         }
-        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        let tree = self.data.tree().ok_or(IrError::InvalidDominanceUse)?;
         if !tree.is_reachable(user.parent) {
             return Ok(true);
         }
@@ -315,11 +338,7 @@ impl DominanceInfo<'_> {
         if producer.parent != user.parent {
             return Ok(tree.dominates(producer.parent, user.parent));
         }
-        Ok(self
-            .positions
-            .get(&producer_id)
-            .ok_or(IrError::BrokenLink)?
-            < self.positions.get(&before).ok_or(IrError::BrokenLink)?)
+        Ok(self.position(producer_id)? < self.position(before)?)
     }
 
     /// Whether a hypothetical ordinary result inserted immediately before
@@ -341,7 +360,7 @@ impl DominanceInfo<'_> {
         {
             return Err(IrError::CrossFunction);
         }
-        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        let tree = self.data.tree().ok_or(IrError::InvalidDominanceUse)?;
         if !tree.is_reachable(use_block) {
             return Ok(true);
         }
@@ -357,8 +376,7 @@ impl DominanceInfo<'_> {
         if self.module.instruction(user)?.opcode == Opcode::Phi {
             return Ok(true);
         }
-        Ok(self.positions.get(&before).ok_or(IrError::BrokenLink)?
-            <= self.positions.get(&user).ok_or(IrError::BrokenLink)?)
+        Ok(self.position(before)? <= self.position(user)?)
     }
 
     /// Check whether a candidate value is available at an instruction operand.
@@ -383,7 +401,7 @@ impl DominanceInfo<'_> {
             return Err(IrError::CrossFunction);
         }
         let use_block = self.module.operand_use_block(slot)?;
-        let Some(tree) = &self.tree else {
+        let Some(tree) = self.data.tree() else {
             return Err(IrError::InvalidDominanceUse);
         };
         if !tree.is_reachable(use_block) {
@@ -414,11 +432,8 @@ impl DominanceInfo<'_> {
         if user.opcode == Opcode::Phi {
             return Ok(true);
         }
-        let producer_position = self
-            .positions
-            .get(&producer_id)
-            .ok_or(IrError::BrokenLink)?;
-        let user_position = self.positions.get(&user_id).ok_or(IrError::BrokenLink)?;
+        let producer_position = self.position(producer_id)?;
+        let user_position = self.position(user_id)?;
         Ok(producer_position < user_position)
     }
 }
