@@ -256,15 +256,18 @@ impl CandidatePlan {
                         continue;
                     }
                 }
+                // Python takes the user for the first of its reads the header dominates, and the
+                // rewrite then replaces every operand of the user that is the value: all the
+                // entries of a phi, also those from blocks the header does not dominate
+                // (`_rewrite_phi`, which splits their critical edges too).
                 let mut fixups = vec![];
+                let mut any_dominated = false;
                 for &slot in instruction.operands() {
                     if input(module, slot)? != value {
                         continue;
                     }
                     let block = module.operand_use_block(slot)?;
-                    if !dominated.contains(&block) {
-                        continue;
-                    }
+                    any_dominated |= dominated.contains(&block);
                     fixups.push(Fixup {
                         user,
                         operand: value,
@@ -274,8 +277,14 @@ impl CandidatePlan {
                         fully_outside_loop: !members.contains(&block),
                     });
                 }
-                if fixups.is_empty() {
+                if !any_dominated {
                     continue;
+                }
+                // One answer for the user, as Python's `_fully_outside`: a phi is outside only
+                // where none of the entries that hold the value comes from the loop.
+                let outside = fixups.iter().all(|fixup| fixup.fully_outside_loop);
+                for fixup in &mut fixups {
+                    fixup.fully_outside_loop = outside;
                 }
                 let register = if matches!(
                     module.resolve_type(&module.value(value)?.ty)?,

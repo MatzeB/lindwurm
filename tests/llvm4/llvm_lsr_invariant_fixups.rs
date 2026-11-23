@@ -48,7 +48,9 @@ fn discovery_tracks_repeated_native_slots_and_classifies_phi_edges() {
         ("modeled_source", 0, "-", false),
         ("opaque_source", 2, "loaded", false),
         ("local_source", 0, "-", false),
-        ("phi_edge", 1, "x", false),
+        // Python rewrites every entry of the phi that holds the value (`_rewrite_phi`), also
+        // the one from a block the header does not dominate.
+        ("phi_edge", 2, "x", false),
         ("outside_return", 1, "x", true),
         ("unreachable", 0, "-", false),
         ("pointer", 2, "p", false),
