@@ -44,6 +44,8 @@ pub struct LoopRecurrences<'m> {
     /// The loops whose backedge counts are being found, innermost request last, each as its
     /// place in the order of [`Self::loop_order`].
     ranges_preparing: Vec<(usize, usize)>,
+    /// What the warm-up of a description described without the result being kept.
+    warmed_unkept: HashSet<Read>,
 }
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
@@ -58,6 +60,7 @@ impl<'m> LoopRecurrences<'m> {
             range_guards: HashMap::new(),
             range_counts: HashMap::new(),
             ranges_preparing: Vec::new(),
+            warmed_unkept: HashSet::new(),
         })
     }
     /// The immutable graph underlying these descriptions.
@@ -680,12 +683,74 @@ impl<'m> LoopRecurrences<'m> {
         let mut results = Vec::<Option<Expression>>::new();
         let mut visiting = HashSet::new();
         let mut pending_phis = HashSet::new();
-        let mut active_phis = 0_usize;
+        // Python keeps what is under analysis per loop (one `Recurrences` each): a description
+        // made in the context of a loop around this one does not depend on the phis pending
+        // here, and is kept.
+        let mut active_phis = ActivePhis::default();
         // PHI-dependent descriptions can be shared within their evaluation
         // scope, but must not survive resolution of a provisional PHI.
         let mut provisional = ProvisionalDescriptions::default();
         while let Some(event) = events.pop() {
+            let (event, warmed) = match event {
+                Event::Warmed(read) => (Event::Enter(read), true),
+                event => (event, false),
+            };
             match event {
+                Event::Discard(read) => {
+                    results.pop();
+                    // Python remembers every description, also that there is none; here some
+                    // of those are not kept. The warm-up must not walk their operands again.
+                    if !self.cache.contains_key(&(with_ranges, read))
+                        && !provisional.entries.contains_key(&read)
+                    {
+                        self.warmed_unkept.insert(read);
+                    }
+                }
+                Event::WarmUp(root, mut stack, mut seen) => {
+                    // Python's `_warm_up`: the operands bottom-up, the last one first; what
+                    // is described by then (also while this goes on) is left out.
+                    let mut described = false;
+                    while let Some((current, expanded)) = stack.pop() {
+                        let known = |this: &Self, value: ValueId| {
+                            let read = root.value(value);
+                            this.cache.contains_key(&(with_ranges, read))
+                                || provisional.entries.contains_key(&read)
+                                || this.warmed_unkept.contains(&read)
+                        };
+                        if expanded {
+                            if current != root.value && !known(self, current) {
+                                events.push(Event::WarmUp(root, stack, seen));
+                                events.push(Event::Discard(root.value(current)));
+                                events.push(Event::Enter(root.value(current)));
+                                described = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        stack.push((current, true));
+                        let module = self.expressions.module;
+                        let ValueKind::Instruction(id) = module.value(current)?.kind else {
+                            continue;
+                        };
+                        for &slot in module.instruction(id)?.operands() {
+                            let Some(operand) = module.operand(slot)?.value else {
+                                continue;
+                            };
+                            if let ValueKind::Instruction(definition) = module.value(operand)?.kind
+                                && module.instruction(definition)?.opcode != Opcode::Phi
+                                && !seen.contains(&operand)
+                                && !known(self, operand)
+                            {
+                                seen.insert(operand);
+                                stack.push((operand, false));
+                            }
+                        }
+                    }
+                    if !described {
+                        events.push(Event::Warmed(root));
+                    }
+                }
+                Event::Warmed(_) => unreachable!("turned into an entry above"),
                 Event::Enter(read) => {
                     let Read {
                         header,
@@ -700,7 +765,35 @@ impl<'m> LoopRecurrences<'m> {
                         results.push(result.clone());
                         continue;
                     }
-                    if pending_phis.contains(&read) || visiting.contains(&(read, active_phis)) {
+                    if !warmed
+                        && extension.is_none()
+                        && let ValueKind::Instruction(id) =
+                            self.expressions.module.value(value)?.kind
+                        && self.expressions.module.instruction(id)?.opcode != Opcode::Phi
+                    {
+                        events.push(Event::WarmUp(
+                            read,
+                            vec![(value, false)],
+                            HashSet::from([value]),
+                        ));
+                        continue;
+                    }
+                    if !warmed
+                        && extension.is_none()
+                        && let ValueKind::Instruction(id) =
+                            self.expressions.module.value(value)?.kind
+                        && self.expressions.module.instruction(id)?.opcode != Opcode::Phi
+                    {
+                        events.push(Event::WarmUp(
+                            read,
+                            vec![(value, false)],
+                            HashSet::from([value]),
+                        ));
+                        continue;
+                    }
+                    if pending_phis.contains(&read)
+                        || visiting.contains(&(read, active_phis.of(read.header)))
+                    {
                         results.push(self.opaque_read(read)?);
                         continue;
                     }
@@ -763,13 +856,13 @@ impl<'m> LoopRecurrences<'m> {
                         continue;
                     };
                     let instruction = self.expressions.module.instruction(id)?;
-                    visiting.insert((read, active_phis));
+                    visiting.insert((read, active_phis.of(read.header)));
                     let is_phi = instruction.opcode == Opcode::Phi;
                     events.push(Event::Leave(
                         read,
-                        active_phis,
+                        active_phis.of(read.header),
                         is_phi,
-                        provisional.journal.len(),
+                        provisional.mark(read.header),
                     ));
                     if is_phi {
                         pending_phis.insert(read);
@@ -863,7 +956,10 @@ impl<'m> LoopRecurrences<'m> {
                                 // One incoming value at a time, as Python's `_merge`: the
                                 // first one that differs settles the phi, and the others
                                 // are not described at all.
-                                active_phis += 1;
+                                *active_phis.0.entry(read.header).or_default() += 1;
+                                // Python's `_merge` makes the phi's own term before it
+                                // describes the incoming values.
+                                self.opaque_read(read)?;
                                 let first = incoming[0];
                                 events.push(Event::MergePhi(read, incoming, 0, None));
                                 events.push(Event::Enter(read.value(first)));
@@ -895,7 +991,11 @@ impl<'m> LoopRecurrences<'m> {
                     if let Some(start) = start.filter(Expression::has_zero_step) {
                         // One back-edge value at a time, as Python's `_phi`: the first
                         // one that is no invariant step settles the phi.
-                        active_phis += 1;
+                        *active_phis.0.entry(read.header).or_default() += 1;
+                        // Python's `_phi` makes the phi's own term here, before it describes
+                        // the values of the back edges: the terms get their order as they
+                        // are first made.
+                        self.opaque_read(read)?;
                         let first = backs[0];
                         events.push(Event::HeaderPhi(read, start, backs, 0, None));
                         events.push(Event::Enter(read.value(first)));
@@ -935,11 +1035,11 @@ impl<'m> LoopRecurrences<'m> {
                             events.push(Event::Enter(read.value(value)));
                         }
                         Some(step) => {
-                            active_phis -= 1;
+                            *active_phis.0.entry(read.header).or_default() -= 1;
                             events.push(Event::Finish(read, Some(Expression { step, ..start })));
                         }
                         None => {
-                            active_phis -= 1;
+                            *active_phis.0.entry(read.header).or_default() -= 1;
                             let result = match update.as_ref() {
                                 Some(update) if backs.len() == 1 => {
                                     self.shifted_phi(read.header, &start, update)?
@@ -957,14 +1057,14 @@ impl<'m> LoopRecurrences<'m> {
                             .as_ref()
                             .is_some_and(|expression| !self.mentions(expression, read.value));
                     if !valid {
-                        active_phis -= 1;
+                        *active_phis.0.entry(read.header).or_default() -= 1;
                         events.push(Event::Finish(read, None));
                     } else if index + 1 < incoming.len() {
                         let value = incoming[index + 1];
                         events.push(Event::MergePhi(read, incoming, index + 1, Some(described)));
                         events.push(Event::Enter(read.value(value)));
                     } else {
-                        active_phis -= 1;
+                        *active_phis.0.entry(read.header).or_default() -= 1;
                         events.push(Event::Finish(read, described));
                     }
                 }
@@ -1010,8 +1110,8 @@ impl<'m> LoopRecurrences<'m> {
                         // The completed PHI belongs to the enclosing scope;
                         // its children's provisional descriptions do not.
                         let result = provisional.entries.get(&read).cloned();
-                        provisional.rollback(mark);
-                        if active_phis != 0
+                        provisional.rollback(read.header, mark);
+                        if active_phis.of(read.header) != 0
                             && let Some(result) = result
                         {
                             provisional.insert(read, result);
@@ -1043,7 +1143,7 @@ impl<'m> LoopRecurrences<'m> {
                     events.push(Event::Store(read, result));
                 }
                 Event::Store(read, result) => {
-                    if active_phis == 0 {
+                    if active_phis.of(read.header) == 0 {
                         self.cache.insert((with_ranges, read), result.clone());
                     } else {
                         provisional.insert(read, result.clone());
@@ -1208,26 +1308,48 @@ impl Read {
         Self { value, ..self }
     }
 }
+/// How many phis are under analysis in the context of each loop.
+#[derive(Default)]
+struct ActivePhis(HashMap<BlockId, usize>);
+impl ActivePhis {
+    fn of(&self, header: BlockId) -> usize {
+        self.0.get(&header).copied().unwrap_or(0)
+    }
+}
+/// The descriptions that rest on a phi under analysis, with a journal per loop context: a phi
+/// drops those made since it began in its own context.
 #[derive(Default)]
 struct ProvisionalDescriptions {
     entries: HashMap<Read, Option<Expression>>,
-    journal: Vec<Read>,
+    journal: HashMap<BlockId, Vec<Read>>,
 }
 impl ProvisionalDescriptions {
     fn insert(&mut self, read: Read, result: Option<Expression>) {
         if self.entries.insert(read, result).is_none() {
-            self.journal.push(read);
+            self.journal.entry(read.header).or_default().push(read);
         }
     }
-    fn rollback(&mut self, mark: usize) {
-        for read in self.journal.drain(mark..) {
-            self.entries.remove(&read);
+    fn mark(&self, header: BlockId) -> usize {
+        self.journal.get(&header).map_or(0, Vec::len)
+    }
+    fn rollback(&mut self, header: BlockId, mark: usize) {
+        if let Some(journal) = self.journal.get_mut(&header) {
+            for read in journal.drain(mark..) {
+                self.entries.remove(&read);
+            }
         }
     }
 }
 
 enum Event {
     Enter(Read),
+    /// `Enter` once the operands were described (`WarmUp`).
+    Warmed(Read),
+    /// Describe the operands of the value bottom-up before the value itself: the nodes still
+    /// to visit, each with whether its operands were pushed, and those seen.
+    WarmUp(Read, Vec<(ValueId, bool)>, HashSet<ValueId>),
+    /// Drop the result of a description made for its effect on the order of terms.
+    Discard(Read),
     Leave(Read, usize, bool, usize),
     Structural(Read, InstructionId, usize),
     StartPhi(Read, Vec<ValueId>),

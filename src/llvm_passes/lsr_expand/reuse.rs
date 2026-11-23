@@ -50,6 +50,11 @@ impl ExpansionInputs {
         let dominance = loops.dominance_info();
         let mut eligible = Vec::new();
         for loop_ in loops.loops() {
+            // Python looks for a header phi to reuse in the loop of the recurrence it expands
+            // (`_reusable_phi`): the loop being rewritten or one around it, never another.
+            if tested_above.is_some_and(|header| !loop_.contains(header)) {
+                continue;
+            }
             let (Some(predecessor), Some(latch)) = (loop_.predecessor(), loop_.latch()) else {
                 continue;
             };
