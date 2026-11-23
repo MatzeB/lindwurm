@@ -47,7 +47,10 @@ fn main() {
     };
     if !dump.join("x86.json").exists() {
         if std::env::var_os("LLPARSE_X86_DUMP").is_some() {
-            fail(&format!("LLPARSE_X86_DUMP={} has no x86.json", dump.display()));
+            fail(&format!(
+                "LLPARSE_X86_DUMP={} has no x86.json",
+                dump.display()
+            ));
         }
         println!("cargo:warning=building LLVM's TableGen dump of X86.td (nix build .#tablegen)");
         run(Command::new("nix")
@@ -61,7 +64,10 @@ fn main() {
         .arg("-C")
         .arg(root.join("python"))
         .arg(format!("PYTHON={python}"))
-        .arg(format!("LLPARSE_X86_JSON={}", dump.join("x86.json").display()))
+        .arg(format!(
+            "LLPARSE_X86_JSON={}",
+            dump.join("x86.json").display()
+        ))
         .arg("generated"));
 
     std::fs::create_dir_all(&out).expect("create OUT_DIR/x86_tables");
@@ -77,7 +83,10 @@ fn main() {
         .current_dir(&root));
 
     for table in ["features", "registers", "instructions", "folds"] {
-        assert!(Path::new(&out).join(format!("{table}.rs")).exists(), "the generator wrote no {table}.rs");
+        assert!(
+            Path::new(&out).join(format!("{table}.rs")).exists(),
+            "the generator wrote no {table}.rs"
+        );
     }
 }
 

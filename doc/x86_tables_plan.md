@@ -1,8 +1,13 @@
 # Generating the x86 register and instruction tables
 
-Input: LLVM TableGen's JSON dump of X86.td
-(see above). Output: checked-in Rust
-under `src/x86/gen_tables/` (`gen` is reserved in Rust 2024) (no `build.rs`: the dump is 199 MB).
+Input: LLVM TableGen's JSON dump of X86.td (see above) and the pinned Python repository
+(`python/`). Output: Rust under `OUT_DIR/x86_tables/`, written by `build.rs` and included by
+`src/x86/gen_tables/mod.rs`. The tables are not in git: `cargo build` makes them, in this order
+(each step is skipped when its result is there): `nix build .#tablegen --out-link build/gen`
+(the dump, 199 MB, in the Nix store), `make -C python generated` (Python's own tables, which the
+generator imports) and `scripts/generate_x86_tables.py`. `LLPARSE_X86_DUMP` names another dump
+directory, `PYTHON` another interpreter. Moving the `python/` pin regenerates them. Regeneration
+at the pin was byte-identical to the tables that used to be checked in.
 
 ## Pinned input (Nix)
 

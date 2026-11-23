@@ -14,6 +14,9 @@ cargo run --example graph
 cargo run --example graph -- examples/count.mi
 ```
 
+The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
+repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables_plan.md](doc/x86_tables_plan.md).
+
 Use plain `nix develop`, not `nix develop path:.`: the `path:` form copies the whole
 directory, including `target/` and the `python/` submodule, into the Nix store, which can fill the disk.
 Plain `nix develop` in a git checkout only copies tracked files.
