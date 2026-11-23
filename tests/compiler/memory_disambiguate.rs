@@ -2,9 +2,11 @@
 //! `test/unit/test_memory_disambiguate.py` (`test_intervening_writes`) checks it, after the
 //! generic rewrites (which Rust runs with the x86 lowering).
 use llparse::driver::{self, Options, Selection};
+use llparse::ir::OperationId;
 use llparse::isel::memory_disambiguate::load_unchanged_at;
+use llparse::isel::mir_state::sink_load_state;
 use llparse::isel::rewrite::RewriteContext;
-use llparse::mir::state::input_state;
+use llparse::mir::state::{input_state, state_result};
 use llparse::mir::{self, GenericOp, Module};
 
 const SOURCE: &str = include_str!("../fixtures/memory_disambiguate.ll");
@@ -82,4 +84,97 @@ fn intervening_writes_as_python() {
     ] {
         assert_eq!(unchanged(&mut module, name), expected, "@{name}");
     }
+}
+
+/// The first load and the stores of `name`'s entry block.
+fn load_and_stores(module: &Module, name: &str) -> (usize, OperationId, Vec<OperationId>) {
+    let index = module
+        .functions
+        .iter()
+        .position(|f| f.name == name)
+        .unwrap();
+    let context = &module.context;
+    let entry = module.functions[index].entry(context).unwrap();
+    let operations = context.block(entry).operations().to_vec();
+    let load = *operations
+        .iter()
+        .find(|&&op| context.opcode(op) == GenericOp::Load.id())
+        .unwrap();
+    let stores = operations
+        .into_iter()
+        .filter(|&op| context.opcode(op) == GenericOp::Store.id())
+        .collect();
+    (index, load, stores)
+}
+
+fn sink(
+    module: &mut Module,
+    index: usize,
+    load: OperationId,
+    store: OperationId,
+    selected: &[OperationId],
+) -> bool {
+    let layout = llparse::isel::rewrite::module_layout(&module.target, module.data.as_ref());
+    let target = input_state(&module.context, store);
+    let Module {
+        context,
+        functions,
+        data,
+        ..
+    } = module;
+    sink_load_state(
+        context,
+        &functions[index],
+        data.as_ref(),
+        &layout,
+        load,
+        target,
+        &|operation| selected.contains(&operation),
+    )
+}
+
+#[test]
+fn sinking_makes_contraction_possible_as_python() {
+    for (name, expected) in [
+        ("rmw_disjoint", true),
+        ("rmw_several", true),
+        ("obj_globals", true),
+        ("rmw_alias", false),
+        ("rmw_partial", false),
+        ("rmw_unknown", false),
+        ("rmw_call", false),
+        ("obj_arguments", false),
+    ] {
+        let mut module = module();
+        let (index, load, stores) = load_and_stores(&module, name);
+        let store = *stores.last().unwrap();
+        let before = input_state(&module.context, load);
+        let moved = sink(&mut module, index, load, store, &[]);
+        assert_eq!(moved, expected, "@{name}");
+        let context = &module.context;
+        if !moved {
+            assert_eq!(input_state(context, load), before, "@{name}");
+            continue;
+        }
+        // The load reads at the last store's input; the stores in between take its old input,
+        // and the last store waits for the read.
+        assert_ne!(input_state(context, load), before, "@{name}");
+        let output = state_result(context, load);
+        for &other in &stores[..stores.len() - 1] {
+            assert_ne!(input_state(context, other), output, "@{name}");
+        }
+    }
+}
+
+#[test]
+fn sinking_keeps_selected_writers_of_the_bytes() {
+    let mut module = module();
+    let (index, load, stores) = load_and_stores(&module, "rmw_disjoint");
+    let (first, last) = (stores[0], stores[1]);
+    // The last store writes the load's bytes; once selected, its state cannot be rewired to wait
+    // for the moved read.
+    assert!(!sink(&mut module, index, load, last, &[last]));
+    // The store in between is a user of the load's output: selected, it already reads that
+    // state.
+    assert!(!sink(&mut module, index, load, last, &[first]));
 }

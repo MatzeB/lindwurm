@@ -75,6 +75,45 @@ impl Selector<'_> {
         false
     }
 
+    /// Move `load` to read at `target` where the effects in between do not write its bytes
+    /// (`isel::mir_state::sink_load_state`); the selected effects are those with a state.
+    pub fn sink_load(&mut self, load: OperationId, target: ValueId) -> bool {
+        let state_map = &self.state_map;
+        crate::isel::mir_state::sink_load_state(
+            self.cx,
+            self.source,
+            self.data,
+            &self.layout,
+            load,
+            target,
+            &|operation| state_map.contains_key(&operation),
+        )
+    }
+
+    /// Move the load to read after the user's previous effect, where the instruction taking it
+    /// as a memory operand stands, if the effects in between do not write its bytes (Python's
+    /// `_sink_load_to_user`).
+    fn sink_load_to_user(&mut self, load: OperationId, user: OperationId) -> bool {
+        let Some(Some(previous)) = self.previous_effect.get(&user).copied() else {
+            return false;
+        };
+        if self.cx.operation(previous).block != self.cx.operation(load).block {
+            return false;
+        }
+        let states: Vec<ValueId> = self
+            .cx
+            .operation(previous)
+            .results()
+            .iter()
+            .copied()
+            .filter(|&r| self.cx.value(r).ty == Type::State)
+            .collect();
+        if states.len() != 1 {
+            return false;
+        }
+        self.sink_load(load, states[0])
+    }
+
     /// Check the other data inputs against a load moved into its consumer: an unscheduled graph
     /// cannot exclude a later definition that consumes the load's state.
     fn load_fold_would_cycle(
@@ -223,7 +262,9 @@ impl Selector<'_> {
         if self.value_map.contains_key(&source_value)
             || self.state_map.contains_key(&load)
             || self.cx.operation(load).block != self.cx.operation(consumer).block
-            || (Some(user) != fold.hoist_consumer && self.load_fold_crosses_barrier(load, user))
+            || (Some(user) != fold.hoist_consumer
+                && self.load_fold_crosses_barrier(load, user)
+                && !self.sink_load_to_user(load, user))
             || self.load_fold_would_cycle(load, consumer, hoist_inputs.as_deref())
         {
             return Ok(None);

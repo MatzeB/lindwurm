@@ -238,25 +238,22 @@ impl Selector<'_> {
                 return Ok(None);
             }
         }
-        let Some(load) = self.previous_effect.get(&store).copied().flatten() else {
+        // A load further back may read at the store's input instead, when the effects in
+        // between do not write its bytes: it is moved there below.
+        let previous = self.previous_effect.get(&store).copied().flatten();
+        let sink = previous.is_none_or(|load| !self.rmw_load(load, pointer));
+        let load = if sink {
+            self.rmw_sunk_load(operation, store, pointer)
+        } else {
+            previous
+        };
+        let Some(load) = load else {
             return Ok(None);
         };
-        if GenericOp::from_id(self.cx.opcode(load)) != Some(GenericOp::Load) {
+        if self.state_map.contains_key(&load) && !self.state_map.contains_key(&store) {
             return Ok(None);
         }
-        let GenericProps::Load(load_props) = matchers::generic(self.cx, load).clone() else {
-            return Ok(None);
-        };
-        let load_pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
         let load_result = matchers::result_value(self.cx, load);
-        if !self.same_address(load_pointer, pointer)
-            || load_props.ordering.is_some()
-            || load_props.volatile
-            || self.value_map.contains_key(&load_result)
-            || (self.state_map.contains_key(&load) && !self.state_map.contains_key(&store))
-        {
-            return Ok(None);
-        }
         let inputs = matchers::data_inputs(self.cx, operation);
         let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
         if rhs == load_result && name != "SUB" {
@@ -282,6 +279,12 @@ impl Selector<'_> {
             }
             compared = true;
         }
+        if sink {
+            let target = crate::mir::state::input_state(self.cx, store);
+            if !self.sink_load(load, target) {
+                return Ok(None);
+            }
+        }
         let Some(input_state) = self.contract_load_state(load, store) else {
             return Ok(None);
         };
@@ -294,6 +297,43 @@ impl Selector<'_> {
             input_state,
             compared,
         }))
+    }
+
+    /// Whether `load` is an ordinary read of the store's address that the instruction on memory
+    /// can take over (Python `_rmw_load`).
+    fn rmw_load(&self, load: OperationId, pointer: ValueId) -> bool {
+        if GenericOp::from_id(self.cx.opcode(load)) != Some(GenericOp::Load) {
+            return false;
+        }
+        let GenericProps::Load(props) = matchers::generic(self.cx, load) else {
+            return false;
+        };
+        let load_pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
+        self.same_address(load_pointer, pointer)
+            && props.ordering.is_none()
+            && !props.volatile
+            && !self
+                .value_map
+                .contains_key(&matchers::result_value(self.cx, load))
+    }
+
+    /// A load of the store's address among the operation's inputs that is not the store's
+    /// previous effect, in the store's block and not yet selected: a candidate to read at the
+    /// store's input instead (Python `_rmw_sunk_load`).
+    fn rmw_sunk_load(
+        &self,
+        operation: OperationId,
+        store: OperationId,
+        pointer: ValueId,
+    ) -> Option<OperationId> {
+        matchers::data_inputs(self.cx, operation)
+            .into_iter()
+            .filter_map(|value| matchers::defining_op(self.cx, value))
+            .find(|&load| {
+                self.cx.operation(load).block == self.cx.operation(store).block
+                    && !self.state_map.contains_key(&load)
+                    && self.rmw_load(load, pointer)
+            })
     }
 
     /// The instruction on memory; its state stands for the states of load and store.

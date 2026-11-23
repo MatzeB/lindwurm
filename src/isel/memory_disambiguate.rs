@@ -22,6 +22,62 @@
 //! outgoing observations and check dependency cycles when contracting or moving memory
 //! operations.
 use super::rewrite::{RewriteContext, matchers};
+
+/// What the queries read: the function's MIR, its declaration's module data and the data layout.
+/// Generic rewrites pass their [`RewriteContext`]; selection a [`MemoryView`].
+pub trait MemoryCx {
+    fn context(&self) -> &crate::mir::Context;
+    fn function(&self) -> &crate::mir::MIFunction;
+    fn data(&self) -> Option<&crate::llvm_ir::Module>;
+    fn layout(&self) -> &crate::llvm_ir::DataLayout;
+    fn value_type(&self, value: ValueId) -> LlvmType {
+        matchers::value_type(self.context(), value)
+    }
+    fn result(&self, op: OperationId) -> ValueId {
+        matchers::result_value(self.context(), op)
+    }
+    fn input(&self, value: ValueId, index: usize) -> ValueId {
+        matchers::input_value(self.context(), value, index)
+    }
+}
+
+impl<X> MemoryCx for RewriteContext<'_, X> {
+    fn context(&self) -> &crate::mir::Context {
+        self.context
+    }
+    fn function(&self) -> &crate::mir::MIFunction {
+        self.function
+    }
+    fn data(&self) -> Option<&crate::llvm_ir::Module> {
+        self.data.as_ref()
+    }
+    fn layout(&self) -> &crate::llvm_ir::DataLayout {
+        &self.layout
+    }
+}
+
+/// The queries' view of a function outside a rewrite, as selection has it.
+pub struct MemoryView<'a> {
+    pub context: &'a crate::mir::Context,
+    pub function: &'a crate::mir::MIFunction,
+    pub data: Option<&'a crate::llvm_ir::Module>,
+    pub layout: &'a crate::llvm_ir::DataLayout,
+}
+
+impl MemoryCx for MemoryView<'_> {
+    fn context(&self) -> &crate::mir::Context {
+        self.context
+    }
+    fn function(&self) -> &crate::mir::MIFunction {
+        self.function
+    }
+    fn data(&self) -> Option<&crate::llvm_ir::Module> {
+        self.data
+    }
+    fn layout(&self) -> &crate::llvm_ir::DataLayout {
+        self.layout
+    }
+}
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::GenericProps;
 use crate::mir::state::{input_state, optional_input_state};
@@ -39,8 +95,8 @@ pub struct MemoryAddress {
     pub terms: BTreeMap<ValueId, BigInt>,
 }
 
-fn index_terms<X>(
-    cx: &RewriteContext<'_, X>,
+fn index_terms(
+    cx: &impl MemoryCx,
     address: &mut MemoryAddress,
     value: ValueId,
     mut budget: i64,
@@ -51,24 +107,24 @@ fn index_terms<X>(
         if budget < 0 || cx.value_type(value) != LlvmType::Integer(address.bits) {
             return None;
         }
-        if let Some(constant) = matchers::int_constant(cx.context, value) {
+        if let Some(constant) = matchers::int_constant(cx.context(), value) {
             address.offset += &scale * constant;
             continue;
         }
-        if matchers::matches(cx.context, value, &[GenericOp::Add, GenericOp::Sub]) {
+        if matchers::matches(cx.context(), value, &[GenericOp::Add, GenericOp::Sub]) {
             let (left, right) = (cx.input(value, 0), cx.input(value, 1));
-            let negated = matchers::matches(cx.context, value, &[GenericOp::Sub]);
+            let negated = matchers::matches(cx.context(), value, &[GenericOp::Sub]);
             pending.push((left, scale.clone()));
             pending.push((right, if negated { -scale } else { scale }));
             continue;
         }
-        if matchers::matches(cx.context, value, &[GenericOp::Mul, GenericOp::Shl]) {
+        if matchers::matches(cx.context(), value, &[GenericOp::Mul, GenericOp::Shl]) {
             let (mut left, mut right) = (cx.input(value, 0), cx.input(value, 1));
-            let shift = matchers::matches(cx.context, value, &[GenericOp::Shl]);
-            let mut amount = matchers::int_constant(cx.context, right).cloned();
+            let shift = matchers::matches(cx.context(), value, &[GenericOp::Shl]);
+            let mut amount = matchers::int_constant(cx.context(), right).cloned();
             if amount.is_none() && !shift {
                 std::mem::swap(&mut left, &mut right);
-                amount = matchers::int_constant(cx.context, right).cloned();
+                amount = matchers::int_constant(cx.context(), right).cloned();
             }
             if let Some(mut amount) = amount {
                 if shift {
@@ -87,12 +143,12 @@ fn index_terms<X>(
 }
 
 /// The pointer's bounded affine address, or None when the budget runs out.
-pub fn memory_address<X>(cx: &RewriteContext<'_, X>, pointer: ValueId) -> Option<MemoryAddress> {
+pub fn memory_address(cx: &impl MemoryCx, pointer: ValueId) -> Option<MemoryAddress> {
     let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
         panic!("a memory address needs a pointer");
     };
     let bits = cx
-        .layout
+        .layout()
         .pointer_size_bits(address_space)
         .expect("a pointer width") as u32;
     let mut address = MemoryAddress {
@@ -102,11 +158,11 @@ pub fn memory_address<X>(cx: &RewriteContext<'_, X>, pointer: ValueId) -> Option
         offset: BigInt::zero(),
         terms: BTreeMap::new(),
     };
-    if cx.layout.index_size_bits(address_space).ok() != Some(u64::from(bits)) {
+    if cx.layout().index_size_bits(address_space).ok() != Some(u64::from(bits)) {
         return Some(address);
     }
     let mut budget = 64;
-    while matchers::matches(cx.context, address.base, &[GenericOp::PtrAdd]) {
+    while matchers::matches(cx.context(), address.base, &[GenericOp::PtrAdd]) {
         let (base, index) = (cx.input(address.base, 0), cx.input(address.base, 1));
         budget = index_terms(cx, &mut address, index, budget - 1)?;
         address.base = base;
@@ -122,8 +178,8 @@ pub fn memory_address<X>(cx: &RewriteContext<'_, X>, pointer: ValueId) -> Option
 }
 
 /// Second minus first modulo their pointer width, if the bases/terms agree.
-pub fn address_difference<X>(
-    cx: &RewriteContext<'_, X>,
+pub fn address_difference(
+    cx: &impl MemoryCx,
     first: &MemoryAddress,
     second: &MemoryAddress,
 ) -> Option<BigInt> {
@@ -134,8 +190,8 @@ pub fn address_difference<X>(
         return None;
     }
     if first.base != second.base {
-        let symbol = matchers::global_symbol(cx.context, first.base)?;
-        if matchers::global_symbol(cx.context, second.base) != Some(symbol) {
+        let symbol = matchers::global_symbol(cx.context(), first.base)?;
+        if matchers::global_symbol(cx.context(), second.base) != Some(symbol) {
             return None;
         }
     }
@@ -143,8 +199,8 @@ pub fn address_difference<X>(
 }
 
 /// Prove two byte ranges disjoint, including modular address wraparound.
-pub fn disjoint_ranges<X>(
-    cx: &RewriteContext<'_, X>,
+pub fn disjoint_ranges(
+    cx: &impl MemoryCx,
     first: &MemoryAddress,
     first_size: u64,
     second: &MemoryAddress,
@@ -158,17 +214,17 @@ pub fn disjoint_ranges<X>(
 
 /// A load that may go when its value is unread: neither volatile nor atomic (Python's
 /// `unordered_load`).
-pub fn unordered_load<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
-    cx.context.opcode(operation) == GenericOp::Load.id()
+pub fn unordered_load(cx: &impl MemoryCx, operation: OperationId) -> bool {
+    cx.context().opcode(operation) == GenericOp::Load.id()
         && matches!(
-            matchers::generic(cx.context, operation),
+            matchers::generic(cx.context(), operation),
             GenericProps::Load(load) if !load.volatile && load.ordering.is_none()
         )
 }
 
 /// The bytes a value of the type occupies in memory, where the layout knows.
-pub fn store_size<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
-    cx.layout.store_size(&ty.to_llvm()?).ok()
+pub fn store_size(cx: &impl MemoryCx, ty: &LlvmType) -> Option<u64> {
+    cx.layout().store_size(&ty.to_llvm()?).ok()
 }
 
 /// The kind of an underlying object. An `Identified` object is distinct from every other
@@ -192,22 +248,19 @@ enum ObjectId {
 
 /// The attribute names of the LLVM argument an entry block argument stands for, while the entry
 /// block's arguments still correspond to them (Python `_argument_attribute_names`).
-fn argument_attribute_names<X>(
-    cx: &RewriteContext<'_, X>,
-    argument: ValueId,
-) -> Option<Vec<String>> {
-    let data = cx.data.as_ref()?;
-    let global = data.named_global(cx.function.name.as_bytes())?;
+fn argument_attribute_names(cx: &impl MemoryCx, argument: ValueId) -> Option<Vec<String>> {
+    let data = cx.data()?;
+    let global = data.named_global(cx.function().name.as_bytes())?;
     let crate::llvm_ir::ValueKind::Function(id) = data.value(global).ok()?.kind else {
         return None;
     };
     let declaration = data.function(id).ok()?;
-    let entry = cx.function.entry(cx.context)?;
-    let value = cx.context.value(argument);
+    let entry = cx.function().entry(cx.context())?;
+    let value = cx.context().value(argument);
     if value.owner != ValueProducer::Block(entry) || value.number == 0 {
         return None;
     }
-    if cx.context.block(entry).arguments().len() - 1 != declaration.arguments().len() {
+    if cx.context().block(entry).arguments().len() - 1 != declaration.arguments().len() {
         return None;
     }
     let source = declaration.arguments()[value.number - 1];
@@ -228,7 +281,7 @@ fn argument_attribute_names<X>(
 }
 
 /// Whether the call returns a `noalias` pointer (Python `_noalias_call`).
-fn noalias_call<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
+fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
     use crate::mir::DataValue;
     let noalias = |attributes: &[DataValue]| {
         attributes.iter().any(|attribute| {
@@ -240,7 +293,7 @@ fn noalias_call<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
                 && field("is_string") != Some(&DataValue::Bool(true))
         })
     };
-    let (returned, callee) = match matchers::generic(cx.context, operation) {
+    let (returned, callee) = match matchers::generic(cx.context(), operation) {
         GenericProps::Call(call) => (&call.return_attributes, &call.callee_return_attributes),
         GenericProps::BuiltinCall(call) => {
             (&call.return_attributes, &call.callee_return_attributes)
@@ -250,13 +303,13 @@ fn noalias_call<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
     if noalias(returned) || noalias(callee) {
         return true;
     }
-    if cx.context.opcode(operation) != GenericOp::Call.id() {
+    if cx.context().opcode(operation) != GenericOp::Call.id() {
         return false;
     }
-    let Some(name) = matchers::direct_callee(cx.context, operation) else {
+    let Some(name) = matchers::direct_callee(cx.context(), operation) else {
         return false;
     };
-    let Some(data) = cx.data.as_ref() else {
+    let Some(data) = cx.data() else {
         return false;
     };
     let Some(global) = data.named_global(name.as_bytes()) else {
@@ -274,11 +327,8 @@ fn noalias_call<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
 
 /// The kind and identity of the object an address base points into, if LLVM's alias rules name
 /// one; none for a pointer from anywhere (Python `underlying_object`).
-fn underlying_object<X>(
-    cx: &RewriteContext<'_, X>,
-    base: ValueId,
-) -> Option<(ObjectKind, ObjectId)> {
-    let owner = match cx.context.value(base).owner {
+fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, ObjectId)> {
+    let owner = match cx.context().value(base).owner {
         ValueProducer::Block(_) => {
             let names = argument_attribute_names(cx, base)?;
             let kind = if names.iter().any(|n| n == "noalias" || n == "byval") {
@@ -290,16 +340,16 @@ fn underlying_object<X>(
         }
         ValueProducer::Operation(owner) => owner,
     };
-    let opcode = cx.context.opcode(owner);
+    let opcode = cx.context().opcode(owner);
     if opcode == GenericOp::Alloca.id() {
         return Some((ObjectKind::Local, ObjectId::Operation(owner)));
     }
     if opcode == GenericOp::ThreadLocal.id() {
-        let name = matchers::thread_local_variable(cx.context, base)?;
+        let name = matchers::thread_local_variable(cx.context(), base)?;
         return Some((ObjectKind::Global, ObjectId::Symbol(name.to_string())));
     }
-    if let Some(name) = matchers::global_symbol(cx.context, base) {
-        let alias = cx.data.as_ref().is_some_and(|data| {
+    if let Some(name) = matchers::global_symbol(cx.context(), base) {
+        let alias = cx.data().is_some_and(|data| {
             data.named_global(name.as_bytes()).is_some_and(|global| {
                 matches!(
                     data.value(global).map(|v| v.kind.clone()),
@@ -322,7 +372,7 @@ fn underlying_object<X>(
 }
 
 /// Whether the two address bases point into different objects (Python `distinct_objects`).
-fn distinct_objects<X>(cx: &RewriteContext<'_, X>, first: ValueId, second: ValueId) -> bool {
+fn distinct_objects(cx: &impl MemoryCx, first: ValueId, second: ValueId) -> bool {
     let (Some(a), Some(b)) = (underlying_object(cx, first), underlying_object(cx, second)) else {
         return false;
     };
@@ -340,8 +390,8 @@ fn distinct_objects<X>(cx: &RewriteContext<'_, X>, first: ValueId, second: Value
 
 /// Whether accesses of these sizes at two pointers never share a byte (Python
 /// `accesses_disjoint`).
-pub fn accesses_disjoint<X>(
-    cx: &RewriteContext<'_, X>,
+pub fn accesses_disjoint(
+    cx: &impl MemoryCx,
     first: ValueId,
     first_size: u64,
     second: ValueId,
@@ -351,7 +401,7 @@ pub fn accesses_disjoint<X>(
         let LlvmType::Pointer { address_space } = cx.value_type(first) else {
             return false;
         };
-        let Ok(bits) = cx.layout.pointer_size_bits(address_space) else {
+        let Ok(bits) = cx.layout().pointer_size_bits(address_space) else {
             return false;
         };
         return BigInt::from(first_size) <= distance
@@ -369,11 +419,11 @@ const STATE_WORK_LIMIT: i64 = 64;
 ///
 /// This proves contents, not permission to rewire state outputs. Every required path must reach
 /// the original input without a possible clobber.
-pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after: ValueId) -> bool {
+pub fn load_unchanged_at(cx: &impl MemoryCx, load: OperationId, after: ValueId) -> bool {
     if !unordered_load(cx, load) {
         return false;
     }
-    let Some(before) = optional_input_state(cx.context, load) else {
+    let Some(before) = optional_input_state(cx.context(), load) else {
         return false;
     };
     if before == after {
@@ -387,15 +437,15 @@ pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after
 /// A known `before` ends a path without a clobber. With no such frontier, every path must reach
 /// an ordinary store. Only proven-disjoint stores are crossed. Both public queries use this
 /// same bounded traversal.
-fn reaching_stores<X>(
-    cx: &RewriteContext<'_, X>,
+fn reaching_stores(
+    cx: &impl MemoryCx,
     load: OperationId,
     after: ValueId,
     before: Option<ValueId>,
 ) -> Option<Vec<OperationId>> {
-    let pointer = matchers::data_inputs(cx.context, load)[0];
+    let pointer = matchers::data_inputs(cx.context(), load)[0];
     let size = store_size(cx, &cx.value_type(cx.result(load)))?;
-    let block = cx.context.operation(load).block;
+    let block = cx.context().operation(load).block;
     let mut pending = vec![after];
     let mut seen = HashSet::new();
     let mut stores = Vec::new();
@@ -409,40 +459,40 @@ fn reaching_stores<X>(
         if Some(state) == before || !seen.insert(state) {
             continue;
         }
-        let ValueProducer::Operation(owner) = cx.context.value(state).owner else {
+        let ValueProducer::Operation(owner) = cx.context().value(state).owner else {
             return None;
         };
-        if cx.context.operation(owner).block != block {
+        if cx.context().operation(owner).block != block {
             return None;
         }
-        if cx.context.opcode(owner) == GenericOp::StateJoin.id() {
-            let operands = cx.context.operation(owner).operands();
+        if cx.context().opcode(owner) == GenericOp::StateJoin.id() {
+            let operands = cx.context().operation(owner).operands();
             if (pending.len() + operands.len()) as i64 > remaining {
                 return None;
             }
             for &operand in operands {
-                pending.push(matchers::operand_value(cx.context, operand));
+                pending.push(matchers::operand_value(cx.context(), operand));
             }
             continue;
         }
         if unordered_load(cx, owner) {
-            pending.push(optional_input_state(cx.context, owner)?);
+            pending.push(optional_input_state(cx.context(), owner)?);
             continue;
         }
-        if cx.context.opcode(owner) != GenericOp::Store.id() {
+        if cx.context().opcode(owner) != GenericOp::Store.id() {
             return None;
         }
-        let GenericProps::Store(record) = matchers::generic(cx.context, owner) else {
+        let GenericProps::Store(record) = matchers::generic(cx.context(), owner) else {
             return None;
         };
         if record.volatile || record.ordering.is_some() {
             return None;
         }
-        let inputs = matchers::data_inputs(cx.context, owner);
+        let inputs = matchers::data_inputs(cx.context(), owner);
         let (value, destination) = (inputs[0], inputs[1]);
         let written_size = store_size(cx, &cx.value_type(value))?;
         if accesses_disjoint(cx, pointer, size, destination, written_size) {
-            pending.push(input_state(cx.context, owner));
+            pending.push(input_state(cx.context(), owner));
         } else {
             stores.push(owner);
         }
@@ -467,20 +517,20 @@ fn forwardable_type(ty: &LlvmType) -> bool {
 /// Native byte-sized integer and float/double scalars or fixed vectors are supported, without
 /// byte reinterpretation or aggregate-padding reasoning. This is a query; ordinary load
 /// elimination remains the caller's job.
-pub fn stored_load_value<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> Option<ValueId> {
+pub fn stored_load_value(cx: &impl MemoryCx, load: OperationId) -> Option<ValueId> {
     if !unordered_load(cx, load) {
         return None;
     }
     let ty = cx.value_type(cx.result(load));
-    let after = optional_input_state(cx.context, load)?;
+    let after = optional_input_state(cx.context(), load)?;
     if !forwardable_type(&ty) {
         return None;
     }
     let stores = reaching_stores(cx, load, after, None)?;
-    let pointer = matchers::data_inputs(cx.context, load)[0];
+    let pointer = matchers::data_inputs(cx.context(), load)[0];
     let mut replacement: Option<ValueId> = None;
     for store in stores {
-        let inputs = matchers::data_inputs(cx.context, store);
+        let inputs = matchers::data_inputs(cx.context(), store);
         let (value, destination) = (inputs[0], inputs[1]);
         if cx.value_type(value) != ty
             || !pointer_difference(cx, pointer, destination).is_some_and(|d| d.is_zero())
@@ -499,11 +549,7 @@ pub fn stored_load_value<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> Op
 /// displacement or passes that pair on with equal affine increments. At least one concrete seed
 /// is required; no cyclic assumption alone proves a displacement. This is a query, not a
 /// pointer/Phi rewrite.
-pub fn pointer_difference<X>(
-    cx: &RewriteContext<'_, X>,
-    first: ValueId,
-    second: ValueId,
-) -> Option<BigInt> {
+pub fn pointer_difference(cx: &impl MemoryCx, first: ValueId, second: ValueId) -> Option<BigInt> {
     let (a, b) = (memory_address(cx, first)?, memory_address(cx, second)?);
     if let Some(known) = address_difference(cx, &a, &b) {
         return Some(known);
@@ -512,29 +558,29 @@ pub fn pointer_difference<X>(
         return None;
     }
     let (first_base, second_base) = (a.base, b.base);
-    let ValueProducer::Block(block) = cx.context.value(first_base).owner else {
+    let ValueProducer::Block(block) = cx.context().value(first_base).owner else {
         return None;
     };
-    if cx.context.value(second_base).owner != ValueProducer::Block(block)
-        || cx.context.block(block).incoming().len() > 32
+    if cx.context().value(second_base).owner != ValueProducer::Block(block)
+        || cx.context().block(block).incoming().len() > 32
     {
         return None;
     }
     let (first_number, second_number) = (
-        cx.context.value(first_base).number,
-        cx.context.value(second_base).number,
+        cx.context().value(first_base).number,
+        cx.context().value(second_base).number,
     );
     let mut displacement: Option<BigInt> = None;
     let modulus = (BigInt::from(1) << a.bits) - 1;
-    for &edge in cx.context.block(block).incoming() {
-        let operands = cx.context.edge(edge).operands();
+    for &edge in cx.context().block(block).incoming() {
+        let operands = cx.context().edge(edge).operands();
         let x = memory_address(
             cx,
-            matchers::operand_value(cx.context, operands[first_number]),
+            matchers::operand_value(cx.context(), operands[first_number]),
         )?;
         let y = memory_address(
             cx,
-            matchers::operand_value(cx.context, operands[second_number]),
+            matchers::operand_value(cx.context(), operands[second_number]),
         )?;
         if let Some(delta) = address_difference(cx, &x, &y) {
             if displacement.as_ref().is_some_and(|known| *known != delta) {
