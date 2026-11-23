@@ -162,7 +162,9 @@ impl Module {
                 || conflict(Writable, ReadOnly)
                 || conflict(InAlloca, ReadOnly)
                 || conflict(StructRet, Returned)
-                || kinds.contains(&ImmArg) && attributes.len() != 1
+                // LLVM: `immarg` is incompatible with other attributes except `range`.
+                || kinds.contains(&ImmArg)
+                    && !(attributes.len() == 1 || attributes.len() == 2 && kinds.contains(&Range))
             {
                 return Err(IrError::InvalidAttribute);
             }

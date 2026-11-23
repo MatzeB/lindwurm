@@ -197,3 +197,21 @@ fn dead_on_return_takes_an_optional_byte_count_on_pointers() {
         .is_err()
     );
 }
+
+#[test]
+fn immarg_may_only_be_combined_with_range() {
+    // `llvm.prefetch` has `immarg range(...)` parameters; LLVM's verifier allows no other
+    // attribute beside `immarg`.
+    stable(
+        &llvm_parse::parse_module(
+            "declare void @llvm.prefetch.p0(ptr readonly captures(none), i32 immarg range(i32 0, 2), \
+             i32 immarg range(i32 0, 4), i32 immarg range(i32 0, 2))\n",
+        )
+        .unwrap(),
+    );
+    stable(&llvm_parse::parse_module("declare void @f(i32 immarg)\n").unwrap());
+    assert!(llvm_parse::parse_module("declare void @f(i32 immarg noundef)\n").is_err());
+    assert!(
+        llvm_parse::parse_module("declare void @f(i32 immarg range(i32 0, 2) noundef)\n").is_err()
+    );
+}
