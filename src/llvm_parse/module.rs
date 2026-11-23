@@ -3949,6 +3949,9 @@ pub struct ParseOptions {
     /// A `blockaddress` in a declared function names a label of its own, as MIR's `data` blocks
     /// do (Python `detached_block_labels`).
     pub detached_block_labels: bool,
+    /// Constants are shared as in Python's constant pool
+    /// ([`Module::set_python_constant_pooling`]).
+    pub python_constant_pooling: bool,
 }
 
 thread_local! {
@@ -3960,6 +3963,7 @@ impl Default for ParseOptions {
             llvm_intrinsic_attributes: true,
             python_declarations: false,
             detached_block_labels: false,
+            python_constant_pooling: false,
         }
     }
 }
@@ -4376,6 +4380,7 @@ fn parse_module_impl(
     crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(options.python_declarations));
     DETACHED_BLOCK_LABELS.with(|flag| flag.set(options.detached_block_labels));
     let mut graph = Module::new();
+    graph.set_python_constant_pooling(options.python_constant_pooling);
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);
     let input = blank_block_comments(input);

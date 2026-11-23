@@ -2397,6 +2397,8 @@ pub struct Module {
     attribute_group_numbers: HashMap<u64, AttributeGroupId>,
     /// Control flow analyses kept between requests; not part of the module's state.
     analyses: cfg_queries::AnalysisCache,
+    /// See [`Module::set_python_constant_pooling`].
+    python_constant_pooling: bool,
 }
 
 impl Default for Module {
@@ -2447,7 +2449,19 @@ impl Module {
             attribute_groups: Vec::new(),
             attribute_group_numbers: HashMap::new(),
             analyses: cfg_queries::AnalysisCache::default(),
+            python_constant_pooling: false,
         }
+    }
+
+    /// Share constants the way Python's constant pool does: a constant with operands is one
+    /// shared value only where all its operands are pooled constants themselves. An expression
+    /// over a global, a function or a block is then a value of its own each time it is made,
+    /// so each place the IR text writes `getelementptr (i8, ptr @g, i64 8)` is another value.
+    /// Passes tell values apart by identity (strength reduction takes them for different
+    /// bases), so a compiler that is to produce what Python produces reads its input this way.
+    /// Off (the default), structurally equal constants are always one value.
+    pub fn set_python_constant_pooling(&mut self, enabled: bool) {
+        self.python_constant_pooling = enabled;
     }
 
     fn check(&self, module: u64) -> Result<(), IrError> {
@@ -4367,6 +4381,24 @@ impl Module {
         }
     }
 
+    /// Whether `value` is a constant that Python's pool would own: a literal, or a constant
+    /// whose operands all are.
+    fn is_pooled_constant(&self, value: ValueId) -> Result<bool, IrError> {
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            let data = self.value(value)?;
+            if data.kind != ValueKind::Constant {
+                return Ok(false);
+            }
+            if let Some(constant) = &data.constant {
+                for &slot in constant.operands() {
+                    pending.push(self.operand(slot)?.value.ok_or(IrError::BrokenLink)?);
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// Find a structurally identical operand-bearing constant. Reverse uses
     /// provide an index that stays current across edits, including RAUW and
     /// temporary operand disconnection. Choose the least used input to bound
@@ -4377,6 +4409,17 @@ impl Module {
         values: &[ValueId],
         same_properties: impl Fn(&Constant) -> bool,
     ) -> Result<Option<ValueId>, IrError> {
+        // Python's constant pool shares a constant with operands only where all of them are
+        // constants of the pool themselves: an expression over a global, a function or a block
+        // is a value of its own each time it is made (each place the IR text writes it).
+        // Passes tell values apart by identity, so the same has to hold here.
+        if self.python_constant_pooling {
+            for &value in values {
+                if !self.is_pooled_constant(value)? {
+                    return Ok(None);
+                }
+            }
+        }
         let matches = |id| -> Result<bool, IrError> {
             let candidate = self.value(id)?;
             let Some(constant) = &candidate.constant else {

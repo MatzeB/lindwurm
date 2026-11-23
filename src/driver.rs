@@ -277,6 +277,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             llvm_parse::ParseOptions {
                 llvm_intrinsic_attributes: false,
                 python_declarations: true,
+                python_constant_pooling: true,
                 ..Default::default()
             },
         )
