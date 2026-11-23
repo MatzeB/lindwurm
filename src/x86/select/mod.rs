@@ -20,49 +20,49 @@ use crate::x86::registers::*;
 use std::collections::{HashMap, VecDeque};
 
 mod address;
+mod aggregate;
 mod arithmetic;
+mod atomics;
 mod bitwise;
+mod bmi;
 mod calls;
+mod carry;
+mod carryterm;
 pub(crate) mod compare;
 mod constants;
 mod control;
+mod conversions;
+mod divisibility;
 mod divrem;
 mod dynamic_stack;
 mod exceptions;
 mod extension;
-mod fold;
-mod memory;
-mod rmw;
-mod rounding;
-mod rules;
-mod shifts;
-mod aggregate;
-mod atomics;
-mod bmi;
-mod carry;
-mod carryterm;
-mod conversions;
-mod divisibility;
 mod fcmp;
-mod fma;
-mod funnel;
 mod floating;
+mod fma;
+mod fold;
 mod fp80;
+mod funnel;
 mod gather;
 mod inline_asm;
 mod intrinsics;
 mod jump_table;
 mod lifetime;
-mod memory_arguments;
 mod loops;
+mod memory;
+mod memory_arguments;
+mod rmw;
+mod rounding;
+mod rules;
+mod shifts;
 mod tls;
 mod umul;
 mod varargs;
 mod vectorpack;
 mod vectors;
-mod ymmshuffle;
 mod vectorshift;
 mod vex;
+mod ymmshuffle;
 
 /// What a rule makes of a source value or instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +79,10 @@ enum Work {
     /// An operand waiting for the new value of a source value.
     Value { operand: OperandId, source: ValueId },
     /// An operand waiting for the new state of a source instruction (none: a terminator to select).
-    State { operand: Option<OperandId>, instruction: OperationId },
+    State {
+        operand: Option<OperandId>,
+        instruction: OperationId,
+    },
 }
 
 /// A callee-saved register's value at entry and the argument that returns it at exit.
@@ -168,45 +171,75 @@ fn register(name: &str) -> Register {
 }
 
 fn fixed(name: &str) -> Type {
-    Type::Register(FixedRegister { register: register(name), subregister: None })
+    Type::Register(FixedRegister {
+        register: register(name),
+        subregister: None,
+    })
 }
 
 /// Select the instructions of function `index` of the module.
-pub fn select_x86_instructions(module: &mut Module, index: usize, overrides: &crate::x86::policy::PolicyOverrides) -> Result<()> {
+pub fn select_x86_instructions(
+    module: &mut Module,
+    index: usize,
+    overrides: &crate::x86::policy::PolicyOverrides,
+) -> Result<()> {
     let mut policy = X86Policy::for_function(module, index)?;
     overrides.apply(&mut policy);
     let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
-    let Module { context, functions, data, .. } = module;
+    let Module {
+        context,
+        functions,
+        data,
+        ..
+    } = module;
     let source = &functions[index];
-    let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
+    let plan = source
+        .abi_plan
+        .as_ref()
+        .ok_or("x86 selection requires an ABI plan")?;
     let mut sret_index = None;
     let mut own_byval = false;
     let convention = match plan.function.clone() {
         Some(convention) => convention,
         None => {
             let unplanned = || {
-                format!("x86 selection: this function's calling convention is not planned yet ({})", plan.unplanned)
+                format!(
+                    "x86 selection: this function's calling convention is not planned yet ({})",
+                    plan.unplanned
+                )
             };
-            let (result, parameters, _variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
+            let (result, parameters, _variadic, attributes) =
+                plan.signature.clone().ok_or_else(unplanned)?;
             if plan.unplanned == "calling convention" {
                 return Err(unplanned());
             }
             let (byval, sret) = if attributes {
-                memory_arguments::declared_memory_arguments(data.as_ref(), &layout, &source.name, parameters.len())
-                    .map_err(|reason| format!("{} [{reason}]", unplanned()))?
+                memory_arguments::declared_memory_arguments(
+                    data.as_ref(),
+                    &layout,
+                    &source.name,
+                    parameters.len(),
+                )
+                .map_err(|reason| format!("{} [{reason}]", unplanned()))?
             } else {
                 (Vec::new(), None)
             };
             sret_index = sret;
             own_byval = byval.iter().any(Option::is_some);
-            crate::mir::with_identified_types(data.as_ref(), || crate::x86::abi::decide_calling_conv_full(
-                &result,
-                &parameters,
-                if policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
-                &byval,
-                sret.is_some(),
-            ))
-                .map_err(|reason| format!("{} [{reason}]", unplanned()))?
+            crate::mir::with_identified_types(data.as_ref(), || {
+                crate::x86::abi::decide_calling_conv_full(
+                    &result,
+                    &parameters,
+                    if policy.features.contains(crate::x86::features::FeatureAVX) {
+                        256
+                    } else {
+                        128
+                    },
+                    &byval,
+                    sret.is_some(),
+                )
+            })
+            .map_err(|reason| format!("{} [{reason}]", unplanned()))?
         }
     };
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
@@ -262,7 +295,12 @@ impl<'a> Selector<'a> {
                 Some(Type::Fixed(_, constraint)) => {
                     let register = Register::by_text_name(&constraint.register);
                     register
-                        .map(|register| Type::Register(FixedRegister { register, subregister: None }))
+                        .map(|register| {
+                            Type::Register(FixedRegister {
+                                register,
+                                subregister: None,
+                            })
+                        })
                         .unwrap_or_else(|| fixed(name))
                 }
                 _ => fixed(name),
@@ -273,7 +311,10 @@ impl<'a> Selector<'a> {
         for name in CALLEE_SAVED {
             let entry_argument = cx.add_argument(entry, fixed(name));
             let exit_argument = cx.add_argument(exit, fixed(name));
-            callee_saves.push(CalleeSaved { entry: entry_argument, exit: exit_argument });
+            callee_saves.push(CalleeSaved {
+                entry: entry_argument,
+                exit: exit_argument,
+            });
         }
         let mut block_map = HashMap::new();
         block_map.insert(source_entry, entry);
@@ -358,11 +399,19 @@ impl<'a> Selector<'a> {
     /// Drop the constants whose only users were absorbed during selection: those no final
     /// address refers to.
     fn prune_constant_pool(&mut self) {
-        let Some(pool) = self.function.constant_pool.clone() else { return };
+        let Some(pool) = self.function.constant_pool.clone() else {
+            return;
+        };
         let mut symbols = std::collections::HashSet::new();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
-                let Some(properties) = self.cx.operation(operation).properties::<OperationProperties>() else { continue };
+                let Some(properties) = self
+                    .cx
+                    .operation(operation)
+                    .properties::<OperationProperties>()
+                else {
+                    continue;
+                };
                 for value in &properties.machine {
                     use crate::x86::operands::{AddressTarget, PropValue};
                     let constant = match value {
@@ -381,7 +430,9 @@ impl<'a> Selector<'a> {
         let kept: Vec<&str> = pool
             .lines()
             .filter(|line| {
-                let Some(rest) = line.trim_start().strip_prefix('@') else { return true };
+                let Some(rest) = line.trim_start().strip_prefix('@') else {
+                    return true;
+                };
                 let name = match rest.strip_prefix('"') {
                     Some(quoted) => quoted.split('"').next().unwrap_or(""),
                     None => rest.split([' ', '=']).next().unwrap_or(""),
@@ -389,7 +440,11 @@ impl<'a> Selector<'a> {
                 symbols.contains(name)
             })
             .collect();
-        self.function.constant_pool = if kept.is_empty() { None } else { Some(kept.join("\n")) };
+        self.function.constant_pool = if kept.is_empty() {
+            None
+        } else {
+            Some(kept.join("\n"))
+        };
     }
 
     // The framework (Python's isel/isel.py).
@@ -452,7 +507,11 @@ impl<'a> Selector<'a> {
 
     /// The block of a source instruction.
     pub fn parent(&mut self, instruction: OperationId) -> BlockId {
-        let source_block = self.cx.operation(instruction).block.expect("a placed instruction");
+        let source_block = self
+            .cx
+            .operation(instruction)
+            .block
+            .expect("a placed instruction");
         self.block(source_block)
     }
 
@@ -464,11 +523,17 @@ impl<'a> Selector<'a> {
     }
 
     pub fn enqueue_terminator(&mut self, instruction: OperationId) {
-        self.worklist.push_back(Work::State { operand: None, instruction });
+        self.worklist.push_back(Work::State {
+            operand: None,
+            instruction,
+        });
     }
 
     fn enqueue_state_value(&mut self, operand: OperandId, instruction: OperationId) {
-        self.low_priority.push_back(Work::State { operand: Some(operand), instruction });
+        self.low_priority.push_back(Work::State {
+            operand: Some(operand),
+            instruction,
+        });
     }
 
     /// Set `operand` to the new value of `source` if it exists, else wait for it.
@@ -577,7 +642,9 @@ impl<'a> Selector<'a> {
             return value;
         }
         let operation = self.arbitrary_operation(Some(class));
-        let value = self.cx.add_result(operation, Type::Class(ClassConstraint::new(class)));
+        let value = self
+            .cx
+            .add_result(operation, Type::Class(ClassConstraint::new(class)));
         self.arbitrary.insert(Some(class), value);
         value
     }
@@ -587,7 +654,9 @@ impl<'a> Selector<'a> {
             self.cx,
             self.entry,
             GenericOp::Arbitrary,
-            OperationProperties::new(GenericProps::Arbitrary(Arbitrary { register_class: class })),
+            OperationProperties::new(GenericProps::Arbitrary(Arbitrary {
+                register_class: class,
+            })),
         )
     }
 
@@ -602,7 +671,11 @@ impl<'a> Selector<'a> {
             .map(|&edge| self.cx.edge(edge).source)
             .collect();
         for predecessor in predecessors {
-            let terminator = self.cx.block(predecessor).terminator().expect("a terminator");
+            let terminator = self
+                .cx
+                .block(predecessor)
+                .terminator()
+                .expect("a terminator");
             self.enqueue_terminator(terminator);
         }
     }
@@ -613,7 +686,11 @@ impl<'a> Selector<'a> {
         let block = self.block(source_block);
         if let Some(&first) = self.cx.block(block).arguments().first() {
             // The entry block's state is the one its incoming loads left.
-            return Ok(if block == self.entry { self.entry_state } else { first });
+            return Ok(if block == self.entry {
+                self.entry_state
+            } else {
+                first
+            });
         }
         let state = self.cx.add_argument(block, Type::State);
         let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
@@ -623,18 +700,29 @@ impl<'a> Selector<'a> {
                 // One argument per member of a wide integer or struct.
                 let mut parts = Vec::new();
                 for member in members {
-                    let class = if matches!(member, crate::mir::LlvmType::Float | crate::mir::LlvmType::Double | crate::mir::LlvmType::X86Fp80 | crate::mir::LlvmType::Vector { .. }) {
+                    let class = if matches!(
+                        member,
+                        crate::mir::LlvmType::Float
+                            | crate::mir::LlvmType::Double
+                            | crate::mir::LlvmType::X86Fp80
+                            | crate::mir::LlvmType::Vector { .. }
+                    ) {
                         CLS_VR128
                     } else {
                         CLS_GR64
                     };
-                    parts.push(self.cx.add_argument(block, Type::Class(ClassConstraint::new(class))));
+                    parts.push(
+                        self.cx
+                            .add_argument(block, Type::Class(ClassConstraint::new(class))),
+                    );
                 }
                 self.aggregate_parts.insert(argument, parts);
                 continue;
             }
             let class = self.register_class_for(&self.cx.value(argument).ty.clone())?;
-            let new = self.cx.add_argument(block, Type::Class(ClassConstraint::new(class)));
+            let new = self
+                .cx
+                .add_argument(block, Type::Class(ClassConstraint::new(class)));
             self.map_value(argument, new);
         }
         Ok(state)
@@ -654,7 +742,8 @@ impl<'a> Selector<'a> {
         // the operands are added.
         let mut values = Vec::new();
         for argument in arguments {
-            let value = crate::isel::rewrite::matchers::incoming_value(self.cx, argument, source_block);
+            let value =
+                crate::isel::rewrite::matchers::incoming_value(self.cx, argument, source_block);
             let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
             if crate::x86::abi::scalar_parts(&source_type).is_some() {
                 values.extend(self.aggregate_parts(value)?);
@@ -674,7 +763,11 @@ impl<'a> Selector<'a> {
     }
 
     /// The state at the end of a source block: what its edges hand on.
-    pub fn set_or_enqueue_block_end(&mut self, operand: OperandId, source_block: BlockId) -> Result<()> {
+    pub fn set_or_enqueue_block_end(
+        &mut self,
+        operand: OperandId,
+        source_block: BlockId,
+    ) -> Result<()> {
         let state = self.block_end_state(source_block);
         self.set_or_enqueue_state(operand, state)
     }
@@ -688,7 +781,11 @@ impl<'a> Selector<'a> {
                 self.cx.operand(first).value.expect("a state on the edge")
             }
             None => {
-                let terminator = self.cx.block(source_block).terminator().expect("a terminator");
+                let terminator = self
+                    .cx
+                    .block(source_block)
+                    .terminator()
+                    .expect("a terminator");
                 self.state_input(terminator)
             }
         }
@@ -697,7 +794,8 @@ impl<'a> Selector<'a> {
     /// Hand the callee-saved registers on to the exit.
     pub fn add_callee_save_return_operands(&mut self, edge: crate::ir::EdgeId) {
         for callee_saved in self.callee_saves.clone() {
-            self.cx.add_operand(OperandOwner::Edge(edge), Some(callee_saved.entry));
+            self.cx
+                .add_operand(OperandOwner::Edge(edge), Some(callee_saved.entry));
         }
     }
 
@@ -705,7 +803,9 @@ impl<'a> Selector<'a> {
     pub fn register_class_for(&self, ty: &Type) -> Result<RegisterClass> {
         use crate::mir::LlvmType;
         match ty {
-            Type::Scalar { bits, source: None } | Type::Scalar { bits, .. } if *bits == 32 || *bits == 64 => {
+            Type::Scalar { bits, source: None } | Type::Scalar { bits, .. }
+                if *bits == 32 || *bits == 64 =>
+            {
                 Ok(CLS_GR64)
             }
             Type::Llvm(text) => match LlvmType::from_mir_text(text) {
@@ -736,7 +836,8 @@ impl<'a> Selector<'a> {
                 if self.cx.opcode(operation) != GenericOp::BuiltinCall.id() {
                     continue;
                 }
-                let name = crate::isel::rewrite::matchers::callee_name(self.cx, operation).unwrap_or_default();
+                let name = crate::isel::rewrite::matchers::callee_name(self.cx, operation)
+                    .unwrap_or_default();
                 if rules::is_discarded_intrinsic(&name) {
                     self.select_builtin_state(operation)?;
                 }
@@ -749,7 +850,10 @@ impl<'a> Selector<'a> {
         let mut covered = std::collections::HashSet::new();
         for &block in &source_blocks {
             let outgoing = self.cx.block(block).outgoing().to_vec();
-            if outgoing.iter().all(|&e| self.cx.edge(e).dest == source_exit) {
+            if outgoing
+                .iter()
+                .all(|&e| self.cx.edge(e).dest == source_exit)
+            {
                 let terminator = self.cx.block(block).terminator().expect("a terminator");
                 self.enqueue_terminator(terminator);
                 self.mark_covered(block, &mut covered);
@@ -763,13 +867,20 @@ impl<'a> Selector<'a> {
             }
         }
         loop {
-            let item = match self.worklist.pop_front().or_else(|| self.low_priority.pop_front()) {
+            let item = match self
+                .worklist
+                .pop_front()
+                .or_else(|| self.low_priority.pop_front())
+            {
                 Some(item) => item,
                 None => break,
             };
             match item {
                 Work::Value { operand, source } => self.run_value(operand, source)?,
-                Work::State { operand, instruction } => self.run_state(operand, instruction)?,
+                Work::State {
+                    operand,
+                    instruction,
+                } => self.run_state(operand, instruction)?,
             }
         }
         Ok(())
@@ -782,7 +893,11 @@ impl<'a> Selector<'a> {
                 continue;
             }
             pending.extend(
-                self.cx.block(block).incoming().iter().map(|&e| self.cx.edge(e).source),
+                self.cx
+                    .block(block)
+                    .incoming()
+                    .iter()
+                    .map(|&e| self.cx.edge(e).source),
             );
         }
     }
@@ -843,7 +958,9 @@ impl<'a> Selector<'a> {
         let mut registers = self.arguments.clone().into_iter();
         let mut locations = self.convention.argument_locations.clone().into_iter();
         if self.convention.return_pointer {
-            let Some(Location::Register(_)) = locations.next() else { return Err("a result pointer in a register".into()) };
+            let Some(Location::Register(_)) = locations.next() else {
+                return Err("a result pointer in a register".into());
+            };
             self.return_pointer = registers.next();
         }
         for argument in arguments {
@@ -860,11 +977,15 @@ impl<'a> Selector<'a> {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
                         }
-                        Location::Block { offset, .. } if members[parts.len()] == crate::mir::LlvmType::X86Fp80 => {
+                        Location::Block { offset, .. }
+                            if members[parts.len()] == crate::mir::LlvmType::X86Fp80 =>
+                        {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
                         }
-                        Location::Block { .. } => return Err("byval aggregates are not selected yet".into()),
+                        Location::Block { .. } => {
+                            return Err("byval aggregates are not selected yet".into());
+                        }
                     }
                 }
                 let limbs = self.from_abi_parts(&ty, parts)?;
@@ -880,7 +1001,10 @@ impl<'a> Selector<'a> {
                     {
                         self.cx.set_value_type(
                             value,
-                            Type::Register(FixedRegister { register, subregister: None }),
+                            Type::Register(FixedRegister {
+                                register,
+                                subregister: None,
+                            }),
                         );
                     }
                     self.map_value(argument, value);
@@ -890,12 +1014,19 @@ impl<'a> Selector<'a> {
                     self.map_value(argument, value);
                 }
                 Location::Block { offset, .. }
-                    if matches!(ty, crate::mir::LlvmType::Vector { .. } | crate::mir::LlvmType::X86Fp80) =>
+                    if matches!(
+                        ty,
+                        crate::mir::LlvmType::Vector { .. } | crate::mir::LlvmType::X86Fp80
+                    ) =>
                 {
                     let value = self.incoming_stack_value(offset, &ty)?;
                     self.map_value(argument, value);
                 }
-                Location::Block { offset, size, align } => {
+                Location::Block {
+                    offset,
+                    size,
+                    align,
+                } => {
                     // The caller copied the memory there: its address is the value.
                     let value = self.incoming_block_address(offset, size, align)?;
                     self.map_value(argument, value);
@@ -907,6 +1038,9 @@ impl<'a> Selector<'a> {
 }
 
 /// The machine instruction an operation of the new function is, if it is one.
-pub fn memory_opcode(cx: &Context, operation: OperationId) -> Option<crate::x86::instructions::Opcode> {
+pub fn memory_opcode(
+    cx: &Context,
+    operation: OperationId,
+) -> Option<crate::x86::instructions::Opcode> {
     crate::mir::x86_instructions::instruction_of(cx, cx.opcode(operation))
 }

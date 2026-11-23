@@ -510,7 +510,11 @@ impl<T, B> Context<T, B> {
     /// Reorder blocks; the list must contain every block exactly once.
     /// Put the operations of a block in another order (the same operations).
     pub fn reorder_operations(&mut self, block: BlockId, order: Vec<OperationId>) {
-        assert_eq!(order.len(), self.block_data[block.0].operations.len(), "the same operations");
+        assert_eq!(
+            order.len(),
+            self.block_data[block.0].operations.len(),
+            "the same operations"
+        );
         self.block_data[block.0].operations = order;
     }
     pub fn reorder_blocks(&mut self, region: RegionId, order: Vec<BlockId>) {
@@ -572,7 +576,10 @@ impl<T, B> Context<T, B> {
     /// Python's `operation.results.pop()`: drops the last result, which nothing may use.
     pub fn pop_result(&mut self, op: OperationId) -> ValueId {
         let id = *self.operation(op).results.last().expect("a result to pop");
-        assert!(self.value(id).uses.is_empty(), "a popped result is still used");
+        assert!(
+            self.value(id).uses.is_empty(),
+            "a popped result is still used"
+        );
         self.operations[op.0].as_mut().unwrap().results.pop();
         id
     }
@@ -700,7 +707,9 @@ impl<T, B> Context<T, B> {
             "remove_block needs an empty, unconnected block"
         );
         assert!(
-            data.arguments.iter().all(|&a| self.value(a).uses.is_empty()),
+            data.arguments
+                .iter()
+                .all(|&a| self.value(a).uses.is_empty()),
             "a removed block's arguments are still used"
         );
         let region = data.parent;
@@ -810,8 +819,14 @@ impl<T, B> Context<T, B> {
     }
     /// Make the result `value` of one operation the next result of `op` instead.
     pub fn transfer_result(&mut self, value: ValueId, op: OperationId) {
-        let ValueProducer::Operation(old) = self.value(value).owner else { panic!("a result") };
-        self.operations[old.0].as_mut().unwrap().results.retain(|&r| r != value);
+        let ValueProducer::Operation(old) = self.value(value).owner else {
+            panic!("a result")
+        };
+        self.operations[old.0]
+            .as_mut()
+            .unwrap()
+            .results
+            .retain(|&r| r != value);
         let number = self.operation(op).results.len();
         self.operations[op.0].as_mut().unwrap().results.push(value);
         self.values[value.0].owner = ValueProducer::Operation(op);

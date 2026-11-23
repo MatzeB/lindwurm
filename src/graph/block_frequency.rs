@@ -102,7 +102,10 @@ struct Ordered<K> {
 
 impl<K: Copy + Eq + Hash> Ordered<K> {
     fn new() -> Self {
-        Self { keys: Vec::new(), values: HashMap::new() }
+        Self {
+            keys: Vec::new(),
+            values: HashMap::new(),
+        }
     }
     fn add(&mut self, key: K, value: f64) {
         match self.values.get_mut(&key) {
@@ -132,7 +135,10 @@ struct LoopSummary<N> {
     exits: Ordered<N>,
 }
 
-fn loop_scopes<N: Copy + Eq + Hash>(info: &LoopInfo<N>, root: LoopId) -> (Vec<LoopId>, HashMap<LoopId, HashSet<N>>) {
+fn loop_scopes<N: Copy + Eq + Hash>(
+    info: &LoopInfo<N>,
+    root: LoopId,
+) -> (Vec<LoopId>, HashMap<LoopId, HashSet<N>>) {
     let mut loops = Vec::new();
     let mut work = vec![root];
     while let Some(id) = work.pop() {
@@ -183,14 +189,21 @@ fn owners<N: Copy + Eq + Hash>(
     result
 }
 
-fn topological_order<N: Copy + Eq + Hash>(members: &[Key<N>], edges: &HashMap<Key<N>, Ordered<Key<N>>>) -> Vec<Key<N>> {
+fn topological_order<N: Copy + Eq + Hash>(
+    members: &[Key<N>],
+    edges: &HashMap<Key<N>, Ordered<Key<N>>>,
+) -> Vec<Key<N>> {
     let mut indegree: HashMap<Key<N>, usize> = members.iter().map(|&m| (m, 0)).collect();
     for member in members {
         for target in &edges[member].keys {
             *indegree.get_mut(target).expect("a member") += 1;
         }
     }
-    let mut ready: VecDeque<Key<N>> = members.iter().copied().filter(|m| indegree[m] == 0).collect();
+    let mut ready: VecDeque<Key<N>> = members
+        .iter()
+        .copied()
+        .filter(|m| indegree[m] == 0)
+        .collect();
     let mut order = Vec::new();
     while let Some(node) = ready.pop_front() {
         order.push(node);
@@ -202,7 +215,11 @@ fn topological_order<N: Copy + Eq + Hash>(members: &[Key<N>], edges: &HashMap<Ke
             }
         }
     }
-    assert_eq!(order.len(), members.len(), "expected an acyclic layer of the loop tree");
+    assert_eq!(
+        order.len(),
+        members.len(),
+        "expected an acyclic layer of the loop tree"
+    );
     order
 }
 
@@ -221,9 +238,12 @@ fn summarize<N: Copy + Eq + Hash>(
             Member::Loop(l) => Key::Loop(*l),
         })
         .collect();
-    let Key::Node(header) = members[0] else { unreachable!() };
+    let Key::Node(header) = members[0] else {
+        unreachable!()
+    };
     let owners = owners(info, id, scopes, &branches.order);
-    let mut edges: HashMap<Key<N>, Ordered<Key<N>>> = members.iter().map(|&m| (m, Ordered::new())).collect();
+    let mut edges: HashMap<Key<N>, Ordered<Key<N>>> =
+        members.iter().map(|&m| (m, Ordered::new())).collect();
     let mut exits: HashMap<Key<N>, Ordered<N>> = HashMap::new();
     for &member in &members {
         let distribution: Vec<(N, f64)> = match member {
@@ -240,7 +260,10 @@ fn summarize<N: Copy + Eq + Hash>(
                 continue; // Collect repeated iterations through the scale below.
             }
             if let Some(&destination) = owners.get(&target) {
-                edges.get_mut(&member).expect("a member").add(destination, probability);
+                edges
+                    .get_mut(&member)
+                    .expect("a member")
+                    .add(destination, probability);
             } else {
                 member_exits.add(target, probability);
             }
@@ -274,7 +297,10 @@ fn summarize<N: Copy + Eq + Hash>(
     for (target, mass) in exit_mass.items() {
         scaled_exits.set(target, mass / escape);
     }
-    LoopSummary { visits: scaled_visits, exits: scaled_exits }
+    LoopSummary {
+        visits: scaled_visits,
+        exits: scaled_exits,
+    }
 }
 
 fn solve_irreducible<N: Copy + Eq + Hash>(
@@ -287,7 +313,10 @@ fn solve_irreducible<N: Copy + Eq + Hash>(
     let mut matrix = vec![vec![0.0f64; size + 1]; size];
     for (&node, &column) in &indices {
         matrix[column][size] = incoming[&node];
-        for (&target, &probability) in branches.successors[&node].iter().zip(&branches.probabilities[&node]) {
+        for (&target, &probability) in branches.successors[&node]
+            .iter()
+            .zip(&branches.probabilities[&node])
+        {
             if target == node {
                 continue;
             }
@@ -307,7 +336,10 @@ fn solve_irreducible<N: Copy + Eq + Hash>(
         }
         matrix.swap(column, pivot);
         let divisor = matrix[column][column];
-        assert!(divisor != 0.0, "singular frequency system for a loop with exits");
+        assert!(
+            divisor != 0.0,
+            "singular frequency system for a loop with exits"
+        );
         for row in column + 1..size {
             let factor = matrix[row][column] / divisor;
             if factor == 0.0 {
@@ -335,9 +367,12 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
     branches: &BranchProbabilityInfo<N>,
 ) -> BlockFrequencyInfo<N> {
     let root = info.root;
-    let Member::Node(entry) = info.loops[root.0].members[0] else { unreachable!() };
+    let Member::Node(entry) = info.loops[root.0].members[0] else {
+        unreachable!()
+    };
     let (loops, scopes) = loop_scopes(info, root);
-    let mut predecessors: HashMap<N, Vec<N>> = branches.order.iter().map(|&n| (n, Vec::new())).collect();
+    let mut predecessors: HashMap<N, Vec<N>> =
+        branches.order.iter().map(|&n| (n, Vec::new())).collect();
     for &node in &branches.order {
         for &target in &branches.successors[&node] {
             predecessors.get_mut(&target).expect("a node").push(node);
@@ -353,12 +388,17 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
         let all_nodes_closed = scope
             .iter()
             .all(|&node| node == header || predecessors[&node].iter().all(|p| scope.contains(p)));
-        let inner_reducible = info.loops[id.0]
-            .members
-            .iter()
-            .all(|m| if let Member::Loop(l) = m { reducible[l] } else { true });
+        let inner_reducible = info.loops[id.0].members.iter().all(|m| {
+            if let Member::Loop(l) = m {
+                reducible[l]
+            } else {
+                true
+            }
+        });
         reducible.insert(id, all_nodes_closed && inner_reducible);
-        let leaves = scope.iter().any(|node| branches.successors[node].iter().any(|t| !scope.contains(t)));
+        let leaves = scope
+            .iter()
+            .any(|node| branches.successors[node].iter().any(|t| !scope.contains(t)));
         if !leaves {
             closed.insert(id);
         } else if reducible[&id] {
@@ -376,13 +416,17 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
             Member::Loop(l) => Key::Loop(*l),
         })
         .collect();
-    let mut edges: HashMap<Key<N>, Ordered<Key<N>>> = members.iter().map(|&m| (m, Ordered::new())).collect();
+    let mut edges: HashMap<Key<N>, Ordered<Key<N>>> =
+        members.iter().map(|&m| (m, Ordered::new())).collect();
     for &node in &branches.order {
         let source = owner[&node];
         for &target in &branches.successors[&node] {
             let destination = owner[&target];
             if destination != source {
-                edges.get_mut(&source).expect("a member").set(destination, 1.0);
+                edges
+                    .get_mut(&source)
+                    .expect("a member")
+                    .set(destination, 1.0);
             }
         }
     }
@@ -390,9 +434,13 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
     incoming.insert(entry, 1.0);
     let mut frequencies: HashMap<N, f64> = HashMap::new();
     // Original node order makes the fallback's pivot ties deterministic.
-    let mut component_nodes: HashMap<Key<N>, Vec<N>> = members.iter().map(|&m| (m, Vec::new())).collect();
+    let mut component_nodes: HashMap<Key<N>, Vec<N>> =
+        members.iter().map(|&m| (m, Vec::new())).collect();
     for &node in &branches.order {
-        component_nodes.get_mut(&owner[&node]).expect("a member").push(node);
+        component_nodes
+            .get_mut(&owner[&node])
+            .expect("a member")
+            .push(node);
     }
     for member in topological_order(&members, &edges) {
         let nodes = component_nodes[&member].clone();
@@ -401,7 +449,11 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
                 frequencies.insert(n, incoming[&n]);
             }
             Key::Loop(l) if closed.contains(&l) => {
-                let visits = if nodes.iter().any(|n| incoming[n] > 0.0) { f64::INFINITY } else { 0.0 };
+                let visits = if nodes.iter().any(|n| incoming[n] > 0.0) {
+                    f64::INFINITY
+                } else {
+                    0.0
+                };
                 for n in &nodes {
                     frequencies.insert(*n, visits);
                 }
@@ -415,7 +467,11 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
                 let mut worklist = vec![(l, fsum(nodes.iter().map(|n| incoming[n])))];
                 while let Some((id, count)) = worklist.pop() {
                     for (child, local_visits) in summaries[&id].visits.items() {
-                        let visits = if count != 0.0 { count * local_visits } else { 0.0 };
+                        let visits = if count != 0.0 {
+                            count * local_visits
+                        } else {
+                            0.0
+                        };
                         match child {
                             Key::Loop(inner) => worklist.push((inner, visits)),
                             Key::Node(n) => {
@@ -427,7 +483,10 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
             }
         }
         for node in &nodes {
-            for (&target, &probability) in branches.successors[node].iter().zip(&branches.probabilities[node]) {
+            for (&target, &probability) in branches.successors[node]
+                .iter()
+                .zip(&branches.probabilities[node])
+            {
                 if owner[&target] != member {
                     let add = frequencies[node] * probability;
                     *incoming.get_mut(&target).expect("a node") += add;

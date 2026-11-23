@@ -7,8 +7,17 @@ use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 
-const UNSUPPORTED: [&str; 9] =
-    ["byref", "inreg", "nest", "swifterror", "swiftself", "swiftasync", "inalloca", "preallocated", "returned"];
+const UNSUPPORTED: [&str; 9] = [
+    "byref",
+    "inreg",
+    "nest",
+    "swifterror",
+    "swiftself",
+    "swiftasync",
+    "inalloca",
+    "preallocated",
+    "returned",
+];
 
 /// What each parameter of the declared function `name` passes in memory (the size and alignment
 /// of a `byval` block) and the parameter that carries the `sret` pointer.
@@ -20,7 +29,9 @@ pub fn declared_memory_arguments(
 ) -> Result<(Vec<Option<(i64, i64)>>, Option<usize>)> {
     let data = data.ok_or("no module data")?;
     let global = data.named_global(name.as_bytes()).ok_or("no declaration")?;
-    let crate::llvm_ir::ValueKind::Function(id) = data.value(global).map_err(|e| e.to_string())?.kind else {
+    let crate::llvm_ir::ValueKind::Function(id) =
+        data.value(global).map_err(|e| e.to_string())?.kind
+    else {
         return Err("not a function".into());
     };
     let function = data.function(id).map_err(|e| e.to_string())?;
@@ -29,11 +40,18 @@ pub fn declared_memory_arguments(
     for index in 0..count {
         let attributes = function.argument_attributes(index).unwrap_or(&[]);
         byval.push(memory_argument(attributes, layout)?);
-        if attributes.iter().any(|a| a.kind().is_some_and(|k| k.as_str() == "sret")) {
+        if attributes
+            .iter()
+            .any(|a| a.kind().is_some_and(|k| k.as_str() == "sret"))
+        {
             sret = Some(index);
         }
     }
-    if function.return_attributes().iter().any(|a| a.kind().is_some_and(|k| UNSUPPORTED.contains(&k.as_str()))) {
+    if function
+        .return_attributes()
+        .iter()
+        .any(|a| a.kind().is_some_and(|k| UNSUPPORTED.contains(&k.as_str())))
+    {
         return Err("attributes of the result".into());
     }
     Ok((byval, sret))
@@ -41,7 +59,10 @@ pub fn declared_memory_arguments(
 
 /// The memory a `byval` argument with these attributes passes: the type's allocation size, at
 /// least 8 bytes aligned, or more as its `align` attribute, else the type's ABI alignment, asks.
-pub fn memory_argument(attributes: &[Attribute], layout: &crate::llvm_ir::DataLayout) -> Result<Option<(i64, i64)>> {
+pub fn memory_argument(
+    attributes: &[Attribute],
+    layout: &crate::llvm_ir::DataLayout,
+) -> Result<Option<(i64, i64)>> {
     for attribute in attributes {
         if let Some(kind) = attribute.kind()
             && UNSUPPORTED.contains(&kind.as_str())
@@ -49,12 +70,17 @@ pub fn memory_argument(attributes: &[Attribute], layout: &crate::llvm_ir::DataLa
             return Err(format!("the attribute {}", kind.as_str()));
         }
     }
-    let Some(Attribute::Type { ty, .. }) = attributes.iter().find(|a| matches!(a, Attribute::Type { kind, .. } if *kind == AttributeKind::ByVal))
+    let Some(Attribute::Type { ty, .. }) = attributes
+        .iter()
+        .find(|a| matches!(a, Attribute::Type { kind, .. } if *kind == AttributeKind::ByVal))
     else {
         return Ok(None);
     };
     let align = attributes.iter().find_map(|a| match a {
-        Attribute::Integer { kind: AttributeKind::Alignment, value } => Some(*value),
+        Attribute::Integer {
+            kind: AttributeKind::Alignment,
+            value,
+        } => Some(*value),
         _ => None,
     });
     let align = match align {
@@ -77,8 +103,17 @@ impl Selector<'_> {
         location: &Location,
         area: Option<ValueId>,
     ) -> Result<ValueId> {
-        let Location::Block { offset, size, align } = location else { return Err("not a byval block".into()) };
-        let source = self.select_value_now(pointer)?.ok_or("cannot select the byval pointer")?;
+        let Location::Block {
+            offset,
+            size,
+            align,
+        } = location
+        else {
+            return Err("not a byval block".into());
+        };
+        let source = self
+            .select_value_now(pointer)?
+            .ok_or("cannot select the byval pointer")?;
         // The block of the frame, or with a call area the pointer to it plus the offset.
         let slot = match area {
             Some(_) => None,
@@ -156,7 +191,12 @@ impl Selector<'_> {
 
     /// `offset` into the frame slot of an outgoing block, or into a call area. A frame slot needs
     /// the frame set up.
-    fn block_destination(&mut self, area: Option<ValueId>, slot: Option<usize>, offset: i64) -> Result<(Address, Option<ValueId>)> {
+    fn block_destination(
+        &mut self,
+        area: Option<ValueId>,
+        slot: Option<usize>,
+        offset: i64,
+    ) -> Result<(Address, Option<ValueId>)> {
         if let Some(pointer) = area {
             let address = Address {
                 constant: Some(crate::x86::operands::ConstantAddress::offset(offset)),
@@ -166,25 +206,40 @@ impl Selector<'_> {
             return Ok((address, None));
         }
         let frame = self.frame_setup();
-        Ok((Address::constant(self.stack_address(slot.expect("a frame slot"), offset)), Some(frame)))
+        Ok((
+            Address::constant(self.stack_address(slot.expect("a frame slot"), offset)),
+            Some(frame),
+        ))
     }
 
     /// The address of the incoming `byval` block at the entry: the value of the argument.
-    pub(super) fn incoming_block_address(&mut self, offset: i64, size: i64, align: i64) -> Result<ValueId> {
+    pub(super) fn incoming_block_address(
+        &mut self,
+        offset: i64,
+        size: i64,
+        align: i64,
+    ) -> Result<ValueId> {
         let slot = self.argument_slot(Some(8 + offset), None);
         self.slots[slot].size = size as u64;
         self.slots[slot].alignment = align as u64;
         let entry = self.entry;
         let frame = self.frame_setup();
         let address = Address::constant(self.stack_address(slot, 0));
-        let built = self.build(MachineBuilder::new(LEA64r, entry).address("src", address).frame_state(frame))?;
+        let built = self.build(
+            MachineBuilder::new(LEA64r, entry)
+                .address("src", address)
+                .frame_state(frame),
+        )?;
         Ok(built.result("dst"))
     }
 }
 
 impl Selector<'_> {
     /// The offset and type of each member of a result returned in memory.
-    pub(super) fn memory_result_members(&self, ty: &crate::mir::LlvmType) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
+    pub(super) fn memory_result_members(
+        &self,
+        ty: &crate::mir::LlvmType,
+    ) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
         let ty = &*ty.resolved();
         let members = crate::x86::abi::aggregate_members(ty)?;
         let offsets: Vec<i64> = if let crate::mir::LlvmType::Struct { .. } = ty {
@@ -198,7 +253,10 @@ impl Selector<'_> {
                 .collect()
         } else {
             let size = match members.first() {
-                Some(m) => self.layout.alloc_size(&m.to_llvm().ok_or("a member the layout cannot size")?).map_err(|e| e.to_string())? as i64,
+                Some(m) => self
+                    .layout
+                    .alloc_size(&m.to_llvm().ok_or("a member the layout cannot size")?)
+                    .map_err(|e| e.to_string())? as i64,
                 None => 0,
             };
             (0..members.len() as i64).map(|i| i * size).collect()
@@ -218,7 +276,11 @@ impl Selector<'_> {
             LlvmType::Integer(16) => (MOVZX32rm16, MOV16mr),
             LlvmType::Integer(32) => (MOV32rm, MOV32mr),
             LlvmType::Integer(64) | LlvmType::Pointer { .. } => (MOV64rm, MOV64mr),
-            other => return Err(format!("Unsupported member of a result in memory: {other:?}")),
+            other => {
+                return Err(format!(
+                    "Unsupported member of a result in memory: {other:?}"
+                ));
+            }
         })
     }
 
@@ -232,11 +294,15 @@ impl Selector<'_> {
         frame: Option<ValueId>,
     ) -> Result<(ValueId, ValueId)> {
         let mut builder = if *member == crate::mir::LlvmType::X86Fp80 {
-            let builder = MachineBuilder::new(X87_LOAD80, block).state(state).address("mem", address);
+            let builder = MachineBuilder::new(X87_LOAD80, block)
+                .state(state)
+                .address("mem", address);
             self.with_scratch(builder, false)
         } else {
             let (load, _) = Self::member_moves(member)?;
-            MachineBuilder::new(load, block).state(state).address("src", address)
+            MachineBuilder::new(load, block)
+                .state(state)
+                .address("src", address)
         };
         if let Some(frame) = frame {
             builder = builder.frame_state(frame);
@@ -256,11 +322,17 @@ impl Selector<'_> {
         frame: Option<ValueId>,
     ) -> Result<ValueId> {
         let mut builder = if *member == crate::mir::LlvmType::X86Fp80 {
-            let builder = MachineBuilder::new(X87_STORE80, block).state(state).reg("src1", value).address("mem", address);
+            let builder = MachineBuilder::new(X87_STORE80, block)
+                .state(state)
+                .reg("src1", value)
+                .address("mem", address);
             self.with_scratch(builder, false)
         } else {
             let (_, store) = Self::member_moves(member)?;
-            MachineBuilder::new(store, block).state(state).reg("src", value).address("dst", address)
+            MachineBuilder::new(store, block)
+                .state(state)
+                .reg("src", value)
+                .address("dst", address)
         };
         if let Some(frame) = frame {
             builder = builder.frame_state(frame);
@@ -274,7 +346,13 @@ impl Selector<'_> {
         let entry = self.entry;
         let frame = self.frame_setup();
         let address = Address::constant(self.stack_address(slot, 0));
-        Ok(self.build(MachineBuilder::new(LEA64r, entry).address("src", address).frame_state(frame))?.result("dst"))
+        Ok(self
+            .build(
+                MachineBuilder::new(LEA64r, entry)
+                    .address("src", address)
+                    .frame_state(frame),
+            )?
+            .result("dst"))
     }
 }
 

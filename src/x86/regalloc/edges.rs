@@ -21,7 +21,12 @@ pub fn emit_store(env: &mut Env, at: OperationId, value: ValueId, target: ValueI
 }
 
 /// Restore `source` into `register` from its slot or defining recipe.
-pub fn emit_restore(env: &mut Env, at: OperationId, source: ValueId, register: Register) -> ValueId {
+pub fn emit_restore(
+    env: &mut Env,
+    at: OperationId,
+    source: ValueId,
+    register: Register,
+) -> ValueId {
     let reloaded = if is_rematerializable(env.cx, source) {
         hooks::rematerialize(env.cx, at, source)
     } else {
@@ -34,7 +39,9 @@ pub fn emit_restore(env: &mut Env, at: OperationId, source: ValueId, register: R
 
 /// Give a value the edge code made the register it is in.
 pub fn set_register(cx: &mut Context, value: ValueId, register: Register) {
-    let Type::Class(mut class) = cx.value(value).ty.clone() else { panic!("a register class value") };
+    let Type::Class(mut class) = cx.value(value).ty.clone() else {
+        panic!("a register class value")
+    };
     assert!(class.class.contains(register));
     class.assigned = Some(register);
     cx.set_value_type(value, Type::Class(class));
@@ -70,7 +77,10 @@ struct Reconciler<'a, 'b> {
 
 impl Reconciler<'_, '_> {
     fn holder(&self, value: ValueId) -> Option<Register> {
-        self.copied.get(&value).copied().or_else(|| self.source.register.get(&value).copied())
+        self.copied
+            .get(&value)
+            .copied()
+            .or_else(|| self.source.register.get(&value).copied())
     }
 
     /// Satisfy the destination's stack copy independently of its register.
@@ -81,7 +91,9 @@ impl Reconciler<'_, '_> {
     fn transfer_memory(&mut self, transfer: &Transfer, source_register: Option<Register>) {
         let ctx = &self.env.ctx;
         let leader = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
-        if self.source.in_memory.contains(&transfer.source) && leader(transfer.source) == leader(transfer.target) {
+        if self.source.in_memory.contains(&transfer.source)
+            && leader(transfer.source) == leader(transfer.target)
+        {
             // Record the target alias for later reloads without allocating slots for unrelated
             // transfers while merely inspecting them.
             stack_object(self.env, transfer.target);
@@ -105,10 +117,25 @@ impl Reconciler<'_, '_> {
                 // edge still emits.
                 let block = block_of(self.env.cx, self.at);
                 let operations = self.env.cx.block(block).operations();
-                let index = operations.iter().position(|&o| o == self.at).expect("the terminator");
-                let after = if index > 0 { Some(operations[index - 1]) } else { None };
-                let point = SpillPoint { block, after, value: self.source.representative(transfer.source) };
-                self.env.ctx.displaced_edges.get_or_insert_with(transfer.source, Vec::new).push(point);
+                let index = operations
+                    .iter()
+                    .position(|&o| o == self.at)
+                    .expect("the terminator");
+                let after = if index > 0 {
+                    Some(operations[index - 1])
+                } else {
+                    None
+                };
+                let point = SpillPoint {
+                    block,
+                    after,
+                    value: self.source.representative(transfer.source),
+                };
+                self.env
+                    .ctx
+                    .displaced_edges
+                    .get_or_insert_with(transfer.source, Vec::new)
+                    .push(point);
             }
             return;
         }
@@ -123,7 +150,11 @@ impl Reconciler<'_, '_> {
         if is_rematerializable(self.env.cx, value) {
             return None;
         }
-        let slot = self.parked.get(&value).copied().unwrap_or_else(|| self.env.ctx.spill_infos[&value]);
+        let slot = self
+            .parked
+            .get(&value)
+            .copied()
+            .unwrap_or_else(|| self.env.ctx.spill_infos[&value]);
         Some(self.saved_slots.get(&slot).copied().unwrap_or(slot))
     }
 
@@ -150,14 +181,24 @@ impl Reconciler<'_, '_> {
         if self.parked.contains_key(&value) || is_rematerializable(self.env.cx, value) {
             return;
         }
-        if self.source.in_memory.contains(&value) && !self.written_slots.contains(&self.env.ctx.spill_infos[&value]) {
+        if self.source.in_memory.contains(&value)
+            && !self
+                .written_slots
+                .contains(&self.env.ctx.spill_infos[&value])
+        {
             self.parked.insert(value, self.env.ctx.spill_infos[&value]);
             return;
         }
         // A private slot also avoids corrupting an already completed stack destination when a
         // later register cycle needs to park a source.
         let slot = make_spill_slot_for(self.env, value);
-        hooks::spill(self.env.cx, self.env.function, self.at, self.source.representative(value), slot);
+        hooks::spill(
+            self.env.cx,
+            self.env.function,
+            self.at,
+            self.source.representative(value),
+            slot,
+        );
         self.parked.insert(value, slot);
     }
 
@@ -168,7 +209,9 @@ impl Reconciler<'_, '_> {
     fn blocked_registers(&self) -> RegisterUnits {
         let mut blocked = self.reserved_units.union(&self.arrived_units);
         for transfer in &self.stores {
-            let register = self.holder(transfer.source).expect("a stored value is in a register");
+            let register = self
+                .holder(transfer.source)
+                .expect("a stored value is in a register");
             blocked.insert(&register.units());
         }
         for (register, _) in self.in_place.iter() {
@@ -185,21 +228,29 @@ impl Reconciler<'_, '_> {
     /// Swap the value bound for `target_register` with the one in it, which another pending move
     /// reads, if the target can swap the two.
     fn swap_into(&mut self, target_register: Register) -> bool {
-        let transfer = self.moves.get(&target_register).cloned().expect("a pending move");
+        let transfer = self
+            .moves
+            .get(&target_register)
+            .cloned()
+            .expect("a pending move");
         let source_register = self.holder(transfer.source);
         let occupant = self
             .moves
             .iter()
             .find(|(_, other)| self.holder(other.source) == Some(target_register))
             .map(|(register, other)| (*register, other.clone()));
-        let (Some(source_register), Some(occupant)) = (source_register, occupant) else { return false };
+        let (Some(source_register), Some(occupant)) = (source_register, occupant) else {
+            return false;
+        };
         let swapped = swap_values(
             self.env,
             self.at,
             self.source.representative(transfer.source),
             self.source.representative(occupant.1.source),
         );
-        let Some((arrived, displaced)) = swapped else { return false };
+        let Some((arrived, displaced)) = swapped else {
+            return false;
+        };
         set_register(self.env.cx, arrived, target_register);
         set_register(self.env.cx, displaced, source_register);
         self.moves.remove(&target_register);
@@ -219,7 +270,14 @@ impl Reconciler<'_, '_> {
         }
         // The occupant now waits in the register this one left.
         self.copied.insert(displaced, source_register);
-        self.moves.insert(other_register, Transfer { source: displaced, target: other.target, operand: other.operand });
+        self.moves.insert(
+            other_register,
+            Transfer {
+                source: displaced,
+                target: other.target,
+                operand: other.operand,
+            },
+        );
         true
     }
 
@@ -227,20 +285,28 @@ impl Reconciler<'_, '_> {
     /// writes either. Final loads run after the permutation, so their destinations can be borrowed
     /// until then.
     fn cycle_register(&self, transfer: &Transfer) -> Option<Register> {
-        let Type::Class(target_type) = &self.env.cx.value(transfer.target).ty else { return None };
+        let Type::Class(target_type) = &self.env.cx.value(transfer.target).ty else {
+            return None;
+        };
         let mut busy = self.blocked_registers().union(&self.arrived_units);
         for (register, _) in self.moves.iter() {
             busy.insert(&register.units());
         }
         let busy = self.env.ctx.unallocatable_units.union(&busy);
-        target_type.class.members().find(|&register| !clobbered(&busy, register))
+        target_type
+            .class
+            .members()
+            .find(|&register| !clobbered(&busy, register))
     }
 
     /// Free a register source, then restore its transfer after the moves.
     fn via_memory(&mut self, target_register: Register) {
         let transfer = match self.moves.remove(&target_register) {
             Some(t) => t,
-            None => self.in_place.remove(&target_register).expect("a pending transfer"),
+            None => self
+                .in_place
+                .remove(&target_register)
+                .expect("a pending transfer"),
         };
         self.park(transfer.source);
         self.loads.push((transfer, target_register));
@@ -250,7 +316,9 @@ impl Reconciler<'_, '_> {
         // A fixed argument can pass through any register a copy may use.
         match &self.env.cx.value(transfer.source).ty {
             Type::Class(class) => class.class,
-            _ => hooks::copy_register_class(self.env.cx, transfer.source).expect("a copyable class"),
+            _ => {
+                hooks::copy_register_class(self.env.cx, transfer.source).expect("a copyable class")
+            }
         }
     }
 
@@ -258,18 +326,29 @@ impl Reconciler<'_, '_> {
         // Do not occupy the last scratch register in a bank while stack copies or other endangered
         // loads may still need it. Ordinary sources can be parked, but an early arrival must
         // remain at its final register.
-        let mut busy = self.env.ctx.unallocatable_units.union(&self.reserved_units).union(&self.arrived_units);
+        let mut busy = self
+            .env
+            .ctx
+            .unallocatable_units
+            .union(&self.reserved_units)
+            .union(&self.arrived_units);
         busy.insert(&register.units());
         let mut remaining: Vec<&Transfer> = self.memory_moves.iter().collect();
         for (t, _) in &self.loads {
             if !std::ptr::eq(t, transfer)
                 && !(t.source == transfer.source && t.target == transfer.target)
-                && self.read_slot(t.source).is_some_and(|s| self.written_slots.contains(&s))
+                && self
+                    .read_slot(t.source)
+                    .is_some_and(|s| self.written_slots.contains(&s))
             {
                 remaining.push(t);
             }
         }
-        remaining.iter().all(|t| self.scratch_class(t).members().any(|r| !clobbered(&busy, r)))
+        remaining.iter().all(|t| {
+            self.scratch_class(t)
+                .members()
+                .any(|r| !clobbered(&busy, r))
+        })
     }
 
     /// A register free to clobber, for a value that has to pass through one.
@@ -298,16 +377,19 @@ impl Reconciler<'_, '_> {
                 .moves
                 .iter()
                 .chain(self.in_place.iter())
-                .find(|(_, candidate)| self.holder(candidate.source).is_some_and(|occupied| clobbered(&usable_units, occupied)))
+                .find(|(_, candidate)| {
+                    self.holder(candidate.source)
+                        .is_some_and(|occupied| clobbered(&usable_units, occupied))
+                })
                 .map(|(register, _)| *register);
             if let Some(victim) = victim {
                 self.via_memory(victim);
                 continue;
             }
-            let store_index = self
-                .stores
-                .iter()
-                .position(|candidate| self.holder(candidate.source).is_some_and(|occupied| clobbered(&usable_units, occupied)));
+            let store_index = self.stores.iter().position(|candidate| {
+                self.holder(candidate.source)
+                    .is_some_and(|occupied| clobbered(&usable_units, occupied))
+            });
             let store_index = store_index.expect("no register to move memory through");
             let candidate = self.stores.remove(store_index);
             self.park(candidate.source);
@@ -367,18 +449,24 @@ pub fn reconcile_edge(
             // already agree; nothing emitted in front of the terminator can fix a mismatch.
             assert!(source_register == target_register && target_register.is_some());
             if let Some(operand) = transfer.operand {
-                r.env.cx.set_operand(operand, Some(source.representative(transfer.source)));
+                r.env
+                    .cx
+                    .set_operand(operand, Some(source.representative(transfer.source)));
             }
             continue;
         }
         if target_register.is_none() || target.in_memory.contains(&transfer.target) {
             r.transfer_memory(transfer, source_register);
         }
-        let Some(target_register) = target_register else { continue };
+        let Some(target_register) = target_register else {
+            continue;
+        };
         if source_register == Some(target_register) {
             // Matching registers still need the actual incoming SSA definition.
             if let Some(operand) = transfer.operand {
-                r.env.cx.set_operand(operand, Some(source.representative(transfer.source)));
+                r.env
+                    .cx
+                    .set_operand(operand, Some(source.representative(transfer.source)));
             }
             r.in_place.insert(target_register, transfer.clone());
             continue;
@@ -391,7 +479,10 @@ pub fn reconcile_edge(
         match source_register {
             None => r.loads.push((transfer.clone(), target_register)),
             Some(_) => {
-                assert!(!r.moves.contains_key(&target_register), "two values into one register");
+                assert!(
+                    !r.moves.contains_key(&target_register),
+                    "two values into one register"
+                );
                 r.moves.insert(target_register, transfer.clone());
             }
         }
@@ -399,7 +490,12 @@ pub fn reconcile_edge(
 
     // These are physical storage identities, not phi/value identities: distinct values can share
     // a slot, and loop arguments overwrite their old instance.
-    let written: Vec<ValueId> = r.stores.iter().chain(r.memory_moves.iter()).map(|t| t.target).collect();
+    let written: Vec<ValueId> = r
+        .stores
+        .iter()
+        .chain(r.memory_moves.iter())
+        .map(|t| t.target)
+        .collect();
     for target in written {
         let slot = stack_object(r.env, target);
         r.written_slots.insert(slot);
@@ -407,8 +503,12 @@ pub fn reconcile_edge(
 
     while !r.stores.is_empty() || !r.memory_moves.is_empty() {
         let mut reads: HashSet<SlotId> = HashSet::new();
-        let readers: Vec<ValueId> =
-            r.memory_moves.iter().map(|t| t.source).chain(r.loads.iter().map(|(t, _)| t.source)).collect();
+        let readers: Vec<ValueId> = r
+            .memory_moves
+            .iter()
+            .map(|t| t.source)
+            .chain(r.loads.iter().map(|(t, _)| t.source))
+            .collect();
         for value in readers {
             if let Some(slot) = r.read_slot(value) {
                 reads.insert(slot);
@@ -424,7 +524,12 @@ pub fn reconcile_edge(
         }
         if let Some(index) = ready_store {
             let transfer = r.stores.remove(index);
-            emit_store(r.env, at, source.representative(transfer.source), transfer.target);
+            emit_store(
+                r.env,
+                at,
+                source.representative(transfer.source),
+                transfer.target,
+            );
             continue;
         }
         let mut ready_memory = None;
@@ -452,7 +557,8 @@ pub fn reconcile_edge(
         let blocked = r.blocked_registers();
         let early = (0..r.loads.len()).find(|&i| {
             let (t, register) = (&r.loads[i].0, r.loads[i].1);
-            r.read_slot(t.source).is_some_and(|s| r.written_slots.contains(&s))
+            r.read_slot(t.source)
+                .is_some_and(|s| r.written_slots.contains(&s))
                 && !clobbered(&blocked, register)
                 && r.can_load_early(t, register)
         });
@@ -465,15 +571,27 @@ pub fn reconcile_edge(
         // Slot cycles, or a load whose register still feeds a pending store: preserve one old slot
         // and redirect every remaining read of it.
         let mut destinations: HashSet<SlotId> = HashSet::new();
-        let targets: Vec<ValueId> = r.stores.iter().chain(r.memory_moves.iter()).map(|t| t.target).collect();
+        let targets: Vec<ValueId> = r
+            .stores
+            .iter()
+            .chain(r.memory_moves.iter())
+            .map(|t| t.target)
+            .collect();
         for target in targets {
             destinations.insert(stack_object(r.env, target));
         }
-        let candidates: Vec<Transfer> =
-            r.memory_moves.iter().cloned().chain(r.loads.iter().map(|(t, _)| t.clone())).collect();
+        let candidates: Vec<Transfer> = r
+            .memory_moves
+            .iter()
+            .cloned()
+            .chain(r.loads.iter().map(|(t, _)| t.clone()))
+            .collect();
         let transfer = candidates
             .into_iter()
-            .find(|t| r.read_slot(t.source).is_some_and(|s| destinations.contains(&s)))
+            .find(|t| {
+                r.read_slot(t.source)
+                    .is_some_and(|s| destinations.contains(&s))
+            })
             .expect("a slot cycle");
         let slot = r.read_slot(transfer.source).expect("a slot");
         let scratch = r.scratch_register(&transfer);
@@ -486,7 +604,11 @@ pub fn reconcile_edge(
 
     while !r.moves.is_empty() {
         let blocked = r.blocked_registers();
-        let ready: Vec<Register> = r.moves.keys().filter(|&register| !clobbered(&blocked, register)).collect();
+        let ready: Vec<Register> = r
+            .moves
+            .keys()
+            .filter(|&register| !clobbered(&blocked, register))
+            .collect();
         if ready.is_empty() {
             // Prefer ordinary copies through a free register. A target swap can decode to several
             // dependent micro-operations (x86 XCHG), whereas register copies may be eliminated by
@@ -496,7 +618,14 @@ pub fn reconcile_edge(
             if let Some(scratch) = r.cycle_register(&transfer) {
                 let copy = emit_move(r.env, at, source.representative(transfer.source), scratch);
                 r.copied.insert(copy, scratch);
-                r.moves.insert(target_register, Transfer { source: copy, target: transfer.target, operand: transfer.operand });
+                r.moves.insert(
+                    target_register,
+                    Transfer {
+                        source: copy,
+                        target: transfer.target,
+                        operand: transfer.operand,
+                    },
+                );
                 continue;
             }
             if r.swap_into(target_register) {
@@ -507,7 +636,12 @@ pub fn reconcile_edge(
         }
         for target_register in ready {
             let transfer = r.moves.remove(&target_register).expect("a ready move");
-            let moved = emit_move(r.env, at, source.representative(transfer.source), target_register);
+            let moved = emit_move(
+                r.env,
+                at,
+                source.representative(transfer.source),
+                target_register,
+            );
             r.arrived_units.insert(&target_register.units());
             if let Some(operand) = transfer.operand {
                 r.env.cx.set_operand(operand, Some(moved));
@@ -553,7 +687,11 @@ pub fn block_arguments(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> V
 /// the operand was removed.
 pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<Transfer> {
     let block = cx.edge(edge).dest;
-    let mut transfers: Vec<Transfer> = ctx.pending_transfers.get(&edge).cloned().unwrap_or_default();
+    let mut transfers: Vec<Transfer> = ctx
+        .pending_transfers
+        .get(&edge)
+        .cloned()
+        .unwrap_or_default();
     for value in ctx.liveness[&block].live_in.iter() {
         if tracked(cx, ctx, value) {
             let operand = ctx
@@ -561,7 +699,11 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
                 .get(&block)
                 .and_then(|m| m.get(&value))
                 .map(|parameter| cx.edge(edge).operands()[cx.value(*parameter).number]);
-            transfers.push(Transfer { source: value, target: value, operand });
+            transfers.push(Transfer {
+                source: value,
+                target: value,
+                operand,
+            });
         }
     }
     for argument in block_arguments(cx, ctx, block) {
@@ -571,7 +713,11 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
             // Any bits will do: the argument keeps what its register holds.
             continue;
         }
-        transfers.push(Transfer { source: operand_value, target: argument, operand: Some(operand) });
+        transfers.push(Transfer {
+            source: operand_value,
+            target: argument,
+            operand: Some(operand),
+        });
     }
     transfers
 }
@@ -587,7 +733,9 @@ pub fn reserved_registers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> 
     let mut direct: Vec<Register> = Vec::new();
     for &operand in cx.operation(terminator).operands() {
         let value = value_of_operand(cx, operand);
-        if matches!(cx.value(value).ty, Type::Register(_) | Type::Class(_)) && !is_arbitrary(cx, value) {
+        if matches!(cx.value(value).ty, Type::Register(_) | Type::Class(_))
+            && !is_arbitrary(cx, value)
+        {
             let register = get_register(cx, value);
             if !direct.contains(&register) {
                 direct.push(register);
@@ -597,7 +745,9 @@ pub fn reserved_registers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> 
     if cx.block(predecessor).outgoing().len() <= 1 {
         return direct;
     }
-    let Some(exit_state) = ctx.exit_states.get(&predecessor) else { return direct };
+    let Some(exit_state) = ctx.exit_states.get(&predecessor) else {
+        return direct;
+    };
     let mut keep: ValueSet = ValueSet::new();
     for &other in cx.block(predecessor).outgoing() {
         if other == edge {
@@ -627,7 +777,11 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
     let source = env.ctx.exit_states[&predecessor].clone();
     let target = env.ctx.entry_states[&block].clone();
     let transfers = edge_transfers(env.cx, &env.ctx, edge);
-    let terminator = env.cx.block(predecessor).terminator().expect("a terminator");
+    let terminator = env
+        .cx
+        .block(predecessor)
+        .terminator()
+        .expect("a terminator");
     let reserved = reserved_registers(env.cx, &env.ctx, edge);
     reconcile_edge(env, &source, &target, transfers, terminator, &reserved);
 
@@ -644,7 +798,11 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
             .unwrap_or_default();
         for (value, parameter) in parameters {
             let register = env.ctx.entry_states[&block].register.get(&value).copied();
-            let exit = env.ctx.exit_states.get_mut(&predecessor).expect("an exit state");
+            let exit = env
+                .ctx
+                .exit_states
+                .get_mut(&predecessor)
+                .expect("an exit state");
             if let Some(register) = register
                 && !exit.register.contains_key(&value)
             {
@@ -652,7 +810,12 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
                 let number = env.cx.value(parameter).number;
                 let operand = env.cx.edge(edge).operands()[number];
                 let incoming = value_of_operand(env.cx, operand);
-                env.ctx.exit_states.get_mut(&predecessor).unwrap().current.insert(value, incoming);
+                env.ctx
+                    .exit_states
+                    .get_mut(&predecessor)
+                    .unwrap()
+                    .current
+                    .insert(value, incoming);
             }
         }
     }
@@ -681,7 +844,11 @@ pub fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
         env.ctx
             .pending_transfers
             .get_or_insert_with(edge, Vec::new)
-            .push(Transfer { source: operand_value, target: argument, operand: None });
+            .push(Transfer {
+                source: operand_value,
+                target: argument,
+                operand: None,
+            });
     }
     env.cx.remove_block_argument(argument);
     env.ctx.demoted_arguments.push(argument);
@@ -695,9 +862,19 @@ pub fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
 /// Voting independently for each value can create register permutations that no predecessor has.
 /// Keep registers and stack-copy promises together, and ignore dead values and SSA representatives
 /// when matching bundles. A tie keeps the hottest individual edge, as before.
-pub fn join_model_edge(cx: &Context, ctx: &RegAllocContext, block: BlockId, live_ins: &[ValueId]) -> EdgeId {
-    let mut edges: Vec<EdgeId> =
-        cx.block(block).incoming().iter().copied().filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source)).collect();
+pub fn join_model_edge(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+) -> EdgeId {
+    let mut edges: Vec<EdgeId> = cx
+        .block(block)
+        .incoming()
+        .iter()
+        .copied()
+        .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
+        .collect();
     // `max` keeps the first of equal weights.
     let mut hottest = edges[0];
     for &edge in &edges[1..] {
@@ -711,13 +888,24 @@ pub fn join_model_edge(cx: &Context, ctx: &RegAllocContext, block: BlockId, live
         return hottest;
     }
     // Stable, by descending weight.
-    edges.sort_by(|a, b| edge_weight_of(cx, ctx, *b).partial_cmp(&edge_weight_of(cx, ctx, *a)).unwrap());
+    edges.sort_by(|a, b| {
+        edge_weight_of(cx, ctx, *b)
+            .partial_cmp(&edge_weight_of(cx, ctx, *a))
+            .unwrap()
+    });
     type Bundle = Vec<(Option<Register>, bool)>;
     let mut bundles: Vec<(Bundle, f64, EdgeId)> = Vec::new();
     for edge in edges {
         let incoming = &ctx.exit_states[&cx.edge(edge).source];
-        let locations: Bundle =
-            live_ins.iter().map(|v| (incoming.register.get(v).copied(), incoming.in_memory.contains(v))).collect();
+        let locations: Bundle = live_ins
+            .iter()
+            .map(|v| {
+                (
+                    incoming.register.get(v).copied(),
+                    incoming.in_memory.contains(v),
+                )
+            })
+            .collect();
         let w = edge_weight_of(cx, ctx, edge);
         match bundles.iter_mut().find(|(l, _, _)| *l == locations) {
             Some(entry) => entry.1 += w,
@@ -736,4 +924,3 @@ pub fn join_model_edge(cx: &Context, ctx: &RegAllocContext, block: BlockId, live
 fn edge_weight_of(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> f64 {
     super::operation::edge_weight(cx, ctx, edge)
 }
-

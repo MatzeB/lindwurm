@@ -26,12 +26,15 @@ fn combine_of(kind: &str) -> Option<GenericOp> {
 /// The operands of the tree of `combine` operations that `value` is; an inner one that something
 /// else reads too is a leaf.
 fn leaves(cx: &RewriteContext<'_, ()>, value: ValueId, combine: GenericOp, out: &mut Vec<ValueId>) {
-    let Some(operation) = matchers::defining_op(cx.context, value).filter(|&o| cx.context.opcode(o) == combine.id()) else {
+    let Some(operation) =
+        matchers::defining_op(cx.context, value).filter(|&o| cx.context.opcode(o) == combine.id())
+    else {
         out.push(value);
         return;
     };
     for operand in matchers::data_inputs(cx.context, operation) {
-        let inner = matchers::defining_op(cx.context, operand).filter(|&o| cx.context.opcode(o) == combine.id());
+        let inner = matchers::defining_op(cx.context, operand)
+            .filter(|&o| cx.context.opcode(o) == combine.id());
         if inner.is_some() && cx.context.value(operand).uses().len() > 1 {
             out.push(operand);
         } else {
@@ -46,7 +49,9 @@ fn same_argument(cx: &RewriteContext<'_, ()>, a: ValueId, b: ValueId) -> bool {
         return true;
     }
     let value = matchers::int_constant(cx.context, a);
-    value.is_some() && value == matchers::int_constant(cx.context, b) && cx.value_type(a) == cx.value_type(b)
+    value.is_some()
+        && value == matchers::int_constant(cx.context, b)
+        && cx.value_type(a) == cx.value_type(b)
 }
 
 /// Whether `a` and `b` are one vector: the same value, or results of calls of one element-wise
@@ -55,18 +60,30 @@ fn same_vector(cx: &RewriteContext<'_, ()>, a: ValueId, b: ValueId) -> bool {
     if a == b {
         return true;
     }
-    let (Some(first), Some(second)) = (matchers::defining_op(cx.context, a), matchers::defining_op(cx.context, b)) else {
+    let (Some(first), Some(second)) = (
+        matchers::defining_op(cx.context, a),
+        matchers::defining_op(cx.context, b),
+    ) else {
         return false;
     };
-    if cx.context.opcode(first) != GenericOp::BuiltinCall.id() || cx.context.opcode(second) != GenericOp::BuiltinCall.id() {
+    if cx.context.opcode(first) != GenericOp::BuiltinCall.id()
+        || cx.context.opcode(second) != GenericOp::BuiltinCall.id()
+    {
         return false;
     }
-    let (n1, n2) = (cx.callee_name(first).unwrap_or_default(), cx.callee_name(second).unwrap_or_default());
+    let (n1, n2) = (
+        cx.callee_name(first).unwrap_or_default(),
+        cx.callee_name(second).unwrap_or_default(),
+    );
     if n1 != n2 || lane_intrinsic(&n1).is_none() {
         return false;
     }
     let (ours, theirs) = (cx.call_arguments(first), cx.call_arguments(second));
-    ours.len() == theirs.len() && ours.iter().zip(&theirs).all(|(&x, &y)| same_argument(cx, x, y))
+    ours.len() == theirs.len()
+        && ours
+            .iter()
+            .zip(&theirs)
+            .all(|(&x, &y)| same_argument(cx, x, y))
 }
 
 /// The vector whose lanes the shuffles `leaves` take, each exactly once among them.
@@ -79,7 +96,9 @@ fn permuted_source(cx: &RewriteContext<'_, ()>, leaf_values: &[ValueId]) -> Opti
             return None;
         }
         let vector = matchers::data_inputs(cx.context, shuffle)[0];
-        let LlvmType::Vector { count, .. } = cx.value_type(vector) else { return None };
+        let LlvmType::Vector { count, .. } = cx.value_type(vector) else {
+            return None;
+        };
         let mask = matchers::vector_mask(cx.context, leaf)?;
         if mask.iter().any(|l| l.is_none_or(|l| l as u64 >= count)) {
             return None;
@@ -94,8 +113,13 @@ fn permuted_source(cx: &RewriteContext<'_, ()>, leaf_values: &[ValueId]) -> Opti
         }
     }
     let source = source?;
-    let LlvmType::Vector { count, .. } = cx.value_type(source) else { return None };
-    (taken.len() as u64 == count && taken.values().all(|&n| n == 1) && (0..count as usize).all(|l| taken.contains_key(&l))).then_some(source)
+    let LlvmType::Vector { count, .. } = cx.value_type(source) else {
+        return None;
+    };
+    (taken.len() as u64 == count
+        && taken.values().all(|&n| n == 1)
+        && (0..count as usize).all(|l| taken.contains_key(&l)))
+    .then_some(source)
 }
 
 /// Remove what `values` define where nothing reads it any more: lane-wise operations and
@@ -103,12 +127,15 @@ fn permuted_source(cx: &RewriteContext<'_, ()>, leaf_values: &[ValueId]) -> Opti
 fn remove_unread(cx: Cx<'_, '_>, values: Vec<ValueId>) {
     let mut pending = values;
     while let Some(value) = pending.pop() {
-        let Some(operation) = matchers::defining_op(cx.context, value) else { continue };
+        let Some(operation) = matchers::defining_op(cx.context, value) else {
+            continue;
+        };
         if !cx.context.is_live(operation) {
             continue;
         }
         if cx.context.operation(operation).results().iter().any(|&r| {
-            cx.context.value(r).ty != crate::mir::Type::State && !cx.context.value(r).uses().is_empty()
+            cx.context.value(r).ty != crate::mir::Type::State
+                && !cx.context.value(r).uses().is_empty()
         }) {
             continue;
         }
@@ -121,8 +148,12 @@ fn remove_unread(cx: Cx<'_, '_>, values: Vec<ValueId>) {
             replace_pure(cx.context, operation, &Arg::Value(arguments[0]));
             continue;
         }
-        let combines = ["add", "mul", "and", "or", "xor"].iter().filter_map(|k| combine_of(k));
-        if opcode != GenericOp::ShuffleVector.id() && !combines.into_iter().any(|c| c.id() == opcode) {
+        let combines = ["add", "mul", "and", "or", "xor"]
+            .iter()
+            .filter_map(|k| combine_of(k));
+        if opcode != GenericOp::ShuffleVector.id()
+            && !combines.into_iter().any(|c| c.id() == opcode)
+        {
             continue;
         }
         let inputs = matchers::data_inputs(cx.context, operation);
@@ -134,18 +165,32 @@ fn remove_unread(cx: Cx<'_, '_>, values: Vec<ValueId>) {
 fn reduce_without_permutation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let name = cx.callee_name(operation).unwrap_or_default();
     let kind = name.split('.').nth(3).unwrap_or("").to_string();
-    let Some(combine) = combine_of(&kind) else { return false };
+    let Some(combine) = combine_of(&kind) else {
+        return false;
+    };
     let arguments = cx.call_arguments(operation);
     if arguments.len() != 1 {
         return false;
     }
     let mut found = Vec::new();
     leaves(cx, arguments[0], combine, &mut found);
-    let Some(source) = permuted_source(cx, &found) else { return false };
+    let Some(source) = permuted_source(cx, &found) else {
+        return false;
+    };
     let ty = cx.value_type(source);
-    let LlvmType::Vector { count, element, .. } = &ty else { return false };
-    let LlvmType::Integer(bits) = **element else { return false };
-    let reduced = builtin(cx, operation, &format!("llvm.vector.reduce.{kind}.v{count}i{bits}"), &LlvmType::Integer(bits), vec![Arg::Value(source)]);
+    let LlvmType::Vector { count, element, .. } = &ty else {
+        return false;
+    };
+    let LlvmType::Integer(bits) = **element else {
+        return false;
+    };
+    let reduced = builtin(
+        cx,
+        operation,
+        &format!("llvm.vector.reduce.{kind}.v{count}i{bits}"),
+        &LlvmType::Integer(bits),
+        vec![Arg::Value(source)],
+    );
     replace_pure(cx.context, operation, &Arg::Op(reduced));
     remove_unread(cx, vec![arguments[0]]);
     true

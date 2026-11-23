@@ -89,7 +89,10 @@ impl<'a, X> RewriteContext<'a, X> {
     /// Move `block` to just before `anchor` in the function.
     pub fn move_block_before(&mut self, block: BlockId, anchor: BlockId) {
         let blocks = self.blocks();
-        let position = blocks.iter().position(|&b| b == anchor).expect("a block of the function");
+        let position = blocks
+            .iter()
+            .position(|&b| b == anchor)
+            .expect("a block of the function");
         match blocks[..position].iter().rev().find(|&&b| b != block) {
             Some(&previous) => self.context.move_block_after(block, previous),
             None => panic!("a block in front of the entry"),
@@ -131,7 +134,10 @@ impl<'a, X> RewriteContext<'a, X> {
 
     /// The block of a placed operation.
     pub fn block_of(&self, op: OperationId) -> BlockId {
-        self.context.operation(op).block.expect("a placed operation")
+        self.context
+            .operation(op)
+            .block
+            .expect("a placed operation")
     }
     /// The first data result of `op` ([`matchers::result_value`]).
     pub fn result(&self, op: OperationId) -> ValueId {
@@ -167,7 +173,11 @@ impl<'a, X> RewriteContext<'a, X> {
     /// The value of `constant`, defined in front of `anchor` (an existing definition is not
     /// reused, as in Python).
     pub fn constant_before(&mut self, anchor: OperationId, constant: builder::Const) -> ValueId {
-        let block = self.context.operation(anchor).block.expect("a placed anchor");
+        let block = self
+            .context
+            .operation(anchor)
+            .block
+            .expect("a placed anchor");
         let value = builder::as_value(self.context, block, &builder::Arg::Const(constant));
         let definition = matchers::defining_op(self.context, value).expect("a definition");
         builder::insert_before(self.context, anchor, definition);
@@ -204,7 +214,11 @@ impl<'a, X> RewriteContext<'a, X> {
     /// Move `op` to the end of `block`, a block made by [`Self::new_block`], and let it read
     /// the block's state argument in place of the state it read.
     pub fn move_to_block(&mut self, op: OperationId, block: BlockId) {
-        let from = self.context.operation(op).block.expect("a placed operation");
+        let from = self
+            .context
+            .operation(op)
+            .block
+            .expect("a placed operation");
         self.context.move_operations_where(from, block, |o| o == op);
         let state = self.context.block(block).arguments()[0];
         let operand = crate::mir::state::state_operand(self.context, op);

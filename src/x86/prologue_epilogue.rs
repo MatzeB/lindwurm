@@ -19,17 +19,19 @@ use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{
-    ClassConstraint, Context, FixedRegister, FunctionProperty, MIFunction, OperationProperties, StackModel, Type,
-    add_mi_operand,
+    ClassConstraint, Context, FixedRegister, FunctionProperty, MIFunction, OperationProperties,
+    StackModel, Type, add_mi_operand,
 };
 use crate::x86::access::{block_of, operand_value, value_of_operand};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
-use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value};
+use crate::x86::callee_saves::{
+    CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value,
+};
 use crate::x86::extension::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
-    ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rm, OperandSpec, Opcode, POP64r, PUSH64r, PropKind,
-    SUB64ri32,
+    ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rm, Opcode, OperandSpec, POP64r, PUSH64r,
+    PropKind, SUB64ri32,
 };
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
@@ -41,16 +43,24 @@ use crate::x86::stack_ssa::stack_addresses;
 
 type Result<T> = std::result::Result<T, String>;
 
-
 // ---------------------------------------------------------------------------------------------
 // Queries of `x86/frame.py` (in `x86::frame`), with the errors this pass reports.
 
 /// The slots nothing but spills and reloads of whole general purpose registers access.
 fn spill_slots(cx: &Context, function: &MIFunction) -> Result<OrderedMap<usize, SpillSlot>> {
-    Ok(crate::x86::frame::spill_slots(cx, function, &stack_addresses(cx, function)?))
+    Ok(crate::x86::frame::spill_slots(
+        cx,
+        function,
+        &stack_addresses(cx, function)?,
+    ))
 }
 
-fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushes: &[CalleeSave]) -> Result<Option<BlockId>> {
+fn save_point(
+    cx: &Context,
+    function: &MIFunction,
+    setup: OperationId,
+    pushes: &[CalleeSave],
+) -> Result<Option<BlockId>> {
     Ok(crate::x86::frame::save_point(cx, function, setup, pushes))
 }
 
@@ -62,17 +72,32 @@ fn dominator_tree(cx: &Context, entry: BlockId) -> DominatorTree<BlockId> {
 // Building the instructions.
 
 fn fixed(register: Register) -> Type {
-    Type::Register(FixedRegister { register, subregister: None })
+    Type::Register(FixedRegister {
+        register,
+        subregister: None,
+    })
 }
 
 /// Give the result `value` of a class the register register allocation would have.
 fn assign(cx: &mut Context, value: ValueId, register: Register) {
-    let Type::Class(class) = cx.value(value).ty.clone() else { panic!("a result in a register class") };
-    cx.set_value_type(value, Type::Class(ClassConstraint { assigned: Some(register), ..class }));
+    let Type::Class(class) = cx.value(value).ty.clone() else {
+        panic!("a result in a register class")
+    };
+    cx.set_value_type(
+        value,
+        Type::Class(ClassConstraint {
+            assigned: Some(register),
+            ..class
+        }),
+    );
 }
 
 fn plain_address(offset: i64, base: ValueId) -> Address {
-    Address { constant: Some(ConstantAddress::offset(offset)), base: Some(Input::Now(base)), ..Address::default() }
+    Address {
+        constant: Some(ConstantAddress::offset(offset)),
+        base: Some(Input::Now(base)),
+        ..Address::default()
+    }
 }
 
 fn built(result: std::result::Result<Built, String>) -> Built {
@@ -80,7 +105,14 @@ fn built(result: std::result::Result<Built, String>) -> Built {
 }
 
 /// `ADD`/`SUB` of `size` to the stack pointer in front of `before`.
-fn adjust_stack(cx: &mut Context, before: OperationId, opcode: Opcode, sp: ValueId, state: ValueId, size: i64) -> (ValueId, ValueId) {
+fn adjust_stack(
+    cx: &mut Context,
+    before: OperationId,
+    opcode: Opcode,
+    sp: ValueId,
+    state: ValueId,
+    size: i64,
+) -> (ValueId, ValueId) {
     let block = block_of(cx, before);
     let add = built(
         MachineBuilder::new(opcode, block)
@@ -99,7 +131,14 @@ fn adjust_stack(cx: &mut Context, before: OperationId, opcode: Opcode, sp: Value
 /// Move the stack pointer by `size` bytes in front of `before`: with an ADD or SUB, or where
 /// flags are live there, `keep_flags`, with a LEA, as LLVM's emitSPUpdate does. Returns the new
 /// stack pointer and state.
-fn adjust_stack_pointer(cx: &mut Context, before: OperationId, sp: ValueId, state: ValueId, size: i64, keep_flags: bool) -> (ValueId, ValueId) {
+fn adjust_stack_pointer(
+    cx: &mut Context,
+    before: OperationId,
+    sp: ValueId,
+    state: ValueId,
+    size: i64,
+    keep_flags: bool,
+) -> (ValueId, ValueId) {
     if !keep_flags {
         let opcode = if size > 0 { ADD64ri32 } else { SUB64ri32 };
         return adjust_stack(cx, before, opcode, sp, state, size.abs());
@@ -118,10 +157,21 @@ fn adjust_stack_pointer(cx: &mut Context, before: OperationId, sp: ValueId, stat
     (sp, lea.state().expect("a state result"))
 }
 
-fn push(cx: &mut Context, before: OperationId, value: ValueId, sp: ValueId, state: ValueId) -> (Built, ValueId, ValueId) {
+fn push(
+    cx: &mut Context,
+    before: OperationId,
+    value: ValueId,
+    sp: ValueId,
+    state: ValueId,
+) -> (Built, ValueId, ValueId) {
     let block = block_of(cx, before);
     let push = built(
-        MachineBuilder::new(PUSH64r, block).before(before).state(state).reg("rsp", sp).reg("reg", value).build(cx),
+        MachineBuilder::new(PUSH64r, block)
+            .before(before)
+            .state(state)
+            .reg("rsp", sp)
+            .reg("reg", value)
+            .build(cx),
     );
     let sp = push.result("rsp");
     let state = push.state().expect("a state result");
@@ -129,9 +179,21 @@ fn push(cx: &mut Context, before: OperationId, value: ValueId, sp: ValueId, stat
 }
 
 /// Pop into `register`. Returns the value, the stack pointer and the state.
-fn pop(cx: &mut Context, before: OperationId, register: Register, sp: ValueId, state: ValueId) -> (Built, ValueId, ValueId, ValueId) {
+fn pop(
+    cx: &mut Context,
+    before: OperationId,
+    register: Register,
+    sp: ValueId,
+    state: ValueId,
+) -> (Built, ValueId, ValueId, ValueId) {
     let block = block_of(cx, before);
-    let pop = built(MachineBuilder::new(POP64r, block).before(before).state(state).reg("rsp", sp).build(cx));
+    let pop = built(
+        MachineBuilder::new(POP64r, block)
+            .before(before)
+            .state(state)
+            .reg("rsp", sp)
+            .build(cx),
+    );
     let value = pop.result("reg");
     assign(cx, value, register);
     let sp = pop.result("rsp");
@@ -157,7 +219,9 @@ fn set_up(
         let (operation, new_sp, new_state) = push(cx, before, value, sp, state);
         sp = new_sp;
         state = new_state;
-        if !saves.is_empty() && function.stack_objects[saves[index].slot].model == StackModel::ContentsSSA {
+        if !saves.is_empty()
+            && function.stack_objects[saves[index].slot].model == StackModel::ContentsSSA
+        {
             let name = function.stack_objects[saves[index].slot].name.clone();
             let contents = cx.add_result(operation.op, Type::StackContents(name));
             saves[index].contents = Some(contents);
@@ -223,9 +287,21 @@ fn tear_down(
     (sp, state, restored)
 }
 
-fn setup_frame_pointer(cx: &mut Context, function: &MIFunction, before: OperationId, sp: ValueId, state: ValueId, frame_size: i64) -> (ValueId, ValueId) {
+fn setup_frame_pointer(
+    cx: &mut Context,
+    function: &MIFunction,
+    before: OperationId,
+    sp: ValueId,
+    state: ValueId,
+    frame_size: i64,
+) -> (ValueId, ValueId) {
     let entry = function.entry(cx).expect("an entry block");
-    let existing = cx.block(entry).arguments().iter().copied().find(|&a| assigned_register(cx, a) == Some(R_RBP));
+    let existing = cx
+        .block(entry)
+        .arguments()
+        .iter()
+        .copied()
+        .find(|&a| assigned_register(cx, a) == Some(R_RBP));
     let caller_rbp = existing.unwrap_or_else(|| cx.add_argument(entry, fixed(R_RBP)));
     let old_uses: Vec<OperandId> = cx.value(caller_rbp).uses().to_vec();
     let block = block_of(cx, before);
@@ -255,20 +331,37 @@ fn setup_frame_pointer(cx: &mut Context, function: &MIFunction, before: Operatio
     (frame_pointer, state)
 }
 
-fn restore_frame_pointer(cx: &mut Context, before: OperationId, frame_pointer: ValueId, state: ValueId) -> (ValueId, ValueId) {
+fn restore_frame_pointer(
+    cx: &mut Context,
+    before: OperationId,
+    frame_pointer: ValueId,
+    state: ValueId,
+) -> (ValueId, ValueId) {
     let block = block_of(cx, before);
     let restore = built(
-        MachineBuilder::new(MOV64rm, block).before(before).state(state).address("src", plain_address(0, frame_pointer)).build(cx),
+        MachineBuilder::new(MOV64rm, block)
+            .before(before)
+            .state(state)
+            .address("src", plain_address(0, frame_pointer))
+            .build(cx),
     );
     let caller_rbp = restore.result("dst");
     assign(cx, caller_rbp, R_RBP);
     (caller_rbp, restore.state().expect("a state result"))
 }
 
-fn stack_pointer_from_frame_pointer(cx: &mut Context, before: OperationId, frame_pointer: ValueId, frame_size: i64) -> ValueId {
+fn stack_pointer_from_frame_pointer(
+    cx: &mut Context,
+    before: OperationId,
+    frame_pointer: ValueId,
+    frame_size: i64,
+) -> ValueId {
     let block = block_of(cx, before);
     let lea = built(
-        MachineBuilder::new(LEA64r, block).before(before).address("src", plain_address(-(frame_size - 8), frame_pointer)).build(cx),
+        MachineBuilder::new(LEA64r, block)
+            .before(before)
+            .address("src", plain_address(-(frame_size - 8), frame_pointer))
+            .build(cx),
     );
     let sp = lea.result("dst");
     assign(cx, sp, R_RSP);
@@ -277,12 +370,24 @@ fn stack_pointer_from_frame_pointer(cx: &mut Context, before: OperationId, frame
 
 /// Symbolic frame addresses become numeric displacements from the stack pointer, or from the
 /// frame pointer for everything but the outgoing arguments.
-fn resolve_frame_addresses(cx: &mut Context, function: &MIFunction, stack_pointer: ValueId, frame_pointer: Option<ValueId>) -> Result<()> {
+fn resolve_frame_addresses(
+    cx: &mut Context,
+    function: &MIFunction,
+    stack_pointer: ValueId,
+    frame_pointer: Option<ValueId>,
+) -> Result<()> {
     for reference in stack_addresses(cx, function)? {
-        let address = reference.properties.address.as_ref().expect("a stack address");
+        let address = reference
+            .properties
+            .address
+            .as_ref()
+            .expect("a stack address");
         let slot = &function.stack_objects[reference.slot];
         let slot_offset = slot.offset.ok_or("a frame slot without an offset")?;
-        assert!(reference.properties.base < 0, "Symbolic frame address already has a base");
+        assert!(
+            reference.properties.base < 0,
+            "Symbolic frame address already has a base"
+        );
         let mut base_value = stack_pointer;
         let mut offset = address.offset + slot_offset;
         if let Some(frame_pointer) = frame_pointer
@@ -295,7 +400,12 @@ fn resolve_frame_addresses(cx: &mut Context, function: &MIFunction, stack_pointe
             return Err("Stack address exceeds the signed 32-bit displacement".into());
         }
         let base = cx.operation(reference.operation).operands().len() as i32;
-        add_mi_operand(cx, reference.operation, Some(base_value), Some(Type::Class(ClassConstraint::new(CLS_GR64))));
+        add_mi_operand(
+            cx,
+            reference.operation,
+            Some(base_value),
+            Some(Type::Class(ClassConstraint::new(CLS_GR64))),
+        );
         let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
         let position = opcode
             .info()
@@ -303,9 +413,14 @@ fn resolve_frame_addresses(cx: &mut Context, function: &MIFunction, stack_pointe
             .iter()
             .position(|f| f.name == reference.field && matches!(f.kind, PropKind::Address(_)))
             .expect("an address property");
-        let replaced = AddressProps { address: Some(ConstantAddress::offset(offset)), base, ..reference.properties.clone() };
-        cx.properties_mut::<OperationProperties>(reference.operation).expect("MIR properties").machine[position] =
-            PropValue::Mem(replaced);
+        let replaced = AddressProps {
+            address: Some(ConstantAddress::offset(offset)),
+            base,
+            ..reference.properties.clone()
+        };
+        cx.properties_mut::<OperationProperties>(reference.operation)
+            .expect("MIR properties")
+            .machine[position] = PropValue::Mem(replaced);
     }
     Ok(())
 }
@@ -325,7 +440,9 @@ fn insert_epilogues(
 ) -> Result<()> {
     let exit_block = function.exit(cx).ok_or("a function without blocks")?;
     let arguments = |cx: &Context| cx.block(exit_block).arguments().to_vec();
-    let mut rsp_argument = arguments(cx).into_iter().find(|&a| assigned_register(cx, a) == Some(R_RSP));
+    let mut rsp_argument = arguments(cx)
+        .into_iter()
+        .find(|&a| assigned_register(cx, a) == Some(R_RSP));
     let mut exit_indices: HashMap<Option<Register>, usize> = HashMap::new();
     for argument in arguments(cx) {
         exit_indices.insert(assigned_register(cx, argument), cx.value(argument).number);
@@ -337,7 +454,9 @@ fn insert_epilogues(
     }
     let mut rbp_argument = None;
     if frame_pointer.is_some() {
-        rbp_argument = arguments(cx).into_iter().find(|&a| assigned_register(cx, a) == Some(R_RBP));
+        rbp_argument = arguments(cx)
+            .into_iter()
+            .find(|&a| assigned_register(cx, a) == Some(R_RBP));
         if rbp_argument.is_none() && !cx.block(exit_block).incoming().is_empty() {
             rbp_argument = Some(cx.add_argument(exit_block, fixed(R_RBP)));
         }
@@ -348,8 +467,12 @@ fn insert_epilogues(
         if framed.is_some_and(|framed| !framed.contains(&source)) {
             continue;
         }
-        let terminator = cx.block(source).terminator().ok_or("a block without a terminator")?;
-        let opcode = opcode_of(cx, terminator).ok_or("a terminator that is no machine instruction")?;
+        let terminator = cx
+            .block(source)
+            .terminator()
+            .ok_or("a block without a terminator")?;
+        let opcode =
+            opcode_of(cx, terminator).ok_or("a terminator that is no machine instruction")?;
         if opcode.info().control_flow != ControlFlow::Exit {
             return Err("an edge into the exit that no exit instruction leaves".into());
         }
@@ -362,12 +485,16 @@ fn insert_epilogues(
         };
         // Tail calls consume state and define the exit edge's state themselves; an epilogue
         // before the call must consume the call's input, not its result.
-        let state_input: Option<OperandId> = opcode.info().operands().iter().find_map(|spec| match spec {
-            OperandSpec::ReadState { operand } => Some(cx.operation(terminator).operands()[usize::from(*operand)]),
-            _ => None,
-        });
-        let state_output: Option<OperandId> =
-            edge_operands(cx).into_iter().find(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
+        let state_input: Option<OperandId> =
+            opcode.info().operands().iter().find_map(|spec| match spec {
+                OperandSpec::ReadState { operand } => {
+                    Some(cx.operation(terminator).operands()[usize::from(*operand)])
+                }
+                _ => None,
+            });
+        let state_output: Option<OperandId> = edge_operands(cx)
+            .into_iter()
+            .find(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
         let mut incoming_state = match (state_input, state_output) {
             (Some(input), _) => value_of_operand(cx, input),
             (None, Some(output)) => value_of_operand(cx, output),
@@ -381,18 +508,31 @@ fn insert_epilogues(
                 Some(&operand) => value_of_operand(cx, operand),
                 None => frame_pointer,
             };
-            if function.properties.contains(&FunctionProperty::DynamicStack) {
+            if function
+                .properties
+                .contains(&FunctionProperty::DynamicStack)
+            {
                 // Dynamic allocas moved RSP; the frame pointer knows where the body's RSP was.
-                incoming_rsp = stack_pointer_from_frame_pointer(cx, terminator, incoming_rbp, frame_size);
+                incoming_rsp =
+                    stack_pointer_from_frame_pointer(cx, terminator, incoming_rbp, frame_size);
             }
-            let (restored, new_state) = restore_frame_pointer(cx, terminator, incoming_rbp, incoming_state);
+            let (restored, new_state) =
+                restore_frame_pointer(cx, terminator, incoming_rbp, incoming_state);
             incoming_state = new_state;
             restored_rbp = Some(restored);
             if let Some(&operand) = edge_operands(cx).get(rbp_index) {
                 cx.set_operand(operand, Some(restored));
             }
         }
-        let (restored_rsp, restored_state, popped) = tear_down(cx, terminator, incoming_rsp, incoming_state, pushes, frame_size, false);
+        let (restored_rsp, restored_state, popped) = tear_down(
+            cx,
+            terminator,
+            incoming_rsp,
+            incoming_state,
+            pushes,
+            frame_size,
+            false,
+        );
         for (register, value) in popped {
             if let Some(&index) = exit_indices.get(&Some(register))
                 && let Some(&operand) = edge_operands(cx).get(index)
@@ -444,7 +584,11 @@ impl StackPointerValues<'_> {
         if let Some(&restored) = self.at_end.get(&block) {
             return restored;
         }
-        if self.region.contains(&block) { self.body_rsp } else { self.value_at_entry(block) }
+        if self.region.contains(&block) {
+            self.body_rsp
+        } else {
+            self.value_at_entry(block)
+        }
     }
 
     fn value_at_entry(&mut self, block: BlockId) -> ValueId {
@@ -463,7 +607,10 @@ impl StackPointerValues<'_> {
         }
         let argument = self.cx.add_argument(block, fixed(R_RSP));
         self.at_entry.insert(block, argument);
-        let incoming: Vec<ValueId> = ins.iter().map(|&edge| self.value_at_end(self.cx.edge(edge).source)).collect();
+        let incoming: Vec<ValueId> = ins
+            .iter()
+            .map(|&edge| self.value_at_end(self.cx.edge(edge).source))
+            .collect();
         for (&edge, &value) in ins.iter().zip(&incoming) {
             self.cx.add_operand(OperandOwner::Edge(edge), Some(value));
         }
@@ -525,19 +672,40 @@ fn shrink_wrapped_frame(
     // A split edge may forward memory state from its predecessor directly, leaving only register
     // arguments. Frame setup is anchored at this block's top and can retain the original readiness
     // input in that case.
-    let incoming_state = match cx.block(save).arguments().iter().copied().find(|&a| cx.value(a).ty == Type::State) {
+    let incoming_state = match cx
+        .block(save)
+        .arguments()
+        .iter()
+        .copied()
+        .find(|&a| cx.value(a).ty == Type::State)
+    {
         Some(argument) => argument,
         None => operand_value(cx, setup, 0),
     };
     // Flags the save block reads from its predecessor, or that live across an edge the teardown
     // goes on, survive a LEA.
     let flags_live_in = flags_live_into(cx, function);
-    let (body_rsp, frame_state) =
-        set_up(cx, function, before, entry_rsp, incoming_state, saved, size, pushes, flags_live_in.contains(&save));
+    let (body_rsp, frame_state) = set_up(
+        cx,
+        function,
+        before,
+        entry_rsp,
+        incoming_state,
+        saved,
+        size,
+        pushes,
+        flags_live_in.contains(&save),
+    );
     let setup_result = cx.operation(setup).results()[0];
     cx.replace_uses_with(setup_result, Some(frame_state));
     let known: HashSet<OperandId> = old_uses.iter().copied().collect();
-    let setup_uses: Vec<OperandId> = cx.value(entry_rsp).uses().iter().copied().filter(|u| !known.contains(u)).collect();
+    let setup_uses: Vec<OperandId> = cx
+        .value(entry_rsp)
+        .uses()
+        .iter()
+        .copied()
+        .filter(|u| !known.contains(u))
+        .collect();
 
     // Teardown on the edges into blocks that paths without a frame reach too.
     let mut at_end: HashMap<BlockId, ValueId> = HashMap::new();
@@ -558,10 +726,20 @@ fn shrink_wrapped_frame(
                 .copied()
                 .find(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State)
                 .ok_or("an edge out of the frame without a state")?;
-            let terminator = cx.block(block).terminator().ok_or("a block without a terminator")?;
+            let terminator = cx
+                .block(block)
+                .terminator()
+                .ok_or("a block without a terminator")?;
             let state = value_of_operand(cx, state_operand);
-            let (restored, restored_state, popped) =
-                tear_down(cx, terminator, body_rsp, state, pushes, size, flags_live_in.contains(&dest));
+            let (restored, restored_state, popped) = tear_down(
+                cx,
+                terminator,
+                body_rsp,
+                state,
+                pushes,
+                size,
+                flags_live_in.contains(&dest),
+            );
             cx.set_operand(state_operand, Some(restored_state));
             for operand in cx.edge(edge).operands().to_vec() {
                 for &(register, value) in &popped {
@@ -574,7 +752,15 @@ fn shrink_wrapped_frame(
         }
     }
 
-    let mut values = StackPointerValues { cx: &mut *cx, entry, entry_rsp, body_rsp, region: &region, at_end, at_entry: HashMap::new() };
+    let mut values = StackPointerValues {
+        cx: &mut *cx,
+        entry,
+        entry_rsp,
+        body_rsp,
+        region: &region,
+        at_end,
+        at_entry: HashMap::new(),
+    };
     for use_ in old_uses {
         match values.cx.operand(use_).owner {
             OperandOwner::Edge(edge) => {
@@ -584,7 +770,11 @@ fn shrink_wrapped_frame(
             }
             OperandOwner::Operation(owner) => {
                 let block = block_of(values.cx, owner);
-                let value = if region.contains(&block) { body_rsp } else { values.value_at_entry(block) };
+                let value = if region.contains(&block) {
+                    body_rsp
+                } else {
+                    values.value_at_entry(block)
+                };
                 values.cx.set_operand(use_, Some(value));
             }
         }
@@ -598,14 +788,27 @@ fn shrink_wrapped_frame(
         values.cx.set_operand(use_, Some(value));
     }
     resolve_frame_addresses(cx, function, body_rsp, None)?;
-    insert_epilogues(cx, function, body_rsp, frame_state, None, Some(&region), pushes)
+    insert_epilogues(
+        cx,
+        function,
+        body_rsp,
+        frame_state,
+        None,
+        Some(&region),
+        pushes,
+    )
 }
 
 /// What each push pushes: the value holding the caller's value in the register itself at the top
 /// of `save`, or at the entry, where every callee-saved register holds it, the entry argument.
 ///
 /// Ask before the spills go: a spill may be the last use keeping the value live up to `save`.
-fn pushed_values(cx: &Context, function: &MIFunction, save: Option<BlockId>, pushes: &[CalleeSave]) -> Result<Vec<ValueId>> {
+fn pushed_values(
+    cx: &Context,
+    function: &MIFunction,
+    save: Option<BlockId>,
+    pushes: &[CalleeSave],
+) -> Result<Vec<ValueId>> {
     if pushes.is_empty() {
         return Ok(Vec::new());
     }
@@ -624,10 +827,19 @@ fn pushed_values(cx: &Context, function: &MIFunction, save: Option<BlockId>, pus
             .collect();
     };
     let liveness = compute_liveness(cx, function);
-    let at_top: Vec<ValueId> = cx.block(save).arguments().iter().copied().chain(liveness[&save].live_in.iter()).collect();
+    let at_top: Vec<ValueId> = cx
+        .block(save)
+        .arguments()
+        .iter()
+        .copied()
+        .chain(liveness[&save].live_in.iter())
+        .collect();
     pushes
         .iter()
-        .map(|push| saved_value(cx, push, at_top.iter().copied()).ok_or_else(|| "save_point() checked the pushes fit".to_string()))
+        .map(|push| {
+            saved_value(cx, push, at_top.iter().copied())
+                .ok_or_else(|| "save_point() checked the pushes fit".to_string())
+        })
         .collect()
 }
 
@@ -636,7 +848,9 @@ fn pushed_values(cx: &Context, function: &MIFunction, save: Option<BlockId>, pus
 fn pushes_of(cx: &Context, function: &MIFunction) -> Result<Vec<CalleeSave>> {
     let mut pushed: Vec<usize> = Vec::new();
     for reference in stack_addresses(cx, function)? {
-        if function.stack_objects[reference.slot].pushed.is_some() && !pushed.contains(&reference.slot) {
+        if function.stack_objects[reference.slot].pushed.is_some()
+            && !pushed.contains(&reference.slot)
+        {
             pushed.push(reference.slot);
         }
     }
@@ -648,8 +862,15 @@ fn pushes_of(cx: &Context, function: &MIFunction) -> Result<Vec<CalleeSave>> {
     for slot in pushed {
         let save = saves.iter().find(|save| save.slot == slot);
         match save {
-            Some(save) if Some(save.register) == function.stack_objects[slot].pushed => pushes.push(save.clone()),
-            _ => return Err(format!("slot {} pushed for {:?} holds another value", function.stack_objects[slot].name, function.stack_objects[slot].pushed)),
+            Some(save) if Some(save.register) == function.stack_objects[slot].pushed => {
+                pushes.push(save.clone())
+            }
+            _ => {
+                return Err(format!(
+                    "slot {} pushed for {:?} holds another value",
+                    function.stack_objects[slot].name, function.stack_objects[slot].pushed
+                ));
+            }
         }
     }
     pushes.sort_by_key(|push| -function.stack_objects[push.slot].offset.unwrap_or(0));
@@ -660,7 +881,11 @@ fn pushes_of(cx: &Context, function: &MIFunction) -> Result<Vec<CalleeSave>> {
 ///
 /// Requires scheduled, registers_assigned and frame_layouted; sets frame_lowered. A zero-sized
 /// frame forwards its setup state without emitting adjustments.
-pub fn x86_prologue_epilogue(cx: &mut Context, function: &mut MIFunction, policy: &X86Policy) -> Result<()> {
+pub fn x86_prologue_epilogue(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    policy: &X86Policy,
+) -> Result<()> {
     lower_frame(cx, function, policy)?;
     function.properties.insert(FunctionProperty::FrameLowered);
     Ok(())
@@ -672,7 +897,9 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
         || !has(function, FunctionProperty::RegistersAssigned)
         || !has(function, FunctionProperty::FrameLayouted)
     {
-        return Err("x86_prologue_epilogue needs scheduled, registers_assigned and frame_layouted".into());
+        return Err(
+            "x86_prologue_epilogue needs scheduled, registers_assigned and frame_layouted".into(),
+        );
     }
     if has(function, FunctionProperty::FrameLowered) {
         return Err("Frame is already lowered".into());
@@ -701,18 +928,35 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
     let frame_size = function.frame_size as i64;
     let mut body_rsp: Option<ValueId> = None;
     if frame_size != 0 || !stack_addresses(cx, function)?.is_empty() {
-        let existing = cx.block(entry).arguments().iter().copied().find(|&a| assigned_register(cx, a) == Some(R_RSP));
+        let existing = cx
+            .block(entry)
+            .arguments()
+            .iter()
+            .copied()
+            .find(|&a| assigned_register(cx, a) == Some(R_RSP));
         body_rsp = Some(existing.unwrap_or_else(|| cx.add_argument(entry, fixed(R_RSP))));
     }
     if let Some(&setup) = setups.first() {
         let state = operand_value(cx, setup, 0);
-        let save = if frame_size == 0 || use_frame_pointer { None } else { save_point(cx, function, setup, &pushes)? };
+        let save = if frame_size == 0 || use_frame_pointer {
+            None
+        } else {
+            save_point(cx, function, setup, &pushes)?
+        };
         let saved = pushed_values(cx, function, save, &pushes)?;
         // The pushes fill the slots now; `save_point` counted these stores among the blocks
         // needing the frame.
         let slots = spill_slots(cx, function)?;
         if let Some(save) = save {
-            shrink_wrapped_frame(cx, function, setup, save, body_rsp.ok_or("no stack pointer")?, &mut pushes, &saved)?;
+            shrink_wrapped_frame(
+                cx,
+                function,
+                setup,
+                save,
+                body_rsp.ok_or("no stack pointer")?,
+                &mut pushes,
+                &saved,
+            )?;
         } else if frame_size != 0 {
             let rsp = body_rsp.ok_or("no stack pointer")?;
             // Unscheduled FrameSetup has no execution position. Establish the frame before the
@@ -725,14 +969,25 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 .find(|&op| !cx.has_trait(op, &Trait::Unscheduled))
                 .ok_or("an entry without scheduled instructions")?;
             let old_uses: Vec<OperandId> = cx.value(rsp).uses().to_vec();
-            let (rsp, state) = set_up(cx, function, before, rsp, state, &saved, frame_size, &mut pushes, false);
+            let (rsp, state) = set_up(
+                cx,
+                function,
+                before,
+                rsp,
+                state,
+                &saved,
+                frame_size,
+                &mut pushes,
+                false,
+            );
             for use_ in old_uses {
                 cx.set_operand(use_, Some(rsp));
             }
             let mut state = state;
             let mut body_rbp = None;
             if use_frame_pointer {
-                let (frame_pointer, new_state) = setup_frame_pointer(cx, function, before, rsp, state, frame_size);
+                let (frame_pointer, new_state) =
+                    setup_frame_pointer(cx, function, before, rsp, state, frame_size);
                 body_rbp = Some(frame_pointer);
                 state = new_state;
             }
@@ -746,7 +1001,12 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
         }
         cx.invalidate_operation(setup);
         for push in &pushes {
-            remove_spills(cx, slots.get(&push.slot).ok_or("a pushed slot that is no spill slot")?);
+            remove_spills(
+                cx,
+                slots
+                    .get(&push.slot)
+                    .ok_or("a pushed slot that is no spill slot")?,
+            );
             remove_unused(cx, function, &push.values);
         }
     }

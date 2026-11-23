@@ -50,26 +50,44 @@ std::thread_local! {
 }
 
 /// Run `body` with the identified types of `data` resolvable through [`LlvmType::resolved`].
-pub fn with_identified_types<R>(data: Option<&crate::llvm_ir::Module>, body: impl FnOnce() -> R) -> R {
+pub fn with_identified_types<R>(
+    data: Option<&crate::llvm_ir::Module>,
+    body: impl FnOnce() -> R,
+) -> R {
     use crate::llvm_ir::TypeName;
     let mut table = std::collections::HashMap::new();
     for definition in data.map(|d| d.named_types()).unwrap_or_default() {
-        let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else { continue };
-        let Some(fields) = fields.iter().map(LlvmType::from_llvm_identified(data)).collect::<Option<Vec<_>>>() else {
+        let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else {
+            continue;
+        };
+        let Some(fields) = fields
+            .iter()
+            .map(LlvmType::from_llvm_identified(data))
+            .collect::<Option<Vec<_>>>()
+        else {
             continue;
         };
         let key = match &definition.name {
             TypeName::Number(number) => format!("%{number}"),
             TypeName::Named(bytes) => {
                 let name = String::from_utf8_lossy(bytes);
-                if name.chars().all(|c| c.is_ascii_alphanumeric() || "_.$-".contains(c)) {
+                if name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_.$-".contains(c))
+                {
                     format!("%{name}")
                 } else {
                     format!("%\"{name}\"")
                 }
             }
         };
-        table.insert(key, LlvmType::Struct { fields, packed: *packed });
+        table.insert(
+            key,
+            LlvmType::Struct {
+                fields,
+                packed: *packed,
+            },
+        );
     }
     let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), table));
     let result = body();
@@ -95,7 +113,10 @@ impl LlvmType {
         move |ty| Self::resolve_llvm(data, ty)
     }
 
-    fn resolve_llvm(data: Option<&crate::llvm_ir::Module>, ty: &crate::llvm_ir::Type) -> Option<LlvmType> {
+    fn resolve_llvm(
+        data: Option<&crate::llvm_ir::Module>,
+        ty: &crate::llvm_ir::Type,
+    ) -> Option<LlvmType> {
         use crate::llvm_ir::Type as T;
         match ty {
             T::Identified(id) => {
@@ -103,12 +124,16 @@ impl LlvmType {
                 Self::resolve_llvm(data, body)
             }
             T::Struct { fields, packed } => Some(Self::Struct {
-                fields: fields.iter().map(|f| Self::resolve_llvm(data, f)).collect::<Option<_>>()?,
+                fields: fields
+                    .iter()
+                    .map(|f| Self::resolve_llvm(data, f))
+                    .collect::<Option<_>>()?,
                 packed: *packed,
             }),
-            T::Array { count, element } => {
-                Some(Self::Array { count: *count, element: Box::new(Self::resolve_llvm(data, element)?) })
-            }
+            T::Array { count, element } => Some(Self::Array {
+                count: *count,
+                element: Box::new(Self::resolve_llvm(data, element)?),
+            }),
             other => Self::from_llvm(other),
         }
     }

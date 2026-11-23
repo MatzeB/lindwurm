@@ -270,9 +270,11 @@ const VEX_FP_UNARY: &[(&str, &str)] = &[
     ("SQRTSSr", "VSQRTSSr"),
 ];
 
-
 fn lookup(table: &[(&str, &str)], name: &str) -> Option<Opcode> {
-    table.iter().find(|(from, _)| *from == name).and_then(|(_, to)| Opcode::by_name(to))
+    table
+        .iter()
+        .find(|(from, _)| *from == name)
+        .and_then(|(_, to)| Opcode::by_name(to))
 }
 
 impl Selector<'_> {
@@ -292,10 +294,12 @@ impl Selector<'_> {
             .info()
             .properties()
             .iter()
-            .map(|field| match old_layout.iter().position(|f| f.name == field.name) {
-                Some(position) => values[position].clone(),
-                None => PropValue::default_for(field.kind),
-            })
+            .map(
+                |field| match old_layout.iter().position(|f| f.name == field.name) {
+                    Some(position) => values[position].clone(),
+                    None => PropValue::default_for(field.kind),
+                },
+            )
             .collect();
         let id = crate::mir::x86_instructions::instruction_op(self.cx, vex);
         self.cx.set_properties(operation, properties);
@@ -305,8 +309,17 @@ impl Selector<'_> {
 
     /// A scalar operation with one input and result in legacy form becomes the VEX form whose
     /// first input defines upper lanes that scalar LLVM values do not observe.
-    fn vex_unary(&mut self, operation: OperationId, vex: Opcode, upper: crate::ir::ValueId) -> Result<()> {
-        let source = self.cx.operand(self.cx.operation(operation).operands()[0]).value.ok_or("an empty operand")?;
+    fn vex_unary(
+        &mut self,
+        operation: OperationId,
+        vex: Opcode,
+        upper: crate::ir::ValueId,
+    ) -> Result<()> {
+        let source = self
+            .cx
+            .operand(self.cx.operation(operation).operands()[0])
+            .value
+            .ok_or("an empty operand")?;
         let old = super::memory_opcode(self.cx, operation).ok_or("not a machine instruction")?;
         // The rounding immediate, the legacy form's second operand, is the VEX form's third.
         let immediate = old
@@ -314,9 +327,17 @@ impl Selector<'_> {
             .properties()
             .iter()
             .position(|f| f.name == "src2")
-            .and_then(|position| match self.cx.operation(operation).properties::<OperationProperties>()?.machine.get(position)? {
-                PropValue::Int(value) => Some(*value),
-                _ => None,
+            .and_then(|position| {
+                match self
+                    .cx
+                    .operation(operation)
+                    .properties::<OperationProperties>()?
+                    .machine
+                    .get(position)?
+                {
+                    PropValue::Int(value) => Some(*value),
+                    _ => None,
+                }
             });
         let inputs: Vec<&'static str> = vex
             .info()
@@ -330,14 +351,22 @@ impl Selector<'_> {
         if inputs.len() != 2 {
             return Err("a VEX unary form reads two registers".into());
         }
-        let block = self.cx.operation(operation).block.expect("a placed instruction");
-        let mut builder = MachineBuilder::new(vex, block).before(operation).reg(inputs[0], upper).reg(inputs[1], source);
+        let block = self
+            .cx
+            .operation(operation)
+            .block
+            .expect("a placed instruction");
+        let mut builder = MachineBuilder::new(vex, block)
+            .before(operation)
+            .reg(inputs[0], upper)
+            .reg(inputs[1], source);
         if let Some(immediate) = immediate {
             builder = builder.imm("src3", immediate);
         }
         let built = builder.build(self.cx)?;
         let old_result = self.cx.operation(operation).results()[0];
-        self.cx.replace_uses_with(old_result, Some(built.result("dst")));
+        self.cx
+            .replace_uses_with(old_result, Some(built.result("dst")));
         for value in self.value_map.values_mut() {
             if *value == old_result {
                 *value = built.result("dst");
@@ -355,7 +384,9 @@ impl Selector<'_> {
         let mut upper = None;
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
-                let Some(opcode) = super::memory_opcode(self.cx, operation) else { continue };
+                let Some(opcode) = super::memory_opcode(self.cx, operation) else {
+                    continue;
+                };
                 let name = opcode.name();
                 if let Some(vex) = lookup(VEX_SAME_INPUTS, name) {
                     self.retarget(operation, vex)?;
@@ -370,7 +401,11 @@ impl Selector<'_> {
                     };
                     self.vex_unary(operation, vex, value)?;
                 } else if let Some(vex) = lookup(VEX_FP_UNARY, name) {
-                    let source = self.cx.operand(self.cx.operation(operation).operands()[0]).value.ok_or("an empty operand")?;
+                    let source = self
+                        .cx
+                        .operand(self.cx.operation(operation).operands()[0])
+                        .value
+                        .ok_or("an empty operand")?;
                     self.vex_unary(operation, vex, source)?;
                 }
             }

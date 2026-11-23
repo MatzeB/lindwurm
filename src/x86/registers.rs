@@ -18,7 +18,10 @@ impl SubRegIndex {
         SUBREG_INDEX_NAMES[usize::from(self.0)]
     }
     pub fn by_name(name: &str) -> Option<Self> {
-        SUBREG_INDEX_NAMES.iter().position(|&n| n == name).map(|i| Self(i as u8))
+        SUBREG_INDEX_NAMES
+            .iter()
+            .position(|&n| n == name)
+            .map(|i| Self(i as u8))
     }
 }
 
@@ -116,15 +119,20 @@ impl Register {
         self.info().units
     }
     pub fn by_name(name: &str) -> Option<Self> {
-        REGISTERS.iter().position(|r| r.name == name).map(|i| Self(i as u16))
+        REGISTERS
+            .iter()
+            .position(|r| r.name == name)
+            .map(|i| Self(i as u16))
     }
     /// The register named as the MIR text writes it after `x.`: the lowercase register name.
     pub fn by_text_name(name: &str) -> Option<Self> {
         static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Register>> =
             std::sync::OnceLock::new();
-        text_names(&NAMES, REGISTERS.len(), |i| (REGISTERS[i].name.to_lowercase(), Register(i as u16)))
-            .get(name)
-            .copied()
+        text_names(&NAMES, REGISTERS.len(), |i| {
+            (REGISTERS[i].name.to_lowercase(), Register(i as u16))
+        })
+        .get(name)
+        .copied()
     }
     /// The name the MIR text writes after `x.`.
     pub fn text_name(self) -> String {
@@ -143,7 +151,11 @@ impl Register {
     }
     /// The register that is the `index` part of this one, if the register has one.
     pub fn sub_register(self, index: SubRegIndex) -> Option<Self> {
-        self.info().sub_registers.iter().find(|(i, _)| *i == index).map(|(_, r)| *r)
+        self.info()
+            .sub_registers
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map(|(_, r)| *r)
     }
 }
 
@@ -155,15 +167,20 @@ impl RegisterClass {
         self.info().name
     }
     pub fn by_name(name: &str) -> Option<Self> {
-        CLASSES.iter().position(|c| c.name == name).map(|i| Self(i as u16))
+        CLASSES
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| Self(i as u16))
     }
     /// The class named as the MIR text writes it after `x.`: the lowercase class name.
     pub fn by_text_name(name: &str) -> Option<Self> {
         static NAMES: std::sync::OnceLock<std::collections::HashMap<String, RegisterClass>> =
             std::sync::OnceLock::new();
-        text_names(&NAMES, CLASSES.len(), |i| (CLASSES[i].name.to_lowercase(), RegisterClass(i as u16)))
-            .get(name)
-            .copied()
+        text_names(&NAMES, CLASSES.len(), |i| {
+            (CLASSES[i].name.to_lowercase(), RegisterClass(i as u16))
+        })
+        .get(name)
+        .copied()
     }
     pub fn text_name(self) -> String {
         self.name().to_lowercase()
@@ -178,7 +195,8 @@ impl RegisterClass {
     /// register (Python's `outer_register`).
     pub fn outer_register(self, register: Register) -> Option<Register> {
         let units = register.units();
-        self.members().find(|member| member.units().contains(&units))
+        self.members()
+            .find(|member| member.units().contains(&units))
     }
 }
 
@@ -201,9 +219,11 @@ mod tests {
         assert_eq!(Register::by_text_name("rdi"), Register::by_name("RDI"));
         assert_eq!(RegisterClass::by_text_name("gr64"), Some(CLS_GR64));
         assert_eq!(CLS_GR64.text_name(), "gr64");
-        let lower: std::collections::HashSet<_> = CLASSES.iter().map(|c| c.name.to_lowercase()).collect();
+        let lower: std::collections::HashSet<_> =
+            CLASSES.iter().map(|c| c.name.to_lowercase()).collect();
         assert_eq!(lower.len(), CLASSES.len());
-        let lower: std::collections::HashSet<_> = REGISTERS.iter().map(|r| r.name.to_lowercase()).collect();
+        let lower: std::collections::HashSet<_> =
+            REGISTERS.iter().map(|r| r.name.to_lowercase()).collect();
         assert_eq!(lower.len(), REGISTERS.len());
         assert_eq!(SubRegIndex::by_name("sub_32bit"), Some(sub_32bit));
     }

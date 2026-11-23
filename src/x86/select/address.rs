@@ -42,7 +42,11 @@ fn opcode(cx: &Context, op: OperationId) -> Option<GenericOp> {
 }
 
 fn number_of(cx: &Context, user: OperationId, use_: crate::ir::OperandId) -> usize {
-    cx.operation(user).operands().iter().position(|&o| o == use_).expect("an operand of its owner")
+    cx.operation(user)
+        .operands()
+        .iter()
+        .position(|&o| o == use_)
+        .expect("an operand of its owner")
 }
 
 /// The operation that uses `use_`, if an operation does.
@@ -85,15 +89,20 @@ pub fn only_addressed(cx: &Context, value: ValueId) -> bool {
         }
         visited.insert(pointer);
         for &use_ in cx.value(pointer).uses() {
-            let Some(user) = user_of(cx, use_) else { return false };
+            let Some(user) = user_of(cx, use_) else {
+                return false;
+            };
             let number = number_of(cx, user, use_);
             if addresses_memory(cx, user, number) {
                 continue;
             }
             if opcode(cx, user) == Some(GenericOp::PtrAdd)
                 && number == 0
-                && matchers::int_constant(cx, matchers::operand_value(cx, cx.operation(user).operands()[1]))
-                    .is_some()
+                && matchers::int_constant(
+                    cx,
+                    matchers::operand_value(cx, cx.operation(user).operands()[1]),
+                )
+                .is_some()
             {
                 pending.push(matchers::result_value(cx, user));
                 continue;
@@ -180,7 +189,9 @@ pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> H
                     }
                 }
             }
-            if (!blocks.is_empty() || !edges.is_empty()) && must_materialize(cx, block, &blocks, &edges) {
+            if (!blocks.is_empty() || !edges.is_empty())
+                && must_materialize(cx, block, &blocks, &edges)
+            {
                 protected.insert(value);
             }
         }
@@ -190,7 +201,11 @@ pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> H
 
 fn signed(value: i128, bits: u32) -> i128 {
     let masked = value & ((1i128 << bits) - 1);
-    if masked >= 1i128 << (bits - 1) { masked - (1i128 << bits) } else { masked }
+    if masked >= 1i128 << (bits - 1) {
+        masked - (1i128 << bits)
+    } else {
+        masked
+    }
 }
 
 fn constant(cx: &Context, value: ValueId) -> Option<i128> {
@@ -213,7 +228,9 @@ pub fn sub_has_comparison(cx: &Context, sub: OperationId) -> bool {
     let inputs = matchers::data_inputs(cx, sub);
     let (lhs, rhs) = (inputs[0], inputs[1]);
     for &use_ in cx.value(lhs).uses() {
-        let Some(comparison) = user_of(cx, use_) else { continue };
+        let Some(comparison) = user_of(cx, use_) else {
+            continue;
+        };
         if opcode(cx, comparison) != Some(GenericOp::Icmp)
             || cx.operation(comparison).block != cx.operation(sub).block
         {
@@ -260,7 +277,9 @@ fn addressed_or_offset_locally(cx: &Context, value: ValueId) -> bool {
     let block = value_block(cx, value);
     let uses = cx.value(value).uses();
     for &use_ in uses {
-        let Some(user) = user_of(cx, use_) else { return false };
+        let Some(user) = user_of(cx, use_) else {
+            return false;
+        };
         if cx.operation(user).block != block {
             return false;
         }
@@ -270,7 +289,11 @@ fn addressed_or_offset_locally(cx: &Context, value: ValueId) -> bool {
         }
         let offset_by_constant = opcode(cx, user) == Some(GenericOp::PtrAdd)
             && number == 0
-            && constant(cx, matchers::operand_value(cx, cx.operation(user).operands()[1])).is_some();
+            && constant(
+                cx,
+                matchers::operand_value(cx, cx.operation(user).operands()[1]),
+            )
+            .is_some();
         if !offset_by_constant {
             return false;
         }
@@ -290,11 +313,17 @@ fn scales_addresses(cx: &Context, operation: OperationId) -> bool {
     if op == Some(GenericOp::Mul) && constant(cx, lhs).is_some() {
         std::mem::swap(&mut lhs, &mut rhs);
     }
-    let Some(amount) = constant(cx, rhs) else { return false };
+    let Some(amount) = constant(cx, rhs) else {
+        return false;
+    };
     if constant(cx, lhs).is_some() {
         return false;
     }
-    let allowed: &[i128] = if op == Some(GenericOp::Shl) { &[1, 2, 3] } else { &[2, 4, 8] };
+    let allowed: &[i128] = if op == Some(GenericOp::Shl) {
+        &[1, 2, 3]
+    } else {
+        &[2, 4, 8]
+    };
     if !allowed.contains(&amount) {
         return false;
     }
@@ -302,7 +331,9 @@ fn scales_addresses(cx: &Context, operation: OperationId) -> bool {
     let block = value_block(cx, value);
     let uses = cx.value(value).uses();
     for &use_ in uses {
-        let Some(user) = user_of(cx, use_) else { return false };
+        let Some(user) = user_of(cx, use_) else {
+            return false;
+        };
         if opcode(cx, user) != Some(GenericOp::PtrAdd)
             || number_of(cx, user, use_) != 1
             || cx.operation(user).block != block
@@ -327,7 +358,10 @@ fn expand_multiple(value: ValueId, factor: i128, scale: u32) -> Option<(Terms, i
     }
     let rest = factor - 1;
     if rest & (rest - 1) == 0 {
-        return Some((vec![(value, scale), (value, scale + rest.trailing_zeros())], 0));
+        return Some((
+            vec![(value, scale), (value, scale + rest.trailing_zeros())],
+            0,
+        ));
     }
     None
 }
@@ -361,7 +395,9 @@ impl AddressEnv<'_> {
         if !fits {
             return Ok(None);
         }
-        let Some(operation) = matchers::defining_op(cx, value) else { return Ok(None) };
+        let Some(operation) = matchers::defining_op(cx, value) else {
+            return Ok(None);
+        };
         if !force && self.protected.contains(&value) {
             return Ok(None);
         }
@@ -389,14 +425,18 @@ impl AddressEnv<'_> {
             let LlvmType::Pointer { address_space } = value_type else {
                 return Err("a pointer sum has a pointer type".into());
             };
-            let index_bits = self.layout.index_size_bits(address_space).map_err(|e| e.to_string())?;
+            let index_bits = self
+                .layout
+                .index_size_bits(address_space)
+                .map_err(|e| e.to_string())?;
             let offset_is_64 = matches!(matchers::value_type(cx, offset), LlvmType::Integer(64));
             if (address_space != 0 && segment_of(address_space).is_none())
                 || index_bits != 64
                 || !offset_is_64
             {
                 return Err(
-                    "X86 PtrAdd requires address space zero or a segment's, and 64-bit indices".into(),
+                    "X86 PtrAdd requires address space zero or a segment's, and 64-bit indices"
+                        .into(),
                 );
             }
             return Ok(Some((vec![(base, scale), (offset, scale)], 0)));
@@ -422,7 +462,10 @@ impl AddressEnv<'_> {
             if let Some(amount) = constant(cx, rhs)
                 && !sub_has_comparison(cx, operation)
             {
-                return Ok(Some((vec![(lhs, scale)], -signed(amount, bits) * (1i128 << scale))));
+                return Ok(Some((
+                    vec![(lhs, scale)],
+                    -signed(amount, bits) * (1i128 << scale),
+                )));
             }
             return Ok(None);
         }
@@ -484,12 +527,16 @@ impl AddressEnv<'_> {
             Some(DataValue::Enum(name)) if name == "g.tls.local_dynamic" => Relocation::DtpOff,
             _ => return None,
         };
-        let Some(DataValue::String(symbol)) = source.attributes.get("symbol") else { return None };
+        let Some(DataValue::String(symbol)) = source.attributes.get("symbol") else {
+            return None;
+        };
         Some((symbol.clone(), relocation))
     }
 
     fn thread_pointer_segment(&self, value: ValueId) -> bool {
-        let Some(operation) = matchers::defining_op(self.cx, value) else { return false };
+        let Some(operation) = matchers::defining_op(self.cx, value) else {
+            return false;
+        };
         if self.cx.opcode(operation) != X86Op::ThreadPointer.id() {
             return false;
         }
@@ -504,7 +551,10 @@ impl AddressEnv<'_> {
         if defined_in_pool(self.pool, name) {
             return Some(name.to_string());
         }
-        let local = match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
+        let local = match self
+            .data
+            .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+        {
             Some((data, global)) => data.global_value_is_dso_local(global).ok()?,
             None => matchers::global_declares_dso_local(self.cx, base),
         };
@@ -584,7 +634,13 @@ impl AddressEnv<'_> {
             });
             base = None;
         }
-        Some(AddressMatch { address, base, index, scale: scale as u8, segment })
+        Some(AddressMatch {
+            address,
+            base,
+            index,
+            scale: scale as u8,
+            segment,
+        })
     }
 
     /// Cover a local expression with an address, retaining shared intermediates. Memory consumers
@@ -655,12 +711,14 @@ pub fn segment_of(address_space: u32) -> Option<Segment> {
 pub fn defined_in_pool(pool: Option<&str>, name: &str) -> bool {
     pool.is_some_and(|pool| {
         pool.lines().any(|line| {
-            line.trim_start()
-                .strip_prefix('@')
-                .is_some_and(|rest| {
-                    let rest = rest.strip_prefix('"').map_or(rest, |quoted| quoted);
-                    rest.starts_with(name) && rest[name.len()..].trim_start_matches('"').trim_start().starts_with('=')
-                })
+            line.trim_start().strip_prefix('@').is_some_and(|rest| {
+                let rest = rest.strip_prefix('"').map_or(rest, |quoted| quoted);
+                rest.starts_with(name)
+                    && rest[name.len()..]
+                        .trim_start_matches('"')
+                        .trim_start()
+                        .starts_with('=')
+            })
         })
     })
 }

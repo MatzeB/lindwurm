@@ -15,6 +15,7 @@
 //!   `Hint { register, distance, weight }`, `EMPTY` via `Summary::empty()`.
 
 use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
+use super::support::bounded_weight;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::dfs::postorder;
 use crate::graph::loops::LoopInfo;
@@ -25,7 +26,6 @@ use crate::x86::access::value_of_operand;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{BlockLiveness, operand_tied_result};
-use super::support::bounded_weight;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -97,8 +97,10 @@ impl Summary {
                 Some(b) => {
                     let (x, y) = (-h.weight, -b.weight);
                     x < y
-                        || (x == y && (h.distance < b.distance
-                            || (h.distance == b.distance && h.register.name() < b.register.name())))
+                        || (x == y
+                            && (h.distance < b.distance
+                                || (h.distance == b.distance
+                                    && h.register.name() < b.register.name())))
                 }
             };
             if better {
@@ -123,7 +125,11 @@ fn shift(summary: &Summary, distance: i64) -> Summary {
         hints: summary
             .hints
             .iter()
-            .map(|h| Hint { register: h.register, distance: (h.distance + distance).min(NEVER), weight: h.weight })
+            .map(|h| Hint {
+                register: h.register,
+                distance: (h.distance + distance).min(NEVER),
+                weight: h.weight,
+            })
             .collect(),
     }
 }
@@ -136,7 +142,11 @@ fn merge(first: &Summary, second: &Summary) -> Summary {
     Summary {
         next_use: nearest.next_use,
         transfer: first.transfer.min(second.transfer),
-        use_weight: if second.use_weight > first.use_weight { second.use_weight } else { first.use_weight },
+        use_weight: if second.use_weight > first.use_weight {
+            second.use_weight
+        } else {
+            first.use_weight
+        },
         may_clobber: first.may_clobber.union(&second.may_clobber),
         affinity_clobbers: first.affinity_clobbers.union(&second.affinity_clobbers),
         local_before_use: RegisterUnits::EMPTY,
@@ -231,7 +241,14 @@ fn block_events(
                     if Some(value) != reader {
                         // Keep the entire write mask: a fixed value may be copied into another
                         // register to survive this clobber.
-                        events.push(Event { value, position, kind: Kind::Clobber, units, fixed: None, tied: None });
+                        events.push(Event {
+                            value,
+                            position,
+                            kind: Kind::Clobber,
+                            units,
+                            fixed: None,
+                            tied: None,
+                        });
                     }
                 }
             }
@@ -269,7 +286,13 @@ fn block_events(
                 });
             }
         }
-        clobber(&mut events, &live, position + 2, clobbered_register_units(cx, operation), None);
+        clobber(
+            &mut events,
+            &live,
+            position + 2,
+            clobbered_register_units(cx, operation),
+            None,
+        );
         let mut fixed_reads: Vec<(ValueId, Register)> = Vec::new();
         let operands = cx.operation(operation).operands();
         let constraints = cx
@@ -280,7 +303,9 @@ fn block_events(
         assert_eq!(operands.len(), constraints.len());
         for (number, (&operand, constraint)) in operands.iter().zip(&constraints).enumerate() {
             let value = value_of_operand(cx, operand);
-            let Some(units) = nonzero(value) else { continue };
+            let Some(units) = nonzero(value) else {
+                continue;
+            };
             if is_arbitrary(cx, value) {
                 // A read of an ARBITRARY value is not a use: it is never live.
                 continue;
@@ -332,7 +357,8 @@ fn block_events(
                         Type::Register(f) => Some(f.register),
                         _ => None,
                     };
-                    (nonzero(argument).is_some() && !is_arbitrary(cx, source)).then_some((source, argument, fixed))
+                    (nonzero(argument).is_some() && !is_arbitrary(cx, source))
+                        .then_some((source, argument, fixed))
                 })
                 .collect();
             (dest, pairs)
@@ -344,8 +370,18 @@ fn block_events(
         events,
         end,
         outgoing,
-        live_in: liveness[&block].live_in.iter().filter(|&v| nonzero(v).is_some()).collect(),
-        arguments: cx.block(block).arguments().iter().copied().filter(|&a| nonzero(a).is_some()).collect(),
+        live_in: liveness[&block]
+            .live_in
+            .iter()
+            .filter(|&v| nonzero(v).is_some())
+            .collect(),
+        arguments: cx
+            .block(block)
+            .arguments()
+            .iter()
+            .copied()
+            .filter(|&a| nonzero(a).is_some())
+            .collect(),
         suffixes: HashMap::new(),
         at_exit: HashMap::new(),
     }
@@ -368,12 +404,26 @@ impl FlowInfo {
 
     fn penalty(&self, source: BlockId, target: BlockId) -> i64 {
         let root = self.loops.root;
-        let lp = self.loops.node_to_loop.get(&source).copied().unwrap_or(root);
-        let mut other = self.loops.node_to_loop.get(&target).copied().unwrap_or(root);
+        let lp = self
+            .loops
+            .node_to_loop
+            .get(&source)
+            .copied()
+            .unwrap_or(root);
+        let mut other = self
+            .loops
+            .node_to_loop
+            .get(&target)
+            .copied()
+            .unwrap_or(root);
         while self.loops.loops[other.0].depth > self.loops.loops[lp.0].depth {
             other = self.loops.loops[other.0].parent.expect("a parent");
         }
-        if other == lp { 0 } else { 4 * LOOP_EXIT_PENALTY }
+        if other == lp {
+            0
+        } else {
+            4 * LOOP_EXIT_PENALTY
+        }
     }
 
     fn exit(&self, block: &BlockFlow) -> HashMap<ValueId, Summary> {
@@ -383,8 +433,11 @@ impl FlowInfo {
         for (target, transfers) in &block.outgoing {
             let penalty = self.penalty(block.block, *target);
             let incoming = &self.entries[target];
-            let mut pairs: Vec<(ValueId, ValueId, bool, Option<Register>)> =
-                self.blocks[target].live_in.iter().map(|&v| (v, v, false, None)).collect();
+            let mut pairs: Vec<(ValueId, ValueId, bool, Option<Register>)> = self.blocks[target]
+                .live_in
+                .iter()
+                .map(|&v| (v, v, false, None))
+                .collect();
             pairs.extend(transfers.iter().map(|&(s, d, f)| (s, d, true, f)));
             for (source, destination, is_transfer, fixed) in pairs {
                 let mut summary = shift(incoming.get(&destination).unwrap_or(&empty), penalty);
@@ -398,7 +451,14 @@ impl FlowInfo {
                     if let Some(register) = fixed {
                         summary.next_use = 0;
                         summary.use_weight = weight;
-                        summary.hints = hints(&[&summary.hints, &[Hint { register, distance: 0, weight }]]);
+                        summary.hints = hints(&[
+                            &summary.hints,
+                            &[Hint {
+                                register,
+                                distance: 0,
+                                weight,
+                            }],
+                        ]);
                     }
                 }
                 let merged = merge(result.get(&source).unwrap_or(&empty), &summary);
@@ -414,8 +474,10 @@ impl FlowInfo {
             let empty = Summary::empty();
             let weight = self.weight(block.block);
             let at_exit = self.exit(block);
-            let mut current: HashMap<ValueId, (Summary, i64)> =
-                at_exit.iter().map(|(&v, s)| (v, (s.clone(), block.end))).collect();
+            let mut current: HashMap<ValueId, (Summary, i64)> = at_exit
+                .iter()
+                .map(|(&v, s)| (v, (s.clone(), block.end)))
+                .collect();
             let mut definitions: HashMap<ValueId, Summary> = HashMap::new();
             let mut suffixes: HashMap<ValueId, Suffix> = HashMap::new();
             for event in &block.events {
@@ -429,14 +491,24 @@ impl FlowInfo {
                     match event.kind {
                         Kind::Clobber => {
                             summary.may_clobber = summary.may_clobber.union(&event.units);
-                            summary.affinity_clobbers = summary.affinity_clobbers.union(&event.units);
+                            summary.affinity_clobbers =
+                                summary.affinity_clobbers.union(&event.units);
                             summary.local_before_use = summary.local_before_use.union(&event.units);
-                            summary.hints.retain(|h| !h.register.units().intersects(&event.units));
+                            summary
+                                .hints
+                                .retain(|h| !h.register.units().intersects(&event.units));
                         }
                         Kind::Use => {
                             let mut new_hints = summary.hints.clone();
                             if let Some(fixed) = event.fixed {
-                                new_hints = hints(&[&new_hints, &[Hint { register: fixed, distance: 0, weight }]]);
+                                new_hints = hints(&[
+                                    &new_hints,
+                                    &[Hint {
+                                        register: fixed,
+                                        distance: 0,
+                                        weight,
+                                    }],
+                                ]);
                             }
                             if let Some(tied) = event.tied {
                                 // Its DEFINE was visited earlier in this reverse walk.
@@ -486,7 +558,11 @@ impl FlowInfo {
 
     /// A cursor at the start of `block`. It shares the analysis.
     pub fn cursor(self: &Rc<Self>, block: BlockId) -> FlowCursor {
-        FlowCursor { flow: Rc::clone(self), block, position: 0 }
+        FlowCursor {
+            flow: Rc::clone(self),
+            block,
+            position: 0,
+        }
     }
 }
 
@@ -543,13 +619,17 @@ pub fn compute_flow(
         }
     }
     let mut flow = FlowInfo {
-        blocks: blocks.iter().map(|&b| (b, block_events(cx, b, liveness, &possible_units))).collect(),
+        blocks: blocks
+            .iter()
+            .map(|&b| (b, block_events(cx, b, liveness, &possible_units)))
+            .collect(),
         entries: blocks.iter().map(|&b| (b, HashMap::new())).collect(),
         loops,
         frequencies,
     };
     // A backward analysis: visit successors before predecessors on the first sweep.
-    let mut worklist: VecDeque<BlockId> = postorder(blocks.iter().copied(), |b| cx.successors(b)).into();
+    let mut worklist: VecDeque<BlockId> =
+        postorder(blocks.iter().copied(), |b| cx.successors(b)).into();
     let mut pending: HashSet<BlockId> = blocks.iter().copied().collect();
     while let Some(block) = worklist.pop_front() {
         pending.remove(&block);

@@ -7,20 +7,24 @@
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::value_of_operand;
 use crate::x86::access::{block_of, operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::extension::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
-use crate::x86::registers::*;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::x86::regalloc::alloc::assigned_register;
 use crate::x86::regalloc::support::operand_constraints;
+use crate::x86::registers::*;
 use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::access::value_of_operand;
 
 fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<Type> {
-    cx.operation(operation).properties::<OperationProperties>()?.operand_constraints.get(number)?.clone()
+    cx.operation(operation)
+        .properties::<OperationProperties>()?
+        .operand_constraints
+        .get(number)?
+        .clone()
 }
 
 /// Whether an operand is a flags value: the producer must not read the flags the zeroing
@@ -45,7 +49,10 @@ fn fixed_registers(cx: &Context, operation: OperationId) -> bool {
 fn fixed_use(cx: &Context, use_: crate::ir::OperandId) -> bool {
     let operand = cx.operand(use_);
     match operand.owner {
-        OperandOwner::Operation(owner) => matches!(constraint_of(cx, owner, operand.number), Some(Type::Register(_))),
+        OperandOwner::Operation(owner) => matches!(
+            constraint_of(cx, owner, operand.number),
+            Some(Type::Register(_))
+        ),
         OperandOwner::Edge(edge) => {
             let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number];
             matches!(cx.value(argument).ty, Type::Register(_))
@@ -62,12 +69,19 @@ pub fn widen_setcc(cx: &mut Context, function: &MIFunction) -> bool {
                 continue;
             }
             let byte = operand_value(cx, extension, 0);
-            let Some(setcc) = owner_of(cx, byte) else { continue };
-            if opcode_of(cx, setcc) != Some(SETCCr) || cx.operation(setcc).block != Some(block) || cx.value(byte).uses().len() != 1 {
+            let Some(setcc) = owner_of(cx, byte) else {
+                continue;
+            };
+            if opcode_of(cx, setcc) != Some(SETCCr)
+                || cx.operation(setcc).block != Some(block)
+                || cx.value(byte).uses().len() != 1
+            {
                 continue;
             }
             let flags = operand_value(cx, setcc, 0);
-            let Some(producer) = owner_of(cx, flags) else { continue };
+            let Some(producer) = owner_of(cx, flags) else {
+                continue;
+            };
             let result = cx.operation(extension).results()[0];
             // A register fixed at the comparison or for the result, such as the return value's,
             // often is the one the comparison reads: the zero would go elsewhere and cost a copy.
@@ -75,17 +89,24 @@ pub fn widen_setcc(cx: &mut Context, function: &MIFunction) -> bool {
             // users there rather than for the zero. The late fixup takes these where a register
             // turns out free.
             if cx.operation(producer).block != Some(block)
-                || (0..cx.operation(producer).operands().len()).any(|n| reads_flags(cx, producer, n))
+                || (0..cx.operation(producer).operands().len())
+                    .any(|n| reads_flags(cx, producer, n))
                 || fixed_registers(cx, producer)
                 || cx.value(result).uses().iter().any(|&u| fixed_use(cx, u))
-                || cx.value(result).uses().iter().any(|&u| match cx.operand(u).owner {
-                    OperandOwner::Operation(owner) => cx.operation(owner).block != Some(block),
-                    OperandOwner::Edge(_) => true,
-                })
+                || cx
+                    .value(result)
+                    .uses()
+                    .iter()
+                    .any(|&u| match cx.operand(u).owner {
+                        OperandOwner::Operation(owner) => cx.operation(owner).block != Some(block),
+                        OperandOwner::Edge(_) => true,
+                    })
             {
                 continue;
             }
-            let Some(PropValue::Cond(condition)) = property(cx, setcc, "cond").cloned() else { continue };
+            let Some(PropValue::Cond(condition)) = property(cx, setcc, "cond").cloned() else {
+                continue;
+            };
             let zero = MachineBuilder::new(MOV32r0, block_of(cx, producer))
                 .before(producer)
                 .build(cx)
@@ -111,7 +132,12 @@ pub fn widen_setcc(cx: &mut Context, function: &MIFunction) -> bool {
 
 fn touches(cx: &Context, operation: OperationId, ignored: ValueId) -> RegisterUnits {
     let mut units = clobbered_register_units(cx, operation);
-    let values = cx.operation(operation).results().iter().copied().chain(cx.operation(operation).operands().iter().map(|&o| value_of_operand(cx, o)));
+    let values = cx.operation(operation).results().iter().copied().chain(
+        cx.operation(operation)
+            .operands()
+            .iter()
+            .map(|&o| value_of_operand(cx, o)),
+    );
     for value in values {
         if value == ignored {
             continue;
@@ -125,9 +151,14 @@ fn touches(cx: &Context, operation: OperationId, ignored: ValueId) -> RegisterUn
 
 /// Whether operand `number` of `operation` is tied to a result.
 fn operand_is_tied(cx: &Context, operation: OperationId, number: usize) -> bool {
-    let Some(opcode) = opcode_of(cx, operation) else { return false };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return false;
+    };
     if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
-        return asm.ties.iter().any(|&(operand, _)| operand as usize == number);
+        return asm
+            .ties
+            .iter()
+            .any(|&(operand, _)| operand as usize == number);
     }
     opcode.info().operands().iter().any(|spec| {
         matches!(spec, crate::x86::instructions::OperandSpec::WriteRegister { tied_to: Some(t), .. } if usize::from(*t) == number)
@@ -139,12 +170,15 @@ fn rename_candidates(cx: &Context, value: ValueId, mut candidates: Vec<Register>
     let block = cx.operation(owner).block;
     for &use_ in cx.value(value).uses() {
         let operand = cx.operand(use_);
-        let OperandOwner::Operation(user) = operand.owner else { return Vec::new() };
+        let OperandOwner::Operation(user) = operand.owner else {
+            return Vec::new();
+        };
         if cx.operation(user).block != block {
             return Vec::new();
         }
         if opcode_of(cx, user) == Some(MOV64rr)
-            && assigned_register(cx, cx.operation(user).results()[0]) == assigned_register(cx, value)
+            && assigned_register(cx, cx.operation(user).results()[0])
+                == assigned_register(cx, value)
         {
             // Late combining will remove this identity copy. Renaming its source would instead
             // retain a real move and cancel the saving.
@@ -166,7 +200,9 @@ fn rename_candidates(cx: &Context, value: ValueId, mut candidates: Vec<Register>
 
 fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivenessQuery) -> bool {
     let byte = operand_value(cx, extension, 0);
-    let Some(setcc) = owner_of(cx, byte) else { return false };
+    let Some(setcc) = owner_of(cx, byte) else {
+        return false;
+    };
     if opcode_of(cx, setcc) != Some(SETCCr) {
         return false;
     }
@@ -175,11 +211,18 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
         return false;
     }
     let flags = operand_value(cx, setcc, 0);
-    let Some(producer) = owner_of(cx, flags) else { return false };
+    let Some(producer) = owner_of(cx, flags) else {
+        return false;
+    };
     if cx.operation(producer).block != Some(block) {
         return false;
     }
-    if cx.operation(producer).operands().iter().any(|&o| assigned_register(cx, value_of_operand(cx, o)) == Some(R_EFLAGS)) {
+    if cx
+        .operation(producer)
+        .operands()
+        .iter()
+        .any(|&o| assigned_register(cx, value_of_operand(cx, o)) == Some(R_EFLAGS))
+    {
         return false;
     }
     let result = cx.operation(extension).results()[0];
@@ -195,10 +238,21 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
     }
     // Keeping the allocated destination preserves even cross-block uses. Its earlier contents
     // must be dead throughout the newly extended lifetime.
-    let mut register = if !touched.intersects(&destination.units()) { Some(destination) } else { None };
+    let mut register = if !touched.intersects(&destination.units()) {
+        Some(destination)
+    } else {
+        None
+    };
     if register.is_none() {
         let reserved = crate::x86::regalloc::prelude::reserved();
-        let candidates = rename_candidates(cx, result, CLS_GR64.members().filter(|r| !reserved.contains(r) && *r != R_RBP).collect());
+        let candidates = rename_candidates(
+            cx,
+            result,
+            CLS_GR64
+                .members()
+                .filter(|r| !reserved.contains(r) && *r != R_RBP)
+                .collect(),
+        );
         if candidates.is_empty() || cx.value(result).uses().is_empty() {
             return false;
         }
@@ -219,14 +273,31 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
                 touched.insert(&touches(cx, operation, result));
             }
         }
-        register = candidates.into_iter().find(|r| !r.units().intersects(&touched));
+        register = candidates
+            .into_iter()
+            .find(|r| !r.units().intersects(&touched));
     }
-    let Some(register) = register else { return false };
-    let zero = MachineBuilder::new(MOV32r0, block).before(producer).build(cx).expect("a zero");
+    let Some(register) = register else {
+        return false;
+    };
+    let zero = MachineBuilder::new(MOV32r0, block)
+        .before(producer)
+        .build(cx)
+        .expect("a zero");
     let zero_result = zero.result("dst");
-    let Type::Class(class) = cx.value(zero_result).ty.clone() else { panic!("a class result") };
-    cx.set_value_type(zero_result, Type::Class(crate::mir::ClassConstraint { assigned: Some(register), ..class }));
-    let Some(PropValue::Cond(condition)) = property(cx, setcc, "cond").cloned() else { return false };
+    let Type::Class(class) = cx.value(zero_result).ty.clone() else {
+        panic!("a class result")
+    };
+    cx.set_value_type(
+        zero_result,
+        Type::Class(crate::mir::ClassConstraint {
+            assigned: Some(register),
+            ..class
+        }),
+    );
+    let Some(PropValue::Cond(condition)) = property(cx, setcc, "cond").cloned() else {
+        return false;
+    };
     let wide = MachineBuilder::new(SETCC32r, block)
         .before(setcc)
         .reg("zero", Input::Now(zero_result))
@@ -235,8 +306,16 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
         .build(cx)
         .expect("a wide setcc");
     let wide_result = wide.result("dst");
-    let Type::Class(class) = cx.value(wide_result).ty.clone() else { panic!("a class result") };
-    cx.set_value_type(wide_result, Type::Class(crate::mir::ClassConstraint { assigned: Some(register), ..class }));
+    let Type::Class(class) = cx.value(wide_result).ty.clone() else {
+        panic!("a class result")
+    };
+    cx.set_value_type(
+        wide_result,
+        Type::Class(crate::mir::ClassConstraint {
+            assigned: Some(register),
+            ..class
+        }),
+    );
     cx.replace_uses_with(result, Some(wide_result));
     cx.invalidate_operation(extension);
     cx.invalidate_operation(setcc);

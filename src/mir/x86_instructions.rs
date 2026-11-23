@@ -8,7 +8,9 @@ use crate::x86::instructions::{Opcode, traits};
 /// The trait of a machine instruction for a trait bit of its table entry.
 const TRAITS: [(u16, fn() -> Trait); 10] = [
     (traits::TERMINATOR, || Trait::Terminator),
-    (traits::HAS_SIDE_EFFECTS, || Trait::Custom("HAS_SIDEEFFECTS".into())),
+    (traits::HAS_SIDE_EFFECTS, || {
+        Trait::Custom("HAS_SIDEEFFECTS".into())
+    }),
     (traits::MAY_LOAD, || Trait::Custom("MAY_LOAD".into())),
     (traits::MAY_STORE, || Trait::Custom("MAY_STORE".into())),
     (traits::CLOBBERS, || Trait::Clobbers),
@@ -53,9 +55,17 @@ mod tests {
     fn instructions_register_on_use_with_their_traits() {
         let mut context = crate::mir::new_context();
         let load = instruction_op(&mut context, MOV32rm);
-        assert_eq!(instruction_op(&mut context, MOV32rm), load, "registered once");
+        assert_eq!(
+            instruction_op(&mut context, MOV32rm),
+            load,
+            "registered once"
+        );
         assert_eq!(context.op_name(load).name, "MOV32rm");
-        assert!(context.op_name(load).has_trait(&Trait::Custom("MAY_LOAD".into())));
+        assert!(
+            context
+                .op_name(load)
+                .has_trait(&Trait::Custom("MAY_LOAD".into()))
+        );
         let ret = instruction_op(&mut context, RET64);
         assert!(context.op_name(ret).has_trait(&Trait::Terminator));
         assert_eq!(instruction_of(&context, ret), Some(RET64));

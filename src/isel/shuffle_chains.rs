@@ -26,7 +26,11 @@ enum Lane {
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
     match ty {
-        LlvmType::Vector { count, scalable: false, element } => Some((*count, element)),
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element,
+        } => Some((*count, element)),
         _ => None,
     }
 }
@@ -52,8 +56,13 @@ fn trace(cx: &RewriteContext<'_, ()>, value: ValueId, lane: u64, depth: u32) -> 
         return Lane::Unknown;
     }
     if matchers::matches(cx.context, value, &[GenericOp::InsertElement]) {
-        let inputs = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, value).unwrap());
-        let Some(index) = matchers::int_constant(cx.context, inputs[2]) else { return Lane::Unknown };
+        let inputs = matchers::data_inputs(
+            cx.context,
+            matchers::defining_op(cx.context, value).unwrap(),
+        );
+        let Some(index) = matchers::int_constant(cx.context, inputs[2]) else {
+            return Lane::Unknown;
+        };
         if *index == BigInt::from(lane) {
             return Lane::Scalar(inputs[1]);
         }
@@ -61,10 +70,17 @@ fn trace(cx: &RewriteContext<'_, ()>, value: ValueId, lane: u64, depth: u32) -> 
     }
     if matchers::matches(cx.context, value, &[GenericOp::ShuffleVector]) {
         let operation = matchers::defining_op(cx.context, value).unwrap();
-        let Some(mask) = matchers::vector_mask(cx.context, value) else { return Lane::Unknown };
+        let Some(mask) = matchers::vector_mask(cx.context, value) else {
+            return Lane::Unknown;
+        };
         let inputs = matchers::data_inputs(cx.context, operation);
-        let Some((width, _)) = vector(&cx.value_type(inputs[0])).map(|(c, e)| (c, e.clone())) else { return Lane::Unknown };
-        let Some(selected) = mask[lane as usize] else { return Lane::Undefined };
+        let Some((width, _)) = vector(&cx.value_type(inputs[0])).map(|(c, e)| (c, e.clone()))
+        else {
+            return Lane::Unknown;
+        };
+        let Some(selected) = mask[lane as usize] else {
+            return Lane::Undefined;
+        };
         let source = inputs[if (selected as u64) < width { 0 } else { 1 }];
         return trace(cx, source, selected as u64 % width, depth - 1);
     }
@@ -74,15 +90,22 @@ fn trace(cx: &RewriteContext<'_, ()>, value: ValueId, lane: u64, depth: u32) -> 
 /// Whether `value` is lane 0 of an insert into an undefined vector of `ty`, shuffled into all
 /// lanes of `ty`.
 fn is_splat(cx: &RewriteContext<'_, ()>, value: ValueId, ty: &LlvmType) -> bool {
-    if !matchers::matches(cx.context, value, &[GenericOp::ShuffleVector]) || cx.value_type(value) != *ty {
+    if !matchers::matches(cx.context, value, &[GenericOp::ShuffleVector])
+        || cx.value_type(value) != *ty
+    {
         return false;
     }
-    let Some(mask) = matchers::vector_mask(cx.context, value) else { return false };
+    let Some(mask) = matchers::vector_mask(cx.context, value) else {
+        return false;
+    };
     let source = cx.input(value, 0);
     if !matchers::matches(cx.context, source, &[GenericOp::InsertElement]) {
         return false;
     }
-    let inputs = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, source).unwrap());
+    let inputs = matchers::data_inputs(
+        cx.context,
+        matchers::defining_op(cx.context, source).unwrap(),
+    );
     cx.value_type(source) == *ty
         && matchers::is_undef_or_poison(cx.context, inputs[0])
         && matchers::int_constant(cx.context, inputs[2]) == Some(&BigInt::from(0))
@@ -98,7 +121,10 @@ fn composed(cx: &RewriteContext<'_, ()>, shuffle: OperationId, ty: &LlvmType) ->
     if is_splat(cx, first, ty) {
         return matchers::is_undef_or_poison(cx.context, second)
             || (matchers::matches(cx.context, second, &[GenericOp::Constant])
-                && mask.iter().enumerate().all(|(n, l)| l.is_none_or(|l| l == n || l == n + mask.len())));
+                && mask
+                    .iter()
+                    .enumerate()
+                    .all(|(n, l)| l.is_none_or(|l| l == n || l == n + mask.len())));
     }
     matchers::matches(cx.context, first, &[GenericOp::InsertElement])
         && matchers::is_undef_or_poison(cx.context, second)
@@ -109,28 +135,52 @@ fn composed(cx: &RewriteContext<'_, ()>, shuffle: OperationId, ty: &LlvmType) ->
 fn remove_if_dead(cx: Cx<'_, '_>, value: ValueId) {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
-        if !matchers::matches(cx.context, value, &[GenericOp::ShuffleVector, GenericOp::InsertElement]) {
+        if !matchers::matches(
+            cx.context,
+            value,
+            &[GenericOp::ShuffleVector, GenericOp::InsertElement],
+        ) {
             continue;
         }
         let operation = matchers::defining_op(cx.context, value).unwrap();
         if !cx.context.is_live(operation)
-            || cx.context.operation(operation).results().iter().any(|&r| !cx.context.value(r).uses().is_empty())
+            || cx
+                .context
+                .operation(operation)
+                .results()
+                .iter()
+                .any(|&r| !cx.context.value(r).uses().is_empty())
         {
             continue;
         }
-        pending.extend(cx.context.operation(operation).operands().iter().filter_map(|&o| cx.context.operand(o).value));
+        pending.extend(
+            cx.context
+                .operation(operation)
+                .operands()
+                .iter()
+                .filter_map(|&o| cx.context.operand(o).value),
+        );
         cx.context.invalidate_operation(operation);
     }
 }
 
 fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
     let ty = cx.value_type(cx.result(shuffle));
-    let Some((count, element)) = vector(&ty).map(|(c, e)| (c, e.clone())) else { return false };
+    let Some((count, element)) = vector(&ty).map(|(c, e)| (c, e.clone())) else {
+        return false;
+    };
     if matchers::vector_mask(cx.context, cx.result(shuffle)).is_none() {
         return false;
     }
-    let sources: Vec<ValueId> = matchers::data_inputs(cx.context, shuffle).into_iter().take(2).collect();
-    if composed(cx, shuffle, &ty) || !sources.iter().any(|&v| matchers::matches(cx.context, v, &[GenericOp::ShuffleVector])) {
+    let sources: Vec<ValueId> = matchers::data_inputs(cx.context, shuffle)
+        .into_iter()
+        .take(2)
+        .collect();
+    if composed(cx, shuffle, &ty)
+        || !sources
+            .iter()
+            .any(|&v| matchers::matches(cx.context, v, &[GenericOp::ShuffleVector]))
+    {
         // One step already: a shuffle of an insert into a constant is the insert and one shuffle.
         return false;
     }
@@ -158,7 +208,11 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
         })
         .collect();
     let constant_value = Const::Text(ty.clone(), format!("<{}>", text.join(", ")));
-    let index_type = LlvmType::Vector { count, scalable: false, element: Box::new(LlvmType::Integer(32)) };
+    let index_type = LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(32)),
+    };
     let replacement: Arg;
     match scalar {
         None => {
@@ -171,7 +225,11 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                 .before(shuffle)
                 .fresh()
                 .ty(&ty)
-                .operands([Arg::Const(Const::Poison(ty.clone())), Arg::Value(s), Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0)))])
+                .operands([
+                    Arg::Const(Const::Poison(ty.clone())),
+                    Arg::Value(s),
+                    Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0))),
+                ])
                 .fields(Fields::new())
                 .emit()
                 .expect("insert_element");
@@ -180,7 +238,11 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                 .before(shuffle)
                 .fresh()
                 .ty(&ty)
-                .operands([Arg::Op(inserted), Arg::Const(Const::Poison(ty.clone())), Arg::Const(Const::Text(index_type.clone(), "zeroinitializer".into()))])
+                .operands([
+                    Arg::Op(inserted),
+                    Arg::Const(Const::Poison(ty.clone())),
+                    Arg::Const(Const::Text(index_type.clone(), "zeroinitializer".into())),
+                ])
                 .emit()
                 .expect("shuffle_vector");
             let mut result = Arg::Op(splat);
@@ -199,7 +261,11 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                     .before(shuffle)
                     .fresh()
                     .ty(&ty)
-                    .operands([Arg::Op(splat), Arg::Const(constant_value), Arg::Const(Const::Text(index_type, format!("<{}>", mask.join(", "))))])
+                    .operands([
+                        Arg::Op(splat),
+                        Arg::Const(constant_value),
+                        Arg::Const(Const::Text(index_type, format!("<{}>", mask.join(", ")))),
+                    ])
                     .emit()
                     .expect("shuffle_vector");
                 result = Arg::Op(blend);
@@ -207,7 +273,13 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
             replacement = result;
         }
     }
-    let inputs: Vec<ValueId> = cx.context.operation(shuffle).operands().iter().filter_map(|&o| cx.context.operand(o).value).collect();
+    let inputs: Vec<ValueId> = cx
+        .context
+        .operation(shuffle)
+        .operands()
+        .iter()
+        .filter_map(|&o| cx.context.operand(o).value)
+        .collect();
     replace_pure(cx.context, shuffle, &replacement);
     for value in inputs {
         remove_if_dead(cx, value);

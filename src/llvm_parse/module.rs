@@ -677,10 +677,12 @@ fn parse_attribute(
                         let locations = if location.trim() == "target_mem" {
                             vec![MemoryLocation::Target0, MemoryLocation::Target1]
                         } else {
-                            vec![location
-                                .trim()
-                                .parse::<MemoryLocation>()
-                                .map_err(|_| error(line, "unknown memory location"))?]
+                            vec![
+                                location
+                                    .trim()
+                                    .parse::<MemoryLocation>()
+                                    .map_err(|_| error(line, "unknown memory location"))?,
+                            ]
                         };
                         for location in locations {
                             effects.locations.push((location, access));

@@ -3,7 +3,7 @@
 //! Only the forms this backend handles are read: registers, fixed registers, memory, immediates,
 //! SSE registers, ties of inputs to outputs and clobbers.
 
-use super::registers::{RegisterUnits, Register, CLS_GR64, R_DF, R_EFLAGS, R_FPSW};
+use super::registers::{CLS_GR64, R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
 
 /// One comma-separated entry of LLVM's constraint string.
 #[derive(Clone, Debug, Default)]
@@ -24,8 +24,14 @@ pub struct Constraints {
     pub clobbers: RegisterUnits,
 }
 
-const LETTER_REGISTERS: [(&str, &str); 6] =
-    [("a", "rax"), ("b", "rbx"), ("c", "rcx"), ("d", "rdx"), ("S", "rsi"), ("D", "rdi")];
+const LETTER_REGISTERS: [(&str, &str); 6] = [
+    ("a", "rax"),
+    ("b", "rbx"),
+    ("c", "rcx"),
+    ("d", "rdx"),
+    ("S", "rsi"),
+    ("D", "rdi"),
+];
 /// Constraint letters this backend satisfies: a general-purpose register, memory, an immediate,
 /// an SSE register.
 const REGISTER_CODES: &str = "rqQRlg";
@@ -35,7 +41,8 @@ const VECTOR_CODES: &str = "xvY";
 
 /// The register a constraint's `{name}` names, as LLVM spells it.
 pub fn register_named(name: &str) -> Result<Register, String> {
-    static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Register>> = std::sync::OnceLock::new();
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Register>> =
+        std::sync::OnceLock::new();
     let names = NAMES.get_or_init(|| {
         let mut map = std::collections::HashMap::new();
         for index in 0..super::gen_tables::registers::REGISTERS.len() {
@@ -47,7 +54,10 @@ pub fn register_named(name: &str) -> Result<Register, String> {
         }
         map
     });
-    names.get(&name.to_lowercase()).copied().ok_or_else(|| format!("inline asm register {{{name}}}"))
+    names
+        .get(&name.to_lowercase())
+        .copied()
+        .ok_or_else(|| format!("inline asm register {{{name}}}"))
 }
 
 fn clobber(name: &str) -> Result<RegisterUnits, String> {
@@ -97,12 +107,21 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
         if rest.starts_with('{') && rest.ends_with('}') {
             constraint.register = Some(register_named(&rest[1..rest.len() - 1])?);
         } else if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            constraint.tied = Some(rest.parse().map_err(|_| format!("inline asm constraint {entry}"))?);
-        } else if let Some((_, register)) = LETTER_REGISTERS.iter().find(|(letter, _)| rest.len() == 1 && *letter == rest) {
+            constraint.tied = Some(
+                rest.parse()
+                    .map_err(|_| format!("inline asm constraint {entry}"))?,
+            );
+        } else if let Some((_, register)) = LETTER_REGISTERS
+            .iter()
+            .find(|(letter, _)| rest.len() == 1 && *letter == rest)
+        {
             constraint.register = Some(register_named(register)?);
         } else if !rest.is_empty()
             && rest.chars().all(|c| {
-                REGISTER_CODES.contains(c) || MEMORY_CODES.contains(c) || IMMEDIATE_CODES.contains(c) || VECTOR_CODES.contains(c)
+                REGISTER_CODES.contains(c)
+                    || MEMORY_CODES.contains(c)
+                    || IMMEDIATE_CODES.contains(c)
+                    || VECTOR_CODES.contains(c)
             })
         {
             constraint.codes = rest.to_string();

@@ -6,8 +6,7 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{
-    ClassConstraint, GenericOp, GenericProps, LlvmType, OperationProperties, Type,
-    new_mi_operation,
+    ClassConstraint, GenericOp, GenericProps, LlvmType, OperationProperties, Type, new_mi_operation,
 };
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::instructions::*;
@@ -44,7 +43,13 @@ impl Selector<'_> {
         }
     }
 
-    pub fn match_address(&self, value: ValueId, bits: u32, fold_root: bool, segment: bool) -> Result<AddressMatch> {
+    pub fn match_address(
+        &self,
+        value: ValueId,
+        bits: u32,
+        fold_root: bool,
+        segment: bool,
+    ) -> Result<AddressMatch> {
         self.env().match_address(value, bits, fold_root, segment)
     }
 
@@ -62,7 +67,9 @@ impl Selector<'_> {
     /// at run time, or aligned beyond the stack's 16 bytes (marked by `lower_dynamic_allocas`).
     pub fn is_dynamic_alloca(&self, alloca: OperationId) -> bool {
         let count = matchers::operand_value(self.cx, self.cx.operation(alloca).operands()[0]);
-        let GenericProps::Alloca(props) = matchers::generic(self.cx, alloca) else { return true };
+        let GenericProps::Alloca(props) = matchers::generic(self.cx, alloca) else {
+            return true;
+        };
         self.cx.operation(alloca).block != self.source.entry(self.cx)
             || matchers::int_constant(self.cx, count).is_none()
             || props.dynamic_size_lowered
@@ -84,7 +91,8 @@ impl Selector<'_> {
             return Err("Alloca in a nonzero address space is not supported".into());
         }
         let count = matchers::operand_value(self.cx, self.cx.operation(alloca).operands()[0]);
-        let count_value = matchers::int_constant(self.cx, count).ok_or("a static alloca counts a constant")?;
+        let count_value =
+            matchers::int_constant(self.cx, count).ok_or("a static alloca counts a constant")?;
         let LlvmType::Integer(count_bits) = matchers::value_type(self.cx, count) else {
             return Err("an alloca counts an integer".into());
         };
@@ -97,12 +105,19 @@ impl Selector<'_> {
         let allocated = LlvmType::from_mir_text(allocated_text)
             .to_llvm()
             .ok_or("an alloca of a type the layout cannot size")?;
-        let size = self.layout.alloc_size(&allocated).map_err(|e| e.to_string())?
-            * elements.to_u64().ok_or("Alloca size exceeds the supported signed 32-bit frame size")?;
+        let size = self
+            .layout
+            .alloc_size(&allocated)
+            .map_err(|e| e.to_string())?
+            * elements
+                .to_u64()
+                .ok_or("Alloca size exceeds the supported signed 32-bit frame size")?;
         let alignment = if props.align != 0 {
             props.align as u64
         } else {
-            self.layout.abi_alignment(&allocated).map_err(|e| e.to_string())?
+            self.layout
+                .abi_alignment(&allocated)
+                .map_err(|e| e.to_string())?
         };
         if alignment > 16 {
             return Err("Alloca alignment above 16 bytes requires stack realignment".into());
@@ -171,7 +186,9 @@ impl Selector<'_> {
                 self.slots[slot].alignment = 16;
                 MOVUPSrm
             }
-            LlvmType::X86Fp80 => return Err("stack arguments of this type are not selected yet".into()),
+            LlvmType::X86Fp80 => {
+                return Err("stack arguments of this type are not selected yet".into());
+            }
             _ => MOV64rm,
         };
         let entry = self.entry;
@@ -202,7 +219,11 @@ impl Selector<'_> {
             return value;
         }
         let entry = self.entry;
-        let setup = self.cx.add_operation(entry, GenericOp::FrameSetup.id(), OperationProperties::default());
+        let setup = self.cx.add_operation(
+            entry,
+            GenericOp::FrameSetup.id(),
+            OperationProperties::default(),
+        );
         crate::mir::add_mi_operand(self.cx, setup, Some(self.entry_state), Some(Type::State));
         let result = self.cx.add_result(setup, Type::State);
         // Before the first scheduled operation.
@@ -220,7 +241,11 @@ impl Selector<'_> {
 
     /// The builder's address for a match: base and index wait for their selection; a static
     /// alloca base becomes a frame slot (Python's `_isel_address_op`).
-    pub fn address_input(&mut self, found: &AddressMatch, lea: bool) -> Result<(Address, Option<ValueId>)> {
+    pub fn address_input(
+        &mut self,
+        found: &AddressMatch,
+        lea: bool,
+    ) -> Result<(Address, Option<ValueId>)> {
         let mut base = found.base;
         let mut index = found.index;
         if !self.is_static_alloca(base) && found.scale == 0 && self.is_static_alloca(index) {
@@ -301,7 +326,9 @@ impl Selector<'_> {
         }
         let result = matchers::result_value(self.cx, alloca);
         if !self.value_map.contains_key(&result) {
-            let Selected::Value(value) = self.select_alloca_value(alloca)? else { unreachable!() };
+            let Selected::Value(value) = self.select_alloca_value(alloca)? else {
+                unreachable!()
+            };
             self.map_value(result, value);
         }
         self.builtin_state(alloca)
@@ -321,12 +348,18 @@ impl Selector<'_> {
     /// otherwise.
     pub(super) fn select_global(&mut self, operation: OperationId) -> Result<Selected> {
         let result = matchers::result_value(self.cx, operation);
-        let name = matchers::global_symbol(self.cx, result).ok_or("a global without its symbol")?.to_string();
-        let dso_local = super::address::defined_in_pool(self.source.constant_pool.as_deref(), &name)
-            || match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
-                Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
-                None => matchers::global_declares_dso_local(self.cx, result),
-            };
+        let name = matchers::global_symbol(self.cx, result)
+            .ok_or("a global without its symbol")?
+            .to_string();
+        let dso_local =
+            super::address::defined_in_pool(self.source.constant_pool.as_deref(), &name)
+                || match self
+                    .data
+                    .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+                {
+                    Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
+                    None => matchers::global_declares_dso_local(self.cx, result),
+                };
         let entry = self.entry;
         if !dso_local {
             // The load takes the arbitrary state: the entry never changes after the dynamic
@@ -390,7 +423,14 @@ impl Selector<'_> {
     /// Select a load: the state and the value it makes (Python's `_isel_load`).
     pub fn select_load(&mut self, load: OperationId) -> Result<(ValueId, ValueId)> {
         let pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
-        let result = self.cx.operation(load).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State).expect("a loaded value");
+        let result = self
+            .cx
+            .operation(load)
+            .results()
+            .iter()
+            .copied()
+            .find(|&r| self.cx.value(r).ty != Type::State)
+            .expect("a loaded value");
         let source_type = matchers::value_type(self.cx, result);
         let GenericProps::Load(props) = matchers::generic(self.cx, load).clone() else {
             return Err("a load without its record".into());
@@ -417,7 +457,11 @@ impl Selector<'_> {
                 if let Some(splat) = self.select_splat_load(load, &found)? {
                     return Ok(splat);
                 }
-                if source_type == LlvmType::Float { 32 } else { 64 }
+                if source_type == LlvmType::Float {
+                    32
+                } else {
+                    64
+                }
             }
             LlvmType::Integer(bits) => props.memory_bits.map_or(*bits, |m| m as u32),
             LlvmType::Pointer { .. } => 64,
@@ -426,7 +470,9 @@ impl Selector<'_> {
                 _ => return Err("TODO: load non-integer type".into()),
             },
         };
-        if props.ordering.is_some() && !matches!(source_type, LlvmType::Integer(_) | LlvmType::Pointer { .. }) {
+        if props.ordering.is_some()
+            && !matches!(source_type, LlvmType::Integer(_) | LlvmType::Pointer { .. })
+        {
             return Err("atomic loads of this type are not selected yet".into());
         }
         let opcode = match (&source_type, bits) {
@@ -436,10 +482,18 @@ impl Selector<'_> {
             (_, 64) => MOV64rm,
             (_, 32) => MOV32rm,
             (_, 16) => {
-                if self.sign_extended_by_users(result) { MOVSX32rm16 } else { MOVZX32rm16 }
+                if self.sign_extended_by_users(result) {
+                    MOVSX32rm16
+                } else {
+                    MOVZX32rm16
+                }
             }
             (_, 8) => {
-                if self.sign_extended_by_users(result) { MOVSX32rm8 } else { MOVZX32rm8 }
+                if self.sign_extended_by_users(result) {
+                    MOVSX32rm8
+                } else {
+                    MOVZX32rm8
+                }
             }
             (_, 1) => MOVZX32rm8,
             _ => return Err("TODO: Load other bit sizes".into()),
@@ -460,8 +514,15 @@ impl Selector<'_> {
     fn sign_extended_by_users(&self, value: ValueId) -> bool {
         let mut signed = 0i32;
         for &use_ in self.cx.value(value).uses() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { continue };
-            let number = self.cx.operation(user).operands().iter().position(|&o| o == use_);
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                continue;
+            };
+            let number = self
+                .cx
+                .operation(user)
+                .operands()
+                .iter()
+                .position(|&o| o == use_);
             match GenericOp::from_id(self.cx.opcode(user)) {
                 Some(GenericOp::Sext) => signed += 1,
                 Some(GenericOp::Ashr) if number == Some(0) => signed += 1,
@@ -534,7 +595,11 @@ impl Selector<'_> {
             }
             bits = if bits < 8 { 8 } else { 16 };
         }
-        let immediate = if floating || vector { None } else { self.arithmetic_immediate(stored) };
+        let immediate = if floating || vector {
+            None
+        } else {
+            self.arithmetic_immediate(stored)
+        };
         let block = self.parent(store);
         let state = self.state_input(store);
         if let Some(mut value) = immediate {
@@ -623,7 +688,8 @@ impl Selector<'_> {
     /// reaches the slots (`mir::finalize_frame_names`).
     pub(super) fn register_frame_slots(&mut self) {
         for (index, slot) in self.slots.iter().enumerate() {
-            let mut object = crate::mir::StackObject::new(provisional(index), slot.size, slot.alignment);
+            let mut object =
+                crate::mir::StackObject::new(provisional(index), slot.size, slot.alignment);
             object.base_name = Some(slot.base_name.clone());
             object.does_not_escape = slot.does_not_escape;
             object.lifetime_scoped = slot.lifetime_scoped;

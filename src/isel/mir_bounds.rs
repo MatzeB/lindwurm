@@ -13,7 +13,9 @@ const DEPTH: u32 = 12;
 
 fn unsigned_constant(context: &Context, value: ValueId) -> Option<u128> {
     let constant = matchers::int_constant(context, value)?;
-    let LlvmType::Integer(bits) = matchers::value_type(context, value) else { return None };
+    let LlvmType::Integer(bits) = matchers::value_type(context, value) else {
+        return None;
+    };
     let modulus = num_bigint::BigInt::from(1) << bits;
     let masked = ((constant % &modulus) + &modulus) % &modulus;
     masked.to_u128()
@@ -21,12 +23,24 @@ fn unsigned_constant(context: &Context, value: ValueId) -> Option<u128> {
 
 /// A number no unsigned value of `value` exceeds, at most `2^bits - 1` for an `iN`.
 pub fn unsigned_upper_bound(context: &Context, value: ValueId) -> u128 {
-    let LlvmType::Integer(bits) = matchers::value_type(context, value) else { return u128::MAX };
+    let LlvmType::Integer(bits) = matchers::value_type(context, value) else {
+        return u128::MAX;
+    };
     bound(context, value, bits, DEPTH, &mut HashSet::new())
 }
 
-fn bound(context: &Context, value: ValueId, bits: u32, depth: u32, visiting: &mut HashSet<ValueId>) -> u128 {
-    let full = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
+fn bound(
+    context: &Context,
+    value: ValueId,
+    bits: u32,
+    depth: u32,
+    visiting: &mut HashSet<ValueId>,
+) -> u128 {
+    let full = if bits >= 128 {
+        u128::MAX
+    } else {
+        (1u128 << bits) - 1
+    };
     if let Some(constant) = unsigned_constant(context, value) {
         return constant;
     }
@@ -43,13 +57,21 @@ fn bound(context: &Context, value: ValueId, bits: u32, depth: u32, visiting: &mu
                     .block(block)
                     .incoming()
                     .iter()
-                    .filter_map(|&edge| context.operand(context.edge(edge).operands()[number]).value)
+                    .filter_map(|&edge| {
+                        context.operand(context.edge(edge).operands()[number]).value
+                    })
                     .collect();
-                return incoming.into_iter().map(|v| bound(context, v, bits, depth, visiting)).max().unwrap_or(full);
+                return incoming
+                    .into_iter()
+                    .map(|v| bound(context, v, bits, depth, visiting))
+                    .max()
+                    .unwrap_or(full);
             }
             ValueProducer::Operation(operation) => operation,
         };
-        let Some(op) = GenericOp::from_id(context.opcode(operation)) else { return full };
+        let Some(op) = GenericOp::from_id(context.opcode(operation)) else {
+            return full;
+        };
         let operands = context.operation(operation).operands().to_vec();
         let input = |index: usize, visiting: &mut HashSet<ValueId>| {
             let inner = matchers::operand_value(context, operands[index]);
@@ -58,7 +80,9 @@ fn bound(context: &Context, value: ValueId, bits: u32, depth: u32, visiting: &mu
                 _ => full,
             }
         };
-        let constant_at = |index: usize| unsigned_constant(context, matchers::operand_value(context, operands[index]));
+        let constant_at = |index: usize| {
+            unsigned_constant(context, matchers::operand_value(context, operands[index]))
+        };
         match op {
             GenericOp::Urem => match constant_at(1) {
                 Some(divisor) if divisor != 0 => input(0, visiting).min(divisor - 1),
@@ -84,7 +108,10 @@ fn bound(context: &Context, value: ValueId, bits: u32, depth: u32, visiting: &mu
             },
             GenericOp::Shl => match constant_at(1) {
                 Some(amount) if amount < u128::from(bits) => {
-                    match input(0, visiting).checked_shl(amount as u32).filter(|s| s >> amount == input(0, visiting)) {
+                    match input(0, visiting)
+                        .checked_shl(amount as u32)
+                        .filter(|s| s >> amount == input(0, visiting))
+                    {
                         Some(shifted) if shifted <= full => shifted,
                         _ => full,
                     }

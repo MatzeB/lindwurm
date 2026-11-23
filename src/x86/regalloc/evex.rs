@@ -25,7 +25,9 @@ use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 
-use super::support::{assigned_register, operand_constraints, retarget_opcode, set_operand_constraint};
+use super::support::{
+    assigned_register, operand_constraints, retarget_opcode, set_operand_constraint,
+};
 
 /// The predicates of EVEX forms, by the feature each requires; a form with another predicate is
 /// not used.
@@ -76,21 +78,27 @@ pub type EvexForms = HashMap<Opcode, Opcode>;
 /// The VEX instructions whose EVEX forms `features` provide, and those forms; none without
 /// AVX-512F and VL.
 pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
-    static CACHE: OnceLock<Mutex<HashMap<(bool, bool, bool, bool), Arc<EvexForms>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<(bool, bool, bool, bool), Arc<EvexForms>>>> =
+        OnceLock::new();
     let key = (
         features.contains(FeatureAVX512),
         features.contains(FeatureVLX),
         features.contains(FeatureBWI),
         features.contains(FeatureDQI),
     );
-    let mut cache = CACHE.get_or_init(Default::default).lock().expect("the evex cache");
+    let mut cache = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .expect("the evex cache");
     if let Some(forms) = cache.get(&key) {
         return forms.clone();
     }
     let mut forms = EvexForms::new();
     if key.0 && key.1 {
         for &(vex, evex, predicates) in EVEX_FORMS {
-            let satisfied = predicates.iter().all(|p| predicate_feature(p).is_some_and(|f| features.contains(f)));
+            let satisfied = predicates
+                .iter()
+                .all(|p| predicate_feature(p).is_some_and(|f| features.contains(f)));
             if satisfied && layout(vex) == layout(evex) {
                 forms.insert(vex, evex);
             }
@@ -103,7 +111,13 @@ pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
 
 /// What exchanging the opcodes must keep: the operands and results by position and kind, their
 /// ties, the traits and the properties' fields.
-fn layout(opcode: Opcode) -> (Vec<(u8, &'static str, u8, Option<u8>)>, u16, Vec<&'static str>) {
+fn layout(
+    opcode: Opcode,
+) -> (
+    Vec<(u8, &'static str, u8, Option<u8>)>,
+    u16,
+    Vec<&'static str>,
+) {
     let specs = opcode
         .info()
         .operands()
@@ -114,7 +128,12 @@ fn layout(opcode: Opcode) -> (Vec<(u8, &'static str, u8, Option<u8>)>, u16, Vec<
                 OperandSpec::WriteState { result } => (1, "", result, None),
                 OperandSpec::AntiDependencyState { result } => (2, "", result, None),
                 OperandSpec::ReadRegister { name, operand, .. } => (3, name, operand, None),
-                OperandSpec::WriteRegister { name, result, tied_to, .. } => (4, name, result, tied_to),
+                OperandSpec::WriteRegister {
+                    name,
+                    result,
+                    tied_to,
+                    ..
+                } => (4, name, result, tied_to),
                 _ => return None,
             })
         })
@@ -150,7 +169,11 @@ fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
     let constraints = operand_constraints(cx, operation);
     for spec in evex.info().operands() {
         match *spec {
-            OperandSpec::ReadRegister { operand, constraint, .. } => {
+            OperandSpec::ReadRegister {
+                operand,
+                constraint,
+                ..
+            } => {
                 let number = usize::from(operand);
                 if let Some(Type::Class(class)) = &constraints[number] {
                     if class.subregister.is_none() && class.outer.is_none() {
@@ -162,7 +185,9 @@ fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
                     }
                 }
             }
-            OperandSpec::WriteRegister { result, constraint, .. } => {
+            OperandSpec::WriteRegister {
+                result, constraint, ..
+            } => {
                 let value = cx.operation(operation).results()[usize::from(result)];
                 if let Type::Class(class) = &cx.value(value).ty {
                     if class.subregister.is_none() {
@@ -197,7 +222,9 @@ pub fn admit_extended_registers(cx: &mut Context, function: &MIFunction, policy:
             if !outside_class(cx, operation, &extended) {
                 continue;
             }
-            let Some(opcode) = opcode_of(cx, operation) else { continue };
+            let Some(opcode) = opcode_of(cx, operation) else {
+                continue;
+            };
             if let Some(&evex) = forms.get(&opcode) {
                 widen(cx, operation, evex);
                 continue;
@@ -205,7 +232,9 @@ pub fn admit_extended_registers(cx: &mut Context, function: &MIFunction, policy:
             if let Some(constant) = evex_constant(opcode) {
                 retarget_opcode(cx, operation, constant);
                 let result = cx.operation(operation).results()[0];
-                let Type::Class(class) = cx.value(result).ty else { panic!("a register class result") };
+                let Type::Class(class) = cx.value(result).ty else {
+                    panic!("a register class result")
+                };
                 let mut widened = class;
                 widened.class = wide(class.class).expect("a VEX class");
                 cx.set_value_type(result, Type::Class(widened));
@@ -228,7 +257,9 @@ fn evex_constant(opcode: Opcode) -> Option<Opcode> {
 
 /// What each of the constants stands in for, for regalloc/check.py.
 pub fn evex_constant_origin(opcode: Opcode) -> Option<Opcode> {
-    [V_SET0, AVX_SET0, V_SETALLONES, AVX2_SETALLONES].into_iter().find(|&vex| evex_constant(vex) == Some(opcode))
+    [V_SET0, AVX_SET0, V_SETALLONES, AVX2_SETALLONES]
+        .into_iter()
+        .find(|&vex| evex_constant(vex) == Some(opcode))
 }
 
 /// Whether a register operand or result of `operation` is in xmm16 to xmm31 but not in the class
@@ -236,12 +267,23 @@ pub fn evex_constant_origin(opcode: Opcode) -> Option<Opcode> {
 fn outside_class(cx: &Context, operation: OperationId, extended: &RegisterUnits) -> bool {
     let op = cx.operation(operation);
     let constraints = operand_constraints(cx, operation);
-    let operands = op.operands().iter().zip(&constraints).map(|(&o, c)| (cx.operand(o).value.expect("a value"), c.clone()));
-    let results = op.results().iter().map(|&r| (r, Some(cx.value(r).ty.clone())));
+    let operands = op
+        .operands()
+        .iter()
+        .zip(&constraints)
+        .map(|(&o, c)| (cx.operand(o).value.expect("a value"), c.clone()));
+    let results = op
+        .results()
+        .iter()
+        .map(|&r| (r, Some(cx.value(r).ty.clone())));
     operands.chain(results).any(|(value, constraint)| {
-        let Some(Type::Class(class)) = constraint else { return false };
+        let Some(Type::Class(class)) = constraint else {
+            return false;
+        };
         match assigned_register(cx, value) {
-            Some(register) => register.units().intersects(extended) && !class.class.contains(register),
+            Some(register) => {
+                register.units().intersects(extended) && !class.class.contains(register)
+            }
             None => false,
         }
     })
@@ -270,9 +312,20 @@ pub fn x86_use_evex_forms(cx: &mut Context, function: &MIFunction, policy: &X86P
 /// Whether an operand or result of `operation` is in xmm16 to xmm31.
 fn is_extended(cx: &Context, operation: OperationId, units: &RegisterUnits) -> bool {
     let op = cx.operation(operation);
-    let values: Vec<ValueId> =
-        op.results().iter().copied().chain(op.operands().iter().map(|&o| cx.operand(o).value.expect("a value"))).collect();
-    let mut registers: Vec<Register> = values.into_iter().filter_map(|v| assigned_register(cx, v)).collect();
+    let values: Vec<ValueId> = op
+        .results()
+        .iter()
+        .copied()
+        .chain(
+            op.operands()
+                .iter()
+                .map(|&o| cx.operand(o).value.expect("a value")),
+        )
+        .collect();
+    let mut registers: Vec<Register> = values
+        .into_iter()
+        .filter_map(|v| assigned_register(cx, v))
+        .collect();
     // An undefined source has its register in its constraint only (x86/false_dependencies.py).
     for constraint in operand_constraints(cx, operation) {
         if let Some(Type::Register(fixed)) = constraint {
@@ -281,4 +334,3 @@ fn is_extended(cx: &Context, operation: OperationId, units: &RegisterUnits) -> b
     }
     registers.iter().any(|r| r.units().intersects(units))
 }
-

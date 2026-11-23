@@ -10,8 +10,8 @@
 //! - `compute_next_uses(cx, function, loop_info: Rc<LoopInfo<BlockId>>) -> NextUseInfo`
 //! (`print_next_uses` is not ported.)
 
-use super::support::maps_equal;
 use super::ordered::OrderedMap;
+use super::support::maps_equal;
 use crate::graph::loops::LoopInfo;
 use crate::ir::{BlockId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
@@ -32,10 +32,18 @@ pub struct NextUseInfo {
 
 /// How far the next use is from the end of `block`, down whichever path; the nearest successor
 /// wins. Distances across loop exits include `LOOP_EXIT_PENALTY`.
-pub fn distances_at_exit(cx: &Context, next_uses: &NextUseInfo, block: BlockId) -> NextUseDistances {
+pub fn distances_at_exit(
+    cx: &Context,
+    next_uses: &NextUseInfo,
+    block: BlockId,
+) -> NextUseDistances {
     let mut result = NextUseDistances::new();
     let loop_info = &next_uses.loop_info;
-    let loop_id = loop_info.node_to_loop.get(&block).copied().unwrap_or(loop_info.root);
+    let loop_id = loop_info
+        .node_to_loop
+        .get(&block)
+        .copied()
+        .unwrap_or(loop_info.root);
     let depth = loop_info.loops[loop_id.0].depth;
     for &edge in cx.block(block).outgoing() {
         for &operand in cx.edge(edge).operands() {
@@ -45,11 +53,19 @@ pub fn distances_at_exit(cx: &Context, next_uses: &NextUseInfo, block: BlockId) 
             }
         }
         let successor = cx.edge(edge).dest;
-        let mut successor_loop = loop_info.node_to_loop.get(&successor).copied().unwrap_or(loop_info.root);
+        let mut successor_loop = loop_info
+            .node_to_loop
+            .get(&successor)
+            .copied()
+            .unwrap_or(loop_info.root);
         while loop_info.loops[successor_loop.0].depth > depth {
             successor_loop = loop_info.loops[successor_loop.0].parent.expect("a parent");
         }
-        let penalty = if successor_loop != loop_id { LOOP_EXIT_PENALTY } else { 0 };
+        let penalty = if successor_loop != loop_id {
+            LOOP_EXIT_PENALTY
+        } else {
+            0
+        };
         for (&value, &distance) in next_uses.block_entry_distances[&successor].iter() {
             let distance = (distance + penalty).min(NO_NEXT_USE);
             if distance < result.get(&value).copied().unwrap_or(NO_NEXT_USE) {
@@ -61,11 +77,20 @@ pub fn distances_at_exit(cx: &Context, next_uses: &NextUseInfo, block: BlockId) 
 }
 
 /// Carry `at_exit` back to the top of `block`, past the uses on the way.
-fn compute_block_entry(cx: &Context, block: BlockId, at_exit: &NextUseDistances) -> NextUseDistances {
+fn compute_block_entry(
+    cx: &Context,
+    block: BlockId,
+    at_exit: &NextUseDistances,
+) -> NextUseDistances {
     let operations = cx.block(block).operations();
-    let length = operations.iter().filter(|&&o| !cx.has_trait(o, &Trait::NoCode)).count() as i64;
-    let mut distances: NextUseDistances =
-        at_exit.iter().map(|(&value, &distance)| (value, (distance + length).min(NO_NEXT_USE))).collect();
+    let length = operations
+        .iter()
+        .filter(|&&o| !cx.has_trait(o, &Trait::NoCode))
+        .count() as i64;
+    let mut distances: NextUseDistances = at_exit
+        .iter()
+        .map(|(&value, &distance)| (value, (distance + length).min(NO_NEXT_USE)))
+        .collect();
     let mut index = length;
     for &operation in operations.iter().rev() {
         if !cx.has_trait(operation, &Trait::NoCode) {
@@ -89,10 +114,17 @@ fn compute_block_entry(cx: &Context, block: BlockId, at_exit: &NextUseDistances)
 
 /// Next-use distance for every value live at every block's entry. `loop_info` must describe the
 /// function's current CFG.
-pub fn compute_next_uses(cx: &Context, function: &MIFunction, loop_info: Rc<LoopInfo<BlockId>>) -> NextUseInfo {
+pub fn compute_next_uses(
+    cx: &Context,
+    function: &MIFunction,
+    loop_info: Rc<LoopInfo<BlockId>>,
+) -> NextUseInfo {
     let blocks = function.blocks(cx);
     let mut next_uses = NextUseInfo {
-        block_entry_distances: blocks.iter().map(|&b| (b, NextUseDistances::new())).collect(),
+        block_entry_distances: blocks
+            .iter()
+            .map(|&b| (b, NextUseDistances::new()))
+            .collect(),
         loop_info,
     };
     let mut worklist: VecDeque<BlockId> = blocks.iter().copied().collect();

@@ -294,7 +294,10 @@ impl<'a> Parser<'a> {
                 subreg = Some(subregister(self, &word)?);
                 self.expect('>')?;
             }
-            return Ok(Type::Register(FixedRegister { register, subregister: subreg }));
+            return Ok(Type::Register(FixedRegister {
+                register,
+                subregister: subreg,
+            }));
         }
         let Some(class) = RegisterClass::by_text_name(name) else {
             return Err(self.error(format!(
@@ -388,7 +391,11 @@ impl<'a> Parser<'a> {
                     let Some(source_bits) = source else {
                         return Err(self.error("invalid ABI extension width or source type"));
                     };
-                    extension = Some(AbiExtension { sign: item == "signext", source_bits, extent_bits: extent });
+                    extension = Some(AbiExtension {
+                        sign: item == "signext",
+                        source_bits,
+                        extent_bits: extent,
+                    });
                 } else {
                     return Err(self.error("a register constraint or an ABI extension"));
                 }
@@ -400,7 +407,13 @@ impl<'a> Parser<'a> {
             let Some(register) = register else {
                 return Err(self.error("an ABI constraint names a register"));
             };
-            return Ok(Type::Fixed(Box::new(ty), Constraint { register, extension }));
+            return Ok(Type::Fixed(
+                Box::new(ty),
+                Constraint {
+                    register,
+                    extension,
+                },
+            ));
         }
         Ok(ty)
     }
@@ -565,7 +578,9 @@ impl<'a> Parser<'a> {
     /// The `[key=value, ...]` list of an x86 preparation operation, if it has one.
     fn x86_attributes(&mut self) -> Result<OperationProperties> {
         if !self.eat('[') {
-            return Ok(OperationProperties::new(GenericProps::Plain(generic::Plain)));
+            return Ok(OperationProperties::new(GenericProps::Plain(
+                generic::Plain,
+            )));
         }
         let mut map = BTreeMap::new();
         self.skip_lines();
@@ -581,10 +596,12 @@ impl<'a> Parser<'a> {
             }
             self.skip_lines();
         }
-        Ok(OperationProperties::new(GenericProps::LlvmSource(generic::LlvmSource {
-            payload: DataValue::Null,
-            attributes: map,
-        })))
+        Ok(OperationProperties::new(GenericProps::LlvmSource(
+            generic::LlvmSource {
+                payload: DataValue::Null,
+                attributes: map,
+            },
+        )))
     }
     fn attributes(&mut self, op: GenericOp) -> Result<OperationProperties> {
         let start = self.token().clone();
@@ -603,15 +620,16 @@ impl<'a> Parser<'a> {
                 None
             } else {
                 Some(
-                    crate::x86::registers::RegisterClass::by_text_name(&word[2..]).ok_or_else(
-                        || self.error(format!("unknown register class '{word}'")),
-                    )?,
+                    crate::x86::registers::RegisterClass::by_text_name(&word[2..])
+                        .ok_or_else(|| self.error(format!("unknown register class '{word}'")))?,
                 )
             };
             for _ in 0..3 {
                 self.bump();
             }
-            return Ok(OperationProperties::new(generic::Arbitrary { register_class: class }));
+            return Ok(OperationProperties::new(generic::Arbitrary {
+                register_class: class,
+            }));
         }
         if self.eat('[') {
             self.skip_lines();
@@ -733,7 +751,8 @@ impl<'a> Parser<'a> {
             Some("x86") => {
                 if let Some(x86_op) = super::x86_ops::X86Op::from_spelling(mnemonic) {
                     (x86_op.id(), self.x86_attributes()?)
-                } else if let Some(instruction) = crate::x86::instructions::Opcode::by_name(mnemonic)
+                } else if let Some(instruction) =
+                    crate::x86::instructions::Opcode::by_name(mnemonic)
                 {
                     let id = super::x86_instructions::instruction_op(
                         &mut self.module.context,
@@ -1051,7 +1070,10 @@ impl<'a> Parser<'a> {
             } else if s.order.is_empty() && self.word_is("type_infos") {
                 self.bump();
                 let text = self.rest_of_line();
-                let inner = text.trim().strip_prefix('[').and_then(|t| t.strip_suffix(']'));
+                let inner = text
+                    .trim()
+                    .strip_prefix('[')
+                    .and_then(|t| t.strip_suffix(']'));
                 let inner = inner.ok_or_else(|| self.error("type_infos expects a list"))?;
                 let infos = inner
                     .split(',')

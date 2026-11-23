@@ -2,23 +2,31 @@
 //! EFLAGS after a clobber, and the splitting of a memory comparison or read-modify-write
 //! instruction into a load and a register operation whose flags can be repeated.
 
-use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, OperationProperties};
+use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
 use crate::x86::extension::{int_property, memory_property, opcode_of, property};
-use crate::x86::gen_tables::folds::{COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE};
+use crate::x86::gen_tables::folds::{
+    COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE,
+};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
 use crate::x86::select::compare::{ZERO_SIGN, flag_producer_kind};
 
 /// The index of the operand `name` reads, for the register operands of an instruction.
 fn register_operand(opcode: Opcode, name: &str) -> Option<usize> {
-    opcode.info().operands().iter().find_map(|spec| match *spec {
-        OperandSpec::ReadRegister { name: n, operand, .. } if n == name => Some(usize::from(operand)),
-        _ => None,
-    })
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadRegister {
+                name: n, operand, ..
+            } if n == name => Some(usize::from(operand)),
+            _ => None,
+        })
 }
 
 fn state_operand(opcode: Opcode) -> usize {
@@ -34,7 +42,11 @@ fn state_operand(opcode: Opcode) -> usize {
 }
 
 fn has_immediate(opcode: Opcode, name: &str) -> bool {
-    opcode.info().operands().iter().any(|spec| matches!(spec, OperandSpec::Immediate { name: n, .. } if *n == name))
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .any(|spec| matches!(spec, OperandSpec::Immediate { name: n, .. } if *n == name))
 }
 
 /// The result of `result` register of a `FLAG_PRODUCERS` instruction its flags describe.
@@ -45,7 +57,11 @@ fn flag_producer_result(cx: &Context, operation: OperationId) -> ValueId {
         .operands()
         .iter()
         .find_map(|spec| match *spec {
-            OperandSpec::WriteRegister { name: "dst", result, .. } => Some(usize::from(result)),
+            OperandSpec::WriteRegister {
+                name: "dst",
+                result,
+                ..
+            } => Some(usize::from(result)),
             _ => None,
         })
         .expect("a destination");
@@ -53,13 +69,20 @@ fn flag_producer_result(cx: &Context, operation: OperationId) -> ValueId {
 }
 
 fn lookup2(table: &[(&str, &str)], opcode: Opcode) -> Option<Opcode> {
-    table.iter().find(|(from, _)| *from == opcode.name()).and_then(|(_, to)| Opcode::by_name(to))
+    table
+        .iter()
+        .find(|(from, _)| *from == opcode.name())
+        .and_then(|(_, to)| Opcode::by_name(to))
 }
 
 /// The address of `source`'s address operand `name` as builder input, with its frame state.
 fn address_input(cx: &Context, source: OperationId, name: &str) -> (Address, Option<ValueId>) {
-    let address = memory_property(cx, source, name).expect("an address").clone();
-    let operand = |n: i32| (n >= 0).then(|| Input::Now(value_of(cx, cx.operation(source).operands()[n as usize])));
+    let address = memory_property(cx, source, name)
+        .expect("an address")
+        .clone();
+    let operand = |n: i32| {
+        (n >= 0).then(|| Input::Now(value_of(cx, cx.operation(source).operands()[n as usize])))
+    };
     let frame = frame_state_of(cx, source, &address.address);
     (
         Address {
@@ -73,7 +96,12 @@ fn address_input(cx: &Context, source: OperationId, name: &str) -> (Address, Opt
     )
 }
 
-fn with_address(builder: MachineBuilder, name: &str, address: Address, frame: Option<ValueId>) -> MachineBuilder {
+fn with_address(
+    builder: MachineBuilder,
+    name: &str,
+    address: Address,
+    frame: Option<ValueId>,
+) -> MachineBuilder {
     let builder = builder.address(name, address);
     match frame {
         Some(frame) => builder.frame_state(Input::Now(frame)),
@@ -91,10 +119,15 @@ fn with_address(builder: MachineBuilder, name: &str, address: Address, frame: Op
 pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<ValueId> {
     let operation = owner_of(cx, flags)?;
     let opcode = opcode_of(cx, operation)?;
-    if UNFOLD_READ_MODIFY_WRITE.iter().any(|(m, ..)| *m == opcode.name()) {
+    if UNFOLD_READ_MODIFY_WRITE
+        .iter()
+        .any(|(m, ..)| *m == opcode.name())
+    {
         return unfold_read_modify_write(cx, operation, flags);
     }
-    let &(_, load, compare, memory_left) = UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode.name())?;
+    let &(_, load, compare, memory_left) = UNFOLD_COMPARISON
+        .iter()
+        .find(|(m, ..)| *m == opcode.name())?;
     let (load_opcode, compare_opcode) = (Opcode::by_name(load)?, Opcode::by_name(compare)?);
     let results = cx.operation(operation).results().to_vec();
     if results.len() != 2 || flags != results[1] {
@@ -102,19 +135,36 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
     }
     let block = block_of(cx, operation);
     let (address, frame) = address_input(cx, operation, if memory_left { "src1" } else { "src2" });
-    let state = value_of(cx, cx.operation(operation).operands()[state_operand(opcode)]);
+    let state = value_of(
+        cx,
+        cx.operation(operation).operands()[state_operand(opcode)],
+    );
     let immediate = has_immediate(compare_opcode, "src2");
-    let constant = if immediate { int_property(cx, operation, "src2") } else { None };
+    let constant = if immediate {
+        int_property(cx, operation, "src2")
+    } else {
+        None
+    };
     let other = if immediate {
         None
     } else {
         let name = if memory_left { "src2" } else { "src1" };
-        Some(value_of(cx, cx.operation(operation).operands()[register_operand(opcode, name)?]))
+        Some(value_of(
+            cx,
+            cx.operation(operation).operands()[register_operand(opcode, name)?],
+        ))
     };
 
-    let loaded = with_address(MachineBuilder::new(load_opcode, block).before(operation).state(Input::Now(state)), "src", address, frame)
-        .build(cx)
-        .expect("a load");
+    let loaded = with_address(
+        MachineBuilder::new(load_opcode, block)
+            .before(operation)
+            .state(Input::Now(state)),
+        "src",
+        address,
+        frame,
+    )
+    .build(cx)
+    .expect("a load");
     let load_state = loaded.state().expect("a state result");
     let loaded = loaded.result("dst");
     let mut builder = MachineBuilder::new(compare_opcode, block).before(operation);
@@ -124,33 +174,52 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
             builder = builder.reg("src2", Input::Now(other));
         }
     } else {
-        builder = builder.reg("src1", Input::Now(other?)).reg("src2", Input::Now(loaded));
+        builder = builder
+            .reg("src1", Input::Now(other?))
+            .reg("src2", Input::Now(loaded));
     }
     if let Some(constant) = constant {
         builder = builder.imm("src2", constant);
     }
-    let new_flags = builder.build(cx).expect("a register comparison").result("eflags");
+    let new_flags = builder
+        .build(cx)
+        .expect("a register comparison")
+        .result("eflags");
     cx.replace_uses_with(results[0], Some(load_state));
     cx.replace_uses_with(flags, Some(new_flags));
     cx.invalidate_operation(operation);
     Some(new_flags)
 }
 
-fn unfold_read_modify_write(cx: &mut Context, operation: OperationId, flags: ValueId) -> Option<ValueId> {
+fn unfold_read_modify_write(
+    cx: &mut Context,
+    operation: OperationId,
+    flags: ValueId,
+) -> Option<ValueId> {
     let opcode = opcode_of(cx, operation)?;
     let results = cx.operation(operation).results().to_vec();
     if results.len() != 2 || flags != results[1] {
         return None;
     }
-    let &(_, load, compute, store) = UNFOLD_READ_MODIFY_WRITE.iter().find(|(m, ..)| *m == opcode.name())?;
-    let (load_opcode, register_opcode, store_opcode) =
-        (Opcode::by_name(load)?, Opcode::by_name(compute)?, Opcode::by_name(store)?);
+    let &(_, load, compute, store) = UNFOLD_READ_MODIFY_WRITE
+        .iter()
+        .find(|(m, ..)| *m == opcode.name())?;
+    let (load_opcode, register_opcode, store_opcode) = (
+        Opcode::by_name(load)?,
+        Opcode::by_name(compute)?,
+        Opcode::by_name(store)?,
+    );
     let block = block_of(cx, operation);
     let (address, frame) = address_input(cx, operation, "src1");
-    let state = value_of(cx, cx.operation(operation).operands()[state_operand(opcode)]);
+    let state = value_of(
+        cx,
+        cx.operation(operation).operands()[state_operand(opcode)],
+    );
 
     let loaded = with_address(
-        MachineBuilder::new(load_opcode, block).before(operation).state(Input::Now(state)),
+        MachineBuilder::new(load_opcode, block)
+            .before(operation)
+            .state(Input::Now(state)),
         "src",
         address.clone(),
         frame,
@@ -160,11 +229,16 @@ fn unfold_read_modify_write(cx: &mut Context, operation: OperationId, flags: Val
     let load_state = loaded.state().expect("a state result");
     let loaded = loaded.result("dst");
 
-    let mut builder = MachineBuilder::new(register_opcode, block).before(operation).reg("src1", Input::Now(loaded));
+    let mut builder = MachineBuilder::new(register_opcode, block)
+        .before(operation)
+        .reg("src1", Input::Now(loaded));
     if has_immediate(register_opcode, "src2") {
         builder = builder.imm("src2", int_property(cx, operation, "src2")?);
     } else {
-        let other = value_of(cx, cx.operation(operation).operands()[register_operand(opcode, "src2")?]);
+        let other = value_of(
+            cx,
+            cx.operation(operation).operands()[register_operand(opcode, "src2")?],
+        );
         builder = builder.reg("src2", Input::Now(other));
     }
     let computed = builder.build(cx).expect("a register operation");
@@ -206,7 +280,11 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// result: all the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
 /// carry is read, is `cmp` of the sum with its first operand.
-pub fn recompute_flags(cx: &mut Context, operation: OperationId, before: OperationId) -> Option<OperationId> {
+pub fn recompute_flags(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
     let Some(compare) = lookup2(&COMPARISON_OF_SUBTRACTION, opcode) else {
         if let Some(comparison) = carry_of_sum(cx, operation, before) {
@@ -216,8 +294,15 @@ pub fn recompute_flags(cx: &mut Context, operation: OperationId, before: Operati
     };
     let block = block_of(cx, before);
     let immediate = int_property(cx, operation, "src2");
-    let values: Vec<ValueId> = cx.operation(operation).operands().iter().map(|&o| value_of(cx, o)).collect();
-    let mut builder = MachineBuilder::new(compare, block).before(before).reg("src1", Input::Now(values[0]));
+    let values: Vec<ValueId> = cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| value_of(cx, o))
+        .collect();
+    let mut builder = MachineBuilder::new(compare, block)
+        .before(before)
+        .reg("src1", Input::Now(values[0]));
     if values.len() > 1 {
         builder = builder.reg("src2", Input::Now(values[1]));
     }
@@ -230,12 +315,18 @@ pub fn recompute_flags(cx: &mut Context, operation: OperationId, before: Operati
 /// `cmp sum, a` in front of `before` for `sum = add a, b` whose flags are read for their carry
 /// alone, by `adc`, `sbb` or a below/above-or-equal condition: the sum is below `a` exactly when
 /// the addition carried. The memory operand of `add a, (p)` is not read again.
-fn carry_of_sum(cx: &mut Context, operation: OperationId, before: OperationId) -> Option<OperationId> {
+fn carry_of_sum(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
     let &(_, compare) = CARRY_COMPARISONS.iter().find(|(add, _)| *add == opcode)?;
     let flags = *cx.operation(operation).results().last()?;
     for &use_ in cx.value(flags).uses() {
-        let OperandOwner::Operation(user) = cx.operand(use_).owner else { return None };
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            return None;
+        };
         let name = &cx.op_name(cx.operation(user).name).name;
         if name.starts_with("ADC") || name.starts_with("SBB") || name.starts_with("SETB_C") {
             continue;
@@ -248,32 +339,50 @@ fn carry_of_sum(cx: &mut Context, operation: OperationId, before: OperationId) -
     let block = block_of(cx, before);
     let immediate = int_property(cx, operation, "src2");
     let sum = flag_producer_result(cx, operation);
-    let mut builder = MachineBuilder::new(compare, block).before(before).reg("src1", Input::Now(sum));
+    let mut builder = MachineBuilder::new(compare, block)
+        .before(before)
+        .reg("src1", Input::Now(sum));
     match immediate {
         Some(immediate) => builder = builder.imm("src2", immediate),
         None => {
-            let first = value_of(cx, cx.operation(operation).operands()[register_operand(opcode, "src1")?]);
+            let first = value_of(
+                cx,
+                cx.operation(operation).operands()[register_operand(opcode, "src1")?],
+            );
             builder = builder.reg("src2", Input::Now(first));
         }
     }
     Some(builder.build(cx).expect("a comparison").op)
 }
 
-fn test_result(cx: &mut Context, operation: OperationId, before: OperationId) -> Option<OperationId> {
+fn test_result(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
-    let machine = cx.operation(operation).properties::<OperationProperties>()?.machine.clone();
+    let machine = cx
+        .operation(operation)
+        .properties::<OperationProperties>()?
+        .machine
+        .clone();
     let (logic, width) = flag_producer_kind(opcode, &machine)?;
     let flags = *cx.operation(operation).results().last()?;
     if !logic {
         for &use_ in cx.value(flags).uses() {
-            let OperandOwner::Operation(user) = cx.operand(use_).owner else { return None };
+            let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+                return None;
+            };
             match property(cx, user, "cond") {
                 Some(PropValue::Cond(c)) if ZERO_SIGN.contains(c) => {}
                 _ => return None,
             }
         }
     }
-    let test = TEST_OF_WIDTH.iter().find(|(w, _)| *w == width).map(|&(_, t)| t)?;
+    let test = TEST_OF_WIDTH
+        .iter()
+        .find(|(w, _)| *w == width)
+        .map(|&(_, t)| t)?;
     let block = block_of(cx, before);
     let result = flag_producer_result(cx, operation);
     let built = MachineBuilder::new(test, block)

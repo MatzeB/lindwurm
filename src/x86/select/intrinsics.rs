@@ -61,23 +61,53 @@ impl Selector<'_> {
     }
 
     /// An instruction of one register and an immediate that also writes the flags.
-    fn binary_immediate(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId, immediate: i128) -> Result<ValueId> {
+    fn binary_immediate(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        value: ValueId,
+        immediate: i128,
+    ) -> Result<ValueId> {
         let input = self.input_of(value);
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", immediate))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", input)
+                .imm("src2", immediate),
+        )?;
         Ok(built.result("dst"))
     }
 
-    fn combine(&mut self, block: crate::ir::BlockId, opcode: Opcode, first: ValueId, second: ValueId) -> Result<ValueId> {
+    fn combine(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        first: ValueId,
+        second: ValueId,
+    ) -> Result<ValueId> {
         let (a, b) = (self.input_of(first), self.input_of(second));
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", a)
+                .reg("src2", b),
+        )?;
         Ok(built.result("dst"))
     }
 
     /// BSR or BSF of `source`, giving `fallback` for zero: an ARBITRARY value when none.
-    fn bit_scan(&mut self, block: crate::ir::BlockId, opcode: Opcode, source: ValueId, fallback: Option<i128>) -> Result<ValueId> {
+    fn bit_scan(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        source: ValueId,
+        fallback: Option<i128>,
+    ) -> Result<ValueId> {
         let input = self.input_of(source);
         // The fallback is made after the instruction that reads it.
-        let built = self.build(MachineBuilder::new(opcode, block).reg("fallback", Input::Empty).reg("src", input))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("fallback", Input::Empty)
+                .reg("src", input),
+        )?;
         let fallback = match fallback {
             None => self.undef_value(CLS_GR64),
             Some(value) => self.int_constant(&num_bigint::BigInt::from(value), 32)?,
@@ -88,23 +118,40 @@ impl Selector<'_> {
 
     /// `source`, selected now.
     fn selected(&mut self, source: ValueId) -> Result<ValueId> {
-        self.select_value_now(source)?.ok_or_else(|| "cannot select a value now".to_string())
+        self.select_value_now(source)?
+            .ok_or_else(|| "cannot select a value now".to_string())
     }
 
     /// LZCNT, TZCNT or POPCNT.
-    fn count(&mut self, block: crate::ir::BlockId, opcode: Opcode, source: ValueId) -> Result<ValueId> {
+    fn count(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        source: ValueId,
+    ) -> Result<ValueId> {
         let input = self.input_of(source);
-        Ok(self.build(MachineBuilder::new(opcode, block).reg("src1", input))?.result("dst"))
+        Ok(self
+            .build(MachineBuilder::new(opcode, block).reg("src1", input))?
+            .result("dst"))
     }
 
     /// LZCNT, TZCNT or POPCNT of the call's argument `source`, which has the instruction's
     /// width, reading a load it alone uses from memory. A call in the state chain is left to
     /// its register form.
-    fn count_value(&mut self, call: OperationId, opcode: Opcode, memory: Opcode, source: ValueId) -> Result<ValueId> {
+    fn count_value(
+        &mut self,
+        call: OperationId,
+        opcode: Opcode,
+        memory: Opcode,
+        source: ValueId,
+    ) -> Result<ValueId> {
         let block = self.parent(call);
         let state = self.state_input(call);
         if is_arbitrary(self.cx, state) {
-            let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
+            let fold = Fold {
+                hoist_consumer: Some(call),
+                ..Fold::default()
+            };
             if let Some((load, address)) = self.match_load_address_operand(source, &fold)? {
                 let bits = matchers::integer_bits(self.cx, source);
                 let memory_bits = match matchers::generic(self.cx, load) {
@@ -113,10 +160,14 @@ impl Selector<'_> {
                 };
                 if memory_bits == bits {
                     let load_state = self.state_input(load);
-                    let builder = MachineBuilder::new(memory, block).state(Input::Later(load_state));
+                    let builder =
+                        MachineBuilder::new(memory, block).state(Input::Later(load_state));
                     let builder = self.with_address(builder, "src1", &address, false)?;
                     let built = self.build(builder)?;
-                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
                     return Ok(built.result("dst"));
                 }
             }
@@ -144,7 +195,11 @@ impl Selector<'_> {
             let count = self.count(block, LZCNT32rr, source)?;
             return self.binary_immediate(block, SUB32ri, count, 24);
         }
-        let fallback = if self.zero_is_poison(call, name)? { None } else { Some(2 * i128::from(bits) - 1) };
+        let fallback = if self.zero_is_poison(call, name)? {
+            None
+        } else {
+            Some(2 * i128::from(bits) - 1)
+        };
         let scan = match bits {
             64 => BSR64rr,
             16 => BSR16rr,
@@ -164,11 +219,24 @@ impl Selector<'_> {
         let source = matchers::call_arguments(self.cx, call)[0];
         if bits >= 32 {
             if tzcnt {
-                let (register, memory) = if bits == 32 { (TZCNT32rr, TZCNT32rm) } else { (TZCNT64rr, TZCNT64rm) };
+                let (register, memory) = if bits == 32 {
+                    (TZCNT32rr, TZCNT32rm)
+                } else {
+                    (TZCNT64rr, TZCNT64rm)
+                };
                 return self.count_value(call, register, memory, source);
             }
-            let fallback = if zero_is_poison { None } else { Some(i128::from(bits)) };
-            return self.bit_scan(block, if bits == 32 { BSF32rr } else { BSF64rr }, source, fallback);
+            let fallback = if zero_is_poison {
+                None
+            } else {
+                Some(i128::from(bits))
+            };
+            return self.bit_scan(
+                block,
+                if bits == 32 { BSF32rr } else { BSF64rr },
+                source,
+                fallback,
+            );
         }
         // Whatever the register holds above the width lies above the lowest set bit of a value
         // that is not zero.
@@ -189,7 +257,11 @@ impl Selector<'_> {
         }
         let source = matchers::call_arguments(self.cx, call)[0];
         if bits >= 32 {
-            let (register, memory) = if bits == 32 { (POPCNT32rr, POPCNT32rm) } else { (POPCNT64rr, POPCNT64rm) };
+            let (register, memory) = if bits == 32 {
+                (POPCNT32rr, POPCNT32rm)
+            } else {
+                (POPCNT64rr, POPCNT64rm)
+            };
             return self.count_value(call, register, memory, source);
         }
         let block = self.parent(call);
@@ -198,10 +270,17 @@ impl Selector<'_> {
     }
 
     /// Swap the logical width; high bits of a narrow carrier remain unspecified.
-    pub fn byte_swap(&mut self, anchor: OperationId, source: ValueId, bits: u32) -> Result<ValueId> {
+    pub fn byte_swap(
+        &mut self,
+        anchor: OperationId,
+        source: ValueId,
+        bits: u32,
+    ) -> Result<ValueId> {
         let block = self.parent(anchor);
         if self.policy.features.contains(FeatureMOVBE) {
-            if let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())? {
+            if let Some((load, address)) =
+                self.match_load_address_operand(source, &Fold::default())?
+            {
                 if self.gpr_bits(source)? == bits {
                     let opcode = match bits {
                         16 => MOVBE16rm,
@@ -209,21 +288,31 @@ impl Selector<'_> {
                         _ => MOVBE64rm,
                     };
                     let load_state = self.state_input(load);
-                    let builder = MachineBuilder::new(opcode, block).state(Input::Later(load_state));
+                    let builder =
+                        MachineBuilder::new(opcode, block).state(Input::Later(load_state));
                     let builder = self.with_address(builder, "src1", &address, false)?;
                     let built = self.build(builder)?;
-                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
                     return Ok(built.result("dst"));
                 }
             }
         }
         let input = self.input_of(source);
         if bits == 16 {
-            let built = self.build(MachineBuilder::new(ROL16ri, block).reg("src1", input).imm("src2", 8))?;
+            let built = self.build(
+                MachineBuilder::new(ROL16ri, block)
+                    .reg("src1", input)
+                    .imm("src2", 8),
+            )?;
             return Ok(built.result("dst"));
         }
         let opcode = if bits == 64 { BSWAP64r } else { BSWAP32r };
-        Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
+        Ok(self
+            .build(MachineBuilder::new(opcode, block).reg("src", input))?
+            .result("dst"))
     }
 
     /// A store of a byte swap used only by it is a MOVBE store where the target has MOVBE.
@@ -232,14 +321,18 @@ impl Selector<'_> {
         if !self.policy.features.contains(FeatureMOVBE) {
             return Ok(None);
         }
-        let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else { return Ok(None) };
+        let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else {
+            return Ok(None);
+        };
         if props.volatile || props.ordering.is_some() {
             return Ok(None);
         }
         let operands = self.cx.operation(store).operands().to_vec();
         let value = matchers::operand_value(self.cx, operands[0]);
         let pointer = matchers::operand_value(self.cx, operands[1]);
-        if !matchers::matches(self.cx, value, &[GenericOp::Bswap]) || self.cx.value(value).uses().len() != 1 {
+        if !matchers::matches(self.cx, value, &[GenericOp::Bswap])
+            || self.cx.value(value).uses().len() != 1
+        {
             return Ok(None);
         }
         let bits = self.gpr_bits(value)?;
@@ -257,10 +350,14 @@ impl Selector<'_> {
         let swapped = matchers::input_value(self.cx, value, 0);
         let input = self.input_of(swapped);
         let found = self.match_address(pointer, 64, false, false)?;
-        let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", input);
+        let builder = MachineBuilder::new(opcode, block)
+            .state(Input::Later(state))
+            .reg("src1", input);
         let builder = self.with_address(builder, "dst", &found, false)?;
         let built = self.build(builder)?;
-        Ok(Some(Selected::Value(built.state().expect("a store's state"))))
+        Ok(Some(Selected::Value(
+            built.state().expect("a store's state"),
+        )))
     }
 
     /// The generic byte swap.
@@ -292,7 +389,11 @@ impl Selector<'_> {
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
                 return self.lifetime_marker(call, &name);
             }
-            if name == "llvm.va_start" || name == "llvm.va_copy" || name.starts_with("llvm.va_start.") || name.starts_with("llvm.va_copy.") {
+            if name == "llvm.va_start"
+                || name == "llvm.va_copy"
+                || name.starts_with("llvm.va_start.")
+                || name.starts_with("llvm.va_copy.")
+            {
                 return self.select_va_builtin(call, &name);
             }
             if name == "llvm.va_end" || name.starts_with("llvm.va_end.") {
@@ -301,7 +402,9 @@ impl Selector<'_> {
             }
             if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stackrestore") {
                 // Selected up front with the dynamic allocas.
-                let state = self.thread_stack_state(call)?.ok_or("a stackrestore without its copy")?;
+                let state = self
+                    .thread_stack_state(call)?
+                    .ok_or("a stackrestore without its copy")?;
                 self.map_state(call, state);
                 return Ok((state, None));
             }
@@ -337,9 +440,14 @@ impl Selector<'_> {
         }
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
         if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {
-            let state = self.thread_stack_state(call)?.ok_or("a stacksave without its copy")?;
+            let state = self
+                .thread_stack_state(call)?
+                .ok_or("a stacksave without its copy")?;
             self.map_state(call, state);
-            let saved = *self.value_map.get(&result).ok_or("a stacksave without its value")?;
+            let saved = *self
+                .value_map
+                .get(&result)
+                .ok_or("a stacksave without its value")?;
             return Ok((state, Some(saved)));
         }
         if super::rules::is_discarded_intrinsic(&name) {
@@ -365,12 +473,22 @@ impl Selector<'_> {
             return self.select_rounding(call, &name);
         }
         if matches!(name.as_str(), "llvm.frameaddress" | "llvm.frameaddress.p0") {
-            let level = matchers::call_arguments(self.cx, call).first().and_then(|&l| matchers::int_constant(self.cx, l)).cloned();
+            let level = matchers::call_arguments(self.cx, call)
+                .first()
+                .and_then(|&l| matchers::int_constant(self.cx, l))
+                .cloned();
             if level != Some(0.into()) {
-                return Err("llvm.frameaddress is supported for the current frame (level 0) only".into());
+                return Err(
+                    "llvm.frameaddress is supported for the current frame (level 0) only".into(),
+                );
             }
-            self.function.properties.insert(crate::mir::FunctionProperty::FrameAddressTaken);
-            let index = super::CALLEE_SAVED.iter().position(|n| *n == "rbp").expect("rbp is callee-saved");
+            self.function
+                .properties
+                .insert(crate::mir::FunctionProperty::FrameAddressTaken);
+            let index = super::CALLEE_SAVED
+                .iter()
+                .position(|n| *n == "rbp")
+                .expect("rbp is callee-saved");
             let entry = self.callee_saves[index].entry;
             let block = self.parent(call);
             let value = self.register_move(block, MOV64rr, entry)?;
@@ -381,10 +499,13 @@ impl Selector<'_> {
         let parts: Vec<&str> = name.split('.').collect();
         let base = parts.get(1).copied().unwrap_or("");
         let block = self.parent(call);
-        if parts.get(2..4) == Some(&["with", "overflow"]) && matches!(base, "sadd" | "uadd" | "ssub" | "usub" | "smul" | "umul") {
+        if parts.get(2..4) == Some(&["with", "overflow"])
+            && matches!(base, "sadd" | "uadd" | "ssub" | "usub" | "smul" | "umul")
+        {
             if !self.aggregate_parts.contains_key(&result) {
                 let produced = self.with_overflow(call, &name, base)?;
-                self.aggregate_parts.insert(result, vec![produced.0, produced.1]);
+                self.aggregate_parts
+                    .insert(result, vec![produced.0, produced.1]);
             }
             return Ok((self.builtin_state(call)?, None));
         }
@@ -405,41 +526,77 @@ impl Selector<'_> {
                 if arguments.len() != 3 {
                     return Err(format!("Invalid funnel shift intrinsic {name}"));
                 }
-                self.funnel_shift(call, arguments[0], arguments[1], arguments[2], base == "fshl")?
+                self.funnel_shift(
+                    call,
+                    arguments[0],
+                    arguments[1],
+                    arguments[2],
+                    base == "fshl",
+                )?
             }
-            "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => self.scalar_fmuladd(call, &name)?,
+            "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
+                self.scalar_fmuladd(call, &name)?
+            }
             "pdep" | "pext" => self.select_deposit_extract(call, &name, base)?,
-            _ if matches!(name.as_str(), "llvm.x86.bmi.bzhi.32" | "llvm.x86.bmi.bzhi.64") => {
+            _ if matches!(
+                name.as_str(),
+                "llvm.x86.bmi.bzhi.32" | "llvm.x86.bmi.bzhi.64"
+            ) =>
+            {
                 let bits = self.call_bits(call, &name)?;
                 let arguments = matchers::call_arguments(self.cx, call);
                 let source = self.selected(arguments[0])?;
                 let index = self.selected(arguments[1])?;
-                self.combine(block, if bits == 64 { BZHI64rr } else { BZHI32rr }, source, index)?
+                self.combine(
+                    block,
+                    if bits == 64 { BZHI64rr } else { BZHI32rr },
+                    source,
+                    index,
+                )?
             }
-            _ if matches!(name.as_str(), "llvm.x86.bmi.bextr.32" | "llvm.x86.bmi.bextr.64") => {
+            _ if matches!(
+                name.as_str(),
+                "llvm.x86.bmi.bextr.32" | "llvm.x86.bmi.bextr.64"
+            ) =>
+            {
                 let bits = self.call_bits(call, &name)?;
                 let arguments = matchers::call_arguments(self.cx, call);
                 let source = self.selected(arguments[0])?;
                 let control = self.selected(arguments[1])?;
-                self.combine(block, if bits == 64 { BEXTR64rr } else { BEXTR32rr }, source, control)?
+                self.combine(
+                    block,
+                    if bits == 64 { BEXTR64rr } else { BEXTR32rr },
+                    source,
+                    control,
+                )?
             }
             "bitreverse" => self.select_bitreverse(call, &name)?,
             "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
                 let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
                 let source = matchers::call_arguments(self.cx, call)[0];
                 let input = self.input_of(source);
-                self.build(MachineBuilder::new(opcode, block).reg("src1", input))?.result("dst")
+                self.build(MachineBuilder::new(opcode, block).reg("src1", input))?
+                    .result("dst")
             }
             _ if rounding_immediate(base).is_some()
                 && parts.len() == 3
                 && matches!(parts[2], "f32" | "f64")
                 && self.policy.features.contains(FeatureSSE41) =>
             {
-                let opcode = if parts[2] == "f32" { ROUNDSSri } else { ROUNDSDri };
+                let opcode = if parts[2] == "f32" {
+                    ROUNDSSri
+                } else {
+                    ROUNDSDri
+                };
                 let source = matchers::call_arguments(self.cx, call)[0];
                 let input = self.input_of(source);
                 let immediate = rounding_immediate(base).expect("a rounding immediate");
-                self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", immediate))?.result("dst")
+                self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", input)
+                        .imm("src2", immediate),
+                )?
+                .result("dst")
             }
             _ if name.starts_with("llvm.invariant.start.") => self.undef_value(CLS_GR64),
             _ => return Err(format!("intrinsic {name} is not selected yet")),
@@ -474,16 +631,38 @@ impl Selector<'_> {
         let bits = self.call_bits(call, name)?;
         let block = self.parent(call);
         let source_value = matchers::call_arguments(self.cx, call)[0];
-        if self.policy.features.contains(FeatureGFNI) || self.policy.features.contains(FeatureSSSE3) {
+        if self.policy.features.contains(FeatureGFNI) || self.policy.features.contains(FeatureSSSE3)
+        {
             // Move only the logical scalar bits; the rest of the XMM carrier does not contribute
             // to any observed byte.
-            let source = if bits > 8 { self.byte_swap(call, source_value, bits)? } else { source_value };
-            let value = self.register_move(block, if bits == 64 { MOV64toPQIrr } else { MOVDI2PDIrr }, source)?;
+            let source = if bits > 8 {
+                self.byte_swap(call, source_value, bits)?
+            } else {
+                source_value
+            };
+            let value = self.register_move(
+                block,
+                if bits == 64 {
+                    MOV64toPQIrr
+                } else {
+                    MOVDI2PDIrr
+                },
+                source,
+            )?;
             let value = self.reverse_bits(block, value, 8)?;
-            return self.register_move(block, if bits == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, value);
+            return self.register_move(
+                block,
+                if bits == 64 {
+                    MOVPQIto64rr
+                } else {
+                    MOVPDI2DIrr
+                },
+                value,
+            );
         }
         let mut value = if bits == 8 {
-            self.select_value_now(source_value)?.ok_or("cannot select the source")?
+            self.select_value_now(source_value)?
+                .ok_or("cannot select the source")?
         } else {
             self.select_builtin_bswap(call, name)?
         };
@@ -491,15 +670,25 @@ impl Selector<'_> {
         // Swap nibbles, then pairs of bits, then bits: ((v & m) << s) | ((v >> s) & m). The
         // masks keep what the register holds above a narrow value out of it.
         for (shift, pattern) in [(4i128, 0x0Fu8), (2, 0x33), (1, 0x55)] {
-            let mask = u64::from_le_bytes([pattern; 8]) & if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 };
-            let mask_value = if wide { Some(self.int_constant(&num_bigint::BigInt::from(mask), 64)?) } else { None };
+            let mask = u64::from_le_bytes([pattern; 8])
+                & if bits >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << bits) - 1
+                };
+            let mask_value = if wide {
+                Some(self.int_constant(&num_bigint::BigInt::from(mask), 64)?)
+            } else {
+                None
+            };
             let mut low = if let Some(mask_value) = mask_value {
                 self.combine(block, AND64rr, value, mask_value)?
             } else {
                 self.binary_immediate(block, AND32ri, value, i128::from(mask))?
             };
             low = self.binary_immediate(block, if wide { SHL64ri } else { SHL32ri }, low, shift)?;
-            let mut high = self.binary_immediate(block, if wide { SHR64ri } else { SHR32ri }, value, shift)?;
+            let mut high =
+                self.binary_immediate(block, if wide { SHR64ri } else { SHR32ri }, value, shift)?;
             high = if let Some(mask_value) = mask_value {
                 self.combine(block, AND64rr, high, mask_value)?
             } else {
@@ -511,7 +700,12 @@ impl Selector<'_> {
     }
 
     /// `llvm.pdep.iN(src, mask)` or `llvm.pext.iN(src, mask)`.
-    fn select_deposit_extract(&mut self, call: OperationId, name: &str, base: &str) -> Result<ValueId> {
+    fn select_deposit_extract(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        base: &str,
+    ) -> Result<ValueId> {
         use crate::x86::features::FeatureBMI2;
         let bits = self.call_bits(call, name)?;
         if name != format!("llvm.{base}.i{bits}") || !self.policy.features.contains(FeatureBMI2) {
@@ -529,7 +723,10 @@ impl Selector<'_> {
         let state = self.state_input(call);
         let mut matched = None;
         if (bits == 32 || bits == 64) && is_arbitrary(self.cx, state) {
-            let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
+            let fold = Fold {
+                hoist_consumer: Some(call),
+                ..Fold::default()
+            };
             matched = self.match_load_address_operand(mask, &fold)?;
         }
         if let Some((load, address)) = matched {
@@ -544,7 +741,10 @@ impl Selector<'_> {
                     .reg("src1", self.input_of(source));
                 let builder = self.with_address(builder, "src2", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 return Ok(built.result("dst"));
             }
         }
@@ -555,7 +755,9 @@ impl Selector<'_> {
         };
         // The source is selected after the instruction that reads it is made.
         let built = self.build(
-            MachineBuilder::new(register, block).reg("src1", Input::Empty).reg("src2", Input::Now(selected_mask)),
+            MachineBuilder::new(register, block)
+                .reg("src1", Input::Empty)
+                .reg("src2", Input::Now(selected_mask)),
         )?;
         let source = self.selected(source)?;
         self.cx.set_operand(built.empty[0], Some(source));
@@ -564,7 +766,12 @@ impl Selector<'_> {
 
     /// `{s,u}{add,sub,mul}.with.overflow`: the arithmetic instruction with SETO, or SETB for an
     /// unsigned sum or difference. The `{iN, i1}` result goes to `aggregate_parts`.
-    fn with_overflow(&mut self, call: OperationId, name: &str, kind: &str) -> Result<(ValueId, ValueId)> {
+    fn with_overflow(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        kind: &str,
+    ) -> Result<(ValueId, ValueId)> {
         use crate::x86::operands::CondCode;
         let result = matchers::result_value(self.cx, call);
         let LlvmType::Struct { fields, .. } = matchers::value_type(self.cx, result) else {
@@ -606,14 +813,18 @@ impl Selector<'_> {
             let accumulator = if opcode == MUL64r { "rax" } else { "eax" };
             let high = if opcode == MUL64r { "rdx" } else { "edx" };
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg(accumulator, self.input_of(first)).reg("src1", self.input_of(second)),
+                MachineBuilder::new(opcode, block)
+                    .reg(accumulator, self.input_of(first))
+                    .reg("src1", self.input_of(second)),
             )?;
             let _ = high;
             value = built.result(accumulator);
             flags = built.result("eflags");
         } else {
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg("src1", self.input_of(first)).reg("src2", self.input_of(second)),
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", self.input_of(first))
+                    .reg("src2", self.input_of(second)),
             )?;
             value = built.result("dst");
             flags = built.result("eflags");
@@ -648,7 +859,11 @@ fn _unused(_: GenericOp) {}
 
 impl Selector<'_> {
     /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction for data accesses.
-    fn select_prefetch(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+    fn select_prefetch(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(Selected, Option<ValueId>)> {
         let arguments = matchers::call_arguments(self.cx, call);
         let invalid = || format!("Invalid prefetch intrinsic {name}");
         if name != "llvm.prefetch.p0" || arguments.len() != 4 {
@@ -657,7 +872,9 @@ impl Selector<'_> {
         let flag = |this: &Self, index: usize| -> Option<i64> {
             matchers::int_constant(this.cx, arguments[index]).and_then(|v| i64::try_from(v).ok())
         };
-        let (Some(write), Some(locality), Some(data)) = (flag(self, 1), flag(self, 2), flag(self, 3)) else {
+        let (Some(write), Some(locality), Some(data)) =
+            (flag(self, 1), flag(self, 2), flag(self, 3))
+        else {
             return Err(invalid());
         };
         if !matches!(write, 0 | 1) || !matches!(locality, 0..=3) || !matches!(data, 0 | 1) {
@@ -666,7 +883,12 @@ impl Selector<'_> {
         if data == 0 {
             return Ok((self.builtin_state(call)?, None));
         }
-        let (opcode, operand) = if write == 1 && self.policy.features.contains(crate::x86::features::FeaturePRFCHW) {
+        let (opcode, operand) = if write == 1
+            && self
+                .policy
+                .features
+                .contains(crate::x86::features::FeaturePRFCHW)
+        {
             (PREFETCHW, "addr")
         } else {
             (
@@ -682,7 +904,12 @@ impl Selector<'_> {
         let block = self.parent(call);
         let state = self.state_input(call);
         let found = self.match_address(arguments[0], 64, false, true)?;
-        let builder = self.with_address(MachineBuilder::new(opcode, block).state(Input::Later(state)), operand, &found, false)?;
+        let builder = self.with_address(
+            MachineBuilder::new(opcode, block).state(Input::Later(state)),
+            operand,
+            &found,
+            false,
+        )?;
         let built = self.build(builder)?;
         let result = Selected::Value(built.state().expect("a prefetch's state"));
         self.map_state(call, result);

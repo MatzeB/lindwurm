@@ -42,7 +42,9 @@ impl Selector<'_> {
     /// The condition `icmp` tests on the flags of `value` against zero; None where it compares
     /// something else.
     pub fn zero_comparison(&self, icmp: OperationId, value: ValueId) -> Option<CondCode> {
-        let GenericProps::Compare(compare) = matchers::generic(self.cx, icmp) else { return None };
+        let GenericProps::Compare(compare) = matchers::generic(self.cx, icmp) else {
+            return None;
+        };
         let inputs = matchers::data_inputs(self.cx, icmp);
         let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
         let mut ccode = predicate_condition(compare.pred)?;
@@ -74,8 +76,10 @@ impl Selector<'_> {
         if first == second {
             return true;
         }
-        let (Ok(a), Ok(b)) = (self.match_address(first, 64, true, true), self.match_address(second, 64, true, true))
-        else {
+        let (Ok(a), Ok(b)) = (
+            self.match_address(first, 64, true, true),
+            self.match_address(second, 64, true, true),
+        ) else {
             return false;
         };
         let term = |x: Option<ValueId>, y: Option<ValueId>| {
@@ -84,12 +88,20 @@ impl Selector<'_> {
                     if matchers::global_symbol(self.cx, x).is_some()
                         && matchers::global_symbol(self.cx, x) == matchers::global_symbol(self.cx, y))
         };
-        a.address == b.address && a.segment == b.segment && a.scale == b.scale && term(a.base, b.base) && term(a.index, b.index)
+        a.address == b.address
+            && a.segment == b.segment
+            && a.scale == b.scale
+            && term(a.base, b.base)
+            && term(a.index, b.index)
     }
 
     /// The consumer's input state with a folded load's state replaced by the load's input, or
     /// None if that would close a cycle (Python's `contract_load_state`).
-    pub fn contract_load_state_public(&mut self, load: OperationId, consumer: OperationId) -> Option<ValueId> {
+    pub fn contract_load_state_public(
+        &mut self,
+        load: OperationId,
+        consumer: OperationId,
+    ) -> Option<ValueId> {
         self.contract_load_state(load, consumer)
     }
 
@@ -116,7 +128,13 @@ impl Selector<'_> {
             } else if let ValueProducer::Operation(owner) = self.cx.value(value).owner
                 && self.cx.opcode(owner) == GenericOp::StateJoin.id()
             {
-                pending.extend(self.cx.operation(owner).operands().iter().filter_map(|&o| self.cx.operand(o).value));
+                pending.extend(
+                    self.cx
+                        .operation(owner)
+                        .operands()
+                        .iter()
+                        .filter_map(|&o| self.cx.operand(o).value),
+                );
             } else {
                 retained.push(value);
             }
@@ -132,31 +150,49 @@ impl Selector<'_> {
                 if owner == load {
                     return None;
                 }
-                pending.extend(self.cx.operation(owner).operands().iter().filter_map(|&o| self.cx.operand(o).value));
+                pending.extend(
+                    self.cx
+                        .operation(owner)
+                        .operands()
+                        .iter()
+                        .filter_map(|&o| self.cx.operand(o).value),
+                );
             }
         }
         let block = self.cx.operation(consumer).block?;
-        Some(crate::mir::state::join_states(self.cx, block, &retained, None))
+        Some(crate::mir::state::join_states(
+            self.cx, block, &retained, None,
+        ))
     }
 
     /// Whether `store` stores an operation on a load from its own pointer that one instruction on
     /// memory can do. The store has to be its next ordered instruction, and neither may be atomic
     /// or volatile.
-    pub fn match_read_modify_write(&mut self, store: OperationId) -> Result<Option<ReadModifyWrite>> {
+    pub fn match_read_modify_write(
+        &mut self,
+        store: OperationId,
+    ) -> Result<Option<ReadModifyWrite>> {
         let operands = self.cx.operation(store).operands().to_vec();
         let value = matchers::operand_value(self.cx, operands[0]);
         let pointer = matchers::operand_value(self.cx, operands[1]);
-        let Some(operation) = matchers::defining_op(self.cx, value) else { return Ok(None) };
-        let (name, logic): (&'static str, bool) = match GenericOp::from_id(self.cx.opcode(operation)) {
-            Some(GenericOp::Add) => ("ADD", false),
-            Some(GenericOp::Sub) => ("SUB", false),
-            Some(GenericOp::And) => ("AND", true),
-            Some(GenericOp::Or) => ("OR", true),
-            Some(GenericOp::Xor) => ("XOR", true),
-            _ => return Ok(None),
+        let Some(operation) = matchers::defining_op(self.cx, value) else {
+            return Ok(None);
         };
-        let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else { return Ok(None) };
-        let GenericProps::Store(store_props) = matchers::generic(self.cx, store).clone() else { return Ok(None) };
+        let (name, logic): (&'static str, bool) =
+            match GenericOp::from_id(self.cx.opcode(operation)) {
+                Some(GenericOp::Add) => ("ADD", false),
+                Some(GenericOp::Sub) => ("SUB", false),
+                Some(GenericOp::And) => ("AND", true),
+                Some(GenericOp::Or) => ("OR", true),
+                Some(GenericOp::Xor) => ("XOR", true),
+                _ => return Ok(None),
+            };
+        let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else {
+            return Ok(None);
+        };
+        let GenericProps::Store(store_props) = matchers::generic(self.cx, store).clone() else {
+            return Ok(None);
+        };
         if !matches!(bits, 8 | 16 | 32 | 64)
             || store_props.ordering.is_some()
             || store_props.volatile
@@ -166,8 +202,15 @@ impl Selector<'_> {
         }
         let mut compared = false;
         for &use_ in self.cx.value(value).uses().to_vec().iter() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { return Ok(None) };
-            let number = self.cx.operation(user).operands().iter().position(|&o| o == use_);
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                return Ok(None);
+            };
+            let number = self
+                .cx
+                .operation(user)
+                .operands()
+                .iter()
+                .position(|&o| o == use_);
             if user == store && number == Some(0) {
                 continue;
             }
@@ -178,20 +221,32 @@ impl Selector<'_> {
                 return Ok(None);
             }
             compared = true;
-            if name == "ADD" && (bits == 32 || bits == 64) && self.carry_sum_of(user) == Some(value) {
+            if name == "ADD" && (bits == 32 || bits == 64) && self.carry_sum_of(user) == Some(value)
+            {
                 continue;
             }
-            let Some(ccode) = self.zero_comparison(user, value) else { return Ok(None) };
-            let zero_sign = [CondCode::EQUAL, CondCode::NOT_EQUAL, CondCode::SIGN, CondCode::NOT_SIGN];
+            let Some(ccode) = self.zero_comparison(user, value) else {
+                return Ok(None);
+            };
+            let zero_sign = [
+                CondCode::EQUAL,
+                CondCode::NOT_EQUAL,
+                CondCode::SIGN,
+                CondCode::NOT_SIGN,
+            ];
             if !logic && !zero_sign.contains(&ccode) {
                 return Ok(None);
             }
         }
-        let Some(load) = self.previous_effect.get(&store).copied().flatten() else { return Ok(None) };
+        let Some(load) = self.previous_effect.get(&store).copied().flatten() else {
+            return Ok(None);
+        };
         if GenericOp::from_id(self.cx.opcode(load)) != Some(GenericOp::Load) {
             return Ok(None);
         }
-        let GenericProps::Load(load_props) = matchers::generic(self.cx, load).clone() else { return Ok(None) };
+        let GenericProps::Load(load_props) = matchers::generic(self.cx, load).clone() else {
+            return Ok(None);
+        };
         let load_pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
         let load_result = matchers::result_value(self.cx, load);
         if !self.same_address(load_pointer, pointer)
@@ -211,7 +266,9 @@ impl Selector<'_> {
             return Ok(None);
         }
         for &use_ in self.cx.value(load_result).uses().to_vec().iter() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { return Ok(None) };
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                return Ok(None);
+            };
             if user == operation {
                 continue;
             }
@@ -225,8 +282,18 @@ impl Selector<'_> {
             }
             compared = true;
         }
-        let Some(input_state) = self.contract_load_state(load, store) else { return Ok(None) };
-        Ok(Some(ReadModifyWrite { store, load, value, name, other: rhs, input_state, compared }))
+        let Some(input_state) = self.contract_load_state(load, store) else {
+            return Ok(None);
+        };
+        Ok(Some(ReadModifyWrite {
+            store,
+            load,
+            value,
+            name,
+            other: rhs,
+            input_state,
+            compared,
+        }))
     }
 
     /// The instruction on memory; its state stands for the states of load and store.
@@ -234,10 +301,24 @@ impl Selector<'_> {
         if let Some(&known) = self.state_map.get(&found.store) {
             return Ok(known);
         }
-        let ReadModifyWrite { store, load, value, name, other, input_state, .. } = found;
+        let ReadModifyWrite {
+            store,
+            load,
+            value,
+            name,
+            other,
+            input_state,
+            ..
+        } = found;
         let pointer = matchers::operand_value(self.cx, self.cx.operation(store).operands()[1]);
-        let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else { unreachable!() };
-        let imm = if bits >= 32 { self.arithmetic_immediate(other) } else { self.immediate(other, bits) };
+        let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else {
+            unreachable!()
+        };
+        let imm = if bits >= 32 {
+            self.arithmetic_immediate(other)
+        } else {
+            self.immediate(other, bits)
+        };
         let opcode = rmw_opcode(name, bits, imm.is_some());
         let block = self.parent(store);
         let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(input_state));
@@ -266,7 +347,9 @@ impl Selector<'_> {
 }
 
 fn rmw_opcode(name: &str, bits: u32, immediate: bool) -> Opcode {
-    let by_name = |register: &str, imm: &str| format!("{name}{bits}{}", if immediate { imm } else { register });
+    let by_name = |register: &str, imm: &str| {
+        format!("{name}{bits}{}", if immediate { imm } else { register })
+    };
     let spelled = by_name("mr", if bits == 64 { "mi32" } else { "mi" });
     Opcode::by_name(&spelled).unwrap_or_else(|| panic!("no instruction {spelled}"))
 }

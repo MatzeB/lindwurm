@@ -267,9 +267,15 @@ fn emit_x86(
     let properties = OperationProperties::new(if attributes.is_empty() {
         GenericProps::Plain(Plain)
     } else {
-        GenericProps::LlvmSource(LlvmSource { payload: DataValue::Null, attributes })
+        GenericProps::LlvmSource(LlvmSource {
+            payload: DataValue::Null,
+            attributes,
+        })
     });
-    let values: Vec<ValueId> = operands.iter().map(|o| as_value(context, block, o)).collect();
+    let values: Vec<ValueId> = operands
+        .iter()
+        .map(|o| as_value(context, block, o))
+        .collect();
     let operation = context.add_operation(block, op.id(), properties);
     if let Some(anchor) = options.before {
         let index = context
@@ -302,7 +308,10 @@ fn emit(
 ) -> Result<OperationId, String> {
     let generic = build_properties(context, op, fields, options.source)?;
     // Constants among the operands are defined first, at the end of the block.
-    let values: Vec<ValueId> = operands.iter().map(|o| as_value(context, block, o)).collect();
+    let values: Vec<ValueId> = operands
+        .iter()
+        .map(|o| as_value(context, block, o))
+        .collect();
     let operation = match options.before {
         None => new_mi_operation(context, block, op, OperationProperties::new(generic)),
         Some(anchor) => {

@@ -112,7 +112,10 @@ impl Parser<'_> {
                     let position = self.i128()?;
                     self.expect(':')?;
                     let name = self.name()?;
-                    slots.push((usize::try_from(position).map_err(|_| self.error("a position"))?, name));
+                    slots.push((
+                        usize::try_from(position).map_err(|_| self.error("a position"))?,
+                        name,
+                    ));
                     if !self.eat(',') {
                         break;
                     }
@@ -128,7 +131,11 @@ impl Parser<'_> {
         while !self.eat(')') {
             let text = self.quoted()?;
             let malformed = || self.error(format!("malformed inline asm operand '{text}'"));
-            let kind = text.chars().next().and_then(AsmOperandKind::from_letter).ok_or_else(malformed)?;
+            let kind = text
+                .chars()
+                .next()
+                .and_then(AsmOperandKind::from_letter)
+                .ok_or_else(malformed)?;
             let (index, bits) = text[1..].split_once(':').ok_or_else(malformed)?;
             asm.entries.push(AsmOperand {
                 kind,
@@ -190,7 +197,11 @@ impl Parser<'_> {
         let mut name = self.name()?;
         // The scanner takes `a+4` as one word; identifiers do not hold signs, so it is `a +4`.
         let mut attached_offset = None;
-        if let Some(sign) = name.char_indices().skip(1).find(|&(_, c)| c == '+' || c == '-').map(|(i, _)| i)
+        if let Some(sign) = name
+            .char_indices()
+            .skip(1)
+            .find(|&(_, c)| c == '+' || c == '-')
+            .map(|(i, _)| i)
             && let Ok(offset) = name[sign..].parse::<i64>()
         {
             attached_offset = Some(offset);
@@ -225,13 +236,19 @@ impl Parser<'_> {
         } else {
             0
         };
-        Ok(ConstantAddress { offset, relocation, target })
+        Ok(ConstantAddress {
+            offset,
+            relocation,
+            target,
+        })
     }
     fn operand_index(&mut self) -> Result<Option<i32>> {
         if let Kind::Word(w) = &self.token().kind
             && let Some(digits) = w.strip_prefix('#')
         {
-            let index = digits.parse().map_err(|_| self.error("expected an operand index"))?;
+            let index = digits
+                .parse()
+                .map_err(|_| self.error("expected an operand index"))?;
             self.bump();
             return Ok(Some(index));
         }
@@ -243,13 +260,9 @@ impl Parser<'_> {
         let mut address = AddressProps::new(kind);
         if self.eat('$') {
             let name = self.name()?;
-            address.segment = name
-                .strip_prefix("x.segment.")
-                .and_then(Segment::from_name);
+            address.segment = name.strip_prefix("x.segment.").and_then(Segment::from_name);
             if address.segment.is_none() {
-                return Err(
-                    self.error("expected an x86 segment constant such as '$x.segment.fs'")
-                );
+                return Err(self.error("expected an x86 segment constant such as '$x.segment.fs'"));
             }
             self.expect(':')?;
         }
@@ -267,9 +280,9 @@ impl Parser<'_> {
                 if self.eat(',') {
                     let multiplier = self.u64()?;
                     if !multiplier.is_power_of_two() {
-                        return Err(self.error(format!(
-                            "address scale {multiplier} is not a power of two"
-                        )));
+                        return Err(
+                            self.error(format!("address scale {multiplier} is not a power of two"))
+                        );
                     }
                     address.scale = multiplier.trailing_zeros() as u8;
                 }

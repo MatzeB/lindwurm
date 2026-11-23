@@ -13,14 +13,19 @@ use crate::x86::instructions::*;
 impl Selector<'_> {
     /// `y` if `value` is `xor y, -1` at `bits` and nothing else reads it.
     fn complement(&self, value: ValueId, bits: u32) -> Option<ValueId> {
-        if !matchers::matches(self.cx, value, &[GenericOp::Xor]) || self.cx.value(value).uses().len() != 1 {
+        if !matchers::matches(self.cx, value, &[GenericOp::Xor])
+            || self.cx.value(value).uses().len() != 1
+        {
             return None;
         }
         let op = matchers::defining_op(self.cx, value)?;
         let inputs = matchers::data_inputs(self.cx, op);
         let mask = (1i128 << bits) - 1;
         for (operand, other) in [(inputs[1], inputs[0]), (inputs[0], inputs[1])] {
-            if self.immediate_simple(operand).is_some_and(|c| c & mask == mask) {
+            if self
+                .immediate_simple(operand)
+                .is_some_and(|c| c & mask == mask)
+            {
                 return Some(other);
             }
         }
@@ -39,8 +44,12 @@ impl Selector<'_> {
         if !features.contains(FeatureBMI) || !features.contains(TuningFastBEXTR) {
             return Ok(None);
         }
-        let Some(block) = self.cx.operation(operation).block else { return Ok(None) };
-        let Some(mut loop_id) = self.source_loops().info.node_to_loop.get(&block).copied() else { return Ok(None) };
+        let Some(block) = self.cx.operation(operation).block else {
+            return Ok(None);
+        };
+        let Some(mut loop_id) = self.source_loops().info.node_to_loop.get(&block).copied() else {
+            return Ok(None);
+        };
         if self.source_loops().info.loops[loop_id.0].depth == 0 {
             return Ok(None);
         }
@@ -62,7 +71,9 @@ impl Selector<'_> {
         }
         let inputs = matchers::data_inputs(self.cx, operation);
         for (mask_value, shifted) in [(inputs[1], inputs[0]), (inputs[0], inputs[1])] {
-            let Some(mask) = self.immediate_simple(mask_value) else { continue };
+            let Some(mask) = self.immediate_simple(mask_value) else {
+                continue;
+            };
             if !matchers::matches(self.cx, shifted, &[GenericOp::Lshr, GenericOp::Ashr])
                 || self.gpr_bits(shifted).ok() != Some(bits)
                 || self.cx.value(shifted).uses().len() != 1
@@ -79,7 +90,10 @@ impl Selector<'_> {
             let shift = self.immediate_simple(count_value);
             let width = 128 - (mask as u128).leading_zeros() as i128;
             let Some(shift) = shift else { continue };
-            if !(0 < shift && shift < i128::from(bits)) || shift + width > i128::from(bits) || (shift == 8 && width == 8) {
+            if !(0 < shift && shift < i128::from(bits))
+                || shift + width > i128::from(bits)
+                || (shift == 8 && width == 8)
+            {
                 continue;
             }
             let block = self.parent(operation);
@@ -92,15 +106,22 @@ impl Selector<'_> {
             let built = if let Some((load, address)) = matched {
                 let opcode = if bits == 64 { BEXTR64rm } else { BEXTR32rm };
                 let state = self.state_input(load);
-                let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src2", Input::Now(control));
+                let builder = MachineBuilder::new(opcode, block)
+                    .state(Input::Later(state))
+                    .reg("src2", Input::Now(control));
                 let builder = self.with_address(builder, "src1", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 built
             } else {
                 let opcode = if bits == 64 { BEXTR64rr } else { BEXTR32rr };
                 self.build(
-                    MachineBuilder::new(opcode, block).reg("src1", self.input_of(source)).reg("src2", Input::Now(control)),
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", self.input_of(source))
+                        .reg("src2", Input::Now(control)),
                 )?
             };
             return Ok(Some(Selected::Value(built.result("dst"))));
@@ -121,7 +142,9 @@ impl Selector<'_> {
         let inputs = matchers::data_inputs(self.cx, operation);
         let (lhs, rhs) = (inputs[0], inputs[1]);
         for (value, other) in [(rhs, lhs), (lhs, rhs)] {
-            let Some(complemented) = self.complement(value, bits) else { continue };
+            let Some(complemented) = self.complement(value, bits) else {
+                continue;
+            };
             let block = self.parent(operation);
             // A narrower load keeps its width: the memory form would read more.
             let matched = if matchers::value_type(self.cx, other) == LlvmType::Integer(bits) {
@@ -137,7 +160,10 @@ impl Selector<'_> {
                     .reg("src1", self.input_of(complemented));
                 let builder = self.with_address(builder, "src2", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 built
             } else {
                 let opcode = if bits == 64 { ANDN64rr } else { ANDN32rr };
@@ -162,7 +188,9 @@ impl Selector<'_> {
         let inputs = matchers::data_inputs(self.cx, and);
         let (lhs, rhs) = (inputs[0], inputs[1]);
         if self.policy.features.contains(FeatureBMI2)
-            && [lhs, rhs].iter().any(|&mask| self.match_low_bit_mask(mask, bits).is_some() && self.low_bit_mask_dies(mask, bits))
+            && [lhs, rhs].iter().any(|&mask| {
+                self.match_low_bit_mask(mask, bits).is_some() && self.low_bit_mask_dies(mask, bits)
+            })
         {
             return true;
         }
@@ -173,14 +201,18 @@ impl Selector<'_> {
             if self.complement(inner, bits).is_some() {
                 return true;
             }
-            if self.cx.value(inner).uses().len() != 1 || !matchers::matches(self.cx, inner, &[GenericOp::Add, GenericOp::Sub]) {
+            if self.cx.value(inner).uses().len() != 1
+                || !matchers::matches(self.cx, inner, &[GenericOp::Add, GenericOp::Sub])
+            {
                 continue;
             }
             let inner_op = matchers::defining_op(self.cx, inner).expect("an add or sub");
             let parts = matchers::data_inputs(self.cx, inner_op);
             let (first, second) = (parts[0], parts[1]);
             if matchers::matches(self.cx, inner, &[GenericOp::Add]) {
-                if (first == source && self.is_all_ones(second, bits)) || (second == source && self.is_all_ones(first, bits)) {
+                if (first == source && self.is_all_ones(second, bits))
+                    || (second == source && self.is_all_ones(first, bits))
+                {
                     return true;
                 }
             } else if (first == source && self.immediate_simple(second) == Some(1))
@@ -245,11 +277,15 @@ impl Selector<'_> {
         let built = if let Some((load, address)) = matched {
             let opcode = if bits == 64 { BZHI64rm } else { BZHI32rm };
             let state = self.state_input(load);
-            let builder =
-                MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src2", self.input_of(index));
+            let builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src2", self.input_of(index));
             let builder = self.with_address(builder, "src1", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             built
         } else {
             let opcode = if bits == 64 { BZHI64rr } else { BZHI32rr };
@@ -277,7 +313,13 @@ impl Selector<'_> {
             if let Some(count) = self.match_low_bit_mask(mask, bits)
                 && self.low_bit_mask_dies(mask, bits)
             {
-                return Ok(Some(Selected::Value(self.bzhi(operation, source, count, bits, Vec::new())?)));
+                return Ok(Some(Selected::Value(self.bzhi(
+                    operation,
+                    source,
+                    count,
+                    bits,
+                    Vec::new(),
+                )?)));
             }
         }
         Ok(None)
@@ -294,7 +336,9 @@ impl Selector<'_> {
         }
         let inputs = matchers::data_inputs(self.cx, lshr);
         let (shifted, amount) = (inputs[0], inputs[1]);
-        if !matchers::matches(self.cx, shifted, &[GenericOp::Shl]) || self.cx.value(shifted).uses().len() != 1 {
+        if !matchers::matches(self.cx, shifted, &[GenericOp::Shl])
+            || self.cx.value(shifted).uses().len() != 1
+        {
             return Ok(None);
         }
         let shift = matchers::defining_op(self.cx, shifted).expect("a shift");
@@ -308,7 +352,13 @@ impl Selector<'_> {
         if self.immediate_simple(parts[0]) != Some(i128::from(bits)) {
             return Ok(None);
         }
-        Ok(Some(Selected::Value(self.bzhi(lshr, source, parts[1], bits, vec![shift])?)))
+        Ok(Some(Selected::Value(self.bzhi(
+            lshr,
+            source,
+            parts[1],
+            bits,
+            vec![shift],
+        )?)))
     }
 
     /// `(1 << n) - 1` with readers other than ANDs as BZHI of all ones.
@@ -321,13 +371,17 @@ impl Selector<'_> {
         if bits != 32 && bits != 64 {
             return Ok(None);
         }
-        let Some(count) = self.match_low_bit_mask(mask, bits) else { return Ok(None) };
+        let Some(count) = self.match_low_bit_mask(mask, bits) else {
+            return Ok(None);
+        };
         if !matchers::matches(self.cx, mask, &[GenericOp::Add]) {
             return Ok(None);
         }
         let opcode = if bits == 64 { BZHI64rr } else { BZHI32rr };
         let block = self.parent(add);
-        let builder = MachineBuilder::new(opcode, block).reg("src1", Input::Empty).reg("src2", self.input_of(self.bzhi_index(count)));
+        let builder = MachineBuilder::new(opcode, block)
+            .reg("src1", Input::Empty)
+            .reg("src2", self.input_of(self.bzhi_index(count)));
         let built = self.build(builder)?;
         // The all-ones source is made after the instruction that reads it.
         let ones = self.int_constant(&num_bigint::BigInt::from(-1), bits)?;
@@ -365,7 +419,10 @@ impl Selector<'_> {
             let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
             let builder = self.with_address(builder, "src1", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             built
         } else {
             let opcode = if bits == 64 { register64 } else { register32 };
@@ -375,7 +432,13 @@ impl Selector<'_> {
     }
 
     /// The decrement `value` of `source` (`source + -1` or `source - 1`), if it is one.
-    fn decrement_of(&self, decremented: ValueId, source: ValueId, bits: u32, allow_all_ones_add: bool) -> bool {
+    fn decrement_of(
+        &self,
+        decremented: ValueId,
+        source: ValueId,
+        bits: u32,
+        allow_all_ones_add: bool,
+    ) -> bool {
         if !matchers::matches(self.cx, decremented, &[GenericOp::Add, GenericOp::Sub])
             || self.gpr_bits(decremented).ok() != Some(bits)
             || self.cx.value(decremented).uses().len() != 1
@@ -387,7 +450,8 @@ impl Selector<'_> {
         let (first, second) = (parts[0], parts[1]);
         if matchers::matches(self.cx, decremented, &[GenericOp::Add]) {
             allow_all_ones_add
-                && ((first == source && self.is_all_ones(second, bits)) || (second == source && self.is_all_ones(first, bits)))
+                && ((first == source && self.is_all_ones(second, bits))
+                    || (second == source && self.is_all_ones(first, bits)))
         } else {
             first == source && self.immediate_simple(second) == Some(1)
         }
@@ -408,7 +472,13 @@ impl Selector<'_> {
                 continue;
             }
             let inner = matchers::defining_op(self.cx, decremented).expect("a decrement");
-            return Ok(Some(self.lowest_bit_idiom(operation, inner, source, bits, [BLSR32rr, BLSR64rr, BLSR32rm, BLSR64rm])?));
+            return Ok(Some(self.lowest_bit_idiom(
+                operation,
+                inner,
+                source,
+                bits,
+                [BLSR32rr, BLSR64rr, BLSR32rm, BLSR64rm],
+            )?));
         }
         Ok(None)
     }
@@ -435,13 +505,22 @@ impl Selector<'_> {
             if parts[1] != source || self.immediate_simple(parts[0]) != Some(0) {
                 continue;
             }
-            return Ok(Some(self.lowest_bit_idiom(operation, inner, source, bits, [BLSI32rr, BLSI64rr, BLSI32rm, BLSI64rm])?));
+            return Ok(Some(self.lowest_bit_idiom(
+                operation,
+                inner,
+                source,
+                bits,
+                [BLSI32rr, BLSI64rr, BLSI32rm, BLSI64rm],
+            )?));
         }
         Ok(None)
     }
 
     /// BMI's BLSMSK for full-width `x ^ (x - 1)`, with a private decrement.
-    pub(super) fn mask_to_lowest_bit(&mut self, operation: OperationId) -> Result<Option<Selected>> {
+    pub(super) fn mask_to_lowest_bit(
+        &mut self,
+        operation: OperationId,
+    ) -> Result<Option<Selected>> {
         if !self.policy.features.contains(FeatureBMI) {
             return Ok(None);
         }
@@ -455,7 +534,13 @@ impl Selector<'_> {
                 continue;
             }
             let inner = matchers::defining_op(self.cx, decremented).expect("a decrement");
-            return Ok(Some(self.lowest_bit_idiom(operation, inner, source, bits, [BLSMSK32rr, BLSMSK64rr, BLSMSK32rm, BLSMSK64rm])?));
+            return Ok(Some(self.lowest_bit_idiom(
+                operation,
+                inner,
+                source,
+                bits,
+                [BLSMSK32rr, BLSMSK64rr, BLSMSK32rm, BLSMSK64rm],
+            )?));
         }
         Ok(None)
     }
@@ -465,12 +550,15 @@ impl Selector<'_> {
     pub(super) fn bit_scan_index(&mut self, xor: OperationId) -> Result<Option<Selected>> {
         let bits = self.gpr_bits(matchers::result_value(self.cx, xor))?;
         let features = &self.policy.features;
-        if (bits != 32 && bits != 64) || (features.contains(FeatureLZCNT) && features.contains(TuningFastLZCNT)) {
+        if (bits != 32 && bits != 64)
+            || (features.contains(FeatureLZCNT) && features.contains(TuningFastLZCNT))
+        {
             return Ok(None);
         }
         let inputs = matchers::data_inputs(self.cx, xor);
         for (count, mask) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
-            if matchers::int_constant(self.cx, mask).is_none_or(|m| *m != num_bigint::BigInt::from(bits - 1))
+            if matchers::int_constant(self.cx, mask)
+                .is_none_or(|m| *m != num_bigint::BigInt::from(bits - 1))
                 || !matchers::matches(self.cx, count, &[GenericOp::BuiltinCall])
                 || self.gpr_bits(count).ok() != Some(bits)
                 || self.cx.value(count).uses().len() != 1
@@ -489,7 +577,9 @@ impl Selector<'_> {
             self.builtin_state(call)?;
             let block = self.parent(xor);
             let opcode = if bits == 64 { BSR64rr } else { BSR32rr };
-            return Ok(Some(Selected::Value(self.bit_scan_public(block, opcode, source, None)?)));
+            return Ok(Some(Selected::Value(
+                self.bit_scan_public(block, opcode, source, None)?,
+            )));
         }
         Ok(None)
     }

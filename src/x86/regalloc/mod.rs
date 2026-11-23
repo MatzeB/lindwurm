@@ -7,18 +7,18 @@
 pub mod alloc;
 pub mod call_exchange;
 pub mod class_constraints;
+pub mod edges;
 pub mod entry;
 pub mod evex;
 pub mod finish;
-pub mod edges;
 pub mod flow;
 pub mod hooks;
-pub mod support;
 pub mod loop_invariants;
 pub mod nextuse;
 pub mod operation;
 pub mod ordered;
 pub mod prelude;
+pub mod support;
 pub mod trap;
 pub mod vex;
 
@@ -45,7 +45,11 @@ pub fn x86_allocate_registers(
     prelude::widen_sign_extended_arguments(cx, function, &|cx, v| hooks::is_narrow(cx, v));
     let narrow = prelude::narrow_arguments(cx, function, &|cx, f| hooks::narrow_reads(cx, f));
     let whole = hooks::folded_whole_reads(cx, function);
-    let moves = Moves { narrow, whole, slot_classes: HashMap::new() };
+    let moves = Moves {
+        narrow,
+        whole,
+        slot_classes: HashMap::new(),
+    };
     let mut unallocatable_modeled: Vec<Register> = vec![R_RSP];
     if policy.reserve_frame_pointer(cx, function) {
         unallocatable_units.insert(&R_RBP.units());
@@ -67,7 +71,10 @@ pub fn x86_allocate_registers(
     } else {
         CLS_VR128X.members().collect()
     };
-    let banks = vec![PressureBank { registers: gpr }, PressureBank { registers: xmm }];
+    let banks = vec![
+        PressureBank { registers: gpr },
+        PressureBank { registers: xmm },
+    ];
     let cheaper: HashMap<_, _> = prelude::cheaper_registers(policy).into_iter().collect();
     let ctx = RegAllocContext::new(
         liveness,
@@ -84,15 +91,24 @@ pub fn x86_allocate_registers(
     finish::allocate_registers(&mut env)?;
     vex::use_vex_moves(cx, function, policy);
     evex::admit_extended_registers(cx, function, policy);
-    function.properties.insert(FunctionProperty::RegistersAssigned);
+    function
+        .properties
+        .insert(FunctionProperty::RegistersAssigned);
     Ok(())
 }
 
-fn constrain(cx: &mut Context, function: &MIFunction, narrow: &std::collections::HashSet<crate::ir::ValueId>, units: &crate::x86::registers::RegisterUnits) {
+fn constrain(
+    cx: &mut Context,
+    function: &MIFunction,
+    narrow: &std::collections::HashSet<crate::ir::ValueId>,
+    units: &crate::x86::registers::RegisterUnits,
+) {
     class_constraints::constrain_operand_classes(
         cx,
         function,
-        &mut |cx, before, value, class| hooks::make_copy(cx, before, value, narrow.contains(&value), class),
+        &mut |cx, before, value, class| {
+            hooks::make_copy(cx, before, value, narrow.contains(&value), class)
+        },
         &|cx, v| hooks::copy_register_class(cx, v),
         units,
         4,

@@ -44,7 +44,11 @@ fn units(cx: &Context, value: ValueId) -> RegisterUnits {
 }
 
 /// The units live before `operation` given those live after it (`mir/registers.py:step_backward`).
-pub fn step_backward(cx: &Context, operation: OperationId, mut live: RegisterUnits) -> RegisterUnits {
+pub fn step_backward(
+    cx: &Context,
+    operation: OperationId,
+    mut live: RegisterUnits,
+) -> RegisterUnits {
     for &result in cx.operation(operation).results() {
         if let Some(register) = assigned_register(cx, result) {
             live = live.without(&register.units());
@@ -89,7 +93,10 @@ fn register_transfer(cx: &Context, block: BlockId) -> Transfer {
         generated = generated.without(&u);
         preserved = preserved.without(&u);
     }
-    Transfer { generated, preserved }
+    Transfer {
+        generated,
+        preserved,
+    }
 }
 
 fn live_in_units(
@@ -97,7 +104,8 @@ fn live_in_units(
     blocks: &[BlockId],
     transfers: &HashMap<BlockId, Transfer>,
 ) -> HashMap<BlockId, RegisterUnits> {
-    let mut live_in: HashMap<BlockId, RegisterUnits> = blocks.iter().map(|&b| (b, RegisterUnits::EMPTY)).collect();
+    let mut live_in: HashMap<BlockId, RegisterUnits> =
+        blocks.iter().map(|&b| (b, RegisterUnits::EMPTY)).collect();
     let mut pending: VecDeque<BlockId> = blocks.iter().rev().copied().collect();
     let mut queued: HashSet<BlockId> = blocks.iter().copied().collect();
     while let Some(block) = pending.pop_front() {
@@ -139,7 +147,8 @@ fn movable(cx: &Context, block: BlockId) -> bool {
         return false;
     }
     for &operation in moved {
-        if cx.has_trait(operation, &Trait::Unscheduled) || cx.has_trait(operation, &Trait::Clobbers) {
+        if cx.has_trait(operation, &Trait::Unscheduled) || cx.has_trait(operation, &Trait::Clobbers)
+        {
             return false;
         }
         for &operand in cx.operation(operation).operands() {
@@ -148,7 +157,8 @@ fn movable(cx: &Context, block: BlockId) -> bool {
             }
         }
         for &result in cx.operation(operation).results() {
-            if matches!(cx.value(result).ty, Type::State) || assigned_register(cx, result).is_none() {
+            if matches!(cx.value(result).ty, Type::State) || assigned_register(cx, result).is_none()
+            {
                 return false;
             }
         }
@@ -164,8 +174,12 @@ fn insertion_point(
     read: &[ValueId],
     written: RegisterUnits,
 ) -> OperationId {
-    let Some(&first) = cx.operation(branch).operands().first() else { return branch };
-    let Some(producer) = owner_of(cx, value_of_operand(cx, first)) else { return branch };
+    let Some(&first) = cx.operation(branch).operands().first() else {
+        return branch;
+    };
+    let Some(producer) = owner_of(cx, value_of_operand(cx, first)) else {
+        return branch;
+    };
     if cx.operation(producer).block != Some(block) {
         return branch;
     }
@@ -176,10 +190,16 @@ fn insertion_point(
     if between.iter().any(|&op| !cx.has_trait(op, &Trait::NoCode)) {
         return branch;
     }
-    if read.iter().any(|&v| matches!(cx.value(v).owner, ValueProducer::Operation(o) if between.contains(&o))) {
+    if read
+        .iter()
+        .any(|&v| matches!(cx.value(v).owner, ValueProducer::Operation(o) if between.contains(&o)))
+    {
         return branch;
     }
-    if read.iter().any(|v| cx.operation(producer).results().contains(v)) {
+    if read
+        .iter()
+        .any(|v| cx.operation(producer).results().contains(v))
+    {
         return branch;
     }
     for &operand in cx.operation(producer).operands() {
@@ -214,7 +234,13 @@ fn hoist(
             Some(opcode) if opcode.info().control_flow == ControlFlow::Conditional => {}
             _ => continue,
         }
-        let others: Vec<EdgeId> = cx.block(predecessor).outgoing().iter().copied().filter(|&o| o != edge).collect();
+        let others: Vec<EdgeId> = cx
+            .block(predecessor)
+            .outgoing()
+            .iter()
+            .copied()
+            .filter(|&o| o != edge)
+            .collect();
         if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
             continue;
         }
@@ -248,13 +274,22 @@ fn hoist(
             }
         }
         let arguments: Vec<ValueId> = cx.block(block).arguments().to_vec();
-        let edge_values: Vec<ValueId> = cx.edge(edge).operands().iter().map(|&o| value_of_operand(cx, o)).collect();
+        let edge_values: Vec<ValueId> = cx
+            .edge(edge)
+            .operands()
+            .iter()
+            .map(|&o| value_of_operand(cx, o))
+            .collect();
         assert_eq!(arguments.len(), edge_values.len());
         for (&argument, &value) in arguments.iter().zip(&edge_values) {
-            let escapes = cx.value(argument).uses().iter().any(|&u| match cx.operand(u).owner {
-                OperandOwner::Operation(o) => !operations.contains(&o),
-                OperandOwner::Edge(_) => true,
-            });
+            let escapes = cx
+                .value(argument)
+                .uses()
+                .iter()
+                .any(|&u| match cx.operand(u).owner {
+                    OperandOwner::Operation(o) => !operations.contains(&o),
+                    OperandOwner::Edge(_) => true,
+                });
             if escapes {
                 blocked.insert(&units(cx, value));
             }
@@ -263,7 +298,11 @@ fn hoist(
             continue;
         }
 
-        let passed: HashMap<ValueId, ValueId> = arguments.iter().copied().zip(edge_values.iter().copied()).collect();
+        let passed: HashMap<ValueId, ValueId> = arguments
+            .iter()
+            .copied()
+            .zip(edge_values.iter().copied())
+            .collect();
         let mut read: Vec<ValueId> = Vec::new();
         for &operation in &operations {
             for &operand in cx.operation(operation).operands() {
@@ -290,7 +329,12 @@ fn hoist(
                     cx.set_operand(operand, Some(replacement));
                 }
             }
-            let index = cx.block(predecessor).operations().iter().position(|&o| o == before).unwrap();
+            let index = cx
+                .block(predecessor)
+                .operations()
+                .iter()
+                .position(|&o| o == before)
+                .unwrap();
             cx.move_operation(operation, predecessor, index);
         }
         for &argument in arguments.iter().rev() {
@@ -370,7 +414,11 @@ fn merge_duplicates(cx: &mut Context, moves: &[OperationId], blocks: &[BlockId])
 }
 
 fn operand_list(cx: &Context, operation: OperationId) -> Vec<ValueId> {
-    cx.operation(operation).operands().iter().map(|&o| value_of_operand(cx, o)).collect()
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| value_of_operand(cx, o))
+        .collect()
 }
 
 /// `adjacency`: the macro-fusion policy when the CPU fuses (Python's `should_schedule_adjacent`).
@@ -384,10 +432,15 @@ pub fn hoist_edge_moves(
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut transfers: HashMap<BlockId, Transfer> = blocks.iter().map(|&b| (b, register_transfer(cx, b))).collect();
+    let mut transfers: HashMap<BlockId, Transfer> = blocks
+        .iter()
+        .map(|&b| (b, register_transfer(cx, b)))
+        .collect();
     loop {
         let live_in = live_in_units(cx, &blocks, &transfers);
-        let Some(changed) = hoist(cx, &blocks, &frequencies, &live_in, adjacency) else { break };
+        let Some(changed) = hoist(cx, &blocks, &frequencies, &live_in, adjacency) else {
+            break;
+        };
         for block in changed {
             transfers.insert(block, register_transfer(cx, block));
         }

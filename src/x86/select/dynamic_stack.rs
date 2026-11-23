@@ -25,7 +25,10 @@ const STACK_ALIGNMENT: i64 = 16;
 pub type StackAccess = (OperationId, bool);
 
 fn rsp_type() -> Type {
-    Type::Register(FixedRegister { register: Register::by_text_name("rsp").expect("rsp"), subregister: None })
+    Type::Register(FixedRegister {
+        register: Register::by_text_name("rsp").expect("rsp"),
+        subregister: None,
+    })
 }
 
 /// `"stacksave"` or `"stackrestore"` for a call of that intrinsic.
@@ -34,14 +37,17 @@ pub fn stack_intrinsic(cx: &crate::mir::Context, operation: OperationId) -> Opti
         return None;
     }
     let name = matchers::callee_name(cx, operation)?;
-    ["stacksave", "stackrestore"]
-        .into_iter()
-        .find(|intrinsic| name == format!("llvm.{intrinsic}") || name == format!("llvm.{intrinsic}.p0"))
+    ["stacksave", "stackrestore"].into_iter().find(|intrinsic| {
+        name == format!("llvm.{intrinsic}") || name == format!("llvm.{intrinsic}.p0")
+    })
 }
 
 impl Selector<'_> {
     fn entry_stack_pointer(&self) -> ValueId {
-        let index = super::CALLEE_SAVED.iter().position(|n| *n == "rsp").expect("rsp is in the list");
+        let index = super::CALLEE_SAVED
+            .iter()
+            .position(|n| *n == "rsp")
+            .expect("rsp is in the list");
         self.callee_saves[index].entry
     }
 
@@ -67,9 +73,17 @@ impl Selector<'_> {
             let mut base: Option<ValueId> = None;
             let mut saved = false;
             for instruction in self.cx.block(block).operations().to_vec() {
-                if self.cx.opcode(instruction) == GenericOp::Alloca.id() && self.is_dynamic_alloca(instruction) {
-                    let size = matchers::operand_value(self.cx, self.cx.operation(instruction).operands()[0]);
-                    if saved && Some(block) == entry && matchers::int_constant(self.cx, size).is_some() {
+                if self.cx.opcode(instruction) == GenericOp::Alloca.id()
+                    && self.is_dynamic_alloca(instruction)
+                {
+                    let size = matchers::operand_value(
+                        self.cx,
+                        self.cx.operation(instruction).operands()[0],
+                    );
+                    if saved
+                        && Some(block) == entry
+                        && matchers::int_constant(self.cx, size).is_some()
+                    {
                         // An over-aligned static alloca has to outlive any restore, as if it were
                         // in the frame.
                         return Err("An alloca aligned beyond 16 bytes after llvm.stacksave".into());
@@ -106,7 +120,9 @@ impl Selector<'_> {
         alloca: OperationId,
         base: Option<ValueId>,
     ) -> Result<(ValueId, Vec<StackAccess>)> {
-        self.function.properties.insert(FunctionProperty::DynamicStack);
+        self.function
+            .properties
+            .insert(FunctionProperty::DynamicStack);
         let block = self.parent(alloca);
         let mut accesses = Vec::new();
         let base = match base {
@@ -119,29 +135,46 @@ impl Selector<'_> {
         };
         let size = matchers::operand_value(self.cx, self.cx.operation(alloca).operands()[0]);
         let built = if let Some(constant) = matchers::int_constant(self.cx, size).cloned() {
-            let value = i128::try_from(&constant).map_err(|_| "an alloca size that is not an immediate")?;
-            self.build(MachineBuilder::new(SUB64ri32, block).imm("src2", value).reg("src1", Input::Now(base)))?
+            let value =
+                i128::try_from(&constant).map_err(|_| "an alloca size that is not an immediate")?;
+            self.build(
+                MachineBuilder::new(SUB64ri32, block)
+                    .imm("src2", value)
+                    .reg("src1", Input::Now(base)),
+            )?
         } else {
             let size_input = self.input_of(size);
-            self.build(MachineBuilder::new(SUB64rr, block).reg("src1", Input::Now(base)).reg("src2", size_input))?
+            self.build(
+                MachineBuilder::new(SUB64rr, block)
+                    .reg("src1", Input::Now(base))
+                    .reg("src2", size_input),
+            )?
         };
         let mut difference = built.result("dst");
         let GenericProps::Alloca(props) = matchers::generic(self.cx, alloca).clone() else {
             return Err("an alloca without its record".into());
         };
-        let alignment = if props.align != 0 { i64::from(props.align) } else { STACK_ALIGNMENT };
+        let alignment = if props.align != 0 {
+            i64::from(props.align)
+        } else {
+            STACK_ALIGNMENT
+        };
         if alignment > STACK_ALIGNMENT {
             let aligned = self.build(
-                MachineBuilder::new(AND64ri32, block).imm("src2", i128::from(-alignment)).reg("src1", Input::Now(difference)),
+                MachineBuilder::new(AND64ri32, block)
+                    .imm("src2", i128::from(-alignment))
+                    .reg("src1", Input::Now(difference)),
             )?;
             difference = aligned.result("dst");
         }
-        let write = self.build(MachineBuilder::new(MOV64rr, block).reg("src", Input::Now(difference)))?;
+        let write =
+            self.build(MachineBuilder::new(MOV64rr, block).reg("src", Input::Now(difference)))?;
         let stack_pointer = write.result("dst");
         self.cx.set_value_type(stack_pointer, rsp_type());
         accesses.push((write.op, false));
         let pointer = self.register_move(block, MOV64rr, stack_pointer)?;
-        self.stack_state_chains.insert(alloca, vec![write.op, self.owner(pointer)]);
+        self.stack_state_chains
+            .insert(alloca, vec![write.op, self.owner(pointer)]);
         let result = matchers::result_value(self.cx, alloca);
         self.map_value(result, pointer);
         Ok((pointer, accesses))
@@ -149,7 +182,11 @@ impl Selector<'_> {
 
     /// `llvm.stacksave`: `base` if a value equal to RSP is at hand, else a copy of RSP, which takes
     /// the call's state so that the next write of RSP comes after it.
-    fn select_stack_save(&mut self, call: OperationId, base: Option<ValueId>) -> Result<(ValueId, Vec<StackAccess>)> {
+    fn select_stack_save(
+        &mut self,
+        call: OperationId,
+        base: Option<ValueId>,
+    ) -> Result<(ValueId, Vec<StackAccess>)> {
         let result = matchers::result_value(self.cx, call);
         if let Some(base) = base {
             self.stack_state_chains.insert(call, Vec::new());
@@ -167,7 +204,9 @@ impl Selector<'_> {
     /// `llvm.stackrestore`: copy the saved value into RSP, after whatever may still use the memory
     /// it releases.
     fn select_stack_restore(&mut self, call: OperationId) -> Result<Vec<StackAccess>> {
-        self.function.properties.insert(FunctionProperty::DynamicStack);
+        self.function
+            .properties
+            .insert(FunctionProperty::DynamicStack);
         let block = self.parent(call);
         let saved = matchers::call_arguments(self.cx, call)[0];
         let input = self.input_of(saved);
@@ -179,8 +218,13 @@ impl Selector<'_> {
 
     /// The state of a dynamic alloca, stacksave or stackrestore threaded through the operations
     /// selected for it; none if it has none.
-    pub(super) fn thread_stack_state(&mut self, instruction: OperationId) -> Result<Option<Selected>> {
-        let Some(chain) = self.stack_state_chains.get(&instruction).cloned() else { return Ok(None) };
+    pub(super) fn thread_stack_state(
+        &mut self,
+        instruction: OperationId,
+    ) -> Result<Option<Selected>> {
+        let Some(chain) = self.stack_state_chains.get(&instruction).cloned() else {
+            return Ok(None);
+        };
         let Some((&first, rest)) = chain.split_first() else {
             return Ok(Some(self.builtin_state(instruction)?));
         };
@@ -198,25 +242,50 @@ impl Selector<'_> {
     /// Allocate `size` bytes for the stack arguments of `call` in a function with a dynamic stack,
     /// where the arrays start at RSP: a LEA of RSP minus them into RSP, which clobbers no flags.
     /// The new RSP, which addresses the arguments, and the state after it.
-    pub(super) fn select_call_area(&mut self, call: OperationId, size: i64, state: ValueId) -> Result<(ValueId, ValueId)> {
+    pub(super) fn select_call_area(
+        &mut self,
+        call: OperationId,
+        size: i64,
+        state: ValueId,
+    ) -> Result<(ValueId, ValueId)> {
         let rsp = self.entry_stack_pointer();
         let operation = self.adjust_stack_pointer(call, rsp, -size, state)?;
-        self.stack_accesses.insert(call, vec![(operation, true), (operation, false)]);
+        self.stack_accesses
+            .insert(call, vec![(operation, true), (operation, false)]);
         let results = self.cx.operation(operation).results().to_vec();
         Ok((results[0], results[1]))
     }
 
     /// Add the `size` bytes of `select_call_area` back to `stack_pointer` after the call, taking
     /// the call's `state`; the state after it.
-    pub(super) fn release_call_area(&mut self, call: OperationId, stack_pointer: ValueId, size: i64, state: ValueId) -> Result<ValueId> {
+    pub(super) fn release_call_area(
+        &mut self,
+        call: OperationId,
+        stack_pointer: ValueId,
+        size: i64,
+        state: ValueId,
+    ) -> Result<ValueId> {
         let operation = self.adjust_stack_pointer(call, stack_pointer, size, state)?;
-        self.stack_accesses.entry(call).or_default().push((operation, false));
+        self.stack_accesses
+            .entry(call)
+            .or_default()
+            .push((operation, false));
         Ok(self.cx.operation(operation).results()[1])
     }
 
-    fn adjust_stack_pointer(&mut self, call: OperationId, stack_pointer: ValueId, offset: i64, state: ValueId) -> Result<OperationId> {
+    fn adjust_stack_pointer(
+        &mut self,
+        call: OperationId,
+        stack_pointer: ValueId,
+        offset: i64,
+        state: ValueId,
+    ) -> Result<OperationId> {
         let block = self.parent(call);
-        let address = Address { constant: Some(ConstantAddress::offset(offset)), base: Some(Input::Now(stack_pointer)), ..Address::default() };
+        let address = Address {
+            constant: Some(ConstantAddress::offset(offset)),
+            base: Some(Input::Now(stack_pointer)),
+            ..Address::default()
+        };
         let built = self.build(MachineBuilder::new(LEA64r, block).address("src", address))?;
         self.cx.set_value_type(built.result("dst"), rsp_type());
         let operand = add_mi_operand(self.cx, built.op, None, Some(Type::State));
@@ -238,13 +307,21 @@ impl Selector<'_> {
         let entry = self.entry;
         let exit = self.exit;
         let entry_rsp = self.entry_stack_pointer();
-        let index = super::CALLEE_SAVED.iter().position(|n| *n == "rsp").expect("rsp is in the list");
+        let index = super::CALLEE_SAVED
+            .iter()
+            .position(|n| *n == "rsp")
+            .expect("rsp is in the list");
         let exit_rsp = self.callee_saves[index].exit;
         // In program order: calls are selected in the order of the worklist.
         let mut by_block: Vec<(BlockId, Vec<StackAccess>)> = Vec::new();
         for source_block in self.source.blocks(self.cx).to_vec() {
             for instruction in self.cx.block(source_block).operations().to_vec() {
-                for &access in self.stack_accesses.get(&instruction).map(Vec::as_slice).unwrap_or(&[]) {
+                for &access in self
+                    .stack_accesses
+                    .get(&instruction)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[])
+                {
                     let block = self.cx.operation(access.0).block.expect("a placed access");
                     match by_block.iter_mut().find(|(b, _)| *b == block) {
                         Some((_, list)) => list.push(access),
@@ -262,7 +339,13 @@ impl Selector<'_> {
                 construct.write(*block, 0, self.cx.operation(write).results()[0]);
             }
         }
-        let blocks: Vec<BlockId> = self.function.blocks(self.cx).iter().copied().filter(|&b| b != exit).collect();
+        let blocks: Vec<BlockId> = self
+            .function
+            .blocks(self.cx)
+            .iter()
+            .copied()
+            .filter(|&b| b != exit)
+            .collect();
         for &block in &blocks {
             construct.seal_predecessors(self.cx, block);
         }
@@ -281,7 +364,8 @@ impl Selector<'_> {
                 for &edge in &incoming {
                     let source = self.cx.edge(edge).source;
                     let value = construct.read(self.cx, source, 0, rsp_type());
-                    self.cx.add_operand(crate::ir::OperandOwner::Edge(edge), Some(value));
+                    self.cx
+                        .add_operand(crate::ir::OperandOwner::Edge(edge), Some(value));
                 }
                 let values: std::collections::BTreeSet<Option<ValueId>> = incoming
                     .iter()
@@ -302,7 +386,13 @@ impl Selector<'_> {
                 }
             }
         }
-        let number = self.cx.block(exit).arguments().iter().position(|&a| a == exit_rsp).expect("the exit's RSP");
+        let number = self
+            .cx
+            .block(exit)
+            .arguments()
+            .iter()
+            .position(|&a| a == exit_rsp)
+            .expect("the exit's RSP");
         for edge in self.cx.block(exit).incoming().to_vec() {
             let source = self.cx.edge(edge).source;
             let value = construct.read(self.cx, source, 0, rsp_type());

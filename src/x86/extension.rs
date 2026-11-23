@@ -39,9 +39,8 @@ pub fn extension_of(opcode: Opcode) -> Option<(u32, bool, u32)> {
 /// The register forms among them.
 pub fn register_extension_of(opcode: Opcode) -> Option<(u32, bool, u32)> {
     match opcode {
-        MOVZX32rr8 | MOVZX32rr16 | MOVSX32rr8 | MOVSX32rr16 | MOVSX64rr8 | MOVSX64rr16 | MOVSX64rr32 => {
-            extension_of(opcode)
-        }
+        MOVZX32rr8 | MOVZX32rr16 | MOVSX32rr8 | MOVSX32rr16 | MOVSX64rr8 | MOVSX64rr16
+        | MOVSX64rr32 => extension_of(opcode),
         _ => None,
     }
 }
@@ -83,8 +82,15 @@ pub fn opcode_of(cx: &Context, operation: OperationId) -> Option<Opcode> {
 /// The value of the property `field` of an x86 instruction.
 pub fn property<'a>(cx: &'a Context, operation: OperationId, field: &str) -> Option<&'a PropValue> {
     let opcode = opcode_of(cx, operation)?;
-    let position = opcode.info().properties().iter().position(|f| f.name == field)?;
-    cx.operation(operation).properties::<crate::mir::OperationProperties>()?.machine.get(position)
+    let position = opcode
+        .info()
+        .properties()
+        .iter()
+        .position(|f| f.name == field)?;
+    cx.operation(operation)
+        .properties::<crate::mir::OperationProperties>()?
+        .machine
+        .get(position)
 }
 
 pub fn int_property(cx: &Context, operation: OperationId, field: &str) -> Option<i128> {
@@ -95,7 +101,11 @@ pub fn int_property(cx: &Context, operation: OperationId, field: &str) -> Option
 }
 
 /// The address properties of the first address of an instruction.
-pub fn memory_property<'a>(cx: &'a Context, operation: OperationId, field: &str) -> Option<&'a AddressProps> {
+pub fn memory_property<'a>(
+    cx: &'a Context,
+    operation: OperationId,
+    field: &str,
+) -> Option<&'a AddressProps> {
     match property(cx, operation, field)? {
         PropValue::Mem(address) => Some(address),
         _ => None,
@@ -123,15 +133,30 @@ fn writes_32(cx: &Context, result: ValueId) -> bool {
 }
 
 /// The fewest bits a value is zero-extended from within `width`, if any.
-fn zero_bits(cx: &Context, known: &mut KnownExtensions, value: Option<ValueId>, width: u32) -> Option<u32> {
+fn zero_bits(
+    cx: &Context,
+    known: &mut KnownExtensions,
+    value: Option<ValueId>,
+    width: u32,
+) -> Option<u32> {
     let value = value?;
-    known.facts(cx, value).iter().filter(|f| f.kind == Zero && f.width >= width).map(|f| f.bits).min()
+    known
+        .facts(cx, value)
+        .iter()
+        .filter(|f| f.kind == Zero && f.width >= width)
+        .map(|f| f.bits)
+        .min()
 }
 
 /// An operand of the operation that made `result`, if an operation made it.
 fn operand(cx: &Context, result: ValueId, index: i32) -> Option<ValueId> {
-    let ValueProducer::Operation(operation) = cx.value(result).owner else { return None };
-    let slot = *cx.operation(operation).operands().get(usize::try_from(index).ok()?)?;
+    let ValueProducer::Operation(operation) = cx.value(result).owner else {
+        return None;
+    };
+    let slot = *cx
+        .operation(operation)
+        .operands()
+        .get(usize::try_from(index).ok()?)?;
     let value = cx.operand(slot).value?;
     matches!(cx.value(value).owner, ValueProducer::Operation(_)).then_some(value)
 }
@@ -146,15 +171,27 @@ fn scaled_index(address: &AddressProps) -> bool {
         })
 }
 
-pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtensions) -> Vec<Extension> {
-    let ValueProducer::Operation(operation) = cx.value(result).owner else { return Vec::new() };
-    let Some(opcode) = opcode_of(cx, operation) else { return Vec::new() };
+pub fn x86_extension_rule(
+    cx: &Context,
+    result: ValueId,
+    known: &mut KnownExtensions,
+) -> Vec<Extension> {
+    let ValueProducer::Operation(operation) = cx.value(result).owner else {
+        return Vec::new();
+    };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return Vec::new();
+    };
     let mut facts: Vec<Extension> = Vec::new();
     if writes_32(cx, result) {
         facts.push(Extension::new(32, Zero, 64));
     }
     if let Some((read, signed, width)) = extension_of(opcode) {
-        facts.push(Extension::new(read, if signed { Sign } else { Zero }, width));
+        facts.push(Extension::new(
+            read,
+            if signed { Sign } else { Zero },
+            width,
+        ));
     }
     let first_result = cx.operation(operation).results().first() == Some(&result);
     if let Some((read, signed, width)) = register_extension_of(opcode) {
@@ -163,7 +200,10 @@ pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtens
             let kind = if signed { Sign } else { Zero };
             for fact in known.facts(cx, source) {
                 // A fact within the bits read survives the extension.
-                if fact.bits < read && fact.width >= read && (fact.kind == kind || (signed && fact.kind == Zero)) {
+                if fact.bits < read
+                    && fact.width >= read
+                    && (fact.kind == kind || (signed && fact.kind == Zero))
+                {
                     facts.push(Extension::new(fact.bits, fact.kind, width));
                 }
             }
@@ -174,7 +214,11 @@ pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtens
         let first = zero_bits(cx, known, operand(cx, result, 0), width);
         let second = zero_bits(cx, known, operand(cx, result, 1), width);
         if conjunction && (first.is_some() || second.is_some()) {
-            facts.push(Extension::new(first.into_iter().chain(second).min().expect("one"), Zero, 64));
+            facts.push(Extension::new(
+                first.into_iter().chain(second).min().expect("one"),
+                Zero,
+                64,
+            ));
         } else if !conjunction && let (Some(first), Some(second)) = (first, second) {
             facts.push(Extension::new(first.max(second), Zero, 64));
         }
@@ -190,7 +234,9 @@ pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtens
         }
     } else if matches!(opcode, SHR32ri | SHR64ri) && first_result {
         let width = if opcode == SHR32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2").unwrap_or(0).rem_euclid(i128::from(width))) as u32;
+        let count = (int_property(cx, operation, "src2")
+            .unwrap_or(0)
+            .rem_euclid(i128::from(width))) as u32;
         let mut bits = zero_bits(cx, known, operand(cx, result, 0), width);
         if let Some(b) = bits {
             bits = Some(b.saturating_sub(count));
@@ -205,7 +251,9 @@ pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtens
         }
     } else if matches!(opcode, SHL32ri | SHL64ri) && first_result {
         let width = if opcode == SHL32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2").unwrap_or(0).rem_euclid(i128::from(width))) as u32;
+        let count = (int_property(cx, operation, "src2")
+            .unwrap_or(0)
+            .rem_euclid(i128::from(width))) as u32;
         if let Some(b) = zero_bits(cx, known, operand(cx, result, 0), width)
             && b + count < width
         {
@@ -227,7 +275,9 @@ pub fn x86_extension_rule(cx: &Context, result: ValueId, known: &mut KnownExtens
         facts.push(Extension::new(bits, Zero, 64));
     } else if matches!(opcode, SAR32ri | SAR64ri) && first_result {
         let width = if opcode == SAR32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2").unwrap_or(0).rem_euclid(i128::from(width))) as u32;
+        let count = (int_property(cx, operation, "src2")
+            .unwrap_or(0)
+            .rem_euclid(i128::from(width))) as u32;
         if count != 0 {
             facts.push(Extension::new(width - count, Sign, width));
         }

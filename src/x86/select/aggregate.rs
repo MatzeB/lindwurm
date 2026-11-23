@@ -11,7 +11,14 @@ use crate::x86::registers::{CLS_GR64, CLS_VR128};
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
     fn undef_part(&mut self, member: &LlvmType) -> ValueId {
-        let class = if matches!(member, LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }) { CLS_VR128 } else { CLS_GR64 };
+        let class = if matches!(
+            member,
+            LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }
+        ) {
+            CLS_VR128
+        } else {
+            CLS_GR64
+        };
         self.undef_value(class)
     }
 
@@ -36,11 +43,16 @@ impl Selector<'_> {
             return Ok(known.clone());
         }
         let ty = matchers::value_type(self.cx, source_value);
-        let members = scalar_parts(&ty).ok_or_else(|| format!("Not a struct of scalars: {ty:?}"))?;
+        let members =
+            scalar_parts(&ty).ok_or_else(|| format!("Not a struct of scalars: {ty:?}"))?;
         let parts;
         if matchers::matches(self.cx, source_value, &[GenericOp::LandingPad]) {
             let landing_pad = matchers::defining_op(self.cx, source_value).expect("a landing pad");
-            let parent = self.cx.operation(landing_pad).block.expect("a placed landing pad");
+            let parent = self
+                .cx
+                .operation(landing_pad)
+                .block
+                .expect("a placed landing pad");
             parts = self.landing_block_arguments(parent)?;
         } else if let crate::ir::ValueProducer::Block(parent) = self.cx.value(source_value).owner {
             self.add_block_arguments(parent)?;
@@ -59,7 +71,10 @@ impl Selector<'_> {
             let join = matchers::defining_op(self.cx, source_value).expect("a join");
             let mut selected = Vec::new();
             for operand in matchers::data_inputs(self.cx, join) {
-                selected.push(self.select_value_now(operand)?.ok_or("cannot select a limb now")?);
+                selected.push(
+                    self.select_value_now(operand)?
+                        .ok_or("cannot select a limb now")?,
+                );
             }
             parts = selected;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::InsertValue]) {
@@ -72,8 +87,12 @@ impl Selector<'_> {
                 return Err("insertvalue of a nested struct".into());
             }
             let mut replaced = self.aggregate_parts(inputs[0])?;
-            let value = self.select_value_now(inputs[1])?.ok_or("cannot select the member")?;
-            *replaced.get_mut(indices.indices[0] as usize).ok_or("an index out of range")? = value;
+            let value = self
+                .select_value_now(inputs[1])?
+                .ok_or("cannot select the member")?;
+            *replaced
+                .get_mut(indices.indices[0] as usize)
+                .ok_or("an index out of range")? = value;
             parts = replaced;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::Call]) {
             let call = matchers::defining_op(self.cx, source_value).expect("a call");
@@ -132,7 +151,10 @@ impl Selector<'_> {
             return Err("extractvalue of a nested struct".into());
         }
         let parts = self.aggregate_parts(aggregate)?;
-        let part = parts.get(indices.indices[0] as usize).copied().ok_or("an index out of range")?;
+        let part = parts
+            .get(indices.indices[0] as usize)
+            .copied()
+            .ok_or("an index out of range")?;
         Ok(Selected::Value(part))
     }
 

@@ -12,7 +12,8 @@ use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::features::{
-    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureFMA, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX,
+    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureFMA, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
+    FeatureVLX,
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
@@ -74,7 +75,6 @@ const PACKED_MEMORY_FORMS: &[(&str, &str)] = &[
     ("XORPSrr", "XORPSrm"),
 ];
 
-
 /// 256-bit forms whose names do not follow from the 128-bit ones.
 const YMM_FORMS: &[(&str, &str)] = &[
     ("PBLENDVBrr0", "VPBLENDVBYrrr"),
@@ -108,12 +108,17 @@ const YMM_FORMS: &[(&str, &str)] = &[
 /// operand kinds.
 pub fn ymm_form(opcode: Opcode) -> Result<Opcode> {
     if let Some((_, wide)) = YMM_FORMS.iter().find(|(from, _)| *from == opcode.name()) {
-        return Opcode::by_name(wide).ok_or_else(|| format!("No 256-bit form of {}", opcode.name()));
+        return Opcode::by_name(wide)
+            .ok_or_else(|| format!("No 256-bit form of {}", opcode.name()));
     }
     let name = opcode.name();
     let stem = name.trim_end_matches(['r', 'm', 'i']);
     let form = &name[stem.len()..];
-    let stem = if stem.starts_with('V') { stem.to_string() } else { format!("V{stem}") };
+    let stem = if stem.starts_with('V') {
+        stem.to_string()
+    } else {
+        format!("V{stem}")
+    };
     let wide = format!("{stem}Y{form}");
     Opcode::by_name(&wide).ok_or_else(|| format!("No 256-bit form of {name}"))
 }
@@ -121,7 +126,11 @@ pub fn ymm_form(opcode: Opcode) -> Result<Opcode> {
 /// The lane count and element of a fixed vector type.
 pub fn vector_shape(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
     match ty {
-        LlvmType::Vector { count, scalable: false, element } => Some((*count, element)),
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element,
+        } => Some((*count, element)),
         _ => None,
     }
 }
@@ -154,10 +163,19 @@ impl Selector<'_> {
     pub fn is_ymm_operation(&self, operation: OperationId) -> bool {
         let operands = self.cx.operation(operation).operands();
         let mut values: Vec<ValueId> = self.cx.operation(operation).results().to_vec();
-        let shuffle = GenericOp::from_id(self.cx.opcode(operation)) == Some(GenericOp::ShuffleVector);
+        let shuffle =
+            GenericOp::from_id(self.cx.opcode(operation)) == Some(GenericOp::ShuffleVector);
         // The lane indices of a shuffle are no vector data.
-        let count = if shuffle { operands.len().min(2) } else { operands.len() };
-        values.extend(operands[..count].iter().filter_map(|&o| self.cx.operand(o).value));
+        let count = if shuffle {
+            operands.len().min(2)
+        } else {
+            operands.len()
+        };
+        values.extend(
+            operands[..count]
+                .iter()
+                .filter_map(|&o| self.cx.operand(o).value),
+        );
         values.into_iter().any(|value| {
             if self.cx.value(value).ty == Type::State {
                 return false;
@@ -175,11 +193,19 @@ impl Selector<'_> {
 
     /// `opcode`, or its 256-bit form while selecting 256-bit vectors.
     pub fn form(&self, opcode: Opcode) -> Result<Opcode> {
-        if self.ymm { ymm_form(opcode) } else { Ok(opcode) }
+        if self.ymm {
+            ymm_form(opcode)
+        } else {
+            Ok(opcode)
+        }
     }
 
     pub(super) fn vector_input(&self, value: ValueId) -> Input {
-        if self.is_selected(value) { Input::Now(value) } else { Input::Later(value) }
+        if self.is_selected(value) {
+            Input::Now(value)
+        } else {
+            Input::Later(value)
+        }
     }
 
     /// A vector instruction of two register operands.
@@ -192,7 +218,11 @@ impl Selector<'_> {
     ) -> Result<ValueId> {
         let opcode = self.form(opcode)?;
         let (first, second) = (self.vector_input(a), self.vector_input(b));
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", first)
+                .reg("src2", second),
+        )?;
         Ok(built.result("dst"))
     }
 
@@ -200,14 +230,22 @@ impl Selector<'_> {
 
     /// 128 bits, in both halves of a YMM register when selecting 256-bit vectors.
     pub fn bits128(&mut self, bits: u128) -> Result<ValueId> {
-        if self.ymm { self.constant_bits(bits, bits, 256) } else { self.constant_bits(bits, 0, 128) }
+        if self.ymm {
+            self.constant_bits(bits, bits, 256)
+        } else {
+            self.constant_bits(bits, 0, 128)
+        }
     }
 
     /// Lanes of `width` bits of a whole vector register, 128 or 256 bits as `ymm` says.
     fn lane_constant(&mut self, lanes: &[u128], width: u32) -> Result<ValueId> {
         let mut words = [0u128; 2];
         for (lane, value) in lanes.iter().enumerate() {
-            let mask = if width == 128 { u128::MAX } else { (1u128 << width) - 1 };
+            let mask = if width == 128 {
+                u128::MAX
+            } else {
+                (1u128 << width) - 1
+            };
             let at = lane as u32 * width;
             words[(at / 128) as usize] |= (value & mask) << (at % 128);
         }
@@ -234,24 +272,42 @@ impl Selector<'_> {
         let opcode = self.form(opcode)?;
         let (first, second) = (self.vector_input(a), self.vector_input(b));
         let built = self.build(
-            MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second).imm("src3", immediate),
+            MachineBuilder::new(opcode, block)
+                .reg("src1", first)
+                .reg("src2", second)
+                .imm("src3", immediate),
         )?;
         Ok(built.result("dst"))
     }
 
     /// `value` in every `lane`-bit lane of a 128-bit register.
     fn splat(&mut self, value: i128, lane: u32) -> Result<ValueId> {
-        let mask = if lane == 128 { u128::MAX } else { (1u128 << lane) - 1 };
-        let bits = (0..128 / lane).fold(0u128, |bits, i| bits | ((value as u128 & mask) << (lane * i)));
+        let mask = if lane == 128 {
+            u128::MAX
+        } else {
+            (1u128 << lane) - 1
+        };
+        let bits = (0..128 / lane).fold(0u128, |bits, i| {
+            bits | ((value as u128 & mask) << (lane * i))
+        });
         self.bits128(bits)
     }
 
     /// Conversions between floating-point and integer lanes, and between float and double.
-    fn vector_fp_conversion(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
+    fn vector_fp_conversion(
+        &mut self,
+        instruction: OperationId,
+        op: GenericOp,
+    ) -> Result<Selected> {
         let source = matchers::data_inputs(self.cx, instruction)[0];
         let result = matchers::result_value(self.cx, instruction);
-        let (ty, source_type) = (matchers::value_type(self.cx, result), matchers::value_type(self.cx, source));
-        let (Some((count, dst)), Some((source_count, src))) = (vector_shape(&ty), vector_shape(&source_type)) else {
+        let (ty, source_type) = (
+            matchers::value_type(self.cx, result),
+            matchers::value_type(self.cx, source),
+        );
+        let (Some((count, dst)), Some((source_count, src))) =
+            (vector_shape(&ty), vector_shape(&source_type))
+        else {
             return Err("X86 vector conversion requires matching lane counts".into());
         };
         if count != source_count {
@@ -273,7 +329,11 @@ impl Selector<'_> {
             if src != LlvmType::Integer(32) || !matches!(dst, LlvmType::Float | LlvmType::Double) {
                 return Err("X86 vector integer-to-float conversion requires i32 lanes".into());
             }
-            let convert = self.form(if dst == LlvmType::Float { CVTDQ2PSrr } else { CVTDQ2PDrr })?;
+            let convert = self.form(if dst == LlvmType::Float {
+                CVTDQ2PSrr
+            } else {
+                CVTDQ2PDrr
+            })?;
             let nneg = crate::mir::generic::Flags::keyword_bit("nneg").expect("nneg");
             let flagged = matches!(matchers::generic(self.cx, instruction), crate::mir::GenericProps::Cast(c) if c.flags.contains(nneg));
             if op == GenericOp::Sitofp || flagged {
@@ -288,19 +348,34 @@ impl Selector<'_> {
             } else {
                 // Both halves convert exactly, as does high*2^16. Only the final addition rounds.
                 high = self.vector_unary(block, PSRLDri, "src1", source, Some(16))?;
-                let mask = self.bits128(0xFFFF * (0..4).fold(0u128, |bits, i| bits | 1u128 << (i * 32)))?;
+                let mask =
+                    self.bits128(0xFFFF * (0..4).fold(0u128, |bits, i| bits | 1u128 << (i * 32)))?;
                 low = self.vector_binary(block, ANDPSrr, source, mask)?;
                 scale_bits = 0x4780_0000u128;
             }
             let high = self.register_move(block, convert, high)?;
             let low = self.register_move(block, convert, low)?;
             let width = element_bits(&dst)?;
-            let scale_total = (0..count as u32).fold(0u128, |bits, i| bits | scale_bits << ((i * width) % 128));
+            let scale_total =
+                (0..count as u32).fold(0u128, |bits, i| bits | scale_bits << ((i * width) % 128));
             let scale = self.bits128(scale_total)?;
-            let high = self.vector_binary(block, if dst == LlvmType::Float { MULPSrr } else { MULPDrr }, high, scale)?;
+            let high = self.vector_binary(
+                block,
+                if dst == LlvmType::Float {
+                    MULPSrr
+                } else {
+                    MULPDrr
+                },
+                high,
+                scale,
+            )?;
             return Ok(Selected::Value(self.vector_binary(
                 block,
-                if dst == LlvmType::Float { ADDPSrr } else { ADDPDrr },
+                if dst == LlvmType::Float {
+                    ADDPSrr
+                } else {
+                    ADDPDrr
+                },
                 low,
                 high,
             )?));
@@ -310,12 +385,20 @@ impl Selector<'_> {
                 return Err("X86 vector float-to-integer conversion requires i32 lanes".into());
             }
             if op == GenericOp::Fptosi {
-                let opcode = self.form(if src == LlvmType::Float { CVTTPS2DQrr } else { CVTTPD2DQrr })?;
+                let opcode = self.form(if src == LlvmType::Float {
+                    CVTTPS2DQrr
+                } else {
+                    CVTTPD2DQrr
+                })?;
                 return Ok(Selected::Value(self.register_move(block, opcode, source)?));
             }
             // A valid u32 result fits signed i64. SSE2 only has scalar conversion to i64, so
             // extract lanes and repack their low dwords.
-            let convert = if src == LlvmType::Float { CVTTSS2SI64rr } else { CVTTSD2SI64rr };
+            let convert = if src == LlvmType::Float {
+                CVTTSS2SI64rr
+            } else {
+                CVTTSD2SI64rr
+            };
             let mut result = self.bits128(0)?;
             for i in 0..count as u32 {
                 let lane = self.shift_bytes(block, source, i * element_bits(&src)? / 8, false)?;
@@ -350,11 +433,22 @@ impl Selector<'_> {
 
     /// `value` with each lane's sign bit flipped, so that a signed compare orders it as unsigned;
     /// a constant flips at compile time.
-    fn flip_sign(&mut self, block: crate::ir::BlockId, value: ValueId, width: u32, lanes: u64) -> Result<ValueId> {
+    fn flip_sign(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        width: u32,
+        lanes: u64,
+    ) -> Result<ValueId> {
         let sign = 1u128 << (width - 1);
-        if matchers::matches(self.cx, value, &[GenericOp::Constant]) && !matchers::is_zeroinitializer(self.cx, value) {
+        if matchers::matches(self.cx, value, &[GenericOp::Constant])
+            && !matchers::is_zeroinitializer(self.cx, value)
+        {
             if let Some(found) = matchers::int_lanes(self.cx, value) {
-                if found.iter().all(|l| matches!(l, matchers::IntLane::Value(_))) {
+                if found
+                    .iter()
+                    .all(|l| matches!(l, matchers::IntLane::Value(_)))
+                {
                     let flipped: Vec<u128> = found
                         .iter()
                         .map(|l| match l {
@@ -395,7 +489,11 @@ impl Selector<'_> {
                 };
                 let first = self.float_compare(block, first, a, b, width)?;
                 let second = self.float_compare(block, second, a, b, width)?;
-                let combine = if predicate == Predicate::Ueq { ORPSrr } else { ANDPSrr };
+                let combine = if predicate == Predicate::Ueq {
+                    ORPSrr
+                } else {
+                    ANDPSrr
+                };
                 return self.vector_binary(block, combine, first, second);
             }
             _ => {}
@@ -418,7 +516,12 @@ impl Selector<'_> {
         let (a, b) = if swap { (b, a) } else { (a, b) };
         let opcode = self.form(opcode)?;
         let (a, b) = (self.vector_input(a), self.vector_input(b));
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).imm("cc", code))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", a)
+                .reg("src2", b)
+                .imm("cc", code),
+        )?;
         Ok(built.result("dst"))
     }
 
@@ -439,7 +542,10 @@ impl Selector<'_> {
         if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp) {
             return self.float_compare(block, predicate, a, b, width);
         }
-        let index = [8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?;
+        let index = [8, 16, 32, 64]
+            .iter()
+            .position(|&w| w == width)
+            .ok_or("lane width")?;
         let equal = [PCMPEQBrr, PCMPEQWrr, PCMPEQDrr, PCMPEQQrr][index];
         let greater = [PCMPGTBrr, PCMPGTWrr, PCMPGTDrr, PCMPGTQrr][index];
         if matches!(predicate, Predicate::Eq | Predicate::Ne) {
@@ -447,9 +553,16 @@ impl Selector<'_> {
                 Some(Selected::Value(mask)) => mask,
                 _ => self.vector_binary(block, equal, a, b)?,
             };
-            return if predicate == Predicate::Eq { Ok(mask) } else { self.vector_not(block, mask) };
+            return if predicate == Predicate::Eq {
+                Ok(mask)
+            } else {
+                self.vector_not(block, mask)
+            };
         }
-        if matches!(predicate, Predicate::Ugt | Predicate::Uge | Predicate::Ult | Predicate::Ule) {
+        if matches!(
+            predicate,
+            Predicate::Ugt | Predicate::Uge | Predicate::Ult | Predicate::Ule
+        ) {
             a = self.flip_sign(block, a, width, count)?;
             b = self.flip_sign(block, b, width, count)?;
         }
@@ -468,7 +581,11 @@ impl Selector<'_> {
             Some(Selected::Value(mask)) => mask,
             _ => self.vector_binary(block, greater, a, b)?,
         };
-        if negate { self.vector_not(block, mask) } else { Ok(mask) }
+        if negate {
+            self.vector_not(block, mask)
+        } else {
+            Ok(mask)
+        }
     }
 
     /// Whether the lanes of the mask that are defined all come from one place.
@@ -504,38 +621,70 @@ impl Selector<'_> {
             coarse *= 2;
         }
         let per_group = coarse / width;
-        let groups: Vec<bool> = taken.chunks(per_group).map(|c| c.iter().flatten().any(|&t| t)).collect();
+        let groups: Vec<bool> = taken
+            .chunks(per_group)
+            .map(|c| c.iter().flatten().any(|&t| t))
+            .collect();
         let floating = matches!(element, LlvmType::Float | LlvmType::Double);
         let features = &self.policy.features;
-        let (avx2, sse41, ssse3) =
-            (features.contains(FeatureAVX2), features.contains(FeatureSSE41), features.contains(FeatureSSSE3));
+        let (avx2, sse41, ssse3) = (
+            features.contains(FeatureAVX2),
+            features.contains(FeatureSSE41),
+            features.contains(FeatureSSSE3),
+        );
         if coarse >= 32 && avx2 && !floating {
             let per = coarse / 32;
-            let immediate: i128 =
-                groups.iter().enumerate().filter(|(_, t)| **t).map(|(i, _)| ((1i128 << per) - 1) << (i * per)).sum();
-            return Ok(Some(self.vector_binary_imm(block, VPBLENDDrri, a, b, immediate)?));
+            let immediate: i128 = groups
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| **t)
+                .map(|(i, _)| ((1i128 << per) - 1) << (i * per))
+                .sum();
+            return Ok(Some(self.vector_binary_imm(
+                block,
+                VPBLENDDrri,
+                a,
+                b,
+                immediate,
+            )?));
         }
         if coarse >= 16 && sse41 {
             let (opcode, immediate) = if floating {
                 (
                     if width == 32 { BLENDPSrri } else { BLENDPDrri },
-                    taken.iter().enumerate().filter(|(_, t)| **t == Some(true)).map(|(i, _)| 1i128 << i).sum(),
+                    taken
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| **t == Some(true))
+                        .map(|(i, _)| 1i128 << i)
+                        .sum(),
                 )
             } else {
                 let per = coarse / 16;
                 (
                     PBLENDWrri,
-                    groups.iter().enumerate().filter(|(_, t)| **t).map(|(i, _)| ((1i128 << per) - 1) << (i * per)).sum(),
+                    groups
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| **t)
+                        .map(|(i, _)| ((1i128 << per) - 1) << (i * per))
+                        .sum(),
                 )
             };
-            return Ok(Some(self.vector_binary_imm(block, opcode, a, b, immediate)?));
+            return Ok(Some(
+                self.vector_binary_imm(block, opcode, a, b, immediate)?,
+            ));
         }
         if single || (coarse == 8 && ssse3) {
             return Ok(None);
         }
         let lane_mask = (1u128 << width) - 1;
-        let select: u128 =
-            taken.iter().enumerate().filter(|(_, t)| **t == Some(true)).map(|(i, _)| lane_mask << (i * width)).sum();
+        let select: u128 = taken
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| **t == Some(true))
+            .map(|(i, _)| lane_mask << (i * width))
+            .sum();
         let select_value = self.bits128(select)?;
         let kept = self.vector_binary(block, ANDNPSrr, select_value, a)?;
         let select_value = self.bits128(select)?;
@@ -553,10 +702,17 @@ impl Selector<'_> {
     ) -> Result<Option<ValueId>> {
         let halves: Vec<Vec<(ValueId, usize)>> = [0usize, 2]
             .iter()
-            .map(|&half| [half, half + 1].iter().filter(|&&i| mask[i].is_some()).map(|&i| choices[i]).collect())
+            .map(|&half| {
+                [half, half + 1]
+                    .iter()
+                    .filter(|&&i| mask[i].is_some())
+                    .map(|&i| choices[i])
+                    .collect()
+            })
             .collect();
-        let mixed: Vec<usize> =
-            (0..2).filter(|&h| halves[h].len() == 2 && halves[h][0].0 != halves[h][1].0).collect();
+        let mixed: Vec<usize> = (0..2)
+            .filter(|&h| halves[h].len() == 2 && halves[h][0].0 != halves[h][1].0)
+            .collect();
         if mixed.len() != 1 {
             return Ok(None);
         }
@@ -568,15 +724,35 @@ impl Selector<'_> {
             return Ok(None);
         }
         let ((first, i), (second, j)) = (halves[mixed_half][0], halves[mixed_half][1]);
-        let temporary = self.vector_binary_imm(block, SHUFPSrri, first, second, (i | i << 2 | j << 4 | j << 6) as i128)?;
+        let temporary = self.vector_binary_imm(
+            block,
+            SHUFPSrri,
+            first,
+            second,
+            (i | i << 2 | j << 4 | j << 6) as i128,
+        )?;
         let source = other.first().map_or(first, |c| c.0);
-        let picks: Vec<usize> = (0..4).map(|k| if mask[k].is_some() { choices[k].1 } else { 0 }).collect();
+        let picks: Vec<usize> = (0..4)
+            .map(|k| if mask[k].is_some() { choices[k].1 } else { 0 })
+            .collect();
         if mixed_half == 1 {
             let immediate = picks[0] | picks[1] << 2 | 2 << 6;
-            return Ok(Some(self.vector_binary_imm(block, SHUFPSrri, source, temporary, immediate as i128)?));
+            return Ok(Some(self.vector_binary_imm(
+                block,
+                SHUFPSrri,
+                source,
+                temporary,
+                immediate as i128,
+            )?));
         }
         let immediate = 2 << 2 | picks[2] << 4 | picks[3] << 6;
-        Ok(Some(self.vector_binary_imm(block, SHUFPSrri, temporary, source, immediate as i128)?))
+        Ok(Some(self.vector_binary_imm(
+            block,
+            SHUFPSrri,
+            temporary,
+            source,
+            immediate as i128,
+        )?))
     }
 
     /// Shuffle a scalar word and zero lanes directly from MOVD. MOVD can leave garbage in word 1
@@ -595,15 +771,30 @@ impl Selector<'_> {
         if matchers::int_constant(self.cx, index).is_none_or(|i| *i != 0.into())
             || !self.zero_other_lanes(seed)
             || matchers::data_uses(self.cx, source).len() != 1
-            || mask.iter().enumerate().any(|(i, lane)| lane.is_some() && i >= 4 && choices[i].1 == 0)
+            || mask
+                .iter()
+                .enumerate()
+                .any(|(i, lane)| lane.is_some() && i >= 4 && choices[i].1 == 0)
         {
             return Ok(None);
         }
         let value = self.register_move(block, MOVDI2PDIrr, scalar)?;
         let immediate: usize = (0..4)
-            .map(|i| (if i < mask.len() && mask[i].is_some() && choices[i].1 == 0 { 0 } else { 2 }) << (2 * i))
+            .map(|i| {
+                (if i < mask.len() && mask[i].is_some() && choices[i].1 == 0 {
+                    0
+                } else {
+                    2
+                }) << (2 * i)
+            })
             .sum();
-        Ok(Some(self.vector_unary(block, PSHUFLWri, "src1", value, Some(immediate as i128))?))
+        Ok(Some(self.vector_unary(
+            block,
+            PSHUFLWri,
+            "src1",
+            value,
+            Some(immediate as i128),
+        )?))
     }
 
     /// Permute one four-word half, retaining every defined lane of the other.
@@ -613,8 +804,12 @@ impl Selector<'_> {
         mask: &[Option<usize>],
         choices: &[(ValueId, usize)],
     ) -> Result<Option<ValueId>> {
-        let defined: Vec<(usize, (ValueId, usize))> =
-            mask.iter().enumerate().filter(|(_, l)| l.is_some()).map(|(i, _)| (i, choices[i])).collect();
+        let defined: Vec<(usize, (ValueId, usize))> = mask
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.is_some())
+            .map(|(i, _)| (i, choices[i]))
+            .collect();
         if defined.is_empty() || mask.len() > 8 {
             return Ok(None);
         }
@@ -632,17 +827,31 @@ impl Selector<'_> {
                 continue;
             }
             let fits = defined.iter().all(|&(i, (_, lane))| {
-                if (start..start + 4).contains(&i) { (start..start + 4).contains(&lane) } else { lane == i }
+                if (start..start + 4).contains(&i) {
+                    (start..start + 4).contains(&lane)
+                } else {
+                    lane == i
+                }
             });
             if !fits {
                 continue;
             }
             let immediate: usize = (start..start + 4)
                 .map(|i| {
-                    (if i < mask.len() && mask[i].is_some() { choices[i].1 - start } else { i - start }) << (2 * (i - start))
+                    (if i < mask.len() && mask[i].is_some() {
+                        choices[i].1 - start
+                    } else {
+                        i - start
+                    }) << (2 * (i - start))
                 })
                 .sum();
-            return Ok(Some(self.vector_unary(block, opcode, "src1", source, Some(immediate as i128))?));
+            return Ok(Some(self.vector_unary(
+                block,
+                opcode,
+                "src1",
+                source,
+                Some(immediate as i128),
+            )?));
         }
         Ok(None)
     }
@@ -667,7 +876,10 @@ impl Selector<'_> {
             if mask[i].is_none() {
                 continue;
             }
-            let entry = picks.iter_mut().find(|(s, _)| *s == source).expect("a source");
+            let entry = picks
+                .iter_mut()
+                .find(|(s, _)| *s == source)
+                .expect("a source");
             for k in 0..size {
                 entry.1[i * size + k] = (lane * size + k) as u8;
             }
@@ -677,7 +889,10 @@ impl Selector<'_> {
             if selection.iter().all(|&byte| byte == 0x80) {
                 continue;
             }
-            let bits = selection.iter().enumerate().fold(0u128, |bits, (i, &byte)| bits | u128::from(byte) << (8 * i));
+            let bits = selection
+                .iter()
+                .enumerate()
+                .fold(0u128, |bits, (i, &byte)| bits | u128::from(byte) << (8 * i));
             let constant = self.bits128(bits)?;
             let part = self.vector_binary(block, PSHUFBrr, source, constant)?;
             result = Some(match result {
@@ -706,7 +921,8 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, shuffle);
         let mask = matchers::vector_mask(self.cx, result)?;
         if !matchers::is_undef_or_poison(self.cx, vector)
-            || !matchers::int_constant(self.cx, position).is_some_and(|c| *c == num_bigint::BigInt::from(0))
+            || !matchers::int_constant(self.cx, position)
+                .is_some_and(|c| *c == num_bigint::BigInt::from(0))
             || !mask.iter().any(|&l| l == Some(0))
             || mask.iter().any(|&l| !matches!(l, Some(0) | None))
             || !matchers::matches(self.cx, scalar, &[GenericOp::Load])
@@ -729,13 +945,18 @@ impl Selector<'_> {
         }
         let mut splats: Vec<OperationId> = Vec::new();
         for &use_ in self.cx.value(result).uses() {
-            let crate::ir::OperandOwner::Operation(insert) = self.cx.operand(use_).owner else { continue };
+            let crate::ir::OperandOwner::Operation(insert) = self.cx.operand(use_).owner else {
+                continue;
+            };
             if GenericOp::from_id(self.cx.opcode(insert)) != Some(GenericOp::InsertElement) {
                 continue;
             }
             let inserted = matchers::result_value(self.cx, insert);
             for &reader in self.cx.value(inserted).uses() {
-                let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner else { continue };
+                let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner
+                else {
+                    continue;
+                };
                 if self.splat_load(shuffle) != Some(load) {
                     continue;
                 }
@@ -744,9 +965,15 @@ impl Selector<'_> {
                     continue;
                 }
                 let result_type = matchers::value_type(self.cx, shuffled);
-                let Ok(bits) = vector_bits(&result_type) else { continue };
-                let Some((_, lane)) = vector_shape(&result_type) else { continue };
-                let Ok(lane_bits) = element_bits(lane) else { continue };
+                let Ok(bits) = vector_bits(&result_type) else {
+                    continue;
+                };
+                let Some((_, lane)) = vector_shape(&result_type) else {
+                    continue;
+                };
+                let Ok(lane_bits) = element_bits(lane) else {
+                    continue;
+                };
                 if bits <= lane_bits || !matches!(bits, 64 | 128 | 256) {
                     continue;
                 }
@@ -763,11 +990,20 @@ impl Selector<'_> {
         }
         let wide_here = splats.iter().any(|&s| {
             self.cx.operation(s).block == self.cx.operation(load).block
-                && vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).ok() == Some(256)
+                && vector_bits(&matchers::value_type(
+                    self.cx,
+                    matchers::result_value(self.cx, s),
+                ))
+                .ok()
+                    == Some(256)
         });
         if !wide_here {
             splats.retain(|&s| {
-                vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).is_ok_and(|b| b <= 128)
+                vector_bits(&matchers::value_type(
+                    self.cx,
+                    matchers::result_value(self.cx, s),
+                ))
+                .is_ok_and(|b| b <= 128)
             });
         }
         splats
@@ -784,9 +1020,15 @@ impl Selector<'_> {
             return Ok(None);
         }
         let wide = splats.iter().any(|&s| {
-            vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).ok() == Some(256)
+            vector_bits(&matchers::value_type(
+                self.cx,
+                matchers::result_value(self.cx, s),
+            ))
+            .ok()
+                == Some(256)
         });
-        let double = matchers::value_type(self.cx, matchers::result_value(self.cx, load)) == LlvmType::Double;
+        let double = matchers::value_type(self.cx, matchers::result_value(self.cx, load))
+            == LlvmType::Double;
         let opcode = match (wide, double) {
             (true, true) => VBROADCASTSDYrm,
             (true, false) => VBROADCASTSSYrm,
@@ -798,8 +1040,15 @@ impl Selector<'_> {
         let builder = MachineBuilder::new(opcode, block).state(Input::Later(state_input));
         let builder = self.with_address(builder, "src", address, false)?;
         let built = self.build(builder)?;
-        let (state, value) = (built.state().expect("the load's state"), built.result("dst"));
-        let low = if wide { self.extract_half(block, value, false)? } else { value };
+        let (state, value) = (
+            built.state().expect("the load's state"),
+            built.result("dst"),
+        );
+        let low = if wide {
+            self.extract_half(block, value, false)?
+        } else {
+            value
+        };
         self.map_state(load, Selected::Value(state));
         let loaded = matchers::result_value(self.cx, load);
         self.map_value(loaded, low);
@@ -833,7 +1082,8 @@ impl Selector<'_> {
         let count = count as usize;
         let width = element_bits(element)?;
         let result = matchers::result_value(self.cx, instruction);
-        let mask = matchers::vector_mask(self.cx, result).ok_or("a shuffle without a constant mask")?;
+        let mask =
+            matchers::vector_mask(self.cx, result).ok_or("a shuffle without a constant mask")?;
         let block = self.parent(instruction);
         if self.ymm || bits == 256 {
             return self.ymm_shuffle(block, a, b, &mask);
@@ -845,27 +1095,40 @@ impl Selector<'_> {
                 (if i < count { a } else { b }, i % count)
             })
             .collect();
-        let defined: Vec<(usize, (ValueId, usize))> =
-            choices.iter().enumerate().filter(|(i, _)| mask[*i].is_some()).map(|(i, c)| (i, *c)).collect();
+        let defined: Vec<(usize, (ValueId, usize))> = choices
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mask[*i].is_some())
+            .map(|(i, c)| (i, *c))
+            .collect();
         let result_bits = width as usize * mask.len();
         // Contiguous lanes of one source: shift them down. Lanes above the result's width are
         // unspecified, so nothing needs clearing.
         if let Some(&(first_index, (first_source, first_lane))) = defined.first()
             && defined.iter().all(|&(i, (source, lane))| {
-                source == first_source && lane as i64 - i as i64 == first_lane as i64 - first_index as i64
+                source == first_source
+                    && lane as i64 - i as i64 == first_lane as i64 - first_index as i64
             })
         {
             let first = first_lane as i64 - first_index as i64;
             // A piece widened to its neighbor's lanes stays in its register: only its defined
             // lanes need to lie within it.
             if first >= 0
-                && (first as usize + mask.len() <= count || (first == 0 && defined.last().expect("a lane").0 < count))
+                && (first as usize + mask.len() <= count
+                    || (first == 0 && defined.last().expect("a lane").0 < count))
             {
-                let moved = self.shift_bytes(block, first_source, first as u32 * width / 8, false)?;
+                let moved =
+                    self.shift_bytes(block, first_source, first as u32 * width / 8, false)?;
                 return Ok(self.selected_or_forward(moved));
             }
         }
-        if result_bits == 128 && mask.len() == count && mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l % mask.len() == i)) {
+        if result_bits == 128
+            && mask.len() == count
+            && mask
+                .iter()
+                .enumerate()
+                .all(|(i, l)| l.is_none_or(|l| l % mask.len() == i))
+        {
             // One blend instruction, where the target has one, before the shuffles that would
             // take as many or more.
             if let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, true)? {
@@ -882,29 +1145,57 @@ impl Selector<'_> {
             if result_bits == 128 {
                 // Two packed truncations of XMM registers, one pack of both.
                 let (left, right) = (self.packed_truncation(a)?, self.packed_truncation(b)?);
-                if let (Some((left_source, left_pack)), Some((right_source, right_pack))) = (left, right)
+                if let (Some((left_source, left_pack)), Some((right_source, right_pack))) =
+                    (left, right)
                     && left_pack == right_pack
                     && vector_bits(&matchers::value_type(self.cx, left_source))? == 128
                     && vector_bits(&matchers::value_type(self.cx, right_source))? == 128
                 {
-                    return Ok(Selected::Value(self.vector_binary(block, left_pack, left_source, right_source)?));
+                    return Ok(Selected::Value(self.vector_binary(
+                        block,
+                        left_pack,
+                        left_source,
+                        right_source,
+                    )?));
                 }
             }
-            let unpack = if result_bits == 128 { PUNPCKLQDQrr } else { PUNPCKLDQrr };
+            let unpack = if result_bits == 128 {
+                PUNPCKLQDQrr
+            } else {
+                PUNPCKLDQrr
+            };
             return Ok(Selected::Value(self.vector_binary(block, unpack, a, b)?));
         }
         if width == 64 && choices.len() == 2 {
             let ((first, i), (second, j)) = (choices[0], choices[1]);
             if first == second && i == 0 && j == 0 && self.policy.features.contains(FeatureSSE3) {
                 // Unlike SHUFPD, not tied to an input that may live on.
-                return Ok(Selected::Value(self.vector_unary(block, MOVDDUPrr, "src", first, None)?));
+                return Ok(Selected::Value(
+                    self.vector_unary(block, MOVDDUPrr, "src", first, None)?,
+                ));
             }
-            return Ok(Selected::Value(self.vector_binary_imm(block, SHUFPDrri, first, second, (i | j << 1) as i128)?));
+            return Ok(Selected::Value(self.vector_binary_imm(
+                block,
+                SHUFPDrri,
+                first,
+                second,
+                (i | j << 1) as i128,
+            )?));
         }
         if width == 32 && choices.len() == 4 {
-            let immediate: usize = choices.iter().enumerate().map(|(i, &(_, lane))| lane << (i * 2)).sum();
+            let immediate: usize = choices
+                .iter()
+                .enumerate()
+                .map(|(i, &(_, lane))| lane << (i * 2))
+                .sum();
             if choices.iter().all(|c| c.0 == choices[0].0) {
-                return Ok(Selected::Value(self.vector_unary(block, PSHUFDri, "src1", choices[0].0, Some(immediate as i128))?));
+                return Ok(Selected::Value(self.vector_unary(
+                    block,
+                    PSHUFDri,
+                    "src1",
+                    choices[0].0,
+                    Some(immediate as i128),
+                )?));
             }
             if choices[0].0 == choices[1].0 && choices[2].0 == choices[3].0 {
                 return Ok(Selected::Value(self.vector_binary_imm(
@@ -925,7 +1216,12 @@ impl Selector<'_> {
             }
         }
         let lanes = mask.len();
-        let in_place = result_bits == 128 && lanes == count && mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l % lanes == i));
+        let in_place = result_bits == 128
+            && lanes == count
+            && mask
+                .iter()
+                .enumerate()
+                .all(|(i, l)| l.is_none_or(|l| l % lanes == i));
         if in_place {
             if let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, false)? {
                 return Ok(Selected::Value(blended));
@@ -938,14 +1234,27 @@ impl Selector<'_> {
                 (true, [PUNPCKHBWrr, PUNPCKHWDrr, PUNPCKHDQrr, PUNPCKHQDQrr]),
             ] {
                 let base = if high { lanes / 2 } else { 0 };
-                if (0..lanes).all(|i| mask[i].is_none() || choices[i] == (if i % 2 == 0 { a } else { b }, base + i / 2)) {
-                    let index = [8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?;
-                    return Ok(Selected::Value(self.vector_binary(block, unpacks[index], a, b)?));
+                if (0..lanes).all(|i| {
+                    mask[i].is_none()
+                        || choices[i] == (if i % 2 == 0 { a } else { b }, base + i / 2)
+                }) {
+                    let index = [8, 16, 32, 64]
+                        .iter()
+                        .position(|&w| w == width)
+                        .ok_or("lane width")?;
+                    return Ok(Selected::Value(self.vector_binary(
+                        block,
+                        unpacks[index],
+                        a,
+                        b,
+                    )?));
                 }
             }
         }
         if self.policy.features.contains(FeatureSSSE3) {
-            return Ok(Selected::Value(self.byte_shuffle(block, &mask, &choices, width, a, b)?));
+            return Ok(Selected::Value(
+                self.byte_shuffle(block, &mask, &choices, width, a, b)?,
+            ));
         }
         // Byte shifts and masks cover the remaining fixed permutations on SSE2.
         let mut result = self.bits128(0)?;
@@ -965,15 +1274,25 @@ impl Selector<'_> {
     /// The source of a truncation to half the lane width that a signed pack does exactly, and
     /// the pack: lanes whose sign fills more than their top half. Two such truncations put
     /// together are one pack of both sources.
-    pub(super) fn packed_truncation(&mut self, value: ValueId) -> Result<Option<(ValueId, Opcode)>> {
-        let Some(instruction) = matchers::defining_op(self.cx, value) else { return Ok(None) };
+    pub(super) fn packed_truncation(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(ValueId, Opcode)>> {
+        let Some(instruction) = matchers::defining_op(self.cx, value) else {
+            return Ok(None);
+        };
         if GenericOp::from_id(self.cx.opcode(instruction)) != Some(GenericOp::Trunc) {
             return Ok(None);
         }
         let source = matchers::data_inputs(self.cx, instruction)[0];
-        let (src, dst) = (matchers::value_type(self.cx, source), matchers::value_type(self.cx, value));
-        let (Some((src_count, LlvmType::Integer(src_width))), Some((dst_count, LlvmType::Integer(dst_width)))) =
-            (vector_shape(&src), vector_shape(&dst))
+        let (src, dst) = (
+            matchers::value_type(self.cx, source),
+            matchers::value_type(self.cx, value),
+        );
+        let (
+            Some((src_count, LlvmType::Integer(src_width))),
+            Some((dst_count, LlvmType::Integer(dst_width))),
+        ) = (vector_shape(&src), vector_shape(&dst))
         else {
             return Ok(None);
         };
@@ -1000,18 +1319,30 @@ impl Selector<'_> {
     /// The flags of `ptest` whose ZF says whether `value`, an or-reduction of an integer vector in
     /// one XMM or YMM register, is zero. The vector's `and`, which nothing else reads, is tested
     /// without computing it. None for any other value, or without SSE4.1.
-    pub(super) fn zero_test_flags(&mut self, block: crate::ir::BlockId, value: ValueId) -> Result<Option<ValueId>> {
-        if !self.policy.features.contains(FeatureSSE41) || !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall]) {
+    pub(super) fn zero_test_flags(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+    ) -> Result<Option<ValueId>> {
+        if !self.policy.features.contains(FeatureSSE41)
+            || !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall])
+        {
             return Ok(None);
         }
         let call = matchers::defining_op(self.cx, value).expect("a call");
-        if !matchers::callee_name(self.cx, call).is_some_and(|n| n.starts_with("llvm.vector.reduce.or.")) {
+        if !matchers::callee_name(self.cx, call)
+            .is_some_and(|n| n.starts_with("llvm.vector.reduce.or."))
+        {
             return Ok(None);
         }
         let vector = matchers::call_arguments(self.cx, call)[0];
         let ty = matchers::value_type(self.cx, vector);
-        let Some((count, element)) = vector_shape(&ty) else { return Ok(None) };
-        let Ok(width) = element_bits(element) else { return Ok(None) };
+        let Some((count, element)) = vector_shape(&ty) else {
+            return Ok(None);
+        };
+        let Ok(width) = element_bits(element) else {
+            return Ok(None);
+        };
         let bits = u64::from(width) * count;
         if !matches!(bits, 128 | 256) {
             return Ok(None);
@@ -1027,15 +1358,27 @@ impl Selector<'_> {
             first = inputs[0];
             second = inputs[1];
         }
-        let opcode = if bits == 256 { ymm_form(PTESTrr)? } else { PTESTrr };
+        let opcode = if bits == 256 {
+            ymm_form(PTESTrr)?
+        } else {
+            PTESTrr
+        };
         let (a, b) = (self.vector_input(first), self.vector_input(second));
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", a)
+                .reg("src2", b),
+        )?;
         Ok(Some(built.result("eflags")))
     }
 
     /// The registers of a call's vector arguments are selected by their instruction.
     /// The value of the intrinsic `name` on vectors, or none when it is not one of this module's.
-    pub(super) fn vector_intrinsic(&mut self, call: OperationId, name: &str) -> Result<Option<ValueId>> {
+    pub(super) fn vector_intrinsic(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<Option<ValueId>> {
         let arguments = matchers::call_arguments(self.cx, call);
         let block = self.parent(call);
         let result = matchers::result_value(self.cx, call);
@@ -1061,11 +1404,21 @@ impl Selector<'_> {
             "llvm.x86.avx2.pmadd.wd" => Some(8),
             _ => None,
         } {
-            let word = LlvmType::Vector { count: lanes * 2, scalable: false, element: Box::new(LlvmType::Integer(16)) };
-            let dword = LlvmType::Vector { count: lanes, scalable: false, element: Box::new(LlvmType::Integer(32)) };
+            let word = LlvmType::Vector {
+                count: lanes * 2,
+                scalable: false,
+                element: Box::new(LlvmType::Integer(16)),
+            };
+            let dword = LlvmType::Vector {
+                count: lanes,
+                scalable: false,
+                element: Box::new(LlvmType::Integer(32)),
+            };
             if *return_type != dword
                 || arguments.len() != 2
-                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != word)
+                || arguments
+                    .iter()
+                    .any(|&a| matchers::value_type(self.cx, a) != word)
                 || (lanes == 8 && !features.contains(FeatureAVX2))
             {
                 return Err(format!("Invalid or unsupported vector intrinsic: {name}"));
@@ -1075,7 +1428,12 @@ impl Selector<'_> {
             {
                 return Ok(Some(folded));
             }
-            return Ok(Some(self.vector_binary(block, PMADDWDrr, arguments[0], arguments[1])?));
+            return Ok(Some(self.vector_binary(
+                block,
+                PMADDWDrr,
+                arguments[0],
+                arguments[1],
+            )?));
         }
         let target = match name {
             "llvm.x86.ssse3.pshuf.b.128" => Some((PSHUFBrr, 128)),
@@ -1090,22 +1448,47 @@ impl Selector<'_> {
         };
         if let Some((opcode, bits)) = target {
             if vector_bits(return_type).ok() != Some(bits)
-                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != *return_type)
+                || arguments
+                    .iter()
+                    .any(|&a| matchers::value_type(self.cx, a) != *return_type)
                 || (bits == 256 && !features.contains(FeatureAVX2))
             {
                 return Err(format!("Invalid or unsupported vector intrinsic: {name}"));
             }
             if opcode != PBLENDVBrr0 {
-                return Ok(Some(self.vector_binary(block, opcode, arguments[0], arguments[1])?));
+                return Ok(Some(self.vector_binary(
+                    block,
+                    opcode,
+                    arguments[0],
+                    arguments[1],
+                )?));
             }
             let (a, b, mask) = (arguments[0], arguments[1], arguments[2]);
             let built = if features.contains(FeatureAVX) {
                 let opcode = self.form(VPBLENDVBrrr)?;
-                let (a, b, mask) = (self.vector_input(a), self.vector_input(b), self.vector_input(mask));
-                self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).reg("src3", mask))?
+                let (a, b, mask) = (
+                    self.vector_input(a),
+                    self.vector_input(b),
+                    self.vector_input(mask),
+                );
+                self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", a)
+                        .reg("src2", b)
+                        .reg("src3", mask),
+                )?
             } else {
-                let (mask, a, b) = (self.vector_input(mask), self.vector_input(a), self.vector_input(b));
-                self.build(MachineBuilder::new(PBLENDVBrr0, block).reg("xmm0", mask).reg("src1", a).reg("src2", b))?
+                let (mask, a, b) = (
+                    self.vector_input(mask),
+                    self.vector_input(a),
+                    self.vector_input(b),
+                );
+                self.build(
+                    MachineBuilder::new(PBLENDVBrr0, block)
+                        .reg("xmm0", mask)
+                        .reg("src1", a)
+                        .reg("src2", b),
+                )?
             };
             return Ok(Some(built.result("dst")));
         }
@@ -1127,7 +1510,9 @@ impl Selector<'_> {
                 return self.integer_reduce(call, name, base, arguments).map(Some);
             }
         }
-        let LlvmType::Vector { count, element, .. } = return_type else { return Ok(None) };
+        let LlvmType::Vector { count, element, .. } = return_type else {
+            return Ok(None);
+        };
         vector_bits(return_type)?;
         let width = element_bits(element)?;
         let integer = matches!(**element, LlvmType::Integer(_));
@@ -1144,65 +1529,117 @@ impl Selector<'_> {
             {
                 return Err(format!("Invalid vector bit count {name}"));
             }
-            return Ok(Some(self.vector_bit_count(block, first_part, arguments[0], width)?));
+            return Ok(Some(self.vector_bit_count(
+                block,
+                first_part,
+                arguments[0],
+                width,
+            )?));
         }
         if integer && matches!(first_part, "fshl" | "fshr") {
             if name != format!("llvm.{first_part}.v{count}i{width}")
                 || arguments.len() != 3
-                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != *return_type)
+                || arguments
+                    .iter()
+                    .any(|&a| matchers::value_type(self.cx, a) != *return_type)
             {
                 return Err(format!("Invalid vector funnel shift {name}"));
             }
             return self.vector_funnel_shift(call, first_part, return_type, arguments);
         }
         if integer && first_part == "abs" {
-            let opcode = if width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
-                Some("VPABSQZ128rr".to_string())
-            } else if matches!(width, 8 | 16 | 32) && features.contains(FeatureSSSE3) {
-                Some(format!("PABS{}rr", match width { 8 => "B", 16 => "W", _ => "D" }))
-            } else {
-                None
+            let opcode =
+                if width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX)
+                {
+                    Some("VPABSQZ128rr".to_string())
+                } else if matches!(width, 8 | 16 | 32) && features.contains(FeatureSSSE3) {
+                    Some(format!(
+                        "PABS{}rr",
+                        match width {
+                            8 => "B",
+                            16 => "W",
+                            _ => "D",
+                        }
+                    ))
+                } else {
+                    None
+                };
+            let Some(opcode) = opcode else {
+                return Ok(None);
             };
-            let Some(opcode) = opcode else { return Ok(None) };
             let opcode = Opcode::by_name(&opcode).ok_or("an abs form")?;
-            let source = if opcode.name() == "VPABSQZ128rr" { "src1" } else { "src" };
-            return Ok(Some(self.vector_unary(block, opcode, source, arguments[0], None)?));
+            let source = if opcode.name() == "VPABSQZ128rr" {
+                "src1"
+            } else {
+                "src"
+            };
+            return Ok(Some(self.vector_unary(
+                block,
+                opcode,
+                source,
+                arguments[0],
+                None,
+            )?));
         }
         if integer {
             let kind = kind.rsplit_once('.').map_or(kind, |(k, _)| k);
-            let saturating = matches!(kind, "sadd.sat" | "uadd.sat" | "ssub.sat" | "usub.sat") && matches!(width, 8 | 16);
+            let saturating = matches!(kind, "sadd.sat" | "uadd.sat" | "ssub.sat" | "usub.sat")
+                && matches!(width, 8 | 16);
             let opcode_name = if saturating {
                 let arithmetic = if &kind[1..4] == "add" { "ADD" } else { "SUB" };
                 let saturation = if kind.starts_with('s') { "S" } else { "US" };
-                Some(format!("P{arithmetic}{saturation}{}rr", if width == 8 { "B" } else { "W" }))
-            } else if matches!(kind, "smin" | "smax" | "umin" | "umax") && matches!(width, 8 | 16 | 32) {
+                Some(format!(
+                    "P{arithmetic}{saturation}{}rr",
+                    if width == 8 { "B" } else { "W" }
+                ))
+            } else if matches!(kind, "smin" | "smax" | "umin" | "umax")
+                && matches!(width, 8 | 16 | 32)
+            {
                 let signed = kind.starts_with('s');
-                let available = (signed, width) == (true, 16) || (!signed && width == 8) || features.contains(FeatureSSE41);
+                let available = (signed, width) == (true, 16)
+                    || (!signed && width == 8)
+                    || features.contains(FeatureSSE41);
                 available.then(|| {
                     format!(
                         "P{}{}{}rr",
                         if kind.ends_with("min") { "MIN" } else { "MAX" },
                         if signed { "S" } else { "U" },
-                        match width { 8 => "B", 16 => "W", _ => "D" }
+                        match width {
+                            8 => "B",
+                            16 => "W",
+                            _ => "D",
+                        }
                     )
                 })
             } else {
                 None
             };
-            let Some(opcode_name) = opcode_name else { return Ok(None) };
+            let Some(opcode_name) = opcode_name else {
+                return Ok(None);
+            };
             if name != format!("llvm.{kind}.v{count}i{width}") || arguments.len() != 2 {
                 return Err(format!("Invalid vector intrinsic: {name}"));
             }
             let opcode = Opcode::by_name(&opcode_name).ok_or("a packed form")?;
             if saturating {
                 let commutative = &kind[1..4] == "add";
-                if let Some(Selected::Value(folded)) =
-                    self.fold_binary_load(block, opcode, arguments[0], arguments[1], commutative, vector_bits(return_type)?)?
-                {
+                if let Some(Selected::Value(folded)) = self.fold_binary_load(
+                    block,
+                    opcode,
+                    arguments[0],
+                    arguments[1],
+                    commutative,
+                    vector_bits(return_type)?,
+                )? {
                     return Ok(Some(folded));
                 }
             }
-            return Ok(Some(self.vector_binary(block, opcode, arguments[0], arguments[1])?));
+            return Ok(Some(self.vector_binary(
+                block,
+                opcode,
+                arguments[0],
+                arguments[1],
+            )?));
         }
         if !matches!(**element, LlvmType::Float | LlvmType::Double) {
             return Ok(None);
@@ -1223,7 +1660,9 @@ impl Selector<'_> {
             None
         };
         let fused = base == "fma" && features.contains(FeatureFMA);
-        if name != format!("llvm.{base}.{suffix}") || (!matches!(base, "sqrt" | "fabs" | "fmuladd") && rounding.is_none() && !fused) {
+        if name != format!("llvm.{base}.{suffix}")
+            || (!matches!(base, "sqrt" | "fabs" | "fmuladd") && rounding.is_none() && !fused)
+        {
             return Ok(None);
         }
         if base == "fabs" {
@@ -1231,52 +1670,105 @@ impl Selector<'_> {
         }
         if base == "sqrt" {
             let opcode = if width == 32 { SQRTPSr } else { SQRTPDr };
-            return Ok(Some(self.vector_unary(block, opcode, "src", arguments[0], None)?));
+            return Ok(Some(self.vector_unary(
+                block,
+                opcode,
+                "src",
+                arguments[0],
+                None,
+            )?));
         }
         if let Some(immediate) = rounding {
             // `roundps`/`roundpd` reading its whole source from memory, as LLVM folds it. The
             // scalar forms are not folded: their memory form writes only the low lane.
             if vector_bits(return_type)? >= 128 {
-                let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
-                if let Some((load, address)) = self.foldable_vector_load_with(arguments[0], &fold)? {
+                let fold = Fold {
+                    hoist_consumer: Some(call),
+                    ..Fold::default()
+                };
+                if let Some((load, address)) =
+                    self.foldable_vector_load_with(arguments[0], &fold)?
+                {
                     let opcode = self.form(if width == 32 { ROUNDPSmi } else { ROUNDPDmi })?;
                     let state = self.state_input(load);
-                    let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).imm("src2", immediate);
+                    let builder = MachineBuilder::new(opcode, block)
+                        .state(Input::Later(state))
+                        .imm("src2", immediate);
                     let builder = self.with_address(builder, "src1", &address, false)?;
                     let built = self.build(builder)?;
-                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
                     return Ok(Some(built.result("dst")));
                 }
             }
             let opcode = if width == 32 { ROUNDPSri } else { ROUNDPDri };
-            return Ok(Some(self.vector_unary(block, opcode, "src1", arguments[0], Some(immediate))?));
+            return Ok(Some(self.vector_unary(
+                block,
+                opcode,
+                "src1",
+                arguments[0],
+                Some(immediate),
+            )?));
         }
         if features.contains(FeatureFMA) {
             let (a, b, c, negative_product, negative_addend) = self.fmuladd_operands(call);
             let precision = if width == 32 { "PS" } else { "PD" };
-            let (register, addend, factor) = super::fma::fma_forms(precision, negative_product, negative_addend)?;
+            let (register, addend, factor) =
+                super::fma::fma_forms(precision, negative_product, negative_addend)?;
             if vector_bits(return_type)? >= 128 {
                 let (addend, factor) = (self.form(addend)?, self.form(factor)?);
-                if let Some(folded) = self.fmuladd_load(block, (addend, factor), (a, b, c), call, true)? {
+                if let Some(folded) =
+                    self.fmuladd_load(block, (addend, factor), (a, b, c), call, true)?
+                {
                     return Ok(Some(folded));
                 }
             }
             let register = self.form(register)?;
-            let (a, b, c) = (self.vector_input(a), self.vector_input(b), self.vector_input(c));
-            let built = self.build(MachineBuilder::new(register, block).reg("src1", a).reg("src2", b).reg("src3", c))?;
+            let (a, b, c) = (
+                self.vector_input(a),
+                self.vector_input(b),
+                self.vector_input(c),
+            );
+            let built = self.build(
+                MachineBuilder::new(register, block)
+                    .reg("src1", a)
+                    .reg("src2", b)
+                    .reg("src3", c),
+            )?;
             return Ok(Some(built.result("dst")));
         }
         // fmuladd permits separate rounding.
-        let product = self.vector_binary(block, if width == 32 { MULPSrr } else { MULPDrr }, arguments[0], arguments[1])?;
-        Ok(Some(self.vector_binary(block, if width == 32 { ADDPSrr } else { ADDPDrr }, product, arguments[2])?))
+        let product = self.vector_binary(
+            block,
+            if width == 32 { MULPSrr } else { MULPDrr },
+            arguments[0],
+            arguments[1],
+        )?;
+        Ok(Some(self.vector_binary(
+            block,
+            if width == 32 { ADDPSrr } else { ADDPDrr },
+            product,
+            arguments[2],
+        )?))
     }
 
     /// `value` with its sign bits flipped, or with them cleared (`absolute`).
-    fn sign(&mut self, block: crate::ir::BlockId, value: ValueId, absolute: bool) -> Result<ValueId> {
+    fn sign(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        absolute: bool,
+    ) -> Result<ValueId> {
         let ty = matchers::value_type(self.cx, value);
         let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
-        let lane = if absolute { (1u128 << (width - 1)) - 1 } else { 1u128 << (width - 1) };
+        let lane = if absolute {
+            (1u128 << (width - 1)) - 1
+        } else {
+            1u128 << (width - 1)
+        };
         let bits = (0..count as u32).fold(0u128, |bits, i| bits | lane << ((i * width) % 128));
         let mask = self.bits128(bits)?;
         self.vector_binary(block, if absolute { ANDPSrr } else { XORPSrr }, value, mask)
@@ -1284,25 +1776,45 @@ impl Selector<'_> {
 
     /// `opcode` of the two 128-bit halves of the 256-bit `value`: the upper one by
     /// `vextracti128`, the lower one read in place.
-    pub(super) fn fold_halves(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
+    pub(super) fn fold_halves(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        value: ValueId,
+    ) -> Result<ValueId> {
         let high = self.extract_half(block, value, true)?;
         let input = self.vector_input(value);
-        let combine = self.build(MachineBuilder::new(opcode, block).reg("src1", input).reg("src2", Input::Now(high)))?;
+        let combine = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", input)
+                .reg("src2", Input::Now(high)),
+        )?;
         self.low_half(combine.op, 0);
         Ok(combine.result("dst"))
     }
 
     /// `llvm.vector.reduce.{add,xor,and,or}` of a 128-bit integer vector: the halves folded onto
     /// each other, then the lowest lane moved to a general register.
-    fn integer_reduce(&mut self, call: OperationId, name: &str, base: &str, arguments: &[ValueId]) -> Result<ValueId> {
-        let source = *arguments.first().ok_or_else(|| format!("Invalid vector reduction: {name}"))?;
+    fn integer_reduce(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        base: &str,
+        arguments: &[ValueId],
+    ) -> Result<ValueId> {
+        let source = *arguments
+            .first()
+            .ok_or_else(|| format!("Invalid vector reduction: {name}"))?;
         let ty = matchers::value_type(self.cx, source);
         let Some((count, LlvmType::Integer(_))) = vector_shape(&ty) else {
             return Err(format!("Invalid vector reduction: {name}"));
         };
         let width = element_bits(vector_shape(&ty).expect("a vector").1)?;
         let opcode = match base {
-            "add" => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
+            "add" => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64]
+                .iter()
+                .position(|&w| w == width)
+                .ok_or("lane width")?],
             "xor" => XORPSrr,
             "and" => ANDPSrr,
             _ => ORPSrr,
@@ -1325,7 +1837,15 @@ impl Selector<'_> {
                 let shifted = self.shift_bytes(block, result, lanes as u32 * width / 8, false)?;
                 result = self.vector_binary(block, opcode, result, shifted)?;
             }
-            self.register_move(block, if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, result)
+            self.register_move(
+                block,
+                if width == 64 {
+                    MOVPQIto64rr
+                } else {
+                    MOVPDI2DIrr
+                },
+                result,
+            )
         })();
         self.ymm = outer;
         reduced
@@ -1335,7 +1855,11 @@ impl Selector<'_> {
     /// width: `vmaskmov*`, which leaves the memory of inactive lanes alone and does not fault on
     /// it, and loads zeros there. A load under a pass-through other than zero, poison or undef
     /// blends it in. The state after, and the loaded value.
-    pub(super) fn select_masked_memory(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+    pub(super) fn select_masked_memory(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(Selected, Option<ValueId>)> {
         let arguments = matchers::call_arguments(self.cx, call);
         let store = name.starts_with("llvm.masked.store.");
         let (stored, pointer, mut rest, passthru, ty);
@@ -1369,11 +1893,13 @@ impl Selector<'_> {
                 "VPMASKMOVD"
             };
             let opcode = self.form(
-                Opcode::by_name(&format!("{stem}{}", if store { "mr" } else { "rm" })).ok_or("a masked move")?,
+                Opcode::by_name(&format!("{stem}{}", if store { "mr" } else { "rm" }))
+                    .ok_or("a masked move")?,
             )?;
             let state = self.state_input(call);
-            let mut builder =
-                MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", self.vector_input(mask));
+            let mut builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src1", self.vector_input(mask));
             if let Some(stored) = stored {
                 builder = builder.reg("src2", self.vector_input(stored));
                 builder = self.with_address(builder, "dst", &address, false)?;
@@ -1388,10 +1914,16 @@ impl Selector<'_> {
             }
             let loaded = built.result("dst");
             let passthru = passthru.expect("a pass-through");
-            if matchers::is_undef_or_poison(self.cx, passthru) || matchers::is_zeroinitializer(self.cx, passthru) {
+            if matchers::is_undef_or_poison(self.cx, passthru)
+                || matchers::is_zeroinitializer(self.cx, passthru)
+            {
                 return Ok((state, Some(loaded)));
             }
-            let blend = self.form(if element_bits(element)? == 64 { VBLENDVPDrrr } else { VBLENDVPSrrr })?;
+            let blend = self.form(if element_bits(element)? == 64 {
+                VBLENDVPDrrr
+            } else {
+                VBLENDVPSrrr
+            })?;
             let selection = self.build(
                 MachineBuilder::new(blend, block)
                     .reg("src1", self.vector_input(passthru))
@@ -1409,20 +1941,31 @@ impl Selector<'_> {
     fn lane_index(&self, operation: OperationId) -> Result<Option<u64>> {
         let operands = self.cx.operation(operation).operands();
         let index = matchers::operand_value(self.cx, *operands.last().ok_or("no lane index")?);
-        let constant = matchers::int_constant(self.cx, index).ok_or("X86 vector lane indices must be constant")?;
+        let constant = matchers::int_constant(self.cx, index)
+            .ok_or("X86 vector lane indices must be constant")?;
         let bits = matchers::integer_bits(self.cx, index);
-        let wrapped = num_integer::Integer::mod_floor(constant, &(num_bigint::BigInt::from(1) << bits));
+        let wrapped =
+            num_integer::Integer::mod_floor(constant, &(num_bigint::BigInt::from(1) << bits));
         let vector = matchers::data_inputs(self.cx, operation)[0];
-        let (count, _) = vector_shape(&matchers::value_type(self.cx, vector)).ok_or("not a vector")?;
+        let (count, _) =
+            vector_shape(&matchers::value_type(self.cx, vector)).ok_or("not a vector")?;
         let number = num_traits::ToPrimitive::to_u64(&wrapped).ok_or("a lane index")?;
         Ok((number < count).then_some(number))
     }
 
     /// A 128-bit half of a 256-bit value.
-    pub(super) fn extract_half(&mut self, block: crate::ir::BlockId, value: ValueId, upper: bool) -> Result<ValueId> {
+    pub(super) fn extract_half(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        upper: bool,
+    ) -> Result<ValueId> {
         let input = self.vector_input(value);
-        let built =
-            self.build(MachineBuilder::new(VEXTRACTI128rri, block).reg("src1", input).imm("src2", i128::from(upper)))?;
+        let built = self.build(
+            MachineBuilder::new(VEXTRACTI128rri, block)
+                .reg("src1", input)
+                .imm("src2", i128::from(upper)),
+        )?;
         Ok(built.result("dst"))
     }
 
@@ -1435,7 +1978,9 @@ impl Selector<'_> {
             return false;
         }
         matchers::int_lanes(self.cx, source).is_some_and(|lanes| {
-            lanes[1..].iter().all(|l| !matches!(l, matchers::IntLane::Value(v) if *v != 0))
+            lanes[1..]
+                .iter()
+                .all(|l| !matches!(l, matchers::IntLane::Value(v) if *v != 0))
         })
     }
 
@@ -1450,20 +1995,27 @@ impl Selector<'_> {
         value: ValueId,
         pointer: ValueId,
     ) -> Result<Option<Selected>> {
-        if self.cx.value(value).uses().len() != 1 || !matchers::matches(self.cx, value, &[GenericOp::ExtractElement]) {
+        if self.cx.value(value).uses().len() != 1
+            || !matchers::matches(self.cx, value, &[GenericOp::ExtractElement])
+        {
             return Ok(None);
         }
-        let extract = matchers::defining_op(self.cx, value).ok_or("an extract without its operation")?;
+        let extract =
+            matchers::defining_op(self.cx, value).ok_or("an extract without its operation")?;
         let source = matchers::data_inputs(self.cx, extract)[0];
         let ty = matchers::value_type(self.cx, source);
         let index = self.lane_index(extract)?;
-        let Some((_, element)) = vector_shape(&ty) else { return Ok(None) };
+        let Some((_, element)) = vector_shape(&ty) else {
+            return Ok(None);
+        };
         let bits = vector_bits(&ty).unwrap_or(0);
         let Some(index) = index else { return Ok(None) };
         if !matches!(bits, 128 | 256) {
             return Ok(None);
         }
-        let Ok(width) = element_bits(element) else { return Ok(None) };
+        let Ok(width) = element_bits(element) else {
+            return Ok(None);
+        };
         let lanes = u64::from(128 / width);
         let lane = index % lanes;
         if lane == 0 {
@@ -1483,9 +2035,15 @@ impl Selector<'_> {
         } else {
             None
         };
-        let Some(opcode) = opcode else { return Ok(None) };
+        let Some(opcode) = opcode else {
+            return Ok(None);
+        };
         let block = self.parent(store);
-        let half = if bits == 256 { self.extract_half(block, source, index >= lanes)? } else { source };
+        let half = if bits == 256 {
+            self.extract_half(block, source, index >= lanes)?
+        } else {
+            source
+        };
         let address = self.match_address(pointer, 64, false, true)?;
         let state = self.state_input(store);
         let input = self.vector_input(half);
@@ -1497,7 +2055,9 @@ impl Selector<'_> {
         };
         let builder = self.with_address(builder, "dst", &address, false)?;
         let built = self.build(builder)?;
-        Ok(Some(Selected::Value(built.state().expect("a store's state"))))
+        Ok(Some(Selected::Value(
+            built.state().expect("a store's state"),
+        )))
     }
 
     fn vector_extract(&mut self, instruction: OperationId) -> Result<Selected> {
@@ -1543,7 +2103,11 @@ impl Selector<'_> {
             };
             if let Some(opcode) = opcode {
                 let input = self.vector_input(source);
-                let built = self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", i128::from(index)))?;
+                let built = self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", input)
+                        .imm("src2", i128::from(index)),
+                )?;
                 return Ok(Selected::Value(built.result("dst")));
             }
         }
@@ -1554,22 +2118,48 @@ impl Selector<'_> {
         if floating {
             return Ok(self.selected_or_forward(value));
         }
-        let opcode = if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr };
+        let opcode = if width == 64 {
+            MOVPQIto64rr
+        } else {
+            MOVPDI2DIrr
+        };
         let input = self.vector_input(value);
-        Ok(Selected::Value(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst")))
+        Ok(Selected::Value(
+            self.build(MachineBuilder::new(opcode, block).reg("src", input))?
+                .result("dst"),
+        ))
     }
 
     /// The whole register shifted by `count` bytes.
-    pub(super) fn shift_bytes(&mut self, block: crate::ir::BlockId, value: ValueId, count: u32, left: bool) -> Result<ValueId> {
+    pub(super) fn shift_bytes(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        count: u32,
+        left: bool,
+    ) -> Result<ValueId> {
         if count == 0 {
             return Ok(value);
         }
-        self.vector_unary(block, if left { PSLLDQri } else { PSRLDQri }, "src1", value, Some(i128::from(count)))
+        self.vector_unary(
+            block,
+            if left { PSLLDQri } else { PSRLDQri },
+            "src1",
+            value,
+            Some(i128::from(count)),
+        )
     }
 
-    pub(super) fn register_move(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
+    pub(super) fn register_move(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        value: ValueId,
+    ) -> Result<ValueId> {
         let input = self.vector_input(value);
-        Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
+        Ok(self
+            .build(MachineBuilder::new(opcode, block).reg("src", input))?
+            .result("dst"))
     }
 
     fn vector_insert(&mut self, instruction: OperationId) -> Result<Selected> {
@@ -1586,30 +2176,46 @@ impl Selector<'_> {
                 Some(_) => Ok(Selected::Value(self.insert_ymm(block, instruction, &ty)?)),
             };
         }
-        let Some(index) = index else { return Ok(Selected::Value(self.bits128(0)?)) };
+        let Some(index) = index else {
+            return Ok(Selected::Value(self.bits128(0)?));
+        };
         if *element == LlvmType::Integer(8) && !self.policy.features.contains(FeatureSSE41) {
             if let Some(paired) = self.insert_byte_pairs(block, instruction, &ty)? {
                 return Ok(self.selected_or_forward(paired));
             }
         }
-        self.insert_lane(block, source, scalar, &ty, index).map(|v| self.selected_or_forward(v))
+        self.insert_lane(block, source, scalar, &ty, index)
+            .map(|v| self.selected_or_forward(v))
     }
 
     /// Build adjacent byte lanes as words for SSE2's PINSRW. Only absorb inserts whose sole
     /// reader is the next insert in this block. Preserve untouched bytes, and take the last
     /// write to each lane.
-    fn insert_byte_pairs(&mut self, block: crate::ir::BlockId, instruction: OperationId, ty: &LlvmType) -> Result<Option<ValueId>> {
-        let mut scalars: std::collections::BTreeMap<u64, ValueId> = std::collections::BTreeMap::new();
+    fn insert_byte_pairs(
+        &mut self,
+        block: crate::ir::BlockId,
+        instruction: OperationId,
+        ty: &LlvmType,
+    ) -> Result<Option<ValueId>> {
+        let mut scalars: std::collections::BTreeMap<u64, ValueId> =
+            std::collections::BTreeMap::new();
         let mut operation = instruction;
         let mut source = matchers::result_value(self.cx, instruction);
         loop {
-            let Some(index) = self.lane_index(operation)? else { break };
+            let Some(index) = self.lane_index(operation)? else {
+                break;
+            };
             let parts = matchers::data_inputs(self.cx, operation);
             source = parts[0];
             scalars.entry(index).or_insert(parts[1]);
             let chained = matchers::matches(self.cx, source, &[GenericOp::InsertElement]) && {
                 let insert = matchers::defining_op(self.cx, source).expect("an insert");
-                let last = *self.cx.operation(insert).operands().last().expect("an index");
+                let last = *self
+                    .cx
+                    .operation(insert)
+                    .operands()
+                    .last()
+                    .expect("an index");
                 matchers::int_constant(self.cx, matchers::operand_value(self.cx, last)).is_some()
                     && self.cx.value(source).uses().len() == 1
                     && self.parent(insert) == block
@@ -1619,12 +2225,20 @@ impl Selector<'_> {
             }
             operation = matchers::defining_op(self.cx, source).expect("an insert");
         }
-        let pairs: Vec<u64> = scalars.keys().copied().filter(|i| i % 2 == 0 && scalars.contains_key(&(i + 1))).collect();
+        let pairs: Vec<u64> = scalars
+            .keys()
+            .copied()
+            .filter(|i| i % 2 == 0 && scalars.contains_key(&(i + 1)))
+            .collect();
         if pairs.is_empty() {
             return Ok(None);
         }
         let (count, _) = vector_shape(ty).ok_or("not a vector")?;
-        let word_type = LlvmType::Vector { count: count / 2, scalable: false, element: Box::new(LlvmType::Integer(16)) };
+        let word_type = LlvmType::Vector {
+            count: count / 2,
+            scalable: false,
+            element: Box::new(LlvmType::Integer(16)),
+        };
         let mut result = source;
         for index in pairs {
             // The low byte must be clean: narrow arithmetic may leave arbitrary upper bits. The
@@ -1634,11 +2248,18 @@ impl Selector<'_> {
             let low = self.extended(block, low_scalar, 8, 32, false)?;
             let high = scalars.remove(&(index + 1)).expect("a high byte");
             let high_input = self.vector_input(high);
-            let shifted = self.build(MachineBuilder::new(SHL32ri, block).reg("src1", high_input).imm("src2", 8))?;
-            let merged = self.build(
-                MachineBuilder::new(OR32rr, block).reg("src1", Input::Now(low)).reg("src2", Input::Now(shifted.result("dst"))),
+            let shifted = self.build(
+                MachineBuilder::new(SHL32ri, block)
+                    .reg("src1", high_input)
+                    .imm("src2", 8),
             )?;
-            result = self.insert_lane(block, result, merged.result("dst"), &word_type, index / 2)?;
+            let merged = self.build(
+                MachineBuilder::new(OR32rr, block)
+                    .reg("src1", Input::Now(low))
+                    .reg("src2", Input::Now(shifted.result("dst"))),
+            )?;
+            result =
+                self.insert_lane(block, result, merged.result("dst"), &word_type, index / 2)?;
         }
         for (index, scalar) in scalars {
             result = self.insert_lane(block, result, scalar, ty, index)?;
@@ -1650,7 +2271,12 @@ impl Selector<'_> {
     /// 128-bit half with lanes to set is built in an XMM register as for 128 bits, from the half
     /// of the chain's first vector (`vextracti128`) or from nothing, and put into that vector or
     /// a zeroed register (`vinserti128`).
-    fn insert_ymm(&mut self, block: crate::ir::BlockId, instruction: OperationId, ty: &LlvmType) -> Result<ValueId> {
+    fn insert_ymm(
+        &mut self,
+        block: crate::ir::BlockId,
+        instruction: OperationId,
+        ty: &LlvmType,
+    ) -> Result<ValueId> {
         let (count, element) = vector_shape(ty).ok_or("not a vector")?;
         let lanes = count / 2;
         let mut scalars: Vec<(u64, ValueId)> = Vec::new();
@@ -1658,7 +2284,12 @@ impl Selector<'_> {
         let source;
         loop {
             let operation = matchers::defining_op(self.cx, current).expect("an insert");
-            let last = *self.cx.operation(operation).operands().last().expect("an index");
+            let last = *self
+                .cx
+                .operation(operation)
+                .operands()
+                .last()
+                .expect("an index");
             let index = matchers::int_constant(self.cx, matchers::operand_value(self.cx, last))
                 .and_then(|c| num_traits::ToPrimitive::to_u64(c))
                 .ok_or("a constant lane index")?;
@@ -1670,7 +2301,12 @@ impl Selector<'_> {
             }
             let chained = matchers::matches(self.cx, next, &[GenericOp::InsertElement]) && {
                 let insert = matchers::defining_op(self.cx, next).expect("an insert");
-                let last = *self.cx.operation(insert).operands().last().expect("an index");
+                let last = *self
+                    .cx
+                    .operation(insert)
+                    .operands()
+                    .last()
+                    .expect("an index");
                 matchers::int_constant(self.cx, matchers::operand_value(self.cx, last)).is_some()
                     && self.cx.value(next).uses().len() == 1
                     && self.parent(insert) == block
@@ -1682,10 +2318,22 @@ impl Selector<'_> {
             current = next;
         }
         let undefined = matchers::is_undef_or_poison(self.cx, source);
-        let mut result: Option<ValueId> = if undefined { Some(self.constant_bits(0, 0, 256)?) } else { None };
-        let half_type = LlvmType::Vector { count: lanes, scalable: false, element: Box::new(element.clone()) };
+        let mut result: Option<ValueId> = if undefined {
+            Some(self.constant_bits(0, 0, 256)?)
+        } else {
+            None
+        };
+        let half_type = LlvmType::Vector {
+            count: lanes,
+            scalable: false,
+            element: Box::new(element.clone()),
+        };
         for upper in [false, true] {
-            let indices: Vec<u64> = scalars.iter().map(|(i, _)| *i).filter(|&i| (i >= lanes) == upper).collect();
+            let indices: Vec<u64> = scalars
+                .iter()
+                .map(|(i, _)| *i)
+                .filter(|&i| (i >= lanes) == upper)
+                .collect();
             if indices.is_empty() {
                 continue;
             }
@@ -1697,7 +2345,11 @@ impl Selector<'_> {
             let outer = self.ymm;
             self.ymm = false;
             let built = (|| -> Result<ValueId> {
-                let mut half = if undefined { source } else { self.extract_half(block, source, upper)? };
+                let mut half = if undefined {
+                    source
+                } else {
+                    self.extract_half(block, source, upper)?
+                };
                 let mut sorted = indices.clone();
                 sorted.sort_unstable();
                 for i in sorted {
@@ -1714,7 +2366,10 @@ impl Selector<'_> {
             };
             let second = self.vector_input(half);
             let put = self.build(
-                MachineBuilder::new(VINSERTI128rri, block).reg("src1", first).reg("src2", second).imm("src3", i128::from(upper)),
+                MachineBuilder::new(VINSERTI128rri, block)
+                    .reg("src1", first)
+                    .reg("src2", second)
+                    .imm("src3", i128::from(upper)),
             )?;
             result = Some(put.result("dst"));
         }
@@ -1723,7 +2378,9 @@ impl Selector<'_> {
 
     /// Whether `blend_lane_zero` inserts lane 0 of `ty` into `source`.
     fn blends_lane_zero(&self, ty: &LlvmType, source: ValueId) -> bool {
-        let Some((_, element)) = vector_shape(ty) else { return false };
+        let Some((_, element)) = vector_shape(ty) else {
+            return false;
+        };
         matches!(element, LlvmType::Float | LlvmType::Double)
             || (matches!(element, LlvmType::Integer(_) | LlvmType::Pointer { .. })
                 && element_bits(element).is_ok_and(|w| matches!(w, 32 | 64))
@@ -1733,7 +2390,13 @@ impl Selector<'_> {
     /// Lane 0 of the scalar's register, read as the YMM register around it, over `source`
     /// (`vblendpd $1`). An integer goes into an XMM register first (`vmovd`/`vmovq`, from memory
     /// where it is a load only this reads), and `vpblendd` takes its dwords.
-    fn blend_lane_zero(&mut self, block: crate::ir::BlockId, source: ValueId, scalar: ValueId, ty: &LlvmType) -> Result<ValueId> {
+    fn blend_lane_zero(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        scalar: ValueId,
+        ty: &LlvmType,
+    ) -> Result<ValueId> {
         let (_, element) = vector_shape(ty).ok_or("not a vector")?;
         let (opcode, immediate, moved);
         match element {
@@ -1754,10 +2417,20 @@ impl Selector<'_> {
                 let outer = self.ymm;
                 self.ymm = false;
                 let made = (|| -> Result<ValueId> {
-                    if let Some(loaded) = self.insert_memory_lane(block, source, scalar, ty, 0, true)? {
+                    if let Some(loaded) =
+                        self.insert_memory_lane(block, source, scalar, ty, 0, true)?
+                    {
                         return Ok(loaded);
                     }
-                    self.register_move(block, if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr }, scalar)
+                    self.register_move(
+                        block,
+                        if width == 64 {
+                            MOV64toPQIrr
+                        } else {
+                            MOVDI2PDIrr
+                        },
+                        scalar,
+                    )
                 })();
                 self.ymm = outer;
                 moved = Some(made?);
@@ -1768,7 +2441,12 @@ impl Selector<'_> {
             Some(value) => Input::Now(value),
             None => self.vector_input(scalar),
         };
-        let blend = self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second).imm("src3", immediate))?;
+        let blend = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", first)
+                .reg("src2", second)
+                .imm("src3", immediate),
+        )?;
         self.read_around(blend.op);
         Ok(blend.result("dst"))
     }
@@ -1789,11 +2467,23 @@ impl Selector<'_> {
         let integer = matches!(element, LlvmType::Integer(_) | LlvmType::Pointer { .. });
         let sse41 = self.policy.features.contains(FeatureSSE41);
         let undefined = matchers::is_undef_or_poison(self.cx, source);
-        if index == 0 && integer && (width >= 32 || !(width == 16 || sse41)) && self.zero_other_lanes(source) {
+        if index == 0
+            && integer
+            && (width >= 32 || !(width == 16 || sse41))
+            && self.zero_other_lanes(source)
+        {
             // MOVD/MOVQ clear the remaining lanes without retaining a zero vector. A narrow byte
             // needs clearing first where PINSRB is unavailable.
-            let value = if width < 32 { self.extended(block, scalar, width, 32, false)? } else { scalar };
-            let opcode = if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr };
+            let value = if width < 32 {
+                self.extended(block, scalar, width, 32, false)?
+            } else {
+                scalar
+            };
+            let opcode = if width == 64 {
+                MOV64toPQIrr
+            } else {
+                MOVDI2PDIrr
+            };
             return self.register_move(block, opcode, value);
         }
         if !undefined && integer && (width == 16 || sse41) {
@@ -1806,7 +2496,10 @@ impl Selector<'_> {
             };
             let (a, b) = (self.vector_input(source), self.vector_input(scalar));
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).imm("src3", i128::from(index)),
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", a)
+                    .reg("src2", b)
+                    .imm("src3", i128::from(index)),
             )?;
             return Ok(built.result("dst"));
         }
@@ -1814,13 +2507,20 @@ impl Selector<'_> {
             // insertps: lane 0 of the scalar's register into lane `index`.
             let (a, b) = (self.vector_input(source), self.vector_input(scalar));
             let built = self.build(
-                MachineBuilder::new(INSERTPSrri, block).reg("src1", a).reg("src2", b).imm("src3", i128::from(index << 4)),
+                MachineBuilder::new(INSERTPSrri, block)
+                    .reg("src1", a)
+                    .reg("src2", b)
+                    .imm("src3", i128::from(index << 4)),
             )?;
             return Ok(built.result("dst"));
         }
         let mut value = scalar;
         if integer {
-            let opcode = if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr };
+            let opcode = if width == 64 {
+                MOV64toPQIrr
+            } else {
+                MOVDI2PDIrr
+            };
             value = self.register_move(block, opcode, scalar)?;
         }
         if undefined {
@@ -1836,8 +2536,18 @@ impl Selector<'_> {
         }
         if width == 64 {
             // Each source contributes one qword; the other scalar bits do not matter.
-            let (first, second) = if index == 0 { (value, source) } else { (source, value) };
-            return self.vector_binary_imm(block, SHUFPDrri, first, second, if index == 0 { 2 } else { 0 });
+            let (first, second) = if index == 0 {
+                (value, source)
+            } else {
+                (source, value)
+            };
+            return self.vector_binary_imm(
+                block,
+                SHUFPDrri,
+                first,
+                second,
+                if index == 0 { 2 } else { 0 },
+            );
         }
         let mask = (1u128 << width) - 1;
         let mask_value = self.bits128(mask)?;
@@ -1881,11 +2591,16 @@ impl Selector<'_> {
             immediate = Some((index << 4) as i128);
             INSERTPSrmi
         } else if undefined && integer && matches!(width, 32 | 64) {
-            if width == 32 { MOVDI2PDIrm } else { MOV64toPQIrm }
+            if width == 32 {
+                MOVDI2PDIrm
+            } else {
+                MOV64toPQIrm
+            }
         } else {
             return Ok(None);
         };
-        let Some((load, address)) = self.match_load_address_operand(scalar, &Fold::default())? else {
+        let Some((load, address)) = self.match_load_address_operand(scalar, &Fold::default())?
+        else {
             return Ok(None);
         };
         let state = self.state_input(load);
@@ -1896,23 +2611,44 @@ impl Selector<'_> {
         if let Some(immediate) = immediate {
             builder = builder.imm("src3", immediate);
         }
-        let builder = self.with_address(builder, if undefined { "src" } else { "src2" }, &address, false)?;
+        let builder = self.with_address(
+            builder,
+            if undefined { "src" } else { "src2" },
+            &address,
+            false,
+        )?;
         let built = self.build(builder)?;
-        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
         let result = built.result("dst");
         if !undefined || index == 0 {
             return Ok(Some(result));
         }
         if width == 64 {
-            return Ok(Some(self.vector_binary_imm(block, SHUFPDrri, result, result, 0)?));
+            return Ok(Some(
+                self.vector_binary_imm(block, SHUFPDrri, result, result, 0)?,
+            ));
         }
-        Ok(Some(self.shift_bytes(block, result, index as u32 * width / 8, true)?))
+        Ok(Some(self.shift_bytes(
+            block,
+            result,
+            index as u32 * width / 8,
+            true,
+        )?))
     }
 
     /// A shift of byte lanes, which SSE2 lacks, as LLVM does it: a shift of words with the bits
     /// that crossed into a byte masked off; an arithmetic one shifts logically and moves the sign
     /// down with `(x ^ m) - m`, m the shifted sign bit.
-    pub(super) fn byte_shift(&mut self, block: crate::ir::BlockId, op: GenericOp, source: ValueId, count: u32) -> Result<ValueId> {
+    pub(super) fn byte_shift(
+        &mut self,
+        block: crate::ir::BlockId,
+        op: GenericOp,
+        source: ValueId,
+        count: u32,
+    ) -> Result<ValueId> {
         if count >= 8 {
             return self.bits128(0);
         }
@@ -1925,7 +2661,8 @@ impl Selector<'_> {
         }
         let splat = |this: &mut Self, byte: u32| this.splat(i128::from(byte), 8);
         if op == GenericOp::Shl {
-            let shifted = self.vector_unary(block, PSLLWri, "src1", source, Some(i128::from(count)))?;
+            let shifted =
+                self.vector_unary(block, PSLLWri, "src1", source, Some(i128::from(count)))?;
             let mask = splat(self, (0xFF << count) & 0xFF)?;
             return self.vector_binary(block, ANDPSrr, shifted, mask);
         }
@@ -1941,7 +2678,12 @@ impl Selector<'_> {
     }
 
     /// The low products of dword lanes.
-    pub(super) fn multiply_dwords(&mut self, block: crate::ir::BlockId, a: ValueId, b: ValueId) -> Result<ValueId> {
+    pub(super) fn multiply_dwords(
+        &mut self,
+        block: crate::ir::BlockId,
+        a: ValueId,
+        b: ValueId,
+    ) -> Result<ValueId> {
         if self.policy.features.contains(FeatureSSE41) {
             return self.vector_binary(block, PMULLDrr, a, b);
         }
@@ -1964,14 +2706,30 @@ impl Selector<'_> {
         }
     }
 
-    fn shift_lanes(&mut self, block: crate::ir::BlockId, op: Opcode, value: ValueId, count: u32) -> Result<ValueId> {
-        if count == 0 { Ok(value) } else { self.vector_unary(block, op, "src1", value, Some(i128::from(count))) }
+    fn shift_lanes(
+        &mut self,
+        block: crate::ir::BlockId,
+        op: Opcode,
+        value: ValueId,
+        count: u32,
+    ) -> Result<ValueId> {
+        if count == 0 {
+            Ok(value)
+        } else {
+            self.vector_unary(block, op, "src1", value, Some(i128::from(count)))
+        }
     }
 
     /// The high halves of `x * magic` in dword lanes: `pmuludq` (`pmuldq`) of the even lanes and
     /// of the odd ones moved down, the high dwords of the products put back together. Without
     /// SSE4.1 a signed high half is the unsigned one corrected for negative factors.
-    fn multiply_high_dwords(&mut self, block: crate::ir::BlockId, x: ValueId, magic: i128, signed: bool) -> Result<ValueId> {
+    fn multiply_high_dwords(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        magic: i128,
+        signed: bool,
+    ) -> Result<ValueId> {
         let sse41 = self.policy.features.contains(FeatureSSE41);
         let factor = self.splat(magic, 32)?;
         let opcode = if signed && sse41 { PMULDQrr } else { PMULUDQrr };
@@ -2001,7 +2759,14 @@ impl Selector<'_> {
 
     /// The high `width` bits of `x * magic` in each lane. Bytes are widened to words, whose low
     /// product holds the whole one.
-    fn multiply_high(&mut self, block: crate::ir::BlockId, x: ValueId, magic: i128, width: u32, signed: bool) -> Result<ValueId> {
+    fn multiply_high(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        magic: i128,
+        width: u32,
+        signed: bool,
+    ) -> Result<ValueId> {
         if width == 32 {
             return self.multiply_high_dwords(block, x, magic, signed);
         }
@@ -2010,12 +2775,24 @@ impl Selector<'_> {
             return self.vector_binary(block, if signed { PMULHWrr } else { PMULHUWrr }, x, factor);
         }
         let product = self.vector_binary(block, PMULLWrr, x, factor)?;
-        self.vector_unary(block, if signed { PSRAWri } else { PSRLWri }, "src1", product, Some(8))
+        self.vector_unary(
+            block,
+            if signed { PSRAWri } else { PSRLWri },
+            "src1",
+            product,
+            Some(8),
+        )
     }
 
     /// `x * factor` in `lane`-bit lanes, `factor > 1`. Dwords multiply by `2^a +- 2^b` with two
     /// shifts and an add or subtract, as LLVM does; words by `pmullw`.
-    fn multiply_low(&mut self, block: crate::ir::BlockId, x: ValueId, factor: i128, lane: u32) -> Result<ValueId> {
+    fn multiply_low(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        factor: i128,
+        lane: u32,
+    ) -> Result<ValueId> {
         let (add, sub, _, _, shl) = Self::lane_ops(lane);
         if lane == 32 {
             let low = factor & -factor;
@@ -2024,7 +2801,11 @@ impl Selector<'_> {
                 if high > 0 && high & (high - 1) == 0 {
                     let a = high.trailing_zeros();
                     let high = self.shift_lanes(block, shl, x, a)?;
-                    let low = if b > 0 { self.shift_lanes(block, shl, x, b)? } else { x };
+                    let low = if b > 0 {
+                        self.shift_lanes(block, shl, x, b)?
+                    } else {
+                        x
+                    };
                     return self.vector_binary(block, if plus { add } else { sub }, high, low);
                 }
             }
@@ -2197,7 +2978,10 @@ impl Selector<'_> {
             }
         }
         if !matches!(width, 8 | 16 | 32) || values.len() != 1 || values[0] == 0 {
-            return Err("X86 vector division requires one nonzero constant divisor of i8/i16/i32 lanes".into());
+            return Err(
+                "X86 vector division requires one nonzero constant divisor of i8/i16/i32 lanes"
+                    .into(),
+            );
         }
         let mut d = values[0] as i128;
         if signed && d >= 1 << (width - 1) {
@@ -2210,7 +2994,9 @@ impl Selector<'_> {
                 return self.bits128(0);
             }
             if d == 1 {
-                return self.select_value_now(source)?.ok_or_else(|| "cannot select the dividend".to_string());
+                return self
+                    .select_value_now(source)?
+                    .ok_or_else(|| "cannot select the dividend".to_string());
             }
             let opcode = match width {
                 8 => PSUBBrr,
@@ -2249,7 +3035,10 @@ impl Selector<'_> {
     fn vector_integer_cast(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
         let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
         let result = matchers::result_value(self.cx, operation);
-        let (target_type, source_type) = (matchers::value_type(self.cx, result), matchers::value_type(self.cx, source));
+        let (target_type, source_type) = (
+            matchers::value_type(self.cx, result),
+            matchers::value_type(self.cx, source),
+        );
         let (Some((target_count, target_element)), Some((source_count, source_element))) =
             (vector_shape(&target_type), vector_shape(&source_type))
         else {
@@ -2258,7 +3047,12 @@ impl Selector<'_> {
         if *source_element == LlvmType::Integer(1) {
             // A compare's mask, at the width of the compare's operands.
             let compare = matchers::defining_op(self.cx, source)
-                .filter(|&c| matches!(GenericOp::from_id(self.cx.opcode(c)), Some(GenericOp::Icmp | GenericOp::Fcmp)))
+                .filter(|&c| {
+                    matches!(
+                        GenericOp::from_id(self.cx.opcode(c)),
+                        Some(GenericOp::Icmp | GenericOp::Fcmp)
+                    )
+                })
                 .ok_or("a vector mask that no comparison makes")?;
             let operand = matchers::value_type(self.cx, matchers::data_inputs(self.cx, compare)[0]);
             let (_, operand_element) = vector_shape(&operand).ok_or("not a vector")?;
@@ -2273,11 +3067,16 @@ impl Selector<'_> {
         // An extension in the register takes the low lanes of a source with more lanes; the
         // instructions below extend the low lanes anyway.
         let in_register = matches!(op, GenericOp::ZextInReg | GenericOp::SextInReg);
-        if if in_register { target_count > source_count } else { target_count != source_count } {
+        if if in_register {
+            target_count > source_count
+        } else {
+            target_count != source_count
+        } {
             return Err("Unsupported X86 vector integer cast".into());
         }
         let signed = matches!(op, GenericOp::Sext | GenericOp::SextInReg);
-        let (mut width, target_width) = (element_bits(source_element)?, element_bits(target_element)?);
+        let (mut width, target_width) =
+            (element_bits(source_element)?, element_bits(target_element)?);
         let block = self.parent(operation);
         if op == GenericOp::Trunc
             && let Some(saturated) = self.saturating_truncate(operation)?
@@ -2288,7 +3087,8 @@ impl Selector<'_> {
         if width > target_width {
             // Copies of the sign bit at the top of each lane, which let a signed pack truncate
             // without shifting first.
-            let mut sign_bits = crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
+            let mut sign_bits =
+                crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
             if vector_bits(&source_type)? == 256 {
                 // The first halving in each half of the YMM register, then the two halves joined
                 // into one XMM register; the rest as for 128 bits.
@@ -2300,8 +3100,13 @@ impl Selector<'_> {
                 self.ymm = false;
                 let truncated = (|| -> Result<ValueId> {
                     while width > target_width {
-                        let (halved, join) = self.halve_lanes(block, result, width, sign_bits, false)?;
-                        result = if width == 64 { halved } else { self.vector_binary(block, join, halved, halved)? };
+                        let (halved, join) =
+                            self.halve_lanes(block, result, width, sign_bits, false)?;
+                        result = if width == 64 {
+                            halved
+                        } else {
+                            self.vector_binary(block, join, halved, halved)?
+                        };
                         width /= 2;
                         sign_bits = sign_bits.saturating_sub(width);
                     }
@@ -2312,7 +3117,11 @@ impl Selector<'_> {
             }
             while width > target_width {
                 let (halved, join) = self.halve_lanes(block, result, width, sign_bits, false)?;
-                result = if width == 64 { halved } else { self.vector_binary(block, join, halved, halved)? };
+                result = if width == 64 {
+                    halved
+                } else {
+                    self.vector_binary(block, join, halved, halved)?
+                };
                 width /= 2;
                 sign_bits = sign_bits.saturating_sub(width);
             }
@@ -2329,12 +3138,20 @@ impl Selector<'_> {
             let stem = if signed { "PMOVSX" } else { "PMOVZX" };
             let pair = format!("{}{}", letter(width), letter(target_width));
             if !in_register
-                && let Some(folded) = self.extend_load(operation, block, &format!("{stem}{pair}rm"), width, target_width)?
+                && let Some(folded) = self.extend_load(
+                    operation,
+                    block,
+                    &format!("{stem}{pair}rm"),
+                    width,
+                    target_width,
+                )?
             {
                 return Ok(folded);
             }
             let opcode = Opcode::by_name(&format!("{stem}{pair}rr")).ok_or("a pmovx form")?;
-            return Ok(Selected::Value(self.vector_unary(block, opcode, "src", result, None)?));
+            return Ok(Selected::Value(
+                self.vector_unary(block, opcode, "src", result, None)?,
+            ));
         }
         while width < target_width {
             let zero = self.bits128(0)?;
@@ -2359,7 +3176,11 @@ impl Selector<'_> {
     }
 
     pub(super) fn selected_or_forward(&self, value: ValueId) -> Selected {
-        if self.is_selected(value) { Selected::Value(value) } else { Selected::Forward(value) }
+        if self.is_selected(value) {
+            Selected::Value(value)
+        } else {
+            Selected::Forward(value)
+        }
     }
 
     /// The first step of truncating `width`-bit lanes to half the width in place, and the
@@ -2379,15 +3200,24 @@ impl Selector<'_> {
             if joined && sign_bits > 48 {
                 return Ok((value, PACKSSDWrr));
             }
-            return Ok((self.vector_unary(block, PSHUFDri, "src1", value, Some(0x88))?, PUNPCKLQDQrr));
+            return Ok((
+                self.vector_unary(block, PSHUFDri, "src1", value, Some(0x88))?,
+                PUNPCKLQDQrr,
+            ));
         }
-        let (shift, sign, pack) =
-            if width == 32 { (PSLLDri, PSRADri, PACKSSDWrr) } else { (PSLLWri, PSRAWri, PACKSSWBrr) };
+        let (shift, sign, pack) = if width == 32 {
+            (PSLLDri, PSRADri, PACKSSDWrr)
+        } else {
+            (PSLLWri, PSRAWri, PACKSSWBrr)
+        };
         if sign_bits > width / 2 {
             return Ok((value, pack));
         }
         let value = self.vector_unary(block, shift, "src1", value, Some(i128::from(width / 2)))?;
-        Ok((self.vector_unary(block, sign, "src1", value, Some(i128::from(width / 2)))?, pack))
+        Ok((
+            self.vector_unary(block, sign, "src1", value, Some(i128::from(width / 2)))?,
+            pack,
+        ))
     }
 
     /// `pmovsx`/`pmovzx` reading the lanes it extends from memory, where they are a load only it
@@ -2409,7 +3239,8 @@ impl Selector<'_> {
         if count as u32 * width < register_bits / target_width * width {
             return Ok(None);
         }
-        let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())? else {
+        let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())?
+        else {
             return Ok(None);
         };
         let opcode = self.form(Opcode::by_name(name).ok_or("a pmovx form")?)?;
@@ -2417,7 +3248,10 @@ impl Selector<'_> {
         let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
         let builder = self.with_address(builder, "src", &address, false)?;
         let built = self.build(builder)?;
-        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
@@ -2425,21 +3259,30 @@ impl Selector<'_> {
     /// constant pool.
     pub fn constant_bits(&mut self, bits: u128, bits_high: u128, size: u32) -> Result<ValueId> {
         let entry = self.entry;
-        let all_ones = size == 128 && bits == u128::MAX || size == 256 && bits == u128::MAX && bits_high == u128::MAX;
+        let all_ones = size == 128 && bits == u128::MAX
+            || size == 256 && bits == u128::MAX && bits_high == u128::MAX;
         let zero = bits == 0 && (size == 128 || bits_high == 0);
         if zero || all_ones {
             let mut opcode = if zero { V_SET0 } else { V_SETALLONES };
             if size == 256 {
                 opcode = ymm_form(opcode)?;
             }
-            return Ok(self.build(MachineBuilder::new(opcode, entry))?.result("dst"));
+            return Ok(self
+                .build(MachineBuilder::new(opcode, entry))?
+                .result("dst"));
         }
         let name = self.vector_pool_entry(bits, bits_high, size);
         let opcode = if size == 128 { MOVUPSrm } else { VMOVUPSYrm };
-        let address = ConstantAddress { offset: 0, relocation: Relocation::RipRel, target: AddressTarget::Symbol(name) };
+        let address = ConstantAddress {
+            offset: 0,
+            relocation: Relocation::RipRel,
+            target: AddressTarget::Symbol(name),
+        };
         // The pool never changes, so placement may move the load (the arbitrary state).
         let built = self.build(
-            MachineBuilder::new(opcode, entry).state(Input::Empty).address("src", Address::constant(address)),
+            MachineBuilder::new(opcode, entry)
+                .state(Input::Empty)
+                .address("src", Address::constant(address)),
         )?;
         let arbitrary = self.arbitrary_state();
         self.cx.set_operand(built.empty[0], Some(arbitrary));
@@ -2452,11 +3295,17 @@ impl Selector<'_> {
     }
 
     fn vector_pool_entry(&mut self, low: u128, high: u128, size: u32) -> String {
-        let hex = if size == 256 { format!("{high:032x}{low:032x}") } else { format!("{low:032x}") };
+        let hex = if size == 256 {
+            format!("{high:032x}{low:032x}")
+        } else {
+            format!("{low:032x}")
+        };
         let base = format!("const.{}.v{size}.{hex}", self.source.name);
         let (mut name, mut suffix) = (base.clone(), 0);
         loop {
-            let taken = self.data.is_some_and(|d| d.named_global(name.as_bytes()).is_some());
+            let taken = self
+                .data
+                .is_some_and(|d| d.named_global(name.as_bytes()).is_some());
             if !taken {
                 break;
             }
@@ -2465,7 +3314,11 @@ impl Selector<'_> {
         }
         let prefix = format!("@{name} =");
         let known = self.pool_entries.iter().any(|l| l.starts_with(&prefix))
-            || self.source.constant_pool.as_deref().is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
+            || self
+                .source
+                .constant_pool
+                .as_deref()
+                .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
         if !known {
             let words: Vec<u64> = [low, high]
                 .iter()
@@ -2490,7 +3343,10 @@ impl Selector<'_> {
         if matches!(ty, LlvmType::Pointer { .. })
             && let Some(source) = matchers::source(self.cx, result)
             && let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant")
-            && let Some(symbol) = text.trim().strip_prefix("ptr ").filter(|t| t.starts_with("blockaddress("))
+            && let Some(symbol) = text
+                .trim()
+                .strip_prefix("ptr ")
+                .filter(|t| t.starts_with("blockaddress("))
         {
             // The address of a block: a RIP-relative `lea` of its label.
             let address = ConstantAddress {
@@ -2499,7 +3355,9 @@ impl Selector<'_> {
                 target: AddressTarget::Symbol(symbol.to_string()),
             };
             let entry = self.entry;
-            let built = self.build(MachineBuilder::new(LEA64r, entry).address("src", Address::constant(address)))?;
+            let built = self.build(
+                MachineBuilder::new(LEA64r, entry).address("src", Address::constant(address)),
+            )?;
             return Ok(Selected::Value(built.result("dst")));
         }
         let bits = vector_bits(&ty)?;
@@ -2508,7 +3366,9 @@ impl Selector<'_> {
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
             return Err("a constant without its text".into());
         };
-        let rest = text.split_once('>').map_or(text.as_str(), |(_, rest)| rest.trim());
+        let rest = text
+            .split_once('>')
+            .map_or(text.as_str(), |(_, rest)| rest.trim());
         let rest = rest.trim();
         if matches!(rest, "zeroinitializer" | "undef" | "poison") {
             return Ok(Selected::Value(self.constant_bits(0, 0, size)?));
@@ -2520,28 +3380,39 @@ impl Selector<'_> {
         };
         let mut value: u256 = [0; 2];
         for (lane, text) in inner.split(',').enumerate().take(count as usize) {
-            let Some((_, literal)) = text.trim().split_once(' ') else { return Err("a vector lane without a type".into()) };
+            let Some((_, literal)) = text.trim().split_once(' ') else {
+                return Err("a vector lane without a type".into());
+            };
             let raw = match element {
                 LlvmType::Integer(_) | LlvmType::Pointer { .. } => match literal.trim() {
                     "undef" | "poison" | "null" | "false" => 0,
                     "true" => 1,
-                    other => other.parse::<i128>().map_err(|_| format!("unsupported vector lane {other}"))?,
+                    other => other
+                        .parse::<i128>()
+                        .map_err(|_| format!("unsupported vector lane {other}"))?,
                 },
                 LlvmType::Float | LlvmType::Double => match literal.trim() {
                     "undef" | "poison" => 0,
                     other => {
                         let llvm = element.to_llvm().ok_or("a float lane type")?;
                         crate::llvm_text::floating::parse_value_literal(&llvm, other)
-                            .ok_or_else(|| format!("unsupported vector lane {other}"))? as i128
+                            .ok_or_else(|| format!("unsupported vector lane {other}"))?
+                            as i128
                     }
                 },
                 _ => return Err("Unsupported vector constant element".into()),
             };
-            let mask = if width == 64 { u64::MAX as u128 } else { (1u128 << width) - 1 };
+            let mask = if width == 64 {
+                u64::MAX as u128
+            } else {
+                (1u128 << width) - 1
+            };
             let shifted = (raw as u128 & mask) << ((lane as u32 * width) % 128);
             value[(lane as u32 * width / 128) as usize] |= shifted;
         }
-        Ok(Selected::Value(self.constant_bits(value[0], value[1], size)?))
+        Ok(Selected::Value(
+            self.constant_bits(value[0], value[1], size)?,
+        ))
     }
 
     // Loads and stores of vectors.
@@ -2570,17 +3441,31 @@ impl Selector<'_> {
     /// The rule for a value of vector type (or a cast between vectors and scalars), if there is
     /// one: None for everything else, which the scalar rules select (Python's
     /// `_isel_vectors.select_value` behind `_isel_specialized_value`).
-    pub(super) fn select_vector_value(&mut self, operation: OperationId) -> Result<Option<Selected>> {
+    pub(super) fn select_vector_value(
+        &mut self,
+        operation: OperationId,
+    ) -> Result<Option<Selected>> {
         let op = GenericOp::from_id(self.cx.opcode(operation));
-        let result = self.cx.operation(operation).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
-        let Some(result) = result else { return Ok(None) };
+        let result = self
+            .cx
+            .operation(operation)
+            .results()
+            .iter()
+            .copied()
+            .find(|&r| self.cx.value(r).ty != Type::State);
+        let Some(result) = result else {
+            return Ok(None);
+        };
         let result_type = matchers::value_type(self.cx, result);
         if op == Some(GenericOp::Constant) {
             return Ok(None);
         }
         if op == Some(GenericOp::Bitcast) {
-            let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
-            if vector_shape(&result_type).is_some() || vector_shape(&matchers::value_type(self.cx, source)).is_some() {
+            let source =
+                matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+            if vector_shape(&result_type).is_some()
+                || vector_shape(&matchers::value_type(self.cx, source)).is_some()
+            {
                 return self.vector_bitcast(operation).map(Some);
             }
         }
@@ -2594,23 +3479,34 @@ impl Selector<'_> {
         match op {
             Some(GenericOp::ShuffleVector) => self.vector_shuffle(operation).map(Some),
             Some(GenericOp::Fneg) => {
-                let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+                let source =
+                    matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
                 let block = self.parent(operation);
                 Ok(Some(Selected::Value(self.sign(block, source, false)?)))
             }
             Some(
-                GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui | GenericOp::Fpext | GenericOp::Fptrunc,
-            ) => self.vector_fp_conversion(operation, op.expect("an operation")).map(Some),
-            Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => {
-                self.packed_shift(operation, op.expect("an operation")).map(Some)
-            }
-            Some(GenericOp::Mul) if element_bits(vector_shape(&result_type).expect("a vector").1)? != 16 => {
+                GenericOp::Sitofp
+                | GenericOp::Uitofp
+                | GenericOp::Fptosi
+                | GenericOp::Fptoui
+                | GenericOp::Fpext
+                | GenericOp::Fptrunc,
+            ) => self
+                .vector_fp_conversion(operation, op.expect("an operation"))
+                .map(Some),
+            Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => self
+                .packed_shift(operation, op.expect("an operation"))
+                .map(Some),
+            Some(GenericOp::Mul)
+                if element_bits(vector_shape(&result_type).expect("a vector").1)? != 16 =>
+            {
                 self.vector_multiply(operation).map(Some)
             }
             Some(GenericOp::InsertElement) => self.vector_insert(operation).map(Some),
             Some(GenericOp::Freeze) => {
                 // Undef lanes are materialized as zero, so forwarding is stable.
-                let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+                let source =
+                    matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
                 Ok(Some(Selected::Forward(source)))
             }
             Some(GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem) => Ok(None),
@@ -2625,19 +3521,39 @@ impl Selector<'_> {
                 | GenericOp::Select
                 | GenericOp::Gather,
             ) => Ok(None),
-            Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc | GenericOp::SextInReg | GenericOp::ZextInReg) => {
-                self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
-            }
             Some(
-                GenericOp::Add | GenericOp::Sub | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Fadd
-                | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv,
-            ) => self.vector_arithmetic(operation, op.expect("an operation"), &result_type).map(Some),
+                GenericOp::Sext
+                | GenericOp::Zext
+                | GenericOp::Trunc
+                | GenericOp::SextInReg
+                | GenericOp::ZextInReg,
+            ) => self
+                .vector_integer_cast(operation, op.expect("an operation"))
+                .map(Some),
+            Some(
+                GenericOp::Add
+                | GenericOp::Sub
+                | GenericOp::Mul
+                | GenericOp::And
+                | GenericOp::Or
+                | GenericOp::Xor
+                | GenericOp::Fadd
+                | GenericOp::Fsub
+                | GenericOp::Fmul
+                | GenericOp::Fdiv,
+            ) => self
+                .vector_arithmetic(operation, op.expect("an operation"), &result_type)
+                .map(Some),
             Some(GenericOp::Ptrtoint | GenericOp::Inttoptr) => {
                 // Vector legalization keeps only casts between qword lanes, which are bitcasts.
-                let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+                let source =
+                    matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
                 Ok(Some(Selected::Forward(source)))
             }
-            Some(other) => Err(format!("the vector rule for g.{} is not selected yet", other.spelling())),
+            Some(other) => Err(format!(
+                "the vector rule for g.{} is not selected yet",
+                other.spelling()
+            )),
             None => Err("a vector operation outside the generic dialect".into()),
         }
     }
@@ -2645,7 +3561,10 @@ impl Selector<'_> {
     fn vector_bitcast(&mut self, operation: OperationId) -> Result<Selected> {
         let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
         let result = matchers::result_value(self.cx, operation);
-        let (source_type, target_type) = (matchers::value_type(self.cx, source), matchers::value_type(self.cx, result));
+        let (source_type, target_type) = (
+            matchers::value_type(self.cx, source),
+            matchers::value_type(self.cx, result),
+        );
         let bits = |ty: &LlvmType| -> Result<u32> {
             match ty {
                 LlvmType::Vector { .. } => vector_bits(ty),
@@ -2660,33 +3579,77 @@ impl Selector<'_> {
             return Err("X86 bitcast requires equal source and destination widths".into());
         }
         let opcode = if matches!(source_type, LlvmType::Integer(_)) {
-            if width == 32 { MOVDI2PDIrr } else { MOV64toPQIrr }
+            if width == 32 {
+                MOVDI2PDIrr
+            } else {
+                MOV64toPQIrr
+            }
         } else if matches!(target_type, LlvmType::Integer(_)) {
-            if width == 32 { MOVPDI2DIrr } else { MOVPQIto64rr }
+            if width == 32 {
+                MOVPDI2DIrr
+            } else {
+                MOVPQIto64rr
+            }
         } else {
             // Floating scalars and vectors already occupy the low bits of an XMM.
             return Ok(Selected::Forward(source));
         };
         let block = self.parent(operation);
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src", self.vector_input(source)))?;
+        let built =
+            self.build(MachineBuilder::new(opcode, block).reg("src", self.vector_input(source)))?;
         Ok(Selected::Value(built.result("dst")))
     }
 
     /// Packed arithmetic and logic.
-    fn vector_arithmetic(&mut self, operation: OperationId, op: GenericOp, ty: &LlvmType) -> Result<Selected> {
+    fn vector_arithmetic(
+        &mut self,
+        operation: OperationId,
+        op: GenericOp,
+        ty: &LlvmType,
+    ) -> Result<Selected> {
         let (_, element) = vector_shape(ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
         let opcode = match op {
-            GenericOp::Fadd => if width == 64 { ADDPDrr } else { ADDPSrr },
-            GenericOp::Fsub => if width == 64 { SUBPDrr } else { SUBPSrr },
-            GenericOp::Fmul => if width == 64 { MULPDrr } else { MULPSrr },
-            GenericOp::Fdiv => if width == 64 { DIVPDrr } else { DIVPSrr },
+            GenericOp::Fadd => {
+                if width == 64 {
+                    ADDPDrr
+                } else {
+                    ADDPSrr
+                }
+            }
+            GenericOp::Fsub => {
+                if width == 64 {
+                    SUBPDrr
+                } else {
+                    SUBPSrr
+                }
+            }
+            GenericOp::Fmul => {
+                if width == 64 {
+                    MULPDrr
+                } else {
+                    MULPSrr
+                }
+            }
+            GenericOp::Fdiv => {
+                if width == 64 {
+                    DIVPDrr
+                } else {
+                    DIVPSrr
+                }
+            }
             GenericOp::And => ANDPSrr,
             GenericOp::Or => ORPSrr,
             GenericOp::Xor => XORPSrr,
-            GenericOp::Add => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
+            GenericOp::Add => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64]
+                .iter()
+                .position(|&w| w == width)
+                .ok_or("lane width")?],
             GenericOp::Mul => PMULLWrr,
-            GenericOp::Sub => [PSUBBrr, PSUBWrr, PSUBDrr, PSUBQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
+            GenericOp::Sub => [PSUBBrr, PSUBWrr, PSUBDrr, PSUBQrr][[8, 16, 32, 64]
+                .iter()
+                .position(|&w| w == width)
+                .ok_or("lane width")?],
             _ => return Err("Unsupported X86 vector arithmetic".into()),
         };
         let inputs = matchers::data_inputs(self.cx, operation);
@@ -2705,14 +3668,18 @@ impl Selector<'_> {
             // `~m & b`, as blends of masks have it, is one andnps.
             for (negated, other) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
                 if let Some(inner) = self.complemented(negated) {
-                    return Ok(Selected::Value(self.vector_binary(block, ANDNPSrr, inner, other)?));
+                    return Ok(Selected::Value(
+                        self.vector_binary(block, ANDNPSrr, inner, other)?,
+                    ));
                 }
             }
         }
         if let Some(folded) = self.fold_vector_load(operation, op, opcode, block, ty)? {
             return Ok(folded);
         }
-        Ok(Selected::Value(self.vector_binary(block, opcode, inputs[0], inputs[1])?))
+        Ok(Selected::Value(
+            self.vector_binary(block, opcode, inputs[0], inputs[1])?,
+        ))
     }
 
     /// Whether every lane of `value` is all ones or all zeros: a compare's mask, logic, integer
@@ -2726,15 +3693,23 @@ impl Selector<'_> {
         }
         if matchers::matches(self.cx, value, &[GenericOp::Constant]) {
             let ty = matchers::value_type(self.cx, value);
-            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else { return false };
+            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else {
+                return false;
+            };
             let ones = (1u128 << bits) - 1;
-            return matchers::int_lanes(self.cx, value)
-                .is_some_and(|lanes| lanes.iter().all(|l| matches!(l, matchers::IntLane::Value(v) if *v == 0 || *v == ones)));
+            return matchers::int_lanes(self.cx, value).is_some_and(|lanes| {
+                lanes
+                    .iter()
+                    .all(|l| matches!(l, matchers::IntLane::Value(v) if *v == 0 || *v == ones))
+            });
         }
-        let Some(owner) = matchers::defining_op(self.cx, value) else { return false };
+        let Some(owner) = matchers::defining_op(self.cx, value) else {
+            return false;
+        };
         match GenericOp::from_id(self.cx.opcode(owner)) {
             Some(GenericOp::Sext | GenericOp::Trunc) => {
-                let source = matchers::operand_value(self.cx, self.cx.operation(owner).operands()[0]);
+                let source =
+                    matchers::operand_value(self.cx, self.cx.operation(owner).operands()[0]);
                 let source_type = matchers::value_type(self.cx, source);
                 if matches!(vector_shape(&source_type), Some((_, LlvmType::Integer(1)))) {
                     return true;
@@ -2742,7 +3717,9 @@ impl Selector<'_> {
                 self.is_mask(source, depth + 1)
             }
             Some(GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
-                matchers::data_inputs(self.cx, owner).into_iter().all(|v| self.is_mask(v, depth + 1))
+                matchers::data_inputs(self.cx, owner)
+                    .into_iter()
+                    .all(|v| self.is_mask(v, depth + 1))
             }
             Some(GenericOp::ShuffleVector) => matchers::data_inputs(self.cx, owner)
                 .into_iter()
@@ -2763,10 +3740,15 @@ impl Selector<'_> {
                 continue;
             }
             let ty = matchers::value_type(self.cx, ones);
-            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else { continue };
+            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else {
+                continue;
+            };
             let all = (1u128 << bits) - 1;
             let lanes = matchers::int_lanes(self.cx, ones);
-            if lanes.is_some_and(|l| l.iter().all(|l| matches!(l, matchers::IntLane::Value(v) if *v == all))) {
+            if lanes.is_some_and(|l| {
+                l.iter()
+                    .all(|l| matches!(l, matchers::IntLane::Value(v) if *v == all))
+            }) {
                 return Some(x);
             }
         }
@@ -2775,18 +3757,33 @@ impl Selector<'_> {
 
     /// `(x ^ s) - s` of qword lanes, `s` the sign `x >> 63` (how legalization expands `llvm.abs`),
     /// as `0 - x` and `x` blended on the sign bit of `x`, with SSE4.1.
-    fn blended_abs(&mut self, operation: OperationId, inputs: &[ValueId]) -> Result<Option<ValueId>> {
+    fn blended_abs(
+        &mut self,
+        operation: OperationId,
+        inputs: &[ValueId],
+    ) -> Result<Option<ValueId>> {
         if !self.policy.features.contains(FeatureSSE41) {
             return Ok(None);
         }
         let (flipped, sign) = (inputs[0], inputs[1]);
-        if !(matchers::matches(self.cx, flipped, &[GenericOp::Xor]) && matchers::matches(self.cx, sign, &[GenericOp::Ashr])) {
+        if !(matchers::matches(self.cx, flipped, &[GenericOp::Xor])
+            && matchers::matches(self.cx, sign, &[GenericOp::Ashr]))
+        {
             return Ok(None);
         }
-        let sign_inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, sign).expect("an ashr"));
+        let sign_inputs = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, sign).expect("an ashr"),
+        );
         let (x, count) = (sign_inputs[0], sign_inputs[1]);
-        let flipped_inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, flipped).expect("an xor"));
-        if self.splat_lane(count) != Some(63) || !flipped_inputs.contains(&sign) || !flipped_inputs.contains(&x) {
+        let flipped_inputs = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, flipped).expect("an xor"),
+        );
+        if self.splat_lane(count) != Some(63)
+            || !flipped_inputs.contains(&sign)
+            || !flipped_inputs.contains(&x)
+        {
             return Ok(None);
         }
         let block = self.parent(operation);
@@ -2796,7 +3793,10 @@ impl Selector<'_> {
             let opcode = self.form(VBLENDVPDrrr)?;
             let (first, third) = (self.vector_input(x), self.vector_input(x));
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", Input::Now(negated)).reg("src3", third),
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", first)
+                    .reg("src2", Input::Now(negated))
+                    .reg("src3", third),
             )?;
             return Ok(Some(built.result("dst")));
         }
@@ -2805,14 +3805,22 @@ impl Selector<'_> {
         let mask = self.register_move(block, MOVAPSrr, x)?;
         let first = self.vector_input(x);
         let built = self.build(
-            MachineBuilder::new(BLENDVPDrr0, block).reg("xmm0", Input::Now(mask)).reg("src1", first).reg("src2", Input::Now(negated)),
+            MachineBuilder::new(BLENDVPDrr0, block)
+                .reg("xmm0", Input::Now(mask))
+                .reg("src1", first)
+                .reg("src2", Input::Now(negated)),
         )?;
         Ok(Some(built.result("dst")))
     }
 
     /// `(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and `blendvpd` for dword and
     /// qword lanes, `pblendvb` otherwise, with SSE4.1 (the mask in XMM0) or their VEX forms.
-    fn blend(&mut self, operation: OperationId, inputs: &[ValueId], width: u32) -> Result<Option<ValueId>> {
+    fn blend(
+        &mut self,
+        operation: OperationId,
+        inputs: &[ValueId],
+        width: u32,
+    ) -> Result<Option<ValueId>> {
         let features = &self.policy.features;
         if !features.contains(FeatureSSE41) {
             return Ok(None);
@@ -2826,26 +3834,52 @@ impl Selector<'_> {
         let (x, y) = (inputs[0], inputs[1]);
         for (taken, other) in [(x, y), (y, x)] {
             let (Some(taken_op), Some(other_op)) = (
-                matchers::defining_op(self.cx, taken).filter(|_| matchers::matches(self.cx, taken, &[GenericOp::And])),
-                matchers::defining_op(self.cx, other).filter(|_| matchers::matches(self.cx, other, &[GenericOp::And])),
+                matchers::defining_op(self.cx, taken)
+                    .filter(|_| matchers::matches(self.cx, taken, &[GenericOp::And])),
+                matchers::defining_op(self.cx, other)
+                    .filter(|_| matchers::matches(self.cx, other, &[GenericOp::And])),
             ) else {
                 continue;
             };
             let taken_inputs = matchers::data_inputs(self.cx, taken_op);
             let other_inputs = matchers::data_inputs(self.cx, other_op);
-            for (m, a) in [(taken_inputs[0], taken_inputs[1]), (taken_inputs[1], taken_inputs[0])] {
-                for (not_m, b) in [(other_inputs[0], other_inputs[1]), (other_inputs[1], other_inputs[0])] {
+            for (m, a) in [
+                (taken_inputs[0], taken_inputs[1]),
+                (taken_inputs[1], taken_inputs[0]),
+            ] {
+                for (not_m, b) in [
+                    (other_inputs[0], other_inputs[1]),
+                    (other_inputs[1], other_inputs[0]),
+                ] {
                     if self.complemented(not_m) != Some(m) || !self.is_mask(m, 0) {
                         continue;
                     }
                     let block = self.parent(operation);
                     let built = if avx {
                         let opcode = self.form(vex)?;
-                        let (b, a, m) = (self.vector_input(b), self.vector_input(a), self.vector_input(m));
-                        self.build(MachineBuilder::new(opcode, block).reg("src1", b).reg("src2", a).reg("src3", m))?
+                        let (b, a, m) = (
+                            self.vector_input(b),
+                            self.vector_input(a),
+                            self.vector_input(m),
+                        );
+                        self.build(
+                            MachineBuilder::new(opcode, block)
+                                .reg("src1", b)
+                                .reg("src2", a)
+                                .reg("src3", m),
+                        )?
                     } else {
-                        let (m, b, a) = (self.vector_input(m), self.vector_input(b), self.vector_input(a));
-                        self.build(MachineBuilder::new(legacy, block).reg("xmm0", m).reg("src1", b).reg("src2", a))?
+                        let (m, b, a) = (
+                            self.vector_input(m),
+                            self.vector_input(b),
+                            self.vector_input(a),
+                        );
+                        self.build(
+                            MachineBuilder::new(legacy, block)
+                                .reg("xmm0", m)
+                                .reg("src1", b)
+                                .reg("src2", a),
+                        )?
                     };
                     return Ok(Some(built.result("dst")));
                 }
@@ -2866,10 +3900,23 @@ impl Selector<'_> {
     ) -> Result<Option<Selected>> {
         let commutative = matches!(
             op,
-            GenericOp::Fadd | GenericOp::Fmul | GenericOp::Add | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor
+            GenericOp::Fadd
+                | GenericOp::Fmul
+                | GenericOp::Add
+                | GenericOp::Mul
+                | GenericOp::And
+                | GenericOp::Or
+                | GenericOp::Xor
         );
         let inputs = matchers::data_inputs(self.cx, operation);
-        self.fold_binary_load(block, opcode, inputs[0], inputs[1], commutative, vector_bits(ty)?)
+        self.fold_binary_load(
+            block,
+            opcode,
+            inputs[0],
+            inputs[1],
+            commutative,
+            vector_bits(ty)?,
+        )
     }
 
     /// Whole-register reads folded into arithmetic or a comparison, which specifies the width of
@@ -2883,7 +3930,10 @@ impl Selector<'_> {
         commutative: bool,
         memory_bits: u32,
     ) -> Result<Option<Selected>> {
-        let Some((_, memory)) = PACKED_MEMORY_FORMS.iter().find(|(from, _)| *from == opcode.name()) else {
+        let Some((_, memory)) = PACKED_MEMORY_FORMS
+            .iter()
+            .find(|(from, _)| *from == opcode.name())
+        else {
             return Ok(None);
         };
         if memory_bits < 128 {
@@ -2891,19 +3941,32 @@ impl Selector<'_> {
         }
         let memory = self.form(Opcode::by_name(memory).ok_or("a memory form")?)?;
         let (lhs, matched) = self.match_binary_load_aligned(lhs, rhs, commutative)?;
-        let Some((load, address)) = matched else { return Ok(None) };
+        let Some((load, address)) = matched else {
+            return Ok(None);
+        };
         let state = self.state_input(load);
-        let builder = MachineBuilder::new(memory, block).state(Input::Later(state)).reg("src1", Input::Later(lhs));
+        let builder = MachineBuilder::new(memory, block)
+            .state(Input::Later(state))
+            .reg("src1", Input::Later(lhs));
         let builder = self.with_address(builder, "src2", &address, false)?;
         let built = self.build(builder)?;
-        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
     /// A load of a whole vector that the one instruction reading it can do: SSE requires a
     /// 16-byte aligned memory operand, the VEX forms (AVX functions) do not.
-    fn foldable_vector_load(&mut self, value: ValueId) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
-        let Some((load, address)) = self.match_load_address_operand(value, &Fold::default())? else { return Ok(None) };
+    fn foldable_vector_load(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
+        let Some((load, address)) = self.match_load_address_operand(value, &Fold::default())?
+        else {
+            return Ok(None);
+        };
         if !self.policy.features.contains(FeatureAVX) {
             let aligned = matches!(matchers::generic(self.cx, load), crate::mir::GenericProps::Load(l) if l.align >= 16);
             if !aligned {
@@ -2918,7 +3981,9 @@ impl Selector<'_> {
         value: ValueId,
         fold: &Fold,
     ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
-        let Some((load, address)) = self.match_load_address_operand(value, fold)? else { return Ok(None) };
+        let Some((load, address)) = self.match_load_address_operand(value, fold)? else {
+            return Ok(None);
+        };
         if !self.policy.features.contains(FeatureAVX) {
             let aligned = matches!(matchers::generic(self.cx, load), crate::mir::GenericProps::Load(l) if l.align >= 16);
             if !aligned {

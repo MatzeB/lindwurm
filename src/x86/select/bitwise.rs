@@ -34,7 +34,8 @@ impl Selector<'_> {
             if bits == 64 && self.immediate_simple(mask) == Some(0xFFFF_FFFF) {
                 // The low half: a 32-bit move, which clears the rest.
                 let block = self.parent(operation);
-                let built = self.build(MachineBuilder::new(MOV32rr, block).reg("src", Input::Later(source)))?;
+                let built = self
+                    .build(MachineBuilder::new(MOV32rr, block).reg("src", Input::Later(source)))?;
                 return Ok(Selected::Value(built.result("dst")));
             }
         }
@@ -53,7 +54,9 @@ impl Selector<'_> {
     pub(super) fn select_or(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
         if let Some((left, first, second, count)) = self.match_or_funnel_shift(operation) {
-            return Ok(Selected::Value(self.funnel_shift(operation, first, second, count, left)?));
+            return Ok(Selected::Value(
+                self.funnel_shift(operation, first, second, count, left)?,
+            ));
         }
         let disjoint = crate::mir::generic::Flags::keyword_bit("disjoint").expect("disjoint");
         let flagged = matches!(matchers::generic(self.cx, operation), GenericProps::BinOp(b) if b.flags.contains(disjoint));
@@ -83,7 +86,8 @@ impl Selector<'_> {
             // `not`, which leaves the flags alone and takes no immediate.
             let opcode = if bits == 64 { NOT64r } else { NOT32r };
             let block = self.parent(operation);
-            let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(lhs)))?;
+            let built =
+                self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(lhs)))?;
             return Ok(Selected::Value(built.result("dst")));
         }
         self.bitwise(operation, Logic::Xor)
@@ -107,8 +111,12 @@ impl Selector<'_> {
         }
         let block = self.parent(operation);
         let builder = match self.immediate_simple(rhs) {
-            Some(imm) => MachineBuilder::new(immediate, block).imm("src2", imm & 1).reg("src1", Input::Later(lhs)),
-            None => MachineBuilder::new(register, block).reg("src1", Input::Later(lhs)).reg("src2", Input::Later(rhs)),
+            Some(imm) => MachineBuilder::new(immediate, block)
+                .imm("src2", imm & 1)
+                .reg("src1", Input::Later(lhs)),
+            None => MachineBuilder::new(register, block)
+                .reg("src1", Input::Later(lhs))
+                .reg("src2", Input::Later(rhs)),
         };
         let built = self.build(builder)?;
         Ok(Some(Selected::Value(built.result("dst"))))
@@ -141,14 +149,21 @@ impl Selector<'_> {
             let spelled = format!("{name}{}{suffix}", if wide { "64" } else { "32" });
             Opcode::by_name(&spelled).unwrap_or_else(|| panic!("no instruction {spelled}"))
         };
-        let (immediate, memory, register) =
-            (opcode(if wide { "ri32" } else { "ri" }), opcode("rm"), opcode("rr"));
+        let (immediate, memory, register) = (
+            opcode(if wide { "ri32" } else { "ri" }),
+            opcode("rm"),
+            opcode("rr"),
+        );
         let imm = self.arithmetic_immediate(rhs);
         // A memory operand would be read at the instruction's width, past the end of a narrow
         // value.
         let result = matchers::result_value(self.cx, operation);
         let fold = imm.is_none() && matches!(self.gpr_bits(result)?, 32 | 64);
-        let mut matched = if fold { self.match_load_address_operand(rhs, &super::fold::Fold::default())? } else { None };
+        let mut matched = if fold {
+            self.match_load_address_operand(rhs, &super::fold::Fold::default())?
+        } else {
+            None
+        };
         if matched.is_none() && fold {
             // These commute: either operand may be the one read from memory.
             matched = self.match_load_address_operand(lhs, &super::fold::Fold::default())?;
@@ -157,18 +172,29 @@ impl Selector<'_> {
             }
         }
         if let Some(imm) = imm {
-            let built = self.build(MachineBuilder::new(immediate, block).imm("src2", imm).reg("src1", Input::Later(lhs)))?;
+            let built = self.build(
+                MachineBuilder::new(immediate, block)
+                    .imm("src2", imm)
+                    .reg("src1", Input::Later(lhs)),
+            )?;
             return Ok(Selected::Value(built.result("dst")));
         }
         if let Some((load, address)) = matched {
             let state = self.state_input(load);
-            let builder = MachineBuilder::new(memory, block).state(Input::Later(state)).reg("src1", Input::Later(lhs));
+            let builder = MachineBuilder::new(memory, block)
+                .state(Input::Later(state))
+                .reg("src1", Input::Later(lhs));
             let builder = self.with_address(builder, "src2", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             return Ok(Selected::Value(built.result("dst")));
         }
-        let builder = MachineBuilder::new(register, block).reg("src1", Input::Later(lhs)).reg("src2", Input::Later(rhs));
+        let builder = MachineBuilder::new(register, block)
+            .reg("src1", Input::Later(lhs))
+            .reg("src2", Input::Later(rhs));
         let built = self.build(builder)?;
         Ok(Selected::Value(built.result("dst")))
     }

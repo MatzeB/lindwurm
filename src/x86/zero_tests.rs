@@ -22,20 +22,37 @@ use num_bigint::BigInt;
 type Cx<'a, 'b> = &'a mut RewriteContext<'b, ()>;
 
 const PURE: [GenericOp; 7] = [
-    GenericOp::Icmp, GenericOp::Bitcast, GenericOp::ShuffleVector, GenericOp::ExtractElement, GenericOp::Or,
-    GenericOp::And, GenericOp::Freeze,
+    GenericOp::Icmp,
+    GenericOp::Bitcast,
+    GenericOp::ShuffleVector,
+    GenericOp::ExtractElement,
+    GenericOp::Or,
+    GenericOp::And,
+    GenericOp::Freeze,
 ];
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
     match ty {
-        LlvmType::Vector { count, scalable: false, element } => Some((*count, element)),
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element,
+        } => Some((*count, element)),
         _ => None,
     }
 }
 
 fn safe_bits(ty: &LlvmType) -> Option<u64> {
     let (count, element) = vector(ty)?;
-    if lane_only(ty) || !matches!(element, LlvmType::Float | LlvmType::Double | LlvmType::Integer(8 | 16 | 32 | 64) | LlvmType::Pointer { address_space: 0 }) {
+    if lane_only(ty)
+        || !matches!(
+            element,
+            LlvmType::Float
+                | LlvmType::Double
+                | LlvmType::Integer(8 | 16 | 32 | 64)
+                | LlvmType::Pointer { address_space: 0 }
+        )
+    {
         return None;
     }
     Some(u64::from(element_bits(ty)) * count)
@@ -44,7 +61,9 @@ fn safe_bits(ty: &LlvmType) -> Option<u64> {
 /// Whether a vector of `ty` fills whole XMM registers, with lanes of integers (or any element
 /// `element_bits()` takes, unless `integer`).
 fn whole(ty: &LlvmType, integer: bool) -> bool {
-    let Some((_, element)) = vector(ty) else { return false };
+    let Some((_, element)) = vector(ty) else {
+        return false;
+    };
     if integer && !matches!(element, LlvmType::Integer(bits) if bits % 8 == 0) {
         return false;
     }
@@ -61,12 +80,18 @@ fn is_zero(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
 
 /// `("or" | "and", vector)` if `extract` takes lane 0 of the or (and) of all lanes of `vector`,
 /// each step a shuffle that moves the upper half of the lanes still counted onto the lower half.
-fn shuffle_tree(cx: &RewriteContext<'_, ()>, extract: OperationId) -> Option<(&'static str, ValueId)> {
+fn shuffle_tree(
+    cx: &RewriteContext<'_, ()>,
+    extract: OperationId,
+) -> Option<(&'static str, ValueId)> {
     let inputs = matchers::data_inputs(cx.context, extract);
     let (mut vector_value, index) = (inputs[0], inputs[1]);
     let ty = cx.value_type(vector_value);
     let (lanes, _) = vector(&ty)?;
-    if matchers::int_constant(cx.context, index) != Some(&BigInt::from(0)) || lanes < 2 || lanes & (lanes - 1) != 0 {
+    if matchers::int_constant(cx.context, index) != Some(&BigInt::from(0))
+        || lanes < 2
+        || lanes & (lanes - 1) != 0
+    {
         return None;
     }
     let mut kind: Option<&'static str> = None;
@@ -76,7 +101,11 @@ fn shuffle_tree(cx: &RewriteContext<'_, ()>, extract: OperationId) -> Option<(&'
             return None;
         }
         let step = matchers::defining_op(cx.context, vector_value)?;
-        let name = if cx.context.opcode(step) == GenericOp::Or.id() { "or" } else { "and" };
+        let name = if cx.context.opcode(step) == GenericOp::Or.id() {
+            "or"
+        } else {
+            "and"
+        };
         if kind.is_some_and(|k| k != name) {
             return None;
         }
@@ -127,19 +156,27 @@ fn reduction(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<(&'static st
 /// `(a, b, differs)` if `mask` is `icmp ne a, b` (`differs`) or `icmp eq a, b` of vectors that
 /// fill whole registers, looking through a `freeze` that nothing else reads.
 fn compare(cx: &RewriteContext<'_, ()>, mut mask: ValueId) -> Option<(ValueId, ValueId, bool)> {
-    if matchers::matches(cx.context, mask, &[GenericOp::Freeze]) && cx.context.value(mask).uses().len() == 1 {
+    if matchers::matches(cx.context, mask, &[GenericOp::Freeze])
+        && cx.context.value(mask).uses().len() == 1
+    {
         mask = cx.input(mask, 0);
     }
     if !matchers::matches(cx.context, mask, &[GenericOp::Icmp]) {
         return None;
     }
     let op = matchers::defining_op(cx.context, mask)?;
-    let GenericProps::Compare(record) = matchers::generic(cx.context, op) else { return None };
+    let GenericProps::Compare(record) = matchers::generic(cx.context, op) else {
+        return None;
+    };
     if !matches!(record.pred, Predicate::Eq | Predicate::Ne) {
         return None;
     }
     let inputs = matchers::data_inputs(cx.context, op);
-    whole(&cx.value_type(inputs[0]), true).then_some((inputs[0], inputs[1], record.pred == Predicate::Ne))
+    whole(&cx.value_type(inputs[0]), true).then_some((
+        inputs[0],
+        inputs[1],
+        record.pred == Predicate::Ne,
+    ))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -163,7 +200,16 @@ fn mask_bits(cx: &RewriteContext<'_, ()>, mask: ValueId, depth: u32) -> Option<u
         vector(&ty)?;
         return safe_bits(&ty).map(|_| element_bits(&ty));
     }
-    if ![GenericOp::Or, GenericOp::And, GenericOp::Xor, GenericOp::Select, GenericOp::Freeze].iter().any(|o| o.id() == opcode) {
+    if ![
+        GenericOp::Or,
+        GenericOp::And,
+        GenericOp::Xor,
+        GenericOp::Select,
+        GenericOp::Freeze,
+    ]
+    .iter()
+    .any(|o| o.id() == opcode)
+    {
         return None;
     }
     for value in matchers::data_inputs(cx.context, operation) {
@@ -238,7 +284,9 @@ fn bitcast_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<T
     if matchers::int_constant(cx.context, rhs) == Some(&BigInt::from(0)) {
         return Some((source, None, equal));
     }
-    if matchers::matches(cx.context, rhs, &[GenericOp::Bitcast]) && cx.value_type(cx.input(rhs, 0)) == ty {
+    if matchers::matches(cx.context, rhs, &[GenericOp::Bitcast])
+        && cx.value_type(cx.input(rhs, 0)) == ty
+    {
         return Some((source, Some(cx.input(rhs, 0)), equal));
     }
     None
@@ -260,8 +308,15 @@ fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test
         }
         let constant = matchers::int_constant(cx.context, rhs).cloned();
         if let Some((kind, vector_value, is_call)) = reduction(cx, lhs) {
-            if kind == "or" && constant == Some(BigInt::from(0)) && whole(&cx.value_type(vector_value), true) {
-                return if is_call { None } else { Some((vector_value, None, equal)) };
+            if kind == "or"
+                && constant == Some(BigInt::from(0))
+                && whole(&cx.value_type(vector_value), true)
+            {
+                return if is_call {
+                    None
+                } else {
+                    Some((vector_value, None, equal))
+                };
             }
             return None;
         }
@@ -275,7 +330,11 @@ fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test
             let question = if constant == Some(BigInt::from(0)) {
                 if equal { Question::None } else { Question::Any }
             } else if constant == Some(BigInt::from(-1)) {
-                if equal { Question::All } else { Question::NotAll }
+                if equal {
+                    Question::All
+                } else {
+                    Question::NotAll
+                }
             } else {
                 return None;
             };
@@ -284,7 +343,9 @@ fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test
         return bitcast_test(cx, operation);
     }
     let results = cx.context.operation(operation).results();
-    if ![GenericOp::BuiltinCall, GenericOp::ExtractElement].iter().any(|o| o.id() == cx.context.opcode(operation))
+    if ![GenericOp::BuiltinCall, GenericOp::ExtractElement]
+        .iter()
+        .any(|o| o.id() == cx.context.opcode(operation))
         || results.is_empty()
         || cx.context.value(results[0]).ty == Type::State
         || cx.value_type(results[0]) != LlvmType::Integer(1)
@@ -292,19 +353,33 @@ fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test
         return None;
     }
     let (kind, mask, _) = reduction(cx, results[0])?;
-    mask_test(cx, mask, if kind == "or" { Question::Any } else { Question::All })
+    mask_test(
+        cx,
+        mask,
+        if kind == "or" {
+            Question::Any
+        } else {
+            Question::All
+        },
+    )
 }
 
 /// `xor` pairs `value` ors together; a leaf that is no `xor` is paired with none (zero).
 fn xor_leaves(cx: &RewriteContext<'_, ()>, value: ValueId) -> Vec<(ValueId, Option<ValueId>)> {
     if matchers::matches(cx.context, value, &[GenericOp::Or]) {
-        let inputs = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, value).unwrap());
+        let inputs = matchers::data_inputs(
+            cx.context,
+            matchers::defining_op(cx.context, value).unwrap(),
+        );
         let mut leaves = xor_leaves(cx, inputs[0]);
         leaves.extend(xor_leaves(cx, inputs[1]));
         return leaves;
     }
     if matchers::matches(cx.context, value, &[GenericOp::Xor]) {
-        let inputs = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, value).unwrap());
+        let inputs = matchers::data_inputs(
+            cx.context,
+            matchers::defining_op(cx.context, value).unwrap(),
+        );
         return vec![(inputs[0], Some(inputs[1]))];
     }
     vec![(value, None)]
@@ -321,16 +396,30 @@ fn byte_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> Arg {
     if ty == lanes {
         return Arg::Value(value);
     }
-    Arg::Op(eb(cx, anchor, GenericOp::Bitcast, &lanes, vec![Arg::Value(value)], Fields::new()))
+    Arg::Op(eb(
+        cx,
+        anchor,
+        GenericOp::Bitcast,
+        &lanes,
+        vec![Arg::Value(value)],
+        Fields::new(),
+    ))
 }
 
 /// Pure operations among `pending` that nothing reads any more, and so on up their inputs.
 fn remove_unused(cx: Cx<'_, '_>, mut pending: Vec<ValueId>) {
     while let Some(value) = pending.pop() {
-        let Some(operation) = matchers::defining_op(cx.context, value) else { continue };
+        let Some(operation) = matchers::defining_op(cx.context, value) else {
+            continue;
+        };
         if !cx.context.is_live(operation)
             || !PURE.iter().any(|o| o.id() == cx.context.opcode(operation))
-            || cx.context.operation(operation).results().iter().any(|&r| !cx.context.value(r).uses().is_empty())
+            || cx
+                .context
+                .operation(operation)
+                .results()
+                .iter()
+                .any(|&r| !cx.context.value(r).uses().is_empty())
         {
             continue;
         }
@@ -349,7 +438,13 @@ fn arg_type(cx: &RewriteContext<'_, ()>, arg: &Arg) -> LlvmType {
 
 /// Test whether all lanes are equal, by the `and` of the pairs' byte equality masks bitcast to an
 /// integer and compared with all ones.
-fn rewrite_as_mask(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, zero: bool) {
+fn rewrite_as_mask(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    a: ValueId,
+    b: Option<ValueId>,
+    zero: bool,
+) {
     let pairs = match b {
         Some(b) => vec![(a, Some(b))],
         None => xor_leaves(cx, a),
@@ -363,19 +458,51 @@ fn rewrite_as_mask(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<Va
             None => Arg::Const(Const::Text(ty.clone(), "zeroinitializer".into())),
         };
         let (count, _) = vector(&ty).unwrap();
-        let mask_type = LlvmType::Vector { count, scalable: false, element: Box::new(LlvmType::Integer(1)) };
-        masks.push(eb(cx, anchor, GenericOp::Icmp, &mask_type, vec![first, second], Fields::new().pred(Predicate::Eq)));
+        let mask_type = LlvmType::Vector {
+            count,
+            scalable: false,
+            element: Box::new(LlvmType::Integer(1)),
+        };
+        masks.push(eb(
+            cx,
+            anchor,
+            GenericOp::Icmp,
+            &mask_type,
+            vec![first, second],
+            Fields::new().pred(Predicate::Eq),
+        ));
     }
     let mut mask = masks[0];
     for &other in &masks[1..] {
         let ty = cx.value_type(cx.result(mask));
-        mask = eb(cx, anchor, GenericOp::And, &ty, vec![Arg::Op(mask), Arg::Op(other)], Fields::new());
+        mask = eb(
+            cx,
+            anchor,
+            GenericOp::And,
+            &ty,
+            vec![Arg::Op(mask), Arg::Op(other)],
+            Fields::new(),
+        );
     }
     let (count, _) = vector(&cx.value_type(cx.result(mask))).unwrap();
     let bits = LlvmType::Integer(count as u32);
-    let cast = eb(cx, anchor, GenericOp::Bitcast, &bits, vec![Arg::Op(mask)], Fields::new());
+    let cast = eb(
+        cx,
+        anchor,
+        GenericOp::Bitcast,
+        &bits,
+        vec![Arg::Op(mask)],
+        Fields::new(),
+    );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
-    let test = eb(cx, anchor, GenericOp::Icmp, &LlvmType::Integer(1), vec![Arg::Op(cast), int(count as u32, -1)], Fields::new().pred(predicate));
+    let test = eb(
+        cx,
+        anchor,
+        GenericOp::Icmp,
+        &LlvmType::Integer(1),
+        vec![Arg::Op(cast), int(count as u32, -1)],
+        Fields::new().pred(predicate),
+    );
     let inputs = matchers::data_inputs(cx.context, anchor);
     replace_pure(cx.context, anchor, &Arg::Op(test));
     remove_unused(cx, inputs);
@@ -388,15 +515,37 @@ fn integer_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
     let (count, element) = vector(&ty).unwrap();
     if *element == LlvmType::Integer(1) {
         let bits = mask_bits(cx, value, 0).expect("a compare mask");
-        let lanes = LlvmType::Vector { count, scalable: false, element: Box::new(LlvmType::Integer(bits)) };
-        let made = eb(cx, anchor, GenericOp::Sext, &lanes, vec![Arg::Value(value)], Fields::new());
+        let lanes = LlvmType::Vector {
+            count,
+            scalable: false,
+            element: Box::new(LlvmType::Integer(bits)),
+        };
+        let made = eb(
+            cx,
+            anchor,
+            GenericOp::Sext,
+            &lanes,
+            vec![Arg::Value(value)],
+            Fields::new(),
+        );
         return cx.result(made);
     }
     if matches!(element, LlvmType::Integer(_)) {
         return value;
     }
-    let lanes = LlvmType::Vector { count: u64::from(element_bits(&ty)) * count / 64, scalable: false, element: Box::new(LlvmType::Integer(64)) };
-    let made = eb(cx, anchor, GenericOp::Bitcast, &lanes, vec![Arg::Value(value)], Fields::new());
+    let lanes = LlvmType::Vector {
+        count: u64::from(element_bits(&ty)) * count / 64,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(64)),
+    };
+    let made = eb(
+        cx,
+        anchor,
+        GenericOp::Bitcast,
+        &lanes,
+        vec![Arg::Value(value)],
+        Fields::new(),
+    );
     cx.result(made)
 }
 
@@ -414,16 +563,38 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         a = integer_lanes(cx, anchor, a);
         let second = integer_lanes(cx, anchor, second);
         let ty = cx.value_type(a);
-        let x = eb(cx, anchor, GenericOp::Xor, &ty, vec![Arg::Value(a), Arg::Value(second)], Fields::new());
+        let x = eb(
+            cx,
+            anchor,
+            GenericOp::Xor,
+            &ty,
+            vec![Arg::Value(a), Arg::Value(second)],
+            Fields::new(),
+        );
         a = cx.result(x);
     }
     a = integer_lanes(cx, anchor, a);
     let ty = cx.value_type(a);
     let (count, element) = vector(&ty).unwrap();
-    let LlvmType::Integer(bits) = *element else { panic!("integer lanes") };
-    let reduce = builtin(cx, anchor, &format!("llvm.vector.reduce.or.v{count}i{bits}"), &LlvmType::Integer(bits), vec![Arg::Value(a)]);
+    let LlvmType::Integer(bits) = *element else {
+        panic!("integer lanes")
+    };
+    let reduce = builtin(
+        cx,
+        anchor,
+        &format!("llvm.vector.reduce.or.v{count}i{bits}"),
+        &LlvmType::Integer(bits),
+        vec![Arg::Value(a)],
+    );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
-    let test = eb(cx, anchor, GenericOp::Icmp, &LlvmType::Integer(1), vec![Arg::Op(reduce), int(bits, 0)], Fields::new().pred(predicate));
+    let test = eb(
+        cx,
+        anchor,
+        GenericOp::Icmp,
+        &LlvmType::Integer(1),
+        vec![Arg::Op(reduce), int(bits, 0)],
+        Fields::new().pred(predicate),
+    );
     let inputs = matchers::data_inputs(cx.context, anchor);
     replace_pure(cx.context, anchor, &Arg::Op(test));
     remove_unused(cx, inputs);
@@ -433,20 +604,32 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
 /// with SSE2 alone, none without.
 pub fn zero_test_rules(features: &Features) -> Vec<RewriteRule<()>> {
     if features.contains(FeatureSSE41) {
-        return vec![RewriteRule::new(|cx, op| {
-            let Some((a, b, zero)) = zero_test(cx, op) else { return false };
-            rewrite(cx, op, a, b, zero);
-            true
-        })
-        .on_operations(&[GenericOp::Icmp, GenericOp::BuiltinCall, GenericOp::ExtractElement])];
+        return vec![
+            RewriteRule::new(|cx, op| {
+                let Some((a, b, zero)) = zero_test(cx, op) else {
+                    return false;
+                };
+                rewrite(cx, op, a, b, zero);
+                true
+            })
+            .on_operations(&[
+                GenericOp::Icmp,
+                GenericOp::BuiltinCall,
+                GenericOp::ExtractElement,
+            ]),
+        ];
     }
     if features.contains(FeatureSSE2) {
-        return vec![RewriteRule::new(|cx, op| {
-            let Some((a, b, zero)) = bitcast_test(cx, op) else { return false };
-            rewrite_as_mask(cx, op, a, b, zero);
-            true
-        })
-        .on_operations(&[GenericOp::Icmp])];
+        return vec![
+            RewriteRule::new(|cx, op| {
+                let Some((a, b, zero)) = bitcast_test(cx, op) else {
+                    return false;
+                };
+                rewrite_as_mask(cx, op, a, b, zero);
+                true
+            })
+            .on_operations(&[GenericOp::Icmp]),
+        ];
     }
     Vec::new()
 }

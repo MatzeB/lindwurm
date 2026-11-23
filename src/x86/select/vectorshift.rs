@@ -7,7 +7,10 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::MachineBuilder;
-use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX};
+use crate::x86::features::{
+    FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
+    FeatureVLX,
+};
 use crate::x86::instructions::*;
 
 /// How deep the known-bits walks look through operands.
@@ -30,7 +33,11 @@ impl Selector<'_> {
             .map(|l| match l {
                 matchers::IntLane::Value(v) => {
                     let v = v as i128;
-                    Some(if v >= 1i128 << (width - 1) { v - (1i128 << width) } else { v })
+                    Some(if v >= 1i128 << (width - 1) {
+                        v - (1i128 << width)
+                    } else {
+                        v
+                    })
                 }
                 _ => None,
             })
@@ -46,37 +53,58 @@ impl Selector<'_> {
 
     fn shift_counts(&self, value: ValueId, width: u32) -> Option<Vec<i128>> {
         let counts = self.signed_lanes(value)?;
-        counts.iter().all(|&c| 0 <= c && c < i128::from(width)).then_some(counts)
+        counts
+            .iter()
+            .all(|&c| 0 <= c && c < i128::from(width))
+            .then_some(counts)
     }
 
     /// How many of the high bits of every lane of `value` are known to equal its sign bit.
     pub(super) fn vector_sign_bits(&self, value: ValueId, depth: u32) -> u32 {
-        let Some(width) = self.lane_width(value) else { return 1 };
+        let Some(width) = self.lane_width(value) else {
+            return 1;
+        };
         if let Some(lanes) = self.signed_lanes(value) {
             return lanes
                 .iter()
-                .map(|&l| width + 1 - (if l >= 0 { l } else { !l }).checked_ilog2().map_or(0, |b| b + 1))
+                .map(|&l| {
+                    width + 1
+                        - (if l >= 0 { l } else { !l })
+                            .checked_ilog2()
+                            .map_or(0, |b| b + 1)
+                })
                 .min()
                 .unwrap_or(1);
         }
-        let Some(operation) = matchers::defining_op(self.cx, value) else { return 1 };
+        let Some(operation) = matchers::defining_op(self.cx, value) else {
+            return 1;
+        };
         if depth > KNOWN_BITS_DEPTH {
             return 1;
         }
-        let Some(op) = GenericOp::from_id(self.cx.opcode(operation)) else { return 1 };
+        let Some(op) = GenericOp::from_id(self.cx.opcode(operation)) else {
+            return 1;
+        };
         let inputs = matchers::data_inputs(self.cx, operation);
         let source = inputs.first().and_then(|&i| self.lane_width(i));
         match op {
-            GenericOp::Sext if source.is_some() => width - source.expect("a source") + self.vector_sign_bits(inputs[0], depth + 1),
+            GenericOp::Sext if source.is_some() => {
+                width - source.expect("a source") + self.vector_sign_bits(inputs[0], depth + 1)
+            }
             GenericOp::Zext if source.is_some_and(|s| s < width) => {
                 width - source.expect("a source") + self.vector_zero_bits(inputs[0], depth + 1)
             }
             GenericOp::Ashr | GenericOp::Lshr | GenericOp::Shl => {
-                let Some(counts) = self.shift_counts(inputs[1], width) else { return 1 };
+                let Some(counts) = self.shift_counts(inputs[1], width) else {
+                    return 1;
+                };
                 match op {
                     GenericOp::Shl => {
                         let most = *counts.iter().max().expect("counts") as u32;
-                        1.max(self.vector_sign_bits(inputs[0], depth + 1).saturating_sub(most))
+                        1.max(
+                            self.vector_sign_bits(inputs[0], depth + 1)
+                                .saturating_sub(most),
+                        )
                     }
                     GenericOp::Lshr => 1.max(self.vector_zero_bits(value, depth)),
                     _ => {
@@ -86,37 +114,62 @@ impl Selector<'_> {
                 }
             }
             GenericOp::Add | GenericOp::Sub => 1.max(
-                inputs.iter().map(|&v| self.vector_sign_bits(v, depth + 1)).min().unwrap_or(1).saturating_sub(1),
+                inputs
+                    .iter()
+                    .map(|&v| self.vector_sign_bits(v, depth + 1))
+                    .min()
+                    .unwrap_or(1)
+                    .saturating_sub(1),
             ),
-            GenericOp::And | GenericOp::Or | GenericOp::Xor => {
-                inputs.iter().map(|&v| self.vector_sign_bits(v, depth + 1)).min().unwrap_or(1)
-            }
+            GenericOp::And | GenericOp::Or | GenericOp::Xor => inputs
+                .iter()
+                .map(|&v| self.vector_sign_bits(v, depth + 1))
+                .min()
+                .unwrap_or(1),
             _ => 1,
         }
     }
 
     /// How many of the high bits of every lane of `value` are known to be zero.
     pub(super) fn vector_zero_bits(&self, value: ValueId, depth: u32) -> u32 {
-        let Some(width) = self.lane_width(value) else { return 0 };
+        let Some(width) = self.lane_width(value) else {
+            return 0;
+        };
         if let Some(lanes) = self.signed_lanes(value) {
             return lanes
                 .iter()
-                .map(|&l| if l >= 0 { width - (l.checked_ilog2().map_or(0, |b| b + 1)) } else { 0 })
+                .map(|&l| {
+                    if l >= 0 {
+                        width - (l.checked_ilog2().map_or(0, |b| b + 1))
+                    } else {
+                        0
+                    }
+                })
                 .min()
                 .unwrap_or(0);
         }
-        let Some(operation) = matchers::defining_op(self.cx, value) else { return 0 };
+        let Some(operation) = matchers::defining_op(self.cx, value) else {
+            return 0;
+        };
         if depth > KNOWN_BITS_DEPTH {
             return 0;
         }
-        let Some(op) = GenericOp::from_id(self.cx.opcode(operation)) else { return 0 };
+        let Some(op) = GenericOp::from_id(self.cx.opcode(operation)) else {
+            return 0;
+        };
         let inputs = matchers::data_inputs(self.cx, operation);
         let source = inputs.first().and_then(|&i| self.lane_width(i));
         match op {
-            GenericOp::Zext if source.is_some() => width - source.expect("a source") + self.vector_zero_bits(inputs[0], depth + 1),
+            GenericOp::Zext if source.is_some() => {
+                width - source.expect("a source") + self.vector_zero_bits(inputs[0], depth + 1)
+            }
             GenericOp::Sext if source.is_some() => {
                 let known = self.vector_zero_bits(inputs[0], depth + 1);
-                if known > 0 { width - source.expect("a source") + known } else { 0 }
+                if known > 0 {
+                    width - source.expect("a source") + known
+                } else {
+                    0
+                }
             }
             GenericOp::Lshr | GenericOp::Ashr => {
                 let counts = self.shift_counts(inputs[1], width);
@@ -128,15 +181,25 @@ impl Selector<'_> {
                     _ => 0,
                 }
             }
-            GenericOp::And => inputs.iter().map(|&v| self.vector_zero_bits(v, depth + 1)).max().unwrap_or(0),
-            GenericOp::Or | GenericOp::Xor => inputs.iter().map(|&v| self.vector_zero_bits(v, depth + 1)).min().unwrap_or(0),
+            GenericOp::And => inputs
+                .iter()
+                .map(|&v| self.vector_zero_bits(v, depth + 1))
+                .max()
+                .unwrap_or(0),
+            GenericOp::Or | GenericOp::Xor => inputs
+                .iter()
+                .map(|&v| self.vector_zero_bits(v, depth + 1))
+                .min()
+                .unwrap_or(0),
             _ => 0,
         }
     }
 
     /// The integer every lane of an explicit constant vector holds.
     pub(super) fn splat_lane(&self, value: ValueId) -> Option<i128> {
-        if !matchers::matches(self.cx, value, &[GenericOp::Constant]) || matchers::is_zeroinitializer(self.cx, value) {
+        if !matchers::matches(self.cx, value, &[GenericOp::Constant])
+            || matchers::is_zeroinitializer(self.cx, value)
+        {
             return None;
         }
         let lanes = self.signed_lanes(value)?;
@@ -165,7 +228,11 @@ impl Selector<'_> {
         let source = matchers::input_value(self.cx, value, 0);
         let (count, _) = vector_shape(&matchers::value_type(self.cx, source))?;
         if index >= count as usize {
-            return self.scalar_lane(matchers::input_value(self.cx, value, 1), index - count as usize, depth - 1);
+            return self.scalar_lane(
+                matchers::input_value(self.cx, value, 1),
+                index - count as usize,
+                depth - 1,
+            );
         }
         self.scalar_lane(source, index, depth - 1)
     }
@@ -191,7 +258,11 @@ impl Selector<'_> {
 
     fn uniform_shift_opcode(&self, op: GenericOp, width: u32) -> Option<Opcode> {
         let features = &self.policy.features;
-        if op == GenericOp::Ashr && width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
+        if op == GenericOp::Ashr
+            && width == 64
+            && features.contains(FeatureAVX512)
+            && features.contains(FeatureVLX)
+        {
             return Some(VPSRAQZ128rr);
         }
         Some(match (op, width) {
@@ -239,7 +310,11 @@ impl Selector<'_> {
     }
 
     /// `shl`, `lshr` and `ashr` of integer lanes.
-    pub(super) fn packed_shift(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
+    pub(super) fn packed_shift(
+        &mut self,
+        instruction: OperationId,
+        op: GenericOp,
+    ) -> Result<Selected> {
         let result = matchers::result_value(self.cx, instruction);
         let ty = matchers::value_type(self.cx, result);
         let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
@@ -250,13 +325,21 @@ impl Selector<'_> {
         let count;
         if matchers::is_zeroinitializer(self.cx, counts) {
             count = 0i128;
-        } else if matchers::matches(self.cx, counts, &[GenericOp::Constant]) && self.signed_lanes(counts).is_some() {
+        } else if matchers::matches(self.cx, counts, &[GenericOp::Constant])
+            && self.signed_lanes(counts).is_some()
+        {
             let counts_width = self.lane_width(counts).ok_or("lane width")?;
             let amounts: Vec<i128> = self
                 .signed_lanes(counts)
                 .expect("lanes")
                 .into_iter()
-                .map(|l| if l < 0 { l + (1i128 << counts_width) } else { l })
+                .map(|l| {
+                    if l < 0 {
+                        l + (1i128 << counts_width)
+                    } else {
+                        l
+                    }
+                })
                 .collect();
             let mut distinct = amounts.clone();
             distinct.sort_unstable();
@@ -269,25 +352,44 @@ impl Selector<'_> {
             return self.variable_shift(instruction, op, source, counts, width, block);
         }
         if width == 8 {
-            return Ok(Selected::Value(self.byte_shift(block, op, source, count.min(8) as u32)?));
+            return Ok(Selected::Value(self.byte_shift(
+                block,
+                op,
+                source,
+                count.min(8) as u32,
+            )?));
         }
         if width == 64 && op == GenericOp::Ashr {
             let count = count.min(63);
             let features = &self.policy.features;
             if features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
-                return Ok(Selected::Value(self.vector_unary(block, VPSRAQZ128ri, "src1", source, Some(count))?));
+                return Ok(Selected::Value(self.vector_unary(
+                    block,
+                    VPSRAQZ128ri,
+                    "src1",
+                    source,
+                    Some(count),
+                )?));
             }
             if count == 63 {
                 // The sign in every bit: that of the high dwords, as LLVM has it.
                 let high = self.vector_unary(block, PSHUFDri, "src1", source, Some(0xF5))?;
-                return Ok(Selected::Value(self.vector_unary(block, PSRADri, "src1", high, Some(31))?));
+                return Ok(Selected::Value(self.vector_unary(
+                    block,
+                    PSRADri,
+                    "src1",
+                    high,
+                    Some(31),
+                )?));
             }
             // No psraq: shift logically, then move the sign down with (x ^ m) - m.
             let logical = self.vector_unary(block, PSRLQri, "src1", source, Some(count))?;
             let lane = 1u128 << (63 - count);
             let sign = self.bits128(lane | lane << 64)?;
             let flipped = self.vector_binary(block, XORPSrr, logical, sign)?;
-            return Ok(Selected::Value(self.vector_binary(block, PSUBQrr, flipped, sign)?));
+            return Ok(Selected::Value(
+                self.vector_binary(block, PSUBQrr, flipped, sign)?,
+            ));
         }
         let opcode = match (op, width) {
             (GenericOp::Shl, 16) => PSLLWri,
@@ -301,7 +403,13 @@ impl Selector<'_> {
             _ => return Err("Unsupported X86 packed shift lane width".into()),
         };
         // An oversized LLVM shift is poison; any concrete result is permissible.
-        Ok(Selected::Value(self.vector_unary(block, opcode, "src1", source, Some(count.min(i128::from(width))))?))
+        Ok(Selected::Value(self.vector_unary(
+            block,
+            opcode,
+            "src1",
+            source,
+            Some(count.min(i128::from(width))),
+        )?))
     }
 
     /// Keep shared counts in an XMM low qword, independent counts in lanes. MOVD clears the high
@@ -321,14 +429,38 @@ impl Selector<'_> {
             if width == 16 {
                 scalar = self.register_move(block, MOVZX32rr16, scalar)?;
             }
-            let count = self.register_move(block, if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr }, scalar)?;
-            return Ok(Selected::Value(self.vector_binary(block, uniform, source, count)?));
+            let count = self.register_move(
+                block,
+                if width == 64 {
+                    MOV64toPQIrr
+                } else {
+                    MOVDI2PDIrr
+                },
+                scalar,
+            )?;
+            return Ok(Selected::Value(
+                self.vector_binary(block, uniform, source, count)?,
+            ));
         }
-        let variable = self.variable_shift_opcode(op, width).ok_or("unsupported variable shift escaped legalization")?;
-        if let Some(folded) = self.fold_binary_load(block, variable, source, counts, false, vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, instruction)))?)? {
+        let variable = self
+            .variable_shift_opcode(op, width)
+            .ok_or("unsupported variable shift escaped legalization")?;
+        if let Some(folded) = self.fold_binary_load(
+            block,
+            variable,
+            source,
+            counts,
+            false,
+            vector_bits(&matchers::value_type(
+                self.cx,
+                matchers::result_value(self.cx, instruction),
+            ))?,
+        )? {
             return Ok(folded);
         }
-        Ok(Selected::Value(self.vector_binary(block, variable, source, counts)?))
+        Ok(Selected::Value(
+            self.vector_binary(block, variable, source, counts)?,
+        ))
     }
 
     /// Shifts by a constant count per lane: AVX2's vpsllv/vpsrlv/vpsrav with the counts as a
@@ -349,21 +481,41 @@ impl Selector<'_> {
                 let at = i as u32 * width;
                 words[(at / 128) as usize] |= (a as u128) << (at % 128);
             }
-            let vector = self.constant_bits(words[0], words[1], if self.ymm { 256 } else { 128 })?;
-            return Ok(Selected::Value(self.vector_binary(block, variable, source, vector)?));
+            let vector =
+                self.constant_bits(words[0], words[1], if self.ymm { 256 } else { 128 })?;
+            return Ok(Selected::Value(
+                self.vector_binary(block, variable, source, vector)?,
+            ));
         }
         if width != 64 || op == GenericOp::Ashr {
             return Err("unsupported lane shift escaped legalization".into());
         }
-        let opcode = if op == GenericOp::Shl { PSLLQri } else { PSRLQri };
+        let opcode = if op == GenericOp::Shl {
+            PSLLQri
+        } else {
+            PSRLQri
+        };
         let low = self.vector_unary(block, opcode, "src1", source, Some(amounts[0]))?;
-        let high = self.vector_unary(block, opcode, "src1", source, Some(*amounts.get(1).unwrap_or(&0)))?;
-        Ok(Selected::Value(self.vector_binary_imm(block, SHUFPDrri, low, high, 2)?))
+        let high = self.vector_unary(
+            block,
+            opcode,
+            "src1",
+            source,
+            Some(*amounts.get(1).unwrap_or(&0)),
+        )?;
+        Ok(Selected::Value(
+            self.vector_binary_imm(block, SHUFPDrri, low, high, 2)?,
+        ))
     }
 
     /// Bytes multiply as words, as LLVM does: each half widened (the high bytes, garbage or
     /// not, only reach the high byte of a product), pmullw, the low bytes kept and packed back.
-    fn byte_multiply(&mut self, block: crate::ir::BlockId, a: ValueId, b: ValueId) -> Result<ValueId> {
+    fn byte_multiply(
+        &mut self,
+        block: crate::ir::BlockId,
+        a: ValueId,
+        b: ValueId,
+    ) -> Result<ValueId> {
         let low_byte = (0..8).fold(0u128, |bits, i| bits | 0xFFu128 << (16 * i));
         let mask = self.bits128(low_byte)?;
         let mut halves = Vec::new();
@@ -379,7 +531,12 @@ impl Selector<'_> {
     /// Reverse bits in each integer lane, with a byte-wise GFNI matrix or two PSHUFB nibble
     /// lookups. Wider lanes also reverse their byte order. The same routine handles scalar values
     /// carried in the low XMM bits.
-    pub(super) fn reverse_bits(&mut self, block: crate::ir::BlockId, source: ValueId, width: u32) -> Result<ValueId> {
+    pub(super) fn reverse_bits(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        width: u32,
+    ) -> Result<ValueId> {
         use crate::x86::features::FeatureGFNI;
         let mut source = source;
         if width > 8 {
@@ -399,11 +556,15 @@ impl Selector<'_> {
                         break;
                     }
                     let group = (1u128 << shift) - 1;
-                    let mask = (0..128).step_by(2 * shift as usize).fold(0u128, |bits, i| bits | group << i);
+                    let mask = (0..128)
+                        .step_by(2 * shift as usize)
+                        .fold(0u128, |bits, i| bits | group << i);
                     let mask_value = self.bits128(mask)?;
                     let lo = self.vector_binary(block, PANDrr, source, mask_value)?;
-                    let lo = self.vector_unary(block, PSLLQri, "src1", lo, Some(i128::from(shift)))?;
-                    let hi = self.vector_unary(block, PSRLQri, "src1", source, Some(i128::from(shift)))?;
+                    let lo =
+                        self.vector_unary(block, PSLLQri, "src1", lo, Some(i128::from(shift)))?;
+                    let hi =
+                        self.vector_unary(block, PSRLQri, "src1", source, Some(i128::from(shift)))?;
                     let mask_value = self.bits128(mask)?;
                     let hi = self.vector_binary(block, PANDrr, hi, mask_value)?;
                     source = self.vector_binary(block, PORrr, lo, hi)?;
@@ -416,15 +577,21 @@ impl Selector<'_> {
             let low = u128::from(unit) | u128::from(unit) << 64;
             let name = self.vector_pool_entry_public(low, low, size);
             let mut opcode = GF2P8AFFINEQBrmi;
-            if self.ymm || self.policy.features.contains(crate::x86::features::FeatureAVX) {
+            if self.ymm
+                || self
+                    .policy
+                    .features
+                    .contains(crate::x86::features::FeatureAVX)
+            {
                 opcode = VGF2P8AFFINEQBrmi;
             }
             let opcode = self.form(opcode)?;
-            let address = crate::x86::builder::Address::constant(crate::x86::operands::ConstantAddress {
-                offset: 0,
-                relocation: crate::x86::operands::Relocation::RipRel,
-                target: crate::x86::operands::AddressTarget::Symbol(name),
-            });
+            let address =
+                crate::x86::builder::Address::constant(crate::x86::operands::ConstantAddress {
+                    offset: 0,
+                    relocation: crate::x86::operands::Relocation::RipRel,
+                    target: crate::x86::operands::AddressTarget::Symbol(name),
+                });
             let input = self.vector_input(source);
             let built = self.build(
                 MachineBuilder::new(opcode, block)
@@ -468,7 +635,9 @@ impl Selector<'_> {
         let (first, second, count) = (arguments[0], arguments[1], arguments[2]);
         let (_, element) = vector_shape(ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
-        let constant = self.splat_lane(count).map(|c| c.rem_euclid(i128::from(width)));
+        let constant = self
+            .splat_lane(count)
+            .map(|c| c.rem_euclid(i128::from(width)));
         let features = self.policy.features.clone();
         let rotate_form = if first == second
             && matches!(width, 32 | 64)
@@ -491,7 +660,13 @@ impl Selector<'_> {
         };
         if let Some(opcode) = rotate_form {
             if let Some(amount) = constant {
-                return Ok(Some(self.vector_unary(block, opcode, "src1", first, Some(amount))?));
+                return Ok(Some(self.vector_unary(
+                    block,
+                    opcode,
+                    "src1",
+                    first,
+                    Some(amount),
+                )?));
             }
             if let Some(Selected::Value(folded)) =
                 self.fold_binary_load(block, opcode, first, count, false, vector_bits(ty)?)?
@@ -500,7 +675,9 @@ impl Selector<'_> {
             }
             return Ok(Some(self.vector_binary(block, opcode, first, count)?));
         }
-        let Some(amount) = constant.filter(|_| matches!(width, 16 | 32 | 64)) else { return Ok(None) };
+        let Some(amount) = constant.filter(|_| matches!(width, 16 | 32 | 64)) else {
+            return Ok(None);
+        };
         if amount == 0 {
             // A whole lane of one input: the first's for fshl, the second's for fshr.
             return self.select_value_now(if kind == "fshl" { first } else { second });
@@ -510,8 +687,11 @@ impl Selector<'_> {
             32 => (PSLLDri, PSRLDri),
             _ => (PSLLQri, PSRLQri),
         };
-        let (left_count, right_count) =
-            if kind == "fshl" { (amount, i128::from(width) - amount) } else { (i128::from(width) - amount, amount) };
+        let (left_count, right_count) = if kind == "fshl" {
+            (amount, i128::from(width) - amount)
+        } else {
+            (i128::from(width) - amount, amount)
+        };
         let low = self.vector_unary(block, right, "src1", second, Some(right_count))?;
         let high = self.vector_unary(block, left, "src1", first, Some(left_count))?;
         Ok(Some(self.vector_binary(block, PORrr, high, low)?))
@@ -557,7 +737,12 @@ impl Selector<'_> {
     }
 
     /// The sums of the bytes of each `width`-bit lane, as LLVM's LowerHorizontalByteSum.
-    fn sum_bytes(&mut self, block: crate::ir::BlockId, counts: ValueId, width: u32) -> Result<ValueId> {
+    fn sum_bytes(
+        &mut self,
+        block: crate::ir::BlockId,
+        counts: ValueId,
+        width: u32,
+    ) -> Result<ValueId> {
         if width == 8 {
             return Ok(counts);
         }
@@ -578,8 +763,15 @@ impl Selector<'_> {
     }
 
     /// The leading zeros of each lane with SSSE3, as LLVM's LowerVectorCTLZInRegLUT.
-    fn leading_zeros_lookup(&mut self, block: crate::ir::BlockId, source: ValueId, width: u32) -> Result<ValueId> {
-        let table = self.bits128(u128::from_le_bytes([4, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]))?;
+    fn leading_zeros_lookup(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        width: u32,
+    ) -> Result<ValueId> {
+        let table = self.bits128(u128::from_le_bytes([
+            4, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]))?;
         let zero = self.bits128(0)?;
         let high = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
         let m0f = self.splat_bytes(0x0F)?;
@@ -602,7 +794,8 @@ impl Selector<'_> {
                 32 => PSRLDri,
                 _ => PSRLQri,
             };
-            let upper_zero = self.vector_unary(block, shift, "src1", upper_zero, Some(i128::from(half)))?;
+            let upper_zero =
+                self.vector_unary(block, shift, "src1", upper_zero, Some(i128::from(half)))?;
             let lower = self.vector_binary(block, PANDrr, upper_zero, result)?;
             let upper = self.vector_unary(block, shift, "src1", result, Some(i128::from(half)))?;
             let add = match 2 * half {
@@ -616,7 +809,13 @@ impl Selector<'_> {
         Ok(result)
     }
 
-    fn shift_lanes_right(&mut self, block: crate::ir::BlockId, value: ValueId, width: u32, amount: u32) -> Result<ValueId> {
+    fn shift_lanes_right(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        width: u32,
+        amount: u32,
+    ) -> Result<ValueId> {
         if width > 8 {
             let opcode = match width {
                 16 => PSRLWri,
@@ -632,7 +831,13 @@ impl Selector<'_> {
     }
 
     /// `ctpop`, `ctlz` or `cttz` of each `width`-bit lane of `source`.
-    pub(super) fn vector_bit_count(&mut self, block: crate::ir::BlockId, kind: &str, source: ValueId, width: u32) -> Result<ValueId> {
+    pub(super) fn vector_bit_count(
+        &mut self,
+        block: crate::ir::BlockId,
+        kind: &str,
+        source: ValueId,
+        width: u32,
+    ) -> Result<ValueId> {
         let mut source = source;
         if kind == "ctlz" {
             if self.policy.features.contains(FeatureSSSE3) {
@@ -676,7 +881,8 @@ impl Selector<'_> {
         }
         if width == 32 {
             if features.contains(FeatureSSE41)
-                && let Some(folded) = self.fold_binary_load(block, PMULLDrr, a, b, true, vector_bits(&ty)?)?
+                && let Some(folded) =
+                    self.fold_binary_load(block, PMULLDrr, a, b, true, vector_bits(&ty)?)?
             {
                 return Ok(folded);
             }
@@ -693,11 +899,20 @@ impl Selector<'_> {
             if f != 0 {
                 if f & (f - 1) == 0 {
                     // A GEP's stride: a shift.
-                    return Ok(Selected::Value(self.vector_unary(block, PSLLQri, "src1", a, Some(i128::from(f.ilog2())))?));
+                    return Ok(Selected::Value(self.vector_unary(
+                        block,
+                        PSLLQri,
+                        "src1",
+                        a,
+                        Some(i128::from(f.ilog2())),
+                    )?));
                 }
             }
         }
-        let narrowed = if features.contains(FeatureSSE41) && self.vector_sign_bits(a, 0) > 32 && self.vector_sign_bits(b, 0) > 32 {
+        let narrowed = if features.contains(FeatureSSE41)
+            && self.vector_sign_bits(a, 0) > 32
+            && self.vector_sign_bits(b, 0) > 32
+        {
             Some(PMULDQrr)
         } else if self.vector_zero_bits(a, 0) >= 32 && self.vector_zero_bits(b, 0) >= 32 {
             Some(PMULUDQrr)
@@ -707,20 +922,34 @@ impl Selector<'_> {
         if let Some(opcode) = narrowed {
             return Ok(Selected::Value(self.vector_binary(block, opcode, a, b)?));
         }
-        if features.contains(FeatureDQI) && features.contains(FeatureVLX) && features.contains(FeatureAVX512) {
-            if let Some(folded) = self.fold_binary_load(block, VPMULLQZ128rr, a, b, true, vector_bits(&ty)?)? {
+        if features.contains(FeatureDQI)
+            && features.contains(FeatureVLX)
+            && features.contains(FeatureAVX512)
+        {
+            if let Some(folded) =
+                self.fold_binary_load(block, VPMULLQZ128rr, a, b, true, vector_bits(&ty)?)?
+            {
                 return Ok(folded);
             }
-            return Ok(Selected::Value(self.vector_binary(block, VPMULLQZ128rr, a, b)?));
+            return Ok(Selected::Value(self.vector_binary(
+                block,
+                VPMULLQZ128rr,
+                a,
+                b,
+            )?));
         }
-        let small = factor.map(|f| (f as u128) & u128::from(u64::MAX)).filter(|&f| 0 < f && f < 1 << 32);
+        let small = factor
+            .map(|f| (f as u128) & u128::from(u64::MAX))
+            .filter(|&f| 0 < f && f < 1 << 32);
         if small.is_some() {
             // No high half: the low product and one cross product.
             let even = self.vector_binary(block, PMULUDQrr, a, b)?;
             let high_a = self.vector_unary(block, PSRLQri, "src1", a, Some(32))?;
             let cross = self.vector_binary(block, PMULUDQrr, high_a, b)?;
             let cross = self.vector_unary(block, PSLLQri, "src1", cross, Some(32))?;
-            return Ok(Selected::Value(self.vector_binary(block, PADDQrr, even, cross)?));
+            return Ok(Selected::Value(
+                self.vector_binary(block, PADDQrr, even, cross)?,
+            ));
         }
         // (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low product plus both cross
         // products; the high-high term disappears.
@@ -731,7 +960,9 @@ impl Selector<'_> {
         let ba = self.vector_binary(block, PMULUDQrr, high_a, b)?;
         let cross = self.vector_binary(block, PADDQrr, ab, ba)?;
         let cross = self.vector_unary(block, PSLLQri, "src1", cross, Some(32))?;
-        Ok(Selected::Value(self.vector_binary(block, PADDQrr, even, cross)?))
+        Ok(Selected::Value(
+            self.vector_binary(block, PADDQrr, even, cross)?,
+        ))
     }
 }
 

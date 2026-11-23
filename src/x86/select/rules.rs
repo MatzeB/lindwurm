@@ -29,7 +29,10 @@ impl Selector<'_> {
                     _ => self.select_x86_op(operation, x86_op),
                 };
             }
-            return Err(format!("No x86 value rewrite for {}", self.cx.op_name(opcode).name));
+            return Err(format!(
+                "No x86 value rewrite for {}",
+                self.cx.op_name(opcode).name
+            ));
         };
         if matches!(op, GenericOp::AddCarry | GenericOp::SubBorrow) {
             return self.select_carry_value(value);
@@ -41,7 +44,11 @@ impl Selector<'_> {
         result
     }
 
-    fn select_value_operation(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
+    fn select_value_operation(
+        &mut self,
+        operation: OperationId,
+        op: GenericOp,
+    ) -> Result<Selected> {
         if matches!(
             op,
             GenericOp::Fadd
@@ -82,9 +89,12 @@ impl Selector<'_> {
             GenericOp::Icmp => self.select_icmp(operation),
             GenericOp::BitTest => self.select_bit_test(operation),
             GenericOp::Fcmp => self.select_fcmp(operation),
-            GenericOp::Fpext | GenericOp::Fptrunc | GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui => {
-                self.select_fp_conversion(operation, op)
-            }
+            GenericOp::Fpext
+            | GenericOp::Fptrunc
+            | GenericOp::Sitofp
+            | GenericOp::Uitofp
+            | GenericOp::Fptosi
+            | GenericOp::Fptoui => self.select_fp_conversion(operation, op),
             GenericOp::Select => self.select_select(operation),
             GenericOp::Zext => self.select_zext(operation),
             GenericOp::Sext => self.select_sext(operation),
@@ -92,7 +102,9 @@ impl Selector<'_> {
             GenericOp::Add => self.select_add(operation),
             GenericOp::Sub => self.select_sub(operation),
             GenericOp::Mul => self.select_mul(operation),
-            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_value(operation),
+            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => {
+                self.select_divrem_value(operation)
+            }
             GenericOp::Shl => self.select_shl(operation),
             GenericOp::Lshr => self.select_lshr(operation),
             GenericOp::Ashr => self.select_ashr(operation),
@@ -100,12 +112,16 @@ impl Selector<'_> {
             GenericOp::Or => self.select_or(operation),
             GenericOp::Xor => self.select_xor(operation),
             GenericOp::BuiltinCall => self.select_builtin_value(operation),
-            GenericOp::ExtractInteger | GenericOp::ExtractValue => self.select_extract_integer(operation),
+            GenericOp::ExtractInteger | GenericOp::ExtractValue => {
+                self.select_extract_integer(operation)
+            }
             GenericOp::UmulHigh => self.select_umul_high(operation),
             GenericOp::AtomicRmw => Ok(Selected::Value(self.select_atomic_rmw(operation)?.1)),
             GenericOp::Gather => Ok(Selected::Value(self.select_gather(operation)?.1)),
             GenericOp::Bswap => self.select_bswap(operation),
-            GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv => self.select_fp_binary(operation, op),
+            GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv => {
+                self.select_fp_binary(operation, op)
+            }
             GenericOp::Freeze => self.select_freeze(operation),
             GenericOp::Fconst => self.select_fconst(operation),
             GenericOp::Ptrtoint => self.select_ptrtoint(operation),
@@ -121,7 +137,10 @@ impl Selector<'_> {
     pub(super) fn select_state(&mut self, instruction: OperationId) -> Result<Selected> {
         let opcode = self.cx.opcode(instruction);
         let Some(op) = GenericOp::from_id(opcode) else {
-            return Err(format!("No x86 state rewrite for {}", self.cx.op_name(opcode).name));
+            return Err(format!(
+                "No x86 state rewrite for {}",
+                self.cx.op_name(opcode).name
+            ));
         };
         let outer = self.ymm;
         self.ymm = self.is_ymm_operation(instruction);
@@ -130,7 +149,11 @@ impl Selector<'_> {
         result
     }
 
-    fn select_state_operation(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
+    fn select_state_operation(
+        &mut self,
+        instruction: OperationId,
+        op: GenericOp,
+    ) -> Result<Selected> {
         match op {
             GenericOp::Br => self.select_br(instruction),
             GenericOp::IndirectBr => self.select_indirect_br(instruction),
@@ -141,7 +164,9 @@ impl Selector<'_> {
             GenericOp::LoopInfinite => self.select_loop_infinite(instruction),
             GenericOp::Fence => self.select_fence(instruction),
             GenericOp::Return => self.select_return(instruction),
-            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_state(instruction),
+            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => {
+                self.select_divrem_state(instruction)
+            }
             GenericOp::Alloca => self.select_alloca_state(instruction),
             GenericOp::Load => self.select_load_state(instruction),
             GenericOp::Store => self.select_store(instruction),
@@ -160,7 +185,10 @@ impl Selector<'_> {
 pub(super) fn is_discarded_intrinsic(name: &str) -> bool {
     matches!(
         name,
-        "llvm.assume" | "llvm.experimental.noalias.scope.decl" | "llvm.sideeffect" | "llvm.var.annotation"
+        "llvm.assume"
+            | "llvm.experimental.noalias.scope.decl"
+            | "llvm.sideeffect"
+            | "llvm.var.annotation"
     ) || name.starts_with("llvm.var.annotation.")
         || name.starts_with("llvm.invariant.end.")
 }

@@ -23,7 +23,12 @@ pub fn previous_effects(
                 continue;
             }
             result.insert(operation, previous);
-            if cx.operation(operation).results().iter().any(|&r| cx.value(r).ty == Type::State) {
+            if cx
+                .operation(operation)
+                .results()
+                .iter()
+                .any(|&r| cx.value(r).ty == Type::State)
+            {
                 previous = Some(operation);
             }
         }
@@ -72,7 +77,12 @@ impl Selector<'_> {
 
     /// Check the other data inputs against a load moved into its consumer: an unscheduled graph
     /// cannot exclude a later definition that consumes the load's state.
-    fn load_fold_would_cycle(&self, load: OperationId, consumer: OperationId, inputs: Option<&[ValueId]>) -> bool {
+    fn load_fold_would_cycle(
+        &self,
+        load: OperationId,
+        consumer: OperationId,
+        inputs: Option<&[ValueId]>,
+    ) -> bool {
         let operands: Vec<ValueId> = match inputs {
             Some(inputs) => inputs.to_vec(),
             None => self
@@ -100,7 +110,11 @@ impl Selector<'_> {
                     return true;
                 }
                 pending.extend(
-                    self.cx.operation(owner).operands().iter().filter_map(|&o| self.cx.operand(o).value),
+                    self.cx
+                        .operation(owner)
+                        .operands()
+                        .iter()
+                        .filter_map(|&o| self.cx.operand(o).value),
                 );
             }
         }
@@ -128,7 +142,9 @@ impl Selector<'_> {
         fold: &Fold,
     ) -> Result<Option<(OperationId, AddressMatch)>> {
         let mut source_value = source_value;
-        let Some(owner) = matchers::defining_op(self.cx, source_value) else { return Ok(None) };
+        let Some(owner) = matchers::defining_op(self.cx, source_value) else {
+            return Ok(None);
+        };
         let mut frozen = None;
         if GenericOp::from_id(self.cx.opcode(owner)) == Some(GenericOp::Freeze)
             && self.cx.value(source_value).uses().len() == 1
@@ -143,11 +159,15 @@ impl Selector<'_> {
                 return Ok(None);
             }
         }
-        let Some(load) = matchers::defining_op(self.cx, source_value) else { return Ok(None) };
+        let Some(load) = matchers::defining_op(self.cx, source_value) else {
+            return Ok(None);
+        };
         if GenericOp::from_id(self.cx.opcode(load)) != Some(GenericOp::Load) {
             return Ok(None);
         }
-        let GenericProps::Load(props) = matchers::generic(self.cx, load).clone() else { return Ok(None) };
+        let GenericProps::Load(props) = matchers::generic(self.cx, load).clone() else {
+            return Ok(None);
+        };
         if props.ordering.is_some()
             || (props.volatile && (!fold.preserve_volatile || fold.hoist_consumer.is_none()))
         {
@@ -173,7 +193,9 @@ impl Selector<'_> {
             return Ok(Some((load, self.match_address(pointer, 64, false, true)?)));
         }
         let use_ = self.cx.value(frozen.unwrap_or(source_value)).uses()[0];
-        let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { return Ok(None) };
+        let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+            return Ok(None);
+        };
         let user = match fold.hoist_consumer {
             Some(consumer) if !fold.absorbed.is_empty() => consumer,
             _ => user,
@@ -189,7 +211,12 @@ impl Selector<'_> {
                     .filter_map(|&o| self.cx.operand(o).value)
                     .collect()
             });
-            hoist_inputs = Some(inputs.into_iter().map(|v| if v == frozen { source_value } else { v }).collect());
+            hoist_inputs = Some(
+                inputs
+                    .into_iter()
+                    .map(|v| if v == frozen { source_value } else { v })
+                    .collect(),
+            );
         }
         // Sibling loads with the same input state can be crossed. Other effects block folding
         // unless the caller permits hoisting this exact pure user.

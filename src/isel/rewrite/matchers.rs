@@ -60,8 +60,13 @@ pub fn global_symbol(context: &Context, value: ValueId) -> Option<&str> {
 /// define the symbol) make it `dso_local`: stated, or implied by local linkage or a visibility
 /// other than default (not for `extern_weak`).
 pub fn global_declares_dso_local(context: &Context, value: ValueId) -> bool {
-    let Some(source) = source(context, value) else { return false };
-    if matches!(source.attributes.get("dso_local"), Some(DataValue::Bool(true))) {
+    let Some(source) = source(context, value) else {
+        return false;
+    };
+    if matches!(
+        source.attributes.get("dso_local"),
+        Some(DataValue::Bool(true))
+    ) {
         return true;
     }
     let name = |key: &str| match source.attributes.get(key) {
@@ -72,7 +77,8 @@ pub fn global_declares_dso_local(context: &Context, value: ValueId) -> bool {
     };
     let linkage = name("linkage");
     matches!(linkage.as_deref(), Some("internal" | "private"))
-        || (name("visibility").is_some_and(|v| v != "default") && linkage.as_deref() != Some("extern_weak"))
+        || (name("visibility").is_some_and(|v| v != "default")
+            && linkage.as_deref() != Some("extern_weak"))
 }
 
 /// The symbol of the variable whose address a `ThreadLocal` definition is.
@@ -134,7 +140,10 @@ pub fn value_type(context: &Context, value: ValueId) -> LlvmType {
         Type::Llvm(text) => LlvmType::from_mir_text(text),
         // A legalized carrier: its logical type is its source's, else the integer of its width.
         Type::Scalar { source: None, bits } => LlvmType::Integer(*bits),
-        Type::Scalar { source: Some(source), .. } => LlvmType::from_mir_text(source),
+        Type::Scalar {
+            source: Some(source),
+            ..
+        } => LlvmType::from_mir_text(source),
         other => panic!("{other} is not an LLVM type"),
     }
 }
@@ -408,7 +417,11 @@ pub enum IntLane {
 pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
     let ty = value_type(context, value);
     let (count, element) = match &ty {
-        LlvmType::Vector { count, scalable: false, element } => (*count as usize, &**element),
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element,
+        } => (*count as usize, &**element),
         other => (1, other),
     };
     let LlvmType::Integer(bits) = element else {
@@ -417,11 +430,14 @@ pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
     if *bits > 128 {
         return None;
     }
-    let mask = if *bits == 128 { u128::MAX } else { (1u128 << bits) - 1 };
+    let mask = if *bits == 128 {
+        u128::MAX
+    } else {
+        (1u128 << bits) - 1
+    };
     if let Some(constant) = int_constant(context, value) {
-        let reduced = num_traits::ToPrimitive::to_u128(
-            &(constant.clone() & num_bigint::BigInt::from(mask)),
-        )?;
+        let reduced =
+            num_traits::ToPrimitive::to_u128(&(constant.clone() & num_bigint::BigInt::from(mask)))?;
         return Some(vec![IntLane::Value(reduced)]);
     }
     let op = defining_op(context, value)?;
@@ -454,9 +470,8 @@ pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
             "false" => IntLane::Value(0),
             number => {
                 let parsed: num_bigint::BigInt = number.parse().ok()?;
-                let reduced = num_traits::ToPrimitive::to_u128(
-                    &(parsed & num_bigint::BigInt::from(mask)),
-                )?;
+                let reduced =
+                    num_traits::ToPrimitive::to_u128(&(parsed & num_bigint::BigInt::from(mask)))?;
                 IntLane::Value(reduced)
             }
         });
@@ -481,7 +496,11 @@ pub fn is_zeroinitializer(context: &Context, value: ValueId) -> bool {
 
 /// The lane `number` of a constant vector as the text of its element type and value
 /// (`("i32", "5")`, `("ptr", "null")`), none for what is not a written-out vector constant.
-pub fn vector_constant_lane(context: &Context, value: ValueId, number: usize) -> Option<(String, String)> {
+pub fn vector_constant_lane(
+    context: &Context,
+    value: ValueId,
+    number: usize,
+) -> Option<(String, String)> {
     let op = defining_op(context, value)?;
     let GenericProps::LlvmSource(source) = generic(context, op) else {
         return None;
@@ -489,7 +508,12 @@ pub fn vector_constant_lane(context: &Context, value: ValueId, number: usize) ->
     let DataValue::String(text) = source.attributes.get("constant")? else {
         return None;
     };
-    let inner = text.split_once('>')?.1.trim().strip_prefix('<')?.strip_suffix('>')?;
+    let inner = text
+        .split_once('>')?
+        .1
+        .trim()
+        .strip_prefix('<')?
+        .strip_suffix('>')?;
     let lane = inner.split(',').nth(number)?;
     let (ty, value) = lane.trim().split_once(' ')?;
     Some((ty.to_string(), value.trim().to_string()))

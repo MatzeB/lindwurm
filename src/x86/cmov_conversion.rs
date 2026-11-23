@@ -7,11 +7,11 @@
 //! condition, through an empty block on either side, to a new block whose arguments replace the
 //! CMOV results. Everything in the block that depends on a CMOV result moves behind the branch.
 
-use crate::x86::access::{operand_value, owner_of};
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::join_states;
 use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::extension::{opcode_of, property};
 use crate::x86::instructions::*;
@@ -82,7 +82,9 @@ fn own_latency(name: &str) -> i32 {
 
 /// Cycles from the operation's inputs to its results.
 fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
-    let Some(opcode) = opcode_of(cx, operation) else { return 0 };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return 0;
+    };
     if cx.has_trait(operation, &Trait::NoCode) {
         return 0;
     }
@@ -103,9 +105,18 @@ struct Positions {
 }
 
 fn positions() -> Positions {
-    let mut positions = Positions { flags: 0, false_value: 0, true_value: 0 };
+    let mut positions = Positions {
+        flags: 0,
+        false_value: 0,
+        true_value: 0,
+    };
     for spec in CMOV64rr.info().operands() {
-        if let OperandSpec::ReadRegister { name, operand, constraint } = *spec {
+        if let OperandSpec::ReadRegister {
+            name,
+            operand,
+            constraint,
+        } = *spec
+        {
             match name {
                 "src1" => positions.false_value = usize::from(operand),
                 "src2" => positions.true_value = usize::from(operand),
@@ -182,9 +193,14 @@ fn block_order(cx: &Context, operations: &[OperationId]) -> Vec<OperationId> {
 /// zero-extended it.
 fn reads_upper_bits(cx: &Context, value: ValueId) -> bool {
     for &use_ in cx.value(value).uses() {
-        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return true };
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+            return true;
+        };
         let number = cx.operand(use_).number;
-        let constraint = cx.operation(owner).properties::<OperationProperties>().and_then(|p| p.operand_constraints.get(number));
+        let constraint = cx
+            .operation(owner)
+            .properties::<OperationProperties>()
+            .and_then(|p| p.operand_constraints.get(number));
         match constraint {
             Some(Some(Type::Class(class))) if class.subregister.is_none() => return true,
             Some(Some(Type::Register(fixed))) if fixed.subregister.is_none() => return true,
@@ -196,7 +212,8 @@ fn reads_upper_bits(cx: &Context, value: ValueId) -> bool {
 
 /// Whether `value` was written as a 32-bit register, clearing the rest.
 fn zero_extended(cx: &Context, value: ValueId) -> bool {
-    owner_of(cx, value).is_some() && matches!(&cx.value(value).ty, Type::Class(c) if c.subregister == Some(sub_32bit))
+    owner_of(cx, value).is_some()
+        && matches!(&cx.value(value).ty, Type::Class(c) if c.subregister == Some(sub_32bit))
 }
 
 fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Positions) -> bool {
@@ -208,9 +225,9 @@ fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Posi
         return false;
     }
     let members: HashSet<OperationId> = cmovs.iter().copied().collect();
-    if cx.value(flags).uses().iter().any(|&u| {
-        !matches!(cx.operand(u).owner, OperandOwner::Operation(o) if members.contains(&o))
-    }) {
+    if cx.value(flags).uses().iter().any(
+        |&u| !matches!(cx.operand(u).owner, OperandOwner::Operation(o) if members.contains(&o)),
+    ) {
         // Other readers would keep the flags live across the new branch.
         return false;
     }
@@ -223,7 +240,8 @@ fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Posi
         }
         if opcode == Some(CMOV32rr)
             && reads_upper_bits(cx, cx.operation(cmov).results()[0])
-            && !(zero_extended(cx, operand_value(cx, cmov, p.false_value)) && zero_extended(cx, operand_value(cx, cmov, p.true_value)))
+            && !(zero_extended(cx, operand_value(cx, cmov, p.false_value))
+                && zero_extended(cx, operand_value(cx, cmov, p.true_value)))
         {
             // LLVM declines these too (SUBREG_TO_REG users).
             return false;
@@ -243,8 +261,13 @@ fn dependent_operations(cx: &Context, group: &Group) -> HashSet<OperationId> {
     while let Some(operation) = pending.pop() {
         for &result in cx.operation(operation).results() {
             for &use_ in cx.value(result).uses() {
-                let OperandOwner::Operation(user) = cx.operand(use_).owner else { continue };
-                if cx.operation(user).block == Some(block) && !moved.contains(&user) && !members.contains(&user) {
+                let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+                    continue;
+                };
+                if cx.operation(user).block == Some(block)
+                    && !moved.contains(&user)
+                    && !members.contains(&user)
+                {
                     moved.insert(user);
                     pending.push(user);
                 }
@@ -262,10 +285,13 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
         for &operation in cx.block(block).operations() {
             if is_cmov(opcode_of(cx, operation)) {
                 let flags = operand_value(cx, operation, p.flags);
-                by_flags.entry(flags).or_insert_with(|| {
-                    order.push(flags);
-                    Vec::new()
-                }).push(operation);
+                by_flags
+                    .entry(flags)
+                    .or_insert_with(|| {
+                        order.push(flags);
+                        Vec::new()
+                    })
+                    .push(operation);
             }
         }
         for flags in order {
@@ -273,7 +299,11 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
             if !group_supported(cx, flags, cmovs, p) {
                 continue;
             }
-            let group = Group { block, flags, cmovs: block_order(cx, cmovs) };
+            let group = Group {
+                block,
+                flags,
+                cmovs: block_order(cx, cmovs),
+            };
             let moved = dependent_operations(cx, &group);
             if group.cmovs.iter().any(|&cmov| {
                 [p.false_value, p.true_value].iter().any(|&index| {
@@ -319,7 +349,17 @@ impl Depths {
 }
 
 fn loop_blocks(info: &LoopInfo<BlockId>, id: LoopId) -> Vec<BlockId> {
-    info.loops[id.0].members.iter().filter_map(|m| if let Member::Node(n) = m { Some(*n) } else { None }).collect()
+    info.loops[id.0]
+        .members
+        .iter()
+        .filter_map(|m| {
+            if let Member::Node(n) = m {
+                Some(*n)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// The loop's blocks in an order where every edge inside the loop goes forward, but those back to
@@ -361,10 +401,18 @@ fn loop_block_order(cx: &Context, info: &LoopInfo<BlockId>, id: LoopId) -> Optio
 /// Depths of every operation over `ITERATIONS` iterations: each iteration's header arguments
 /// arriving over a back edge see the previous iteration's values. Also the loop depth, as is and
 /// optimized, after each iteration.
-fn compute_depths(cx: &Context, order: &[BlockId], groups: &[Group], p: &Positions) -> (Vec<Depths>, Vec<(i32, i32)>) {
+fn compute_depths(
+    cx: &Context,
+    order: &[BlockId],
+    groups: &[Group],
+    p: &Positions,
+) -> (Vec<Depths>, Vec<(i32, i32)>) {
     let header = order[0];
     let in_loop: HashSet<BlockId> = order.iter().copied().collect();
-    let cmovs: HashSet<OperationId> = groups.iter().flat_map(|g| g.cmovs.iter().copied()).collect();
+    let cmovs: HashSet<OperationId> = groups
+        .iter()
+        .flat_map(|g| g.cmovs.iter().copied())
+        .collect();
     let mut per_iteration: Vec<Depths> = Vec::new();
     let mut loop_depths = Vec::new();
     for iteration in 0..ITERATIONS {
@@ -375,15 +423,27 @@ fn compute_depths(cx: &Context, order: &[BlockId], groups: &[Group], p: &Positio
                 if is_state(cx, argument) {
                     continue;
                 }
-                let number = cx.block(block).arguments().iter().position(|&a| a == argument).expect("an argument");
+                let number = cx
+                    .block(block)
+                    .arguments()
+                    .iter()
+                    .position(|&a| a == argument)
+                    .expect("an argument");
                 let (mut depth, mut optimized) = (0, 0);
                 for &edge in cx.block(block).incoming() {
                     if !in_loop.contains(&cx.edge(edge).source) {
                         continue;
                     }
-                    let incoming = cx.operand(cx.edge(edge).operands()[number]).value.expect("an edge value");
+                    let incoming = cx
+                        .operand(cx.edge(edge).operands()[number])
+                        .value
+                        .expect("an edge value");
                     let source = if block == header {
-                        if iteration > 0 { per_iteration[iteration - 1].value(cx, incoming) } else { (0, 0) }
+                        if iteration > 0 {
+                            per_iteration[iteration - 1].value(cx, incoming)
+                        } else {
+                            (0, 0)
+                        }
                     } else {
                         depths.value(cx, incoming)
                     };
@@ -404,13 +464,22 @@ fn compute_depths(cx: &Context, order: &[BlockId], groups: &[Group], p: &Positio
                 }
                 if cmovs.contains(&operation) {
                     optimized = optimized_cmov_depth(
-                        depths.value(cx, operand_value(cx, operation, p.true_value)).1,
-                        depths.value(cx, operand_value(cx, operation, p.false_value)).1,
+                        depths
+                            .value(cx, operand_value(cx, operation, p.true_value))
+                            .1,
+                        depths
+                            .value(cx, operand_value(cx, operation, p.false_value))
+                            .1,
                     );
                 }
                 let latency = instruction_latency(cx, operation);
-                depths.operations.insert(operation, (depth + latency, optimized + latency));
-                maximum = (maximum.0.max(depth + latency), maximum.1.max(optimized + latency));
+                depths
+                    .operations
+                    .insert(operation, (depth + latency, optimized + latency));
+                maximum = (
+                    maximum.0.max(depth + latency),
+                    maximum.1.max(optimized + latency),
+                );
             }
         }
         per_iteration.push(depths);
@@ -468,9 +537,14 @@ fn worth_converting_group(cx: &Context, group: &Group, depths: &Depths, p: &Posi
 /// Whether `group` can still be converted after earlier conversions: its CMOVs and their flags
 /// must be in one block that has not been split already.
 fn still_convertible(cx: &Context, group: &mut Group, split: &HashSet<BlockId>) -> bool {
-    let Some(block) = cx.operation(group.cmovs[0]).block else { return false };
+    let Some(block) = cx.operation(group.cmovs[0]).block else {
+        return false;
+    };
     if split.contains(&block)
-        || group.cmovs.iter().any(|&c| cx.operation(c).block != Some(block))
+        || group
+            .cmovs
+            .iter()
+            .any(|&c| cx.operation(c).block != Some(block))
         || owner_of(cx, group.flags).is_none_or(|o| cx.operation(o).block != Some(block))
     {
         return false;
@@ -481,7 +555,11 @@ fn still_convertible(cx: &Context, group: &mut Group, split: &HashSet<BlockId>) 
 
 /// A new block of the function with the label `base`, made unique among its blocks.
 fn new_block(cx: &mut Context, function: &MIFunction, base: &str, arguments: bool) -> BlockId {
-    let taken: HashSet<String> = function.blocks(cx).iter().map(|&b| cx.block(b).label.clone()).collect();
+    let taken: HashSet<String> = function
+        .blocks(cx)
+        .iter()
+        .map(|&b| cx.block(b).label.clone())
+        .collect();
     let mut label = base.to_string();
     let mut counter = 0;
     while taken.contains(&label) {
@@ -512,16 +590,28 @@ fn sink_operands(cx: &mut Context, block: BlockId, merge: BlockId, keep: &HashSe
         changed = false;
         for operation in cx.block(block).operations().to_vec().into_iter().rev() {
             let results = cx.operation(operation).results().to_vec();
-            let values_state = results.iter().copied().chain(cx.operation(operation).operands().iter().filter_map(|&o| cx.operand(o).value)).any(|v| is_state(cx, v));
+            let values_state = results
+                .iter()
+                .copied()
+                .chain(
+                    cx.operation(operation)
+                        .operands()
+                        .iter()
+                        .filter_map(|&o| cx.operand(o).value),
+                )
+                .any(|v| is_state(cx, v));
             if keep.contains(&operation)
                 || cx.has_trait(operation, &Trait::Terminator)
                 || results.is_empty()
                 || values_state
                 || results.iter().any(|&r| {
-                    cx.value(r).uses().iter().any(|&u| match cx.operand(u).owner {
-                        OperandOwner::Operation(o) => cx.operation(o).block == Some(block),
-                        OperandOwner::Edge(e) => cx.edge(e).source == block,
-                    })
+                    cx.value(r)
+                        .uses()
+                        .iter()
+                        .any(|&u| match cx.operand(u).owner {
+                            OperandOwner::Operation(o) => cx.operation(o).block == Some(block),
+                            OperandOwner::Edge(e) => cx.edge(e).source == block,
+                        })
                 })
                 || results.iter().all(|&r| cx.value(r).uses().is_empty())
             {
@@ -542,12 +632,21 @@ fn sinkable(cx: &Context, operation: OperationId) -> bool {
         && !results
             .iter()
             .copied()
-            .chain(cx.operation(operation).operands().iter().filter_map(|&o| cx.operand(o).value))
+            .chain(
+                cx.operation(operation)
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| cx.operand(o).value),
+            )
             .any(|v| is_state(cx, v))
         && !cx
             .operation(operation)
             .properties::<OperationProperties>()
-            .is_some_and(|p| p.operand_constraints.iter().any(|c| matches!(c, Some(Type::Register(f)) if f.register == R_EFLAGS)))
+            .is_some_and(|p| {
+                p.operand_constraints
+                    .iter()
+                    .any(|c| matches!(c, Some(Type::Register(f)) if f.register == R_EFLAGS))
+            })
 }
 
 /// Move the pure operations of `block` that only `side` reads, for what it passes on, into
@@ -557,8 +656,12 @@ fn sink_into_side(cx: &mut Context, block: BlockId, side: BlockId) {
     while changed {
         changed = false;
         for operation in cx.block(block).operations().to_vec().into_iter().rev() {
-            let uses: Vec<_> =
-                cx.operation(operation).results().iter().flat_map(|&r| cx.value(r).uses().iter().copied()).collect();
+            let uses: Vec<_> = cx
+                .operation(operation)
+                .results()
+                .iter()
+                .flat_map(|&r| cx.value(r).uses().iter().copied())
+                .collect();
             if uses.is_empty() || !sinkable(cx, operation) {
                 continue;
             }
@@ -589,7 +692,10 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
         let Type::Class(class) = cx.value(cx.operation(cmov).results()[0]).ty.clone() else {
             panic!("a CMOV result in a register class")
         };
-        let argument = cx.add_argument(merge, Type::Class(crate::mir::ClassConstraint::new(class.class)));
+        let argument = cx.add_argument(
+            merge,
+            Type::Class(crate::mir::ClassConstraint::new(class.class)),
+        );
         results.push(argument);
     }
     for operation in cx.block(block).operations().to_vec() {
@@ -622,7 +728,10 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
             is_state(cx, value) && !owner_of(cx, value).is_some_and(|owner| moved.contains(&owner))
         })
         .collect();
-    let states: Vec<ValueId> = boundary.iter().map(|&o| cx.operand(o).value.expect("a value")).collect();
+    let states: Vec<ValueId> = boundary
+        .iter()
+        .map(|&o| cx.operand(o).value.expect("a value"))
+        .collect();
     let fallback = cx.block(block).arguments()[0];
     let state = join_states(cx, block, &states, Some(fallback));
     let merge_state = cx.block(merge).arguments()[0];
@@ -655,11 +764,15 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
         .expect("a branch");
     cx.add_successor(block, true_block, &[]);
     cx.add_successor(block, false_block, &[]);
-    MachineBuilder::new(JMP_1, true_block).build(cx).expect("a jump");
+    MachineBuilder::new(JMP_1, true_block)
+        .build(cx)
+        .expect("a jump");
     let mut values = vec![state];
     values.extend(&taken);
     cx.add_successor(true_block, merge, &values);
-    MachineBuilder::new(JMP_1, false_block).build(cx).expect("a jump");
+    MachineBuilder::new(JMP_1, false_block)
+        .build(cx)
+        .expect("a jump");
     let mut values = vec![state];
     values.extend(&fallthrough);
     cx.add_successor(false_block, merge, &values);
@@ -681,8 +794,12 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     sink_into_side(cx, block, true_block);
     sink_into_side(cx, block, false_block);
     // The new blocks follow the split one.
-    let mut order: Vec<BlockId> =
-        function.blocks(cx).iter().copied().filter(|b| ![true_block, false_block, merge].contains(b)).collect();
+    let mut order: Vec<BlockId> = function
+        .blocks(cx)
+        .iter()
+        .copied()
+        .filter(|b| ![true_block, false_block, merge].contains(b))
+        .collect();
     let position = order.iter().position(|&b| b == block).expect("the block") + 1;
     order.splice(position..position, [true_block, false_block, merge]);
     cx.reorder_blocks(function.body, order);
@@ -711,8 +828,17 @@ fn innermost_loops(info: &LoopInfo<BlockId>) -> Vec<LoopId> {
     let mut loops = Vec::new();
     let mut pending = vec![info.root];
     while let Some(id) = pending.pop() {
-        let inner: Vec<LoopId> =
-            info.loops[id.0].members.iter().filter_map(|m| if let Member::Loop(l) = m { Some(*l) } else { None }).collect();
+        let inner: Vec<LoopId> = info.loops[id.0]
+            .members
+            .iter()
+            .filter_map(|m| {
+                if let Member::Loop(l) = m {
+                    Some(*l)
+                } else {
+                    None
+                }
+            })
+            .collect();
         if info.loops[id.0].depth > 0 && inner.is_empty() {
             loops.push(id);
         }
@@ -740,7 +866,9 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
     }
     // Decide everything before changing the CFG that loop info describes.
     for (id, groups) in candidates {
-        let Some(order) = loop_block_order(cx, &info, id) else { continue };
+        let Some(order) = loop_block_order(cx, &info, id) else {
+            continue;
+        };
         let (per_iteration, loop_depths) = compute_depths(cx, &order, &groups, &p);
         if !worth_converting_loop(&loop_depths) {
             continue;

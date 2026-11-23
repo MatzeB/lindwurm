@@ -16,7 +16,9 @@ use crate::x86::extension::opcode_of;
 use crate::x86::features::*;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::support::{assigned_register, liveness_step_backward, operand_constraints, set_operand_constraint};
+use crate::x86::regalloc::support::{
+    assigned_register, liveness_step_backward, operand_constraints, set_operand_constraint,
+};
 use crate::x86::registers::*;
 use crate::x86::schedule::pressure::{LiveValues, compute_liveness};
 
@@ -50,8 +52,9 @@ const PARTIAL_REGISTER_UPDATES: &[Opcode] = &[
     ROUNDSDmi,
 ];
 const POPCNT: &[Opcode] = &[POPCNT32rr, POPCNT32rm, POPCNT64rr, POPCNT64rm];
-const LZCNT_TZCNT: &[Opcode] =
-    &[LZCNT32rr, LZCNT32rm, LZCNT64rr, LZCNT64rm, TZCNT32rr, TZCNT32rm, TZCNT64rr, TZCNT64rm];
+const LZCNT_TZCNT: &[Opcode] = &[
+    LZCNT32rr, LZCNT32rm, LZCNT64rr, LZCNT64rm, TZCNT32rr, TZCNT32rm, TZCNT64rr, TZCNT64rm,
+];
 /// `VEX_INT_CONVERSIONS`, `VEX_INT_MEMORY_CONVERSIONS` and `VEX_FP_UNARY` (the VEX forms).
 const UNDEF_SOURCE_INSTRUCTIONS: &[Opcode] = &[
     VCVTSI2SSrr,
@@ -86,7 +89,10 @@ fn value_register(cx: &Context, value: ValueId) -> Option<Register> {
 }
 
 fn writes(cx: &Context, operation: OperationId, units: &RegisterUnits) -> bool {
-    cx.operation(operation).results().iter().any(|&r| units_of(cx, r).intersects(units))
+    cx.operation(operation)
+        .results()
+        .iter()
+        .any(|&r| units_of(cx, r).intersects(units))
 }
 
 fn instructions(cx: &Context, block: BlockId) -> Vec<OperationId> {
@@ -110,7 +116,10 @@ fn distance_to_last_write(
     let block = block_of(cx, operation);
     let mut cache: HashMap<BlockId, Vec<OperationId>> = HashMap::new();
     let own = instructions(cx, block);
-    let at = own.iter().position(|&o| o == operation).expect("an instruction");
+    let at = own
+        .iter()
+        .position(|&o| o == operation)
+        .expect("an instruction");
     let mut best = limit;
     let mut pending: Vec<(BlockId, Vec<OperationId>, usize)> = vec![(block, own[..at].to_vec(), 0)];
     let mut entered: HashMap<BlockId, usize> = HashMap::new();
@@ -150,7 +159,10 @@ fn distance_to_last_write(
                 }
             }
             entered.insert(source, distance);
-            let walk = cache.entry(source).or_insert_with(|| instructions(cx, source)).clone();
+            let walk = cache
+                .entry(source)
+                .or_insert_with(|| instructions(cx, source))
+                .clone();
             pending.push((source, walk, distance));
         }
     }
@@ -158,22 +170,38 @@ fn distance_to_last_write(
 }
 
 fn write_register_index(opcode: Opcode, name: &str) -> Option<usize> {
-    opcode.info().operands().iter().find_map(|spec| match *spec {
-        OperandSpec::WriteRegister { name: n, result, .. } if n == name => Some(usize::from(result)),
-        _ => None,
-    })
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::WriteRegister {
+                name: n, result, ..
+            } if n == name => Some(usize::from(result)),
+            _ => None,
+        })
 }
 
 fn read_register_index(opcode: Opcode, name: &str) -> Option<usize> {
-    opcode.info().operands().iter().find_map(|spec| match *spec {
-        OperandSpec::ReadRegister { name: n, operand, .. } if n == name => Some(usize::from(operand)),
-        _ => None,
-    })
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadRegister {
+                name: n, operand, ..
+            } if n == name => Some(usize::from(operand)),
+            _ => None,
+        })
 }
 
 /// The register `operation` writes only in part and the preferred distance, if it does and
 /// does not read it anyway.
-fn partial_update(cx: &Context, names: &[&[Opcode]], operation: OperationId) -> Option<(Register, usize)> {
+fn partial_update(
+    cx: &Context,
+    names: &[&[Opcode]],
+    operation: OperationId,
+) -> Option<(Register, usize)> {
     let opcode = opcode_of(cx, operation)?;
     if !names.iter().any(|list| list.contains(&opcode)) {
         return None;
@@ -191,7 +219,9 @@ fn partial_update(cx: &Context, names: &[&[Opcode]], operation: OperationId) -> 
 }
 
 fn assign(cx: &mut Context, value: ValueId, register: Register, class: Option<RegisterClass>) {
-    let Type::Class(mut constraint) = cx.value(value).ty.clone() else { panic!("a result in a register class") };
+    let Type::Class(mut constraint) = cx.value(value).ty.clone() else {
+        panic!("a result in a register class")
+    };
     if let Some(class) = class {
         constraint.class = class;
     }
@@ -203,33 +233,62 @@ fn assign(cx: &mut Context, value: ValueId, register: Register, class: Option<Re
 fn zero(cx: &mut Context, operation: OperationId, mut register: Register) {
     let block = block_of(cx, operation);
     if CLS_GR32.contains(register) {
-        register = CLS_GR64.outer_register(register).expect("a 64-bit register");
+        register = CLS_GR64
+            .outer_register(register)
+            .expect("a 64-bit register");
     }
     if CLS_GR64.contains(register) {
-        let built = MachineBuilder::new(MOV32r0, block).before(operation).build(cx).expect("a zero");
+        let built = MachineBuilder::new(MOV32r0, block)
+            .before(operation)
+            .build(cx)
+            .expect("a zero");
         assign(cx, built.result("dst"), register, None);
-        assert_eq!(assigned_register(cx, built.result("eflags")), Some(R_EFLAGS));
+        assert_eq!(
+            assigned_register(cx, built.result("eflags")),
+            Some(R_EFLAGS)
+        );
         return;
     }
-    let opcode = if CLS_VR128.contains(register) { V_SET0 } else { AVX512_128_SET0 };
-    let built = MachineBuilder::new(opcode, block).before(operation).build(cx).expect("a zero");
+    let opcode = if CLS_VR128.contains(register) {
+        V_SET0
+    } else {
+        AVX512_128_SET0
+    };
+    let built = MachineBuilder::new(opcode, block)
+        .before(operation)
+        .build(cx)
+        .expect("a zero");
     assert!(CLS_VR128X.contains(register));
-    assign(cx, built.result("dst"), register, (opcode == AVX512_128_SET0).then_some(CLS_VR128X));
+    assign(
+        cx,
+        built.result("dst"),
+        register,
+        (opcode == AVX512_128_SET0).then_some(CLS_VR128X),
+    );
 }
 
 /// Reuse a true dependency or maximize an undef source's clearance; a recent chosen register
 /// is returned for a possible break.
-fn pick_undef_source(cx: &mut Context, function: &MIFunction, operation: OperationId) -> Option<Register> {
+fn pick_undef_source(
+    cx: &mut Context,
+    function: &MIFunction,
+    operation: OperationId,
+) -> Option<Register> {
     let opcode = opcode_of(cx, operation)?;
     if !UNDEF_SOURCE_INSTRUCTIONS.contains(&opcode) {
         return None;
     }
     let index = read_register_index(opcode, "src1").expect("a src1");
-    if !is_arbitrary(cx, value_of_operand(cx, cx.operation(operation).operands()[index])) {
+    if !is_arbitrary(
+        cx,
+        value_of_operand(cx, cx.operation(operation).operands()[index]),
+    ) {
         return None;
     }
     let constraints = operand_constraints(cx, operation);
-    let Some(Type::Class(constraint)) = constraints[index].clone() else { return None };
+    let Some(Type::Class(constraint)) = constraints[index].clone() else {
+        return None;
+    };
     let tied = opcode.info().operands().iter().any(|spec| {
         matches!(*spec, OperandSpec::WriteRegister { tied_to: Some(t), .. } if usize::from(t) == index)
     });
@@ -237,12 +296,21 @@ fn pick_undef_source(cx: &mut Context, function: &MIFunction, operation: Operati
         return None;
     }
     let destination = write_register_index(opcode, "dst").expect("a dst");
-    let register = value_register(cx, cx.operation(operation).results()[destination]).expect("an assigned destination");
+    let register = value_register(cx, cx.operation(operation).results()[destination])
+        .expect("an assigned destination");
     assert!(constraint.class.contains(register));
     for &operand in cx.operation(operation).operands() {
         if let Some(actual) = value_register(cx, value_of_operand(cx, operand)) {
             if constraint.class.contains(actual) {
-                set_operand_constraint(cx, operation, index, Type::Register(FixedRegister { register: actual, subregister: None }));
+                set_operand_constraint(
+                    cx,
+                    operation,
+                    index,
+                    Type::Register(FixedRegister {
+                        register: actual,
+                        subregister: None,
+                    }),
+                );
                 return None;
             }
         }
@@ -254,8 +322,13 @@ fn pick_undef_source(cx: &mut Context, function: &MIFunction, operation: Operati
     let (mut best, mut best_distance) = (register, -1i64);
     let mut destination_distance = -1i64;
     for &candidate in candidates.iter().rev() {
-        let distance =
-            distance_to_last_write(cx, function, operation, &candidate.units(), UNDEF_REGISTER_CLEARANCE) as i64;
+        let distance = distance_to_last_write(
+            cx,
+            function,
+            operation,
+            &candidate.units(),
+            UNDEF_REGISTER_CLEARANCE,
+        ) as i64;
         if candidate == register {
             destination_distance = distance;
         }
@@ -270,7 +343,15 @@ fn pick_undef_source(cx: &mut Context, function: &MIFunction, operation: Operati
     if best_distance < UNDEF_REGISTER_CLEARANCE as i64 && destination_distance == best_distance {
         best = register;
     }
-    set_operand_constraint(cx, operation, index, Type::Register(FixedRegister { register: best, subregister: None }));
+    set_operand_constraint(
+        cx,
+        operation,
+        index,
+        Type::Register(FixedRegister {
+            register: best,
+            subregister: None,
+        }),
+    );
     (best_distance < UNDEF_REGISTER_CLEARANCE as i64).then_some(best)
 }
 
@@ -292,7 +373,10 @@ fn live_units_before(cx: &Context, operation: OperationId, live_out: &LiveValues
     units
 }
 
-pub fn x86_break_false_dependencies(cx: &mut Context, function: &mut MIFunction) -> Result<(), String> {
+pub fn x86_break_false_dependencies(
+    cx: &mut Context,
+    function: &mut MIFunction,
+) -> Result<(), String> {
     let policy = X86Policy::from_attributes(function.attributes.as_deref())?;
     let function = &*function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
@@ -317,8 +401,11 @@ pub fn x86_break_false_dependencies(cx: &mut Context, function: &mut MIFunction)
     }
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
-            let Some((register, preferred)) = partial_update(cx, &names, operation) else { continue };
-            let distance = distance_to_last_write(cx, function, operation, &register.units(), preferred);
+            let Some((register, preferred)) = partial_update(cx, &names, operation) else {
+                continue;
+            };
+            let distance =
+                distance_to_last_write(cx, function, operation, &register.units(), preferred);
             if distance >= preferred {
                 continue;
             }

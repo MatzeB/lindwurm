@@ -8,11 +8,11 @@
 //! zero extension or store is the only reader of a shift right by 8. Remove the ordinary stores to
 //! a local stack object outside its bounds.
 
-use crate::x86::access::{operand_value, owner_of};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::isel::cse::block_rpo;
 use crate::isel::extension::{Extension, ExtensionKind, KnownExtensions, implies_all};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::extension::{
     int_property, memory_property, opcode_of, property, register_extension_of, x86_extension_rule,
@@ -60,13 +60,18 @@ fn combine_sub32rr(ctx: &CombineContext, cx: &mut Context, operation: OperationI
         return;
     }
     let src1 = operand_value(cx, operation, 0);
-    let Some(zero) = owner_of(cx, src1) else { return };
+    let Some(zero) = owner_of(cx, src1) else {
+        return;
+    };
     if opcode_of(cx, zero) != Some(MOV32ri) || int_property(cx, zero, "src") != Some(0) {
         return;
     }
     let src2 = operand_value(cx, operation, 1);
     let block = cx.operation(operation).block.expect("a placed instruction");
-    let built = MachineBuilder::new(NEG32r, block).reg("src1", Input::Now(src2)).build(cx).expect("a negation");
+    let built = MachineBuilder::new(NEG32r, block)
+        .reg("src1", Input::Now(src2))
+        .build(cx)
+        .expect("a negation");
     let (value, flags) = (result(cx, operation, 0), result(cx, operation, 1));
     cx.replace_uses_with(value, Some(built.result("dst")));
     cx.replace_uses_with(flags, Some(built.result("eflags")));
@@ -82,7 +87,11 @@ fn extension_guarantee(cx: &Context, operation: OperationId) -> Option<Vec<Exten
         return Some(vec![Extension::new(32, ExtensionKind::Zero, 64)]);
     }
     if let Some((read, signed, width)) = register_extension_of(opcode) {
-        let kind = if signed { ExtensionKind::Sign } else { ExtensionKind::Zero };
+        let kind = if signed {
+            ExtensionKind::Sign
+        } else {
+            ExtensionKind::Zero
+        };
         let mut facts = vec![Extension::new(read, kind, width)];
         // The 32-bit `movsx` forms clear the bits above their sign.
         if width == 32 {
@@ -99,14 +108,24 @@ fn extension_guarantee(cx: &Context, operation: OperationId) -> Option<Vec<Exten
         if mask == 0 || mask & (mask + 1) != 0 || (width == 64 && mask >= 1 << 31) {
             return None;
         }
-        return Some(vec![Extension::new(128 - mask.leading_zeros(), ExtensionKind::Zero, 64)]);
+        return Some(vec![Extension::new(
+            128 - mask.leading_zeros(),
+            ExtensionKind::Zero,
+            64,
+        )]);
     }
     None
 }
 
 /// Remove an extension whose operand is extended that way already, as far as the known facts go.
-fn combine_redundant_extension(ctx: &mut CombineContext, cx: &mut Context, operation: OperationId) -> bool {
-    let Some(guarantee) = extension_guarantee(cx, operation) else { return false };
+fn combine_redundant_extension(
+    ctx: &mut CombineContext,
+    cx: &mut Context,
+    operation: OperationId,
+) -> bool {
+    let Some(guarantee) = extension_guarantee(cx, operation) else {
+        return false;
+    };
     let source = operand_value(cx, operation, 0);
     let facts = ctx.extensions.facts(cx, source);
     if !implies_all(&facts, &guarantee) {
@@ -120,7 +139,9 @@ fn combine_redundant_extension(ctx: &mut CombineContext, cx: &mut Context, opera
 
 /// Read just the low byte or word instead of tying a dead-flags AND.
 fn combine_mask(cx: &mut Context, operation: OperationId) -> bool {
-    let Some(opcode) = opcode_of(cx, operation) else { return false };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return false;
+    };
     if !matches!(opcode, AND32ri | AND64ri32 | AND32rr | AND64rr) {
         return false;
     }
@@ -153,7 +174,10 @@ fn combine_mask(cx: &mut Context, operation: OperationId) -> bool {
         _ => return false,
     };
     let block = cx.operation(operation).block.expect("a placed instruction");
-    let built = MachineBuilder::new(new_opcode, block).reg("src", Input::Now(source)).build(cx).expect("a move");
+    let built = MachineBuilder::new(new_opcode, block)
+        .reg("src", Input::Now(source))
+        .build(cx)
+        .expect("a move");
     let value = result(cx, operation, 0);
     cx.replace_uses_with(value, Some(built.result("dst")));
     cx.invalidate_operation(operation);
@@ -164,8 +188,10 @@ fn combine_mask(cx: &mut Context, operation: OperationId) -> bool {
 /// without flags anyone reads, for one reader (LLVM's `srl_su`).
 fn high_byte_source(cx: &Context, value: ValueId) -> Option<ValueId> {
     let shift = owner_of(cx, value)?;
-    if !matches!(opcode_of(cx, shift), Some(SHR32ri | SHR64ri | SAR32ri | SAR64ri))
-        || int_property(cx, shift, "src2") != Some(8)
+    if !matches!(
+        opcode_of(cx, shift),
+        Some(SHR32ri | SHR64ri | SAR32ri | SAR64ri)
+    ) || int_property(cx, shift, "src2") != Some(8)
         || cx.value(value).uses().len() != 1
         || has_uses(cx, result(cx, shift, 1))
     {
@@ -177,11 +203,13 @@ fn high_byte_source(cx: &Context, value: ValueId) -> Option<ValueId> {
 /// `value`, or a copy of it where it arrives in a fixed register outside `class`.
 fn in_class(cx: &mut Context, value: ValueId, class: RegisterClass, block: BlockId) -> ValueId {
     match &cx.value(value).ty {
-        Type::Register(fixed) if !class.contains(fixed.register) => MachineBuilder::new(MOV64rr, block)
-            .reg("src", Input::Now(value))
-            .build(cx)
-            .expect("a copy")
-            .result("dst"),
+        Type::Register(fixed) if !class.contains(fixed.register) => {
+            MachineBuilder::new(MOV64rr, block)
+                .reg("src", Input::Now(value))
+                .build(cx)
+                .expect("a copy")
+                .result("dst")
+        }
         _ => value,
     }
 }
@@ -192,7 +220,9 @@ fn combine_high_byte_extension(cx: &mut Context, operation: OperationId) -> bool
         return false;
     }
     let shifted = operand_value(cx, operation, 0);
-    let Some(source) = high_byte_source(cx, shifted) else { return false };
+    let Some(source) = high_byte_source(cx, shifted) else {
+        return false;
+    };
     let block = cx.operation(operation).block.expect("a placed instruction");
     let built = MachineBuilder::new(MOVZX32rr8_NOREX, block)
         .high_byte("src", Input::Empty)
@@ -209,8 +239,14 @@ fn combine_high_byte_extension(cx: &mut Context, operation: OperationId) -> bool
 }
 
 /// The frame-setup state a stack address of `operation` reads: its last operand.
-pub(crate) fn frame_state_of(cx: &Context, operation: OperationId, constant: &Option<ConstantAddress>) -> Option<ValueId> {
-    constant.as_ref().filter(|c| c.relocation == Relocation::StackAddress)?;
+pub(crate) fn frame_state_of(
+    cx: &Context,
+    operation: OperationId,
+    constant: &Option<ConstantAddress>,
+) -> Option<ValueId> {
+    constant
+        .as_ref()
+        .filter(|c| c.relocation == Relocation::StackAddress)?;
     let last = *cx.operation(operation).operands().last()?;
     cx.operand(last).value
 }
@@ -226,8 +262,11 @@ struct StoreAddress {
 }
 
 fn store_address(cx: &Context, operation: OperationId) -> StoreAddress {
-    let address = memory_property(cx, operation, "dst").expect("a store's address").clone();
-    let operand = |number: i32| (number >= 0).then(|| operand_value(cx, operation, number as usize));
+    let address = memory_property(cx, operation, "dst")
+        .expect("a store's address")
+        .clone();
+    let operand =
+        |number: i32| (number >= 0).then(|| operand_value(cx, operation, number as usize));
     StoreAddress {
         constant: address.address.clone(),
         base: operand(address.base),
@@ -240,12 +279,17 @@ fn store_address(cx: &Context, operation: OperationId) -> StoreAddress {
 
 /// `movb %ah, (addr)`: store the second byte of a register in place of shifting it down first.
 fn combine_high_byte_store(cx: &mut Context, operation: OperationId, source: ValueId) -> bool {
-    let Some(high) = high_byte_source(cx, source) else { return false };
+    let Some(high) = high_byte_source(cx, source) else {
+        return false;
+    };
     let block = cx.operation(operation).block.expect("a placed instruction");
     let address = store_address(cx, operation);
     let state = operand_value(cx, operation, 0);
-    let mut builder = MachineBuilder::new(MOV8mr_NOREX, block).state(Input::Now(state)).high_byte("src", Input::Empty);
-    let place = |value: Option<ValueId>| value.map_or((None, false), |_| (Some(Input::Empty), true));
+    let mut builder = MachineBuilder::new(MOV8mr_NOREX, block)
+        .state(Input::Now(state))
+        .high_byte("src", Input::Empty);
+    let place =
+        |value: Option<ValueId>| value.map_or((None, false), |_| (Some(Input::Empty), true));
     let (base_input, _) = place(address.base);
     let (index_input, _) = place(address.index);
     builder = builder.address(
@@ -284,18 +328,26 @@ fn combine_high_byte_store(cx: &mut Context, operation: OperationId, source: Val
 
 /// Expose a displacement-only difference when a live CMP can share flags.
 fn combine_compared_lea(cx: &mut Context, operation: OperationId) -> bool {
-    let Some(opcode) = opcode_of(cx, operation) else { return false };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return false;
+    };
     if !matches!(opcode, LEA32r | LEA64_32r | LEA64r) {
         return false;
     }
-    let Some(address) = memory_property(cx, operation, "src").cloned() else { return false };
+    let Some(address) = memory_property(cx, operation, "src").cloned() else {
+        return false;
+    };
     if cx.operation(operation).operands().len() != 1 || address.segment.is_some() {
         return false;
     }
-    if !((address.base == 0 && address.index == -1) || (address.base == -1 && address.index == 0 && address.scale == 0)) {
+    if !((address.base == 0 && address.index == -1)
+        || (address.base == -1 && address.index == 0 && address.scale == 0))
+    {
         return false;
     }
-    let Some(constant) = address.address.clone() else { return false };
+    let Some(constant) = address.address.clone() else {
+        return false;
+    };
     if constant.relocation != Relocation::Absolute
         || !matches!(constant.target, AddressTarget::None)
         || !(-(1i64 << 31)..(1i64 << 31)).contains(&constant.offset)
@@ -306,14 +358,18 @@ fn combine_compared_lea(cx: &mut Context, operation: OperationId) -> bool {
     let compare = if wide { CMP64ri32 } else { CMP32ri };
     let source = operand_value(cx, operation, 0);
     for &use_ in cx.value(source).uses().to_vec().iter() {
-        let OperandOwner::Operation(comparison) = cx.operand(use_).owner else { continue };
+        let OperandOwner::Operation(comparison) = cx.operand(use_).owner else {
+            continue;
+        };
         if opcode_of(cx, comparison) != Some(compare)
             || cx.operation(comparison).block != cx.operation(operation).block
             || !has_uses(cx, result(cx, comparison, 0))
         {
             continue;
         }
-        let Some(immediate) = int_property(cx, comparison, "src2") else { continue };
+        let Some(immediate) = int_property(cx, comparison, "src2") else {
+            continue;
+        };
         if wide {
             // A 64-bit CMP sign-extends its 32-bit encoded immediate.
             let signed = (immediate + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
@@ -397,33 +453,54 @@ fn combine_byte_store(cx: &mut Context, operation: OperationId) {
 fn is_full_store(opcode: Opcode) -> bool {
     let name = opcode.name();
     const MOVES: [&str; 26] = [
-        "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD", "MOVAPD", "MOVDQU",
-        "MOVDQA", "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS", "VMOVAPSY", "VMOVUPD", "VMOVUPDY",
-        "VMOVAPD", "VMOVAPDY", "VMOVDQU", "VMOVDQUY", "VMOVDQA", "VMOVDQAY",
+        "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD",
+        "MOVAPD", "MOVDQU", "MOVDQA", "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS",
+        "VMOVAPSY", "VMOVUPD", "VMOVUPDY", "VMOVAPD", "VMOVAPDY", "VMOVDQU", "VMOVDQUY", "VMOVDQA",
+        "VMOVDQAY",
     ];
     matches!(name, "MOV8mi" | "MOV16mi" | "MOV32mi" | "MOV64mi32")
-        || name.strip_suffix("mr").is_some_and(|stem| MOVES.contains(&stem))
+        || name
+            .strip_suffix("mr")
+            .is_some_and(|stem| MOVES.contains(&stem))
 }
 
 /// Remove an ordinary store to a local stack object at a constant offset that writes a byte
 /// outside the object: executing it would be undefined.
-fn combine_out_of_bounds_store(cx: &mut Context, function: &MIFunction, operation: OperationId) -> bool {
-    let Some(opcode) = opcode_of(cx, operation) else { return false };
+fn combine_out_of_bounds_store(
+    cx: &mut Context,
+    function: &MIFunction,
+    operation: OperationId,
+) -> bool {
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return false;
+    };
     if !is_full_store(opcode) {
         return false;
     }
-    let Some(OperandSpec::Address { name, bits, .. }) =
-        opcode.info().operands().iter().copied().find(|s| matches!(s, OperandSpec::Address { .. }))
+    let Some(OperandSpec::Address { name, bits, .. }) = opcode
+        .info()
+        .operands()
+        .iter()
+        .copied()
+        .find(|s| matches!(s, OperandSpec::Address { .. }))
     else {
         return false;
     };
-    let Some(address) = memory_property(cx, operation, name) else { return false };
+    let Some(address) = memory_property(cx, operation, name) else {
+        return false;
+    };
     if address.base >= 0 || address.index >= 0 || address.segment.is_some() {
         return false;
     }
-    let Some(constant) = &address.address else { return false };
-    let AddressTarget::FrameSlot(slot_name) = &constant.target else { return false };
-    let Some(slot) = function.stack_objects.iter().find(|s| &s.name == slot_name) else { return false };
+    let Some(constant) = &address.address else {
+        return false;
+    };
+    let AddressTarget::FrameSlot(slot_name) = &constant.target else {
+        return false;
+    };
+    let Some(slot) = function.stack_objects.iter().find(|s| &s.name == slot_name) else {
+        return false;
+    };
     // The argument areas belong to the ABI, and a pushed slot to the frame.
     if slot.incoming_offset.is_some()
         || slot.outgoing_offset.is_some()
@@ -440,7 +517,12 @@ fn combine_out_of_bounds_store(cx: &mut Context, function: &MIFunction, operatio
 }
 
 fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<ClassConstraint> {
-    match cx.operation(operation).properties::<OperationProperties>()?.operand_constraints.get(number)? {
+    match cx
+        .operation(operation)
+        .properties::<OperationProperties>()?
+        .operand_constraints
+        .get(number)?
+    {
         Some(Type::Class(class)) => Some(*class),
         _ => None,
     }
@@ -449,17 +531,24 @@ fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<
 /// Whether the use reads a whole XMM register, untied, so that it can read the XMM register
 /// inside a YMM one instead.
 fn reads_low_half(cx: &Context, use_: crate::ir::OperandId) -> bool {
-    let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return false };
-    let Some(opcode) = opcode_of(cx, owner) else { return false };
+    let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+        return false;
+    };
+    let Some(opcode) = opcode_of(cx, owner) else {
+        return false;
+    };
     let number = cx.operand(use_).number;
-    constraint_of(cx, owner, number)
-        .is_some_and(|c| c.class == CLS_VR128 && c.subregister.is_none() && !operand_is_tied(opcode, number))
+    constraint_of(cx, owner, number).is_some_and(|c| {
+        c.class == CLS_VR128 && c.subregister.is_none() && !operand_is_tied(opcode, number)
+    })
 }
 
 /// Let the use read the low half of the 256-bit `value` in place; one that reads the YMM register
 /// around its XMM value reads `value` whole.
 fn read_low_half(cx: &mut Context, use_: crate::ir::OperandId, value: ValueId) {
-    let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return };
+    let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+        return;
+    };
     let number = cx.operand(use_).number;
     if let Some(properties) = cx.properties_mut::<OperationProperties>(owner)
         && let Some(Some(Type::Class(class))) = properties.operand_constraints.get_mut(number)
@@ -476,9 +565,18 @@ fn read_low_half(cx: &mut Context, use_: crate::ir::OperandId, value: ValueId) {
 /// Whether `value` is the XMM result of a VEX instruction, which zeroes the upper half of the YMM
 /// register around it, untied and read only whole.
 fn zeroes_upper_half(cx: &Context, value: ValueId) -> bool {
-    let Some(producer) = owner_of(cx, value) else { return false };
-    let Some(opcode) = opcode_of(cx, producer) else { return false };
-    let number = cx.operation(producer).results().iter().position(|&r| r == value).unwrap_or(0);
+    let Some(producer) = owner_of(cx, value) else {
+        return false;
+    };
+    let Some(opcode) = opcode_of(cx, producer) else {
+        return false;
+    };
+    let number = cx
+        .operation(producer)
+        .results()
+        .iter()
+        .position(|&r| r == value)
+        .unwrap_or(0);
     opcode.info().asm.starts_with('v')
         && matches!(&cx.value(value).ty, Type::Class(c) if c.class == CLS_VR128 && c.subregister.is_none())
         && !result_is_tied(opcode, number)
@@ -495,7 +593,9 @@ fn whole_operand(cx: &Context, operation: OperationId, number: usize) -> bool {
 /// instruction that computes the value zeroes the upper half anyway, so its result becomes the
 /// 256-bit value.
 fn combine_low_half(cx: &mut Context, operation: OperationId) {
-    let Some(opcode) = opcode_of(cx, operation) else { return };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return;
+    };
     if opcode == VEXTRACTI128rri && int_property(cx, operation, "src2") == Some(0) {
         let source = operand_value(cx, operation, 0);
         for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
@@ -528,7 +628,8 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
     let low = operand_value(cx, operation, 1);
     let is_zero = zero.is_some_and(|z| opcode_of(cx, z) == Some(AVX_SET0));
     let all_read = cx.value(low).uses().iter().all(|&u| {
-        reads_low_half(cx, u) || matches!(cx.operand(u).owner, OperandOwner::Operation(o) if o == operation)
+        reads_low_half(cx, u)
+            || matches!(cx.operand(u).owner, OperandOwner::Operation(o) if o == operation)
     });
     if !(is_zero && zeroes_upper_half(cx, low) && all_read) {
         return;
@@ -549,7 +650,12 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
     cx.invalidate_operation(operation);
 }
 
-fn combine_operation(ctx: &mut CombineContext, cx: &mut Context, function: &MIFunction, operation: OperationId) {
+fn combine_operation(
+    ctx: &mut CombineContext,
+    cx: &mut Context,
+    function: &MIFunction,
+    operation: OperationId,
+) {
     if is_removed(cx, operation) {
         // Removed by an earlier rewrite of this round.
         return;
@@ -569,20 +675,35 @@ fn combine_operation(ctx: &mut CombineContext, cx: &mut Context, function: &MIFu
     if combine_redundant_extension(ctx, cx, operation) {
         return;
     }
-    if combine_mask(cx, operation) || combine_high_byte_extension(cx, operation) || combine_compared_lea(cx, operation) {
+    if combine_mask(cx, operation)
+        || combine_high_byte_extension(cx, operation)
+        || combine_compared_lea(cx, operation)
+    {
         return;
     }
     combine_low_half(cx, operation);
     if is_removed(cx, operation) {
         return;
     }
-    let unused = cx.operation(operation).results().iter().all(|&r| !has_uses(cx, r));
-    if unused && !cx.has_trait(operation, &Trait::Terminator) && !cx.has_trait(operation, &Trait::Keep) {
+    let unused = cx
+        .operation(operation)
+        .results()
+        .iter()
+        .all(|&r| !has_uses(cx, r));
+    if unused
+        && !cx.has_trait(operation, &Trait::Terminator)
+        && !cx.has_trait(operation, &Trait::Keep)
+    {
         cx.invalidate_operation(operation);
     }
 }
 
-fn combine_block(ctx: &mut CombineContext, cx: &mut Context, function: &MIFunction, block: BlockId) {
+fn combine_block(
+    ctx: &mut CombineContext,
+    cx: &mut Context,
+    function: &MIFunction,
+    block: BlockId,
+) {
     // Three rounds, as Python does.
     for round in 0..3 {
         ctx.iteration = round;
@@ -594,7 +715,10 @@ fn combine_block(ctx: &mut CombineContext, cx: &mut Context, function: &MIFuncti
 }
 
 pub fn x86_combine(cx: &mut Context, function: &MIFunction) {
-    let mut ctx = CombineContext { iteration: 0, extensions: KnownExtensions::new(x86_extension_rule) };
+    let mut ctx = CombineContext {
+        iteration: 0,
+        extensions: KnownExtensions::new(x86_extension_rule),
+    };
     for block in function.blocks(cx).to_vec() {
         combine_block(&mut ctx, cx, function, block);
     }

@@ -42,7 +42,11 @@ fn same_base<X>(cx: &RewriteContext<'_, X>, a: ValueId, b: ValueId) -> bool {
         )
 }
 
-fn depends_on<X>(cx: &RewriteContext<'_, X>, mut values: Vec<ValueId>, operations: &HashSet<OperationId>) -> bool {
+fn depends_on<X>(
+    cx: &RewriteContext<'_, X>,
+    mut values: Vec<ValueId>,
+    operations: &HashSet<OperationId>,
+) -> bool {
     let mut seen = HashSet::new();
     while let Some(value) = values.pop() {
         if !seen.insert(value) {
@@ -52,7 +56,13 @@ fn depends_on<X>(cx: &RewriteContext<'_, X>, mut values: Vec<ValueId>, operation
             if operations.contains(&owner) {
                 return true;
             }
-            values.extend(cx.context.operation(owner).operands().iter().filter_map(|&o| cx.context.operand(o).value));
+            values.extend(
+                cx.context
+                    .operation(owner)
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| cx.context.operand(o).value),
+            );
         }
     }
     false
@@ -89,9 +99,14 @@ fn operand_n<X>(cx: &RewriteContext<'_, X>, op: OperationId, n: usize) -> ValueI
 
 /// The loads in significance order and the pure nodes in deletion order; the loads exactly tile
 /// the low 2, 4 or 8 bytes of the result.
-fn load_tree<X>(cx: &RewriteContext<'_, X>, root: OperationId) -> Option<(Vec<OperationId>, Vec<OperationId>)> {
+fn load_tree<X>(
+    cx: &RewriteContext<'_, X>,
+    root: OperationId,
+) -> Option<(Vec<OperationId>, Vec<OperationId>)> {
     let root_result = cx.result(root);
-    let LlvmType::Integer(width @ (16 | 32 | 64)) = cx.value_type(root_result) else { return None };
+    let LlvmType::Integer(width @ (16 | 32 | 64)) = cx.value_type(root_result) else {
+        return None;
+    };
     let block = cx.block_of(root);
     let mut pending = vec![root_result];
     let mut nodes = Vec::new();
@@ -114,7 +129,8 @@ fn load_tree<X>(cx: &RewriteContext<'_, X>, root: OperationId) -> Option<(Vec<Op
         }
         let mut shift = 0u32;
         if cx.context.opcode(op) == GenericOp::Shl.id() {
-            let amount = matchers::int_constant(cx.context, operand_n(cx, op, 1)).and_then(BigInt::to_i64)?;
+            let amount = matchers::int_constant(cx.context, operand_n(cx, op, 1))
+                .and_then(BigInt::to_i64)?;
             if amount < 0 || amount >= i64::from(width) || amount % 8 != 0 {
                 return None;
             }
@@ -131,7 +147,9 @@ fn load_tree<X>(cx: &RewriteContext<'_, X>, root: OperationId) -> Option<(Vec<Op
         }
         nodes.push(op);
         let part = operand_n(cx, op, 0);
-        let LlvmType::Integer(part_bits @ (8 | 16 | 32)) = cx.value_type(part) else { return None };
+        let LlvmType::Integer(part_bits @ (8 | 16 | 32)) = cx.value_type(part) else {
+            return None;
+        };
         if !matchers::matches(cx.context, part, &[GenericOp::Load])
             || uses_of(cx, part) != 1
             || shift * 8 + part_bits > width
@@ -171,8 +189,15 @@ fn load_state<X>(cx: &RewriteContext<'_, X>, loads: &[OperationId]) -> Option<Va
         return Some(states[0]);
     }
     // With parallel reads disabled, accept only a closed, linear read chain.
-    let outputs: Vec<ValueId> = loads.iter().map(|&l| *cx.context.operation(l).results().last().expect("a state")).collect();
-    let external: Vec<ValueId> = states.iter().copied().filter(|s| !outputs.contains(s)).collect();
+    let outputs: Vec<ValueId> = loads
+        .iter()
+        .map(|&l| *cx.context.operation(l).results().last().expect("a state"))
+        .collect();
+    let external: Vec<ValueId> = states
+        .iter()
+        .copied()
+        .filter(|s| !outputs.contains(s))
+        .collect();
     if external.len() != 1 {
         return None;
     }
@@ -190,7 +215,13 @@ fn load_state<X>(cx: &RewriteContext<'_, X>, loads: &[OperationId]) -> Option<Va
 }
 
 /// A new operation in front of `anchor`; unlike the rewrite rules' `emit` its result takes no name.
-fn make<X>(cx: Cx<'_, '_, X>, anchor: OperationId, op: GenericOp, operands: &[ValueId], ty: &LlvmType) -> ValueId {
+fn make<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    op: GenericOp,
+    operands: &[ValueId],
+    ty: &LlvmType,
+) -> ValueId {
     let operation = cx
         .build(op)
         .before(anchor)
@@ -207,7 +238,9 @@ fn offset_of(offset: &BigInt) -> Option<i128> {
 }
 
 fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool {
-    let Some((loads, nodes)) = load_tree(cx, root) else { return false };
+    let Some((loads, nodes)) = load_tree(cx, root) else {
+        return false;
+    };
     let count: u32 = loads.iter().map(|&l| load_width(cx, l)).sum();
     if count > max_bytes {
         return false;
@@ -219,14 +252,19 @@ fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool
             base_offset(cx, pointer)
         })
         .collect();
-    if !addresses.iter().all(|(base, _)| same_base(cx, addresses[0].0, *base)) {
+    if !addresses
+        .iter()
+        .all(|(base, _)| same_base(cx, addresses[0].0, *base))
+    {
         return false;
     }
     let little = cx.layout.little_endian();
     let mut offsets = Vec::new();
     let mut starts = Vec::new();
     for (&load, (_, offset)) in loads.iter().zip(&addresses) {
-        let Some(offset) = offset_of(offset) else { return false };
+        let Some(offset) = offset_of(offset) else {
+            return false;
+        };
         starts.push(offset);
         let width = i128::from(load_width(cx, load));
         if little {
@@ -235,10 +273,16 @@ fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool
             offsets.extend((0..width).rev().map(|byte| offset + byte));
         }
     }
-    let Some(swapped) = byte_order(cx, &offsets) else { return false };
-    let Some(state) = load_state(cx, &loads) else { return false };
+    let Some(swapped) = byte_order(cx, &offsets) else {
+        return false;
+    };
+    let Some(state) = load_state(cx, &loads) else {
+        return false;
+    };
     let lowest = *offsets.iter().min().expect("offsets");
-    let Some(index) = starts.iter().position(|&s| s == lowest) else { return false };
+    let Some(index) = starts.iter().position(|&s| s == lowest) else {
+        return false;
+    };
     let first = loads[index];
     let pointer = matchers::data_inputs(cx.context, first)[0];
     let load_set: HashSet<OperationId> = loads.iter().copied().collect();
@@ -292,14 +336,20 @@ fn store_slice<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<(Val
         return None;
     }
     let mut value = matchers::data_inputs(cx.context, store)[0];
-    if cx.value_type(value) != LlvmType::Integer(8) || !matchers::matches(cx.context, value, &[GenericOp::Trunc]) {
+    if cx.value_type(value) != LlvmType::Integer(8)
+        || !matchers::matches(cx.context, value, &[GenericOp::Trunc])
+    {
         return None;
     }
     value = matchers::input_value(cx.context, value, 0);
     let mut shift = 0;
     if matchers::matches(cx.context, value, &[GenericOp::Lshr, GenericOp::Ashr]) {
-        let amount = matchers::int_constant(cx.context, matchers::input_value(cx.context, value, 1)).and_then(BigInt::to_i64)?;
-        let LlvmType::Integer(bits) = cx.value_type(value) else { return None };
+        let amount =
+            matchers::int_constant(cx.context, matchers::input_value(cx.context, value, 1))
+                .and_then(BigInt::to_i64)?;
+        let LlvmType::Integer(bits) = cx.value_type(value) else {
+            return None;
+        };
         if amount < 0 || amount % 8 != 0 || amount > i64::from(bits) - 8 {
             return None;
         }
@@ -313,7 +363,9 @@ fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
     let count = stores.len() as u32;
     let mut parts = Vec::new();
     for &store in stores {
-        let Some(part) = store_slice(cx, store) else { return false };
+        let Some(part) = store_slice(cx, store) else {
+            return false;
+        };
         parts.push(part);
     }
     let mut source = parts[0].0;
@@ -332,17 +384,24 @@ fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
             base_offset(cx, pointer)
         })
         .collect();
-    if !addresses.iter().all(|(base, _)| same_base(cx, addresses[0].0, *base)) {
+    if !addresses
+        .iter()
+        .all(|(base, _)| same_base(cx, addresses[0].0, *base))
+    {
         return false;
     }
     let mut ordered: Vec<(u32, i128)> = Vec::new();
     for ((_, offset), &(_, shift)) in addresses.iter().zip(&parts) {
-        let Some(offset) = offset_of(offset) else { return false };
+        let Some(offset) = offset_of(offset) else {
+            return false;
+        };
         ordered.push((shift, offset));
     }
     ordered.sort_by_key(|&(shift, _)| shift);
     let offsets: Vec<i128> = ordered.iter().map(|&(_, o)| o).collect();
-    let Some(swapped) = byte_order(cx, &offsets) else { return false };
+    let Some(swapped) = byte_order(cx, &offsets) else {
+        return false;
+    };
     let mut first = 0;
     for (index, (_, offset)) in addresses.iter().enumerate() {
         if offset < &addresses[first].1 {
@@ -393,7 +452,14 @@ pub fn combine_byte_accesses<X>(cx: Cx<'_, '_, X>, max_bytes: u32) -> bool {
     let mut changed = false;
     for block in cx.blocks() {
         // Visit outer roots first so a 64-bit composition is not split in half.
-        for op in cx.context.block(block).operations().to_vec().into_iter().rev() {
+        for op in cx
+            .context
+            .block(block)
+            .operations()
+            .to_vec()
+            .into_iter()
+            .rev()
+        {
             if !cx.context.is_live(op) {
                 continue;
             }
@@ -403,8 +469,11 @@ pub fn combine_byte_accesses<X>(cx: Cx<'_, '_, X>, max_bytes: u32) -> bool {
                 let mut stores = vec![op];
                 let mut state = input_state(cx.context, op);
                 while stores.len() < max_bytes.min(8) as usize {
-                    let ValueProducer::Operation(store) = cx.context.value(state).owner else { break };
-                    if cx.context.opcode(store) != GenericOp::Store.id() || uses_of(cx, state) != 1 {
+                    let ValueProducer::Operation(store) = cx.context.value(state).owner else {
+                        break;
+                    };
+                    if cx.context.opcode(store) != GenericOp::Store.id() || uses_of(cx, state) != 1
+                    {
                         break;
                     }
                     if cx.block_of(store) != block {

@@ -103,7 +103,10 @@ pub fn parse_constant_expr(text: &str) -> Option<ConstantExpr> {
     let ty = LlvmType::parse(text[..start].trim())?;
     let rest = &text[start + opcode.len()..];
     let open = rest.find('(')?;
-    let flags: Vec<String> = rest[..open].split_whitespace().map(str::to_string).collect();
+    let flags: Vec<String> = rest[..open]
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
     let inner = rest[open + 1..].trim_end().strip_suffix(')')?;
     let mut parts = split_top_level(inner);
     let mut source_type = None;
@@ -111,7 +114,10 @@ pub fn parse_constant_expr(text: &str) -> Option<ConstantExpr> {
     if opcode == "getelementptr" {
         source_type = Some(LlvmType::parse(parts.remove(0))?);
     }
-    if matches!(opcode, "inttoptr" | "ptrtoint" | "bitcast" | "addrspacecast" | "trunc") {
+    if matches!(
+        opcode,
+        "inttoptr" | "ptrtoint" | "bitcast" | "addrspacecast" | "trunc"
+    ) {
         let operand = parts.first()?;
         let at = operand.rfind(" to ")?;
         parts = vec![operand[..at].trim()];
@@ -120,7 +126,13 @@ pub fn parse_constant_expr(text: &str) -> Option<ConstantExpr> {
         let (operand_type, value) = split_type(part)?;
         operands.push((LlvmType::parse(operand_type)?, value.to_string()));
     }
-    Some(ConstantExpr { ty, opcode: opcode.to_string(), flags, source_type, operands })
+    Some(ConstantExpr {
+        ty,
+        opcode: opcode.to_string(),
+        flags,
+        source_type,
+        operands,
+    })
 }
 
 /// An operand's constant: a global, null, undef, poison, an integer, or another expression.

@@ -12,7 +12,10 @@ pub struct OrderedMap<K, V> {
 
 impl<K, V> Default for OrderedMap<K, V> {
     fn default() -> Self {
-        Self { entries: Vec::new(), index: HashMap::new() }
+        Self {
+            entries: Vec::new(),
+            index: HashMap::new(),
+        }
     }
 }
 
@@ -56,7 +59,10 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
         Some(value)
     }
     fn compact(&mut self) {
-        let entries: Vec<_> = std::mem::take(&mut self.entries).into_iter().flatten().collect();
+        let entries: Vec<_> = std::mem::take(&mut self.entries)
+            .into_iter()
+            .flatten()
+            .collect();
         self.index.clear();
         for (i, (k, _)) in entries.iter().enumerate() {
             self.index.insert(*k, i);

@@ -20,13 +20,13 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::x86::access::operand_value;
-use crate::x86::callee_saves::{register_operand, register_result, PUSH_ORDER};
+use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
 use crate::x86::extension::{int_property, memory_property, opcode_of};
 use crate::x86::instructions::{
-    traits, OperandSpec, ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, POP64r, PUSH64r, SUB64ri32,
+    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, SUB64ri32, traits,
 };
 use crate::x86::regalloc::support::assigned_register;
-use crate::x86::registers::{Register, CLS_GR64, R_RBP, R_RSP};
+use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
 use crate::x86::schedule::normal::clobbered_register_units;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +100,9 @@ pub struct CfiRows {
 /// `nounwind`, or a personality.
 pub fn has_unwind_table(function: &MIFunction) -> bool {
     let attributes = function.attributes.as_deref().unwrap_or("");
-    attributes.split_whitespace().any(|a| a.starts_with("uwtable"))
+    attributes
+        .split_whitespace()
+        .any(|a| a.starts_with("uwtable"))
         || !attributes.split_whitespace().any(|a| a == "nounwind")
         || function.personality.is_some()
 }
@@ -146,8 +148,14 @@ struct Row {
 
 fn entry_state() -> State {
     State {
-        frame: Frame { rsp: Some(ENTRY_OFFSET), rbp: None },
-        locations: PUSH_ORDER.iter().map(|&r| BTreeSet::from([Location::Register(r)])).collect(),
+        frame: Frame {
+            rsp: Some(ENTRY_OFFSET),
+            rbp: None,
+        },
+        locations: PUSH_ORDER
+            .iter()
+            .map(|&r| BTreeSet::from([Location::Register(r)]))
+            .collect(),
     }
 }
 
@@ -155,12 +163,18 @@ fn initial_row() -> Row {
     Row {
         register: R_RSP,
         offset: -ENTRY_OFFSET,
-        saved: PUSH_ORDER.iter().map(|&r| Some(Location::Register(r))).collect(),
+        saved: PUSH_ORDER
+            .iter()
+            .map(|&r| Some(Location::Register(r)))
+            .collect(),
     }
 }
 
 fn defines(cx: &Context, operation: OperationId, register: Register) -> bool {
-    cx.operation(operation).results().iter().any(|&r| assigned_register(cx, r) == Some(register))
+    cx.operation(operation)
+        .results()
+        .iter()
+        .any(|&r| assigned_register(cx, r) == Some(register))
 }
 
 fn offset_of(register: Option<Register>, frame: &Frame) -> Option<i64> {
@@ -181,17 +195,27 @@ fn defined_offset(cx: &Context, operation: OperationId, frame: &Frame) -> Option
     }
     if opcode == ADD64ri32 || opcode == SUB64ri32 {
         let source = offset_of(
-            assigned_register(cx, operand_value(cx, operation, register_operand(ADD64ri32, "src1"))),
+            assigned_register(
+                cx,
+                operand_value(cx, operation, register_operand(ADD64ri32, "src1")),
+            ),
             frame,
         )?;
         let size = int_property(cx, operation, "src2")? as i64;
-        return Some(if opcode == ADD64ri32 { source + size } else { source - size });
+        return Some(if opcode == ADD64ri32 {
+            source + size
+        } else {
+            source - size
+        });
     }
     if opcode == LEA64r {
         return slot(cx, operation, "src", frame);
     }
     if opcode == MOV64rr {
-        return offset_of(assigned_register(cx, operand_value(cx, operation, 0)), frame);
+        return offset_of(
+            assigned_register(cx, operand_value(cx, operation, 0)),
+            frame,
+        );
     }
     None
 }
@@ -203,7 +227,11 @@ fn step_frame(cx: &Context, operation: OperationId, frame: &Frame) -> Frame {
     }
     if defines(cx, operation, R_RBP) {
         // A pop into RBP defines RSP too; only the RSP result moves by 8.
-        rbp = if opcode_of(cx, operation) == Some(POP64r) { None } else { defined_offset(cx, operation, frame) };
+        rbp = if opcode_of(cx, operation) == Some(POP64r) {
+            None
+        } else {
+            defined_offset(cx, operation, frame)
+        };
     }
     Frame { rsp, rbp }
 }
@@ -220,7 +248,10 @@ fn slot(cx: &Context, operation: OperationId, name: &str, frame: &Frame) -> Opti
     {
         return None;
     }
-    let base = offset_of(assigned_register(cx, operand_value(cx, operation, address.base as usize)), frame)?;
+    let base = offset_of(
+        assigned_register(cx, operand_value(cx, operation, address.base as usize)),
+        frame,
+    )?;
     Some(base + displacement.map_or(0, |d| d.offset))
 }
 
@@ -248,14 +279,20 @@ type Ranges = Option<Vec<(i64, i64)>>;
 
 /// The register units `operation` writes, and the frame ranges it stores to. A store through any
 /// other pointer, or with an index, cannot reach a slot holding a caller's value.
-fn written(cx: &Context, operation: OperationId, frame: &Frame) -> (crate::x86::registers::RegisterUnits, Ranges) {
+fn written(
+    cx: &Context,
+    operation: OperationId,
+    frame: &Frame,
+) -> (crate::x86::registers::RegisterUnits, Ranges) {
     let mut units = clobbered_register_units(cx, operation);
     for &value in cx.operation(operation).results() {
         if let Some(register) = assigned_register(cx, value) {
             units.insert(&register.units());
         }
     }
-    let Some(opcode) = opcode_of(cx, operation) else { return (units, Some(Vec::new())) };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return (units, Some(Vec::new()));
+    };
     if opcode == PUSH64r {
         return (units, frame.rsp.map(|rsp| vec![(rsp - SLOT, rsp)]));
     }
@@ -264,7 +301,9 @@ fn written(cx: &Context, operation: OperationId, frame: &Frame) -> (crate::x86::
         return (units, Some(ranges));
     }
     for spec in opcode.info().operands() {
-        let OperandSpec::Address { name, bits, .. } = spec else { continue };
+        let OperandSpec::Address { name, bits, .. } = spec else {
+            continue;
+        };
         if name.is_empty() {
             continue;
         }
@@ -272,7 +311,9 @@ fn written(cx: &Context, operation: OperationId, frame: &Frame) -> (crate::x86::
         let base = (address.base >= 0)
             .then(|| assigned_register(cx, operand_value(cx, operation, address.base as usize)))
             .flatten();
-        if address.index >= 0 || !(base == Some(R_RSP) || (base == Some(R_RBP) && frame.rbp.is_some())) {
+        if address.index >= 0
+            || !(base == Some(R_RSP) || (base == Some(R_RBP) && frame.rbp.is_some()))
+        {
             // Through a pointer or into an array: neither reaches a slot holding a caller's
             // value. RBP is a pointer like any other unless it is the frame pointer.
             continue;
@@ -282,7 +323,9 @@ fn written(cx: &Context, operation: OperationId, frame: &Frame) -> (crate::x86::
             // a call's stack argument.
             continue;
         }
-        let Some(start) = slot(cx, operation, name, frame) else { return (units, None) };
+        let Some(start) = slot(cx, operation, name, frame) else {
+            return (units, None);
+        };
         ranges.push((start, start + i64::from(*bits).div_euclid(8).max(1)));
     }
     (units, Some(ranges))
@@ -300,7 +343,10 @@ fn kept(
         Location::Slot(slot) => slot,
     };
     let Some(ranges) = ranges else { return false };
-    if ranges.iter().any(|&(start, end)| start < slot + SLOT && slot < end) {
+    if ranges
+        .iter()
+        .any(|&(start, end)| start < slot + SLOT && slot < end)
+    {
         return false;
     }
     // Where RSP's distance is unknown, a dynamic alloca has moved it below the frame. Below RSP,
@@ -311,7 +357,12 @@ fn kept(
 }
 
 /// Where `operation` copies a caller's value held in `locations`.
-fn copied(cx: &Context, operation: OperationId, frame: &Frame, locations: &Locations) -> Option<Location> {
+fn copied(
+    cx: &Context,
+    operation: OperationId,
+    frame: &Frame,
+    locations: &Locations,
+) -> Option<Location> {
     let opcode = opcode_of(cx, operation)?;
     if opcode == MOV64rr {
         let source = whole(cx, operand_value(cx, operation, 0))?;
@@ -320,26 +371,36 @@ fn copied(cx: &Context, operation: OperationId, frame: &Frame, locations: &Locat
             return Some(Location::Register(destination));
         }
     } else if opcode == PUSH64r {
-        let source = whole(cx, operand_value(cx, operation, register_operand(PUSH64r, "reg")))?;
+        let source = whole(
+            cx,
+            operand_value(cx, operation, register_operand(PUSH64r, "reg")),
+        )?;
         let rsp = frame.rsp?;
         if locations.contains(&Location::Register(source)) {
             return Some(Location::Slot(rsp - SLOT));
         }
     } else if opcode == POP64r {
-        let destination =
-            gr64(assigned_register(cx, cx.operation(operation).results()[register_result(POP64r, "reg")]))?;
+        let destination = gr64(assigned_register(
+            cx,
+            cx.operation(operation).results()[register_result(POP64r, "reg")],
+        ))?;
         if locations.contains(&Location::Slot(frame.rsp?)) {
             return Some(Location::Register(destination));
         }
     } else if opcode == MOV64mr {
-        let source = whole(cx, operand_value(cx, operation, register_operand(MOV64mr, "src")))?;
+        let source = whole(
+            cx,
+            operand_value(cx, operation, register_operand(MOV64mr, "src")),
+        )?;
         if locations.contains(&Location::Register(source)) {
             return slot(cx, operation, "dst", frame).map(Location::Slot);
         }
     } else if opcode == MOV64rm {
         let slot = slot(cx, operation, "src", frame)?;
-        let destination =
-            gr64(assigned_register(cx, cx.operation(operation).results()[register_result(MOV64rm, "dst")]))?;
+        let destination = gr64(assigned_register(
+            cx,
+            cx.operation(operation).results()[register_result(MOV64rm, "dst")],
+        ))?;
         if locations.contains(&Location::Slot(slot)) {
             return Some(Location::Register(destination));
         }
@@ -357,13 +418,19 @@ fn step(cx: &Context, operation: OperationId, state: &State) -> State {
         .locations
         .iter()
         .map(|held| {
-            let mut locations: Locations =
-                held.iter().copied().filter(|&l| kept(l, &units, &ranges, after.rsp, call)).collect();
+            let mut locations: Locations = held
+                .iter()
+                .copied()
+                .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
+                .collect();
             locations.extend(copied(cx, operation, &frame, held));
             locations
         })
         .collect();
-    State { frame: after, locations }
+    State {
+        frame: after,
+        locations,
+    }
 }
 
 /// A forward data flow's value at the top of each block reachable from the entry, starting
@@ -382,7 +449,9 @@ fn solve<T: Clone + PartialEq>(
     while changed {
         changed = false;
         for &block in &order {
-            let Some(value) = at_entry.get(&block) else { continue };
+            let Some(value) = at_entry.get(&block) else {
+                continue;
+            };
             let value = step(block, value);
             for successor in cx.successors(block) {
                 let merged = match at_entry.get(&successor) {
@@ -400,11 +469,18 @@ fn solve<T: Clone + PartialEq>(
 }
 
 fn instructions(cx: &Context, block: BlockId) -> impl Iterator<Item = OperationId> + '_ {
-    cx.block(block).operations().iter().copied().filter(|&o| !cx.has_trait(o, &Trait::Unscheduled))
+    cx.block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&o| !cx.has_trait(o, &Trait::Unscheduled))
 }
 
 fn meet_frames(a: &Frame, b: &Frame) -> Frame {
-    Frame { rsp: if a.rsp == b.rsp { a.rsp } else { None }, rbp: if a.rbp == b.rbp { a.rbp } else { None } }
+    Frame {
+        rsp: if a.rsp == b.rsp { a.rsp } else { None },
+        rbp: if a.rbp == b.rbp { a.rbp } else { None },
+    }
 }
 
 /// The state at the top of each block reachable from the entry. The frame comes first, to its
@@ -415,7 +491,9 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
         cx,
         entry,
         initial.frame,
-        |block, frame: &Frame| instructions(cx, block).fold(*frame, |frame, op| step_frame(cx, op, &frame)),
+        |block, frame: &Frame| {
+            instructions(cx, block).fold(*frame, |frame, op| step_frame(cx, op, &frame))
+        },
         meet_frames,
     );
     let states = solve(
@@ -423,7 +501,10 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
         entry,
         initial,
         |block, state: &State| {
-            let mut state = State { frame: frames[&block], locations: state.locations.clone() };
+            let mut state = State {
+                frame: frames[&block],
+                locations: state.locations.clone(),
+            };
             for operation in instructions(cx, block) {
                 state = step(cx, operation, &state);
             }
@@ -431,23 +512,55 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
         },
         |a, b| State {
             frame: a.frame,
-            locations: a.locations.iter().zip(&b.locations).map(|(x, y)| x.intersection(y).copied().collect()).collect(),
+            locations: a
+                .locations
+                .iter()
+                .zip(&b.locations)
+                .map(|(x, y)| x.intersection(y).copied().collect())
+                .collect(),
         },
     );
-    states.into_iter().map(|(block, state)| (block, State { frame: frames[&block], locations: state.locations })).collect()
+    states
+        .into_iter()
+        .map(|(block, state)| {
+            (
+                block,
+                State {
+                    frame: frames[&block],
+                    locations: state.locations,
+                },
+            )
+        })
+        .collect()
 }
 
 /// A slot first, then the register itself, then another register; the current one first among
 /// equals.
-fn rank(location: Location, register: Register, current: Option<Location>) -> (u8, bool, i64, &'static str) {
+fn rank(
+    location: Location,
+    register: Register,
+    current: Option<Location>,
+) -> (u8, bool, i64, &'static str) {
     match location {
         Location::Slot(slot) => (0, Some(location) != current, slot, ""),
-        Location::Register(r) => (if r == register { 1 } else { 2 }, Some(location) != current, 0, r.name()),
+        Location::Register(r) => (
+            if r == register { 1 } else { 2 },
+            Some(location) != current,
+            0,
+            r.name(),
+        ),
     }
 }
 
-fn choose(register: Register, candidates: &Locations, current: Option<Location>) -> Option<Location> {
-    candidates.iter().copied().min_by_key(|&l| rank(l, register, current))
+fn choose(
+    register: Register,
+    candidates: &Locations,
+    current: Option<Location>,
+) -> Option<Location> {
+    candidates
+        .iter()
+        .copied()
+        .min_by_key(|&l| rank(l, register, current))
 }
 
 fn row(
@@ -463,28 +576,51 @@ fn row(
     } else if let Some(rbp) = frame.rbp {
         (R_RBP, -rbp)
     } else {
-        return Err(format!("@{}: the CFA is neither RSP- nor RBP-relative here", function.name));
+        return Err(format!(
+            "@{}: the CFA is neither RSP- nor RBP-relative here",
+            function.name
+        ));
     };
     let mut saved = Vec::new();
     for (index, &register_saved) in PUSH_ORDER.iter().enumerate() {
         let held = &state.locations[index];
         let both: Locations = match after {
             None => held.clone(),
-            Some(after) => held.intersection(&after.locations[index]).copied().collect(),
+            Some(after) => held
+                .intersection(&after.locations[index])
+                .copied()
+                .collect(),
         };
-        let candidates = if !both.is_empty() || call { &both } else { held };
+        let candidates = if !both.is_empty() || call {
+            &both
+        } else {
+            held
+        };
         let location = choose(register_saved, candidates, current.saved[index]);
         if location.is_none() && call {
-            return Err(format!("@{}: the caller's {} is lost at a call", function.name, register_saved.name()));
+            return Err(format!(
+                "@{}: the caller's {} is lost at a call",
+                function.name,
+                register_saved.name()
+            ));
         }
         saved.push(location);
     }
-    Ok(Row { register, offset, saved })
+    Ok(Row {
+        register,
+        offset,
+        saved,
+    })
 }
 
 fn directives(old: &Row, new: &Row) -> Vec<CfiDirective> {
     let mut directives = Vec::new();
-    let plain = |kind, register, offset, other| CfiDirective { kind, register, offset, other };
+    let plain = |kind, register, offset, other| CfiDirective {
+        kind,
+        register,
+        offset,
+        other,
+    };
     if old.register != new.register || old.offset != new.offset {
         directives.push(if old.register == new.register {
             plain(CfiKind::DefCfaOffset, None, new.offset, None)
@@ -501,7 +637,9 @@ fn directives(old: &Row, new: &Row) -> Vec<CfiDirective> {
         directives.push(match location {
             None => plain(CfiKind::Undefined, Some(register), 0, None),
             Some(Location::Slot(slot)) => plain(CfiKind::Offset, Some(register), slot, None),
-            Some(Location::Register(r)) if r == register => plain(CfiKind::Restore, Some(register), 0, None),
+            Some(Location::Register(r)) if r == register => {
+                plain(CfiKind::Restore, Some(register), 0, None)
+            }
             Some(Location::Register(r)) => plain(CfiKind::Register, Some(register), 0, Some(r)),
         });
     }
@@ -528,23 +666,40 @@ fn never_reached(cx: &Context, block: BlockId) -> bool {
 /// reconciled with the one before it. An error says the frame cannot be described (Python's
 /// ValueError).
 pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> {
-    if !function.properties.contains(&FunctionProperty::BlocksLayouted) {
+    if !function
+        .properties
+        .contains(&FunctionProperty::BlocksLayouted)
+    {
         return Err("cfi_rows needs blocks_layouted".into());
     }
     let mut rows = CfiRows::default();
     let blocks = function.blocks(cx);
-    let Some(entry) = function.entry(cx) else { return Ok(rows) };
+    let Some(entry) = function.entry(cx) else {
+        return Ok(rows);
+    };
     let at_entry = states_at_entry(cx, entry);
     let mut emitted = initial_row();
-    for &block in blocks[..blocks.len() - 1].iter().filter(|&&b| !never_reached(cx, b)) {
-        let Some(state) = at_entry.get(&block) else { continue };
+    for &block in blocks[..blocks.len() - 1]
+        .iter()
+        .filter(|&&b| !never_reached(cx, b))
+    {
+        let Some(state) = at_entry.get(&block) else {
+            continue;
+        };
         let mut state = state.clone();
         let mut previous: Option<OperationId> = None;
         for operation in instructions(cx, block) {
             let after = step(cx, operation, &state);
             let terminator = cx.has_trait(operation, &Trait::Terminator);
-            let call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
-            let new = row(&state, if terminator { None } else { Some(&after) }, call, &emitted, function)?;
+            let call =
+                opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
+            let new = row(
+                &state,
+                if terminator { None } else { Some(&after) },
+                call,
+                &emitted,
+                function,
+            )?;
             if new != emitted {
                 let changes = directives(&emitted, &new);
                 match previous {

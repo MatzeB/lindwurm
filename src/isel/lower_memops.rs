@@ -95,7 +95,8 @@ fn chunks(
         for index in first..policy.accesses.len() {
             let access = &policy.accesses[index];
             let width = access.size();
-            if width <= remaining && aligned(access, offset, source_alignment, destination_alignment)
+            if width <= remaining
+                && aligned(access, offset, source_alignment, destination_alignment)
             {
                 chunks.push((offset, access.clone()));
                 offset += width;
@@ -109,7 +110,12 @@ fn chunks(
                 && index + 1 < policy.accesses.len()
                 && (policy.accesses[index + 1].size() < remaining
                     || (access.is_vector() && remaining > widest_integer))
-                && aligned(access, size - width, source_alignment, destination_alignment)
+                && aligned(
+                    access,
+                    size - width,
+                    source_alignment,
+                    destination_alignment,
+                )
             {
                 chunks.push((size - width, access.clone()));
                 offset = size;
@@ -249,7 +255,10 @@ impl<X> Emitter<'_, '_, X> {
         if offset == 0 {
             return base;
         }
-        let index = self.constant(Const::Int(self.fills.index_type.clone(), BigInt::from(offset)));
+        let index = self.constant(Const::Int(
+            self.fills.index_type.clone(),
+            BigInt::from(offset),
+        ));
         let ty = self.cx.value_type(base);
         let op = self.emit(GenericOp::PtrAdd, Some(&ty), &[base, index], None, None);
         self.cx.result(op)
@@ -319,7 +328,8 @@ impl<X> Emitter<'_, '_, X> {
                     let byte = self.cx.result(byte);
                     let multiplier = ((BigInt::from(1) << bits) - 1) / 255;
                     let multiplier = self.constant(Const::Int(ty.clone(), multiplier));
-                    let product = self.emit(GenericOp::Mul, Some(ty), &[byte, multiplier], None, None);
+                    let product =
+                        self.emit(GenericOp::Mul, Some(ty), &[byte, multiplier], None, None);
                     self.cx.result(product)
                 }
             }
@@ -349,9 +359,13 @@ fn source_constants<X>(
     };
     let mut constants = Vec::new();
     for (offset, access) in chunks {
-        let Some(bytes) =
-            constant_global_bytes(data, &cx.layout, global, base + i128::from(*offset), access.size())
-        else {
+        let Some(bytes) = constant_global_bytes(
+            data,
+            &cx.layout,
+            global,
+            base + i128::from(*offset),
+            access.size(),
+        ) else {
             return none();
         };
         constants.push(match &access.ty {
@@ -493,7 +507,8 @@ fn rewrite_memory_intrinsic<X>(
     };
     let size = u64::try_from(constant & ((BigInt::from(1) << length_bits) - 1)).expect("a size");
     let index_bits = cx.layout.index_size_bits(0).unwrap_or(64);
-    if size >= 1 << (index_bits - 1) || (!inline && (policy.max_bytes == 0 || size > policy.max_bytes))
+    if size >= 1 << (index_bits - 1)
+        || (!inline && (policy.max_bytes == 0 || size > policy.max_bytes))
     {
         return false;
     }

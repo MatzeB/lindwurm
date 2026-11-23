@@ -85,7 +85,10 @@ pub struct MaskedParts {
 /// The stored value, pointer, alignment (none where the call gives none), mask, pass-through and
 /// vector type of a masked load or store. LLVM 21 passes the alignment as an argument; later
 /// versions as an attribute. A gather's or scatter's pointer is a vector, one per lane.
-pub fn masked_parts<X>(cx: &RewriteContext<'_, X>, call: OperationId) -> Result<MaskedParts, String> {
+pub fn masked_parts<X>(
+    cx: &RewriteContext<'_, X>,
+    call: OperationId,
+) -> Result<MaskedParts, String> {
     let arguments = cx.call_arguments(call);
     let name = cx.callee_name(call).unwrap_or_default();
     let (stored, pointer, mut rest, passthru, ty);
@@ -113,7 +116,14 @@ pub fn masked_parts<X>(cx: &RewriteContext<'_, X>, call: OperationId) -> Result<
     if !matches!(ty, LlvmType::Vector { .. }) {
         return Err("a vector type".into());
     }
-    Ok(MaskedParts { stored, pointer, align, mask, passthru, ty })
+    Ok(MaskedParts {
+        stored,
+        pointer,
+        align,
+        mask,
+        passthru,
+        ty,
+    })
 }
 
 fn zero_of(ty: &LlvmType) -> Const {
@@ -193,7 +203,9 @@ impl Lanes {
         if let Some(align) = align {
             emit = emit.fields(Fields::new().align(align));
         }
-        emit.operands(inputs.iter().copied()).emit().expect("a well-formed operation")
+        emit.operands(inputs.iter().copied())
+            .emit()
+            .expect("a well-formed operation")
     }
 
     fn constant<X>(
@@ -234,11 +246,16 @@ impl Lanes {
                     (_, "poison") => Some(Const::Poison(element.clone())),
                     (_, "undef") => Some(Const::Undef(element.clone())),
                     (LlvmType::Pointer { .. }, "null") => Some(Const::Null(element.clone())),
-                    (LlvmType::Integer(1), "true") => Some(Const::Int(element.clone(), BigInt::from(1))),
-                    (LlvmType::Integer(1), "false") => Some(Const::Int(element.clone(), BigInt::from(0))),
-                    (LlvmType::Integer(_), number) => {
-                        number.parse::<BigInt>().ok().map(|v| Const::Int(element.clone(), v))
+                    (LlvmType::Integer(1), "true") => {
+                        Some(Const::Int(element.clone(), BigInt::from(1)))
                     }
+                    (LlvmType::Integer(1), "false") => {
+                        Some(Const::Int(element.clone(), BigInt::from(0)))
+                    }
+                    (LlvmType::Integer(_), number) => number
+                        .parse::<BigInt>()
+                        .ok()
+                        .map(|v| Const::Int(element.clone(), v)),
                     _ => None,
                 };
                 if let Some(constant) = constant {
@@ -246,7 +263,12 @@ impl Lanes {
                 }
             }
         }
-        let index = self.constant(cx, block, Const::Int(LlvmType::Integer(32), BigInt::from(number)), before);
+        let index = self.constant(
+            cx,
+            block,
+            Const::Int(LlvmType::Integer(32), BigInt::from(number)),
+            before,
+        );
         let extract = self.emit(
             cx,
             block,
@@ -281,19 +303,55 @@ impl Lanes {
                 panic!("a pointer");
             };
             let bits = cx.layout.index_size_bits(address_space).unwrap_or(64) as u32;
-            let index = self.constant(cx, block, Const::Int(LlvmType::Integer(bits), BigInt::from(offset)), before);
-            let op = self.emit(cx, block, GenericOp::PtrAdd, Some(&ty), &[address, index], None, None, before);
+            let index = self.constant(
+                cx,
+                block,
+                Const::Int(LlvmType::Integer(bits), BigInt::from(offset)),
+                before,
+            );
+            let op = self.emit(
+                cx,
+                block,
+                GenericOp::PtrAdd,
+                Some(&ty),
+                &[address, index],
+                None,
+                None,
+                before,
+            );
             address = cx.result(op);
         }
-        let align = if offset != 0 { gcd(self.align as u64, offset) as i64 } else { self.align };
+        let align = if offset != 0 {
+            gcd(self.align as u64, offset) as i64
+        } else {
+            self.align
+        };
         let (element, _) = vector_element(&self.ty);
         let element = element.clone();
         if let Some(stored) = self.stored {
             let value = self.lane(cx, block, stored, number, before);
-            let store = self.emit(cx, block, GenericOp::Store, None, &[value, address], Some(state), Some(align), before);
+            let store = self.emit(
+                cx,
+                block,
+                GenericOp::Store,
+                None,
+                &[value, address],
+                Some(state),
+                Some(align),
+                before,
+            );
             return (cx.context.operation(store).results()[0], None);
         }
-        let load = self.emit(cx, block, GenericOp::Load, Some(&element), &[address], Some(state), Some(align), before);
+        let load = self.emit(
+            cx,
+            block,
+            GenericOp::Load,
+            Some(&element),
+            &[address],
+            Some(state),
+            Some(align),
+            before,
+        );
         let results = cx.context.operation(load).results().to_vec();
         (results[1], Some(results[0]))
     }
@@ -324,7 +382,12 @@ impl Lanes {
             if matchers::matches(cx.context, lane, &[GenericOp::Poison]) {
                 continue;
             }
-            let index = self.constant(cx, block, Const::Int(LlvmType::Integer(32), BigInt::from(number)), before);
+            let index = self.constant(
+                cx,
+                block,
+                Const::Int(LlvmType::Integer(32), BigInt::from(number)),
+                before,
+            );
             let insert = self.emit(
                 cx,
                 block,
@@ -345,7 +408,12 @@ fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-fn finish<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, state: ValueId, value: Option<ValueId>) {
+fn finish<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    state: ValueId,
+    value: Option<ValueId>,
+) {
     let old_state = state_result(cx.context, call);
     cx.context.replace_uses_with(old_state, Some(state));
     if let Some(value) = value {
@@ -387,14 +455,19 @@ fn compact_load<X>(
     let OperandOwner::Operation(shuffle) = cx.context.operand(use_).owner else {
         return false;
     };
-    if cx.context.operand(use_).number != 0 || cx.context.opcode(shuffle) != GenericOp::ShuffleVector.id() {
+    if cx.context.operand(use_).number != 0
+        || cx.context.opcode(shuffle) != GenericOp::ShuffleVector.id()
+    {
         return false;
     }
     let shuffled = cx.result(shuffle);
     let Some(mask) = matchers::vector_mask(cx.context, shuffled) else {
         return false;
     };
-    if mask.iter().any(|lane| lane.is_none_or(|i| i >= values.len())) {
+    if mask
+        .iter()
+        .any(|lane| lane.is_none_or(|i| i >= values.len()))
+    {
         return false;
     }
     let ty = cx.value_type(shuffled);
@@ -406,7 +479,12 @@ fn compact_load<X>(
     true
 }
 
-fn expand_constant<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: &Lanes, mask: &[bool]) {
+fn expand_constant<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    lanes: &Lanes,
+    mask: &[bool],
+) {
     let block = cx.block_of(call);
     let mut state = matchers::operand_value(cx.context, state_operand(cx.context, call));
     if mask.iter().all(|&m| m) && lanes.scattered && lanes.stored.is_none() {
@@ -426,12 +504,34 @@ fn expand_constant<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: 
     if mask.iter().all(|&m| m) && !lanes.scattered {
         // The whole vector: legalization splits it as any other.
         let access = if let Some(stored) = lanes.stored {
-            lanes.emit(cx, block, GenericOp::Store, None, &[stored, lanes.pointer], Some(state), Some(lanes.align), Some(call))
+            lanes.emit(
+                cx,
+                block,
+                GenericOp::Store,
+                None,
+                &[stored, lanes.pointer],
+                Some(state),
+                Some(lanes.align),
+                Some(call),
+            )
         } else {
-            lanes.emit(cx, block, GenericOp::Load, Some(&lanes.ty), &[lanes.pointer], Some(state), Some(lanes.align), Some(call))
+            lanes.emit(
+                cx,
+                block,
+                GenericOp::Load,
+                Some(&lanes.ty),
+                &[lanes.pointer],
+                Some(state),
+                Some(lanes.align),
+                Some(call),
+            )
         };
         let results = cx.context.operation(access).results().to_vec();
-        let value = if lanes.stored.is_some() { None } else { Some(results[0]) };
+        let value = if lanes.stored.is_some() {
+            None
+        } else {
+            Some(results[0])
+        };
         finish(cx, call, *results.last().unwrap(), value);
         return;
     }
@@ -443,7 +543,11 @@ fn expand_constant<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: 
             state = after;
             value = loaded;
         } else {
-            value = if lanes.stored.is_some() { None } else { Some(lanes.skipped(cx, block, number, Some(call))) };
+            value = if lanes.stored.is_some() {
+                None
+            } else {
+                Some(lanes.skipped(cx, block, number, Some(call)))
+            };
         }
         if let Some(value) = value {
             values.push(value);
@@ -458,7 +562,11 @@ fn expand_constant<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: 
     finish(cx, call, state, result);
 }
 
-fn expand_variable<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: &Lanes) -> Result<(), String> {
+fn expand_variable<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    lanes: &Lanes,
+) -> Result<(), String> {
     let block = cx.block_of(call);
     let (final_block, mut state) = cx.split_after(call, "masked.end");
     let mut current = block;
@@ -469,14 +577,27 @@ fn expand_variable<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, lanes: 
     let i1 = LlvmType::Integer(1);
     for number in 0..count {
         let last = number == count - 1;
-        let join = if last { final_block } else { cx.new_block(&format!("masked.next{number}")) };
-        let lane_value = lanes
-            .stored
-            .is_none()
-            .then(|| cx.context.add_argument(join, Type::Llvm(element.mir_text())));
+        let join = if last {
+            final_block
+        } else {
+            cx.new_block(&format!("masked.next{number}"))
+        };
+        let lane_value = lanes.stored.is_none().then(|| {
+            cx.context
+                .add_argument(join, Type::Llvm(element.mir_text()))
+        });
         let access = cx.new_block(&format!("masked.lane{number}"));
         let bit = lanes.lane(cx, current, lanes.mask, number, None);
-        let frozen = lanes.emit(cx, current, GenericOp::Freeze, Some(&i1), &[bit], None, None, None);
+        let frozen = lanes.emit(
+            cx,
+            current,
+            GenericOp::Freeze,
+            Some(&i1),
+            &[bit],
+            None,
+            None,
+            None,
+        );
         let bit = cx.result(frozen);
         let branch = lanes.emit(cx, current, GenericOp::Br, None, &[bit], None, None, None);
         let skipped: Vec<ValueId> = if lanes.stored.is_none() {
@@ -526,12 +647,22 @@ fn rewrite_masked_memory<X>(
     kind: MaskedKind,
 ) -> bool {
     let lanes = Lanes::new(cx, call).expect("a masked access");
-    if !matchers::call_view(cx.context, call).expect("a call").bundles.is_empty() {
+    if !matchers::call_view(cx.context, call)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
         panic!("Masked memory with operand bundles is not supported");
     }
     let mask = constant_mask(cx, lanes.mask);
     let plain = mask.as_ref().is_some_and(|m| m.iter().all(|&b| b)) && !lanes.scattered;
-    if !plain && legal(&MaskedAccess { kind, ty: lanes.ty.clone(), align: lanes.align as u64 }) {
+    if !plain
+        && legal(&MaskedAccess {
+            kind,
+            ty: lanes.ty.clone(),
+            align: lanes.align as u64,
+        })
+    {
         let Some(mask) = &mask else {
             return false;
         };
@@ -540,8 +671,16 @@ fn rewrite_masked_memory<X>(
         }
         if mask.iter().any(|&m| m) {
             let passthru = lanes.passthru.expect("a pass-through");
-            form_gather(cx, call, lanes.pointer, lanes.align, lanes.mask, passthru, &lanes.ty)
-                .expect("a gather");
+            form_gather(
+                cx,
+                call,
+                lanes.pointer,
+                lanes.align,
+                lanes.mask,
+                passthru,
+                &lanes.ty,
+            )
+            .expect("a gather");
             return true;
         }
     }
@@ -567,7 +706,10 @@ pub fn masked_memory_rules<X: 'static>(legal: Rc<MaskedMemoryLegality>) -> Vec<R
 /// The position of the mask among the call's arguments: last of a store, in front of the
 /// pass-through of a load.
 fn mask_index<X>(cx: &RewriteContext<'_, X>, call: OperationId) -> usize {
-    let stored = matches!(masked_kind(cx, call), Some(MaskedKind::Store | MaskedKind::Scatter));
+    let stored = matches!(
+        masked_kind(cx, call),
+        Some(MaskedKind::Store | MaskedKind::Scatter)
+    );
     cx.call_arguments(call).len() - if stored { 1 } else { 2 }
 }
 
@@ -593,11 +735,17 @@ pub fn masked_signature<X>(
     pointer: Option<&LlvmType>,
 ) -> (String, LlvmType) {
     let kind = masked_kind(cx, call).expect("a masked call");
-    let Some(crate::mir::Type::Llvm(text)) = matchers::call_view(cx.context, call).map(|v| v.function_type.clone())
+    let Some(crate::mir::Type::Llvm(text)) =
+        matchers::call_view(cx.context, call).map(|v| v.function_type.clone())
     else {
         panic!("a function type");
     };
-    let LlvmType::Function { mut parameters, variadic, .. } = LlvmType::from_mir_text(&text) else {
+    let LlvmType::Function {
+        mut parameters,
+        variadic,
+        ..
+    } = LlvmType::from_mir_text(&text)
+    else {
         panic!("a function type");
     };
     let stored = matches!(kind, MaskedKind::Store | MaskedKind::Scatter);
@@ -624,7 +772,14 @@ pub fn masked_signature<X>(
         type_name(&parameters[address])
     );
     let result = if stored { LlvmType::Void } else { ty.clone() };
-    (name, LlvmType::Function { result: Box::new(result), parameters, variadic })
+    (
+        name,
+        LlvmType::Function {
+            result: Box::new(result),
+            parameters,
+            variadic,
+        },
+    )
 }
 
 /// Make masked call `call` read `mask`, an integer mask after mask lowering, and name the
@@ -635,7 +790,9 @@ pub fn set_masked_mask<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, mas
     let slot = cx.context.operation(call).operands()[mask_index(cx, call)];
     cx.context.set_operand(slot, Some(mask));
     cx.declare_function(&name, &function_type);
-    if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(call)
+    if let Some(props) = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(call)
         && let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut props.generic
     {
         record.callee_name = name;
@@ -659,18 +816,27 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
         let parts = masked_parts(cx, call)?;
         let mask_type = cx.value_type(parts.mask);
         let (element, _) = vector_element(&parts.ty);
-        if !matches!(&mask_type, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1)) {
+        if !matches!(&mask_type, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1))
+        {
             continue;
         }
         changed = true;
         let lanes = super::vector_masks::constant_mask(cx, parts.mask);
-        let undefined = matchers::matches(cx.context, parts.mask, &[GenericOp::Poison, GenericOp::Undef]);
+        let undefined = matchers::matches(
+            cx.context,
+            parts.mask,
+            &[GenericOp::Poison, GenericOp::Undef],
+        );
         if lanes.is_none() && !undefined {
             let lanes = Lanes::new(cx, call)?;
             expand_variable(cx, call, &lanes)?;
             continue;
         }
-        let data_bits = cx.layout.store_size(&element.to_llvm().ok_or("a data type")?).map_err(|e| format!("{e:?}"))? as u32 * 8;
+        let data_bits = cx
+            .layout
+            .store_size(&element.to_llvm().ok_or("a data type")?)
+            .map_err(|e| format!("{e:?}"))? as u32
+            * 8;
         let total = lanes.as_ref().map_or(parts.ty_lanes(), |l| l.len());
         let text: Vec<String> = (0..total)
             .map(|i| {
@@ -678,8 +844,15 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
                 format!("i{data_bits} {}", if active { "-1" } else { "0" })
             })
             .collect();
-        let integer_type = LlvmType::Vector { count: total as u64, scalable: false, element: Box::new(LlvmType::Integer(data_bits)) };
-        let integer = cx.constant_before(call, Const::Text(integer_type, format!("<{}>", text.join(", "))));
+        let integer_type = LlvmType::Vector {
+            count: total as u64,
+            scalable: false,
+            element: Box::new(LlvmType::Integer(data_bits)),
+        };
+        let integer = cx.constant_before(
+            call,
+            Const::Text(integer_type, format!("<{}>", text.join(", "))),
+        );
         set_masked_mask(cx, call, integer);
     }
     let gathers: Vec<OperationId> = cx
@@ -691,7 +864,15 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
     for call in gathers {
         let parts = masked_parts(cx, call)?;
         let passthru = parts.passthru.ok_or("a gather has a pass-through")?;
-        form_gather(cx, call, parts.pointer, parts.align.unwrap_or(1), parts.mask, passthru, &parts.ty)?;
+        form_gather(
+            cx,
+            call,
+            parts.pointer,
+            parts.align.unwrap_or(1),
+            parts.mask,
+            passthru,
+            &parts.ty,
+        )?;
         changed = true;
     }
     Ok(changed)

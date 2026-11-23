@@ -1,10 +1,10 @@
 //! Register pressure of scheduled SSA MIR by bank (Python `analysis/register_pressure.py` and
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
-use crate::x86::access::value_of_operand as value_of;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::value_of_operand as value_of;
 use crate::x86::extension::property;
 use crate::x86::instructions::OperandSpec;
 use crate::x86::operands::PropValue;
@@ -48,26 +48,43 @@ fn reserved() -> Vec<Register> {
 }
 
 /// GPR/XMM banks for the x86 allocator's whole-register model.
-pub fn x86_pressure_banks(context: &Context, function: &MIFunction, policy: &X86Policy) -> Vec<PressureBank> {
+pub fn x86_pressure_banks(
+    context: &Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+) -> Vec<PressureBank> {
     let mut excluded = reserved();
     if policy.reserve_frame_pointer(context, function) {
         excluded.push(R_RBP);
     }
     vec![
-        PressureBank { registers: CLS_GR64.members().filter(|r| !excluded.contains(r)).collect() },
-        PressureBank { registers: CLS_VR128.members().collect() },
+        PressureBank {
+            registers: CLS_GR64
+                .members()
+                .filter(|r| !excluded.contains(r))
+                .collect(),
+        },
+        PressureBank {
+            registers: CLS_VR128.members().collect(),
+        },
     ]
 }
 
 /// The result of an operand whose result is tied to it: operand index to result index, from the
 /// description.
 pub fn tied_result(opcode: crate::x86::instructions::Opcode, operand: usize) -> Option<usize> {
-    opcode.info().operands().iter().find_map(|spec| match *spec {
-        OperandSpec::WriteRegister { result, tied_to: Some(tied), .. } if usize::from(tied) == operand => {
-            Some(usize::from(result))
-        }
-        _ => None,
-    })
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::WriteRegister {
+                result,
+                tied_to: Some(tied),
+                ..
+            } if usize::from(tied) == operand => Some(usize::from(result)),
+            _ => None,
+        })
 }
 
 /// The result tied to operand `number` of `operation`: by the description, or for inline
@@ -75,7 +92,11 @@ pub fn tied_result(opcode: crate::x86::instructions::Opcode, operand: usize) -> 
 pub fn operand_tied_result(cx: &Context, operation: OperationId, number: usize) -> Option<usize> {
     let opcode = crate::x86::extension::opcode_of(cx, operation)?;
     if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
-        return asm.ties.iter().find(|(operand, _)| *operand == number as i64).map(|&(_, result)| result as usize);
+        return asm
+            .ties
+            .iter()
+            .find(|(operand, _)| *operand == number as i64)
+            .map(|&(_, result)| result as usize);
     }
     tied_result(opcode, number)
 }
@@ -88,7 +109,13 @@ struct Read {
 
 /// Maximum compatible read/write pairs, using augmenting paths.
 fn match_count(reads: &[u64], writes: &[u64]) -> i64 {
-    fn augment(read: usize, reads: &[u64], writes: &[u64], seen: &mut HashSet<usize>, owners: &mut HashMap<usize, usize>) -> bool {
+    fn augment(
+        read: usize,
+        reads: &[u64],
+        writes: &[u64],
+        seen: &mut HashSet<usize>,
+        owners: &mut HashMap<usize, usize>,
+    ) -> bool {
         for (write, &domain) in writes.iter().enumerate() {
             if seen.contains(&write) || reads[read] & domain == 0 {
                 continue;
@@ -103,15 +130,25 @@ fn match_count(reads: &[u64], writes: &[u64]) -> i64 {
         false
     }
     let mut owners: HashMap<usize, usize> = HashMap::new();
-    (0..reads.len()).filter(|&read| augment(read, reads, writes, &mut HashSet::new(), &mut owners)).count() as i64
+    (0..reads.len())
+        .filter(|&read| augment(read, reads, writes, &mut HashSet::new(), &mut owners))
+        .count() as i64
 }
 
 /// Demand at one instruction, including its footprint and crossing values.
-pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: OperationId, live_after: &[ValueId]) -> i64 {
+pub fn instruction_pressure(
+    cx: &Context,
+    bank: &PressureBank,
+    operation: OperationId,
+    live_after: &[ValueId],
+) -> i64 {
     let results = cx.operation(operation).results();
     let mut through: Vec<ValueId> = Vec::new();
     for &value in live_after {
-        if !results.contains(&value) && bank.domain(Some(&cx.value(value).ty)) != 0 && !through.contains(&value) {
+        if !results.contains(&value)
+            && bank.domain(Some(&cx.value(value).ty)) != 0
+            && !through.contains(&value)
+        {
             through.push(value);
         }
     }
@@ -143,7 +180,13 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
         .map(|p| p.operand_constraints.clone())
         .unwrap_or_default();
     let mut reads: Vec<Read> = Vec::new();
-    for (number, (&operand, constraint)) in cx.operation(operation).operands().iter().zip(&constraints).enumerate() {
+    for (number, (&operand, constraint)) in cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .zip(&constraints)
+        .enumerate()
+    {
         let value = value_of(cx, operand);
         if is_arbitrary(cx, value) {
             continue;
@@ -157,7 +200,11 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
             _ => None,
         };
         if let Some(tied) = tied {
-            domain &= writes.iter().find(|(i, _)| *i == tied).expect("a tied result").1;
+            domain &= writes
+                .iter()
+                .find(|(i, _)| *i == tied)
+                .expect("a tied result")
+                .1;
             assert!(domain != 0, "incompatible tied register constraints");
         }
         // A crossing value already pays for its read, unless that read must use a location
@@ -181,7 +228,11 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
             }
         }
         if !merged {
-            reads.push(Read { value, domain, tied_to: tied });
+            reads.push(Read {
+                value,
+                domain,
+                tied_to: tied,
+            });
         }
     }
     // Ties force a particular reuse; they cannot be consumed by the general matching below. The
@@ -192,7 +243,10 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
         match read.tied_to {
             None => untied_reads.push(read.domain),
             Some(tied) => {
-                let at = writes.iter().position(|(i, _)| *i == tied).expect("a tied write");
+                let at = writes
+                    .iter()
+                    .position(|(i, _)| *i == tied)
+                    .expect("a tied write");
                 tied_writes.push(writes.remove(at).1 & read.domain);
             }
         }
@@ -200,10 +254,18 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
     // Clobbers and outputs are one write footprint. Fixed return registers commonly occur in
     // both. Flexible outputs can occupy clobbered registers too: the mask forbids crossing
     // values, not this instruction's results.
-    let clobber_writes: Vec<u64> = (0..bank.registers.len()).filter(|&i| clobbers >> i & 1 == 1).map(|i| 1u64 << i).collect();
+    let clobber_writes: Vec<u64> = (0..bank.registers.len())
+        .filter(|&i| clobbers >> i & 1 == 1)
+        .map(|i| 1u64 << i)
+        .collect();
     let remaining: Vec<u64> = writes.iter().map(|&(_, d)| d).collect();
-    let result_writes: Vec<u64> = tied_writes.iter().copied().chain(remaining.iter().copied()).collect();
-    let write_count = result_writes.len() as i64 + clobber_writes.len() as i64 - match_count(&result_writes, &clobber_writes);
+    let result_writes: Vec<u64> = tied_writes
+        .iter()
+        .copied()
+        .chain(remaining.iter().copied())
+        .collect();
+    let write_count = result_writes.len() as i64 + clobber_writes.len() as i64
+        - match_count(&result_writes, &clobber_writes);
     // For input/output reuse, retain only clobbers not already represented by a fixed result.
     // Flexible-result/clobber overlap is handled separately by the write-side lower bound,
     // avoiding an arbitrary physical choice.
@@ -213,16 +275,31 @@ pub fn instruction_pressure(cx: &Context, bank: &PressureBank, operation: Operat
             fixed_results |= domain;
         }
     }
-    let reuse_writes: Vec<u64> =
-        remaining.iter().copied().chain(clobber_writes.iter().copied().filter(|d| d & fixed_results == 0)).collect();
-    let footprint = tied_writes.len() as i64 + untied_reads.len() as i64 + reuse_writes.len() as i64
-        - match_count(&untied_reads, &reuse_writes);
+    let reuse_writes: Vec<u64> = remaining
+        .iter()
+        .copied()
+        .chain(
+            clobber_writes
+                .iter()
+                .copied()
+                .filter(|d| d & fixed_results == 0),
+        )
+        .collect();
+    let footprint =
+        tied_writes.len() as i64 + untied_reads.len() as i64 + reuse_writes.len() as i64
+            - match_count(&untied_reads, &reuse_writes);
     // Flexible outputs overlapping clobbers can make the pairwise footprint too large; each such
     // overlap can eliminate one additional write slot.
     let flexible_overlap = result_writes.len() as i64 + clobber_writes.len() as i64
-        - clobber_writes.iter().filter(|&&d| d & fixed_results != 0).count() as i64
+        - clobber_writes
+            .iter()
+            .filter(|&&d| d & fixed_results != 0)
+            .count() as i64
         - write_count;
-    through.len() as i64 + (reads.len() as i64).max(write_count).max(footprint - flexible_overlap)
+    through.len() as i64
+        + (reads.len() as i64)
+            .max(write_count)
+            .max(footprint - flexible_overlap)
 }
 
 /// An insertion-ordered set of values.
@@ -264,10 +341,22 @@ pub struct BlockLiveness {
 /// predecessors to their definition; edge operands are uses after their source terminator.
 pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId, BlockLiveness> {
     let blocks = function.blocks(cx);
-    let mut liveness: HashMap<BlockId, BlockLiveness> = blocks.iter().map(|&b| (b, BlockLiveness::default())).collect();
+    let mut liveness: HashMap<BlockId, BlockLiveness> = blocks
+        .iter()
+        .map(|&b| (b, BlockLiveness::default()))
+        .collect();
     let predecessors: HashMap<BlockId, Vec<BlockId>> = blocks
         .iter()
-        .map(|&b| (b, cx.block(b).incoming().iter().map(|&e| cx.edge(e).source).collect()))
+        .map(|&b| {
+            (
+                b,
+                cx.block(b)
+                    .incoming()
+                    .iter()
+                    .map(|&e| cx.edge(e).source)
+                    .collect(),
+            )
+        })
         .collect();
     fn propagate(
         cx: &Context,
@@ -288,7 +377,11 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId,
             if Some(block) == definition || liveness[&block].live_in.contains(value) {
                 return;
             }
-            liveness.get_mut(&block).expect("a block").live_in.insert(value);
+            liveness
+                .get_mut(&block)
+                .expect("a block")
+                .live_in
+                .insert(value);
             pending = predecessors[&block].clone();
         }
         while let Some(current) = pending.pop() {
@@ -316,7 +409,14 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId,
         }
         for &operation in cx.block(block).operations().iter().rev() {
             for &operand in cx.operation(operation).operands() {
-                propagate(cx, value_of(cx, operand), block, false, &mut liveness, &predecessors);
+                propagate(
+                    cx,
+                    value_of(cx, operand),
+                    block,
+                    false,
+                    &mut liveness,
+                    &predecessors,
+                );
             }
         }
     }

@@ -145,7 +145,12 @@ fn inline<X>(
         Some(&[taken as u32, not_taken as u32]),
     )?;
     let library_state = state_result(cx.context, call);
-    cx.branch(library, None, &[(join, &[library_state, call_result])], None)?;
+    cx.branch(
+        library,
+        None,
+        &[(join, &[library_state, call_result])],
+        None,
+    )?;
     cx.context.move_block_after(library, join);
     Ok(())
 }

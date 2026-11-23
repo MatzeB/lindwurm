@@ -146,21 +146,54 @@ pub struct Transfer {
 /// Exact integer encoding in `result_type`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResultExpression {
-    Constant { result_type: LlvmType, value: BigInt },
+    Constant {
+        result_type: LlvmType,
+        value: BigInt,
+    },
     /// (multiplier * index + offset) modulo 2**bits, without overflow flags.
-    Affine { bits: u32, multiplier: BigInt, offset: BigInt },
-    Packed { bits: u32, element_bits: u32, word_bits: u32, data: BigInt },
+    Affine {
+        bits: u32,
+        multiplier: BigInt,
+        offset: BigInt,
+    },
+    Packed {
+        bits: u32,
+        element_bits: u32,
+        word_bits: u32,
+        data: BigInt,
+    },
     /// Choose between two integer constants using bit `index` of `mask`.
-    Select { bits: u32, word_bits: u32, mask: BigInt, if_set: BigInt, if_clear: BigInt },
+    Select {
+        bits: u32,
+        word_bits: u32,
+        mask: BigInt,
+        if_set: BigInt,
+        if_clear: BigInt,
+    },
     /// Load a typed entry and convert its integer width to `result_type`.
-    Table { result_type: LlvmType, storage_type: LlvmType, stride: i128, alignment: i128, entries: Vec<BigInt> },
+    Table {
+        result_type: LlvmType,
+        storage_type: LlvmType,
+        stride: i128,
+        alignment: i128,
+        entries: Vec<BigInt>,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub enum Strategy {
     Action(Action),
-    If { test: Test, yes: Rc<Strategy>, no: Rc<Strategy> },
-    JumpTable { index: Index, entries: Vec<Action>, miss: Rc<Strategy>, range_check: RangeCheck },
+    If {
+        test: Test,
+        yes: Rc<Strategy>,
+        no: Rc<Strategy>,
+    },
+    JumpTable {
+        index: Index,
+        entries: Vec<Action>,
+        miss: Rc<Strategy>,
+        range_check: RangeCheck,
+    },
     BitTests {
         index: Index,
         masks: Vec<(BigInt, Action)>,
@@ -219,7 +252,14 @@ impl Domain {
     fn new(low: i128, high: i128, excluded: impl IntoIterator<Item = i128>) -> Self {
         // Canonicalize after every split so irrelevant ancestor exclusions do not make
         // equivalent subproblems consume separate search states.
-        Self { low, high, excluded: excluded.into_iter().filter(|v| low <= *v && *v <= high).collect() }
+        Self {
+            low,
+            high,
+            excluded: excluded
+                .into_iter()
+                .filter(|v| low <= *v && *v <= high)
+                .collect(),
+        }
     }
     fn contains(&self, value: i128) -> bool {
         self.low <= value && value <= self.high && !self.excluded.contains(&value)
@@ -238,7 +278,11 @@ struct Choice {
 
 impl Choice {
     fn of(node: Strategy) -> Self {
-        Self { node: Rc::new(node), time: 0.0, size: 0 }
+        Self {
+            node: Rc::new(node),
+            time: 0.0,
+            size: 0,
+        }
     }
     fn score(&self, policy: &SwitchLoweringPolicy) -> f64 {
         self.time + self.size as f64 * policy.size_weight
@@ -249,7 +293,11 @@ impl Choice {
 fn signed(value: &BigInt, bits: u32) -> i128 {
     let modulus = BigInt::one() << bits;
     let reduced = ((value % &modulus) + &modulus) % &modulus;
-    let signed = if reduced >= (&modulus >> 1) { reduced - modulus } else { reduced };
+    let signed = if reduced >= (&modulus >> 1) {
+        reduced - modulus
+    } else {
+        reduced
+    };
     signed.to_i128().expect("a selector value")
 }
 
@@ -280,9 +328,18 @@ fn nonconstant_operations(context: &Context, block: BlockId) -> Vec<OperationId>
         .copied()
         .filter(|&op| {
             let opcode = context.opcode(op);
-            ![Constant, Fconst, Iconst, Global, ThreadLocal, Undef, Poison, Arbitrary]
-                .iter()
-                .any(|o| o.id() == opcode)
+            ![
+                Constant,
+                Fconst,
+                Iconst,
+                Global,
+                ThreadLocal,
+                Undef,
+                Poison,
+                Arbitrary,
+            ]
+            .iter()
+            .any(|o| o.id() == opcode)
         })
         .collect()
 }
@@ -308,10 +365,18 @@ fn transfer(context: &Context, edge: crate::ir::EdgeId) -> Action {
             (argument, value)
         })
         .collect();
-    Action::Transfer(Transfer { destination, predecessor: context.edge(edge).source, incoming })
+    Action::Transfer(Transfer {
+        destination,
+        predecessor: context.edge(edge).source,
+        incoming,
+    })
 }
 
-fn outcome_of(context: &Context, action: &Action, policy: &SwitchLoweringPolicy) -> Option<Outcome> {
+fn outcome_of(
+    context: &Context,
+    action: &Action,
+    policy: &SwitchLoweringPolicy,
+) -> Option<Outcome> {
     if !policy.allow_constant_results {
         return None;
     }
@@ -404,10 +469,25 @@ impl Planner<'_> {
         py_sum(cases.iter().map(|c| c.weight)) + self.default_weight * share
     }
 
-    fn branch(&self, test: Test, yes: Choice, no: Choice, yes_mass: f64, total_mass: f64) -> Choice {
-        let probability = if total_mass != 0.0 { yes_mass / total_mass } else { 0.5 };
+    fn branch(
+        &self,
+        test: Test,
+        yes: Choice,
+        no: Choice,
+        yes_mass: f64,
+        total_mass: f64,
+    ) -> Choice {
+        let probability = if total_mass != 0.0 {
+            yes_mass / total_mass
+        } else {
+            0.5
+        };
         Choice {
-            node: Rc::new(Strategy::If { test, yes: yes.node.clone(), no: no.node.clone() }),
+            node: Rc::new(Strategy::If {
+                test,
+                yes: yes.node.clone(),
+                no: no.node.clone(),
+            }),
             time: self.policy.branch_cost + probability * yes.time + (1.0 - probability) * no.time,
             size: 1 + yes.size + no.size,
         }
@@ -439,11 +519,19 @@ impl Planner<'_> {
         if cases.iter().all(|c| c.action == cases[0].action)
             && cases[cases.len() - 1].value - cases[0].value + 1 == cases.len() as i128
         {
-            let index = Index { bits: self.bits, base: cases[0].value, size: cases.len() as i128 };
+            let index = Index {
+                bits: self.bits,
+                base: cases[0].value,
+                size: cases.len() as i128,
+            };
             if !self.check(index, domain).required() {
                 return Choice::of(Strategy::Action(cases[0].action.clone()));
             }
-            let test = if cases.len() == 1 { Test::Equal(index.base) } else { Test::InRange(index) };
+            let test = if cases.len() == 1 {
+                Test::Equal(index.base)
+            } else {
+                Test::InRange(index)
+            };
             return self.branch(
                 test,
                 Choice::of(Strategy::Action(cases[0].action.clone())),
@@ -461,9 +549,15 @@ impl Planner<'_> {
         let left = Domain::new(domain.low, pivot - 1, domain.excluded.iter().copied());
         let right = Domain::new(pivot, domain.high, domain.excluded.iter().copied());
         let (yes, no) = if search {
-            (self.solve(&cases[..middle], &left, true, false), self.solve(&cases[middle..], &right, true, false))
+            (
+                self.solve(&cases[..middle], &left, true, false),
+                self.solve(&cases[middle..], &right, true, false),
+            )
         } else {
-            (self.baseline(&cases[..middle], &left), self.baseline(&cases[middle..], &right))
+            (
+                self.baseline(&cases[..middle], &left),
+                self.baseline(&cases[middle..], &right),
+            )
         };
         let yes_mass = self.mass(&cases[..middle], &left);
         let total = self.mass(cases, domain);
@@ -493,7 +587,10 @@ impl Planner<'_> {
     fn chain(&mut self, runs: &[&[Case]], domain: &Domain) -> Choice {
         let mut ordered: Vec<&[Case]> = runs.to_vec();
         ordered.sort_by(|a, b| {
-            let (x, y) = (-py_sum(a.iter().map(|c| c.weight)), -py_sum(b.iter().map(|c| c.weight)));
+            let (x, y) = (
+                -py_sum(a.iter().map(|c| c.weight)),
+                -py_sum(b.iter().map(|c| c.weight)),
+            );
             x.partial_cmp(&y).unwrap()
         });
         let mut choice = Choice::of(Strategy::Action(self.default.clone()));
@@ -507,13 +604,30 @@ impl Planner<'_> {
         let mut position = last;
         while position >= 0 {
             let run = ordered[position as usize];
-            let index = Index { bits: self.bits, base: run[0].value, size: run.len() as i128 };
-            let test = if run.len() == 1 { Test::Equal(index.base) } else { Test::InRange(index) };
-            let mut remaining: Vec<Case> = ordered[position as usize..].iter().flat_map(|r| r.iter().cloned()).collect();
+            let index = Index {
+                bits: self.bits,
+                base: run[0].value,
+                size: run.len() as i128,
+            };
+            let test = if run.len() == 1 {
+                Test::Equal(index.base)
+            } else {
+                Test::InRange(index)
+            };
+            let mut remaining: Vec<Case> = ordered[position as usize..]
+                .iter()
+                .flat_map(|r| r.iter().cloned())
+                .collect();
             remaining.sort_by_key(|c| c.value);
             let yes = Choice::of(Strategy::Action(run[0].action.clone()));
             let mass = self.mass(&remaining, domain);
-            choice = self.branch(test, yes, choice, py_sum(run.iter().map(|c| c.weight)), mass);
+            choice = self.branch(
+                test,
+                yes,
+                choice,
+                py_sum(run.iter().map(|c| c.weight)),
+                mass,
+            );
             position -= 1;
         }
         choice
@@ -529,7 +643,10 @@ impl Planner<'_> {
                 || cases[end].action != cases[start].action
                 || cases[end].value != cases[end - 1].value + 1
             {
-                result.push((cases[start].action.clone(), if end - start == 1 { 1 } else { 2 }));
+                result.push((
+                    cases[start].action.clone(),
+                    if end - start == 1 { 1 } else { 2 },
+                ));
                 start = end;
             }
         }
@@ -560,7 +677,11 @@ impl Planner<'_> {
             size: cases[cases.len() - 1].value - cases[0].value + 1,
         };
         let check = self.check(index, domain);
-        let guard_cost = if check.required() { policy.branch_cost } else { 0.0 };
+        let guard_cost = if check.required() {
+            policy.branch_cost
+        } else {
+            0.0
+        };
         let guard_size = i128::from(check.required());
         let mut choices = Vec::new();
         // Results computed from the index come first: LLVM's SimplifyCFG replaces such a switch
@@ -575,7 +696,11 @@ impl Planner<'_> {
             && index.size * policy.jump_table_entry_bytes <= policy.max_table_bytes
             && cases.len() as f64 / index.size as f64 >= policy.min_table_density
         {
-            let filler = if self.default == Action::Unreachable { cases[0].action.clone() } else { self.default.clone() };
+            let filler = if self.default == Action::Unreachable {
+                cases[0].action.clone()
+            } else {
+                self.default.clone()
+            };
             let mut entries = vec![filler; index.size as usize];
             for case in cases {
                 entries[(case.value - index.base) as usize] = case.action.clone();
@@ -609,21 +734,35 @@ impl Planner<'_> {
             // A mask of one value is an equality comparison that needs the index and the mask
             // besides, so as LLVM, test masks only where one destination saves comparisons.
             let most = comparisons.iter().map(|(_, c)| *c).max().unwrap_or(0);
-            if masks.len() <= policy.max_bit_test_destinations && most >= policy.min_bit_test_comparisons {
-                let weight_of = |action: &Action| weights.iter().find(|(a, _)| a == action).unwrap().1;
+            if masks.len() <= policy.max_bit_test_destinations
+                && most >= policy.min_bit_test_comparisons
+            {
+                let weight_of =
+                    |action: &Action| weights.iter().find(|(a, _)| a == action).unwrap().1;
                 let mut ordered: Vec<Action> = masks.iter().map(|(a, _)| a.clone()).collect();
                 ordered.sort_by(|a, b| (-weight_of(a)).partial_cmp(&(-weight_of(b))).unwrap());
-                let in_range = Domain::new(index.base, index.base + index.size - 1, domain.excluded.iter().copied());
-                let exhaustive = self.default == Action::Unreachable || in_range.size() == cases.len() as i128;
-                let tested: &[Action] = if exhaustive { &ordered[..ordered.len() - 1] } else { &ordered };
+                let in_range = Domain::new(
+                    index.base,
+                    index.base + index.size - 1,
+                    domain.excluded.iter().copied(),
+                );
+                let exhaustive =
+                    self.default == Action::Unreachable || in_range.size() == cases.len() as i128;
+                let tested: &[Action] = if exhaustive {
+                    &ordered[..ordered.len() - 1]
+                } else {
+                    &ordered
+                };
                 let mass = self.mass(cases, domain);
                 let mut remaining = mass;
                 let mut cost = 0.0;
                 for action in tested {
-                    cost += (if mass != 0.0 { remaining / mass } else { 1.0 }) * (policy.bit_test_cost + policy.branch_cost);
+                    cost += (if mass != 0.0 { remaining / mass } else { 1.0 })
+                        * (policy.bit_test_cost + policy.branch_cost);
                     remaining -= weight_of(action);
                 }
-                let mask_of = |action: &Action| masks.iter().find(|(a, _)| a == action).unwrap().1.clone();
+                let mask_of =
+                    |action: &Action| masks.iter().find(|(a, _)| a == action).unwrap().1.clone();
                 choices.push(Choice {
                     node: Rc::new(Strategy::BitTests {
                         index,
@@ -654,12 +793,28 @@ impl Planner<'_> {
         }
     }
 
-    fn expression(&self, ty: &LlvmType, entries: &[BigInt], required: &[bool]) -> Option<(ResultExpression, f64, i128)> {
+    fn expression(
+        &self,
+        ty: &LlvmType,
+        entries: &[BigInt],
+        required: &[bool],
+    ) -> Option<(ResultExpression, f64, i128)> {
         let policy = self.policy;
-        let known: Vec<(usize, &BigInt)> = entries.iter().enumerate().filter(|(i, _)| required[*i]).collect();
+        let known: Vec<(usize, &BigInt)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| required[*i])
+            .collect();
         let (first_index, first) = known[0];
         if known.iter().all(|(_, v)| *v == first) {
-            return Some((ResultExpression::Constant { result_type: ty.clone(), value: first.clone() }, policy.constant_cost, 1));
+            return Some((
+                ResultExpression::Constant {
+                    result_type: ty.clone(),
+                    value: first.clone(),
+                },
+                policy.constant_cost,
+                1,
+            ));
         }
         let LlvmType::Integer(bits) = *ty else {
             return None;
@@ -680,14 +835,25 @@ impl Planner<'_> {
             let divisor = gcd(&distance, &modulus);
             if (&delta % &divisor).is_zero() {
                 let reduced = &modulus / &divisor;
-                let inverse = mod_inverse(&(&distance / &divisor), &reduced).unwrap_or_else(BigInt::zero);
+                let inverse =
+                    mod_inverse(&(&distance / &divisor), &reduced).unwrap_or_else(BigInt::zero);
                 let multiplier = ((&delta / &divisor) * inverse) % &reduced;
-                let offset = ((first - &multiplier * BigInt::from(first_index)) % &modulus + &modulus) % &modulus;
-                let all = known.iter().all(|(i, v)| {
-                    **v == (&offset + BigInt::from(*i) * &multiplier) % &modulus
-                });
+                let offset = ((first - &multiplier * BigInt::from(first_index)) % &modulus
+                    + &modulus)
+                    % &modulus;
+                let all = known
+                    .iter()
+                    .all(|(i, v)| **v == (&offset + BigInt::from(*i) * &multiplier) % &modulus);
                 if all {
-                    choices.push((ResultExpression::Affine { bits, multiplier, offset }, policy.affine_cost, 2));
+                    choices.push((
+                        ResultExpression::Affine {
+                            bits,
+                            multiplier,
+                            offset,
+                        },
+                        policy.affine_cost,
+                        2,
+                    ));
                 }
             }
         }
@@ -699,7 +865,12 @@ impl Planner<'_> {
                 data += value << (i as u32 * element_bits);
             }
             choices.push((
-                ResultExpression::Packed { bits, element_bits, word_bits: policy.word_bits, data },
+                ResultExpression::Packed {
+                    bits,
+                    element_bits,
+                    word_bits: policy.word_bits,
+                    data,
+                },
                 policy.packed_cost,
                 3,
             ));
@@ -707,7 +878,10 @@ impl Planner<'_> {
         let mut distinct: Vec<&BigInt> = known.iter().map(|(_, v)| *v).collect();
         distinct.sort();
         distinct.dedup();
-        if policy.allow_packed_values && entries.len() as u32 <= policy.word_bits && distinct.len() == 2 {
+        if policy.allow_packed_values
+            && entries.len() as u32 <= policy.word_bits
+            && distinct.len() == 2
+        {
             let (low, high) = (distinct[0].clone(), distinct[1].clone());
             let mut mask = BigInt::zero();
             for (i, value) in &known {
@@ -716,7 +890,13 @@ impl Planner<'_> {
                 }
             }
             choices.push((
-                ResultExpression::Select { bits, word_bits: policy.word_bits, mask, if_set: high, if_clear: low },
+                ResultExpression::Select {
+                    bits,
+                    word_bits: policy.word_bits,
+                    mask,
+                    if_set: high,
+                    if_clear: low,
+                },
                 policy.packed_cost + 2.0 * policy.constant_cost,
                 4,
             ));
@@ -724,11 +904,17 @@ impl Planner<'_> {
         if policy.allow_value_tables {
             let mut storage: Option<(i128, u32, LlvmType)> = None;
             for candidate in &policy.storage_types {
-                let LlvmType::Integer(width) = candidate else { continue };
+                let LlvmType::Integer(width) = candidate else {
+                    continue;
+                };
                 if *width < element_bits {
                     continue;
                 }
-                let size = i128::from(self.layout.alloc_size(&candidate.to_llvm().expect("a type")).expect("a size"));
+                let size = i128::from(
+                    self.layout
+                        .alloc_size(&candidate.to_llvm().expect("a type"))
+                        .expect("a size"),
+                );
                 let key = (size, *width);
                 if storage.as_ref().is_none_or(|(s, w, _)| key < (*s, *w)) {
                     storage = Some((size, *width, candidate.clone()));
@@ -736,7 +922,9 @@ impl Planner<'_> {
             }
             if let Some((_, _, storage)) = storage {
                 let expression = self.table(ty, &storage, entries);
-                let ResultExpression::Table { stride, .. } = &expression else { unreachable!() };
+                let ResultExpression::Table { stride, .. } = &expression else {
+                    unreachable!()
+                };
                 let size = entries.len() as i128 * *stride;
                 if size <= policy.max_table_bytes {
                     choices.push((expression, policy.lookup_cost, size + 1));
@@ -747,26 +935,38 @@ impl Planner<'_> {
         let mut best: Option<(ResultExpression, f64, i128)> = None;
         for choice in choices {
             let score = choice.1 + policy.size_weight * choice.2 as f64;
-            if best.as_ref().is_none_or(|b| score < b.1 + policy.size_weight * b.2 as f64) {
+            if best
+                .as_ref()
+                .is_none_or(|b| score < b.1 + policy.size_weight * b.2 as f64)
+            {
                 best = Some(choice);
             }
         }
         best
     }
 
-    fn values(&mut self, cases: &[Case], domain: &Domain, index: Index, check: RangeCheck) -> Option<Choice> {
+    fn values(
+        &mut self,
+        cases: &[Case],
+        domain: &Domain,
+        index: Index,
+        check: RangeCheck,
+    ) -> Option<Choice> {
         let first = cases[0].outcome.clone()?;
         if index.size > self.policy.max_table_entries {
             return None;
         }
-        if cases
-            .iter()
-            .any(|c| c.outcome.as_ref().is_none_or(|o| !same_continuation(&first, o)))
-        {
+        if cases.iter().any(|c| {
+            c.outcome
+                .as_ref()
+                .is_none_or(|o| !same_continuation(&first, o))
+        }) {
             return None;
         }
         let default = self.default_outcome.clone();
-        let known_default = default.as_ref().is_some_and(|d| same_continuation(&first, d));
+        let known_default = default
+            .as_ref()
+            .is_some_and(|d| same_continuation(&first, d));
         let rows: HashMap<i128, &Vec<BigInt>> = cases
             .iter()
             .filter_map(|c| c.outcome.as_ref().map(|o| (c.value, &o.values)))
@@ -798,14 +998,22 @@ impl Planner<'_> {
             }
         }
         let mut expressions = Vec::new();
-        let mut time = if check.required() { self.policy.branch_cost } else { 0.0 };
+        let mut time = if check.required() {
+            self.policy.branch_cost
+        } else {
+            0.0
+        };
         let mut size = i128::from(check.required());
         let mut table_bytes = 0i128;
         for column in 0..first.phis.len() {
-            let column_values: Vec<BigInt> = contents.iter().map(|row| row[column].clone()).collect();
+            let column_values: Vec<BigInt> =
+                contents.iter().map(|row| row[column].clone()).collect();
             let (expression, expression_time, expression_size) =
                 self.expression(&first.phi_types[column], &column_values, &required)?;
-            if let ResultExpression::Table { entries, stride, .. } = &expression {
+            if let ResultExpression::Table {
+                entries, stride, ..
+            } = &expression
+            {
                 table_bytes += entries.len() as i128 * stride;
             }
             expressions.push(expression);
@@ -852,29 +1060,49 @@ impl Planner<'_> {
             let outside = cases.len() - group.len();
             if 0 < outside && outside <= self.policy.max_peel_cases {
                 let members: BTreeSet<i128> = group.iter().map(|c| c.value).collect();
-                exceptions.push(cases.iter().filter(|c| !members.contains(&c.value)).cloned().collect());
+                exceptions.push(
+                    cases
+                        .iter()
+                        .filter(|c| !members.contains(&c.value))
+                        .cloned()
+                        .collect(),
+                );
                 break; // One largest compatible result group, not arbitrary subsets.
             }
         }
         let mass = self.mass(cases, domain);
-        let hot = cases.iter().fold(&cases[0], |best, c| if c.weight > best.weight { c } else { best });
+        let hot = cases.iter().fold(
+            &cases[0],
+            |best, c| if c.weight > best.weight { c } else { best },
+        );
         if cases.len() > 1 && hot.weight > mass * 0.66 {
             exceptions.push(vec![hot.clone()]);
         }
         let mut choices = Vec::new();
         for peeled in exceptions {
             let removed: BTreeSet<i128> = peeled.iter().map(|c| c.value).collect();
-            let rest: Vec<Case> = cases.iter().filter(|c| !removed.contains(&c.value)).cloned().collect();
+            let rest: Vec<Case> = cases
+                .iter()
+                .filter(|c| !removed.contains(&c.value))
+                .cloned()
+                .collect();
             let reduced = Domain::new(
                 domain.low,
                 domain.high,
-                domain.excluded.iter().copied().chain(removed.iter().copied()),
+                domain
+                    .excluded
+                    .iter()
+                    .copied()
+                    .chain(removed.iter().copied()),
             );
             let mut choice = self.solve(&rest, &reduced, false, false);
             let mut total = self.mass(&rest, &reduced);
             let mut ordered: Vec<&Case> = peeled.iter().collect();
             ordered.sort_by(|a, b| {
-                a.weight.partial_cmp(&b.weight).unwrap().then((-a.value).cmp(&(-b.value)))
+                a.weight
+                    .partial_cmp(&b.weight)
+                    .unwrap()
+                    .then((-a.value).cmp(&(-b.value)))
             });
             for case in ordered {
                 total += case.weight;
@@ -892,7 +1120,11 @@ impl Planner<'_> {
     }
 
     fn solve(&mut self, cases: &[Case], domain: &Domain, peel: bool, root: bool) -> Choice {
-        let key = (cases.iter().map(|c| c.value).collect::<Vec<_>>(), domain.clone(), peel);
+        let key = (
+            cases.iter().map(|c| c.value).collect::<Vec<_>>(),
+            domain.clone(),
+            peel,
+        );
         if let Some(cached) = self.cache.get(&key) {
             return cached.clone();
         }
@@ -938,7 +1170,10 @@ impl Planner<'_> {
 fn first_minimum(choices: Vec<Choice>, policy: &SwitchLoweringPolicy) -> Choice {
     let mut best: Option<Choice> = None;
     for choice in choices {
-        if best.as_ref().is_none_or(|b| choice.score(policy) < b.score(policy)) {
+        if best
+            .as_ref()
+            .is_none_or(|b| choice.score(policy) < b.score(policy))
+        {
             best = Some(choice);
         }
     }
@@ -998,18 +1233,22 @@ pub fn plan_switch(
             return Err("Invalid or duplicate case weight".into());
         }
     }
-    let scale = weights.values().copied().fold(1.0f64.max(facts.default_weight), f64::max);
+    let scale = weights
+        .values()
+        .copied()
+        .fold(1.0f64.max(facts.default_weight), f64::max);
     let default = transfer(context, outs[0]);
     let mut cases: Vec<Case> = Vec::new();
     let mut seen: BTreeSet<i128> = BTreeSet::new();
     let mut undefined: BTreeSet<i128> = BTreeSet::new();
     let mut outcomes: HashMap<Action, Option<Outcome>> = HashMap::new();
-    let outcome = |target: &Action, outcomes: &mut HashMap<Action, Option<Outcome>>| -> Option<Outcome> {
-        outcomes
-            .entry(target.clone())
-            .or_insert_with(|| outcome_of(context, target, policy))
-            .clone()
-    };
+    let outcome =
+        |target: &Action, outcomes: &mut HashMap<Action, Option<Outcome>>| -> Option<Outcome> {
+            outcomes
+                .entry(target.clone())
+                .or_insert_with(|| outcome_of(context, target, policy))
+                .clone()
+        };
     for (&operand, &edge) in operands[1..].iter().zip(&outs[1..]) {
         let value = matchers::operand_value(context, operand);
         let Some(integer) = matchers::int_constant(context, value) else {
@@ -1066,14 +1305,22 @@ pub fn plan_switch(
             default_outcome,
             policy,
             layout,
-            default_weight: if default == Action::Unreachable { 0.0 } else { facts.default_weight / scale },
+            default_weight: if default == Action::Unreachable {
+                0.0
+            } else {
+                facts.default_weight / scale
+            },
             default_inputs: domain.size() - cases.len() as i128,
             remaining: policy.max_search_states,
             cache: HashMap::new(),
         };
         planner.solve(&cases, &domain, true, true).node
     };
-    Ok(SwitchPlan { selector, bits, root })
+    Ok(SwitchPlan {
+        selector,
+        bits,
+        root,
+    })
 }
 
 #[allow(dead_code)]

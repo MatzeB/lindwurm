@@ -71,7 +71,11 @@ impl Selector<'_> {
         self.match_carry_term(value)
     }
 
-    pub(super) fn schedulable_carry_term_public(&self, lhs: ValueId, rhs: ValueId) -> Option<(OperationId, i32)> {
+    pub(super) fn schedulable_carry_term_public(
+        &self,
+        lhs: ValueId,
+        rhs: ValueId,
+    ) -> Option<(OperationId, i32)> {
         self.schedulable_carry_term(lhs, rhs)
     }
 
@@ -92,7 +96,10 @@ impl Selector<'_> {
         }
         if matchers::matches(self.cx, condition, &[GenericOp::Fcmp]) {
             let operand = matchers::input_value(self.cx, condition, 0);
-            if !matches!(matchers::value_type(self.cx, operand), LlvmType::Float | LlvmType::Double) {
+            if !matches!(
+                matchers::value_type(self.cx, operand),
+                LlvmType::Float | LlvmType::Double
+            ) {
                 return None;
             }
         } else if !matchers::matches(self.cx, condition, &[GenericOp::Icmp]) {
@@ -108,7 +115,9 @@ impl Selector<'_> {
 
     fn carry_sum(&self, icmp: OperationId) -> Option<ValueId> {
         use crate::mir::generic::Predicate;
-        let GenericProps::Compare(compare) = matchers::generic(self.cx, icmp) else { return None };
+        let GenericProps::Compare(compare) = matchers::generic(self.cx, icmp) else {
+            return None;
+        };
         if self.cx.opcode(icmp) != GenericOp::Icmp.id() {
             return None;
         }
@@ -141,7 +150,9 @@ impl Selector<'_> {
             if seen.contains(&current) {
                 continue;
             }
-            let Some(owner) = matchers::defining_op(self.cx, current) else { continue };
+            let Some(owner) = matchers::defining_op(self.cx, current) else {
+                continue;
+            };
             if self.cx.value_block(current) != block {
                 continue;
             }
@@ -149,7 +160,13 @@ impl Selector<'_> {
             if seen.len() > 4096 {
                 return true;
             }
-            pending.extend(self.cx.operation(owner).operands().iter().filter_map(|&o| self.cx.operand(o).value));
+            pending.extend(
+                self.cx
+                    .operation(owner)
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| self.cx.operand(o).value),
+            );
         }
         false
     }
@@ -170,13 +187,17 @@ impl Selector<'_> {
         let total = matchers::result_value(self.cx, add);
         let operands = matchers::data_inputs(self.cx, add);
         for &use_ in self.cx.value(total).uses() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { continue };
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                continue;
+            };
             if GenericOp::from_id(self.cx.opcode(user)) != Some(GenericOp::Icmp) {
                 continue;
             }
             let inputs = matchers::data_inputs(self.cx, user);
             let (lhs, rhs) = (inputs[0], inputs[1]);
-            let GenericProps::Compare(compare) = matchers::generic(self.cx, user) else { continue };
+            let GenericProps::Compare(compare) = matchers::generic(self.cx, user) else {
+                continue;
+            };
             let other = match compare.pred {
                 Predicate::Ult | Predicate::Uge => (lhs == total).then_some(rhs),
                 Predicate::Ugt | Predicate::Ule => (rhs == total).then_some(lhs),
@@ -198,7 +219,11 @@ impl Selector<'_> {
             return None;
         }
         if matchers::matches(self.cx, mask, &[GenericOp::Add, GenericOp::Xor]) {
-            let one = if matchers::matches(self.cx, mask, &[GenericOp::Add]) { 1 } else { -1 };
+            let one = if matchers::matches(self.cx, mask, &[GenericOp::Add]) {
+                1
+            } else {
+                -1
+            };
             let op = matchers::defining_op(self.cx, mask)?;
             let inputs = matchers::data_inputs(self.cx, op);
             for (shifted, constant) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
@@ -270,24 +295,45 @@ impl Selector<'_> {
             if value > 1 && value & (value - 1) == 0 {
                 let opcode = if wide { SHL64ri } else { SHL32ri };
                 let shift = i128::from(value.trailing_zeros());
-                let built = self.build(MachineBuilder::new(opcode, block).imm("src2", shift).reg("src1", Input::Later(lhs)))?;
+                let built = self.build(
+                    MachineBuilder::new(opcode, block)
+                        .imm("src2", shift)
+                        .reg("src1", Input::Later(lhs)),
+                )?;
                 return Ok(Selected::Value(built.result("dst")));
             }
         }
-        let imm = if bits >= 32 { self.arithmetic_immediate(rhs) } else { factor };
+        let imm = if bits >= 32 {
+            self.arithmetic_immediate(rhs)
+        } else {
+            factor
+        };
         if let Some(imm) = imm {
-            let matched = if fold_loads { self.match_load_address_operand(lhs, &Fold::default())? } else { None };
+            let matched = if fold_loads {
+                self.match_load_address_operand(lhs, &Fold::default())?
+            } else {
+                None
+            };
             if let Some((load, address)) = matched {
                 let opcode = if wide { IMUL64rmi32 } else { IMUL32rmi };
                 let state = self.state_input(load);
-                let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).imm("src2", imm);
+                let builder = MachineBuilder::new(opcode, block)
+                    .state(Input::Later(state))
+                    .imm("src2", imm);
                 let builder = self.with_address(builder, "src1", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 return Ok(Selected::Value(built.result("dst")));
             }
             let opcode = if wide { IMUL64rri32 } else { IMUL32rri };
-            let built = self.build(MachineBuilder::new(opcode, block).imm("src2", imm).reg("src1", Input::Later(lhs)))?;
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .imm("src2", imm)
+                    .reg("src1", Input::Later(lhs)),
+            )?;
             return Ok(Selected::Value(built.result("dst")));
         }
         let mut matched = None;
@@ -304,14 +350,23 @@ impl Selector<'_> {
         if let Some((load, address)) = matched {
             let opcode = if wide { IMUL64rm } else { IMUL32rm };
             let state = self.state_input(load);
-            let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", Input::Later(lhs));
+            let builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src1", Input::Later(lhs));
             let builder = self.with_address(builder, "src2", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             return Ok(Selected::Value(built.result("dst")));
         }
         let opcode = if wide { IMUL64rr } else { IMUL32rr };
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(lhs)).reg("src2", Input::Later(rhs)))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", Input::Later(lhs))
+                .reg("src2", Input::Later(rhs)),
+        )?;
         Ok(Selected::Value(built.result("dst")))
     }
 
@@ -352,13 +407,17 @@ impl Selector<'_> {
         }
         let opcode = if bits == 64 { NEG64r } else { NEG32r };
         let block = self.parent(sub);
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(rhs)))?;
+        let built =
+            self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(rhs)))?;
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
     /// Fold a byte or word load using arithmetic of the same logical width; there is no r32,m8
     /// or r32,m16 form with an implicit extension.
-    pub(super) fn narrow_memory_binop(&mut self, instruction: OperationId) -> Result<Option<Selected>> {
+    pub(super) fn narrow_memory_binop(
+        &mut self,
+        instruction: OperationId,
+    ) -> Result<Option<Selected>> {
         let result = matchers::result_value(self.cx, instruction);
         let bits = self.gpr_bits(result)?;
         if bits != 8 && bits != 16 {
@@ -377,7 +436,9 @@ impl Selector<'_> {
                 std::mem::swap(&mut lhs, &mut rhs);
             }
         }
-        let Some((load, address)) = matched else { return Ok(None) };
+        let Some((load, address)) = matched else {
+            return Ok(None);
+        };
         if self.gpr_bits(rhs)? != bits {
             return Ok(None);
         }
@@ -402,13 +463,21 @@ impl Selector<'_> {
             .reg("src1", Input::Later(lhs));
         let builder = self.with_address(builder, "src2", &address, false)?;
         let built = self.build(builder)?;
-        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
     /// `add`/`sub`, or a LEA where the address arithmetic covers it and `lea` allows: three
     /// address, no flags, no tie.
-    pub(super) fn add_sub(&mut self, binop: OperationId, subtract: bool, lea: bool) -> Result<Selected> {
+    pub(super) fn add_sub(
+        &mut self,
+        binop: OperationId,
+        subtract: bool,
+        lea: bool,
+    ) -> Result<Selected> {
         if let Some(selected) = self.narrow_memory_binop(binop)? {
             return Ok(selected);
         }
@@ -431,7 +500,11 @@ impl Selector<'_> {
         };
         let imm = self.arithmetic_immediate(rhs);
         let fold = imm.is_none() && !narrow;
-        let mut matched = if fold { self.match_load_address_operand(rhs, &Fold::default())? } else { None };
+        let mut matched = if fold {
+            self.match_load_address_operand(rhs, &Fold::default())?
+        } else {
+            None
+        };
         if matched.is_none() && fold && !subtract {
             // An add reads either operand from memory; a LEA neither.
             matched = self.match_load_address_operand(lhs, &Fold::default())?;
@@ -445,7 +518,9 @@ impl Selector<'_> {
             }
         }
         if let Some(imm) = imm {
-            let builder = MachineBuilder::new(immediate, block).imm("src2", imm).reg("src1", Input::Later(lhs));
+            let builder = MachineBuilder::new(immediate, block)
+                .imm("src2", imm)
+                .reg("src1", Input::Later(lhs));
             let built = self.build(builder)?;
             return Ok(Selected::Value(built.result("dst")));
         }
@@ -456,7 +531,10 @@ impl Selector<'_> {
                 .reg("src1", Input::Later(lhs));
             let builder = self.with_address(builder, "src2", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             return Ok(Selected::Value(built.result("dst")));
         }
         let builder = MachineBuilder::new(register, block)

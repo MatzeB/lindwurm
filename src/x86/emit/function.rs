@@ -6,11 +6,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::format::{
-    AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label, fill_function_size,
-    function_comdat_group, jump_table_label, quoted,
+    AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label,
+    fill_function_size, function_comdat_group, jump_table_label, quoted,
 };
 use super::fp80::{RegionPlan, plan as fp80_plan};
-use super::lsda::{CallSite, LsdaPlan, ModuleExceptions, is_invoke, lsda_plan, personality_reference, write_lsda};
+use super::lsda::{
+    CallSite, LsdaPlan, ModuleExceptions, is_invoke, lsda_plan, personality_reference, write_lsda,
+};
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId, ValueProducer};
 use crate::llvm_ir::{Linkage, Visibility};
@@ -19,7 +21,8 @@ use crate::mir::{Context, FunctionProperty, MIFunction, Module, OperationPropert
 use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
 use crate::x86::operands::{
-    AddressProps, AddressTarget, AsmOperand, AsmOperandKind, CondCode, ConstantAddress, PropValue, Relocation,
+    AddressProps, AddressTarget, AsmOperand, AsmOperandKind, CondCode, ConstantAddress, PropValue,
+    Relocation,
 };
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
@@ -45,7 +48,9 @@ fn pseudo_template(opcode: Opcode) -> Option<&'static str> {
         AVX512_256_SET0 => "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
         AVX512_128_SETALLONES | AVX512_256_SETALLONES => TERNLOG_ONES,
         MULX64Hrr | MULX64Hrm => "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
-        TLS_addr64 => "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\tdata16\n\trex64\n\tcallq\t__tls_get_addr@PLT",
+        TLS_addr64 => {
+            "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\tdata16\n\trex64\n\tcallq\t__tls_get_addr@PLT"
+        }
         TLS_base_addr64 => "leaq\t$sym, %rdi\n\tcallq\t__tls_get_addr@PLT",
         TLSCall_64 => "movq\t$sym, %rdi\n\tcallq\t*(%rdi)",
         TLS_desc64 => "leaq\t$sym, %rax\n\tcallq\t*$tlscall(%rax)",
@@ -137,10 +142,17 @@ struct Emitter<'a> {
 }
 
 fn properties_of(cx: &Context, operation: OperationId) -> Res<&OperationProperties> {
-    cx.operation(operation).properties::<OperationProperties>().ok_or_else(|| "an operation without properties".to_string())
+    cx.operation(operation)
+        .properties::<OperationProperties>()
+        .ok_or_else(|| "an operation without properties".to_string())
 }
 
-fn field<'a>(cx: &'a Context, operation: OperationId, opcode: Opcode, name: &str) -> Res<&'a PropValue> {
+fn field<'a>(
+    cx: &'a Context,
+    operation: OperationId,
+    opcode: Opcode,
+    name: &str,
+) -> Res<&'a PropValue> {
     let position = opcode
         .info()
         .properties()
@@ -198,22 +210,41 @@ fn operand_constraint(cx: &Context, operation: OperationId, index: usize) -> Res
 }
 
 fn operand_value(cx: &Context, operation: OperationId, index: usize) -> Res<ValueId> {
-    let operand = *cx.operation(operation).operands().get(index).ok_or_else(|| format!("no operand {index}"))?;
-    cx.operand(operand).value.ok_or_else(|| format!("operand {index} is unresolved"))
+    let operand = *cx
+        .operation(operation)
+        .operands()
+        .get(index)
+        .ok_or_else(|| format!("no operand {index}"))?;
+    cx.operand(operand)
+        .value
+        .ok_or_else(|| format!("operand {index} is unresolved"))
 }
 
 /// The result an operand constraint of the class form ties to (Python's `tied_to`).
-fn tied_result(cx: &Context, operation: OperationId, opcode: Opcode, index: usize) -> Res<Option<usize>> {
+fn tied_result(
+    cx: &Context,
+    operation: OperationId,
+    opcode: Opcode,
+    index: usize,
+) -> Res<Option<usize>> {
     if opcode == INLINEASM {
         for value in &properties_of(cx, operation)?.machine {
             if let PropValue::Asm(asm) = value {
-                return Ok(asm.ties.iter().find(|(o, _)| *o == index as i64).map(|(_, r)| *r as usize));
+                return Ok(asm
+                    .ties
+                    .iter()
+                    .find(|(o, _)| *o == index as i64)
+                    .map(|(_, r)| *r as usize));
             }
         }
         return Ok(None);
     }
     for spec in opcode.info().operands() {
-        if let OperandSpec::WriteRegister { result, tied_to: Some(t), .. } = spec
+        if let OperandSpec::WriteRegister {
+            result,
+            tied_to: Some(t),
+            ..
+        } = spec
             && usize::from(*t) == index
         {
             return Ok(Some(usize::from(*result)));
@@ -235,10 +266,20 @@ fn arbitrary_register(
         Type::Register(fixed) => Ok(fixed.register),
         Type::Class(class) => {
             if let Some(result) = tied_result(cx, operation, opcode, index)? {
-                let value = *cx.operation(operation).results().get(result).ok_or("a tie to a missing result")?;
-                return assigned(cx, value).map(|(r, _)| r).ok_or_else(|| "a tied result without a register".to_string());
+                let value = *cx
+                    .operation(operation)
+                    .results()
+                    .get(result)
+                    .ok_or("a tie to a missing result")?;
+                return assigned(cx, value)
+                    .map(|(r, _)| r)
+                    .ok_or_else(|| "a tied result without a register".to_string());
             }
-            class.class.members().next().ok_or_else(|| "an empty register class".to_string())
+            class
+                .class
+                .members()
+                .next()
+                .ok_or_else(|| "an empty register class".to_string())
         }
         _ => Err("an operand without register constraint".into()),
     }
@@ -258,7 +299,9 @@ fn operand_register(
     let mut register = if is_arbitrary(cx, value) {
         arbitrary_register(cx, operation, opcode, index, &constraint)?
     } else {
-        assigned(cx, value).ok_or_else(|| format!("operand {index} of {} has no register", opcode.name()))?.0
+        assigned(cx, value)
+            .ok_or_else(|| format!("operand {index} of {} has no register", opcode.name()))?
+            .0
     };
     match &constraint {
         Type::Register(fixed) => register = selected(register, fixed.subregister)?,
@@ -278,15 +321,22 @@ fn named_registers(cx: &Context, operation: OperationId) -> Res<Vec<Register>> {
     let mut registers = Vec::new();
     let properties = properties_of(cx, operation)?;
     for (index, &operand) in cx.operation(operation).operands().iter().enumerate() {
-        let Some(Type::Register(_) | Type::Class(_)) = properties.operand_constraints.get(index).and_then(|c| c.as_ref())
+        let Some(Type::Register(_) | Type::Class(_)) = properties
+            .operand_constraints
+            .get(index)
+            .and_then(|c| c.as_ref())
         else {
             continue;
         };
-        let Some(value) = cx.operand(operand).value else { continue };
+        let Some(value) = cx.operand(operand).value else {
+            continue;
+        };
         if is_arbitrary(cx, value) {
             continue;
         }
-        let Some((register, _)) = assigned(cx, value) else { continue };
+        let Some((register, _)) = assigned(cx, value) else {
+            continue;
+        };
         let subregister = match properties.operand_constraints[index].as_ref() {
             Some(Type::Register(fixed)) => fixed.subregister,
             Some(Type::Class(class)) => class.subregister,
@@ -310,9 +360,16 @@ fn check_high_byte_encoding(cx: &Context, operation: OperationId, opcode: Opcode
         return Ok(());
     }
     let general = [CLS_GR8, CLS_GR16, CLS_GR32, CLS_GR64];
-    let no_rex = [CLS_GR8_NOREX, CLS_GR16_NOREX, CLS_GR32_NOREX, CLS_GR64_NOREX];
+    let no_rex = [
+        CLS_GR8_NOREX,
+        CLS_GR16_NOREX,
+        CLS_GR32_NOREX,
+        CLS_GR64_NOREX,
+    ];
     for register in registers {
-        if general.iter().any(|c| c.contains(register)) && !no_rex.iter().any(|c| c.contains(register)) {
+        if general.iter().any(|c| c.contains(register))
+            && !no_rex.iter().any(|c| c.contains(register))
+        {
             return Err(format!(
                 "{} names a high-byte register and {}, which needs a REX prefix",
                 opcode.name(),
@@ -323,10 +380,19 @@ fn check_high_byte_encoding(cx: &Context, operation: OperationId, opcode: Opcode
     Ok(())
 }
 
-fn write_register(cx: &Context, operation: OperationId, opcode: Opcode, result: usize) -> Res<String> {
-    let value = *cx.operation(operation).results().get(result).ok_or("no such result")?;
-    let (register, mut subregister) =
-        assigned(cx, value).ok_or_else(|| format!("result {result} of {} has no register", opcode.name()))?;
+fn write_register(
+    cx: &Context,
+    operation: OperationId,
+    opcode: Opcode,
+    result: usize,
+) -> Res<String> {
+    let value = *cx
+        .operation(operation)
+        .results()
+        .get(result)
+        .ok_or("no such result")?;
+    let (register, mut subregister) = assigned(cx, value)
+        .ok_or_else(|| format!("result {result} of {} has no register", opcode.name()))?;
     if opcode == SETCC32r {
         subregister = Some(sub_8bit);
     }
@@ -393,11 +459,14 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<ControlFlow> {
 }
 
 fn is_call(cx: &Context, operation: OperationId) -> bool {
-    crate::x86::extension::opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL))
+    crate::x86::extension::opcode_of(cx, operation)
+        .is_some_and(|o| o.info().has_trait(traits::IS_CALL))
 }
 
 fn block_targets(cx: &Context, block: BlockId) -> Vec<BlockId> {
-    let Some(&terminator) = cx.block(block).operations().last() else { return Vec::new() };
+    let Some(&terminator) = cx.block(block).operations().last() else {
+        return Vec::new();
+    };
     match shape_of(cx, terminator) {
         Some(
             ControlFlow::Jump
@@ -406,7 +475,12 @@ fn block_targets(cx: &Context, block: BlockId) -> Vec<BlockId> {
             | ControlFlow::Invoke
             | ControlFlow::Always
             | ControlFlow::Indirect,
-        ) => cx.block(block).outgoing().iter().map(|&e| cx.edge(e).dest).collect(),
+        ) => cx
+            .block(block)
+            .outgoing()
+            .iter()
+            .map(|&e| cx.edge(e).dest)
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -419,7 +493,10 @@ fn never_reached(cx: &Context, block: BlockId) -> bool {
     }
     let edge: EdgeId = incoming[0];
     let source = cx.edge(edge).source;
-    cx.block(source).operations().last().is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
+    cx.block(source)
+        .operations()
+        .last()
+        .is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
         && cx.block(source).outgoing().get(1) == Some(&edge)
 }
 
@@ -482,7 +559,9 @@ fn operand_sub_register(bits: u32, modifier: Option<&str>) -> Res<Option<SubRegI
             _ => None,
         }),
         Some("q") => Ok(None),
-        Some(m) => modifier_sub_register(m).map(Some).ok_or_else(|| format!("inline asm operand modifier {m}")),
+        Some(m) => modifier_sub_register(m)
+            .map(Some)
+            .ok_or_else(|| format!("inline asm operand modifier {m}")),
     }
 }
 
@@ -517,7 +596,11 @@ fn format_inline_asm(
             while j < bytes.len() && bytes[j].is_ascii_digit() {
                 j += 1;
             }
-            number = Some(template[i + 1..j].parse().map_err(|_| "inline asm operand number")?);
+            number = Some(
+                template[i + 1..j]
+                    .parse()
+                    .map_err(|_| "inline asm operand number")?,
+            );
             end = j;
         } else if next == b'{' {
             let mut j = i + 2;
@@ -576,7 +659,10 @@ fn format_inline_asm(
         } else if let Some(number) = number {
             pieces.push_str(&operand(number, None)?);
         } else if let Some(digits) = braced.filter(|d| !d.is_empty()) {
-            pieces.push_str(&operand(digits.parse().map_err(|_| "inline asm operand number")?, modifier)?);
+            pieces.push_str(&operand(
+                digits.parse().map_err(|_| "inline asm operand number")?,
+                modifier,
+            )?);
         } else {
             match modifier {
                 Some("uid") => pieces.push_str(&unique_id.to_string()),
@@ -589,7 +675,12 @@ fn format_inline_asm(
     if variant != Some(1) {
         pieces.push_str(&template[position..]);
     }
-    Ok(pieces.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+    Ok(pieces
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -614,20 +705,36 @@ impl<'a> Emitter<'a> {
     }
 
     fn jump_table_label(&self, number: usize) -> String {
-        jump_table_label(self.format, self.function_number, self.function_name, number)
+        jump_table_label(
+            self.format,
+            self.function_number,
+            self.function_name,
+            number,
+        )
     }
 
     fn block_address_label(&self, label: &str) -> String {
-        let symbol = format!("blockaddress(@{}, %{label})", format_name(self.function_name));
+        let symbol = format!(
+            "blockaddress(@{}, %{label})",
+            format_name(self.function_name)
+        );
         block_address_assembly_label(self.format, &symbol).expect("a block address symbol splits")
     }
 
     // ---- operand text
 
-    fn immediate_op(&self, operation: OperationId, opcode: Opcode, name: &str, symbolic: bool) -> Res<String> {
+    fn immediate_op(
+        &self,
+        operation: OperationId,
+        opcode: Opcode,
+        name: &str,
+        symbolic: bool,
+    ) -> Res<String> {
         match field(self.cx, operation, opcode, name)? {
             PropValue::Address(constant) => {
-                let suffix = immediate_suffix(constant.relocation).filter(|_| symbolic).ok_or("an immediate relocation")?;
+                let suffix = immediate_suffix(constant.relocation)
+                    .filter(|_| symbolic)
+                    .ok_or("an immediate relocation")?;
                 let AddressTarget::Symbol(symbol) = &constant.target else {
                     return Err("an immediate that is not a symbol".into());
                 };
@@ -638,7 +745,10 @@ impl<'a> Emitter<'a> {
                 Ok(result)
             }
             PropValue::Int(value) => Ok(format!("${value}")),
-            _ => Err(format!("immediate {name} of {} is not a number", opcode.name())),
+            _ => Err(format!(
+                "immediate {name} of {} is not a number",
+                opcode.name()
+            )),
         }
     }
 
@@ -646,14 +756,21 @@ impl<'a> Emitter<'a> {
         let PropValue::Address(constant) = field(self.cx, operation, opcode, name)? else {
             return Err("a call target that is no address".into());
         };
-        let AddressTarget::Symbol(symbol) = &constant.target else { return Err("a call target that is no symbol".into()) };
+        let AddressTarget::Symbol(symbol) = &constant.target else {
+            return Err("a call target that is no symbol".into());
+        };
         let mut result = self.symbol_name(symbol);
         match constant.relocation {
             // The branch displacement is pc-relative by construction; the assembler picks the
             // relocation (or resolves the target locally).
             Relocation::RipRel => {}
             Relocation::Plt => result.push_str(self.format.plt_suffix),
-            other => return Err(format!("Unsupported/invalid call relocation {}", other.name())),
+            other => {
+                return Err(format!(
+                    "Unsupported/invalid call relocation {}",
+                    other.name()
+                ));
+            }
         }
         if constant.offset != 0 {
             result.push_str(&signed(constant.offset));
@@ -668,7 +785,12 @@ impl<'a> Emitter<'a> {
         self.address_text(operation, opcode, props)
     }
 
-    fn address_text(&self, operation: OperationId, opcode: Opcode, props: &AddressProps) -> Res<String> {
+    fn address_text(
+        &self,
+        operation: OperationId,
+        opcode: Opcode,
+        props: &AddressProps,
+    ) -> Res<String> {
         let mut result = String::new();
         let mut base_reg: Option<&str> = None;
         if let Some(address) = &props.address {
@@ -695,7 +817,10 @@ impl<'a> Emitter<'a> {
                         base_reg = Some("%rip");
                         result.push_str(suffix);
                     } else {
-                        return Err(format!("Unsupported/invalid relocation {}", address.relocation.name()));
+                        return Err(format!(
+                            "Unsupported/invalid relocation {}",
+                            address.relocation.name()
+                        ));
                     }
                 }
                 AddressTarget::None => {
@@ -703,7 +828,9 @@ impl<'a> Emitter<'a> {
                         return Err("a relocation without a symbol".into());
                     }
                 }
-                AddressTarget::FrameSlot(slot) => return Err(format!("the frame slot {slot} is still an address")),
+                AddressTarget::FrameSlot(slot) => {
+                    return Err(format!("the frame slot {slot} is still an address"));
+                }
             }
             if address.offset != 0 {
                 if result.is_empty() {
@@ -731,11 +858,23 @@ impl<'a> Emitter<'a> {
             }
             result.push_str(reg);
         } else if base >= 0 {
-            result.push_str(&att_register(operand_register(self.cx, operation, opcode, base as usize, None)?)?);
+            result.push_str(&att_register(operand_register(
+                self.cx,
+                operation,
+                opcode,
+                base as usize,
+                None,
+            )?)?);
         }
         if index >= 0 {
             result.push(',');
-            result.push_str(&att_register(operand_register(self.cx, operation, opcode, index as usize, None)?)?);
+            result.push_str(&att_register(operand_register(
+                self.cx,
+                operation,
+                opcode,
+                index as usize,
+                None,
+            )?)?);
             if props.scale > 0 {
                 result.push_str(&format!(",{}", 1u32 << props.scale));
             }
@@ -752,16 +891,24 @@ impl<'a> Emitter<'a> {
         let flow = shape_of(cx, operation);
         if machine.is_none() && flow.is_none() {
             // ARBITRARY and the markers emit no code; anything else generic was never lowered.
-            if cx.operation(operation).name == GenericOp::Arbitrary.id() || cx.has_trait(operation, &Trait::NoCode) {
+            if cx.operation(operation).name == GenericOp::Arbitrary.id()
+                || cx.has_trait(operation, &Trait::NoCode)
+            {
                 return Ok(());
             }
-            return Err(format!("Unlowered operation: {}", cx.operation_name(operation).name));
+            return Err(format!(
+                "Unlowered operation: {}",
+                cx.operation_name(operation).name
+            ));
         }
         if cx.has_trait(operation, &Trait::NoCode) {
             return Ok(());
         }
         let shape = flow.unwrap_or(ControlFlow::None);
-        let block = cx.operation(operation).block.expect("an operation in a block");
+        let block = cx
+            .operation(operation)
+            .block
+            .expect("an operation in a block");
         let edges: Vec<EdgeId> = cx.block(block).outgoing().to_vec();
         let outs: Vec<BlockId> = edges.iter().map(|&e| cx.edge(e).dest).collect();
         if let Some(prefix) = self.plan.before.get(&operation) {
@@ -777,10 +924,12 @@ impl<'a> Emitter<'a> {
         let targets: Vec<Target> = edges
             .iter()
             .zip(&outs)
-            .map(|(edge, &dest)| match self.bridges.iter().position(|(e, _)| e == edge) {
-                Some(index) => Target::Bridge(index),
-                None => Target::Block(dest),
-            })
+            .map(
+                |(edge, &dest)| match self.bridges.iter().position(|(e, _)| e == edge) {
+                    Some(index) => Target::Bridge(index),
+                    None => Target::Block(dest),
+                },
+            )
             .collect();
         let targets = &targets;
         // An unconditional jump to the block we are about to emit is a no-op.
@@ -800,9 +949,17 @@ impl<'a> Emitter<'a> {
             let PropValue::Cond(condition) = field(cx, operation, opcode, "cond")? else {
                 return Err("a conditional without condition".into());
             };
-            let probabilities = properties_of(cx, operation)?.successor_probabilities.as_deref();
+            let probabilities = properties_of(cx, operation)?
+                .successor_probabilities
+                .as_deref();
             let prefer_not_taken = probabilities.is_some_and(|p| p.len() > 1 && p[1] > p[0]);
-            return self.emit_conditional(*condition, targets[0], targets[1], next_block, prefer_not_taken);
+            return self.emit_conditional(
+                *condition,
+                targets[0],
+                targets[1],
+                next_block,
+                prefer_not_taken,
+            );
         }
         let opcode = machine.ok_or("an operation without instruction")?;
         if opcode == INLINEASM {
@@ -829,7 +986,9 @@ impl<'a> Emitter<'a> {
             if template.is_none() {
                 template = pseudo_template(opcode);
             }
-            template.ok_or_else(|| format!("Unlowered operation: {}", opcode.name()))?.to_string()
+            template
+                .ok_or_else(|| format!("Unlowered operation: {}", opcode.name()))?
+                .to_string()
         };
         let mut asmstring = att_asmstring(&template);
         if info.has_trait(traits::LOCK_PREFIX) {
@@ -844,28 +1003,53 @@ impl<'a> Emitter<'a> {
             let text = match spec {
                 OperandSpec::Address { .. } => self.address_op(operation, opcode, name)?,
                 OperandSpec::BranchTarget { .. } => {
-                    if !matches!(shape, ControlFlow::Jump | ControlFlow::Conditional | ControlFlow::ConditionalFixed) {
-                        return Err(format!("{} names a branch target without branching", opcode.name()));
+                    if !matches!(
+                        shape,
+                        ControlFlow::Jump
+                            | ControlFlow::Conditional
+                            | ControlFlow::ConditionalFixed
+                    ) {
+                        return Err(format!(
+                            "{} names a branch target without branching",
+                            opcode.name()
+                        ));
                     }
                     self.block_label(outs[0])?.to_string()
                 }
                 OperandSpec::CallTarget { .. } => self.call_target_op(operation, opcode, name)?,
-                OperandSpec::Immediate { symbolic, .. } => self.immediate_op(operation, opcode, name, *symbolic)?,
+                OperandSpec::Immediate { symbolic, .. } => {
+                    self.immediate_op(operation, opcode, name, *symbolic)?
+                }
                 OperandSpec::ConditionCode { .. } => {
                     let PropValue::Cond(condition) = field(cx, operation, opcode, name)? else {
                         return Err("a condition code operand without condition".into());
                     };
                     // Only a branch can test the parity flag besides (emit_conditional()).
                     if condition.needs_parity() {
-                        return Err(format!("{} on {}", opcode.name(), condition.name().unwrap_or("a condition")));
+                        return Err(format!(
+                            "{} on {}",
+                            opcode.name(),
+                            condition.name().unwrap_or("a condition")
+                        ));
                     }
                     ccode_asmname(condition.hardware()).to_string()
                 }
-                OperandSpec::ReadRegister { operand, .. } => {
-                    att_register(operand_register(cx, operation, opcode, usize::from(*operand), None)?)?
+                OperandSpec::ReadRegister { operand, .. } => att_register(operand_register(
+                    cx,
+                    operation,
+                    opcode,
+                    usize::from(*operand),
+                    None,
+                )?)?,
+                OperandSpec::WriteRegister { result, .. } => {
+                    write_register(cx, operation, opcode, usize::from(*result))?
                 }
-                OperandSpec::WriteRegister { result, .. } => write_register(cx, operation, opcode, usize::from(*result))?,
-                _ => return Err(format!("No emit code for operand {name} of {}", opcode.name())),
+                _ => {
+                    return Err(format!(
+                        "No emit code for operand {name} of {}",
+                        opcode.name()
+                    ));
+                }
             };
             asmstring = asmstring.replace(&format!("${name}"), &text);
         }
@@ -896,8 +1080,14 @@ impl<'a> Emitter<'a> {
             asmstring = asmstring.replace("$divisor32", &text);
         }
         if opcode == TLS_desc64 {
-            let PropValue::Mem(props) = field(cx, operation, opcode, "sym")? else { return Err("TLS_desc64 without sym".into()) };
-            let Some(ConstantAddress { target: AddressTarget::Symbol(symbol), .. }) = &props.address else {
+            let PropValue::Mem(props) = field(cx, operation, opcode, "sym")? else {
+                return Err("TLS_desc64 without sym".into());
+            };
+            let Some(ConstantAddress {
+                target: AddressTarget::Symbol(symbol),
+                ..
+            }) = &props.address
+            else {
                 return Err("TLS_desc64 without a symbol".into());
             };
             let tlscall = format!("{}@tlscall", self.symbol_name(symbol));
@@ -968,7 +1158,9 @@ impl<'a> Emitter<'a> {
 
     fn call_site_label(&mut self) -> String {
         self.labels += 1;
-        let label = self.format.private_label(&format!("eh{}_{}", self.function_number, self.labels));
+        let label = self
+            .format
+            .private_label(&format!("eh{}_{}", self.function_number, self.labels));
         self.out.push_str(&format!("{label}:\n"));
         label
     }
@@ -986,21 +1178,35 @@ impl<'a> Emitter<'a> {
         }
         let begin = self.call_site_label();
         if self.gap_has_call {
-            self.call_sites.push(CallSite { begin: self.gap_start.clone(), end: begin.clone(), pad: None, action: 0 });
+            self.call_sites.push(CallSite {
+                begin: self.gap_start.clone(),
+                end: begin.clone(),
+                pad: None,
+                action: 0,
+            });
         }
         Ok(Some(begin))
     }
 
     fn end_call_site(&mut self, operation: OperationId, begin: &str) -> Res<()> {
         let end = self.call_site_label();
-        let block = self.cx.operation(operation).block.expect("an operation in a block");
+        let block = self
+            .cx
+            .operation(operation)
+            .block
+            .expect("an operation in a block");
         let pad = self.cx.edge(self.cx.block(block).outgoing()[1]).dest;
         let action = self.lsda.as_ref().and_then(|l| l.action(pad));
         let label = match action {
             None => None,
             Some(_) => Some(self.block_label(pad)?.to_string()),
         };
-        self.call_sites.push(CallSite { begin: begin.to_string(), end: end.clone(), pad: label, action: action.unwrap_or(0) });
+        self.call_sites.push(CallSite {
+            begin: begin.to_string(),
+            end: end.clone(),
+            pad: label,
+            action: action.unwrap_or(0),
+        });
         self.gap_start = end;
         self.gap_has_call = false;
         Ok(())
@@ -1041,16 +1247,22 @@ impl<'a> Emitter<'a> {
             // Taken for an unordered pair as well: the rest or PF=1. Test the ordinary
             // comparison first so it can bypass the parity test.
             let label = self.target_label(taken)?;
-            self.out.push_str(&format!("\tj{hardware}\t{label}\n\tjp\t{label}\n"));
+            self.out
+                .push_str(&format!("\tj{hardware}\t{label}\n\tjp\t{label}\n"));
         } else {
             // Both the ordinary comparison and PF=0 must hold. A failed comparison bypasses the
             // parity test, including for nonzero row guards. The fall-through target may have
             // no label; use a local one.
             let opposite = ccode_asmname(CondCode(condition.0 ^ CondCode::NEGATED).hardware());
             let falls = not_taken.is(next_block);
-            let target = if falls { "1f" } else { self.target_label(not_taken)? };
+            let target = if falls {
+                "1f"
+            } else {
+                self.target_label(not_taken)?
+            };
             let label = self.target_label(taken)?;
-            self.out.push_str(&format!("\tj{opposite}\t{target}\n\tjnp\t{label}\n"));
+            self.out
+                .push_str(&format!("\tj{opposite}\t{target}\n\tjnp\t{label}\n"));
             if falls {
                 self.out.push_str("1:\n");
             }
@@ -1077,7 +1289,8 @@ impl<'a> Emitter<'a> {
             // No fill byte, as llc: the assembler then pads code with a few long nops rather
             // than up to 15 single-byte 0x90, which matters because a fall-through into the
             // block executes the padding.
-            self.out.push_str(&format!("\t.p2align\t{}\n", alignment.ilog2()));
+            self.out
+                .push_str(&format!("\t.p2align\t{}\n", alignment.ilog2()));
         }
         if let Some(label) = self.block_labels.get(&block) {
             self.out.push_str(&format!("{label}:\n"));
@@ -1102,7 +1315,12 @@ impl<'a> Emitter<'a> {
 }
 
 /// `$number` of an `INLINEASM` template, with its modifier (Python `_inline_asm_operand`).
-fn inline_asm_operand(cx: &Context, operation: OperationId, entry: &AsmOperand, modifier: Option<&str>) -> Res<String> {
+fn inline_asm_operand(
+    cx: &Context,
+    operation: OperationId,
+    entry: &AsmOperand,
+    modifier: Option<&str>,
+) -> Res<String> {
     if entry.kind == AsmOperandKind::Immediate {
         return match modifier {
             Some("c" | "P") => Ok(format!("{}", entry.index)),
@@ -1113,15 +1331,23 @@ fn inline_asm_operand(cx: &Context, operation: OperationId, entry: &AsmOperand, 
     }
     let index = entry.index as usize;
     let mut register = if entry.kind == AsmOperandKind::Result {
-        let value = *cx.operation(operation).results().get(index).ok_or("inline asm result out of range")?;
-        assigned(cx, value).ok_or("an inline asm result without register")?.0
+        let value = *cx
+            .operation(operation)
+            .results()
+            .get(index)
+            .ok_or("inline asm result out of range")?;
+        assigned(cx, value)
+            .ok_or("an inline asm result without register")?
+            .0
     } else {
         let value = operand_value(cx, operation, index)?;
         let constraint = operand_constraint(cx, operation, index)?;
         if is_arbitrary(cx, value) {
             arbitrary_register(cx, operation, INLINEASM, index, &constraint)?
         } else {
-            assigned(cx, value).ok_or("an inline asm operand without register")?.0
+            assigned(cx, value)
+                .ok_or("an inline asm operand without register")?
+                .0
         }
     };
     if entry.kind == AsmOperandKind::Memory {
@@ -1132,10 +1358,16 @@ fn inline_asm_operand(cx: &Context, operation: OperationId, entry: &AsmOperand, 
     }
     if CLS_GR64.contains(register) {
         if let Some(sub) = operand_sub_register(entry.bits, modifier)? {
-            register = register.recursive_sub_register(sub).ok_or("no such sub-register")?;
+            register = register
+                .recursive_sub_register(sub)
+                .ok_or("no such sub-register")?;
         }
     } else if !matches!(modifier, None | Some("x")) {
-        return Err(format!("inline asm modifier {} of {}", modifier.unwrap(), register.info().asm_name));
+        return Err(format!(
+            "inline asm modifier {} of {}",
+            modifier.unwrap(),
+            register.info().asm_name
+        ));
     }
     att_register(register)
 }
@@ -1144,7 +1376,9 @@ fn inline_asm_operand(cx: &Context, operation: OperationId, entry: &AsmOperand, 
 fn format_name(name: &str) -> String {
     let plain = {
         let mut chars = name.chars();
-        chars.next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '-' | '$' | '.' | '_'))
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '-' | '$' | '.' | '_'))
             && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '$' | '.' | '_'))
     };
     if plain {
@@ -1165,20 +1399,35 @@ fn format_name(name: &str) -> String {
 /// The linkage, visibility and comdat group of the function's declaration in the module's data.
 fn declaration(module: &Module, name: &str) -> (Linkage, Visibility, Option<String>) {
     let mut result = (Linkage::External, Visibility::Default, None);
-    let Some(data) = module.data.as_ref() else { return result };
-    let Some(value) = data.named_global(name.as_bytes()) else { return result };
-    let Ok(value) = data.value(value) else { return result };
+    let Some(data) = module.data.as_ref() else {
+        return result;
+    };
+    let Some(value) = data.named_global(name.as_bytes()) else {
+        return result;
+    };
+    let Ok(value) = data.value(value) else {
+        return result;
+    };
     if let crate::llvm_ir::ValueKind::Function(id) = value.kind
         && let Ok(function) = data.function(id)
     {
         let properties = function.properties();
-        result = (properties.linkage, properties.visibility, function_comdat_group(data, properties.comdat));
+        result = (
+            properties.linkage,
+            properties.visibility,
+            function_comdat_group(data, properties.comdat),
+        );
     }
     result
 }
 
 /// The `Template` property `name` of an instruction.
-pub fn property_template(cx: &Context, operation: OperationId, opcode: Opcode, name: &str) -> Option<String> {
+pub fn property_template(
+    cx: &Context,
+    operation: OperationId,
+    opcode: Opcode,
+    name: &str,
+) -> Option<String> {
     match field(cx, operation, opcode, name).ok()? {
         PropValue::Template(text) => Some(text.clone()),
         _ => None,
@@ -1202,7 +1451,11 @@ pub fn emit_function_text(
     let cx = &module.context;
     let function = &module.functions[index];
     let format = assembly_format(policy.object_format)?;
-    for property in [FunctionProperty::Scheduled, FunctionProperty::RegistersAssigned, FunctionProperty::BlocksLayouted] {
+    for property in [
+        FunctionProperty::Scheduled,
+        FunctionProperty::RegistersAssigned,
+        FunctionProperty::BlocksLayouted,
+    ] {
         if !function.properties.contains(&property) {
             return Err(format!("x86_emit_function needs {}", property.keyword()));
         }
@@ -1210,21 +1463,47 @@ pub fn emit_function_text(
     let name = function.name.as_str();
     let number = writer.function_number;
     let (linkage, visibility, comdat) = declaration(module, name);
-    let emitted_name = writer.symbols.names.get(name).cloned().unwrap_or_else(|| format.symbol_name(name, linkage));
+    let emitted_name = writer
+        .symbols
+        .names
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| format.symbol_name(name, linkage));
     let mut text_section = ".text".to_string();
     let mut table_section = format.constant_section.to_string();
     let mut lsda_section = format.lsda_section.to_string();
     if let Some(comdat) = comdat.as_deref().filter(|_| format.comdat_groups) {
         let stem = name.strip_prefix('\x01').unwrap_or(name);
         let group = format!("{},comdat", quoted(comdat));
-        text_section = format!(".section\t{},\"axG\",@progbits,{group}", quoted(&format!(".text.{stem}")));
-        table_section = format!(".section\t{},\"aG\",@progbits,{group}", quoted(&format!(".rodata.{stem}")));
-        lsda_section = format!(".section\t{},\"aG\",@progbits,{group}", quoted(&format!(".gcc_except_table.{stem}")));
+        text_section = format!(
+            ".section\t{},\"axG\",@progbits,{group}",
+            quoted(&format!(".text.{stem}"))
+        );
+        table_section = format!(
+            ".section\t{},\"aG\",@progbits,{group}",
+            quoted(&format!(".rodata.{stem}"))
+        );
+        lsda_section = format!(
+            ".section\t{},\"aG\",@progbits,{group}",
+            quoted(&format!(".gcc_except_table.{stem}"))
+        );
     }
     let mut out = String::new();
-    begin_function(&mut out, &emitted_name, linkage, policy.function_alignment as u64, format, visibility, &text_section);
+    begin_function(
+        &mut out,
+        &emitted_name,
+        linkage,
+        policy.function_alignment as u64,
+        format,
+        visibility,
+        &text_section,
+    );
     let unwind_table = has_unwind_table(function);
-    let lsda = if unwind_table { lsda_plan(cx, function) } else { None };
+    let lsda = if unwind_table {
+        lsda_plan(cx, function)
+    } else {
+        None
+    };
     let function_begin = format.private_label(&format!("func_begin{number}"));
     if lsda.is_some() {
         out.push_str(&format!("{function_begin}:\n"));
@@ -1250,18 +1529,31 @@ pub fn emit_function_text(
     }
 
     let blocks = function.blocks(cx);
-    let layout: Vec<BlockId> =
-        blocks[..blocks.len().saturating_sub(1)].iter().copied().filter(|&b| !never_reached(cx, b)).collect();
+    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
+        .iter()
+        .copied()
+        .filter(|&b| !never_reached(cx, b))
+        .collect();
     let mut region_plan = fp80_plan(cx, function)?;
     // Where the stack still holds a mirror on the way out: the block pops it in front of its
     // terminator, or a block of its own does on the edges that leave the region.
     let mut bridge_edges: Vec<EdgeId> = Vec::new();
     for &block in &layout {
         let outs = cx.block(block).outgoing();
-        let dropping: Vec<EdgeId> = outs.iter().copied().filter(|e| region_plan.drops.contains(e)).collect();
+        let dropping: Vec<EdgeId> = outs
+            .iter()
+            .copied()
+            .filter(|e| region_plan.drops.contains(e))
+            .collect();
         if !dropping.is_empty() && dropping.len() == outs.len() {
-            let terminator = *cx.block(block).operations().last().ok_or("an empty block")?;
-            region_plan.before.insert(terminator, "fstp\t%st(0)".to_string());
+            let terminator = *cx
+                .block(block)
+                .operations()
+                .last()
+                .ok_or("an empty block")?;
+            region_plan
+                .before
+                .insert(terminator, "fstp\t%st(0)".to_string());
         } else {
             bridge_edges.extend(dropping);
         }
@@ -1279,8 +1571,16 @@ pub fn emit_function_text(
         .enumerate()
         .map(|(i, &e)| (e, format.private_label(&format!("x87_edge{number}_{i}"))))
         .collect();
-    let tables: Vec<BlockId> = blocks.iter().copied().filter(|&b| cx.block(b).properties.jump_table.is_some()).collect();
-    let cfi = if unwind_table { Some(cfi_rows(cx, function)?) } else { None };
+    let tables: Vec<BlockId> = blocks
+        .iter()
+        .copied()
+        .filter(|&b| cx.block(b).properties.jump_table.is_some())
+        .collect();
+    let cfi = if unwind_table {
+        Some(cfi_rows(cx, function)?)
+    } else {
+        None
+    };
     let mut emitter = Emitter {
         plan: region_plan,
         bridges,
@@ -1315,12 +1615,16 @@ pub fn emit_function_text(
             emitter.out.push_str("\t.cfi_restore_state\n");
         }
         let target = emitter.block_label(cx.edge(edge).dest)?.to_string();
-        emitter.out.push_str(&format!("\tfstp\t%st(0)\n\tjmp\t{target}\n"));
+        emitter
+            .out
+            .push_str(&format!("\tfstp\t%st(0)\n\tjmp\t{target}\n"));
     }
     // Labels whose block went away, which nothing can jump to any more, still need a definition
     // for what refers to them, as llc gives them.
-    let landed: HashSet<&str> =
-        layout.iter().filter_map(|&b| cx.block(b).properties.block_address.as_deref()).collect();
+    let landed: HashSet<&str> = layout
+        .iter()
+        .filter_map(|&b| cx.block(b).properties.block_address.as_deref())
+        .collect();
     for label in &function.block_addresses {
         if !landed.contains(label.as_str()) {
             let text = emitter.block_address_label(label);
@@ -1330,14 +1634,26 @@ pub fn emit_function_text(
     let end_label = format.private_label(&format!("func_end{number}"));
     emitter.out.push_str(&format!("{end_label}:\n"));
     if emitter.lsda.is_some() && emitter.gap_has_call {
-        emitter.call_sites.push(CallSite { begin: emitter.gap_start.clone(), end: end_label.clone(), pad: None, action: 0 });
+        emitter.call_sites.push(CallSite {
+            begin: emitter.gap_start.clone(),
+            end: end_label.clone(),
+            pad: None,
+            action: 0,
+        });
     }
-    emitter.out.push_str(&fill_function_size(format.function_size, &emitted_name, &end_label));
+    emitter.out.push_str(&fill_function_size(
+        format.function_size,
+        &emitted_name,
+        &end_label,
+    ));
     if unwind_table {
         emitter.out.push_str("\t.cfi_endproc\n");
     }
     if let Some(plan) = emitter.lsda.take() {
-        writer.exceptions.personalities.insert(plan.personality.clone());
+        writer
+            .exceptions
+            .personalities
+            .insert(plan.personality.clone());
         let symbol = |name: &str| emitter.symbol_name(name);
         let private = |name: &str| format.private_label(name);
         let mut tail = String::new();
@@ -1363,7 +1679,9 @@ pub fn emit_function_text(
             let outs = cx.block(dispatch).outgoing();
             for &slot in cx.block(dispatch).properties.jump_table.as_ref().unwrap() {
                 let target = emitter.block_label(cx.edge(outs[slot]).dest)?;
-                emitter.out.push_str(&format!("\t.long\t{target}-{label}\n"));
+                emitter
+                    .out
+                    .push_str(&format!("\t.long\t{target}-{label}\n"));
             }
         }
     }

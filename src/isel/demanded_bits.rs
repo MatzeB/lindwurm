@@ -36,19 +36,32 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
     let width = value_bits(context, value);
     let mut demanded = 0;
     for &use_ in context.value(value).uses() {
-        let OperandOwner::Operation(user) = context.operand(use_).owner else { return width };
+        let OperandOwner::Operation(user) = context.operand(use_).owner else {
+            return width;
+        };
         if depth == 0 {
             return width;
         }
-        let Some(name) = GenericOp::from_id(context.opcode(user)) else { return width };
+        let Some(name) = GenericOp::from_id(context.opcode(user)) else {
+            return width;
+        };
         let result = context.operation(user).results().first().copied();
         let read = match name {
             GenericOp::Trunc => value_bits(context, result.expect("a result")),
-            GenericOp::Add | GenericOp::Sub | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor => {
+            GenericOp::Add
+            | GenericOp::Sub
+            | GenericOp::Mul
+            | GenericOp::And
+            | GenericOp::Or
+            | GenericOp::Xor => {
                 let mut read = demanded_low_bits(context, result.expect("a result"), depth - 1);
                 if name == GenericOp::And {
                     let inputs = matchers::data_inputs(context, user);
-                    let other = if inputs[0] == value { inputs[1] } else { inputs[0] };
+                    let other = if inputs[0] == value {
+                        inputs[1]
+                    } else {
+                        inputs[0]
+                    };
                     if let Some(mask) = constant(context, other) {
                         let masked: BigInt = mask & ((BigInt::from(1) << width) - 1);
                         read = read.min(masked.bits() as u32);
@@ -58,10 +71,14 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
             }
             GenericOp::Shl if context.operation(user).operands()[0] == use_ => {
                 let count = constant(context, matchers::data_inputs(context, user)[1]);
-                let Some(count) = count.and_then(|c| u32::try_from(c).ok()).filter(|&c| c < width) else {
+                let Some(count) = count
+                    .and_then(|c| u32::try_from(c).ok())
+                    .filter(|&c| c < width)
+                else {
                     return width;
                 };
-                demanded_low_bits(context, result.expect("a result"), depth - 1).saturating_sub(count)
+                demanded_low_bits(context, result.expect("a result"), depth - 1)
+                    .saturating_sub(count)
             }
             _ => return width,
         };

@@ -18,7 +18,11 @@ fn gather_lanes(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
 }
 
 fn data_bits(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
-    if ymm { gather_lanes(lane_bits, index_bits, ymm) * lane_bits } else { 128 }
+    if ymm {
+        gather_lanes(lane_bits, index_bits, ymm) * lane_bits
+    } else {
+        128
+    }
 }
 
 impl Selector<'_> {
@@ -31,15 +35,23 @@ impl Selector<'_> {
         if !matchers::matches(self.cx, mask, &[GenericOp::Constant]) {
             return None;
         }
-        let LlvmType::Vector { element, .. } = matchers::value_type(self.cx, mask) else { return None };
-        let LlvmType::Integer(bits) = *element else { return None };
+        let LlvmType::Vector { element, .. } = matchers::value_type(self.cx, mask) else {
+            return None;
+        };
+        let LlvmType::Integer(bits) = *element else {
+            return None;
+        };
         let found = matchers::int_lanes(self.cx, mask)?;
         Some(
             found
                 .iter()
                 .map(|l| match l {
                     matchers::IntLane::Value(v) => {
-                        if bits == 1 { *v != 0 } else { *v >> (bits - 1) & 1 == 1 }
+                        if bits == 1 {
+                            *v != 0
+                        } else {
+                            *v >> (bits - 1) & 1 == 1
+                        }
                     }
                     _ => false,
                 })
@@ -63,7 +75,9 @@ impl Selector<'_> {
         }
         let parts = matchers::data_inputs(self.cx, add);
         for (x, c) in [(parts[0], parts[1]), (parts[1], parts[0])] {
-            if !matchers::matches(self.cx, c, &[GenericOp::Constant]) || matchers::is_zeroinitializer(self.cx, c) {
+            if !matchers::matches(self.cx, c, &[GenericOp::Constant])
+                || matchers::is_zeroinitializer(self.cx, c)
+            {
                 continue;
             }
             let width = match matchers::value_type(self.cx, c) {
@@ -73,11 +87,17 @@ impl Selector<'_> {
                 },
                 _ => continue,
             };
-            let Some(lanes) = matchers::int_lanes(self.cx, c) else { continue };
+            let Some(lanes) = matchers::int_lanes(self.cx, c) else {
+                continue;
+            };
             let mut distinct = lanes.clone();
             distinct.dedup();
             if let [matchers::IntLane::Value(v)] = distinct.as_slice() {
-                let signed = if *v >> (width - 1) & 1 == 1 { *v as i128 - (1i128 << width) } else { *v as i128 };
+                let signed = if *v >> (width - 1) & 1 == 1 {
+                    *v as i128 - (1i128 << width)
+                } else {
+                    *v as i128
+                };
                 return Some((x, signed));
             }
         }
@@ -92,7 +112,10 @@ impl Selector<'_> {
         while matchers::matches(self.cx, base, &[GenericOp::PtrAdd]) {
             let add = matchers::defining_op(self.cx, base).expect("a ptr_add");
             let parts = matchers::data_inputs(self.cx, add);
-            let Some(constant) = matchers::int_constant(self.cx, parts[1]).and_then(|c| c.to_i64()) else { break };
+            let Some(constant) = matchers::int_constant(self.cx, parts[1]).and_then(|c| c.to_i64())
+            else {
+                break;
+            };
             base = parts[0];
             offset += constant;
         }
@@ -105,10 +128,18 @@ impl Selector<'_> {
             if offset == 0 {
                 return Ok(None);
             }
-            return Ok(Some(AddressMatch { address: Some(ConstantAddress::offset(offset)), base: None, index: None, scale: 0, segment: None }));
+            return Ok(Some(AddressMatch {
+                address: Some(ConstantAddress::offset(offset)),
+                base: None,
+                index: None,
+                scale: 0,
+                segment: None,
+            }));
         }
         let found = self.match_address(base, 64, false, true)?;
-        let plain = found.address.as_ref().is_none_or(|a| a.target == AddressTarget::None && a.relocation == Relocation::Absolute);
+        let plain = found.address.as_ref().is_none_or(|a| {
+            a.target == AddressTarget::None && a.relocation == Relocation::Absolute
+        });
         if found.index.is_none() && found.segment.is_none() && found.base.is_some() && plain {
             offset += found.address.as_ref().map_or(0, |a| a.offset);
             return Ok(Some(AddressMatch {
@@ -119,10 +150,21 @@ impl Selector<'_> {
                 segment: None,
             }));
         }
-        Ok(Some(AddressMatch { address: Some(ConstantAddress::offset(offset)), base: Some(base), index: None, scale: 0, segment: None }))
+        Ok(Some(AddressMatch {
+            address: Some(ConstantAddress::offset(offset)),
+            base: Some(base),
+            index: None,
+            scale: 0,
+            segment: None,
+        }))
     }
 
-    fn gather_copy(&mut self, block: crate::ir::BlockId, value: ValueId, bits: u32) -> Result<ValueId> {
+    fn gather_copy(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        bits: u32,
+    ) -> Result<ValueId> {
         let opcode = if bits == 256 { VMOVAPSYrr } else { MOVAPSrr };
         self.register_move(block, opcode, value)
     }
@@ -130,7 +172,9 @@ impl Selector<'_> {
     /// The state and value of `gather`.
     pub(super) fn select_gather(&mut self, gather: OperationId) -> Result<(Selected, ValueId)> {
         let result = matchers::result_value(self.cx, gather);
-        if let (Some(&state), Some(&value)) = (self.state_map.get(&gather), self.value_map.get(&result)) {
+        if let (Some(&state), Some(&value)) =
+            (self.state_map.get(&gather), self.value_map.get(&result))
+        {
             return Ok((state, value));
         }
         if !self.policy.features.contains(FeatureAVX2) {
@@ -140,8 +184,17 @@ impl Selector<'_> {
         let (base, mut index, mask, passthru) = (inputs[0], inputs[1], inputs[2], inputs[3]);
         let ty = matchers::value_type(self.cx, result);
         let index_type = matchers::value_type(self.cx, index);
-        let (LlvmType::Vector { count: lanes, element, .. }, LlvmType::Vector { element: index_element, .. }) =
-            (&ty, &index_type)
+        let (
+            LlvmType::Vector {
+                count: lanes,
+                element,
+                ..
+            },
+            LlvmType::Vector {
+                element: index_element,
+                ..
+            },
+        ) = (&ty, &index_type)
         else {
             return Err("a gather of non-vectors".into());
         };
@@ -153,11 +206,18 @@ impl Selector<'_> {
             LlvmType::Pointer { .. } => (64, false),
             other => return Err(format!("Unsupported gather element {other:?}")),
         };
-        let LlvmType::Integer(index_bits) = **index_element else { return Err("a gather with non-integer indices".into()) };
+        let LlvmType::Integer(index_bits) = **index_element else {
+            return Err("a gather with non-integer indices".into());
+        };
         let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
         let precision = if lane_bits == 64 { "PD" } else { "PS" };
         let name = if floating {
-            format!("VGATHER{}{}{}rm", if index_bits == 32 { "D" } else { "Q" }, precision, if ymm { "Y" } else { "" })
+            format!(
+                "VGATHER{}{}{}rm",
+                if index_bits == 32 { "D" } else { "Q" },
+                precision,
+                if ymm { "Y" } else { "" }
+            )
         } else {
             format!(
                 "VPGATHER{}{}{}rm",
@@ -200,7 +260,13 @@ impl Selector<'_> {
             if (-(1i64 << 31)..1i64 << 31).contains(&(displacement + offset)) {
                 displacement += offset;
             } else {
-                base_match = Some(super::address::AddressMatch { address: None, base: Some(base), index: None, scale: 0, segment: None });
+                base_match = Some(super::address::AddressMatch {
+                    address: None,
+                    base: Some(base),
+                    index: None,
+                    scale: 0,
+                    segment: None,
+                });
             }
         }
         let base_register = base_match.and_then(|m| m.base);
@@ -234,7 +300,11 @@ impl Selector<'_> {
             let mut high_bits = 0u128;
             for lane in 0..bits / lane_bits {
                 if lane >= width || ((lane as usize) < lanes && active[lane as usize]) {
-                    let lane_mask = if lane_bits == 64 { u64::MAX as u128 } else { (1u128 << lane_bits) - 1 };
+                    let lane_mask = if lane_bits == 64 {
+                        u64::MAX as u128
+                    } else {
+                        (1u128 << lane_bits) - 1
+                    };
                     let at = lane * lane_bits;
                     if at < 128 {
                         mask_bits |= lane_mask << at;
@@ -248,7 +318,8 @@ impl Selector<'_> {
             // Two dword lanes of the four a dword-index form gathers: `vmovq` clears the lanes
             // the mask does not have.
             let input = self.vector_input(mask);
-            let clear = self.build(MachineBuilder::new(VMOVZPQILo2PQIrr, block).reg("src", input))?;
+            let clear =
+                self.build(MachineBuilder::new(VMOVZPQILo2PQIrr, block).reg("src", input))?;
             Some(clear.result("dst"))
         } else if mask == index || mask == passthru {
             Some(self.gather_copy(block, mask, bits)?)

@@ -85,12 +85,7 @@ fn overlapping(size: u64, width: u64, max_loads: usize) -> Vec<Load> {
 /// greedy split, or overlapping loads of the widest size where those are fewer or the split takes
 /// more than two. For equality overlapping loads also win a tie, as loads of one width compare
 /// without extensions.
-pub fn load_sequence(
-    size: u64,
-    sizes: &[u64],
-    policy: &MemCmpPolicy,
-    equality: bool,
-) -> Vec<Load> {
+pub fn load_sequence(size: u64, sizes: &[u64], policy: &MemCmpPolicy, equality: bool) -> Vec<Load> {
     let usable: Vec<u64> = sizes.iter().copied().filter(|&s| s <= size).collect();
     let split = greedy(size, &usable, policy.max_loads);
     if policy.allow_overlap
@@ -158,7 +153,9 @@ impl Builder {
     fn value<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
         match self.anchor {
             Some(anchor) => cx.constant_before(anchor, constant),
-            None => super::rewrite::builder::as_value(cx.context, self.block, &Arg::Const(constant)),
+            None => {
+                super::rewrite::builder::as_value(cx.context, self.block, &Arg::Const(constant))
+            }
         }
     }
 
@@ -209,7 +206,13 @@ impl Builder {
         a: ValueId,
         b: ValueId,
     ) -> ValueId {
-        self.op(cx, GenericOp::Icmp, &I1, &[a, b], Fields::new().pred(predicate))
+        self.op(
+            cx,
+            GenericOp::Icmp,
+            &I1,
+            &[a, b],
+            Fields::new().pred(predicate),
+        )
     }
 
     /// A call of a pure intrinsic, ordered after nothing.
@@ -251,13 +254,8 @@ impl Builder {
         let ty = load_type(size);
         if let Some((global, base)) = side.constant
             && let Some(data) = cx.data.as_ref()
-            && let Some(bytes) = constant_global_bytes(
-                data,
-                &cx.layout,
-                global,
-                base + i128::from(offset),
-                size,
-            )
+            && let Some(bytes) =
+                constant_global_bytes(data, &cx.layout, global, base + i128::from(offset), size)
         {
             return self.value(cx, constant_of(&ty, &bytes));
         }
@@ -266,7 +264,13 @@ impl Builder {
             let index = LlvmType::Integer(cx.layout.index_size_bits(0).unwrap_or(64) as u32);
             let amount = self.int(cx, &index, offset as i64);
             let pointer_type = cx.value_type(address);
-            address = self.op(cx, GenericOp::PtrAdd, &pointer_type, &[address, amount], Fields::new());
+            address = self.op(
+                cx,
+                GenericOp::PtrAdd,
+                &pointer_type,
+                &[address, amount],
+                Fields::new(),
+            );
         }
         let align = if offset != 0 {
             gcd(side.alignment, offset as i64)
@@ -295,10 +299,7 @@ fn constant_of(ty: &LlvmType, bytes: &[u8]) -> Const {
     match ty {
         LlvmType::Integer(_) => Const::Int(ty.clone(), BigInt::from_signed_bytes_le(bytes)),
         _ => {
-            let lanes: Vec<String> = bytes
-                .iter()
-                .map(|&b| format!("i8 {}", b as i8))
-                .collect();
+            let lanes: Vec<String> = bytes.iter().map(|&b| format!("i8 {}", b as i8)).collect();
             Const::Text(ty.clone(), format!("<{}>", lanes.join(", ")))
         }
     }
@@ -314,7 +315,15 @@ fn or_tree<X>(
     while values.len() > 1 {
         let mut paired: Vec<ValueId> = (0..values.len() - 1)
             .step_by(2)
-            .map(|i| b.op(cx, GenericOp::Or, ty, &[values[i], values[i + 1]], Fields::new()))
+            .map(|i| {
+                b.op(
+                    cx,
+                    GenericOp::Or,
+                    ty,
+                    &[values[i], values[i + 1]],
+                    Fields::new(),
+                )
+            })
             .collect();
         if values.len() % 2 == 1 {
             paired.push(*values.last().unwrap());
@@ -385,13 +394,18 @@ fn zero_comparison<X>(
         return None;
     };
     let number = cx.context.operand(operand).number;
-    if cx.context.opcode(user) != GenericOp::Icmp.id() || cx.context.operation(user).operands().len() != 2 {
+    if cx.context.opcode(user) != GenericOp::Icmp.id()
+        || cx.context.operation(user).operands().len() != 2
+    {
         return None;
     }
     let GenericProps::Compare(compare) = matchers::generic(cx.context, user) else {
         return None;
     };
-    let other = matchers::operand_value(cx.context, cx.context.operation(user).operands()[1 - number]);
+    let other = matchers::operand_value(
+        cx.context,
+        cx.context.operation(user).operands()[1 - number],
+    );
     (matches!(compare.pred, Predicate::Eq | Predicate::Ne)
         && matchers::int_constant(cx.context, other).is_some_and(|c| *c == BigInt::from(0)))
     .then_some((user, compare.pred))
@@ -498,7 +512,9 @@ fn user_predicate<X>(
     }
     let operands = cx.context.operation(user).operands();
     let constant = (operands.len() > 1)
-        .then(|| matchers::int_constant(cx.context, matchers::operand_value(cx.context, operands[1])))
+        .then(|| {
+            matchers::int_constant(cx.context, matchers::operand_value(cx.context, operands[1]))
+        })
         .flatten()
         .and_then(|c| i64::try_from(c).ok());
     let opcode = cx.context.opcode(user);
@@ -561,7 +577,9 @@ fn expand_blocks<X>(
 ) -> Result<(), String> {
     let block = cx.block_of(call);
     let (end, state) = cx.split_after(call, "endblock");
-    let result = cx.context.add_argument(end, crate::mir::Type::Llvm(I32.mir_text()));
+    let result = cx
+        .context
+        .add_argument(end, crate::mir::Type::Llvm(I32.mir_text()));
     let call_result = cx.result(call);
     cx.context.replace_uses_with(call_result, Some(result));
     let call_state = crate::mir::state::state_result(cx.context, call);
@@ -622,14 +640,24 @@ fn expand_blocks<X>(
             None,
         )?;
     }
-    let first = cx.context.add_argument(selection, crate::mir::Type::Llvm(ty.mir_text()));
-    let second = cx.context.add_argument(selection, crate::mir::Type::Llvm(ty.mir_text()));
+    let first = cx
+        .context
+        .add_argument(selection, crate::mir::Type::Llvm(ty.mir_text()));
+    let second = cx
+        .context
+        .add_argument(selection, crate::mir::Type::Llvm(ty.mir_text()));
     let selection_state = cx.context.block(selection).arguments()[0];
     let b = Builder::new(selection, None, selection_state);
     let less = b.icmp(cx, Predicate::Ult, first, second);
     let minus_one = b.int(cx, &I32, -1);
     let one = b.int(cx, &I32, 1);
-    let chosen = b.op(cx, GenericOp::Select, &I32, &[less, minus_one, one], Fields::new());
+    let chosen = b.op(
+        cx,
+        GenericOp::Select,
+        &I32,
+        &[less, minus_one, one],
+        Fields::new(),
+    );
     cx.branch(selection, None, &[(end, &[selection_state, chosen])], None)?;
     cx.context.invalidate_operation(call);
     Ok(())

@@ -2,11 +2,11 @@
 //! `x86/flags.py:fold_compared_loads`), with the register/memory form pairs of
 //! `gen_tables/folds.rs`.
 
-use crate::x86::access::{operand_value};
 use crate::graph::loops::compute_loopinfo;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::operand_value;
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint};
 use crate::x86::extension::{memory_property, opcode_of};
 use crate::x86::gen_tables::folds::{FOLD_COMPARISON, RELOAD_FOLDS};
@@ -24,7 +24,10 @@ fn reload_folds() -> &'static HashMap<(Opcode, &'static str), (Opcode, Renames)>
         RELOAD_FOLDS
             .iter()
             .filter_map(|&(register, operand, memory, renames)| {
-                Some(((Opcode::by_name(register)?, operand), (Opcode::by_name(memory)?, renames.to_vec())))
+                Some((
+                    (Opcode::by_name(register)?, operand),
+                    (Opcode::by_name(memory)?, renames.to_vec()),
+                ))
             })
             .collect()
     })
@@ -47,14 +50,25 @@ fn named_registers(opcode: Opcode) -> Vec<(&'static str, usize)> {
         .operands()
         .iter()
         .filter_map(|spec| match *spec {
-            OperandSpec::ReadRegister { name, operand, .. } if !name.is_empty() => Some((name, usize::from(operand))),
+            OperandSpec::ReadRegister { name, operand, .. } if !name.is_empty() => {
+                Some((name, usize::from(operand)))
+            }
             _ => None,
         })
         .collect()
 }
 
-fn operand_class(cx: &Context, operation: OperationId, number: usize) -> Option<crate::mir::ClassConstraint> {
-    match cx.operation(operation).properties::<OperationProperties>()?.operand_constraints.get(number)? {
+fn operand_class(
+    cx: &Context,
+    operation: OperationId,
+    number: usize,
+) -> Option<crate::mir::ClassConstraint> {
+    match cx
+        .operation(operation)
+        .properties::<OperationProperties>()?
+        .operand_constraints
+        .get(number)?
+    {
         Some(Type::Class(class)) => Some(*class),
         _ => None,
     }
@@ -71,7 +85,10 @@ fn fold_operand(
 ) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
     let registers = named_registers(opcode);
-    let folded = registers.iter().find(|&&(_, at)| at == index).map(|&(name, _)| name);
+    let folded = registers
+        .iter()
+        .find(|&&(_, at)| at == index)
+        .map(|&(name, _)| name);
     let value = operand_value(cx, operation, index);
     let repeated = cx
         .operation(operation)
@@ -122,7 +139,11 @@ fn fold_operand(
         if self_test.is_some() {
             builder = builder.value(field.name, PropValue::Int(0));
         } else if let Some(position) = old_layout.iter().position(|f| f.name == field.name) {
-            let value = cx.operation(operation).properties::<OperationProperties>()?.machine[position].clone();
+            let value = cx
+                .operation(operation)
+                .properties::<OperationProperties>()?
+                .machine[position]
+                .clone();
             builder = builder.value(field.name, value);
         }
     }
@@ -133,7 +154,10 @@ fn fold_operand(
         match *spec {
             OperandSpec::ReadState { .. } => builder = builder.state(Input::Now(state)),
             OperandSpec::ReadRegister { name, operand, .. } => {
-                let source_name = renames.iter().find(|(from, _)| *from == name).map_or(name, |&(_, to)| to);
+                let source_name = renames
+                    .iter()
+                    .find(|(from, _)| *from == name)
+                    .map_or(name, |&(_, to)| to);
                 let &(_, source) = registers.iter().find(|&&(n, _)| n == source_name)?;
                 builder = builder.reg(name, Input::Now(operand_value(cx, operation, source)));
                 moved_low_half.push((source, usize::from(operand)));
@@ -142,7 +166,11 @@ fn fold_operand(
             OperandSpec::Address { name, .. } => {
                 builder = builder.address(
                     name,
-                    Address { constant: Some(address.clone()), scale: 1, ..Address::default() },
+                    Address {
+                        constant: Some(address.clone()),
+                        scale: 1,
+                        ..Address::default()
+                    },
                 );
             }
             _ => {}
@@ -213,8 +241,15 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
             }
         }
         if let Some(PropValue::Clobbers(mask)) = opcode_of(cx, operation).and_then(|opcode| {
-            let position = opcode.info().properties().iter().position(|f| f.name == "clobbers")?;
-            cx.operation(operation).properties::<OperationProperties>()?.machine.get(position)
+            let position = opcode
+                .info()
+                .properties()
+                .iter()
+                .position(|f| f.name == "clobbers")?;
+            cx.operation(operation)
+                .properties::<OperationProperties>()?
+                .machine
+                .get(position)
         }) {
             units.insert(mask);
         }
@@ -242,32 +277,56 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
             current = loops.loops[id.0].parent;
         }
     }
-    loops.order.iter().copied().filter(|b| affected.contains(&loops.node_to_loop[b])).collect()
+    loops
+        .order
+        .iter()
+        .copied()
+        .filter(|b| affected.contains(&loops.node_to_loop[b]))
+        .collect()
 }
 
 /// Direct folds, one reader per block, without widening the pool read.
-fn scalar_pool_users(cx: &Context, result: ValueId, width: i16) -> Option<Vec<crate::ir::OperandId>> {
+fn scalar_pool_users(
+    cx: &Context,
+    result: ValueId,
+    width: i16,
+) -> Option<Vec<crate::ir::OperandId>> {
     let mut users = Vec::new();
     let mut blocks: HashSet<BlockId> = HashSet::new();
     for &use_ in cx.value(result).uses() {
-        let OperandOwner::Operation(user) = cx.operand(use_).owner else { return None };
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            return None;
+        };
         let opcode = opcode_of(cx, user)?;
         let user_block = cx.operation(user).block?;
         if cx.has_trait(user, &Trait::Unscheduled)
             || blocks.contains(&user_block)
-            || cx.operation(user).operands().iter().filter(|&&o| cx.operand(o).value == Some(result)).count() != 1
+            || cx
+                .operation(user)
+                .operands()
+                .iter()
+                .filter(|&&o| cx.operand(o).value == Some(result))
+                .count()
+                != 1
         {
             return None;
         }
         let number = cx.operand(use_).number;
-        let register = named_registers(opcode).into_iter().find(|&(_, at)| at == number).map(|(name, _)| name);
+        let register = named_registers(opcode)
+            .into_iter()
+            .find(|&(_, at)| at == number)
+            .map(|(name, _)| name);
         let entry = register.and_then(|name| reload_folds().get(&(opcode, name)));
         let class = operand_class(cx, user, number);
         let (memory, _) = entry?;
         let class = class?;
         if class.outer.is_some()
             || class.subregister.is_some()
-            || memory.info().operands().iter().any(|s| matches!(s, OperandSpec::Address { bits, .. } if *bits != width))
+            || memory
+                .info()
+                .operands()
+                .iter()
+                .any(|s| matches!(s, OperandSpec::Address { bits, .. } if *bits != width))
         {
             return None;
         }
@@ -287,7 +346,9 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
             if !cx.operation_exists(load) {
                 continue;
             }
-            let Some(opcode) = opcode_of(cx, load) else { continue };
+            let Some(opcode) = opcode_of(cx, load) else {
+                continue;
+            };
             let scalar = is_scalar_pool_load(opcode);
             if (!is_pool_load(opcode) && !scalar) || cx.operation(load).operands().len() != 1 {
                 continue;
@@ -296,9 +357,16 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
             if !is_arbitrary(cx, state) {
                 continue;
             }
-            let Some(address) = memory_property(cx, load, "src").cloned() else { continue };
-            let Some(constant) = address.address.clone() else { continue };
-            if constant.relocation != Relocation::RipRel || address.base != -1 || address.index != -1 {
+            let Some(address) = memory_property(cx, load, "src").cloned() else {
+                continue;
+            };
+            let Some(constant) = address.address.clone() else {
+                continue;
+            };
+            if constant.relocation != Relocation::RipRel
+                || address.base != -1
+                || address.index != -1
+            {
                 continue;
             }
             let width = opcode
@@ -315,16 +383,27 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
                 .operands()
                 .iter()
                 .find_map(|s| match s {
-                    OperandSpec::WriteRegister { name: "dst", result, .. } => Some(usize::from(*result)),
+                    OperandSpec::WriteRegister {
+                        name: "dst",
+                        result,
+                        ..
+                    } => Some(usize::from(*result)),
                     _ => None,
                 })
                 .expect("a destination");
             let result = cx.operation(load).results()[dst];
-            if cx.operation(load).results().iter().any(|&r| r != result && !cx.value(r).uses().is_empty()) {
+            if cx
+                .operation(load)
+                .results()
+                .iter()
+                .any(|&r| r != result && !cx.value(r).uses().is_empty())
+            {
                 continue;
             }
             if scalar {
-                let Some(uses) = scalar_pool_users(cx, result, width) else { continue };
+                let Some(uses) = scalar_pool_users(cx, result, width) else {
+                    continue;
+                };
                 let single_here = uses.len() == 1
                     && matches!(cx.operand(uses[0]).owner, OperandOwner::Operation(o) if cx.operation(o).block == Some(block));
                 if !single_here {
@@ -340,15 +419,23 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
                     }
                 }
                 for use_ in uses {
-                    let OperandOwner::Operation(user) = cx.operand(use_).owner else { continue };
+                    let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+                        continue;
+                    };
                     let number = cx.operand(use_).number;
                     fold_operand(cx, user, number, &constant, state).expect("a fold");
                 }
             } else {
-                let [use_] = cx.value(result).uses() else { continue };
+                let [use_] = cx.value(result).uses() else {
+                    continue;
+                };
                 let use_ = *use_;
-                let OperandOwner::Operation(user) = cx.operand(use_).owner else { continue };
-                if cx.operation(user).block != Some(block) || cx.has_trait(user, &Trait::Unscheduled) {
+                let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+                    continue;
+                };
+                if cx.operation(user).block != Some(block)
+                    || cx.has_trait(user, &Trait::Unscheduled)
+                {
                     continue;
                 }
                 let number = cx.operand(use_).number;
@@ -372,7 +459,9 @@ fn depends_on_operation(cx: &Context, values: &[ValueId], operation: OperationId
     let mut seen: HashSet<OperationId> = HashSet::new();
     let mut work: Vec<ValueId> = values.to_vec();
     while let Some(value) = work.pop() {
-        let crate::ir::ValueProducer::Operation(owner) = cx.value(value).owner else { continue };
+        let crate::ir::ValueProducer::Operation(owner) = cx.value(value).owner else {
+            continue;
+        };
         if cx.operation(owner).block != block {
             continue;
         }
@@ -382,43 +471,70 @@ fn depends_on_operation(cx: &Context, values: &[ValueId], operation: OperationId
         if !seen.insert(owner) {
             continue;
         }
-        work.extend(cx.operation(owner).operands().iter().filter_map(|&o| cx.operand(o).value));
+        work.extend(
+            cx.operation(owner)
+                .operands()
+                .iter()
+                .filter_map(|&o| cx.operand(o).value),
+        );
     }
     false
 }
 
 fn spec_operand(opcode: Opcode, name: &str) -> Option<OperandSpec> {
-    opcode.info().operands().iter().copied().find(|s| s.name() == name)
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .copied()
+        .find(|s| s.name() == name)
 }
 
 fn is_anti_dependency_state(opcode: Opcode) -> bool {
-    opcode.info().operands().iter().any(|s| matches!(s, OperandSpec::AntiDependencyState { .. }))
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .any(|s| matches!(s, OperandSpec::AntiDependencyState { .. }))
 }
 
 fn fold_compared_load(cx: &mut Context, compare: OperationId) -> bool {
-    let Some(opcode) = opcode_of(cx, compare) else { return false };
+    let Some(opcode) = opcode_of(cx, compare) else {
+        return false;
+    };
     if cx.has_trait(compare, &Trait::Unscheduled) || cx.operation(compare).results().len() != 1 {
         return false;
     }
     for memory_left in [true, false] {
-        let Some(OperandSpec::ReadRegister { operand, constraint, .. }) =
-            spec_operand(opcode, if memory_left { "src1" } else { "src2" })
+        let Some(OperandSpec::ReadRegister {
+            operand,
+            constraint,
+            ..
+        }) = spec_operand(opcode, if memory_left { "src1" } else { "src2" })
         else {
             continue;
         };
         let number = usize::from(operand);
         let value = operand_value(cx, compare, number);
-        let crate::ir::ValueProducer::Operation(load) = cx.value(value).owner else { continue };
+        let crate::ir::ValueProducer::Operation(load) = cx.value(value).owner else {
+            continue;
+        };
         if cx.operation(load).block != cx.operation(compare).block {
             continue;
         }
-        let Some(load_opcode) = opcode_of(cx, load) else { continue };
+        let Some(load_opcode) = opcode_of(cx, load) else {
+            continue;
+        };
         let Some(&(_, _, _, memory)) = FOLD_COMPARISON.iter().find(|&&(l, c, left, _)| {
-            Opcode::by_name(l) == Some(load_opcode) && Opcode::by_name(c) == Some(opcode) && left == memory_left
+            Opcode::by_name(l) == Some(load_opcode)
+                && Opcode::by_name(c) == Some(opcode)
+                && left == memory_left
         }) else {
             continue;
         };
-        let Some(memory) = Opcode::by_name(memory) else { continue };
+        let Some(memory) = Opcode::by_name(memory) else {
+            continue;
+        };
         if cx.has_trait(load, &Trait::Unscheduled)
             || cx.operation(load).results().len() != 2
             || !is_anti_dependency_state(load_opcode)
@@ -439,9 +555,16 @@ fn fold_compared_load(cx: &mut Context, compare: OperationId) -> bool {
         if value != loaded || cx.value(loaded).uses().len() != 1 {
             continue;
         }
-        let Type::Class(default) = operand_constraint(constraint) else { continue };
-        let Some(actual) = operand_class(cx, compare, number) else { continue };
-        if !(actual.class == default.class && actual.subregister == default.subregister && actual.outer.is_none()) {
+        let Type::Class(default) = operand_constraint(constraint) else {
+            continue;
+        };
+        let Some(actual) = operand_class(cx, compare, number) else {
+            continue;
+        };
+        if !(actual.class == default.class
+            && actual.subregister == default.subregister
+            && actual.outer.is_none())
+        {
             continue;
         }
         let others: Vec<ValueId> = (0..cx.operation(compare).operands().len())
@@ -466,7 +589,9 @@ fn replace_with_memory_comparison(
     others: &[ValueId],
 ) {
     let load_opcode = opcode_of(cx, load).expect("a load");
-    let address = memory_property(cx, load, "src").expect("an address").clone();
+    let address = memory_property(cx, load, "src")
+        .expect("an address")
+        .clone();
     let state = operand_value(cx, load, 0);
     let operand = |n: i32| (n >= 0).then(|| Input::Now(operand_value(cx, load, n as usize)));
     let frame = {
@@ -484,13 +609,18 @@ fn replace_with_memory_comparison(
         .operands()
         .iter()
         .any(|s| matches!(s, OperandSpec::Immediate { name: "src2", .. }));
-    let mut builder = MachineBuilder::new(memory, block).before(compare).state(Input::Now(state));
+    let mut builder = MachineBuilder::new(memory, block)
+        .before(compare)
+        .state(Input::Now(state));
     if memory_is_immediate {
         if let Some(value) = immediate {
             builder = builder.value("src2", value);
         }
     } else {
-        builder = builder.reg(if memory_left { "src2" } else { "src1" }, Input::Now(others[0]));
+        builder = builder.reg(
+            if memory_left { "src2" } else { "src1" },
+            Input::Now(others[0]),
+        );
     }
     builder = builder.address(
         if memory_left { "src1" } else { "src2" },
@@ -526,7 +656,10 @@ fn replace_with_memory_comparison(
 
 /// Read memory in the integer CMP or TEST that is the only reader of a load in its block.
 pub fn fold_compared_loads(cx: &mut Context, function: &MIFunction) {
-    let folding: HashSet<Opcode> = FOLD_COMPARISON.iter().filter_map(|&(_, c, _, _)| Opcode::by_name(c)).collect();
+    let folding: HashSet<Opcode> = FOLD_COMPARISON
+        .iter()
+        .filter_map(|&(_, c, _, _)| Opcode::by_name(c))
+        .collect();
     for block in function.blocks(cx).to_vec() {
         for operation in cx.block(block).operations().to_vec() {
             if cx.operation_exists(operation)

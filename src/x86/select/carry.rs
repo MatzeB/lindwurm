@@ -15,14 +15,24 @@ use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 
 fn is_carry_operation(cx: &crate::mir::Context, operation: OperationId) -> bool {
-    matches!(GenericOp::from_id(cx.opcode(operation)), Some(GenericOp::AddCarry | GenericOp::SubBorrow))
+    matches!(
+        GenericOp::from_id(cx.opcode(operation)),
+        Some(GenericOp::AddCarry | GenericOp::SubBorrow)
+    )
 }
 
 impl Selector<'_> {
     /// The link whose carry out `link` takes in CF, if it can.
     fn chained_carry(&self, carry: ValueId, link: OperationId) -> Option<OperationId> {
-        let ValueProducer::Operation(producer) = self.cx.value(carry).owner else { return None };
-        let number = self.cx.operation(producer).results().iter().position(|&r| r == carry);
+        let ValueProducer::Operation(producer) = self.cx.value(carry).owner else {
+            return None;
+        };
+        let number = self
+            .cx
+            .operation(producer)
+            .results()
+            .iter()
+            .position(|&r| r == carry);
         (is_carry_operation(self.cx, producer)
             && number == Some(1)
             && self.cx.operation(producer).block == self.cx.operation(link).block
@@ -32,7 +42,8 @@ impl Selector<'_> {
 
     /// The EFLAGS whose CF holds the carry into `link`, or none for none.
     fn carry_in(&mut self, link: OperationId, carry: ValueId) -> Result<Option<ValueId>> {
-        if matchers::int_constant(self.cx, carry).is_some_and(|c| *c == num_bigint::BigInt::from(0)) {
+        if matchers::int_constant(self.cx, carry).is_some_and(|c| *c == num_bigint::BigInt::from(0))
+        {
             return Ok(None);
         }
         if let Some(producer) = self.chained_carry(carry, link) {
@@ -40,7 +51,11 @@ impl Selector<'_> {
         }
         let block = self.parent(link);
         let input = self.input_of(carry);
-        let test = self.build(MachineBuilder::new(BT32ri8, block).reg("src1", input).imm("src2", 0))?;
+        let test = self.build(
+            MachineBuilder::new(BT32ri8, block)
+                .reg("src1", input)
+                .imm("src2", 0),
+        )?;
         Ok(Some(test.result("eflags")))
     }
 
@@ -99,7 +114,10 @@ impl Selector<'_> {
         }
         let built = self.build(builder)?;
         if let Some((load, _)) = matched {
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
         }
         let selected = (built.result("dst"), built.result("eflags"));
         self.carry_links.insert(link, selected);
@@ -111,12 +129,18 @@ impl Selector<'_> {
     /// A result of a carry chain link: its sum or difference, or its carry out as 0 or 1, for a
     /// reader other than the next link.
     pub(super) fn select_carry_value(&mut self, value: ValueId) -> Result<Selected> {
-        let ValueProducer::Operation(link) = self.cx.value(value).owner else { return Err("not a link".into()) };
+        let ValueProducer::Operation(link) = self.cx.value(value).owner else {
+            return Err("not a link".into());
+        };
         let (result, flags) = self.select_link(link)?;
         if self.cx.operation(link).results()[0] == value {
             return Ok(Selected::Value(result));
         }
         let block = self.parent(link);
-        Ok(Selected::Value(self.setcc(block, flags, CondCode::BELOW)?))
+        Ok(Selected::Value(self.setcc(
+            block,
+            flags,
+            CondCode::BELOW,
+        )?))
     }
 }

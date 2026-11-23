@@ -30,7 +30,10 @@ pub fn fcmp_condition(predicate: Predicate) -> Option<CondCode> {
 }
 
 pub(super) fn swapped(predicate: Predicate) -> bool {
-    matches!(predicate, Predicate::Olt | Predicate::Ole | Predicate::Ugt | Predicate::Uge)
+    matches!(
+        predicate,
+        Predicate::Olt | Predicate::Ole | Predicate::Ugt | Predicate::Uge
+    )
 }
 
 /// A condition with the parity flag as a test of the other flags, a test of the parity flag, and
@@ -61,11 +64,15 @@ impl Selector<'_> {
 
     /// Whether `value` is a floating-point constant known not to be a NaN.
     fn known_not_nan(&self, value: ValueId) -> Result<bool> {
-        let Some(constant) = matchers::defining_op(self.cx, value) else { return Ok(false) };
+        let Some(constant) = matchers::defining_op(self.cx, value) else {
+            return Ok(false);
+        };
         if GenericOp::from_id(self.cx.opcode(constant)) != Some(GenericOp::Fconst) {
             return Ok(false);
         }
-        let GenericProps::FConst(c) = matchers::generic(self.cx, constant) else { return Ok(false) };
+        let GenericProps::FConst(c) = matchers::generic(self.cx, constant) else {
+            return Ok(false);
+        };
         let text = c.text.to_ascii_lowercase();
         if text.contains("nan") {
             return Ok(false);
@@ -83,7 +90,11 @@ impl Selector<'_> {
         let width = match matchers::value_type(self.cx, lhs) {
             LlvmType::Float => 32,
             LlvmType::Double => 64,
-            other => return Err(format!("Unsupported floating-point comparison of {other:?}")),
+            other => {
+                return Err(format!(
+                    "Unsupported floating-point comparison of {other:?}"
+                ));
+            }
         };
         let block = self.parent(fcmp);
         let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else {
@@ -106,21 +117,36 @@ impl Selector<'_> {
             std::mem::swap(&mut lhs, &mut rhs);
         }
         // A self-compare needs one register value, never a second memory access.
-        let memory = if lhs == rhs { None } else { self.match_load_address_operand(rhs, &Fold::default())? };
+        let memory = if lhs == rhs {
+            None
+        } else {
+            self.match_load_address_operand(rhs, &Fold::default())?
+        };
         if let Some((load, address)) = memory {
             // Only the second operand can be in memory, and the predicate fixes which one that is.
             let opcode = if width == 32 { UCOMISSrm } else { UCOMISDrm };
             let state = self.state_input(load);
             let first = self.input_of(lhs);
-            let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", first);
+            let builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src1", first);
             let builder = self.with_address(builder, "src2", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             return Ok(built.result("eflags"));
         }
         let opcode = if width == 32 { UCOMISSrr } else { UCOMISDrr };
         let (first, second) = (self.input_of(lhs), self.input_of(rhs));
-        Ok(self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second))?.result("eflags"))
+        Ok(self
+            .build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", first)
+                    .reg("src2", second),
+            )?
+            .result("eflags"))
     }
 
     /// The condition and flags of a floating-point comparison used by a branch or a move.
@@ -135,21 +161,30 @@ impl Selector<'_> {
     /// Whether `fcmp` compares x87 values or has a constant predicate: the generic condition path
     /// does not take it.
     pub fn fcmp_uses_flags(&self, fcmp: OperationId) -> bool {
-        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp) else { return false };
+        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp) else {
+            return false;
+        };
         let operand = matchers::data_inputs(self.cx, fcmp)[0];
-        fcmp_condition(props.pred).is_some() && matchers::value_type(self.cx, operand) != LlvmType::X86Fp80
+        fcmp_condition(props.pred).is_some()
+            && matchers::value_type(self.cx, operand) != LlvmType::X86Fp80
     }
 
     /// Whether `value` is an `fconst` of positive zero (all zero bits).
     fn positive_zero(&self, value: ValueId) -> bool {
-        let Some(constant) = matchers::defining_op(self.cx, value) else { return false };
+        let Some(constant) = matchers::defining_op(self.cx, value) else {
+            return false;
+        };
         if GenericOp::from_id(self.cx.opcode(constant)) != Some(GenericOp::Fconst) {
             return false;
         }
-        let GenericProps::FConst(c) = matchers::generic(self.cx, constant) else { return false };
+        let GenericProps::FConst(c) = matchers::generic(self.cx, constant) else {
+            return false;
+        };
         let text = c.text.trim();
         text.strip_prefix("0x").is_some_and(|rest| {
-            rest.split(['p', 'P']).next().is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
+            rest.split(['p', 'P'])
+                .next()
+                .is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
         })
     }
 
@@ -162,16 +197,26 @@ impl Selector<'_> {
         let inputs = matchers::data_inputs(self.cx, select);
         let (compare, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
         if !matchers::matches(self.cx, compare, &[GenericOp::Fcmp])
-            || matchers::value_type(self.cx, matchers::input_value(self.cx, compare, 0)) != result_type
+            || matchers::value_type(self.cx, matchers::input_value(self.cx, compare, 0))
+                != result_type
         {
             return Ok(None);
         }
         let fcmp = matchers::defining_op(self.cx, compare).expect("a comparison");
-        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else { return Ok(None) };
+        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else {
+            return Ok(None);
+        };
         let single = result_type == LlvmType::Float;
         if matches!(props.pred, P::FcmpTrue | P::FcmpFalse) {
-            let chosen = if props.pred == P::FcmpTrue { true_value } else { false_value };
-            return Ok(Some(Selected::Value(self.select_value_now(chosen)?.ok_or("cannot select the arm")?)));
+            let chosen = if props.pred == P::FcmpTrue {
+                true_value
+            } else {
+                false_value
+            };
+            return Ok(Some(Selected::Value(
+                self.select_value_now(chosen)?
+                    .ok_or("cannot select the arm")?,
+            )));
         }
         let block = self.parent(select);
         // Min/max: normalize the comparison to compare the true arm against the false arm.
@@ -206,13 +251,24 @@ impl Selector<'_> {
                     (false, true) => MINSDrr,
                     (false, false) => MAXSDrr,
                 };
-                let a = self.select_value_now(first)?.ok_or("cannot select an arm")?;
-                let b = self.select_value_now(second)?.ok_or("cannot select an arm")?;
-                let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(a)).reg("src2", Input::Now(b)))?;
+                let a = self
+                    .select_value_now(first)?
+                    .ok_or("cannot select an arm")?;
+                let b = self
+                    .select_value_now(second)?
+                    .ok_or("cannot select an arm")?;
+                let built = self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", Input::Now(a))
+                        .reg("src2", Input::Now(b)),
+                )?;
                 return Ok(Some(Selected::Value(built.result("dst"))));
             }
         }
-        let avx = self.policy.features.contains(crate::x86::features::FeatureAVX);
+        let avx = self
+            .policy
+            .features
+            .contains(crate::x86::features::FeatureAVX);
         let (code, swap) = match props.pred {
             P::Oeq => (0, false),
             P::Olt => (1, false),
@@ -234,29 +290,59 @@ impl Selector<'_> {
             return Ok(None);
         }
         let compared = matchers::data_inputs(self.cx, fcmp);
-        let (lhs, rhs) = if swap { (compared[1], compared[0]) } else { (compared[0], compared[1]) };
+        let (lhs, rhs) = if swap {
+            (compared[1], compared[0])
+        } else {
+            (compared[0], compared[1])
+        };
         // Legacy forms here; select_vex removes ties and chooses VEX forms.
         let opcode = if single { CMPSSrri } else { CMPSDrri };
         let (a, b) = (
-            self.select_value_now(lhs)?.ok_or("cannot select a compared value")?,
-            self.select_value_now(rhs)?.ok_or("cannot select a compared value")?,
+            self.select_value_now(lhs)?
+                .ok_or("cannot select a compared value")?,
+            self.select_value_now(rhs)?
+                .ok_or("cannot select a compared value")?,
         );
-        let mask = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(a)).reg("src2", Input::Now(b)).imm("cc", code))?;
+        let mask = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", Input::Now(a))
+                .reg("src2", Input::Now(b))
+                .imm("cc", code),
+        )?;
         let mask = mask.result("dst");
         // Positive zero is all zero bits; negative zero must take the full path.
         if self.positive_zero(false_value) {
-            let t = self.select_value_now(true_value)?.ok_or("cannot select an arm")?;
-            let built = self.build(MachineBuilder::new(ANDPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(t)))?;
+            let t = self
+                .select_value_now(true_value)?
+                .ok_or("cannot select an arm")?;
+            let built = self.build(
+                MachineBuilder::new(ANDPSrr, block)
+                    .reg("src1", Input::Now(mask))
+                    .reg("src2", Input::Now(t)),
+            )?;
             return Ok(Some(Selected::Value(built.result("dst"))));
         }
         if self.positive_zero(true_value) {
-            let f = self.select_value_now(false_value)?.ok_or("cannot select an arm")?;
-            let built = self.build(MachineBuilder::new(ANDNPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(f)))?;
+            let f = self
+                .select_value_now(false_value)?
+                .ok_or("cannot select an arm")?;
+            let built = self.build(
+                MachineBuilder::new(ANDNPSrr, block)
+                    .reg("src1", Input::Now(mask))
+                    .reg("src2", Input::Now(f)),
+            )?;
             return Ok(Some(Selected::Value(built.result("dst"))));
         }
-        let first = self.select_value_now(false_value)?.ok_or("cannot select an arm")?;
-        let second = self.select_value_now(true_value)?.ok_or("cannot select an arm")?;
-        let sse41 = self.policy.features.contains(crate::x86::features::FeatureSSE41);
+        let first = self
+            .select_value_now(false_value)?
+            .ok_or("cannot select an arm")?;
+        let second = self
+            .select_value_now(true_value)?
+            .ok_or("cannot select an arm")?;
+        let sse41 = self
+            .policy
+            .features
+            .contains(crate::x86::features::FeatureSSE41);
         if avx || sse41 {
             let built = if avx {
                 let opcode = if single { VBLENDVPSrrr } else { VBLENDVPDrrr };
@@ -277,8 +363,16 @@ impl Selector<'_> {
             };
             return Ok(Some(Selected::Value(built.result("dst"))));
         }
-        let selected = self.build(MachineBuilder::new(ANDPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(second)))?;
-        let otherwise = self.build(MachineBuilder::new(ANDNPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(first)))?;
+        let selected = self.build(
+            MachineBuilder::new(ANDPSrr, block)
+                .reg("src1", Input::Now(mask))
+                .reg("src2", Input::Now(second)),
+        )?;
+        let otherwise = self.build(
+            MachineBuilder::new(ANDNPSrr, block)
+                .reg("src1", Input::Now(mask))
+                .reg("src2", Input::Now(first)),
+        )?;
         let built = self.build(
             MachineBuilder::new(ORPSrr, block)
                 .reg("src1", Input::Now(selected.result("dst")))
@@ -297,7 +391,9 @@ impl Selector<'_> {
         };
         if matches!(props.pred, Predicate::FcmpFalse | Predicate::FcmpTrue) {
             let value = i128::from(props.pred == Predicate::FcmpTrue);
-            return Ok(Selected::Value(self.int_constant(&num_bigint::BigInt::from(value), 32)?));
+            return Ok(Selected::Value(
+                self.int_constant(&num_bigint::BigInt::from(value), 32)?,
+            ));
         }
         let block = self.parent(fcmp);
         let (condition, flags) = self.fcmp_condition_flags(fcmp)?;
@@ -319,8 +415,11 @@ impl Selector<'_> {
         value: ValueId,
     ) -> Result<ValueId> {
         let (a, b) = (self.input_of(otherwise), self.input_of(value));
-        let builder =
-            MachineBuilder::new(opcode, block).cond("cond", condition).reg("eflags", Input::Now(flags)).reg("src1", a).reg("src2", b);
+        let builder = MachineBuilder::new(opcode, block)
+            .cond("cond", condition)
+            .reg("eflags", Input::Now(flags))
+            .reg("src1", a)
+            .reg("src2", b);
         Ok(self.build(builder)?.result("dst"))
     }
 }

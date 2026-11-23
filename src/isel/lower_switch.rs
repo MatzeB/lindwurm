@@ -128,19 +128,41 @@ fn make<X>(
     emit.operands(operands).fields(fields).emit()
 }
 
-fn cast<X>(cx: &mut RewriteContext<'_, X>, block: BlockId, value: ValueId, bits: u32) -> R<ValueId> {
+fn cast<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    value: ValueId,
+    bits: u32,
+) -> R<ValueId> {
     let LlvmType::Integer(width) = cx.value_type(value) else {
         return Err("an integer".into());
     };
     if width == bits {
         return Ok(value);
     }
-    let op = if width < bits { GenericOp::Zext } else { GenericOp::Trunc };
-    let created = make(cx, block, op, Some(&int_type(bits)), vec![Arg::Value(value)], Fields::new())?;
+    let op = if width < bits {
+        GenericOp::Zext
+    } else {
+        GenericOp::Trunc
+    };
+    let created = make(
+        cx,
+        block,
+        op,
+        Some(&int_type(bits)),
+        vec![Arg::Value(value)],
+        Fields::new(),
+    )?;
     Ok(cx.result(created))
 }
 
-fn binary<X>(cx: &mut RewriteContext<'_, X>, block: BlockId, op: GenericOp, value: ValueId, rhs: &BigInt) -> R<ValueId> {
+fn binary<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    op: GenericOp,
+    value: ValueId,
+    rhs: &BigInt,
+) -> R<ValueId> {
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer".into());
     };
@@ -164,11 +186,22 @@ fn case_value(ctx: &Switch, value: i128) -> BigInt {
     }
 }
 
-fn index_value<X>(cx: &mut RewriteContext<'_, X>, ctx: &Switch, block: BlockId, index: &Index) -> R<ValueId> {
+fn index_value<X>(
+    cx: &mut RewriteContext<'_, X>,
+    ctx: &Switch,
+    block: BlockId,
+    index: &Index,
+) -> R<ValueId> {
     if index.base == 0 {
         return Ok(ctx.selector);
     }
-    binary(cx, block, GenericOp::Sub, ctx.selector, &case_value(ctx, index.base))
+    binary(
+        cx,
+        block,
+        GenericOp::Sub,
+        ctx.selector,
+        &case_value(ctx, index.base),
+    )
 }
 
 fn same_sign(index: &Index) -> bool {
@@ -227,7 +260,13 @@ fn compare<X>(
     Ok(cx.result(created))
 }
 
-fn bit_test<X>(cx: &mut RewriteContext<'_, X>, block: BlockId, mask: &BigInt, index: ValueId, size: i128) -> R<ValueId> {
+fn bit_test<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    mask: &BigInt,
+    index: ValueId,
+    size: i128,
+) -> R<ValueId> {
     assert!(0 < size && size <= 64);
     let bits = if size <= 32 { 32 } else { 64 };
     let index = cast(cx, block, index, bits)?;
@@ -243,7 +282,11 @@ fn bit_test<X>(cx: &mut RewriteContext<'_, X>, block: BlockId, mask: &BigInt, in
 }
 
 fn state_of<X>(cx: &RewriteContext<'_, X>, ctx: &Switch, block: BlockId) -> ValueId {
-    if block == ctx.root { ctx.state } else { cx.context.block(block).arguments()[0] }
+    if block == ctx.root {
+        ctx.state
+    } else {
+        cx.context.block(block).arguments()[0]
+    }
 }
 
 fn child<X>(cx: &mut RewriteContext<'_, X>, ctx: &mut Switch) -> BlockId {
@@ -258,7 +301,9 @@ fn child<X>(cx: &mut RewriteContext<'_, X>, ctx: &mut Switch) -> BlockId {
     ctx.names.insert(name.clone());
     let blocks = cx.blocks();
     let last = *blocks.last().expect("blocks");
-    let block = cx.context.add_block(cx.function.body, name, BlockProperties::default());
+    let block = cx
+        .context
+        .add_block(cx.function.body, name, BlockProperties::default());
     cx.context.add_argument(block, Type::State);
     cx.move_block_before(block, last);
     block
@@ -275,13 +320,25 @@ fn branch<X>(
 ) -> R<(BlockId, BlockId)> {
     let yes = child(cx, ctx);
     let no = child(cx, ctx);
-    make(cx, block, GenericOp::Br, None, vec![Arg::Value(condition)], Fields::new())?;
+    make(
+        cx,
+        block,
+        GenericOp::Br,
+        None,
+        vec![Arg::Value(condition)],
+        Fields::new(),
+    )?;
     let state = state_of(cx, ctx, block);
     cx.context.add_successor(block, yes, &[state]);
     cx.context.add_successor(block, no, &[state]);
     if let Some(masses) = &ctx.masses {
-        let probabilities = probabilities_from_masses(&[masses.mass(yes_reach), masses.mass(no_reach)]);
-        set_successor_probabilities(cx.context, block, probabilities.into_iter().map(|p| p as u32).collect());
+        let probabilities =
+            probabilities_from_masses(&[masses.mass(yes_reach), masses.mass(no_reach)]);
+        set_successor_probabilities(
+            cx.context,
+            block,
+            probabilities.into_iter().map(|p| p as u32).collect(),
+        );
     }
     Ok((yes, no))
 }
@@ -321,13 +378,28 @@ fn expression<X>(
     }
     let index = cast(cx, block, index, 64)?;
     match expr {
-        ResultExpression::Affine { bits, multiplier, offset } => {
+        ResultExpression::Affine {
+            bits,
+            multiplier,
+            offset,
+        } => {
             let value = binary(cx, block, GenericOp::Mul, index, multiplier)?;
             let value = binary(cx, block, GenericOp::Add, value, offset)?;
             cast(cx, block, value, *bits)
         }
-        ResultExpression::Packed { bits, element_bits, data, .. } => {
-            let count = binary(cx, block, GenericOp::Mul, index, &BigInt::from(*element_bits))?;
+        ResultExpression::Packed {
+            bits,
+            element_bits,
+            data,
+            ..
+        } => {
+            let count = binary(
+                cx,
+                block,
+                GenericOp::Mul,
+                index,
+                &BigInt::from(*element_bits),
+            )?;
             // Packed lookups only reach shifts smaller than the packed word.
             let shifted = make(
                 cx,
@@ -338,17 +410,33 @@ fn expression<X>(
                 Fields::new(),
             )?;
             let value = cx.result(shifted);
-            let masked = binary(cx, block, GenericOp::And, value, &((BigInt::one() << *element_bits) - 1))?;
+            let masked = binary(
+                cx,
+                block,
+                GenericOp::And,
+                value,
+                &((BigInt::one() << *element_bits) - 1),
+            )?;
             cast(cx, block, masked, *bits)
         }
-        ResultExpression::Select { bits, mask, if_set, if_clear, .. } => {
+        ResultExpression::Select {
+            bits,
+            mask,
+            if_set,
+            if_clear,
+            ..
+        } => {
             let condition = bit_test(cx, block, mask, index, size)?;
             let selected = make(
                 cx,
                 block,
                 GenericOp::Select,
                 Some(&int_type(*bits)),
-                vec![Arg::Value(condition), constant(*bits, if_set), constant(*bits, if_clear)],
+                vec![
+                    Arg::Value(condition),
+                    constant(*bits, if_set),
+                    constant(*bits, if_clear),
+                ],
                 Fields::new(),
             )?;
             Ok(cx.result(selected))
@@ -360,7 +448,10 @@ fn expression<X>(
 fn transfer<X>(cx: &mut RewriteContext<'_, X>, ctx: &Switch, block: BlockId, action: &Transfer) {
     let mut values = vec![state_of(cx, ctx, block)];
     values.extend(action.incoming.iter().map(|&(_, v)| v));
-    assert_eq!(values.len(), cx.context.block(action.destination).arguments().len());
+    assert_eq!(
+        values.len(),
+        cx.context.block(action.destination).arguments().len()
+    );
     cx.context.add_successor(block, action.destination, &values);
 }
 
@@ -405,10 +496,21 @@ fn jump_table<X>(
     }
     let index = cast(cx, block, index, 64)?;
     cx.context.block_properties_mut(block).jump_table = Some(slots);
-    make(cx, block, GenericOp::JumpTable, None, vec![Arg::Value(index)], Fields::new())?;
+    make(
+        cx,
+        block,
+        GenericOp::JumpTable,
+        None,
+        vec![Arg::Value(index)],
+        Fields::new(),
+    )?;
     if ctx.masses.is_some() && masses.len() > 1 {
         let probabilities = probabilities_from_masses(&masses);
-        set_successor_probabilities(cx.context, block, probabilities.into_iter().map(|p| p as u32).collect());
+        set_successor_probabilities(
+            cx.context,
+            block,
+            probabilities.into_iter().map(|p| p as u32).collect(),
+        );
     }
     Ok(())
 }
@@ -424,7 +526,14 @@ fn materialize<X>(
     match node {
         Strategy::Action(Action::Unreachable) => {
             let state = state_of(cx, ctx, block);
-            make(cx, block, GenericOp::Unreachable, None, vec![Arg::Value(state)], Fields::new())?;
+            make(
+                cx,
+                block,
+                GenericOp::Unreachable,
+                None,
+                vec![Arg::Value(state)],
+                Fields::new(),
+            )?;
             return Ok(());
         }
         Strategy::Action(Action::Transfer(action)) => {
@@ -452,8 +561,17 @@ fn materialize<X>(
                 }
                 Test::InRange(index) => {
                     let value = index_value(cx, ctx, block, index)?;
-                    let condition = compare(cx, block, value, &BigInt::from(index.size - 1), Predicate::Ule)?;
-                    let ranges = ctx.masses.as_ref().map_or(Vec::new(), |m| m.index_range(index));
+                    let condition = compare(
+                        cx,
+                        block,
+                        value,
+                        &BigInt::from(index.size - 1),
+                        Predicate::Ule,
+                    )?;
+                    let ranges = ctx
+                        .masses
+                        .as_ref()
+                        .map_or(Vec::new(), |m| m.index_range(index));
                     let (y, n) = split(&reach, &ranges);
                     (condition, y, n)
                 }
@@ -466,15 +584,39 @@ fn materialize<X>(
         _ => {}
     }
     let (index_info, miss, range_check) = match node {
-        Strategy::JumpTable { index, miss, range_check, .. }
-        | Strategy::BitTests { index, miss, range_check, .. }
-        | Strategy::ComputeValues { index, miss, range_check, .. } => (*index, miss.clone(), *range_check),
+        Strategy::JumpTable {
+            index,
+            miss,
+            range_check,
+            ..
+        }
+        | Strategy::BitTests {
+            index,
+            miss,
+            range_check,
+            ..
+        }
+        | Strategy::ComputeValues {
+            index,
+            miss,
+            range_check,
+            ..
+        } => (*index, miss.clone(), *range_check),
         _ => unreachable!(),
     };
     let index = index_value(cx, ctx, block, &index_info)?;
     if range_check.required() {
-        let condition = compare(cx, block, index, &BigInt::from(index_info.size - 1), Predicate::Ule)?;
-        let ranges = ctx.masses.as_ref().map_or(Vec::new(), |m| m.index_range(&index_info));
+        let condition = compare(
+            cx,
+            block,
+            index,
+            &BigInt::from(index_info.size - 1),
+            Predicate::Ule,
+        )?;
+        let ranges = ctx
+            .masses
+            .as_ref()
+            .map_or(Vec::new(), |m| m.index_range(&index_info));
         let (inside, outside) = split(&reach, &ranges);
         let (hit, missed) = branch(cx, ctx, block, condition, &inside, &outside)?;
         block = hit;
@@ -485,7 +627,9 @@ fn materialize<X>(
         Strategy::JumpTable { entries, .. } => {
             return jump_table(cx, ctx, block, entries, index_info.base, index, &reach);
         }
-        Strategy::BitTests { masks, exhaustive, .. } => {
+        Strategy::BitTests {
+            masks, exhaustive, ..
+        } => {
             for (i, (mask, action)) in masks.iter().enumerate() {
                 if *exhaustive && i == masks.len() - 1 {
                     return materialize(cx, ctx, block, &Strategy::Action(action.clone()), reach);
@@ -499,7 +643,12 @@ fn materialize<X>(
             }
             return materialize(cx, ctx, block, &miss, reach);
         }
-        Strategy::ComputeValues { destination, expressions, valid_mask, .. } => {
+        Strategy::ComputeValues {
+            destination,
+            expressions,
+            valid_mask,
+            ..
+        } => {
             if let Some(valid_mask) = valid_mask {
                 let (valid, invalid) = split(&reach, &mask_values(&index_info, valid_mask));
                 let condition = bit_test(cx, block, valid_mask, index, index_info.size)?;
@@ -511,7 +660,10 @@ fn materialize<X>(
             for expr in expressions {
                 values.push(expression(cx, block, expr, index, index_info.size)?);
             }
-            assert_eq!(values.len() + 1, cx.context.block(*destination).arguments().len());
+            assert_eq!(
+                values.len() + 1,
+                cx.context.block(*destination).arguments().len()
+            );
             let mut arguments = vec![state_of(cx, ctx, block)];
             arguments.extend(values);
             cx.context.add_successor(block, *destination, &arguments);
@@ -538,10 +690,15 @@ fn switch_masses<X>(
     let mut weights: HashMap<i128, f64> = HashMap::new();
     let operands = cx.context.operation(switch).operands().to_vec();
     for (&operand, &numerator) in operands[1..].iter().zip(&probabilities[1..]) {
-        let value = matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))?;
+        let value =
+            matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))?;
         let mask: BigInt = (BigInt::one() << bits) - 1;
         let masked = (value & &mask).to_i128()?;
-        let key = if masked > signed_high { masked - (1i128 << bits) } else { masked };
+        let key = if masked > signed_high {
+            masked - (1i128 << bits)
+        } else {
+            masked
+        };
         weights.insert(key, f64::from(numerator) / DENOMINATOR as f64);
     }
     let default = f64::from(probabilities[0]) / DENOMINATOR as f64;
@@ -559,7 +716,11 @@ fn switch_masses<X>(
         high,
         keys,
         weights,
-        density: if others != 0 { default / others as f64 } else { 0.0 },
+        density: if others != 0 {
+            default / others as f64
+        } else {
+            0.0
+        },
     };
     Some((facts, masses))
 }
@@ -578,7 +739,13 @@ fn unsigned_spans_less<X>(cx: &RewriteContext<'_, X>, switch: OperationId, bits:
     }
     let signed: Vec<i128> = values
         .iter()
-        .map(|&v| if v >> (bits - 1) != 0 { v - (1i128 << bits) } else { v })
+        .map(|&v| {
+            if v >> (bits - 1) != 0 {
+                v - (1i128 << bits)
+            } else {
+                v
+            }
+        })
         .collect();
     let (max, min) = (values.iter().max().unwrap(), values.iter().min().unwrap());
     let (smax, smin) = (signed.iter().max().unwrap(), signed.iter().min().unwrap());
@@ -608,11 +775,16 @@ fn zero_extend_selector<X>(
     let mut cases = Vec::new();
     let block = cx.block_of(switch);
     for &operand in &operands[1..] {
-        let integer = matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))
-            .ok_or("a constant case")?
-            .clone();
+        let integer =
+            matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))
+                .ok_or("a constant case")?
+                .clone();
         let masked = integer & ((BigInt::one() << bits) - 1);
-        let case = as_value(cx.context, block, &Arg::Const(Const::Int(wide.clone(), masked)));
+        let case = as_value(
+            cx.context,
+            block,
+            &Arg::Const(Const::Int(wide.clone(), masked)),
+        );
         cx.context.set_operand(operand, Some(case));
         cases.push(case);
     }
@@ -629,7 +801,11 @@ fn remove_unreachable<X>(cx: &mut RewriteContext<'_, X>) {
         pending.extend(cx.context.successors(block));
     }
     reachable.extend(cx.function.exit(cx.context));
-    let dead: Vec<BlockId> = cx.blocks().into_iter().filter(|b| !reachable.contains(b)).collect();
+    let dead: Vec<BlockId> = cx
+        .blocks()
+        .into_iter()
+        .filter(|b| !reachable.contains(b))
+        .collect();
     // Detach all uses in the dead subgraph before dropping its definitions.
     for &block in &dead {
         for edge in cx.context.block(block).outgoing().to_vec() {
@@ -657,11 +833,15 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
         .flat_map(|b| cx.context.block(b).operations().to_vec())
         .filter(|&op| cx.context.opcode(op) == GenericOp::Switch.id())
         .collect();
-    let mut names: HashSet<String> =
-        cx.blocks().into_iter().map(|b| cx.context.block(b).label.clone()).collect();
+    let mut names: HashSet<String> = cx
+        .blocks()
+        .into_iter()
+        .map(|b| cx.context.block(b).label.clone())
+        .collect();
     for switch in &switches {
         let switch = *switch;
-        let selector = matchers::operand_value(cx.context, cx.context.operation(switch).operands()[0]);
+        let selector =
+            matchers::operand_value(cx.context, cx.context.operation(switch).operands()[0]);
         let LlvmType::Integer(mut bits) = cx.value_type(selector) else {
             return Err("Switch materialization requires integer widths 1 through 64".into());
         };
@@ -678,7 +858,12 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
         let (facts, masses) = match switch_masses(cx, switch, bits, low, high) {
             Some((facts, masses)) => (facts, Some(masses)),
             None => (
-                SwitchFacts { lower_bound: low, upper_bound: high, case_weights: Vec::new(), default_weight: 1.0 },
+                SwitchFacts {
+                    lower_bound: low,
+                    upper_bound: high,
+                    case_weights: Vec::new(),
+                    default_weight: 1.0,
+                },
                 None,
             ),
         };

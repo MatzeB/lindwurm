@@ -5,17 +5,19 @@
 //! remaining cold calls and unexpanded tail memory intrinsics. Each stage runs its families in
 //! order, each with its own call snapshot and registry, sharing one context and so one
 //! block-name allocator.
-use crate::isel::lower_memops::{MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule, scalar_accesses};
+use super::features::{
+    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE1, FeatureSSE2, FeatureSSSE3, Features,
+    TuningAllowLight256Bit, TuningFastGather, TuningPrefer128Bit, TuningPreferNoGather,
+    TuningSlowUAMem16,
+};
+use super::policy::X86Policy;
+use crate::isel::lower_memops::{
+    MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule, scalar_accesses,
+};
 use crate::isel::masked_memory::{MaskedAccess, MaskedKind, masked_memory_rules};
 use crate::isel::memcmp::{MemCmpPolicy, memcmp_rules};
 use crate::isel::partial_libcalls::partial_libcall_rule;
 use crate::isel::rewrite::{RewriteContext, Rewrites, module_layout, rewrite_calls, rewrites_of};
-use super::features::{
-    FeatureAVX2, FeatureAVX512, TuningFastGather, TuningPreferNoGather, Features,
-    FeatureAVX, FeatureSSE1, FeatureSSE2, FeatureSSSE3, TuningAllowLight256Bit, TuningPrefer128Bit,
-    TuningSlowUAMem16,
-};
-use super::policy::X86Policy;
 use crate::mir::{LlvmType, Module};
 
 /// Whether `sqrtss`/`sqrtsd` compute the square root of the type: SSE2, always present on
@@ -70,11 +72,19 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
     let features = &policy.features;
     let mut accesses = scalar_accesses();
     if features.contains(FeatureSSE1) && features.contains(FeatureSSE2) {
-        let alignment = if features.contains(TuningSlowUAMem16) { 16 } else { 1 };
+        let alignment = if features.contains(TuningSlowUAMem16) {
+            16
+        } else {
+            1
+        };
         // A memset splats its byte: with SSSE3 one `pshufb` (`vpbroadcastb` with AVX2), as
         // byte lanes. With SSE2 alone the byte would take a shift per lane, the dword one
         // `pshufd`.
-        let element: u64 = if features.contains(FeatureSSSE3) { 8 } else { 32 };
+        let element: u64 = if features.contains(FeatureSSSE3) {
+            8
+        } else {
+            32
+        };
         let mut widths = vec![16u64];
         if features.contains(FeatureAVX)
             && (!features.contains(TuningPrefer128Bit) || features.contains(TuningAllowLight256Bit))
@@ -135,7 +145,12 @@ fn legal_gather_scatter(features: &Features, access: &MaskedAccess) -> bool {
     {
         return false;
     }
-    let LlvmType::Vector { count, scalable, element } = &access.ty else {
+    let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = &access.ty
+    else {
         return false;
     };
     if *scalable || *count < 2 || count & (count - 1) != 0 {
@@ -165,7 +180,10 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
 /// Expand memory intrinsics, then masked accesses, after tail returns.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::from_attributes(module.functions[function].attributes.as_deref())?;
-    let memory = rewrites_of(vec![memory_intrinsic_rule(memory_lowering_policy(&policy), true)]);
+    let memory = rewrites_of(vec![memory_intrinsic_rule(
+        memory_lowering_policy(&policy),
+        true,
+    )]);
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));
     let masked = rewrites_of(masked_memory_rules(legal));

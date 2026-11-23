@@ -69,7 +69,12 @@ pub fn emit(
 }
 
 /// An integer constant in front of `anchor`.
-pub fn constant(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: impl Into<BigInt>) -> ValueId {
+pub fn constant(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    ty: &LlvmType,
+    value: impl Into<BigInt>,
+) -> ValueId {
     cx.constant_before(anchor, Const::Int(ty.clone(), value.into()))
 }
 
@@ -104,7 +109,11 @@ pub fn replace(cx: Cx<'_, '_>, operation: OperationId, result: ValueId) {
 pub fn signed_low_bits(value: &BigInt, bits: u32) -> BigInt {
     let modulus = BigInt::from(1) << bits;
     let reduced = ((value % &modulus) + &modulus) % &modulus;
-    if reduced >= (&modulus >> 1) { reduced - modulus } else { reduced }
+    if reduced >= (&modulus >> 1) {
+        reduced - modulus
+    } else {
+        reduced
+    }
 }
 
 /// Remove the extension and arithmetic a peeled index leaves unread, so that the load it came
@@ -174,7 +183,15 @@ fn peel_constant(
     }
     let mut lhs = lhs;
     if narrow {
-        lhs = emit(cx, anchor, GenericOp::Sext, &[lhs], &LlvmType::Integer(bits), 0, None);
+        lhs = emit(
+            cx,
+            anchor,
+            GenericOp::Sext,
+            &[lhs],
+            &LlvmType::Integer(bits),
+            0,
+            None,
+        );
     }
     (lhs, constant)
 }
@@ -193,7 +210,11 @@ fn signed_index(value: i128, bits: u32) -> i128 {
     }
     let modulus = 1i128 << bits;
     let reduced = value.rem_euclid(modulus);
-    if reduced >= modulus >> 1 { reduced - modulus } else { reduced }
+    if reduced >= modulus >> 1 {
+        reduced - modulus
+    } else {
+        reduced
+    }
 }
 
 /// An index of a GEP: its integer width and, if it is a constant, its value.
@@ -215,7 +236,11 @@ pub fn decompose_indices(
     let mut current = source.clone();
     let size_of = |ty: &LlvmType, store: bool| -> Option<i128> {
         let llvm = ty.to_llvm()?;
-        let size = if store { layout.store_size(&llvm) } else { layout.alloc_size(&llvm) };
+        let size = if store {
+            layout.store_size(&llvm)
+        } else {
+            layout.alloc_size(&llvm)
+        };
         size.ok().map(i128::from)
     };
     size_of(&current, false)?; // reject unsized types even with no indices
@@ -225,7 +250,9 @@ pub fn decompose_indices(
         let stride;
         if position > 0
             && let LlvmType::Named(_) = &current
-            && let Some(resolved) = current.to_llvm().and_then(|t| layout.resolve_named(&t).ok())
+            && let Some(resolved) = current
+                .to_llvm()
+                .and_then(|t| layout.resolve_named(&t).ok())
             && let Some(body) = LlvmType::from_llvm(&resolved)
         {
             // The member types of a named structure, which may name others.
@@ -240,7 +267,14 @@ pub fn decompose_indices(
             }
             let field = usize::try_from(field).ok()?;
             let llvm = current.to_llvm()?;
-            constant += i128::from(layout.struct_layout(&llvm).ok()?.field_offsets.get(field).copied()?);
+            constant += i128::from(
+                layout
+                    .struct_layout(&llvm)
+                    .ok()?
+                    .field_offsets
+                    .get(field)
+                    .copied()?,
+            );
             let next = fields.get(field)?.clone();
             current = next;
             continue;
@@ -287,10 +321,18 @@ fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Opt
         let LlvmType::Integer(bits) = cx.value_type(index) else {
             return None;
         };
-        indices.push(GepIndex { bits, constant: matchers::int_constant(cx.context, index).cloned() });
+        indices.push(GepIndex {
+            bits,
+            constant: matchers::int_constant(cx.context, index).cloned(),
+        });
     }
-    let (index_bits, terms, constant) = decompose_indices(&cx.layout, address_space, &source, &indices)?;
-    Some(GepPlan { index_bits, terms, constant })
+    let (index_bits, terms, constant) =
+        decompose_indices(&cx.layout, address_space, &source, &indices)?;
+    Some(GepPlan {
+        index_bits,
+        terms,
+        constant,
+    })
 }
 
 fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
@@ -322,9 +364,25 @@ fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             peeled_indices.push(original);
         }
         if index_bits < bits && !peeled_any {
-            value = emit(cx, operation, GenericOp::Sext, &[value], &index_type, 0, None);
+            value = emit(
+                cx,
+                operation,
+                GenericOp::Sext,
+                &[value],
+                &index_type,
+                0,
+                None,
+            );
         } else if index_bits > bits {
-            value = emit(cx, operation, GenericOp::Trunc, &[value], &index_type, 0, None);
+            value = emit(
+                cx,
+                operation,
+                GenericOp::Trunc,
+                &[value],
+                &index_type,
+                0,
+                None,
+            );
         }
         if stride != 1 {
             let factor = constant(cx, operation, &index_type, stride);
@@ -335,14 +393,38 @@ fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             } else {
                 (if inbounds || nusw { FLAG_NSW } else { 0 }) | (if nuw { FLAG_NUW } else { 0 })
             };
-            value = emit(cx, operation, GenericOp::Mul, &[value, factor], &index_type, flags, None);
+            value = emit(
+                cx,
+                operation,
+                GenericOp::Mul,
+                &[value, factor],
+                &index_type,
+                flags,
+                None,
+            );
         }
-        base = emit(cx, operation, GenericOp::PtrAdd, &[base, value], &pointer_type, 0, None);
+        base = emit(
+            cx,
+            operation,
+            GenericOp::PtrAdd,
+            &[base, value],
+            &pointer_type,
+            0,
+            None,
+        );
     }
     let total = signed_low_bits(&total, bits);
     if total != BigInt::from(0) {
         let offset = constant(cx, operation, &index_type, total);
-        base = emit(cx, operation, GenericOp::PtrAdd, &[base, offset], &pointer_type, 0, None);
+        base = emit(
+            cx,
+            operation,
+            GenericOp::PtrAdd,
+            &[base, offset],
+            &pointer_type,
+            0,
+            None,
+        );
     }
     replace(cx, operation, base);
     for value in peeled_indices {
@@ -415,9 +497,25 @@ fn peel_ptradd_offset(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let factor = constant(cx, operation, &ty, scale);
         rest = emit(cx, operation, GenericOp::Mul, &[rest, factor], &ty, 0, None);
     }
-    let result = emit(cx, operation, GenericOp::PtrAdd, &[base, rest], &pointer_type, 0, None);
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::PtrAdd,
+        &[base, rest],
+        &pointer_type,
+        0,
+        None,
+    );
     let offset = constant(cx, operation, &ty, displacement);
-    let result = emit(cx, operation, GenericOp::PtrAdd, &[result, offset], &pointer_type, 0, None);
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::PtrAdd,
+        &[result, offset],
+        &pointer_type,
+        0,
+        None,
+    );
     replace(cx, operation, result);
     if scaled != index && cx.context.value(index).uses().is_empty() {
         let index_op = matchers::defining_op(cx.context, index).expect("an operation");
@@ -441,28 +539,93 @@ fn narrow_ptradd(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     };
     let bits = cx.layout.index_size_bits(address_space).unwrap_or(64) as u32;
     let pointer_bits = cx.layout.pointer_size_bits(address_space).unwrap_or(64) as u32;
-    if bits == pointer_bits || cx.layout.non_integral_address_spaces().contains(&address_space) {
+    if bits == pointer_bits
+        || cx
+            .layout
+            .non_integral_address_spaces()
+            .contains(&address_space)
+    {
         return false;
     }
     let inputs = matchers::data_inputs(cx.context, operation);
     let (base, mut offset) = (inputs[0], inputs[1]);
     let index_type = LlvmType::Integer(bits);
     let integer_type = LlvmType::Integer(pointer_bits);
-    let address = emit(cx, operation, GenericOp::Ptrtoint, &[base], &integer_type, 0, None);
-    let low = emit(cx, operation, GenericOp::Trunc, &[address], &index_type, 0, None);
+    let address = emit(
+        cx,
+        operation,
+        GenericOp::Ptrtoint,
+        &[base],
+        &integer_type,
+        0,
+        None,
+    );
+    let low = emit(
+        cx,
+        operation,
+        GenericOp::Trunc,
+        &[address],
+        &index_type,
+        0,
+        None,
+    );
     let LlvmType::Integer(offset_bits) = cx.value_type(offset) else {
         return false;
     };
     if offset_bits != bits {
-        let cast = if offset_bits < bits { GenericOp::Sext } else { GenericOp::Trunc };
+        let cast = if offset_bits < bits {
+            GenericOp::Sext
+        } else {
+            GenericOp::Trunc
+        };
         offset = emit(cx, operation, cast, &[offset], &index_type, 0, None);
     }
-    let low = emit(cx, operation, GenericOp::Add, &[low, offset], &index_type, 0, None);
-    let low = emit(cx, operation, GenericOp::Zext, &[low], &integer_type, 0, None);
+    let low = emit(
+        cx,
+        operation,
+        GenericOp::Add,
+        &[low, offset],
+        &index_type,
+        0,
+        None,
+    );
+    let low = emit(
+        cx,
+        operation,
+        GenericOp::Zext,
+        &[low],
+        &integer_type,
+        0,
+        None,
+    );
     let mask = constant(cx, operation, &integer_type, -(BigInt::from(1) << bits));
-    let high = emit(cx, operation, GenericOp::And, &[address, mask], &integer_type, 0, None);
-    let combined = emit(cx, operation, GenericOp::Or, &[high, low], &integer_type, FLAG_DISJOINT, None);
-    let result = emit(cx, operation, GenericOp::Inttoptr, &[combined], &pointer_type, 0, None);
+    let high = emit(
+        cx,
+        operation,
+        GenericOp::And,
+        &[address, mask],
+        &integer_type,
+        0,
+        None,
+    );
+    let combined = emit(
+        cx,
+        operation,
+        GenericOp::Or,
+        &[high, low],
+        &integer_type,
+        FLAG_DISJOINT,
+        None,
+    );
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Inttoptr,
+        &[combined],
+        &pointer_type,
+        0,
+        None,
+    );
     replace(cx, operation, result);
     true
 }
@@ -483,13 +646,17 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         if !matchers::matches(cx.context, v, &[GenericOp::Constant]) {
             return false;
         }
-        let LlvmType::Vector { count, element, .. } = cx.value_type(v) else { return false };
+        let LlvmType::Vector { count, element, .. } = cx.value_type(v) else {
+            return false;
+        };
         matches!(*element, LlvmType::Float | LlvmType::Double)
             && count > 0
             && (0..count as usize).all(|lane| {
                 matchers::vector_constant_lane(cx.context, v, lane).is_some_and(|(_, text)| {
                     match text.strip_prefix("0x") {
-                        Some(hex) if !hex.contains('p') => u64::from_str_radix(hex, 16).is_ok_and(|b| f64::from_bits(b) == 2.0),
+                        Some(hex) if !hex.contains('p') => {
+                            u64::from_str_radix(hex, 16).is_ok_and(|b| f64::from_bits(b) == 2.0)
+                        }
                         _ => text == "0x1p+1" || text.parse::<f64>().is_ok_and(|f| f == 2.0),
                     }
                 })
@@ -506,7 +673,15 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         GenericProps::BinOp(b) => b.flags.0,
         _ => 0,
     };
-    let result = emit(cx, operation, GenericOp::Fadd, &[left, left], &ty, flags, None);
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Fadd,
+        &[left, left],
+        &ty,
+        flags,
+        None,
+    );
     replace(cx, operation, result);
     true
 }
@@ -546,8 +721,11 @@ fn fold_constant_cast(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_constant_cast() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_constant_cast(cx, op))
-        .on_operations(&[GenericOp::Zext, GenericOp::Sext, GenericOp::Trunc])
+    RewriteRule::new(|cx, op| fold_constant_cast(cx, op)).on_operations(&[
+        GenericOp::Zext,
+        GenericOp::Sext,
+        GenericOp::Trunc,
+    ])
 }
 
 const INVERSE_ICMP: [(Predicate, Predicate); 10] = [
@@ -602,7 +780,9 @@ pub fn split_factor(factor: i64, cheap: &[i64]) -> Option<(i64, i64)> {
 
 /// Whether multiplying by `magnitude` is a shift or cheap factors.
 fn cheap(magnitude: i64, cheap: &[i64]) -> bool {
-    magnitude & (magnitude - 1) == 0 || cheap.contains(&magnitude) || split_factor(magnitude, cheap).is_some()
+    magnitude & (magnitude - 1) == 0
+        || cheap.contains(&magnitude)
+        || split_factor(magnitude, cheap).is_some()
 }
 
 /// The comparison computing `condition` and its inverse predicate. A copy with that predicate
@@ -613,7 +793,8 @@ fn inverse_of(cx: Cx<'_, '_>, condition: ValueId) -> Option<(OperationId, Predic
         return None;
     }
     let comparison = matchers::defining_op(cx.context, condition)?;
-    let table: &[(Predicate, Predicate)] = if cx.context.opcode(comparison) == GenericOp::Icmp.id() {
+    let table: &[(Predicate, Predicate)] = if cx.context.opcode(comparison) == GenericOp::Icmp.id()
+    {
         &INVERSE_ICMP
     } else {
         &INVERSE_FCMP
@@ -660,12 +841,36 @@ fn fold_bound(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let value = lhs;
     let result = if predicate == Predicate::Ugt && bound == BigInt::from(1) {
         let zero_value = constant(cx, operation, &ty, 0);
-        let zero = emit(cx, operation, GenericOp::Icmp, &[value, zero_value], &LlvmType::Integer(1), 0, Some(Predicate::Eq));
+        let zero = emit(
+            cx,
+            operation,
+            GenericOp::Icmp,
+            &[value, zero_value],
+            &LlvmType::Integer(1),
+            0,
+            Some(Predicate::Eq),
+        );
         let extended = emit(cx, operation, GenericOp::Zext, &[zero], &ty, 0, None);
-        emit(cx, operation, GenericOp::Add, &[value, extended], &ty, 0, None)
+        emit(
+            cx,
+            operation,
+            GenericOp::Add,
+            &[value, extended],
+            &ty,
+            0,
+            None,
+        )
     } else if matches!(predicate, Predicate::Sgt | Predicate::Slt) && bound == BigInt::from(0) {
         let shift = constant(cx, operation, &ty, bits - 1);
-        let mut sign = emit(cx, operation, GenericOp::Ashr, &[value, shift], &ty, 0, None);
+        let mut sign = emit(
+            cx,
+            operation,
+            GenericOp::Ashr,
+            &[value, shift],
+            &ty,
+            0,
+            None,
+        );
         if predicate == Predicate::Sgt {
             let ones = constant(cx, operation, &ty, -1);
             sign = emit(cx, operation, GenericOp::Xor, &[sign, ones], &ty, 0, None);
@@ -684,7 +889,11 @@ fn fold_bound(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 fn signed_value(value: &BigInt, bits: u32) -> BigInt {
     let modulus = BigInt::from(1) << bits;
     let reduced = ((value % &modulus) + &modulus) % &modulus;
-    if bits > 1 && reduced >= (&modulus >> 1) { reduced - modulus } else { reduced }
+    if bits > 1 && reduced >= (&modulus >> 1) {
+        reduced - modulus
+    } else {
+        reduced
+    }
 }
 
 /// Rewrite `operation` if it selects between two integer constants in a form the module docs
@@ -723,8 +932,15 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let mut base = false_value.clone();
     let negative = difference < BigInt::from(0);
-    let inverse = if negative { inverse_of(cx, condition) } else { None };
-    if negative && inverse.is_none() && (false_value != BigInt::from(0) || difference != BigInt::from(-1)) {
+    let inverse = if negative {
+        inverse_of(cx, condition)
+    } else {
+        None
+    };
+    if negative
+        && inverse.is_none()
+        && (false_value != BigInt::from(0) || difference != BigInt::from(-1))
+    {
         // Subtracting from a base costs more than the conditional move. Only `c ? -1 : 0` gains,
         // as a negation.
         return false;
@@ -738,7 +954,15 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         };
         let opcode = GenericOp::from_id(cx.context.opcode(comparison)).expect("a comparison");
         let parts = matchers::data_inputs(cx.context, comparison);
-        condition = emit(cx, operation, opcode, &parts, &LlvmType::Integer(1), flags, Some(predicate));
+        condition = emit(
+            cx,
+            operation,
+            opcode,
+            &parts,
+            &LlvmType::Integer(1),
+            flags,
+            Some(predicate),
+        );
         base = true_value.clone();
         difference = -difference;
     }
@@ -795,7 +1019,10 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
     let Type::Llvm(text) = view.function_type else {
         return false;
     };
-    let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+    let LlvmType::Function {
+        result, variadic, ..
+    } = LlvmType::from_mir_text(text)
+    else {
         return false;
     };
     let LlvmType::Integer(bits) = *result else {
@@ -821,7 +1048,11 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
         .operands(arguments)
         .emit()
         .expect("a bswap");
-    super::rewrite::builder::replace_pure(cx.context, call, &super::rewrite::builder::Arg::Op(swapped));
+    super::rewrite::builder::replace_pure(
+        cx.context,
+        call,
+        &super::rewrite::builder::Arg::Op(swapped),
+    );
     true
 }
 
@@ -842,9 +1073,9 @@ fn data_noundef(attributes: &[crate::mir::DataValue]) -> bool {
 }
 
 fn llvm_noundef(attributes: &[crate::llvm_ir::Attribute]) -> bool {
-    attributes
-        .iter()
-        .any(|a| matches!(a, crate::llvm_ir::Attribute::Flag(kind) if kind.to_string() == "noundef"))
+    attributes.iter().any(
+        |a| matches!(a, crate::llvm_ir::Attribute::Flag(kind) if kind.to_string() == "noundef"),
+    )
 }
 
 /// The declaration of the function `name` in the module's data.
@@ -893,7 +1124,8 @@ fn known_defined(cx: &RewriteContext<'_, GenericExtra>, operand: ValueId) -> boo
             let GenericProps::LlvmSource(source) = matchers::generic(cx.context, producer) else {
                 return false;
             };
-            let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
+            let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant")
+            else {
                 return false;
             };
             // Integers, floats, null, zeroinitializer and vectors or arrays of plain literals;
@@ -926,7 +1158,8 @@ fn known_defined(cx: &RewriteContext<'_, GenericExtra>, operand: ValueId) -> boo
 }
 
 fn rewrite_freeze(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+    let operand =
+        matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
     if !noundef_argument(cx, operand) && !known_defined(cx, operand) {
         return false;
     }
@@ -949,7 +1182,10 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let Type::Llvm(text) = view.function_type else {
         return false;
     };
-    let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+    let LlvmType::Function {
+        result, variadic, ..
+    } = LlvmType::from_mir_text(text)
+    else {
         return false;
     };
     let LlvmType::Integer(bits) = *result else {
@@ -980,10 +1216,34 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let input = arguments[0];
     let frozen = emit(cx, operation, GenericOp::Freeze, &[input], &ty, 0, None);
     let zero = constant(cx, operation, &ty, 0);
-    let negative = emit(cx, operation, GenericOp::Icmp, &[frozen, zero], &LlvmType::Integer(1), 0, Some(Predicate::Slt));
+    let negative = emit(
+        cx,
+        operation,
+        GenericOp::Icmp,
+        &[frozen, zero],
+        &LlvmType::Integer(1),
+        0,
+        Some(Predicate::Slt),
+    );
     let flags = if poison == Some(1) { FLAG_NSW } else { 0 };
-    let negated = emit(cx, operation, GenericOp::Sub, &[zero, frozen], &ty, flags, None);
-    let result = emit(cx, operation, GenericOp::Select, &[negative, negated, frozen], &ty, 0, None);
+    let negated = emit(
+        cx,
+        operation,
+        GenericOp::Sub,
+        &[zero, frozen],
+        &ty,
+        flags,
+        None,
+    );
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Select,
+        &[negative, negated, frozen],
+        &ty,
+        0,
+        None,
+    );
     let results = cx.context.operation(operation).results().to_vec();
     if results.len() > 1 {
         let state_result = *results.last().unwrap();
@@ -991,7 +1251,8 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             cx.context,
             *cx.context.operation(operation).operands().last().unwrap(),
         );
-        cx.context.replace_uses_with(state_result, Some(state_input));
+        cx.context
+            .replace_uses_with(state_result, Some(state_input));
     }
     replace(cx, operation, result);
     true
@@ -1006,7 +1267,10 @@ pub fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) 
     match ty {
         LlvmType::Vector { count, element, .. } => {
             let lanes: Vec<String> = (0..*count).map(|_| format!("{element} {value}")).collect();
-            cx.constant_before(anchor, Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))))
+            cx.constant_before(
+                anchor,
+                Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
+            )
         }
         _ => constant(cx, anchor, ty, value),
     }
@@ -1024,7 +1288,10 @@ fn integer_lane_bits(ty: &LlvmType) -> Option<u32> {
 }
 
 /// `(x, c)` if `value` is `x + c` for a constant c, in every lane of a vector.
-pub fn constant_add(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, BigInt)> {
+pub fn constant_add(
+    cx: &RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+) -> Option<(ValueId, BigInt)> {
     if !matchers::matches(cx.context, value, &[GenericOp::Add]) {
         return None;
     }
@@ -1065,7 +1332,15 @@ fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         value
     } else {
         let amount = splat(cx, operation, &ty, total);
-        emit(cx, operation, GenericOp::Add, &[value, amount], &ty, 0, None)
+        emit(
+            cx,
+            operation,
+            GenericOp::Add,
+            &[value, amount],
+            &ty,
+            0,
+            None,
+        )
     };
     let inner_add = matchers::defining_op(cx.context, outer_value).expect("an add");
     replace(cx, operation, result);
@@ -1112,13 +1387,37 @@ fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let first_factor = constant(cx, operation, &ty, first);
-    let product = emit(cx, operation, GenericOp::Mul, &[value, first_factor], &ty, 0, None);
+    let product = emit(
+        cx,
+        operation,
+        GenericOp::Mul,
+        &[value, first_factor],
+        &ty,
+        0,
+        None,
+    );
     let result = if rest & (rest - 1) == 0 {
         let amount = constant(cx, operation, &ty, 63 - rest.leading_zeros() as i64);
-        emit(cx, operation, GenericOp::Shl, &[product, amount], &ty, 0, None)
+        emit(
+            cx,
+            operation,
+            GenericOp::Shl,
+            &[product, amount],
+            &ty,
+            0,
+            None,
+        )
     } else {
         let second_factor = constant(cx, operation, &ty, rest);
-        emit(cx, operation, GenericOp::Mul, &[product, second_factor], &ty, 0, None)
+        emit(
+            cx,
+            operation,
+            GenericOp::Mul,
+            &[product, second_factor],
+            &ty,
+            0,
+            None,
+        )
     };
     replace(cx, operation, result);
     true
@@ -1137,7 +1436,10 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let inner_operation = matchers::defining_op(cx.context, inner).expect("an extension");
-    let source = matchers::operand_value(cx.context, cx.context.operation(inner_operation).operands()[0]);
+    let source = matchers::operand_value(
+        cx.context,
+        cx.context.operation(inner_operation).operands()[0],
+    );
     let (LlvmType::Integer(source_bits), LlvmType::Integer(result_bits)) =
         (cx.value_type(source), cx.value_type(cx.result(operation)))
     else {
@@ -1158,10 +1460,22 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         } else if result_bits > source_bits {
             emit(cx, operation, inner_name, &[source], &result_type, 0, None)
         } else {
-            emit(cx, operation, GenericOp::Trunc, &[source], &result_type, 0, None)
+            emit(
+                cx,
+                operation,
+                GenericOp::Trunc,
+                &[source],
+                &result_type,
+                0,
+                None,
+            )
         };
     } else {
-        let new_name = if inner_name == GenericOp::Zext { GenericOp::Zext } else { name };
+        let new_name = if inner_name == GenericOp::Zext {
+            GenericOp::Zext
+        } else {
+            name
+        };
         if name == GenericOp::Zext && inner_name == GenericOp::Sext {
             // zext(sext x) keeps the sign bits only up to the inner width.
             return false;
@@ -1176,21 +1490,28 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_extension_chain() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_extension_chain(cx, op))
-        .on_operations(&[GenericOp::Sext, GenericOp::Zext, GenericOp::Trunc])
+    RewriteRule::new(|cx, op| fold_extension_chain(cx, op)).on_operations(&[
+        GenericOp::Sext,
+        GenericOp::Zext,
+        GenericOp::Trunc,
+    ])
 }
 
 /// Read only the low bytes when every data user masks or truncates them. The access keeps its
 /// place in the state chain; arithmetic is not followed, as changing its high input bits could
 /// introduce poison through wrap flags.
 fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let GenericProps::Load(record) = matchers::generic(cx.context, operation) else { return false };
+    let GenericProps::Load(record) = matchers::generic(cx.context, operation) else {
+        return false;
+    };
     if !cx.layout.little_endian() || record.volatile || record.ordering.is_some() {
         return false;
     }
     let align = record.align;
     let loaded = cx.result(operation);
-    let LlvmType::Integer(width) = cx.value_type(loaded) else { return false };
+    let LlvmType::Integer(width) = cx.value_type(loaded) else {
+        return false;
+    };
     if ![16, 32, 64].contains(&width) {
         return false;
     }
@@ -1205,13 +1526,21 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if uses.is_empty()
         || user_ops.len() != uses.len()
         || user_ops.iter().any(|&o| {
-            !matches!(GenericOp::from_id(cx.context.opcode(o)), Some(GenericOp::And | GenericOp::Trunc))
+            !matches!(
+                GenericOp::from_id(cx.context.opcode(o)),
+                Some(GenericOp::And | GenericOp::Trunc)
+            )
         })
     {
         return false;
     }
     let demanded = super::demanded_bits::demanded_low_bits(cx.context, loaded, 1);
-    let Some(bits) = [8, 16, 32].into_iter().find(|&n| demanded <= n && n < width) else { return false };
+    let Some(bits) = [8, 16, 32]
+        .into_iter()
+        .find(|&n| demanded <= n && n < width)
+    else {
+        return false;
+    };
     if demanded == 0 {
         return false;
     }
@@ -1220,7 +1549,9 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     // wrap promises is a valid refinement.
     for &user in &user_ops {
         if cx.context.opcode(user) == GenericOp::Trunc.id() {
-            if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(user)
+            if let Some(props) = cx
+                .context
+                .properties_mut::<crate::mir::OperationProperties>(user)
                 && let GenericProps::Cast(cast) = &mut props.generic
             {
                 cast.flags = crate::mir::generic::Flags(cast.flags.0 & !(FLAG_NSW | FLAG_NUW));
@@ -1242,7 +1573,15 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .emit()
         .expect("a well-formed load");
     let value = cx.result(narrow);
-    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(width), 0, None);
+    let extended = emit(
+        cx,
+        operation,
+        GenericOp::Zext,
+        &[value],
+        &LlvmType::Integer(width),
+        0,
+        None,
+    );
     let old_state = cx.context.operation(operation).results()[1];
     let new_state = cx.context.operation(narrow).results()[1];
     cx.context.replace_uses_with(loaded, Some(extended));
@@ -1264,36 +1603,66 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let inputs = matchers::data_inputs(cx.context, operation);
     let (shifted, amount) = (inputs[0], inputs[1]);
-    let Some(count) = matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok()) else {
+    let Some(count) =
+        matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok())
+    else {
         return false;
     };
-    let Some(load) = matchers::defining_op(cx.context, shifted) else { return false };
-    if count % 8 != 0 || cx.context.opcode(load) != GenericOp::Load.id() || cx.context.value(shifted).uses().len() != 1 {
+    let Some(load) = matchers::defining_op(cx.context, shifted) else {
+        return false;
+    };
+    if count % 8 != 0
+        || cx.context.opcode(load) != GenericOp::Load.id()
+        || cx.context.value(shifted).uses().len() != 1
+    {
         return false;
     }
-    let GenericProps::Load(record) = matchers::generic(cx.context, load) else { return false };
+    let GenericProps::Load(record) = matchers::generic(cx.context, load) else {
+        return false;
+    };
     if record.volatile || record.ordering.is_some() {
         return false;
     }
     let align = record.align;
-    let LlvmType::Integer(width) = cx.value_type(shifted) else { return false };
+    let LlvmType::Integer(width) = cx.value_type(shifted) else {
+        return false;
+    };
     if count == 0 || count >= width {
         return false;
     }
     // Above the bytes the shift brings down are zeros, which a zero extension of the narrow load
     // gives as well.
-    let demanded = super::demanded_bits::demanded_low_bits(cx.context, cx.result(operation), super::demanded_bits::DEMAND_DEPTH)
-        .min(width - count);
-    let Some(bits) = [8, 16, 32].into_iter().find(|&n| demanded <= n && count + n <= width) else { return false };
+    let demanded = super::demanded_bits::demanded_low_bits(
+        cx.context,
+        cx.result(operation),
+        super::demanded_bits::DEMAND_DEPTH,
+    )
+    .min(width - count);
+    let Some(bits) = [8, 16, 32]
+        .into_iter()
+        .find(|&n| demanded <= n && count + n <= width)
+    else {
+        return false;
+    };
     if demanded == 0 {
         return false;
     }
     let address = matchers::data_inputs(cx.context, load)[0];
     let pointer = cx.value_type(address);
-    let LlvmType::Pointer { address_space } = pointer else { return false };
+    let LlvmType::Pointer { address_space } = pointer else {
+        return false;
+    };
     let index = LlvmType::Integer(cx.layout.index_size_bits(address_space).unwrap_or(64) as u32);
     let offset = constant(cx, load, &index, count / 8);
-    let moved = emit(cx, load, GenericOp::PtrAdd, &[address, offset], &pointer, 0, None);
+    let moved = emit(
+        cx,
+        load,
+        GenericOp::PtrAdd,
+        &[address, offset],
+        &pointer,
+        0,
+        None,
+    );
     let byte_offset = i64::from(count / 8);
     let align = (if align == 0 { 1 } else { align }).min(byte_offset & -byte_offset);
     let state = matchers::operand_value(cx.context, cx.context.operation(load).operands()[1]);
@@ -1312,7 +1681,15 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let new_state = cx.context.operation(narrow).results()[1];
     cx.context.replace_uses_with(old_state, Some(new_state));
     let value = cx.result(narrow);
-    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(width), 0, None);
+    let extended = emit(
+        cx,
+        operation,
+        GenericOp::Zext,
+        &[value],
+        &LlvmType::Integer(width),
+        0,
+        None,
+    );
     replace(cx, operation, extended);
     cx.context.invalidate_operation(load);
     true
@@ -1370,12 +1747,21 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let source = cx.input(extension, 0);
-    let LlvmType::Integer(narrow) = cx.value_type(source) else { return false };
-    let Some(number) = matchers::int_constant(cx.context, constant_value).cloned() else { return false };
-    if ![8, 16, 32].contains(&narrow) || number < BigInt::from(0) || number >= BigInt::from(1) << narrow {
+    let LlvmType::Integer(narrow) = cx.value_type(source) else {
+        return false;
+    };
+    let Some(number) = matchers::int_constant(cx.context, constant_value).cloned() else {
+        return false;
+    };
+    if ![8, 16, 32].contains(&narrow)
+        || number < BigInt::from(0)
+        || number >= BigInt::from(1) << narrow
+    {
         return false;
     }
-    let GenericProps::Compare(compare) = matchers::generic(cx.context, operation) else { return false };
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, operation) else {
+        return false;
+    };
     let predicate = match compare.pred {
         Predicate::Slt => Predicate::Ult,
         Predicate::Sle => Predicate::Ule,
@@ -1384,9 +1770,26 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         other => other,
     };
     let narrow_type = LlvmType::Integer(narrow);
-    let small = constant(cx, operation, &narrow_type, signed_low_bits(&number, narrow));
-    let operands = if first == extension { [source, small] } else { [small, source] };
-    let result = emit(cx, operation, GenericOp::Icmp, &operands, &LlvmType::Integer(1), 0, Some(predicate));
+    let small = constant(
+        cx,
+        operation,
+        &narrow_type,
+        signed_low_bits(&number, narrow),
+    );
+    let operands = if first == extension {
+        [source, small]
+    } else {
+        [small, source]
+    };
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Icmp,
+        &operands,
+        &LlvmType::Integer(1),
+        0,
+        Some(predicate),
+    );
     replace(cx, operation, result);
     if cx.context.value(extension).uses().is_empty() {
         let producer = matchers::defining_op(cx.context, extension).expect("an extension");
@@ -1401,7 +1804,9 @@ pub fn rule_narrow_extended_comparison() -> RewriteRule<GenericExtra> {
 
 /// `x` if `value` is `0 - x` that nothing else reads.
 fn negation_operand(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<ValueId> {
-    if !matchers::matches(cx.context, value, &[GenericOp::Sub]) || cx.context.value(value).uses().len() != 1 {
+    if !matchers::matches(cx.context, value, &[GenericOp::Sub])
+        || cx.context.value(value).uses().len() != 1
+    {
         return None;
     }
     let producer = matchers::defining_op(cx.context, value)?;
@@ -1413,7 +1818,9 @@ fn negation_operand(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Op
 /// `a + (0 - b)` is `a - b`, as DAGCombiner folds them.
 fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
-    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
     let result_type = LlvmType::Integer(bits);
     let inputs = matchers::data_inputs(cx.context, operation);
     let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
@@ -1421,7 +1828,9 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         if matchers::int_constant(cx.context, lhs).is_some() {
             (lhs, rhs) = (rhs, lhs);
         }
-        let Some(factor) = matchers::int_constant(cx.context, rhs).cloned() else { return false };
+        let Some(factor) = matchers::int_constant(cx.context, rhs).cloned() else {
+            return false;
+        };
         if bits > 64 {
             return false;
         }
@@ -1431,19 +1840,49 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         }
         if magnitude > BigInt::from(1) {
             let amount = constant(cx, operation, &result_type, magnitude.bits() - 1);
-            lhs = emit(cx, operation, GenericOp::Shl, &[lhs, amount], &result_type, 0, None);
+            lhs = emit(
+                cx,
+                operation,
+                GenericOp::Shl,
+                &[lhs, amount],
+                &result_type,
+                0,
+                None,
+            );
         }
         let zero = constant(cx, operation, &result_type, 0);
-        let negation = emit(cx, operation, GenericOp::Sub, &[zero, lhs], &result_type, 0, None);
+        let negation = emit(
+            cx,
+            operation,
+            GenericOp::Sub,
+            &[zero, lhs],
+            &result_type,
+            0,
+            None,
+        );
         replace(cx, operation, negation);
         return true;
     }
     if name == GenericOp::Add && negation_operand(cx, rhs).is_none() {
         (lhs, rhs) = (rhs, lhs);
     }
-    let Some(negated) = negation_operand(cx, rhs) else { return false };
-    let new_name = if name == GenericOp::Sub { GenericOp::Add } else { GenericOp::Sub };
-    let result = emit(cx, operation, new_name, &[lhs, negated], &result_type, 0, None);
+    let Some(negated) = negation_operand(cx, rhs) else {
+        return false;
+    };
+    let new_name = if name == GenericOp::Sub {
+        GenericOp::Add
+    } else {
+        GenericOp::Sub
+    };
+    let result = emit(
+        cx,
+        operation,
+        new_name,
+        &[lhs, negated],
+        &result_type,
+        0,
+        None,
+    );
     replace(cx, operation, result);
     if cx.context.value(rhs).uses().is_empty() {
         let producer = matchers::defining_op(cx.context, rhs).expect("a subtraction");
@@ -1453,14 +1892,23 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_negation() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_negation(cx, op)).on_operations(&[GenericOp::Mul, GenericOp::Sub, GenericOp::Add])
+    RewriteRule::new(|cx, op| fold_negation(cx, op)).on_operations(&[
+        GenericOp::Mul,
+        GenericOp::Sub,
+        GenericOp::Add,
+    ])
 }
 
 const FLAG_NNEG: u32 = 16;
 
 /// Whether `other` extends the same value to the same result as `operation`: the same extension
 /// to `wide`, or a `zext nneg` where `operation` is a `sext`.
-fn same_extension(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId, other: OperationId, wide: &LlvmType) -> bool {
+fn same_extension(
+    cx: &RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    other: OperationId,
+    wide: &LlvmType,
+) -> bool {
     let (name, other_name) = (cx.context.opcode(operation), cx.context.opcode(other));
     if other_name != name {
         let nneg = matches!(matchers::generic(cx.context, other), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
@@ -1482,11 +1930,17 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let loaded = cx.input(cx.result(operation), 0);
-    let Some(load) = matchers::defining_op(cx.context, loaded) else { return false };
+    let Some(load) = matchers::defining_op(cx.context, loaded) else {
+        return false;
+    };
     let narrow = cx.value_type(loaded);
     let wide = cx.value_type(cx.result(operation));
-    let (LlvmType::Integer(narrow_bits), LlvmType::Integer(wide_bits)) = (&narrow, &wide) else { return false };
-    let GenericProps::Load(record) = matchers::generic(cx.context, load) else { return false };
+    let (LlvmType::Integer(narrow_bits), LlvmType::Integer(wide_bits)) = (&narrow, &wide) else {
+        return false;
+    };
+    let GenericProps::Load(record) = matchers::generic(cx.context, load) else {
+        return false;
+    };
     let is_zext = cx.context.opcode(operation) == GenericOp::Zext.id();
     if cx.context.opcode(load) != GenericOp::Load.id()
         || (cx.block_of(load) == cx.block_of(operation) && cx.context.value(loaded).uses().len() < 2)
@@ -1499,10 +1953,11 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     {
         return false;
     }
-    let owner_of = |cx: &RewriteContext<'_, GenericExtra>, use_| match cx.context.operand(use_).owner {
-        crate::ir::OperandOwner::Operation(o) => Some(o),
-        _ => None,
-    };
+    let owner_of =
+        |cx: &RewriteContext<'_, GenericExtra>, use_| match cx.context.operand(use_).owner {
+            crate::ir::OperandOwner::Operation(o) => Some(o),
+            _ => None,
+        };
     let users: Vec<_> = cx
         .context
         .value(loaded)
@@ -1517,7 +1972,10 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .filter(|&o| same_extension(cx, operation, o, &wide))
         .collect();
     if users.iter().filter_map(|&u| owner_of(cx, u)).any(|o| {
-        matches!(GenericOp::from_id(cx.context.opcode(o)), Some(GenericOp::Sext | GenericOp::Zext)) && !equal.contains(&o)
+        matches!(
+            GenericOp::from_id(cx.context.opcode(o)),
+            Some(GenericOp::Sext | GenericOp::Zext)
+        ) && !equal.contains(&o)
     }) {
         // Different extensions: leave the choice to selection.
         return false;
@@ -1535,7 +1993,14 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let block = cx.block_of(load);
     if cx.block_of(operation) != block {
-        let index = cx.context.block(block).operations().iter().position(|&o| o == load).unwrap() + 1;
+        let index = cx
+            .context
+            .block(block)
+            .operations()
+            .iter()
+            .position(|&o| o == load)
+            .unwrap()
+            + 1;
         cx.context.move_operation(operation, block, index);
     }
     let extended = cx.result(operation);
@@ -1555,13 +2020,26 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if users.is_empty() {
         return true;
     }
-    let truncated = emit(cx, operation, GenericOp::Trunc, &[extended], &narrow, 0, None);
+    let truncated = emit(
+        cx,
+        operation,
+        GenericOp::Trunc,
+        &[extended],
+        &narrow,
+        0,
+        None,
+    );
     // Emitted in front of the extension it reads; it belongs behind it.
     let truncation = matchers::defining_op(cx.context, truncated).expect("a truncation");
     let block = cx.block_of(operation);
     let index = {
         let operations = cx.context.block(block).operations();
-        operations.iter().filter(|&&o| o != truncation).position(|&o| o == operation).unwrap() + 1
+        operations
+            .iter()
+            .filter(|&&o| o != truncation)
+            .position(|&o| o == operation)
+            .unwrap()
+            + 1
     };
     cx.context.move_operation(truncation, block, index);
     for use_ in users {
@@ -1571,20 +2049,25 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_extend_load_for_its_users() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| extend_load_for_its_users(cx, op)).on_operations(&[GenericOp::Sext, GenericOp::Zext])
+    RewriteRule::new(|cx, op| extend_load_for_its_users(cx, op))
+        .on_operations(&[GenericOp::Sext, GenericOp::Zext])
 }
 
 /// `ashr (shl x, c), c` keeps the low bits of `x` and extends their sign. Where those are 8, 16 or
 /// 32 bits, it is `sext (trunc x)`, the sign_extend_inreg DAGCombiner makes: one `movsx` for
 /// `shl` and `sar`, and one that reads a load from memory.
 fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let LlvmType::Integer(width) = cx.value_type(cx.result(operation)) else { return false };
+    let LlvmType::Integer(width) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
     if ![16, 32, 64].contains(&width) {
         return false;
     }
     let inputs = matchers::data_inputs(cx.context, operation);
     let (shifted, amount) = (inputs[0], inputs[1]);
-    let Some(count) = matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok()) else {
+    let Some(count) =
+        matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok())
+    else {
         return false;
     };
     if !matchers::matches(cx.context, shifted, &[GenericOp::Shl]) || count >= width {
@@ -1594,11 +2077,29 @@ fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let shift_inputs = matchers::data_inputs(cx.context, shift);
     let (source, inner_amount) = (shift_inputs[0], shift_inputs[1]);
     let bits = width - count;
-    if matchers::int_constant(cx.context, inner_amount) != Some(&BigInt::from(count)) || ![8, 16, 32].contains(&bits) {
+    if matchers::int_constant(cx.context, inner_amount) != Some(&BigInt::from(count))
+        || ![8, 16, 32].contains(&bits)
+    {
         return false;
     }
-    let narrow = emit(cx, operation, GenericOp::Trunc, &[source], &LlvmType::Integer(bits), 0, None);
-    let result = emit(cx, operation, GenericOp::Sext, &[narrow], &LlvmType::Integer(width), 0, None);
+    let narrow = emit(
+        cx,
+        operation,
+        GenericOp::Trunc,
+        &[source],
+        &LlvmType::Integer(bits),
+        0,
+        None,
+    );
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Sext,
+        &[narrow],
+        &LlvmType::Integer(width),
+        0,
+        None,
+    );
     replace(cx, operation, result);
     if cx.context.value(shifted).uses().is_empty() {
         cx.context.invalidate_operation(shift);
@@ -1626,10 +2127,20 @@ pub fn ensure_loops(cx: Cx<'_, '_>) {
     let context = &*cx.context;
     let entry = cx.function.entry(context).expect("an entry block");
     let predecessors = |block: BlockId| -> Vec<BlockId> {
-        context.block(block).incoming().iter().map(|&e| context.edge(e).source).collect()
+        context
+            .block(block)
+            .incoming()
+            .iter()
+            .map(|&e| context.edge(e).source)
+            .collect()
     };
     let successors = |block: BlockId| -> Vec<BlockId> {
-        context.block(block).outgoing().iter().map(|&e| context.edge(e).dest).collect()
+        context
+            .block(block)
+            .outgoing()
+            .iter()
+            .map(|&e| context.edge(e).dest)
+            .collect()
     };
     let info = crate::graph::loops::compute_loopinfo(entry, predecessors, successors);
     cx.extra.loops = Some(info);
@@ -1637,10 +2148,16 @@ pub fn ensure_loops(cx: Cx<'_, '_>) {
 
 /// `source` sign-extended to `wide`, if computed where it dominates `user`: the truncation's
 /// operand where `source` truncates a sign extension, or a `sext` of `source` in its own block.
-fn sign_extended(cx: &RewriteContext<'_, GenericExtra>, source: ValueId, user: OperationId, wide: &LlvmType) -> Option<ValueId> {
+fn sign_extended(
+    cx: &RewriteContext<'_, GenericExtra>,
+    source: ValueId,
+    user: OperationId,
+    wide: &LlvmType,
+) -> Option<ValueId> {
     if matchers::matches(cx.context, source, &[GenericOp::Trunc]) {
         let inner = cx.input(source, 0);
-        if matchers::matches(cx.context, inner, &[GenericOp::Sext]) && cx.value_type(inner) == *wide {
+        if matchers::matches(cx.context, inner, &[GenericOp::Sext]) && cx.value_type(inner) == *wide
+        {
             return Some(inner);
         }
     }
@@ -1648,12 +2165,15 @@ fn sign_extended(cx: &RewriteContext<'_, GenericExtra>, source: ValueId, user: O
     let operations = cx.context.block(home).operations();
     let user_block = cx.block_of(user);
     for &use_ in cx.context.value(source).uses() {
-        let crate::ir::OperandOwner::Operation(extension) = cx.context.operand(use_).owner else { continue };
+        let crate::ir::OperandOwner::Operation(extension) = cx.context.operand(use_).owner else {
+            continue;
+        };
         if cx.context.opcode(extension) == GenericOp::Sext.id()
             && cx.block_of(extension) == home
             && cx.value_type(cx.result(extension)) == *wide
             && (user_block != home
-                || operations.iter().position(|&o| o == extension) < operations.iter().position(|&o| o == user))
+                || operations.iter().position(|&o| o == extension)
+                    < operations.iter().position(|&o| o == user))
         {
             return Some(cx.result(extension));
         }
@@ -1678,7 +2198,9 @@ fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &Ll
     }
     ensure_loops(cx);
     let loops = cx.extra.loops.as_ref().unwrap();
-    let Some(&loop_id) = loops.node_to_loop.get(&cx.block_of(user)) else { return false };
+    let Some(&loop_id) = loops.node_to_loop.get(&cx.block_of(user)) else {
+        return false;
+    };
     if loops.loops[loop_id.0].depth == 0 {
         return false;
     }
@@ -1695,7 +2217,12 @@ fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &Ll
 /// `value` sign-extended to `wide` where it dominates `user`: the extension at hand, or a new one
 /// right behind the definition of `value`, where a load folds it and from where it serves all of
 /// its loop.
-fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> ValueId {
+fn extend_at_definition(
+    cx: Cx<'_, '_>,
+    value: ValueId,
+    user: OperationId,
+    wide: &LlvmType,
+) -> ValueId {
     if let Some(extended) = sign_extended(cx, value, user, wide) {
         return extended;
     }
@@ -1725,7 +2252,9 @@ fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide:
 /// multiplication or shift.
 fn only_indexes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
     for &use_ in cx.context.value(value).uses() {
-        let crate::ir::OperandOwner::Operation(user) = cx.context.operand(use_).owner else { return false };
+        let crate::ir::OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+            return false;
+        };
         let operands = cx.context.operation(user).operands();
         let name = GenericOp::from_id(cx.context.opcode(user));
         if name == Some(GenericOp::PtrAdd) && operands[1] == use_ {
@@ -1733,7 +2262,8 @@ fn only_indexes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
         }
         if !matches!(name, Some(GenericOp::Mul | GenericOp::Shl))
             || operands[0] != use_
-            || matchers::int_constant(cx.context, matchers::operand_value(cx.context, operands[1])).is_none()
+            || matchers::int_constant(cx.context, matchers::operand_value(cx.context, operands[1]))
+                .is_none()
             || !only_indexes(cx, cx.result(user))
         {
             return false;
@@ -1749,24 +2279,34 @@ fn only_indexes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
 /// the sum's loop.
 fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let total = cx.input(cx.result(operation), 0);
-    let Some(add) = matchers::defining_op(cx.context, total) else { return false };
+    let Some(add) = matchers::defining_op(cx.context, total) else {
+        return false;
+    };
     let wide = cx.value_type(cx.result(operation));
     if cx.context.opcode(add) != GenericOp::Add.id() || !matches!(wide, LlvmType::Integer(_)) {
         return false;
     }
-    if !matches!(matchers::generic(cx.context, add), GenericProps::BinOp(b) if b.flags.0 & FLAG_NSW != 0) {
+    if !matches!(matchers::generic(cx.context, add), GenericProps::BinOp(b) if b.flags.0 & FLAG_NSW != 0)
+    {
         return false;
     }
     let inputs = matchers::data_inputs(cx.context, add);
     let (source, addend) = (inputs[0], inputs[1]);
     let constant_value = matchers::int_constant(cx.context, addend).cloned();
-    let LlvmType::Integer(narrow) = cx.value_type(total) else { return false };
+    let LlvmType::Integer(narrow) = cx.value_type(total) else {
+        return false;
+    };
     let operands = match constant_value {
         None => {
-            if !(extends_for_free(cx, source, add, &wide) && extends_for_free(cx, addend, add, &wide)) {
+            if !(extends_for_free(cx, source, add, &wide)
+                && extends_for_free(cx, addend, add, &wide))
+            {
                 return false;
             }
-            [extend_at_definition(cx, source, add, &wide), extend_at_definition(cx, addend, add, &wide)]
+            [
+                extend_at_definition(cx, source, add, &wide),
+                extend_at_definition(cx, addend, add, &wide),
+            ]
         }
         Some(number) => {
             if only_indexes(cx, cx.result(operation))
@@ -1776,12 +2316,25 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             {
                 return false;
             }
-            let Some(extended) = sign_extended(cx, source, add, &wide) else { return false };
-            [extended, constant(cx, add, &wide, signed_low_bits(&number, narrow))]
+            let Some(extended) = sign_extended(cx, source, add, &wide) else {
+                return false;
+            };
+            [
+                extended,
+                constant(cx, add, &wide, signed_low_bits(&number, narrow)),
+            ]
         }
     };
     let value = emit(cx, add, GenericOp::Add, &operands, &wide, FLAG_NSW, None);
-    let truncated = emit(cx, add, GenericOp::Trunc, &[value], &LlvmType::Integer(narrow), 0, None);
+    let truncated = emit(
+        cx,
+        add,
+        GenericOp::Trunc,
+        &[value],
+        &LlvmType::Integer(narrow),
+        0,
+        None,
+    );
     let old = cx.result(operation);
     cx.context.replace_uses_with(old, Some(value));
     cx.context.invalidate_operation(operation);
@@ -1797,7 +2350,9 @@ pub fn rule_extend_through_add() -> RewriteRule<GenericExtra> {
 /// constant's n-bit signed value where that is smaller: `trunc(x * 255) to i8` is
 /// `trunc(x * -1)`, as LLVM's SimplifyDemandedBits shrinks constants. The wrap flags go.
 fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
     if bits > 64 {
         return false;
     }
@@ -1818,12 +2373,21 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let narrow = signed_low_bits(&number, demanded);
-    if num_traits::Signed::abs(&narrow) >= num_traits::Signed::abs(&signed_low_bits(&number, bits)) {
+    if num_traits::Signed::abs(&narrow) >= num_traits::Signed::abs(&signed_low_bits(&number, bits))
+    {
         return false;
     }
     let ty = LlvmType::Integer(bits);
     let factor = constant(cx, operation, &ty, narrow);
-    let product = emit(cx, operation, GenericOp::Mul, &[value, factor], &ty, 0, None);
+    let product = emit(
+        cx,
+        operation,
+        GenericOp::Mul,
+        &[value, factor],
+        &ty,
+        0,
+        None,
+    );
     replace(cx, operation, product);
     true
 }
@@ -1835,14 +2399,20 @@ pub fn rule_narrow_demanded_multiply() -> RewriteRule<GenericExtra> {
 /// Two comparisons of values with the same constant, joined by `and` or `or`, as one comparison
 /// of the values joined bitwise (DAGCombiner's foldLogicOfSetCCs): (whether `and`, predicate,
 /// constant) -> the join.
-fn logic_of_comparisons_join(is_and: bool, predicate: Predicate, constant: i64) -> Option<GenericOp> {
+fn logic_of_comparisons_join(
+    is_and: bool,
+    predicate: Predicate,
+    constant: i64,
+) -> Option<GenericOp> {
     Some(match (is_and, predicate, constant) {
-        (true, Predicate::Eq, 0) | (false, Predicate::Ne, 0) | (true, Predicate::Sgt, -1) | (false, Predicate::Slt, 0) => {
-            GenericOp::Or
-        }
-        (true, Predicate::Eq, -1) | (false, Predicate::Ne, -1) | (true, Predicate::Slt, 0) | (false, Predicate::Sgt, -1) => {
-            GenericOp::And
-        }
+        (true, Predicate::Eq, 0)
+        | (false, Predicate::Ne, 0)
+        | (true, Predicate::Sgt, -1)
+        | (false, Predicate::Slt, 0) => GenericOp::Or,
+        (true, Predicate::Eq, -1)
+        | (false, Predicate::Ne, -1)
+        | (true, Predicate::Slt, 0)
+        | (false, Predicate::Sgt, -1) => GenericOp::And,
         _ => return None,
     })
 }
@@ -1856,14 +2426,21 @@ fn constant_or_null(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Op
 
 /// The value, predicate and constant of an `icmp` that only `value`'s one user reads, with the
 /// constant second.
-fn compared_with_constant(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, Predicate, BigInt)> {
-    if !matchers::matches(cx.context, value, &[GenericOp::Icmp]) || cx.context.value(value).uses().len() != 1 {
+fn compared_with_constant(
+    cx: &RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+) -> Option<(ValueId, Predicate, BigInt)> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Icmp])
+        || cx.context.value(value).uses().len() != 1
+    {
         return None;
     }
     let comparison = matchers::defining_op(cx.context, value)?;
     let inputs = matchers::data_inputs(cx.context, comparison);
     let (mut first, second) = (inputs[0], inputs[1]);
-    let GenericProps::Compare(compare) = matchers::generic(cx.context, comparison) else { return None };
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, comparison) else {
+        return None;
+    };
     let mut predicate = Some(compare.pred);
     let mut number = constant_or_null(cx, second);
     if number.is_none() {
@@ -1881,7 +2458,11 @@ fn compared_with_constant(cx: &RewriteContext<'_, GenericExtra>, value: ValueId)
 }
 
 /// The operation defining `value` if it is a `name` and nothing else reads `value`.
-fn single_use_of(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp) -> Option<OperationId> {
+fn single_use_of(
+    cx: &RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+    name: GenericOp,
+) -> Option<OperationId> {
     if !matchers::matches(cx.context, value, &[name]) || cx.context.value(value).uses().len() != 1 {
         return None;
     }
@@ -1890,7 +2471,10 @@ fn single_use_of(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: Ge
 
 /// Whether `operation` is an `and` (or else an `or`) of two `i1` values, and the two: bitwise, or
 /// as the `select` that keeps the second from deciding when the first does.
-fn logic_of_comparisons(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId) -> Option<(bool, ValueId, ValueId)> {
+fn logic_of_comparisons(
+    cx: &RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Option<(bool, ValueId, ValueId)> {
     let name = GenericOp::from_id(cx.context.opcode(operation))?;
     if !matches!(name, GenericOp::And | GenericOp::Or | GenericOp::Select)
         || cx.value_type(cx.result(operation)) != LlvmType::Integer(1)
@@ -1918,18 +2502,25 @@ fn logic_of_comparisons(cx: &RewriteContext<'_, GenericExtra>, operation: Operat
 /// `select` that is a logical `and` or `or` becomes bitwise with its second value frozen. Pointers
 /// compare with null as integers.
 fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let Some((is_and, first, second)) = logic_of_comparisons(cx, operation) else { return false };
-    let (Some((mut x, predicate, number)), Some((mut y, other_predicate, other_number))) =
-        (compared_with_constant(cx, first), compared_with_constant(cx, second))
-    else {
+    let Some((is_and, first, second)) = logic_of_comparisons(cx, operation) else {
+        return false;
+    };
+    let (Some((mut x, predicate, number)), Some((mut y, other_predicate, other_number))) = (
+        compared_with_constant(cx, first),
+        compared_with_constant(cx, second),
+    ) else {
         return false;
     };
     let mut ty = cx.value_type(x);
     if other_predicate != predicate || other_number != number || cx.value_type(y) != ty {
         return false;
     }
-    let Ok(small) = i64::try_from(&number) else { return false };
-    let Some(join) = logic_of_comparisons_join(is_and, predicate, small) else { return false };
+    let Ok(small) = i64::try_from(&number) else {
+        return false;
+    };
+    let Some(join) = logic_of_comparisons_join(is_and, predicate, small) else {
+        return false;
+    };
     match ty.clone() {
         LlvmType::Pointer { address_space } => {
             if !matches!(predicate, Predicate::Eq | Predicate::Ne) {
@@ -1943,15 +2534,24 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         _ => return false,
     }
     // The two `and`s defining x and y, when nothing else reads them, and the operand they share.
-    let masked = single_use_of(cx, x, GenericOp::And).zip(single_use_of(cx, y, GenericOp::And)).and_then(|(a, b)| {
-        let a_inputs = matchers::data_inputs(cx.context, a);
-        let b_inputs = matchers::data_inputs(cx.context, b);
-        a_inputs.iter().find(|m| b_inputs.contains(m)).map(|&m| (a, b, m))
-    });
+    let masked = single_use_of(cx, x, GenericOp::And)
+        .zip(single_use_of(cx, y, GenericOp::And))
+        .and_then(|(a, b)| {
+            let a_inputs = matchers::data_inputs(cx.context, a);
+            let b_inputs = matchers::data_inputs(cx.context, b);
+            a_inputs
+                .iter()
+                .find(|m| b_inputs.contains(m))
+                .map(|&m| (a, b, m))
+        });
     if let Some((a, b, mask)) = masked {
         let other = |cx: &RewriteContext<'_, GenericExtra>, op| {
             let inputs = matchers::data_inputs(cx.context, op);
-            if inputs[0] == mask { inputs[1] } else { inputs[0] }
+            if inputs[0] == mask {
+                inputs[1]
+            } else {
+                inputs[0]
+            }
         };
         (x, y) = (other(cx, a), other(cx, b));
     }
@@ -1965,7 +2565,15 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         joined = emit(cx, operation, GenericOp::And, &[joined, mask], &ty, 0, None);
     }
     let bound = constant(cx, operation, &ty, number);
-    let compared = emit(cx, operation, GenericOp::Icmp, &[joined, bound], &LlvmType::Integer(1), 0, Some(predicate));
+    let compared = emit(
+        cx,
+        operation,
+        GenericOp::Icmp,
+        &[joined, bound],
+        &LlvmType::Integer(1),
+        0,
+        Some(predicate),
+    );
     replace(cx, operation, compared);
     for value in [first, second] {
         let producer = matchers::defining_op(cx.context, value).expect("a comparison");
@@ -1979,7 +2587,11 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[GenericOp::And, GenericOp::Or, GenericOp::Select])
+    RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Select,
+    ])
 }
 
 /// `zext(trunc x to iN)` back to x's width, N no register width, is `x & (2**N - 1)`, which
@@ -1991,7 +2603,9 @@ fn mask_odd_truncation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let source = cx.input(truncated, 0);
     let ty = cx.value_type(cx.result(operation));
-    let (LlvmType::Integer(narrow), LlvmType::Integer(bits)) = (cx.value_type(truncated), ty.clone()) else {
+    let (LlvmType::Integer(narrow), LlvmType::Integer(bits)) =
+        (cx.value_type(truncated), ty.clone())
+    else {
         return false;
     };
     if cx.value_type(source) != ty || [1, 8, 16, 32, 64].contains(&narrow) || bits > 64 {
@@ -2018,7 +2632,9 @@ pub fn rule_mask_odd_truncation() -> RewriteRule<GenericExtra> {
 /// lane distribute alike. Wrapping arithmetic makes the identity exact; the flags go.
 fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let ty = cx.value_type(cx.result(operation));
-    let Some(bits) = integer_lane_bits(&ty) else { return false };
+    let Some(bits) = integer_lane_bits(&ty) else {
+        return false;
+    };
     if bits > 64 {
         return false;
     }
@@ -2029,7 +2645,9 @@ fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         (sum_value, amount) = (amount, sum_value);
         factor = matchers::splat_int(cx.context, amount);
     }
-    let (Some(factor), Some(add)) = (factor, single_use_of(cx, sum_value, GenericOp::Add)) else { return false };
+    let (Some(factor), Some(add)) = (factor, single_use_of(cx, sum_value, GenericOp::Add)) else {
+        return false;
+    };
     let add_inputs = matchers::data_inputs(cx.context, add);
     let (mut value, mut addend) = (add_inputs[0], add_inputs[1]);
     let mut number = matchers::splat_int(cx.context, addend);
@@ -2048,7 +2666,15 @@ fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let scale = splat(cx, operation, &ty, signed_low_bits(&factor, bits));
     let scaled = emit(cx, operation, GenericOp::Mul, &[value, scale], &ty, 0, None);
     let offset = splat(cx, operation, &ty, product);
-    let result = emit(cx, operation, GenericOp::Add, &[scaled, offset], &ty, 0, None);
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Add,
+        &[scaled, offset],
+        &ty,
+        0,
+        None,
+    );
     replace(cx, operation, result);
     cx.context.invalidate_operation(add);
     true
@@ -2066,25 +2692,35 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a shift or multiplication");
     let inputs = matchers::data_inputs(cx.context, operation);
     let (masked, amount) = (inputs[0], inputs[1]);
-    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
-    let Some(factor) = matchers::int_constant(cx.context, amount).cloned() else { return false };
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
+    let Some(factor) = matchers::int_constant(cx.context, amount).cloned() else {
+        return false;
+    };
     let scale = if name == GenericOp::Shl {
         u32::try_from(&factor).ok().filter(|&f| f < bits)
     } else {
         let factor: BigInt = factor & ((BigInt::from(1) << bits) - 1);
-        ((&factor & (&factor - 1)) == BigInt::from(0)).then(|| (factor.bits() as u32).wrapping_sub(1))
+        ((&factor & (&factor - 1)) == BigInt::from(0))
+            .then(|| (factor.bits() as u32).wrapping_sub(1))
     };
-    let (Some(scale), Some(mask_operation)) = (scale, single_use_of(cx, masked, GenericOp::And)) else { return false };
+    let (Some(scale), Some(mask_operation)) = (scale, single_use_of(cx, masked, GenericOp::And))
+    else {
+        return false;
+    };
     let mask_inputs = matchers::data_inputs(cx.context, mask_operation);
     let (shifted, mask) = (mask_inputs[0], mask_inputs[1]);
-    let (Some(mask_value), Some(shift_operation)) =
-        (matchers::int_constant(cx.context, mask).cloned(), single_use_of(cx, shifted, GenericOp::Lshr))
-    else {
+    let (Some(mask_value), Some(shift_operation)) = (
+        matchers::int_constant(cx.context, mask).cloned(),
+        single_use_of(cx, shifted, GenericOp::Lshr),
+    ) else {
         return false;
     };
     let shift_inputs = matchers::data_inputs(cx.context, shift_operation);
     let (source, count) = (shift_inputs[0], shift_inputs[1]);
-    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok()) else {
+    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok())
+    else {
         return false;
     };
     if shift == 0 || shift > scale {
@@ -2100,10 +2736,26 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         _ => 0,
     };
     let bound = constant(cx, operation, &ty, moved);
-    let mut value = emit(cx, operation, GenericOp::And, &[source, bound], &ty, 0, None);
+    let mut value = emit(
+        cx,
+        operation,
+        GenericOp::And,
+        &[source, bound],
+        &ty,
+        0,
+        None,
+    );
     if scale > shift {
         let amount = constant(cx, operation, &ty, scale - shift);
-        value = emit(cx, operation, GenericOp::Shl, &[value, amount], &ty, flags, None);
+        value = emit(
+            cx,
+            operation,
+            GenericOp::Shl,
+            &[value, amount],
+            &ty,
+            flags,
+            None,
+        );
     }
     replace(cx, operation, value);
     cx.context.invalidate_operation(mask_operation);
@@ -2112,7 +2764,8 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_shifted_mask_scale(cx, op)).on_operations(&[GenericOp::Shl, GenericOp::Mul])
+    RewriteRule::new(|cx, op| fold_shifted_mask_scale(cx, op))
+        .on_operations(&[GenericOp::Shl, GenericOp::Mul])
 }
 
 /// `(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width, is that narrow shift
@@ -2120,7 +2773,9 @@ pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
 /// one `shrl $26`).
 fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let narrow = cx.extra.free_narrow_bits;
-    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
     if narrow == 0 || bits <= narrow {
         return false;
     }
@@ -2131,20 +2786,48 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         (shifted, mask) = (mask, shifted);
         shift_operation = single_use_of(cx, shifted, GenericOp::Lshr);
     }
-    let (Some(width), Some(shift_operation)) = (low_mask_bits(cx, mask, bits), shift_operation) else { return false };
+    let (Some(width), Some(shift_operation)) = (low_mask_bits(cx, mask, bits), shift_operation)
+    else {
+        return false;
+    };
     let shift_inputs = matchers::data_inputs(cx.context, shift_operation);
     let (source, count) = (shift_inputs[0], shift_inputs[1]);
-    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok()) else {
+    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok())
+    else {
         return false;
     };
     if shift + width != narrow {
         return false;
     }
     let narrow_type = LlvmType::Integer(narrow);
-    let low = emit(cx, operation, GenericOp::Trunc, &[source], &narrow_type, 0, None);
+    let low = emit(
+        cx,
+        operation,
+        GenericOp::Trunc,
+        &[source],
+        &narrow_type,
+        0,
+        None,
+    );
     let amount = constant(cx, operation, &narrow_type, shift);
-    let value = emit(cx, operation, GenericOp::Lshr, &[low, amount], &narrow_type, 0, None);
-    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(bits), 0, None);
+    let value = emit(
+        cx,
+        operation,
+        GenericOp::Lshr,
+        &[low, amount],
+        &narrow_type,
+        0,
+        None,
+    );
+    let extended = emit(
+        cx,
+        operation,
+        GenericOp::Zext,
+        &[value],
+        &LlvmType::Integer(bits),
+        0,
+        None,
+    );
     replace(cx, operation, extended);
     cx.context.invalidate_operation(shift_operation);
     true

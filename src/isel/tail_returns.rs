@@ -51,15 +51,21 @@ fn tail_call(context: &Context, edge: EdgeId, kinds: &[TailCallKind]) -> Option<
         return None;
     }
     let exit_edge = context.block(context.edge(edge).dest).outgoing()[0];
-    let state_argument = context.operand(context.edge(exit_edge).operands()[0]).value?;
+    let state_argument = context
+        .operand(context.edge(exit_edge).operands()[0])
+        .value?;
     let state = edge_value(context, edge, context.value(state_argument).number);
     let ValueProducer::Operation(call) = context.value(state).owner else {
         return None;
     };
     if context.value(state).ty != Type::State
-        || ![GenericOp::Call, GenericOp::BuiltinCall, GenericOp::InlineAsmCall]
-            .iter()
-            .any(|o| o.id() == context.opcode(call))
+        || ![
+            GenericOp::Call,
+            GenericOp::BuiltinCall,
+            GenericOp::InlineAsmCall,
+        ]
+        .iter()
+        .any(|o| o.id() == context.opcode(call))
         || context.operation(call).block != Some(source)
         || !kinds.contains(&matchers::call_view(context, call)?.tail_kind)
     {
@@ -90,7 +96,10 @@ fn duplicate(context: &mut Context, edge: EdgeId, exit_block: BlockId) {
     let out = context.block(block).outgoing()[0];
     let values: Vec<ValueId> = (0..context.edge(out).operands().len())
         .map(|i| {
-            let argument = context.operand(context.edge(out).operands()[i]).value.unwrap();
+            let argument = context
+                .operand(context.edge(out).operands()[i])
+                .value
+                .unwrap();
             edge_value(context, edge, context.value(argument).number)
         })
         .collect();

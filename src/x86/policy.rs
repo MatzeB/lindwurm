@@ -120,7 +120,9 @@ pub fn set_active_overrides(overrides: &PolicyOverrides) {
 
 /// The object format of a module: the `--object-format` choice or that of its triple.
 pub fn module_object_format(triple: &str) -> ObjectFormat {
-    ACTIVE_OVERRIDES.with(|active| active.borrow().object_format).unwrap_or_else(|| object_format(triple))
+    ACTIVE_OVERRIDES
+        .with(|active| active.borrow().object_format)
+        .unwrap_or_else(|| object_format(triple))
 }
 
 impl PolicyOverrides {
@@ -175,10 +177,11 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
             i += 1;
         } else if bytes[i] == b'"' {
             let name = quoted(&mut i);
-            let value = (bytes.get(i) == Some(&b'=') && bytes.get(i + 1) == Some(&b'"')).then(|| {
-                i += 1;
-                quoted(&mut i)
-            });
+            let value =
+                (bytes.get(i) == Some(&b'=') && bytes.get(i + 1) == Some(&b'"')).then(|| {
+                    i += 1;
+                    quoted(&mut i)
+                });
             out.push((name, value));
         } else {
             let start = i;
@@ -248,8 +251,11 @@ impl X86Policy {
         // Python's `_ALIGNMENT_BY_CPU` (empty: LLVM's x86 backend has no alignment tuning) and
         // `_DEFAULT_ALIGNMENT`; nothing is aligned when optimizing for size.
         let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));
-        let (function_alignment, loop_alignment) =
-            if optsize { (1, 1) } else { (function_alignment, loop_alignment) };
+        let (function_alignment, loop_alignment) = if optsize {
+            (1, 1)
+        } else {
+            (function_alignment, loop_alignment)
+        };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
         Ok(Self {
@@ -285,7 +291,10 @@ fn alignment_by_cpu(_tune_cpu: &str) -> Option<(usize, usize)> {
 }
 
 fn is_fuchsia(triple: &str) -> bool {
-    triple.to_lowercase().split('-').any(|c| c.starts_with("fuchsia"))
+    triple
+        .to_lowercase()
+        .split('-')
+        .any(|c| c.starts_with("fuchsia"))
 }
 
 /// Whether `%fs:0` holds the thread pointer, as LLVM assumes for glibc (Linux without musl, also
@@ -303,12 +312,17 @@ fn thread_pointer_segment(triple: &str) -> bool {
 pub fn object_format(triple: &str) -> ObjectFormat {
     let lower = triple.to_lowercase();
     let components: Vec<&str> = lower.split('-').collect();
-    if components.contains(&"apple") || components.iter().any(|c| c.starts_with("darwin") || c.starts_with("macos")) {
-        ObjectFormat::MachO
-    } else if components
-        .iter()
-        .any(|c| ["windows", "win32", "mingw", "cygwin"].iter().any(|p| c.starts_with(p)))
+    if components.contains(&"apple")
+        || components
+            .iter()
+            .any(|c| c.starts_with("darwin") || c.starts_with("macos"))
     {
+        ObjectFormat::MachO
+    } else if components.iter().any(|c| {
+        ["windows", "win32", "mingw", "cygwin"]
+            .iter()
+            .any(|p| c.starts_with(p))
+    }) {
         ObjectFormat::Coff
     } else {
         ObjectFormat::Elf
@@ -319,7 +333,12 @@ impl X86Policy {
     /// The policy of function `index` of the module: its attributes, and the triple and module
     /// flags of the module's data.
     pub fn for_function(module: &crate::mir::Module, index: usize) -> Result<Self, String> {
-        Self::for_function_parts(&module.functions, index, &module.target, module.data.as_ref())
+        Self::for_function_parts(
+            &module.functions,
+            index,
+            &module.target,
+            module.data.as_ref(),
+        )
     }
 
     /// [`Self::for_function`] from the parts of a module (while the context is borrowed).
@@ -338,7 +357,8 @@ impl X86Policy {
         if let Some(data) = data {
             let flag = |key: &[u8]| {
                 data.module_flag(key).ok().flatten().is_some_and(|flag| {
-                    data.module_flag_integer(&flag.value).is_ok_and(|(_, v)| v.as_bigint() != &num_bigint::BigInt::from(0))
+                    data.module_flag_integer(&flag.value)
+                        .is_ok_and(|(_, v)| v.as_bigint() != &num_bigint::BigInt::from(0))
                 })
             };
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
@@ -361,12 +381,19 @@ impl X86Policy {
     ) -> FramePointerKind {
         use crate::mir::FunctionProperty;
         let kind = self.frame_pointer_attribute;
-        if function.properties.contains(&FunctionProperty::DynamicStack)
-            || function.properties.contains(&FunctionProperty::FrameAddressTaken)
+        if function
+            .properties
+            .contains(&FunctionProperty::DynamicStack)
+            || function
+                .properties
+                .contains(&FunctionProperty::FrameAddressTaken)
         {
             return FramePointerKind::All;
         }
-        if matches!(kind, FramePointerKind::NonLeaf | FramePointerKind::NonLeafNoReserve) {
+        if matches!(
+            kind,
+            FramePointerKind::NonLeaf | FramePointerKind::NonLeafNoReserve
+        ) {
             let calls = crate::x86::frame::has_calls(context, function);
             return if calls {
                 FramePointerKind::All

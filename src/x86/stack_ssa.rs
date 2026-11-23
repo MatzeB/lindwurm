@@ -10,24 +10,27 @@ use std::sync::OnceLock;
 use crate::ir::OperationId;
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::mir::{
-    Context, FunctionProperty, MIFunction, OperationProperties, StackModel, Type, add_mi_operand, remove_mi_operands,
+    Context, FunctionProperty, MIFunction, OperationProperties, StackModel, Type, add_mi_operand,
+    remove_mi_operands,
 };
 use crate::x86::access::{block_of, operand_value};
 use crate::x86::extension::opcode_of;
-use crate::x86::instructions::{LIFETIME_END, LIFETIME_START, OperandSpec, Opcode, traits};
+use crate::x86::instructions::{LIFETIME_END, LIFETIME_START, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue, Relocation};
 
 /// Plain moves between a register and memory, by the stem of their opcode names (Python's `MOVES`).
 const MOVES: [&str; 26] = [
-    "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD", "MOVAPD", "MOVDQU", "MOVDQA",
-    "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS", "VMOVAPSY", "VMOVUPD", "VMOVUPDY", "VMOVAPD", "VMOVAPDY",
-    "VMOVDQU", "VMOVDQUY", "VMOVDQA", "VMOVDQAY",
+    "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD", "MOVAPD",
+    "MOVDQU", "MOVDQA", "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS", "VMOVAPSY",
+    "VMOVUPD", "VMOVUPDY", "VMOVAPD", "VMOVAPDY", "VMOVDQU", "VMOVDQUY", "VMOVDQA", "VMOVDQAY",
 ];
 
 /// The ordinary stores, which overwrite every byte they address and nothing else (`FULL_STORES`).
 fn is_full_store(name: &str) -> bool {
     matches!(name, "MOV8mi" | "MOV16mi" | "MOV32mi" | "MOV64mi32")
-        || name.strip_suffix("mr").is_some_and(|stem| MOVES.contains(&stem))
+        || name
+            .strip_suffix("mr")
+            .is_some_and(|stem| MOVES.contains(&stem))
 }
 
 /// Inference needs a stronger proof than mayLoad/mayStore and an operand width: ordinary moves and
@@ -52,7 +55,9 @@ fn is_bounded_access(name: &str) -> bool {
                     }
                 }
             }
-            for stem in ["ADD", "SUB", "AND", "OR", "XOR", "ADC", "SBB", "CMP", "TEST"] {
+            for stem in [
+                "ADD", "SUB", "AND", "OR", "XOR", "ADC", "SBB", "CMP", "TEST",
+            ] {
                 for bits in [8, 16, 32, 64] {
                     for form in ["rm", "mr", "mi", "mi8", "mi32"] {
                         set.insert(format!("{stem}{bits}{form}"));
@@ -78,31 +83,62 @@ pub(crate) struct StackReference {
 }
 
 fn slot_indices(function: &MIFunction) -> HashMap<&str, usize> {
-    function.stack_objects.iter().enumerate().map(|(i, o)| (o.name.as_str(), i)).collect()
+    function
+        .stack_objects
+        .iter()
+        .enumerate()
+        .map(|(i, o)| (o.name.as_str(), i))
+        .collect()
 }
 
 /// Instructions, property names and symbolic stack addresses, in program order.
-pub(crate) fn stack_addresses(cx: &Context, function: &MIFunction) -> Result<Vec<StackReference>, String> {
+pub(crate) fn stack_addresses(
+    cx: &Context,
+    function: &MIFunction,
+) -> Result<Vec<StackReference>, String> {
     let slots = slot_indices(function);
     let mut result = Vec::new();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
-            let Some(opcode) = opcode_of(cx, operation) else { continue };
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else { continue };
+            let Some(opcode) = opcode_of(cx, operation) else {
+                continue;
+            };
+            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
+            else {
+                continue;
+            };
             let layout = opcode.info().properties();
             for spec in opcode.info().operands() {
-                let OperandSpec::Address { name, .. } = spec else { continue };
-                let Some(position) = layout.iter().position(|f| f.name == *name) else { continue };
-                let Some(PropValue::Mem(address)) = properties.machine.get(position) else { continue };
-                let Some(constant) = &address.address else { continue };
+                let OperandSpec::Address { name, .. } = spec else {
+                    continue;
+                };
+                let Some(position) = layout.iter().position(|f| f.name == *name) else {
+                    continue;
+                };
+                let Some(PropValue::Mem(address)) = properties.machine.get(position) else {
+                    continue;
+                };
+                let Some(constant) = &address.address else {
+                    continue;
+                };
                 if constant.relocation != Relocation::StackAddress {
                     continue;
                 }
-                let AddressTarget::FrameSlot(slot) = &constant.target else { continue };
-                let Some(&slot) = slots.get(slot.as_str()) else {
-                    return Err(format!("{} refers to the unknown slot {slot}", opcode.name()));
+                let AddressTarget::FrameSlot(slot) = &constant.target else {
+                    continue;
                 };
-                result.push(StackReference { operation, field: name, properties: address.clone(), slot });
+                let Some(&slot) = slots.get(slot.as_str()) else {
+                    return Err(format!(
+                        "{} refers to the unknown slot {slot}",
+                        opcode.name()
+                    ));
+                };
+                result.push(StackReference {
+                    operation,
+                    field: name,
+                    properties: address.clone(),
+                    slot,
+                });
             }
         }
     }
@@ -111,8 +147,13 @@ pub(crate) fn stack_addresses(cx: &Context, function: &MIFunction) -> Result<Vec
 
 /// Do not allocate storage for objects referenced only by markers.
 fn discard_unused_lifetimes(cx: &mut Context, references: &[StackReference]) {
-    let is_marker_of = |cx: &Context, r: &StackReference| opcode_of(cx, r.operation).is_some_and(is_marker);
-    let used: HashSet<usize> = references.iter().filter(|r| !is_marker_of(cx, r)).map(|r| r.slot).collect();
+    let is_marker_of =
+        |cx: &Context, r: &StackReference| opcode_of(cx, r.operation).is_some_and(is_marker);
+    let used: HashSet<usize> = references
+        .iter()
+        .filter(|r| !is_marker_of(cx, r))
+        .map(|r| r.slot)
+        .collect();
     for reference in references {
         if !is_marker_of(cx, reference) || used.contains(&reference.slot) {
             continue;
@@ -145,10 +186,20 @@ fn stack_access(
     let slot = &function.stack_objects[reference.slot];
     let opcode = opcode_of(cx, operation).expect("an x86 instruction");
     if is_marker(opcode) {
-        if address.offset != 0 || properties.base != -1 || properties.index != -1 || properties.segment.is_some() {
+        if address.offset != 0
+            || properties.base != -1
+            || properties.index != -1
+            || properties.segment.is_some()
+        {
             return Err("Lifetime boundary must name an entire stack object".into());
         }
-        return Ok(StackAccess { operation, slot: reference.slot, reads: false, writes: true, full_write: true });
+        return Ok(StackAccess {
+            operation,
+            slot: reference.slot,
+            reads: false,
+            writes: true,
+            full_write: true,
+        });
     }
     let addresses: Vec<(&str, i16)> = opcode
         .info()
@@ -162,7 +213,10 @@ fn stack_access(
     let reads = opcode.info().has_trait(traits::MAY_LOAD);
     let writes = opcode.info().has_trait(traits::MAY_STORE);
     if addresses.len() != 1 || addresses[0].0 != reference.field || !(reads || writes) {
-        return Err(format!("Unsupported access to modeled stack object by {}", opcode.name()));
+        return Err(format!(
+            "Unsupported access to modeled stack object by {}",
+            opcode.name()
+        ));
     }
     let size = i64::from(addresses[0].1);
     if properties.base != -1
@@ -173,10 +227,22 @@ fn stack_access(
         || address.offset < 0
         || address.offset + size / 8 > slot.size_bytes as i64
     {
-        return Err(format!("Nonconstant or out-of-bounds modeled stack access by {}", opcode.name()));
+        return Err(format!(
+            "Nonconstant or out-of-bounds modeled stack access by {}",
+            opcode.name()
+        ));
     }
-    let full = writes && is_full_store(opcode.name()) && address.offset == 0 && size / 8 == slot.size_bytes as i64;
-    Ok(StackAccess { operation, slot: reference.slot, reads, writes, full_write: full })
+    let full = writes
+        && is_full_store(opcode.name())
+        && address.offset == 0
+        && size / 8 == slot.size_bytes as i64;
+    Ok(StackAccess {
+        operation,
+        slot: reference.slot,
+        reads,
+        writes,
+        full_write: full,
+    })
 }
 
 /// Describe complete direct accesses, proving coverage for opaque locals: a symbolic address used
@@ -189,7 +255,11 @@ fn stack_accesses(cx: &Context, function: &mut MIFunction) -> Result<Vec<StackAc
     for reference in &references {
         let slot = &function.stack_objects[reference.slot];
         let opaque = slot.model == StackModel::Opaque;
-        if opaque && (slot.incoming_offset.is_some() || slot.outgoing_offset.is_some() || slot.pushed.is_some()) {
+        if opaque
+            && (slot.incoming_offset.is_some()
+                || slot.outgoing_offset.is_some()
+                || slot.pushed.is_some())
+        {
             continue;
         }
         let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
@@ -222,21 +292,36 @@ fn stack_accesses(cx: &Context, function: &mut MIFunction) -> Result<Vec<StackAc
 }
 
 /// `accesses` with the slot reads of the traps that keep the caller's values, in schedule order.
-fn with_trap_reads(cx: &Context, function: &MIFunction, mut accesses: Vec<StackAccess>) -> Result<Vec<StackAccess>, String> {
+fn with_trap_reads(
+    cx: &Context,
+    function: &MIFunction,
+    mut accesses: Vec<StackAccess>,
+) -> Result<Vec<StackAccess>, String> {
     let slots = slot_indices(function);
     let mut position: HashMap<OperationId, (usize, usize)> = HashMap::new();
     let mut reads = Vec::new();
     for (block_index, &block) in function.blocks(cx).iter().enumerate() {
         for (operation_index, &operation) in cx.block(block).operations().iter().enumerate() {
             position.insert(operation, (block_index, operation_index));
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else { continue };
+            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
+            else {
+                continue;
+            };
             for value in &properties.machine {
-                let PropValue::TrapSlots(trap_slots) = value else { continue };
+                let PropValue::TrapSlots(trap_slots) = value else {
+                    continue;
+                };
                 for (_, name) in trap_slots {
                     let Some(&slot) = slots.get(name.as_str()) else {
                         return Err(format!("a trap reads the unknown slot {name}"));
                     };
-                    reads.push(StackAccess { operation, slot, reads: true, writes: false, full_write: false });
+                    reads.push(StackAccess {
+                        operation,
+                        slot,
+                        reads: true,
+                        writes: false,
+                        full_write: false,
+                    });
                 }
             }
         }
@@ -256,7 +341,10 @@ fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else { continue };
+            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
+            else {
+                continue;
+            };
             let constraints = properties.operand_constraints.clone();
             for index in (0..constraints.len()).rev() {
                 if let Some(Type::StackContents(name)) = &constraints[index] {
@@ -277,7 +365,9 @@ fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
             while let Some(&result) = cx.operation(operation).results().last() {
-                let Type::StackContents(name) = &cx.value(result).ty else { break };
+                let Type::StackContents(name) = &cx.value(result).ty else {
+                    break;
+                };
                 slots.insert(name.clone());
                 cx.pop_result(operation);
             }
@@ -291,7 +381,11 @@ fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
 }
 
 /// Append contents uses/definitions to modeled accesses, then seal SSA.
-fn reconstruct_stack_contents(cx: &mut Context, function: &mut MIFunction, accesses: &[StackAccess]) -> Result<(), String> {
+fn reconstruct_stack_contents(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    accesses: &[StackAccess],
+) -> Result<(), String> {
     let properties = &function.properties;
     if !properties.contains(&FunctionProperty::Scheduled)
         || !properties.contains(&FunctionProperty::RegistersAssigned)
@@ -306,7 +400,8 @@ fn reconstruct_stack_contents(cx: &mut Context, function: &mut MIFunction, acces
         if slot.model != StackModel::DirectAccesses || !slot.does_not_escape {
             return Err("Stack SSA requires completely modeled nonescaping objects".into());
         }
-        if slot.incoming_offset.is_some() || slot.outgoing_offset.is_some() || slot.pushed.is_some() {
+        if slot.incoming_offset.is_some() || slot.outgoing_offset.is_some() || slot.pushed.is_some()
+        {
             return Err("Stack SSA does not model fixed ABI storage".into());
         }
         numbers.entry(access.slot).or_insert_with(|| {
@@ -338,8 +433,14 @@ fn reconstruct_stack_contents(cx: &mut Context, function: &mut MIFunction, acces
     Ok(())
 }
 
-pub fn x86_reconstruct_stack_contents(cx: &mut Context, function: &mut MIFunction) -> Result<(), String> {
-    if function.properties.contains(&FunctionProperty::FrameLowered) {
+pub fn x86_reconstruct_stack_contents(
+    cx: &mut Context,
+    function: &mut MIFunction,
+) -> Result<(), String> {
+    if function
+        .properties
+        .contains(&FunctionProperty::FrameLowered)
+    {
         return Err("Stack SSA reconstruction requires symbolic frame addresses".into());
     }
     remove_stack_contents(cx, function);

@@ -55,7 +55,10 @@ fn function_dialects(context: &Context, function: &MIFunction) -> (bool, bool) {
     let (mut generic, mut x86) = (false, false);
     for &b in function.blocks(context) {
         let block = context.block(b);
-        x86 |= block.arguments().iter().any(|&a| in_register(&context.value(a).ty));
+        x86 |= block
+            .arguments()
+            .iter()
+            .any(|&a| in_register(&context.value(a).ty));
         for &o in block.operations() {
             let op = context.operation(o);
             if GenericOp::from_id(op.name).is_some() {
@@ -63,9 +66,15 @@ fn function_dialects(context: &Context, function: &MIFunction) -> (bool, bool) {
             } else {
                 x86 = true;
             }
-            x86 |= op.results().iter().any(|&r| in_register(&context.value(r).ty));
+            x86 |= op
+                .results()
+                .iter()
+                .any(|&r| in_register(&context.value(r).ty));
             x86 |= op.properties::<OperationProperties>().is_some_and(|p| {
-                p.operand_constraints.iter().flatten().any(|t| matches!(t, Type::Register(_)))
+                p.operand_constraints
+                    .iter()
+                    .flatten()
+                    .any(|t| matches!(t, Type::Register(_)))
             });
         }
     }
@@ -98,13 +107,25 @@ fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> S
 }
 /// An addressing mode in AT&T layout; base and index are operand indices (`#1`).
 fn format_address(address: &crate::x86::operands::AddressProps) -> String {
-    let mut result = address.address.as_ref().map(format_constant_address).unwrap_or_default();
+    let mut result = address
+        .address
+        .as_ref()
+        .map(format_constant_address)
+        .unwrap_or_default();
     if let Some(segment) = address.segment {
-        let constant = if result.is_empty() { "0".to_string() } else { result };
+        let constant = if result.is_empty() {
+            "0".to_string()
+        } else {
+            result
+        };
         result = format!("$x.segment.{}:{constant}", segment.name());
     }
     if address.base < 0 && address.index < 0 {
-        return if result.is_empty() { "()".into() } else { result };
+        return if result.is_empty() {
+            "()".into()
+        } else {
+            result
+        };
     }
     result.push('(');
     if address.base >= 0 {
@@ -130,14 +151,24 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             None => format!("$x.{:#x}", code.0),
         },
         PropValue::Template(text) => quote_string(text),
-        PropValue::TrapSlots(slots) => {
-            slots.iter().map(|(position, name)| format!("{position}: {}", quote_name(name))).collect::<Vec<_>>().join(", ")
-        }
+        PropValue::TrapSlots(slots) => slots
+            .iter()
+            .map(|(position, name)| format!("{position}: {}", quote_name(name)))
+            .collect::<Vec<_>>()
+            .join(", "),
         PropValue::Asm(asm) => {
-            let entries: Vec<_> = asm.entries.iter().map(|e| format!("\"{}\"", e.text())).collect();
+            let entries: Vec<_> = asm
+                .entries
+                .iter()
+                .map(|e| format!("\"{}\"", e.text()))
+                .collect();
             let mut text = format!("({})", entries.join(", "));
             if !asm.ties.is_empty() {
-                let ties: Vec<_> = asm.ties.iter().map(|(operand, result)| format!("{operand}: {result}")).collect();
+                let ties: Vec<_> = asm
+                    .ties
+                    .iter()
+                    .map(|(operand, result)| format!("{operand}: {result}"))
+                    .collect();
                 write!(text, ", ties=({})", ties.join(", ")).unwrap();
             }
             text
@@ -328,7 +359,9 @@ fn operand_name(context: &Context, id: OperandId, names: &HashMap<ValueId, Strin
 /// A diagnostic function fragment; print_file adds mandatory target declarations and imports.
 /// A type info as MIR writes it: `@symbol`, or `null` for a catch-all's.
 pub fn type_info_text(name: Option<&str>) -> String {
-    name.map_or("null".to_string(), |name| format!("@{}", quote_symbol(name)))
+    name.map_or("null".to_string(), |name| {
+        format!("@{}", quote_symbol(name))
+    })
 }
 
 pub fn print_function(context: &Context, function: &MIFunction) -> String {
@@ -336,7 +369,11 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
 }
 
 /// The function with the notes of analyses as comment lines.
-pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes: &super::notes::NoteSet) -> String {
+pub fn print_function_with_notes(
+    context: &Context,
+    function: &MIFunction,
+    notes: &super::notes::NoteSet,
+) -> String {
     use super::notes::{NoteItem, write_notes};
     let names = value_names(context, function);
     let mut out = String::new();
@@ -352,7 +389,10 @@ pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes
         writeln!(out, "  personality {personality}").unwrap();
     }
     if let Some(type_infos) = &function.type_infos {
-        let infos: Vec<_> = type_infos.iter().map(|info| type_info_text(info.as_deref())).collect();
+        let infos: Vec<_> = type_infos
+            .iter()
+            .map(|info| type_info_text(info.as_deref()))
+            .collect();
         writeln!(out, "  type_infos [{}]", infos.join(", ")).unwrap();
     }
     if !function.block_addresses.is_empty() {
@@ -421,7 +461,11 @@ pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes
                 write!(out, "{results} = ").unwrap();
             }
             let name = context.op_name(op.name);
-            let alias = if name.namespace.as_deref() == Some(super::x86_ops::NAMESPACE) { "x" } else { "g" };
+            let alias = if name.namespace.as_deref() == Some(super::x86_ops::NAMESPACE) {
+                "x"
+            } else {
+                "g"
+            };
             write!(out, "{alias}.{}", name.name).unwrap();
             let p = op
                 .properties::<OperationProperties>()
@@ -519,12 +563,24 @@ pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes
     let tables: Vec<_> = function
         .blocks(context)
         .iter()
-        .filter_map(|&b| context.block(b).properties.jump_table.as_ref().map(|t| (b, t)))
+        .filter_map(|&b| {
+            context
+                .block(b)
+                .properties
+                .jump_table
+                .as_ref()
+                .map(|t| (b, t))
+        })
         .collect();
     if !tables.is_empty() {
         out.push_str("  jump_tables {\n");
         for (index, (block, entries)) in tables.iter().enumerate() {
-            write!(out, "    {index}: ^{}", quote_block_name(&context.block(*block).label)).unwrap();
+            write!(
+                out,
+                "    {index}: ^{}",
+                quote_block_name(&context.block(*block).label)
+            )
+            .unwrap();
             for slot in *entries {
                 write!(out, ", {slot}").unwrap();
             }
@@ -560,8 +616,11 @@ pub fn print_file(module: &Module) -> String {
         }
         out.push_str("}\n");
     }
-    let dialects: Vec<_> =
-        module.functions.iter().map(|f| function_dialects(&module.context, f)).collect();
+    let dialects: Vec<_> = module
+        .functions
+        .iter()
+        .map(|f| function_dialects(&module.context, f))
+        .collect();
     if dialects.iter().any(|d| d.0) {
         out.push_str("g = import generic\n");
     }
@@ -747,7 +806,8 @@ pub fn function_roots(
                     {
                         add(name, &mut roots);
                     }
-                    let x86 = super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
+                    let x86 =
+                        super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
                     for (key, value) in &source.attributes {
                         if let DataValue::String(text) = value {
                             // An x86 TLS operation names its variable.
@@ -815,7 +875,12 @@ impl FilePrinter {
     }
 
     /// The same, with the notes of analyses as comment lines.
-    pub fn function_with_notes(&mut self, module: &Module, index: usize, notes: &super::notes::NoteSet) -> String {
+    pub fn function_with_notes(
+        &mut self,
+        module: &Module,
+        index: usize,
+        notes: &super::notes::NoteSet,
+    ) -> String {
         let function = &module.functions[index];
         let mut out = String::new();
         if let Some(data) = &module.data {
@@ -849,11 +914,17 @@ impl FilePrinter {
 /// reader prints a parsed constant.
 fn canonical_pool_line(line: &str) -> String {
     use crate::llvm_text::floating::{format_floating_bits, parse_value_literal};
-    for (keyword, ty) in [(" constant float ", crate::llvm_ir::Type::Float), (" constant double ", crate::llvm_ir::Type::Double)] {
+    for (keyword, ty) in [
+        (" constant float ", crate::llvm_ir::Type::Float),
+        (" constant double ", crate::llvm_ir::Type::Double),
+    ] {
         if let Some(at) = line.find(keyword) {
             let start = at + keyword.len();
-            let end = line[start..].find([',', ' ']).map_or(line.len(), |n| start + n);
-            let canonical = parse_value_literal(&ty, &line[start..end]).and_then(|bits| format_floating_bits(&ty, bits));
+            let end = line[start..]
+                .find([',', ' '])
+                .map_or(line.len(), |n| start + n);
+            let canonical = parse_value_literal(&ty, &line[start..end])
+                .and_then(|bits| format_floating_bits(&ty, bits));
             if let Some(canonical) = canonical {
                 return format!("{}{}{}", &line[..start], canonical, &line[end..]);
             }

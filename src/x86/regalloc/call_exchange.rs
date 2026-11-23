@@ -28,19 +28,35 @@ pub fn exchange_entry_value(
     forbidden: &RegisterUnits,
 ) -> Option<Register> {
     let copy_weight = weight(&env.ctx, state.block);
-    let by_bytes = env.ctx.experiments.iter().any(|e| e == "call-exchange-bytes");
-    let (access, mov, save) = if by_bytes { (5.0, 3.0, 1.5) } else { (1.0, 1.0, 1.0) };
+    let by_bytes = env
+        .ctx
+        .experiments
+        .iter()
+        .any(|e| e == "call-exchange-bytes");
+    let (access, mov, save) = if by_bytes {
+        (5.0, 3.0, 1.5)
+    } else {
+        (1.0, 1.0, 1.0)
+    };
     let benefit = access
-        * (spill_store_cost(env.cx, &env.ctx, state, original) + later_call_reloads(&env.ctx, state, original, before));
+        * (spill_store_cost(env.cx, &env.ctx, state, original)
+            + later_call_reloads(&env.ctx, state, original, before));
     for register in register_class.members() {
         if clobbered(forbidden, register) {
             continue;
         }
-        let Some(victim) = register_occupant(state, register) else { continue };
+        let Some(victim) = register_occupant(state, register) else {
+            continue;
+        };
         if !waits_for_return(env.cx, victim) {
             continue;
         }
-        if !available(&state.assigned_units.without(&state.register[&victim].units()), register) {
+        if !available(
+            &state
+                .assigned_units
+                .without(&state.register[&victim].units()),
+            register,
+        ) {
             continue;
         }
         let save_weight = weight(&env.ctx, save_block(env.cx, &env.ctx, state, victim));
@@ -56,7 +72,12 @@ pub fn exchange_entry_value(
 
 /// Where the save of the caller's value `victim` lands if it is spilled here: the nearest common
 /// dominator of this block and its other spill points, outside every loop.
-fn save_block(_cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, victim: ValueId) -> BlockId {
+fn save_block(
+    _cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    victim: ValueId,
+) -> BlockId {
     let dominators = ctx.dominators.as_ref().expect("dominators");
     let flow = ctx.flow.as_ref().expect("flow");
     let mut block = state.block;
@@ -81,7 +102,12 @@ fn save_block(_cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, victi
 
 /// The weights of the calls from `before` on, in its block and the blocks reachable from it,
 /// after which `value` would be reloaded.
-fn later_call_reloads(ctx: &RegAllocContext, state: &RegAllocState, value: ValueId, before: OperationId) -> f64 {
+fn later_call_reloads(
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+    before: OperationId,
+) -> f64 {
     let position = ctx.call_positions[&before];
     let reachable = &ctx.reachable[&state.block];
     let mut total = 0.0;
@@ -101,7 +127,8 @@ pub fn call_reloads(env: &mut Env) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut entries: HashMap<BlockId, HashSet<ValueId>> = blocks.iter().map(|&b| (b, HashSet::new())).collect();
+    let mut entries: HashMap<BlockId, HashSet<ValueId>> =
+        blocks.iter().map(|&b| (b, HashSet::new())).collect();
     let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
     order.reverse();
@@ -119,9 +146,16 @@ pub fn call_reloads(env: &mut Env) {
     let mut reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64)>> = OrderedMap::new();
     let mut positions: HashMap<OperationId, usize> = HashMap::new();
     for &block in &blocks {
-        reads_before_call(cx, &env.ctx, block, &entries, Some((&mut reloads, &mut positions)));
+        reads_before_call(
+            cx,
+            &env.ctx,
+            block,
+            &entries,
+            Some((&mut reloads, &mut positions)),
+        );
     }
-    let mut reachable: HashMap<BlockId, HashSet<BlockId>> = blocks.iter().map(|&b| (b, HashSet::new())).collect();
+    let mut reachable: HashMap<BlockId, HashSet<BlockId>> =
+        blocks.iter().map(|&b| (b, HashSet::new())).collect();
     let mut changed = true;
     while changed {
         changed = false;
@@ -152,13 +186,21 @@ fn reads_before_call(
     ctx: &RegAllocContext,
     block: BlockId,
     entries: &HashMap<BlockId, HashSet<ValueId>>,
-    mut record: Option<(&mut OrderedMap<ValueId, Vec<(BlockId, usize, f64)>>, &mut HashMap<OperationId, usize>)>,
+    mut record: Option<(
+        &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64)>>,
+        &mut HashMap<OperationId, usize>,
+    )>,
 ) -> HashSet<ValueId> {
     let mut reads: HashSet<ValueId> = HashSet::new();
     for &edge in cx.block(block).outgoing() {
         let dest = cx.edge(edge).dest;
         reads.extend(entries[&dest].iter().copied());
-        reads.extend(cx.edge(edge).operands().iter().map(|&o| value_of_operand(cx, o)));
+        reads.extend(
+            cx.edge(edge)
+                .operands()
+                .iter()
+                .map(|&o| value_of_operand(cx, o)),
+        );
     }
     let operations = cx.block(block).operations();
     let w = weight(ctx, block);
@@ -172,7 +214,9 @@ fn reads_before_call(
                 positions.insert(operation, index);
                 // Value order of Python's set iteration is irrelevant: only the totals are used.
                 for &value in &reads {
-                    reloads.get_or_insert_with(value, Vec::new).push((block, index, w));
+                    reloads
+                        .get_or_insert_with(value, Vec::new)
+                        .push((block, index, w));
                 }
             }
             reads.clear();
@@ -187,7 +231,13 @@ fn reads_before_call(
 
 /// Under call-exchange, whether a join outside loops had better take the caller's value `value`
 /// waiting for the return in memory, since a predecessor brings it there only.
-pub fn exchanged_on_entry(cx: &Context, ctx: &RegAllocContext, block: BlockId, allocated: &[BlockId], value: ValueId) -> bool {
+pub fn exchanged_on_entry(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    allocated: &[BlockId],
+    value: ValueId,
+) -> bool {
     let flow = ctx.flow.as_ref().expect("flow");
     if ctx.call_positions.is_empty()
         || allocated.len() < 2

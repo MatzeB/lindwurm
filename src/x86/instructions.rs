@@ -74,19 +74,49 @@ pub enum AddressKind {
 /// the operands of an address follow the others and have no index of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperandSpec {
-    ReadState { operand: u8 },
-    WriteState { result: u8 },
-    AntiDependencyState { result: u8 },
-    ReadRegister { name: &'static str, operand: u8, constraint: Constraint },
-    WriteRegister { name: &'static str, result: u8, constraint: Constraint, tied_to: Option<u8> },
+    ReadState {
+        operand: u8,
+    },
+    WriteState {
+        result: u8,
+    },
+    AntiDependencyState {
+        result: u8,
+    },
+    ReadRegister {
+        name: &'static str,
+        operand: u8,
+        constraint: Constraint,
+    },
+    WriteRegister {
+        name: &'static str,
+        result: u8,
+        constraint: Constraint,
+        tied_to: Option<u8>,
+    },
     /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead.
-    Immediate { name: &'static str, bits: u8, symbolic: bool },
+    Immediate {
+        name: &'static str,
+        bits: u8,
+        symbolic: bool,
+    },
     /// A memory address of `bits` bits accessed, -1 for any size.
-    Address { name: &'static str, bits: i16, kind: AddressKind },
+    Address {
+        name: &'static str,
+        bits: i16,
+        kind: AddressKind,
+    },
     /// A branch target of `bits` bits displacement, -1 for any.
-    BranchTarget { name: &'static str, bits: i8 },
-    CallTarget { name: &'static str },
-    ConditionCode { name: &'static str },
+    BranchTarget {
+        name: &'static str,
+        bits: i8,
+    },
+    CallTarget {
+        name: &'static str,
+    },
+    ConditionCode {
+        name: &'static str,
+    },
 }
 
 impl OperandSpec {
@@ -168,7 +198,15 @@ impl InstructionInfo {
         operands_len: u8,
         layout: u16,
     ) -> Self {
-        Self { name, asm, traits, control_flow, operands_start, operands_len, layout }
+        Self {
+            name,
+            asm,
+            traits,
+            control_flow,
+            operands_start,
+            operands_len,
+            layout,
+        }
     }
     /// The fields of the properties, in the order the text format writes them.
     pub fn properties(&self) -> &'static [PropField] {
@@ -203,22 +241,53 @@ pub mod spec {
         OperandSpec::AntiDependencyState { result }
     }
     pub const fn rr(name: &'static str, operand: u8, constraint: Constraint) -> OperandSpec {
-        OperandSpec::ReadRegister { name, operand, constraint }
+        OperandSpec::ReadRegister {
+            name,
+            operand,
+            constraint,
+        }
     }
     pub const fn wr(name: &'static str, result: u8, constraint: Constraint) -> OperandSpec {
-        OperandSpec::WriteRegister { name, result, constraint, tied_to: None }
+        OperandSpec::WriteRegister {
+            name,
+            result,
+            constraint,
+            tied_to: None,
+        }
     }
-    pub const fn wt(name: &'static str, result: u8, constraint: Constraint, tied: u8) -> OperandSpec {
-        OperandSpec::WriteRegister { name, result, constraint, tied_to: Some(tied) }
+    pub const fn wt(
+        name: &'static str,
+        result: u8,
+        constraint: Constraint,
+        tied: u8,
+    ) -> OperandSpec {
+        OperandSpec::WriteRegister {
+            name,
+            result,
+            constraint,
+            tied_to: Some(tied),
+        }
     }
     pub const fn imm(name: &'static str, bits: u8) -> OperandSpec {
-        OperandSpec::Immediate { name, bits, symbolic: false }
+        OperandSpec::Immediate {
+            name,
+            bits,
+            symbolic: false,
+        }
     }
     pub const fn sym(name: &'static str, bits: u8) -> OperandSpec {
-        OperandSpec::Immediate { name, bits, symbolic: true }
+        OperandSpec::Immediate {
+            name,
+            bits,
+            symbolic: true,
+        }
     }
     pub const fn mem(name: &'static str, bits: i16) -> OperandSpec {
-        OperandSpec::Address { name, bits, kind: AddressKind::Plain }
+        OperandSpec::Address {
+            name,
+            bits,
+            kind: AddressKind::Plain,
+        }
     }
     pub const fn mem_kind(name: &'static str, bits: i16, kind: AddressKind) -> OperandSpec {
         OperandSpec::Address { name, bits, kind }
@@ -261,7 +330,11 @@ mod tests {
         assert_eq!(Opcode::by_name("ADD32rr"), Some(ADD32rr));
         assert_eq!(ADD32rr.name(), "ADD32rr");
         assert_eq!(Opcode::by_name("NoSuchInstruction"), None);
-        assert!(UNSUPPORTED.iter().all(|(name, _)| Opcode::by_name(name).is_none()));
+        assert!(
+            UNSUPPORTED
+                .iter()
+                .all(|(name, _)| Opcode::by_name(name).is_none())
+        );
     }
 
     #[test]
@@ -271,14 +344,29 @@ mod tests {
         assert!(!info.has_trait(traits::TERMINATOR));
         let operands = info.operands();
         // src1, src2 (GR32), result tied to src1, EFLAGS.
-        assert!(matches!(operands[0], OperandSpec::ReadRegister { name: "src1", operand: 0, .. }));
+        assert!(matches!(
+            operands[0],
+            OperandSpec::ReadRegister {
+                name: "src1",
+                operand: 0,
+                ..
+            }
+        ));
         assert!(operands.iter().any(|op| matches!(
             op,
-            OperandSpec::WriteRegister { name: "dst", constraint: Constraint::Class(CLS_GR32), tied_to: Some(0), .. }
+            OperandSpec::WriteRegister {
+                name: "dst",
+                constraint: Constraint::Class(CLS_GR32),
+                tied_to: Some(0),
+                ..
+            }
         )));
         assert!(operands.iter().any(|op| matches!(
             op,
-            OperandSpec::WriteRegister { constraint: Constraint::Register(R_EFLAGS), .. }
+            OperandSpec::WriteRegister {
+                constraint: Constraint::Register(R_EFLAGS),
+                ..
+            }
         )));
     }
 
@@ -286,12 +374,26 @@ mod tests {
     fn loads_stores_and_branches() {
         let load = MOV32rm.info();
         assert!(load.has_trait(traits::MAY_LOAD) && !load.has_trait(traits::MAY_STORE));
-        assert!(matches!(load.operands()[0], OperandSpec::ReadState { operand: 0 }));
-        assert!(load.operands().iter().any(|op| matches!(op, OperandSpec::Address { bits: 32, .. })));
+        assert!(matches!(
+            load.operands()[0],
+            OperandSpec::ReadState { operand: 0 }
+        ));
+        assert!(
+            load.operands()
+                .iter()
+                .any(|op| matches!(op, OperandSpec::Address { bits: 32, .. }))
+        );
         assert_eq!(JMP_1.info().control_flow, ControlFlow::Jump);
         assert_eq!(RET64.info().control_flow, ControlFlow::Exit);
-        assert_eq!(CALL64pcrel32_INVOKE.info().control_flow, ControlFlow::Invoke);
+        assert_eq!(
+            CALL64pcrel32_INVOKE.info().control_flow,
+            ControlFlow::Invoke
+        );
         assert!(CALL64r.info().has_trait(traits::IS_CALL | traits::CLOBBERS));
-        assert!(EVEX_FORMS.iter().any(|(vex, evex, _)| *vex == VADDPSrr && *evex == VADDPSZ128rr));
+        assert!(
+            EVEX_FORMS
+                .iter()
+                .any(|(vex, evex, _)| *vex == VADDPSrr && *evex == VADDPSZ128rr)
+        );
     }
 }

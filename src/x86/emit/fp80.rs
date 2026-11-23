@@ -5,15 +5,23 @@ type Res<T> = Result<T, String>;
 
 /// An assembly template whose input numbers are MIR operand indices. Inputs and private scratch
 /// addresses are substituted by the emitter.
-pub fn expression_assembly(program: &str, resident: Option<&str>, keep_result: bool, consume_resident: bool) -> Res<String> {
+pub fn expression_assembly(
+    program: &str,
+    resident: Option<&str>,
+    keep_result: bool,
+    consume_resident: bool,
+) -> Res<String> {
     let words: Vec<&str> = program.split_whitespace().collect();
     let mut code: Vec<String> = Vec::new();
     let mut consume = consume_resident;
     if consume && (resident.is_none() || words.first().copied() != resident) {
         return Err("A consumed resident must be the first expression input".into());
     }
-    let mut sources: Vec<Option<String>> =
-        if resident.is_none() || consume { Vec::new() } else { vec![resident.map(str::to_string)] };
+    let mut sources: Vec<Option<String>> = if resident.is_none() || consume {
+        Vec::new()
+    } else {
+        vec![resident.map(str::to_string)]
+    };
     let base = sources.len();
     let mut depth = base;
     let mut finished = false;
@@ -31,7 +39,10 @@ pub fn expression_assembly(program: &str, resident: Option<&str>, keep_result: b
             return Err("x87 expression continues after its result".into());
         }
         if let Some((kind, number)) = word.split_once(':') {
-            if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) || number.parse::<u64>().unwrap_or(0) < 1 {
+            if number.is_empty()
+                || !number.bytes().all(|b| b.is_ascii_digit())
+                || number.parse::<u64>().unwrap_or(0) < 1
+            {
                 return Err(format!("Invalid x87 expression input: {word}"));
             }
             if consume {
@@ -47,7 +58,11 @@ pub fn expression_assembly(program: &str, resident: Option<&str>, keep_result: b
                 code.push(format!("movups\t$input{number}, $a"));
                 code.push(format!("fld{suffix}\t$a"));
             } else if matches!(kind, "s32" | "s64") {
-                let (movement, suffix) = if kind == "s32" { ("l", "l") } else { ("q", "ll") };
+                let (movement, suffix) = if kind == "s32" {
+                    ("l", "l")
+                } else {
+                    ("q", "ll")
+                };
                 code.push(format!("mov{movement}\t$input{number}, $a"));
                 code.push(format!("fild{suffix}\t$a"));
             } else {
@@ -88,7 +103,9 @@ pub fn expression_assembly(program: &str, resident: Option<&str>, keep_result: b
             let opcode = Opcode::by_name(&format!("X87_CMP80_{predicate}"))
                 .ok_or_else(|| format!("no comparison {predicate}"))?;
             let template = opcode.info().asm;
-            let start = template.find("fucomip").ok_or("a comparison without fucomip")?;
+            let start = template
+                .find("fucomip")
+                .ok_or("a comparison without fucomip")?;
             code.push(template[start..].to_string());
             keep_base(&mut sources);
             depth = base;
@@ -125,10 +142,19 @@ pub fn expression_assembly(program: &str, resident: Option<&str>, keep_result: b
             let (suffix, movement) = if wide { ("ll", "q") } else { ("l", "l") };
             if !truncate {
                 code.extend(
-                    ["fnstcw\t$cw", "fnstcw\t$trunc_cw", "orw\t$3072, $trunc_cw", "fldcw\t$trunc_cw"].map(String::from),
+                    [
+                        "fnstcw\t$cw",
+                        "fnstcw\t$trunc_cw",
+                        "orw\t$3072, $trunc_cw",
+                        "fldcw\t$trunc_cw",
+                    ]
+                    .map(String::from),
                 );
             }
-            code.push(format!("fist{}p{suffix}\t$b", if truncate { "t" } else { "" }));
+            code.push(format!(
+                "fist{}p{suffix}\t$b",
+                if truncate { "t" } else { "" }
+            ));
             if !truncate {
                 code.push("fldcw\t$cw".into());
             }
@@ -223,13 +249,21 @@ fn operand_of(cx: &Context, operation: OperationId, index: usize) -> Option<Valu
 /// The value behind register-to-register copies.
 fn root(cx: &Context, mut value: ValueId) -> ValueId {
     loop {
-        let ValueProducer::Operation(owner) = cx.value(value).owner else { return value };
-        let Some(opcode) = opcode_of(cx, owner) else { return value };
+        let ValueProducer::Operation(owner) = cx.value(value).owner else {
+            return value;
+        };
+        let Some(opcode) = opcode_of(cx, owner) else {
+            return value;
+        };
         if !matches!(opcode.name(), "MOVAPSrr" | "VMOVAPSrr") {
             return value;
         }
         let Some(source) = opcode.info().operands().iter().find_map(|spec| match spec {
-            OperandSpec::ReadRegister { name: "src", operand, .. } => Some(usize::from(*operand)),
+            OperandSpec::ReadRegister {
+                name: "src",
+                operand,
+                ..
+            } => Some(usize::from(*operand)),
             _ => None,
         }) else {
             return value;
@@ -260,10 +294,18 @@ fn output(cx: &Context, operation: OperationId, code: &str) -> Option<ValueId> {
         return None;
     }
     let opcode = opcode_of(cx, operation)?;
-    let result = opcode.info().operands().iter().find_map(|spec| match spec {
-        OperandSpec::WriteRegister { name: "dst", result, .. } => Some(usize::from(*result)),
-        _ => None,
-    })?;
+    let result = opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match spec {
+            OperandSpec::WriteRegister {
+                name: "dst",
+                result,
+                ..
+            } => Some(usize::from(*result)),
+            _ => None,
+        })?;
     cx.operation(operation).results().get(result).copied()
 }
 
@@ -274,11 +316,17 @@ fn barrier(cx: &Context, operation: OperationId) -> bool {
     };
     let info = opcode.info();
     let name = opcode.name();
-    !matches!(info.control_flow, ControlFlow::None | ControlFlow::Jump | ControlFlow::Conditional)
-        || info.has_trait(traits::IS_CALL)
+    !matches!(
+        info.control_flow,
+        ControlFlow::None | ControlFlow::Jump | ControlFlow::Conditional
+    ) || info.has_trait(traits::IS_CALL)
         || opcode == INLINEASM
         || (name.starts_with("X87_") && !name.starts_with("X87_EXPR"))
-        || ["FLD", "FST", "FILD", "FIST", "FUCOM", "FCOM", "FXCH", "EMMS"].iter().any(|p| name.starts_with(p))
+        || [
+            "FLD", "FST", "FILD", "FIST", "FUCOM", "FCOM", "FXCH", "EMMS",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
 }
 
 fn peak(code: &str) -> usize {
@@ -297,14 +345,23 @@ fn peak(code: &str) -> usize {
 fn incoming(cx: &Context, edge: EdgeId, wanted: ValueId) -> ValueId {
     if cx.value(wanted).owner == ValueProducer::Block(cx.edge(edge).dest) {
         let operand = cx.edge(edge).operands()[cx.value(wanted).number];
-        return root(cx, cx.operand(operand).value.expect("a resolved edge operand"));
+        return root(
+            cx,
+            cx.operand(operand).value.expect("a resolved edge operand"),
+        );
     }
     root(cx, wanted)
 }
 
 type Programs = HashMap<OperationId, String>;
 
-fn provides(cx: &Context, block: BlockId, wanted: ValueId, entry: Option<ValueId>, programs: &Programs) -> bool {
+fn provides(
+    cx: &Context,
+    block: BlockId,
+    wanted: ValueId,
+    entry: Option<ValueId>,
+    programs: &Programs,
+) -> bool {
     let mut present = entry.is_some_and(|e| root(cx, e) == wanted);
     for &operation in cx.block(block).operations() {
         if let Some(code) = programs.get(&operation) {
@@ -332,7 +389,8 @@ fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries 
             let mut choices: Vec<(ValueId, usize)> = Vec::new();
             for &operation in cx.block(block).operations() {
                 let code = programs.get(&operation);
-                if (code.is_none() && barrier(cx, operation)) || code.is_some_and(|c| peak(c) == 8) {
+                if (code.is_none() && barrier(cx, operation)) || code.is_some_and(|c| peak(c) == 8)
+                {
                     break;
                 }
                 if let Some(code) = code {
@@ -357,7 +415,8 @@ fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries 
                     && ins.iter().all(|&edge| {
                         let value = incoming(cx, edge, candidate);
                         let source = cx.edge(edge).source;
-                        provides(cx, source, value, None, programs) || cx.value(value).owner == ValueProducer::Block(source)
+                        provides(cx, source, value, None, programs)
+                            || cx.value(value).owner == ValueProducer::Block(source)
                     })
                 {
                     entries.insert(block, candidate);
@@ -372,11 +431,19 @@ fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries 
         let mut remove: HashSet<BlockId> = HashSet::new();
         let mut exits: HashMap<BlockId, ValueId> = HashMap::new();
         for &target in blocks {
-            let Some(&wanted) = entries.get(&target) else { continue };
+            let Some(&wanted) = entries.get(&target) else {
+                continue;
+            };
             for &edge in cx.block(target).incoming() {
                 let source = cx.edge(edge).source;
                 let source_value = incoming(cx, edge, wanted);
-                if !provides(cx, source, source_value, entries.get(&source).copied(), programs) {
+                if !provides(
+                    cx,
+                    source,
+                    source_value,
+                    entries.get(&source).copied(),
+                    programs,
+                ) {
                     remove.insert(target);
                 }
                 if let Some(&previous) = exits.get(&source)
@@ -410,7 +477,9 @@ fn next_use(
     programs: &Programs,
     wanted: Option<ValueId>,
 ) -> usize {
-    let Some(value) = value else { return operations.len() + 2 };
+    let Some(value) = value else {
+        return operations.len() + 2;
+    };
     for (index, &operation) in operations.iter().enumerate().skip(start) {
         if let Some(code) = programs.get(&operation) {
             if inputs(cx, operation, code).iter().any(|(_, v)| *v == value) {
@@ -423,7 +492,11 @@ fn next_use(
             break;
         }
     }
-    if Some(value) == wanted { operations.len() } else { operations.len() + 1 }
+    if Some(value) == wanted {
+        operations.len()
+    } else {
+        operations.len() + 1
+    }
 }
 
 /// Static instructions, memory reads and writes in one expanded pseudo (Python
@@ -446,9 +519,15 @@ fn expansion_cost(template: &str) -> i64 {
         }
         let destination = operands.rsplit(',').next().unwrap_or("").trim();
         let to_memory = NAMES.iter().any(|n| destination == format!("${n}"));
-        if ["fst", "fist", "fnst", "set"].iter().any(|p| mnemonic.starts_with(p)) {
+        if ["fst", "fist", "fnst", "set"]
+            .iter()
+            .any(|p| mnemonic.starts_with(p))
+        {
             stores += 1;
-        } else if ["fld", "fild", "fadd", "fsub", "fmul", "fdiv"].iter().any(|p| mnemonic.starts_with(p)) {
+        } else if ["fld", "fild", "fadd", "fsub", "fmul", "fdiv"]
+            .iter()
+            .any(|p| mnemonic.starts_with(p))
+        {
             loads += 1;
         } else if mnemonic.starts_with("mov") {
             if to_memory {
@@ -494,7 +573,10 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
         let operations: Vec<OperationId> = cx.block(block).operations().to_vec();
         for (index, &operation) in operations.iter().enumerate() {
             let code = programs.get(&operation);
-            if cache.is_some() && (code.is_some_and(|c| peak(c) == 8) || (code.is_none() && barrier(cx, operation))) {
+            if cache.is_some()
+                && (code.is_some_and(|c| peak(c) == 8)
+                    || (code.is_none() && barrier(cx, operation)))
+            {
                 result.before.insert(operation, "fstp\t%st(0)".into());
                 saving -= weight;
                 cache = None;
@@ -522,7 +604,9 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
                 }
             }
             let code = words.join(" ");
-            let consume = resident.as_ref().is_some_and(|r| code.split_whitespace().next() == Some(r.as_str()))
+            let consume = resident
+                .as_ref()
+                .is_some_and(|r| code.split_whitespace().next() == Some(r.as_str()))
                 && next_cache > operations.len();
             let out = output(cx, operation, &code);
             let next_output = next_use(cx, &operations, index + 1, out, &programs, wanted);
@@ -553,7 +637,11 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
         }
         if cache.is_some() {
             let outs: Vec<EdgeId> = cx.block(block).outgoing().to_vec();
-            let dropping: Vec<EdgeId> = outs.iter().copied().filter(|&e| !entries.contains_key(&cx.edge(e).dest)).collect();
+            let dropping: Vec<EdgeId> = outs
+                .iter()
+                .copied()
+                .filter(|&e| !entries.contains_key(&cx.edge(e).dest))
+                .collect();
             result.drops.extend(dropping.iter().copied());
             if dropping.len() == outs.len() {
                 saving -= weight;
@@ -580,9 +668,17 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
     }
     for &block in &blocks[..blocks.len() - 1] {
         let outs = cx.block(block).outgoing();
-        let dropping: Vec<EdgeId> = outs.iter().copied().filter(|e| result.drops.contains(e)).collect();
+        let dropping: Vec<EdgeId> = outs
+            .iter()
+            .copied()
+            .filter(|e| result.drops.contains(e))
+            .collect();
         if !dropping.is_empty() && dropping.len() == outs.len() {
-            let terminator = *cx.block(block).operations().last().ok_or("an empty block")?;
+            let terminator = *cx
+                .block(block)
+                .operations()
+                .last()
+                .ok_or("an empty block")?;
             result.before.insert(terminator, "fstp\t%st(0)".into());
             for edge in dropping {
                 result.drops.remove(&edge);

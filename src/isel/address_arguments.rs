@@ -16,7 +16,10 @@ use std::collections::HashSet;
 
 /// The operand number of the address that an intrinsic call accesses in its address mode, as a
 /// load does: a masked load or store, or a prefetch.
-fn call_address_operand(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId) -> Option<usize> {
+fn call_address_operand(
+    cx: &RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Option<usize> {
     match masked_kind(cx, operation) {
         Some(MaskedKind::Load) => return Some(0),
         Some(MaskedKind::Store) => return Some(1),
@@ -40,8 +43,16 @@ pub fn only_addressed(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> 
         }
         visited.insert(pointer);
         for &use_ in cx.context.value(pointer).uses() {
-            let OperandOwner::Operation(user) = cx.context.operand(use_).owner else { return false };
-            let number = cx.context.operation(user).operands().iter().position(|&o| o == use_).expect("an operand");
+            let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+                return false;
+            };
+            let number = cx
+                .context
+                .operation(user)
+                .operands()
+                .iter()
+                .position(|&o| o == use_)
+                .expect("an operand");
             let opcode = GenericOp::from_id(cx.context.opcode(user));
             if (opcode == Some(GenericOp::Load) && number == 0)
                 || (opcode == Some(GenericOp::Store) && number == 1)
@@ -66,14 +77,21 @@ pub fn only_addressed(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> 
     true
 }
 
-fn base_offset(cx: &RewriteContext<'_, GenericExtra>, mut value: ValueId) -> Option<(ValueId, i64)> {
+fn base_offset(
+    cx: &RewriteContext<'_, GenericExtra>,
+    mut value: ValueId,
+) -> Option<(ValueId, i64)> {
     let mut offset = 0i64;
     for _ in 0..32 {
         let producer = matchers::defining_op(cx.context, value);
-        let Some(operation) = producer.filter(|&p| cx.context.opcode(p) == GenericOp::PtrAdd.id()) else {
-            return (-(1i64 << 31)..(1i64 << 31)).contains(&offset).then_some((value, offset));
+        let Some(operation) = producer.filter(|&p| cx.context.opcode(p) == GenericOp::PtrAdd.id())
+        else {
+            return (-(1i64 << 31)..(1i64 << 31))
+                .contains(&offset)
+                .then_some((value, offset));
         };
-        let index = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[1]);
+        let index =
+            matchers::operand_value(cx.context, cx.context.operation(operation).operands()[1]);
         let increment = matchers::int_constant(cx.context, index)?;
         if cx.value_type(index) != LlvmType::Integer(64) {
             return None;
@@ -86,18 +104,32 @@ fn base_offset(cx: &RewriteContext<'_, GenericExtra>, mut value: ValueId) -> Opt
 
 /// Merge offsets instead of several live pointers to one object's fields.
 pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
-    if cx.layout.pointer_size_bits(0).ok() != Some(64) || cx.layout.index_size_bits(0).ok() != Some(64) {
+    if cx.layout.pointer_size_bits(0).ok() != Some(64)
+        || cx.layout.index_size_bits(0).ok() != Some(64)
+    {
         return false;
     }
     let blocks = cx.blocks();
-    let Some(&entry) = blocks.first() else { return false };
+    let Some(&entry) = blocks.first() else {
+        return false;
+    };
     let tree = {
         let context = &*cx.context;
         let predecessors = |block: BlockId| -> Vec<BlockId> {
-            context.block(block).incoming().iter().map(|&e| context.edge(e).source).collect()
+            context
+                .block(block)
+                .incoming()
+                .iter()
+                .map(|&e| context.edge(e).source)
+                .collect()
         };
         let successors = |block: BlockId| -> Vec<BlockId> {
-            context.block(block).outgoing().iter().map(|&e| context.edge(e).dest).collect()
+            context
+                .block(block)
+                .outgoing()
+                .iter()
+                .map(|&e| context.edge(e).dest)
+                .collect()
         };
         compute_dominator_tree(entry, predecessors, successors)
     };
@@ -105,7 +137,10 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
     let mut changed = false;
     for block in blocks {
         let edges = cx.context.block(block).incoming().to_vec();
-        if edges.len() < 2 || cx.context.block(block).operations().is_empty() || !tree.is_reachable(block) {
+        if edges.len() < 2
+            || cx.context.block(block).operations().is_empty()
+            || !tree.is_reachable(block)
+        {
             continue;
         }
         for argument in cx.context.block(block).arguments().to_vec() {
@@ -122,10 +157,20 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             let number = cx.context.value(argument).number;
             let incoming: Vec<Option<(ValueId, i64)>> = edges
                 .iter()
-                .map(|&e| base_offset(cx, matchers::operand_value(cx.context, cx.context.edge(e).operands()[number])))
+                .map(|&e| {
+                    base_offset(
+                        cx,
+                        matchers::operand_value(cx.context, cx.context.edge(e).operands()[number]),
+                    )
+                })
                 .collect();
-            let Some(Some((base, _))) = incoming.first().copied() else { continue };
-            if incoming.iter().any(|item| item.is_none_or(|(b, _)| b != base)) {
+            let Some(Some((base, _))) = incoming.first().copied() else {
+                continue;
+            };
+            if incoming
+                .iter()
+                .any(|item| item.is_none_or(|(b, _)| b != base))
+            {
                 continue;
             }
             let offsets: Vec<i64> = incoming.iter().flatten().map(|&(_, o)| o).collect();
@@ -136,7 +181,8 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             if !tree.is_reachable(defining) || !tree.dominates(defining, block) {
                 continue;
             }
-            if defining == block && !matches!(cx.context.value(base).owner, ValueProducer::Block(_)) {
+            if defining == block && !matches!(cx.context.value(base).owner, ValueProducer::Block(_))
+            {
                 continue;
             }
             let uses = cx.context.value(argument).uses().to_vec();
@@ -152,15 +198,22 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             let pointer = cx.result(pointer);
             for use_ in uses {
                 // The sum reads the argument itself.
-                if cx.context.operand(use_).owner == OperandOwner::Operation(matchers::defining_op(cx.context, pointer).unwrap()) {
+                if cx.context.operand(use_).owner
+                    == OperandOwner::Operation(matchers::defining_op(cx.context, pointer).unwrap())
+                {
                     continue;
                 }
                 cx.context.set_operand(use_, Some(pointer));
             }
-            cx.context.set_value_type(argument, Type::Llvm(integer.mir_text()));
+            cx.context
+                .set_value_type(argument, Type::Llvm(integer.mir_text()));
             for (&edge, &offset) in edges.iter().zip(&offsets) {
                 let source = cx.context.edge(edge).source;
-                let constant = as_value(cx.context, source, &Arg::Const(Const::Int(integer.clone(), BigInt::from(offset))));
+                let constant = as_value(
+                    cx.context,
+                    source,
+                    &Arg::Const(Const::Int(integer.clone(), BigInt::from(offset))),
+                );
                 let slot = cx.context.edge(edge).operands()[number];
                 cx.context.set_operand(slot, Some(constant));
             }

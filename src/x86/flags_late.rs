@@ -12,8 +12,8 @@ use crate::x86::schedule::normal::clobbered_register_units;
 
 /// `COMPARISON_OF_SUBTRACTION.values()` and the byte and word comparisons and tests.
 const REPEATABLE_COMPARISONS: [Opcode; 16] = [
-    CMP32rr, CMP32ri, CMP64rr, CMP64ri32, CMP8rr, CMP8ri, CMP16rr, CMP16ri, TEST8rr, TEST16rr, TEST32rr, TEST64rr,
-    TEST8ri, TEST16ri, TEST32ri, TEST64ri32,
+    CMP32rr, CMP32ri, CMP64rr, CMP64ri32, CMP8rr, CMP8ri, CMP16rr, CMP16ri, TEST8rr, TEST16rr,
+    TEST32rr, TEST64rr, TEST8ri, TEST16ri, TEST32ri, TEST64ri32,
 ];
 
 /// Find identical flags along a bounded, unique-predecessor path.
@@ -23,7 +23,12 @@ const REPEATABLE_COMPARISONS: [Opcode; 16] = [
 /// including edge arguments and inline-assembly clobbers, ends the search.
 fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
     let mut block = cx.operation(operation).block.expect("a placed operation");
-    let mut end = cx.block(block).operations().iter().position(|&o| o == operation).unwrap();
+    let mut end = cx
+        .block(block)
+        .operations()
+        .iter()
+        .position(|&o| o == operation)
+        .unwrap();
     let mut seen: Vec<BlockId> = Vec::new();
     let mut budget: usize = 64;
     let opcode = opcode_of(cx, operation);
@@ -34,18 +39,25 @@ fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) ->
             if opcode_of(cx, previous) == opcode
                 && property(cx, previous, "src2") == property(cx, operation, "src2")
                 && operand_constraints(cx, previous) == operand_constraints(cx, operation)
-                && cx.operation(previous).operands().len() == cx.operation(operation).operands().len()
+                && cx.operation(previous).operands().len()
+                    == cx.operation(operation).operands().len()
                 && cx
                     .operation(previous)
                     .operands()
                     .iter()
                     .zip(cx.operation(operation).operands())
-                    .all(|(&left, &right)| value_of_operand(cx, left) == value_of_operand(cx, right))
+                    .all(|(&left, &right)| {
+                        value_of_operand(cx, left) == value_of_operand(cx, right)
+                    })
             {
                 return Some(cx.operation(previous).results()[0]);
             }
             if clobbered_register_units(cx, previous).intersects(&R_EFLAGS.units())
-                || cx.operation(previous).results().iter().any(|&r| assigned_register(cx, r) == Some(R_EFLAGS))
+                || cx
+                    .operation(previous)
+                    .results()
+                    .iter()
+                    .any(|&r| assigned_register(cx, r) == Some(R_EFLAGS))
             {
                 return None;
             }
@@ -54,7 +66,12 @@ fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) ->
                 return None;
             }
         }
-        if cx.block(block).arguments().iter().any(|&a| assigned_register(cx, a) == Some(R_EFLAGS)) {
+        if cx
+            .block(block)
+            .arguments()
+            .iter()
+            .any(|&a| assigned_register(cx, a) == Some(R_EFLAGS))
+        {
             return None;
         }
         if block == entry || cx.block(block).incoming().len() != 1 {

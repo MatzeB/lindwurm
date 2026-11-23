@@ -31,18 +31,21 @@ use crate::isel::rewrite::builder::insert_before;
 use crate::mir::state::is_arbitrary;
 use crate::mir::x86_instructions::instruction_op;
 use crate::mir::{
-    ClassConstraint, Context, MIFunction, OperationProperties, StackModel, StackObject, Type, add_mi_operand,
+    ClassConstraint, Context, MIFunction, OperationProperties, StackModel, StackObject, Type,
+    add_mi_operand,
 };
 use crate::x86::access::{block_of, operand_value, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint, result_constraint};
 use crate::x86::extension::{memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{COMMUTATIONS, CONDITIONAL_MOVES, FMA_COMMUTED, RELOAD_FOLDS};
 use crate::x86::instructions::*;
-use crate::x86::operands::{AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation};
+use crate::x86::operands::{
+    AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation,
+};
 use crate::x86::placement::can_invert_ccode_uses;
 use crate::x86::registers::{
-    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, R_EFLAGS, Register, RegisterClass, SubRegIndex, sub_8bit,
-    sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
+    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, R_EFLAGS, Register, RegisterClass,
+    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
 };
 
 use super::class_constraints::subclass_of;
@@ -79,9 +82,22 @@ fn begin(cx: &mut Context, opcode: Opcode, anchor: OperationId) -> OperationId {
     operation
 }
 
-fn set_property(cx: &mut Context, operation: OperationId, opcode: Opcode, field: &str, value: PropValue) {
-    let position = opcode.info().properties().iter().position(|f| f.name == field).expect("a property");
-    cx.properties_mut::<OperationProperties>(operation).expect("MIR properties").machine[position] = value;
+fn set_property(
+    cx: &mut Context,
+    operation: OperationId,
+    opcode: Opcode,
+    field: &str,
+    value: PropValue,
+) {
+    let position = opcode
+        .info()
+        .properties()
+        .iter()
+        .position(|f| f.name == field)
+        .expect("a property");
+    cx.properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties")
+        .machine[position] = value;
 }
 
 /// The constraint of operand `index` of `operation`.
@@ -114,8 +130,14 @@ pub fn slot_size(function: &MIFunction, slot: SlotId) -> u64 {
 
 /// The size of the frame slot the constant `address` names, if it names one.
 fn address_slot_size(function: &MIFunction, address: &ConstantAddress) -> Option<u64> {
-    let AddressTarget::FrameSlot(name) = &address.target else { return None };
-    function.stack_objects.iter().find(|slot| &slot.name == name).map(|slot| slot.size_bytes)
+    let AddressTarget::FrameSlot(name) = &address.target else {
+        return None;
+    };
+    function
+        .stack_objects
+        .iter()
+        .find(|slot| &slot.name == name)
+        .map(|slot| slot.size_bytes)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -150,7 +172,9 @@ pub struct CommutationInfo {
 /// its position.
 fn swap_views(cx: &mut Context, operation: OperationId, index0: usize, index1: usize) {
     let constraints = operand_constraints(cx, operation);
-    let (Some(Type::Class(first)), Some(Type::Class(second))) = (&constraints[index0], &constraints[index1]) else {
+    let (Some(Type::Class(first)), Some(Type::Class(second))) =
+        (&constraints[index0], &constraints[index1])
+    else {
         return;
     };
     if (first.subregister, first.outer) == (second.subregister, second.outer) {
@@ -214,9 +238,11 @@ fn eflags_result(cx: &Context, operation: OperationId) -> ValueId {
         .operands()
         .iter()
         .find_map(|spec| match *spec {
-            OperandSpec::WriteRegister { result, constraint: Constraint::Register(R_EFLAGS), .. } => {
-                Some(usize::from(result))
-            }
+            OperandSpec::WriteRegister {
+                result,
+                constraint: Constraint::Register(R_EFLAGS),
+                ..
+            } => Some(usize::from(result)),
             _ => None,
         })
         .expect("a flags result");
@@ -239,7 +265,9 @@ fn invert_ccode_uses(cx: &mut Context, value: ValueId) {
         users.push(owner);
     }
     for user in users {
-        let Some(PropValue::Cond(cond)) = property(cx, user, "cond") else { unreachable!() };
+        let Some(PropValue::Cond(cond)) = property(cx, user, "cond") else {
+            unreachable!()
+        };
         let inverted = cond.swapped().expect("a counterpart");
         let opcode = opcode_of(cx, user).expect("an x86 instruction");
         set_property(cx, user, opcode, "cond", PropValue::Cond(inverted));
@@ -277,7 +305,11 @@ fn commutations() -> &'static HashMap<Opcode, Commutations> {
                         } else {
                             CommuteKind::Natural
                         };
-                        CommutationInfo { index0: usize::from(a), index1: usize::from(b), kind }
+                        CommutationInfo {
+                            index0: usize::from(a),
+                            index1: usize::from(b),
+                            kind,
+                        }
                     })
                     .collect();
                 Some((opcode, Commutations { mirrored, swaps }))
@@ -288,8 +320,12 @@ fn commutations() -> &'static HashMap<Opcode, Commutations> {
 
 /// The operand swaps `operation` allows, the most natural first.
 pub fn can_commute(cx: &Context, operation: OperationId) -> Vec<CommutationInfo> {
-    let Some(opcode) = opcode_of(cx, operation) else { return Vec::new() };
-    let Some(row) = commutations().get(&opcode) else { return Vec::new() };
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return Vec::new();
+    };
+    let Some(row) = commutations().get(&opcode) else {
+        return Vec::new();
+    };
     // A comparison only where every flags user has a condition for swapped operands.
     if row.mirrored && !can_invert_ccode_uses(cx, eflags_result(cx, operation)) {
         return Vec::new();
@@ -339,7 +375,9 @@ const MOVED_CLASSES: [RegisterClass; 5] = [CLS_GR64, CLS_VR128, CLS_VR256, CLS_V
 /// The class of `value` if it reaches xmm16 to xmm31.
 fn extended_class(cx: &Context, value: ValueId) -> Option<RegisterClass> {
     match &cx.value(value).ty {
-        Type::Class(constraint) if constraint.class == CLS_VR128X || constraint.class == CLS_VR256X => {
+        Type::Class(constraint)
+            if constraint.class == CLS_VR128X || constraint.class == CLS_VR256X =>
+        {
             Some(constraint.class)
         }
         _ => None,
@@ -348,9 +386,13 @@ fn extended_class(cx: &Context, value: ValueId) -> Option<RegisterClass> {
 
 /// Let a move's register operands and results take `register_class`.
 fn widen_moved(cx: &mut Context, operation: OperationId, register_class: Option<RegisterClass>) {
-    let Some(register_class) = register_class else { return };
-    for constraint in
-        &mut cx.properties_mut::<OperationProperties>(operation).expect("MIR properties").operand_constraints
+    let Some(register_class) = register_class else {
+        return;
+    };
+    for constraint in &mut cx
+        .properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties")
+        .operand_constraints
     {
         if let Some(Type::Class(class)) = constraint {
             class.class = register_class;
@@ -372,7 +414,8 @@ pub fn is_narrow(cx: &Context, value: ValueId) -> bool {
     let ty = &cx.value(value).ty;
     // The subregisters of a general purpose value within its low 32 bits.
     is_register_type(ty)
-        && subregister_of(ty).is_some_and(|sub| [sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit].contains(&sub))
+        && subregister_of(ty)
+            .is_some_and(|sub| [sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit].contains(&sub))
 }
 
 /// GPR/XMM/YMM locations supported by `make_copy`; flags cannot be preserved. A value narrowed
@@ -387,9 +430,9 @@ pub fn copy_register_class(cx: &Context, value: ValueId) -> Option<RegisterClass
                 None
             }
         }
-        Type::Register(fixed) => {
-            [CLS_GR64, CLS_VR128, CLS_VR256].into_iter().find(|class| class.contains(fixed.register))
-        }
+        Type::Register(fixed) => [CLS_GR64, CLS_VR128, CLS_VR256]
+            .into_iter()
+            .find(|class| class.contains(fixed.register)),
         _ => None,
     }
 }
@@ -419,7 +462,9 @@ pub fn make_copy(
 ) -> ValueId {
     if let Some(class) = register_class
         && vector_bytes(cx, value) == 32
-        && class.members().all(|register| CLS_VR128X.contains(register))
+        && class
+            .members()
+            .all(|register| CLS_VR128X.contains(register))
     {
         return copy_low_half(cx, before, value, class);
     }
@@ -427,7 +472,11 @@ pub fn make_copy(
     let opcode = if narrow || is_narrow(cx, value) {
         MOV32rr
     } else if let Some(class) = extended {
-        if class == CLS_VR256X { VMOVAPSYrr } else { VMOVAPSrr }
+        if class == CLS_VR256X {
+            VMOVAPSYrr
+        } else {
+            VMOVAPSrr
+        }
     } else {
         match vector_bytes(cx, value) {
             0 => MOV64rr,
@@ -459,11 +508,20 @@ pub fn make_copy(
 /// one of `register_class`, in front of `before`: the copy an operand of XMM registers reading a
 /// YMM value needs, which the scalar instructions reading a broadcast's low element tie or
 /// commute to.
-fn copy_low_half(cx: &mut Context, before: OperationId, value: ValueId, register_class: RegisterClass) -> ValueId {
+fn copy_low_half(
+    cx: &mut Context,
+    before: OperationId,
+    value: ValueId,
+    register_class: RegisterClass,
+) -> ValueId {
     let source_class = match cx.value(value).ty.clone() {
         Type::Class(constraint) => constraint.class,
         Type::Register(fixed) => {
-            if CLS_VR256.contains(fixed.register) { CLS_VR256 } else { CLS_VR256X }
+            if CLS_VR256.contains(fixed.register) {
+                CLS_VR256
+            } else {
+                CLS_VR256X
+            }
         }
         other => panic!("a vector copy of {other:?}"),
     };
@@ -477,7 +535,9 @@ fn copy_low_half(cx: &mut Context, before: OperationId, value: ValueId, register
     source.subregister = Some(sub_xmm);
     set_operand_constraint(cx, built.op, 0, Type::Class(source));
     let result = built.result("dst");
-    let Type::Class(mut constraint) = cx.value(result).ty.clone() else { panic!("a class result") };
+    let Type::Class(mut constraint) = cx.value(result).ty.clone() else {
+        panic!("a class result")
+    };
     constraint.class = register_class;
     cx.set_value_type(result, Type::Class(constraint));
     result
@@ -497,7 +557,11 @@ pub fn swap(
     if vector_bytes(cx, first) != 0 || vector_bytes(cx, second) != 0 {
         return None;
     }
-    let opcode = if narrow || (is_narrow(cx, first) && is_narrow(cx, second)) { XCHG32rr } else { XCHG64rr };
+    let opcode = if narrow || (is_narrow(cx, first) && is_narrow(cx, second)) {
+        XCHG32rr
+    } else {
+        XCHG64rr
+    };
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
         .before(before)
@@ -541,8 +605,11 @@ pub fn rematerialize(cx: &mut Context, before: OperationId, value: ValueId) -> V
         return built.result("dst");
     }
 
-    let mut properties =
-        cx.operation(defining).properties::<OperationProperties>().expect("MIR properties").clone();
+    let mut properties = cx
+        .operation(defining)
+        .properties::<OperationProperties>()
+        .expect("MIR properties")
+        .clone();
     properties.operand_constraints = Vec::new();
     let name = cx.operation(defining).name;
     let operation = cx.add_operation(block, name, properties);
@@ -559,7 +626,9 @@ pub fn rematerialize(cx: &mut Context, before: OperationId, value: ValueId) -> V
             cx.add_result(operation, ty);
             continue;
         }
-        let Type::Class(old) = cx.value(value).ty.clone() else { panic!("a register class result") };
+        let Type::Class(old) = cx.value(value).ty.clone() else {
+            panic!("a register class result")
+        };
         result = Some(cx.add_result(
             operation,
             Type::Class(ClassConstraint {
@@ -597,7 +666,13 @@ pub fn make_spill_slot(
     // frame's 16-byte alignment: vmovups needs no more.
     let narrow = (narrow || is_narrow(cx, value)) && !whole;
     let bytes = vector_bytes(cx, value);
-    let size = if bytes != 0 { u64::from(bytes) } else if narrow { 4 } else { 8 };
+    let size = if bytes != 0 {
+        u64::from(bytes)
+    } else if narrow {
+        4
+    } else {
+        8
+    };
     let mut number = function.stack_objects.len();
     let name = loop {
         let name = format!("\u{1}{number}");
@@ -620,8 +695,17 @@ fn whole_register_folds() -> &'static HashSet<Opcode> {
     FOLDS.get_or_init(|| {
         let mut names = HashSet::from([TEST64rr]);
         for &(register, _, memory, _) in RELOAD_FOLDS {
-            let (Some(register), Some(memory)) = (Opcode::by_name(register), Opcode::by_name(memory)) else { continue };
-            if memory.info().operands().iter().any(|s| matches!(s, OperandSpec::Address { bits: 64, .. })) {
+            let (Some(register), Some(memory)) =
+                (Opcode::by_name(register), Opcode::by_name(memory))
+            else {
+                continue;
+            };
+            if memory
+                .info()
+                .operands()
+                .iter()
+                .any(|s| matches!(s, OperandSpec::Address { bits: 64, .. }))
+            {
                 names.insert(register);
             }
         }
@@ -676,7 +760,9 @@ pub fn operand_bits(cx: &Context, operation: OperationId, index: usize) -> Optio
         return Some(32);
     }
     match operand_constraint_of(cx, operation, index)? {
-        Type::Class(constraint) if constraint.outer.is_none() => subregister_bits(constraint.subregister?),
+        Type::Class(constraint) if constraint.outer.is_none() => {
+            subregister_bits(constraint.subregister?)
+        }
         Type::Register(fixed) => subregister_bits(fixed.subregister?),
         _ => None,
     }
@@ -711,7 +797,11 @@ pub fn narrow_reads(cx: &Context, function: &MIFunction) -> HashSet<ValueId> {
             }
         }
     }
-    let mut wide: Vec<ValueId> = candidates.iter().copied().filter(|&v| !read_narrow(cx, v, &candidates)).collect();
+    let mut wide: Vec<ValueId> = candidates
+        .iter()
+        .copied()
+        .filter(|&v| !read_narrow(cx, v, &candidates))
+        .collect();
     while let Some(value) = wide.pop() {
         if !candidates.remove(&value) {
             continue;
@@ -719,7 +809,10 @@ pub fn narrow_reads(cx: &Context, function: &MIFunction) -> HashSet<ValueId> {
         if let ValueProducer::Block(block) = cx.value(value).owner {
             let number = cx.value(value).number;
             for &edge in cx.block(block).incoming() {
-                let incoming = cx.operand(cx.edge(edge).operands()[number]).value.expect("an edge value");
+                let incoming = cx
+                    .operand(cx.edge(edge).operands()[number])
+                    .value
+                    .expect("an edge value");
                 if candidates.contains(&incoming) {
                     wide.push(incoming);
                 }
@@ -785,15 +878,29 @@ pub fn spill(
         size => panic!("a spill slot of {size} bytes"),
     };
     if let Some(class) = extended {
-        opcode = if class == CLS_VR256X { VMOVUPSYmr } else { VMOVUPSmr };
+        opcode = if class == CLS_VR256X {
+            VMOVUPSYmr
+        } else {
+            VMOVUPSmr
+        };
     }
-    assert_eq!(opcode == MOV32mr || opcode == MOV64mr, vector_bytes(cx, value) == 0);
+    assert_eq!(
+        opcode == MOV32mr || opcode == MOV64mr,
+        vector_bytes(cx, value) == 0
+    );
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
         .before(before)
         .state(Input::Now(frame_state))
         .reg("src", Input::Now(value))
-        .address("dst", Address { constant: Some(slot_address(function, slot)), scale: 1, ..Address::default() })
+        .address(
+            "dst",
+            Address {
+                constant: Some(slot_address(function, slot)),
+                scale: 1,
+                ..Address::default()
+            },
+        )
         // The main state operand already names the frame-ready state.
         .without_frame_state()
         .build(cx)
@@ -826,14 +933,25 @@ pub fn reload(
     };
     let extended = register_class.filter(|&class| class == CLS_VR128X || class == CLS_VR256X);
     if let Some(class) = extended {
-        opcode = if class == CLS_VR256X { VMOVUPSYrm } else { VMOVUPSrm };
+        opcode = if class == CLS_VR256X {
+            VMOVUPSYrm
+        } else {
+            VMOVUPSrm
+        };
     }
     let frame_state = frame_setup(cx, function);
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
         .before(before)
         .state(Input::Now(frame_state))
-        .address("src", Address { constant: Some(slot_address(function, slot)), scale: 1, ..Address::default() })
+        .address(
+            "src",
+            Address {
+                constant: Some(slot_address(function, slot)),
+                scale: 1,
+                ..Address::default()
+            },
+        )
         .without_frame_state()
         .build(cx)
         .expect("a reload");
@@ -881,7 +999,10 @@ fn reload_folds() -> &'static HashMap<(Opcode, &'static str), (Opcode, Renames)>
         RELOAD_FOLDS
             .iter()
             .filter_map(|&(register, operand, memory, renames)| {
-                Some(((Opcode::by_name(register)?, operand), (Opcode::by_name(memory)?, renames.to_vec())))
+                Some((
+                    (Opcode::by_name(register)?, operand),
+                    (Opcode::by_name(memory)?, renames.to_vec()),
+                ))
             })
             .collect()
     })
@@ -894,7 +1015,9 @@ fn named_registers(opcode: Opcode) -> Vec<(&'static str, usize)> {
         .operands()
         .iter()
         .filter_map(|spec| match *spec {
-            OperandSpec::ReadRegister { name, operand, .. } if !name.is_empty() => Some((name, usize::from(operand))),
+            OperandSpec::ReadRegister { name, operand, .. } if !name.is_empty() => {
+                Some((name, usize::from(operand)))
+            }
             _ => None,
         })
         .collect()
@@ -936,7 +1059,9 @@ pub fn fold_reload(
     }
     let opcode = opcode_of(cx, operation)?;
     if matches!(opcode, LEA64_32r | LEA64r) {
-        return fold_lea(cx, operation, index, &address, state, size, dying, living_on);
+        return fold_lea(
+            cx, operation, index, &address, state, size, dying, living_on,
+        );
     }
     if !is_comparison(opcode) {
         return None;
@@ -945,9 +1070,14 @@ pub fn fold_reload(
     if index != swap.index0 && index != swap.index1 {
         return None;
     }
-    let other = if index == swap.index0 { swap.index1 } else { swap.index0 };
+    let other = if index == swap.index0 {
+        swap.index1
+    } else {
+        swap.index0
+    };
     swap.commute(cx, operation);
-    let Some((replacement, moved)) = fold_operand(cx, operation, other, &address, state, size) else {
+    let Some((replacement, moved)) = fold_operand(cx, operation, other, &address, state, size)
+    else {
         swap.commute(cx, operation);
         return None;
     };
@@ -960,7 +1090,13 @@ pub fn fold_reload(
             old
         }
     };
-    Some((replacement, moved.into_iter().map(|(old, new)| (renamed(old), new)).collect()))
+    Some((
+        replacement,
+        moved
+            .into_iter()
+            .map(|(old, new)| (renamed(old), new))
+            .collect(),
+    ))
 }
 
 /// The LEA of two registers, and the addition reading one of them from memory.
@@ -1023,8 +1159,17 @@ fn fold_lea(
             OperandSpec::ReadState { .. } => {
                 add_mi_operand(cx, replacement, Some(state), Some(Type::State));
             }
-            OperandSpec::ReadRegister { operand, constraint, .. } => {
-                add_mi_operand(cx, replacement, Some(kept), Some(operand_constraint(constraint)));
+            OperandSpec::ReadRegister {
+                operand,
+                constraint,
+                ..
+            } => {
+                add_mi_operand(
+                    cx,
+                    replacement,
+                    Some(kept),
+                    Some(operand_constraint(constraint)),
+                );
                 moved.insert(other, usize::from(operand));
             }
             OperandSpec::Address { name, kind, .. } => {
@@ -1033,7 +1178,9 @@ fn fold_lea(
             OperandSpec::WriteState { .. } | OperandSpec::AntiDependencyState { .. } => {
                 cx.add_result(replacement, Type::State);
             }
-            OperandSpec::WriteRegister { tied_to: Some(_), .. } => {
+            OperandSpec::WriteRegister {
+                tied_to: Some(_), ..
+            } => {
                 // The sum keeps its identity, a value the allocator knows.
                 let result = cx.operation(operation).results()[0];
                 assert!(matches!(cx.value(result).ty, Type::Class(_)));
@@ -1073,7 +1220,9 @@ fn keep_low_half(cx: &mut Context, operation: OperationId, number: usize, old: O
     if old.subregister != Some(sub_xmm) {
         return;
     }
-    let properties = cx.properties_mut::<OperationProperties>(operation).expect("MIR properties");
+    let properties = cx
+        .properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties");
     let Some(Some(Type::Class(new))) = properties.operand_constraints.get_mut(number) else {
         panic!("a register class operand")
     };
@@ -1093,7 +1242,10 @@ fn fold_operand(
 ) -> Option<Folded> {
     let opcode = opcode_of(cx, operation).expect("an x86 instruction");
     let registers = named_registers(opcode);
-    let folded = registers.iter().find(|&&(_, at)| at == index).map(|&(name, _)| name);
+    let folded = registers
+        .iter()
+        .find(|&&(_, at)| at == index)
+        .map(|&(name, _)| name);
     let value = operand_value(cx, operation, index);
     let repeated = cx
         .operation(operation)
@@ -1136,7 +1288,10 @@ fn fold_operand(
     let mut sources = Vec::new();
     for spec in memory.info().operands() {
         if let OperandSpec::ReadRegister { name, .. } = *spec {
-            let source_name = renames.iter().find(|(from, _)| *from == name).map_or(name, |&(_, to)| to);
+            let source_name = renames
+                .iter()
+                .find(|(from, _)| *from == name)
+                .map_or(name, |&(_, to)| to);
             sources.push(registers.iter().find(|&&(n, _)| n == source_name)?.1);
         }
     }
@@ -1151,7 +1306,12 @@ fn fold_operand(
         if self_test.is_some() {
             set_property(cx, replacement, memory, field.name, PropValue::Int(0));
         } else if let Some(position) = old_layout.iter().position(|f| f.name == field.name) {
-            let value = cx.operation(operation).properties::<OperationProperties>().expect("MIR properties").machine[position].clone();
+            let value = cx
+                .operation(operation)
+                .properties::<OperationProperties>()
+                .expect("MIR properties")
+                .machine[position]
+                .clone();
             set_property(cx, replacement, memory, field.name, value);
         }
     }
@@ -1160,7 +1320,9 @@ fn fold_operand(
         .operands()
         .iter()
         .filter_map(|spec| match *spec {
-            OperandSpec::WriteRegister { result, .. } => Some(cx.operation(operation).results()[usize::from(result)]),
+            OperandSpec::WriteRegister { result, .. } => {
+                Some(cx.operation(operation).results()[usize::from(result)])
+            }
             _ => None,
         })
         .collect();
@@ -1172,11 +1334,20 @@ fn fold_operand(
             OperandSpec::ReadState { .. } => {
                 add_mi_operand(cx, replacement, Some(state), Some(Type::State));
             }
-            OperandSpec::ReadRegister { operand, constraint, .. } => {
+            OperandSpec::ReadRegister {
+                operand,
+                constraint,
+                ..
+            } => {
                 let source = sources.next().expect("a source");
                 let number = cx.operation(replacement).operands().len();
                 let value = operand_value(cx, operation, source);
-                add_mi_operand(cx, replacement, Some(value), Some(operand_constraint(constraint)));
+                add_mi_operand(
+                    cx,
+                    replacement,
+                    Some(value),
+                    Some(operand_constraint(constraint)),
+                );
                 let old = operand_constraint_of(cx, operation, source);
                 keep_low_half(cx, replacement, number, old);
                 moved.insert(source, usize::from(operand));
@@ -1189,7 +1360,9 @@ fn fold_operand(
             }
             OperandSpec::WriteRegister { .. } => {
                 // The register form's results, in the same order.
-                let result = old_results.pop().expect("a register result of the register form");
+                let result = old_results
+                    .pop()
+                    .expect("a register result of the register form");
                 cx.transfer_result(result, replacement);
             }
             _ => {}

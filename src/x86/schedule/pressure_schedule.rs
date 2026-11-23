@@ -8,11 +8,11 @@
 
 use super::adjacency::{adjacent, clustered_order, emits_instruction, requested_pairs};
 use super::normal::{Registers, clobbered_register_units};
-use crate::x86::access::{owner_of, value_of_operand as value_of};
 use super::pressure::{PressureBank, compute_liveness, instruction_pressure, operand_tied_result};
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::{owner_of, value_of_operand as value_of};
 use crate::x86::extension::property;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::RegisterUnits;
@@ -72,7 +72,9 @@ impl Bits {
         self.0[index / 64] |= 1 << (index % 64);
     }
     pub fn get(&self, index: usize) -> bool {
-        self.0.get(index / 64).is_some_and(|limb| limb >> (index % 64) & 1 == 1)
+        self.0
+            .get(index / 64)
+            .is_some_and(|limb| limb >> (index % 64) & 1 == 1)
     }
     pub fn is_zero(&self) -> bool {
         self.0.is_empty()
@@ -82,18 +84,34 @@ impl Bits {
     }
     /// The size of the intersection, without making it.
     pub fn count_and(&self, other: &Self) -> i64 {
-        self.0.iter().zip(&other.0).map(|(a, b)| (a & b).count_ones() as i64).sum()
+        self.0
+            .iter()
+            .zip(&other.0)
+            .map(|(a, b)| (a & b).count_ones() as i64)
+            .sum()
     }
     pub fn or(&self, other: &Self) -> Self {
         let n = self.0.len().max(other.0.len());
-        Self((0..n).map(|i| self.0.get(i).unwrap_or(&0) | other.0.get(i).unwrap_or(&0)).collect()).trim()
+        Self(
+            (0..n)
+                .map(|i| self.0.get(i).unwrap_or(&0) | other.0.get(i).unwrap_or(&0))
+                .collect(),
+        )
+        .trim()
     }
     pub fn and(&self, other: &Self) -> Self {
         let n = self.0.len().min(other.0.len());
         Self((0..n).map(|i| self.0[i] & other.0[i]).collect()).trim()
     }
     pub fn and_not(&self, other: &Self) -> Self {
-        Self(self.0.iter().enumerate().map(|(i, l)| l & !other.0.get(i).unwrap_or(&0)).collect()).trim()
+        Self(
+            self.0
+                .iter()
+                .enumerate()
+                .map(|(i, l)| l & !other.0.get(i).unwrap_or(&0))
+                .collect(),
+        )
+        .trim()
     }
     pub fn intersects(&self, other: &Self) -> bool {
         self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
@@ -247,7 +265,16 @@ impl BlockProblem {
     /// Rank complete schedules: a copy is an instruction, a lower peak within capacity is not.
     fn final_key(&self, state: &State) -> [i64; 8] {
         let cost = self.cost_key(state);
-        [cost[0], cost[1], cost[2], cost[3], cost[4], state.peaks.iter().sum(), state.live_area, state.unspillable_area]
+        [
+            cost[0],
+            cost[1],
+            cost[2],
+            cost[3],
+            cost[4],
+            state.peaks.iter().sum(),
+            state.live_area,
+            state.unspillable_area,
+        ]
     }
 
     fn step(&self, cx: &Context, state: &State, index: usize) -> Option<State> {
@@ -279,9 +306,14 @@ impl BlockProblem {
             let footprint = match cached {
                 Some(footprint) => footprint,
                 None => {
-                    let crossing: Vec<ValueId> = crossing_reads.members().into_iter().map(|i| self.values[i]).collect();
-                    let footprint = instruction_pressure(cx, bank, self.operations[index], &crossing)
-                        - crossing_reads.count_and(mask);
+                    let crossing: Vec<ValueId> = crossing_reads
+                        .members()
+                        .into_iter()
+                        .map(|i| self.values[i])
+                        .collect();
+                    let footprint =
+                        instruction_pressure(cx, bank, self.operations[index], &crossing)
+                            - crossing_reads.count_and(mask);
                     self.footprints.borrow_mut().insert(cache_key, footprint);
                     footprint
                 }
@@ -312,7 +344,10 @@ impl BlockProblem {
             if pending >= 0 && pending != index as i64 {
                 misses += 1;
             }
-            pending = self.adjacency_predecessors.get(&index).map_or(-1, |&p| p as i64);
+            pending = self
+                .adjacency_predecessors
+                .get(&index)
+                .map_or(-1, |&p| p as i64);
         }
         Some(State {
             remaining: state.remaining.without(index),
@@ -322,7 +357,12 @@ impl BlockProblem {
                 order.push(index);
                 order
             },
-            peaks: state.peaks.iter().zip(&pressure).map(|(&a, &b)| a.max(b)).collect(),
+            peaks: state
+                .peaks
+                .iter()
+                .zip(&pressure)
+                .map(|(&a, &b)| a.max(b))
+                .collect(),
             excess_area: state.excess_area
                 + weight
                     * pressure
@@ -332,7 +372,13 @@ impl BlockProblem {
                         .sum::<i64>(),
             copies: state.copies + copies,
             crossed,
-            live_area: state.live_area + weight * self.bank_values.iter().map(|mask| live.count_and(mask)).sum::<i64>(),
+            live_area: state.live_area
+                + weight
+                    * self
+                        .bank_values
+                        .iter()
+                        .map(|mask| live.count_and(mask))
+                        .sum::<i64>(),
             unspillable_area: state.unspillable_area + weight * unspillable_count,
             adjacency_misses: misses,
             pending_first: pending,
@@ -415,7 +461,8 @@ impl Builder<'_> {
     }
 
     fn bits(&mut self, value: ValueId) -> Bits {
-        self.value_bit(value).map_or_else(Bits::default, Bits::single)
+        self.value_bit(value)
+            .map_or_else(Bits::default, Bits::single)
     }
 }
 
@@ -448,7 +495,9 @@ fn ties_of(
         .unwrap_or_default();
     let mut ties = Vec::new();
     for (index, constraint) in constraints.iter().enumerate() {
-        if !matches!(constraint, Some(Type::Class(_))) || operand_tied_result(cx, operation, index).is_none() {
+        if !matches!(constraint, Some(Type::Class(_)))
+            || operand_tied_result(cx, operation, index).is_none()
+        {
             continue;
         }
         let tied = builder.bits(value_of(cx, operands[index]));
@@ -498,9 +547,17 @@ fn carried_values(
         let dest = cx.edge(edge).dest;
         for (number, &edge_operand) in cx.edge(edge).operands().iter().enumerate() {
             let value = value_of(cx, edge_operand);
-            let Some(definition) = owner_of(cx, value) else { continue };
-            let Some(&position) = positions.get(&definition) else { continue };
-            let (Some(new), Some(old)) = (bit_of(value), bit_of(cx.block(dest).arguments()[number])) else { continue };
+            let Some(definition) = owner_of(cx, value) else {
+                continue;
+            };
+            let Some(&position) = positions.get(&definition) else {
+                continue;
+            };
+            let (Some(new), Some(old)) =
+                (bit_of(value), bit_of(cx.block(dest).arguments()[number]))
+            else {
+                continue;
+            };
             if live_out.get(old) {
                 continue;
             }
@@ -510,7 +567,11 @@ fn carried_values(
                     bank = bank.or(mask);
                 }
             }
-            carried.push(Carried { definition: position, old: Bits::single(old), bank });
+            carried.push(Carried {
+                definition: position,
+                old: Bits::single(old),
+                bank,
+            });
         }
     }
     carried
@@ -530,9 +591,18 @@ fn build_problem(
     policy: Option<Policy>,
     can_commute: Option<CanCommute>,
 ) -> (BlockProblem, State) {
-    let operations: Vec<OperationId> =
-        cx.block(block).operations().iter().copied().filter(|&o| !cx.has_trait(o, &Trait::Unscheduled)).collect();
-    let positions: HashMap<OperationId, usize> = operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+    let operations: Vec<OperationId> = cx
+        .block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&o| !cx.has_trait(o, &Trait::Unscheduled))
+        .collect();
+    let positions: HashMap<OperationId, usize> = operations
+        .iter()
+        .enumerate()
+        .map(|(i, &o)| (o, i))
+        .collect();
     let mut builder = Builder {
         cx,
         banks,
@@ -549,8 +619,12 @@ fn build_problem(
     let mut ties = Vec::new();
     let mut clobbered_banks = Vec::new();
     for (i, &operation) in operations.iter().enumerate() {
-        let inputs: Vec<ValueId> =
-            cx.operation(operation).operands().iter().map(|&o| value_of(cx, o)).collect();
+        let inputs: Vec<ValueId> = cx
+            .operation(operation)
+            .operands()
+            .iter()
+            .map(|&o| value_of(cx, o))
+            .collect();
         let mut dependencies = inputs.clone();
         if cx.has_trait(operation, &Trait::Terminator) {
             for &edge in cx.block(block).outgoing() {
@@ -603,7 +677,9 @@ fn build_problem(
         // A value that only passes through costs the allocator nothing here when it gives up its
         // register: its next read is beyond the block, so it is the first to go. Only
         // unspillable ones stay in the model.
-        if builder.value_bits.contains_key(&value) || is_unspillable_value(cx, value, &unspillable.units) {
+        if builder.value_bits.contains_key(&value)
+            || is_unspillable_value(cx, value, &unspillable.units)
+        {
             live = live.or(&builder.bits(value));
         }
     }
@@ -628,7 +704,11 @@ fn build_problem(
         remaining: Bits::full(problem.operations.len()),
         live: live.clone(),
         reverse_order: Vec::new(),
-        peaks: problem.bank_values.iter().map(|mask| live.count_and(mask)).collect(),
+        peaks: problem
+            .bank_values
+            .iter()
+            .map(|mask| live.count_and(mask))
+            .collect(),
         excess_area: 0,
         copies: 0,
         crossed: Bits::default(),
@@ -641,11 +721,17 @@ fn build_problem(
     };
     if let Some(policy) = policy {
         let pairs = requested_pairs(cx, &problem.operations, policy);
-        problem.adjacency_predecessors = pairs.iter().map(|&(first, second)| (positions[&second], positions[&first])).collect();
+        problem.adjacency_predecessors = pairs
+            .iter()
+            .map(|&(first, second)| (positions[&second], positions[&first]))
+            .collect();
         let baseline = evaluate_order(cx, &problem, &initial, &problem.operations);
-        let fits = baseline
-            .as_ref()
-            .is_some_and(|b| b.peaks.iter().zip(banks).all(|(&peak, bank)| peak <= bank.registers.len() as i64));
+        let fits = baseline.as_ref().is_some_and(|b| {
+            b.peaks
+                .iter()
+                .zip(banks)
+                .all(|(&peak, bank)| peak <= bank.registers.len() as i64)
+        });
         for (first, second) in pairs {
             if !fits || !adjacent(cx, &problem.operations, first, second) {
                 continue;
@@ -669,8 +755,18 @@ fn build_problem(
     (problem, initial)
 }
 
-fn evaluate_order(cx: &Context, problem: &BlockProblem, initial: &State, operations: &[OperationId]) -> Option<State> {
-    let positions: HashMap<OperationId, usize> = problem.operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+fn evaluate_order(
+    cx: &Context,
+    problem: &BlockProblem,
+    initial: &State,
+    operations: &[OperationId],
+) -> Option<State> {
+    let positions: HashMap<OperationId, usize> = problem
+        .operations
+        .iter()
+        .enumerate()
+        .map(|(i, &o)| (o, i))
+        .collect();
     let mut state = initial.clone();
     for &operation in operations.iter().rev() {
         if cx.has_trait(operation, &Trait::Unscheduled) {
@@ -699,22 +795,41 @@ pub fn schedule_adjacent(
         if pairs.is_empty() {
             continue;
         }
-        let (problem, initial) =
-            build_problem(cx, block, &liveness[&block].live_out.order, banks, unspillable, None, None);
+        let (problem, initial) = build_problem(
+            cx,
+            block,
+            &liveness[&block].live_out.order,
+            banks,
+            unspillable,
+            None,
+            None,
+        );
         let Some(mut baseline) = evaluate_order(cx, &problem, &initial, &operations) else {
             return Err("adjacency scheduling requires repaired unspillable lifetimes".into());
         };
-        let limits: Vec<i64> =
-            baseline.peaks.iter().zip(banks).map(|(&peak, bank)| peak.max(bank.registers.len() as i64)).collect();
+        let limits: Vec<i64> = baseline
+            .peaks
+            .iter()
+            .zip(banks)
+            .map(|(&peak, bank)| peak.max(bank.registers.len() as i64))
+            .collect();
         let mut operations = operations;
         for (first, second) in pairs {
             if adjacent(cx, &operations, first, second) {
                 continue;
             }
-            let Some(candidate) = clustered_order(cx, &operations, first, second) else { continue };
-            let Some(score) = evaluate_order(cx, &problem, &initial, &candidate) else { continue };
+            let Some(candidate) = clustered_order(cx, &operations, first, second) else {
+                continue;
+            };
+            let Some(score) = evaluate_order(cx, &problem, &initial, &candidate) else {
+                continue;
+            };
             if score.carried_copies > baseline.carried_copies
-                || score.peaks.iter().zip(&limits).any(|(&peak, &limit)| peak > limit)
+                || score
+                    .peaks
+                    .iter()
+                    .zip(&limits)
+                    .any(|(&peak, &limit)| peak > limit)
             {
                 continue;
             }
@@ -728,7 +843,12 @@ pub fn schedule_adjacent(
     Ok(())
 }
 
-fn evaluate_indices(cx: &Context, problem: &BlockProblem, initial: &State, order: &[usize]) -> Option<State> {
+fn evaluate_indices(
+    cx: &Context,
+    problem: &BlockProblem,
+    initial: &State,
+    order: &[usize],
+) -> Option<State> {
     let mut state = initial.clone();
     for &index in order.iter().rev() {
         state = problem.step(cx, &state, index)?;
@@ -758,7 +878,11 @@ fn hoist_above_calls(
     statistics: &mut Statistics,
 ) -> State {
     let natural: Vec<usize> = state.reverse_order.iter().rev().copied().collect();
-    let calls: Vec<usize> = natural.iter().copied().filter(|&i| problem.clobbered_banks[i] != 0).collect();
+    let calls: Vec<usize> = natural
+        .iter()
+        .copied()
+        .filter(|&i| problem.clobbered_banks[i] != 0)
+        .collect();
     if calls.is_empty() {
         return state;
     }
@@ -785,7 +909,9 @@ fn hoist_above_calls(
             let mut group = Bits::default();
             let mut pending = Bits::single(candidate);
             loop {
-                let Some(bit) = pending.iter().next() else { break };
+                let Some(bit) = pending.iter().next() else {
+                    break;
+                };
                 pending.clear(bit);
                 if !group.get(bit) {
                     group.set(bit);
@@ -797,7 +923,8 @@ fn hoist_above_calls(
             }
             // Only a group in which an input from in front of the call dies can shorten what
             // crosses it.
-            let (mut reads, mut defined, mut later) = (Bits::default(), Bits::default(), Bits::default());
+            let (mut reads, mut defined, mut later) =
+                (Bits::default(), Bits::default(), Bits::default());
             for i in group.iter() {
                 reads.or_assign(&problem.uses[i]);
                 defined.or_assign(&problem.definitions[i]);
@@ -805,7 +932,12 @@ fn hoist_above_calls(
             for i in after.and_not(&group).iter() {
                 later.or_assign(&problem.uses[i]);
             }
-            if reads.and_not(&defined).and_not(&later).and_not(&initial.live).is_zero() {
+            if reads
+                .and_not(&defined)
+                .and_not(&later)
+                .and_not(&initial.live)
+                .is_zero()
+            {
                 continue;
             }
             if tries == options.max_call_hoists {
@@ -885,9 +1017,16 @@ fn search(
                     return baseline.clone();
                 }
                 evaluations += 1;
-                let Some(candidate) = problem.step(cx, state, index) else { continue };
+                let Some(candidate) = problem.step(cx, state, index) else {
+                    continue;
+                };
                 // Keep a componentwise peak guarantee relative to the input.
-                if candidate.peaks.iter().zip(&baseline.peaks).any(|(a, b)| a > b) {
+                if candidate
+                    .peaks
+                    .iter()
+                    .zip(&baseline.peaks)
+                    .any(|(a, b)| a > b)
+                {
                     continue;
                 }
                 candidates.push(candidate);
@@ -914,8 +1053,15 @@ fn search(
         }
     }
     statistics.candidate_evaluations += evaluations;
-    let best = beam.into_iter().min_by_key(|c| problem.key(c)).expect("a candidate");
-    if problem.final_key(&best) < problem.final_key(baseline) { best } else { baseline.clone() }
+    let best = beam
+        .into_iter()
+        .min_by_key(|c| problem.key(c))
+        .expect("a candidate");
+    if problem.final_key(&best) < problem.final_key(baseline) {
+        best
+    } else {
+        baseline.clone()
+    }
 }
 
 /// Improve block orders after flag normalization, with bounded search. Input order is always a
@@ -938,7 +1084,12 @@ pub fn schedule_pressure(
     }
     let liveness = compute_liveness(cx, function);
     for &block in function.blocks(cx).to_vec().iter() {
-        let size = cx.block(block).operations().iter().filter(|&&o| !cx.has_trait(o, &Trait::Unscheduled)).count();
+        let size = cx
+            .block(block)
+            .operations()
+            .iter()
+            .filter(|&&o| !cx.has_trait(o, &Trait::Unscheduled))
+            .count();
         if size < 2 {
             continue;
         }
@@ -947,17 +1098,40 @@ pub fn schedule_pressure(
             continue;
         }
         statistics.blocks_considered += 1;
-        let (problem, initial) =
-            build_problem(cx, block, &liveness[&block].live_out.order, banks, unspillable, policy, can_commute);
+        let (problem, initial) = build_problem(
+            cx,
+            block,
+            &liveness[&block].live_out.order,
+            banks,
+            unspillable,
+            policy,
+            can_commute,
+        );
         let mut baseline = initial.clone();
         for index in (0..size).rev() {
             baseline = problem
                 .step(cx, &baseline, index)
                 .ok_or("pressure scheduling requires repaired unspillable lifetimes")?;
         }
-        let mut best = search(cx, &problem, &initial, &baseline, options, &mut statistics, 1);
+        let mut best = search(
+            cx,
+            &problem,
+            &initial,
+            &baseline,
+            options,
+            &mut statistics,
+            1,
+        );
         if size <= options.beam_max_operations && options.beam_width > 1 {
-            let alternative = search(cx, &problem, &initial, &baseline, options, &mut statistics, options.beam_width);
+            let alternative = search(
+                cx,
+                &problem,
+                &initial,
+                &baseline,
+                options,
+                &mut statistics,
+                options.beam_width,
+            );
             if problem.final_key(&alternative) < problem.final_key(&best) {
                 best = alternative;
             }
@@ -966,9 +1140,19 @@ pub fn schedule_pressure(
         if best.reverse_order == baseline.reverse_order {
             continue;
         }
-        let mut order: Vec<OperationId> =
-            cx.block(block).operations().iter().copied().filter(|&o| cx.has_trait(o, &Trait::Unscheduled)).collect();
-        order.extend(best.reverse_order.iter().rev().map(|&i| problem.operations[i]));
+        let mut order: Vec<OperationId> = cx
+            .block(block)
+            .operations()
+            .iter()
+            .copied()
+            .filter(|&o| cx.has_trait(o, &Trait::Unscheduled))
+            .collect();
+        order.extend(
+            best.reverse_order
+                .iter()
+                .rev()
+                .map(|&i| problem.operations[i]),
+        );
         cx.reorder_operations(block, order);
         statistics.blocks_changed += 1;
     }

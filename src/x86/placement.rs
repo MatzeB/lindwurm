@@ -8,8 +8,8 @@
 //! dominator of its uses where no path runs two copies before reaching that dominator again.
 
 use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::compute_loopinfo;
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
@@ -33,9 +33,18 @@ fn is_unspillable(ty: &Type, registers: &Registers) -> bool {
 /// are plain values (Python's `clone_properties`).
 fn clone_properties(cx: &Context, operation: OperationId) -> Option<OperationProperties> {
     let opcode = opcode_of(cx, operation)?;
-    let properties = cx.operation(operation).properties::<OperationProperties>()?;
-    if properties.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
-        || opcode.info().properties().iter().any(|field| field.name == "program")
+    let properties = cx
+        .operation(operation)
+        .properties::<OperationProperties>()?;
+    if properties
+        .machine
+        .iter()
+        .any(|v| matches!(v, PropValue::Asm(_)))
+        || opcode
+            .info()
+            .properties()
+            .iter()
+            .any(|field| field.name == "program")
     {
         return None;
     }
@@ -58,7 +67,9 @@ fn is_pinned(cx: &Context, operation: OperationId, registers: &Registers) -> boo
         return true;
     }
     for &operand in cx.operation(operation).operands() {
-        let Some(value) = cx.operand(operand).value else { return true };
+        let Some(value) = cx.operand(operand).value else {
+            return true;
+        };
         let ty = &cx.value(value).ty;
         if matches!(ty, Type::State | Type::AntiDependency) {
             if !is_arbitrary(cx, value) && !is_frame_ready(cx, value) {
@@ -68,10 +79,10 @@ fn is_pinned(cx: &Context, operation: OperationId, registers: &Registers) -> boo
             return true;
         }
     }
-    cx.operation(operation)
-        .results()
-        .iter()
-        .any(|&r| matches!(cx.value(r).ty, Type::State | Type::AntiDependency) && !cx.value(r).uses().is_empty())
+    cx.operation(operation).results().iter().any(|&r| {
+        matches!(cx.value(r).ty, Type::State | Type::AntiDependency)
+            && !cx.value(r).uses().is_empty()
+    })
 }
 
 fn use_block(cx: &Context, use_: OperandId) -> BlockId {
@@ -84,8 +95,13 @@ fn use_block(cx: &Context, use_: OperandId) -> BlockId {
 /// Move into `block`, in front of its terminator. The order within a block is the scheduler's
 /// business.
 fn move_to(cx: &mut Context, operation: OperationId, block: BlockId) {
-    let operations: Vec<OperationId> =
-        cx.block(block).operations().iter().copied().filter(|&o| o != operation).collect();
+    let operations: Vec<OperationId> = cx
+        .block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&o| o != operation)
+        .collect();
     let mut index = operations.len();
     while index > 0 && cx.has_trait(operations[index - 1], &Trait::Terminator) {
         index -= 1;
@@ -118,7 +134,12 @@ fn using_operations(cx: &Context, operation: OperationId) -> Vec<OperationId> {
 }
 
 /// Move every operation up to the deepest definition among its operands.
-fn hoist(cx: &mut Context, function: &MIFunction, tree: &DominatorTree<BlockId>, registers: &Registers) {
+fn hoist(
+    cx: &mut Context,
+    function: &MIFunction,
+    tree: &DominatorTree<BlockId>,
+    registers: &Registers,
+) {
     let entry = function.entry(cx).expect("an entry block");
     let mut visited: HashSet<OperationId> = HashSet::new();
     for &start_block in &tree.preorder {
@@ -127,7 +148,8 @@ fn hoist(cx: &mut Context, function: &MIFunction, tree: &DominatorTree<BlockId>,
                 continue;
             }
             // Definitions first, since where they end up is what counts.
-            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> = vec![(start, defining_operations(cx, start), 0)];
+            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> =
+                vec![(start, defining_operations(cx, start), 0)];
             while let Some((operation, definitions, next)) = stack.last_mut() {
                 if let Some(&definition) = definitions.get(*next) {
                     *next += 1;
@@ -248,7 +270,12 @@ fn speculates(
 
 trait CsePolicy {
     fn key(&self, cx: &Context, operation: OperationId) -> Option<String>;
-    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId>;
+    fn merge(
+        &mut self,
+        cx: &mut Context,
+        existing: OperationId,
+        new: OperationId,
+    ) -> Option<OperationId>;
     /// Whether the last merge changed its survivor enough to offer it to declined candidates.
     fn moved(&mut self, _cx: &Context, _survivor: OperationId) -> bool {
         false
@@ -276,8 +303,14 @@ fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
         return None;
     }
     let op = cx.operation(operation);
-    let operands: Vec<Option<ValueId>> = op.operands().iter().map(|&o| cx.operand(o).value).collect();
-    Some(format!("{:?}|{:?}|{:?}", op.name, operands, op.properties::<OperationProperties>()))
+    let operands: Vec<Option<ValueId>> =
+        op.operands().iter().map(|&o| cx.operand(o).value).collect();
+    Some(format!(
+        "{:?}|{:?}|{:?}",
+        op.name,
+        operands,
+        op.properties::<OperationProperties>()
+    ))
 }
 
 fn subtraction_of(opcode: Opcode) -> Option<Opcode> {
@@ -299,8 +332,13 @@ fn is_subtraction(opcode: Opcode) -> bool {
 fn condition_users(cx: &Context, value: ValueId) -> Option<Vec<OperationId>> {
     let mut users = Vec::new();
     for &use_ in cx.value(value).uses() {
-        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
-        if !matches!(crate::x86::extension::property(cx, owner, "cond"), Some(PropValue::Cond(_))) {
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+            return None;
+        };
+        if !matches!(
+            crate::x86::extension::property(cx, owner, "cond"),
+            Some(PropValue::Cond(_))
+        ) {
             return None;
         }
         users.push(owner);
@@ -331,16 +369,30 @@ fn invert_ccode_uses(cx: &mut Context, value: ValueId) {
     for user in condition_users(cx, value).expect("supported uses") {
         let inverted = user_condition(cx, user).swapped().expect("a counterpart");
         let opcode = opcode_of(cx, user).expect("an instruction");
-        let position = opcode.info().properties().iter().position(|f| f.name == "cond").expect("a condition");
-        cx.properties_mut::<OperationProperties>(user).expect("properties").machine[position] =
-            PropValue::Cond(inverted);
+        let position = opcode
+            .info()
+            .properties()
+            .iter()
+            .position(|f| f.name == "cond")
+            .expect("a condition");
+        cx.properties_mut::<OperationProperties>(user)
+            .expect("properties")
+            .machine[position] = PropValue::Cond(inverted);
     }
 }
 
 struct X86Cse;
 
 impl X86Cse {
-    fn result_classes(cx: &Context, operation: OperationId) -> Vec<Option<(crate::x86::registers::RegisterClass, Option<crate::x86::registers::SubRegIndex>)>> {
+    fn result_classes(
+        cx: &Context,
+        operation: OperationId,
+    ) -> Vec<
+        Option<(
+            crate::x86::registers::RegisterClass,
+            Option<crate::x86::registers::SubRegIndex>,
+        )>,
+    > {
         cx.operation(operation)
             .results()
             .iter()
@@ -359,10 +411,15 @@ impl X86Cse {
 impl CsePolicy for X86Cse {
     fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
         let Some(subtraction) = opcode_of(cx, operation).and_then(subtraction_of) else {
-            return structural_key(cx, operation).map(|k| format!("{k}|{:?}", Self::result_classes(cx, operation)));
+            return structural_key(cx, operation)
+                .map(|k| format!("{k}|{:?}", Self::result_classes(cx, operation)));
         };
-        let values: Vec<Option<ValueId>> =
-            cx.operation(operation).operands().iter().map(|&o| cx.operand(o).value).collect();
+        let values: Vec<Option<ValueId>> = cx
+            .operation(operation)
+            .operands()
+            .iter()
+            .map(|&o| cx.operand(o).value)
+            .collect();
         if matches!(subtraction, SUB32rr | SUB64rr) {
             let mut set: Vec<usize> = values.iter().flatten().map(|v| v.index()).collect();
             set.sort_unstable();
@@ -370,10 +427,19 @@ impl CsePolicy for X86Cse {
             return Some(format!("sub|{}|{set:?}", subtraction.name()));
         }
         let immediate = crate::x86::extension::int_property(cx, operation, "src2");
-        Some(format!("sub|{}|{:?}|{immediate:?}", subtraction.name(), values[0]))
+        Some(format!(
+            "sub|{}|{:?}|{immediate:?}",
+            subtraction.name(),
+            values[0]
+        ))
     }
 
-    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId> {
+    fn merge(
+        &mut self,
+        cx: &mut Context,
+        existing: OperationId,
+        new: OperationId,
+    ) -> Option<OperationId> {
         let existing_opcode = opcode_of(cx, existing);
         if existing_opcode.and_then(subtraction_of).is_none() {
             replace_operation_with(cx, new, existing);
@@ -414,7 +480,12 @@ impl CsePolicy for X86Cse {
     }
 }
 
-fn cse_function<P: CsePolicy>(cx: &mut Context, policy: &mut P, tree: &DominatorTree<BlockId>, reconsider: bool) {
+fn cse_function<P: CsePolicy>(
+    cx: &mut Context,
+    policy: &mut P,
+    tree: &DominatorTree<BlockId>,
+    reconsider: bool,
+) {
     let mut table: HashMap<String, Vec<OperationId>> = HashMap::new();
     for &block in &tree.preorder {
         let roots = cx.block(block).operations().to_vec();
@@ -423,7 +494,9 @@ fn cse_function<P: CsePolicy>(cx: &mut Context, policy: &mut P, tree: &Dominator
             if !cx.operation_exists(operation) || cx.operation(operation).block.is_none() {
                 continue;
             }
-            let Some(key) = policy.key(cx, operation) else { continue };
+            let Some(key) = policy.key(cx, operation) else {
+                continue;
+            };
             let mut candidates = table.remove(&key).unwrap_or_default();
             let mut merged = false;
             for index in 0..candidates.len() {
@@ -466,9 +539,15 @@ fn merge_declined<P: CsePolicy>(
             position += 1;
             continue;
         }
-        let (first, second) = if position < index { (other, survivor) } else { (survivor, other) };
-        let (first_block, second_block) =
-            (cx.operation(first).block.expect("placed"), cx.operation(second).block.expect("placed"));
+        let (first, second) = if position < index {
+            (other, survivor)
+        } else {
+            (survivor, other)
+        };
+        let (first_block, second_block) = (
+            cx.operation(first).block.expect("placed"),
+            cx.operation(second).block.expect("placed"),
+        );
         if first_block != second_block && !tree.dominates(first_block, second_block) {
             position += 1;
             continue;
@@ -534,7 +613,11 @@ impl PlacementCse<'_> {
                 self.blocks.insert(operation, Some(block));
             } else if !ready {
                 stack.push((operation, true));
-                stack.extend(using_operations(cx, operation).into_iter().map(|u| (u, false)));
+                stack.extend(
+                    using_operations(cx, operation)
+                        .into_iter()
+                        .map(|u| (u, false)),
+                );
             } else {
                 let (uses, unspillable) = self.demands(cx, operation);
                 if uses.is_empty() {
@@ -542,7 +625,16 @@ impl PlacementCse<'_> {
                 } else {
                     let late = common_dominator(&uses, self.tree);
                     self.lates.insert(operation, (late, unspillable));
-                    self.blocks.insert(operation, Some(sink_below(block, late, unspillable, self.tree, self.frequencies)));
+                    self.blocks.insert(
+                        operation,
+                        Some(sink_below(
+                            block,
+                            late,
+                            unspillable,
+                            self.tree,
+                            self.frequencies,
+                        )),
+                    );
                 }
             }
         }
@@ -573,26 +665,44 @@ impl CsePolicy for PlacementCse<'_> {
         self.survivor_moved && self.reconsider.is_some_and(|f| f(cx, survivor))
     }
 
-    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId> {
+    fn merge(
+        &mut self,
+        cx: &mut Context,
+        existing: OperationId,
+        new: OperationId,
+    ) -> Option<OperationId> {
         let first = self.predict(cx, existing);
         let second = self.predict(cx, new);
-        let separate: f64 = [first, second].iter().flatten().map(|&b| self.frequencies.frequency(b)).sum();
-        let merged_block = if is_pinned(cx, existing, self.registers) || is_pinned(cx, new, self.registers) {
-            cx.operation(existing).block
-        } else {
-            let demands: Vec<(BlockId, bool)> =
-                [existing, new].iter().filter_map(|o| self.lates.get(o).copied()).collect();
-            if demands.is_empty() {
-                None
+        let separate: f64 = [first, second]
+            .iter()
+            .flatten()
+            .map(|&b| self.frequencies.frequency(b))
+            .sum();
+        let merged_block =
+            if is_pinned(cx, existing, self.registers) || is_pinned(cx, new, self.registers) {
+                cx.operation(existing).block
             } else {
-                let mut late = demands[0].0;
-                for &(block, _) in &demands[1..] {
-                    late = self.tree.nearest_common_dominator(late, block);
+                let demands: Vec<(BlockId, bool)> = [existing, new]
+                    .iter()
+                    .filter_map(|o| self.lates.get(o).copied())
+                    .collect();
+                if demands.is_empty() {
+                    None
+                } else {
+                    let mut late = demands[0].0;
+                    for &(block, _) in &demands[1..] {
+                        late = self.tree.nearest_common_dominator(late, block);
+                    }
+                    let existing_block = cx.operation(existing).block.expect("placed");
+                    Some(sink_below(
+                        existing_block,
+                        late,
+                        demands.iter().any(|d| d.1),
+                        self.tree,
+                        self.frequencies,
+                    ))
                 }
-                let existing_block = cx.operation(existing).block.expect("placed");
-                Some(sink_below(existing_block, late, demands.iter().any(|d| d.1), self.tree, self.frequencies))
-            }
-        };
+            };
         let merged = merged_block.map_or(0.0, |b| self.frequencies.frequency(b));
         // Equality is profitable for size. A small relative tolerance avoids rejecting it
         // because branch probabilities were rounded differently.
@@ -652,9 +762,18 @@ fn clone_operation(
     properties: OperationProperties,
 ) -> OperationId {
     let name = cx.operation(operation).name;
-    let constraints = cx.operation(operation).properties::<OperationProperties>().expect("properties").operand_constraints.clone();
-    let operands: Vec<Option<ValueId>> =
-        cx.operation(operation).operands().iter().map(|&o| cx.operand(o).value).collect();
+    let constraints = cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .expect("properties")
+        .operand_constraints
+        .clone();
+    let operands: Vec<Option<ValueId>> = cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| cx.operand(o).value)
+        .collect();
     let clone = cx.add_operation(block, name, properties);
     for (value, constraint) in operands.into_iter().zip(constraints) {
         add_mi_operand(cx, clone, value, constraint);
@@ -671,7 +790,13 @@ type Uses = Vec<(OperandId, BlockId)>;
 
 /// Whether no path from one of `sites`, which `top` dominates, reaches one of them again before
 /// `top` or the function's end.
-fn exclusive(cx: &Context, top: BlockId, sites: &[BlockId], tree: &DominatorTree<BlockId>, budget: &mut i64) -> bool {
+fn exclusive(
+    cx: &Context,
+    top: BlockId,
+    sites: &[BlockId],
+    tree: &DominatorTree<BlockId>,
+    budget: &mut i64,
+) -> bool {
     let targets: HashSet<BlockId> = sites.iter().copied().collect();
     let mut seen: HashSet<BlockId> = HashSet::new();
     let mut stack: Vec<BlockId> = sites.to_vec();
@@ -717,10 +842,13 @@ fn split_sites(
         }
         let position = starts.partition_point(|&s| s <= tree.nodes[&block].pre) - 1;
         let child = children[position];
-        groups.entry(child).or_insert_with(|| {
-            order.push(child);
-            Vec::new()
-        }).push((use_, block));
+        groups
+            .entry(child)
+            .or_insert_with(|| {
+                order.push(child);
+                Vec::new()
+            })
+            .push((use_, block));
     }
     if groups.len() < 2 {
         return None;
@@ -818,9 +946,11 @@ fn place_demands(
         || index.in_cycle(block)
         || cx.has_trait(operation, &Trait::Keep)
         || cx.has_trait(operation, &Trait::Clobbers)
-        || cx.operation(operation).results().iter().any(|&r| {
-            !cx.value(r).uses().is_empty() && !matches!(cx.value(r).ty, Type::Class(_))
-        })
+        || cx
+            .operation(operation)
+            .results()
+            .iter()
+            .any(|&r| !cx.value(r).uses().is_empty() && !matches!(cx.value(r).ty, Type::Class(_)))
     {
         return None;
     }
@@ -836,12 +966,21 @@ fn place_demands(
         return None;
     }
     let sites: HashSet<BlockId> = plan.sites.iter().copied().collect();
-    let region: HashSet<BlockId> = plan.covered.iter().copied().chain(sites.iter().copied()).collect();
+    let region: HashSet<BlockId> = plan
+        .covered
+        .iter()
+        .copied()
+        .chain(sites.iter().copied())
+        .collect();
     // The index covers reachable edges only. Reject a region whose SSA reads could escape
     // through an unreachable predecessor with no definition.
     for &covered in &plan.covered {
         if !sites.contains(&covered)
-            && cx.block(covered).incoming().iter().any(|&e| !region.contains(&cx.edge(e).source))
+            && cx
+                .block(covered)
+                .incoming()
+                .iter()
+                .any(|&e| !region.contains(&cx.edge(e).source))
         {
             return None;
         }
@@ -852,10 +991,17 @@ fn place_demands(
         .filter(|&&r| !cx.value(r).uses().is_empty())
         .map(|&r| (r, cx.value(r).uses().to_vec()))
         .collect();
-    if uses.iter().any(|(_, us)| us.iter().any(|&u| !region.contains(&use_block(cx, u)))) {
+    if uses
+        .iter()
+        .any(|(_, us)| us.iter().any(|&u| !region.contains(&use_block(cx, u))))
+    {
         return None;
     }
-    let work = region.iter().map(|&b| 1 + cx.block(b).incoming().len()).sum::<usize>() * uses.len()
+    let work = region
+        .iter()
+        .map(|&b| 1 + cx.block(b).incoming().len())
+        .sum::<usize>()
+        * uses.len()
         + uses.iter().map(|(_, us)| us.len()).sum::<usize>()
         + plan.sites.len() * (1 + cx.operation(operation).operands().len() + results.len());
     if work > budget.remaining.min(budget.per_query) {
@@ -881,7 +1027,9 @@ fn place_demands(
         construct.seal_predecessors(cx, b);
     }
     for (variable, (result, result_uses)) in uses.iter().enumerate() {
-        let Type::Class(constraint) = cx.value(*result).ty.clone() else { unreachable!("a class result") };
+        let Type::Class(constraint) = cx.value(*result).ty.clone() else {
+            unreachable!("a class result")
+        };
         let ty = Type::Class(crate::mir::ClassConstraint::new(constraint.class));
         for &use_ in result_uses {
             let at = use_block(cx, use_);
@@ -913,7 +1061,8 @@ fn sink(
                 continue;
             }
             // Users first, since where they end up is what counts.
-            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> = vec![(start, using_operations(cx, start), 0)];
+            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> =
+                vec![(start, using_operations(cx, start), 0)];
             while let Some((operation, users, next)) = stack.last_mut() {
                 if let Some(&user) = users.get(*next) {
                     *next += 1;
@@ -928,11 +1077,18 @@ fn sink(
                 if !cx.operation_exists(operation) {
                     continue;
                 }
-                let Some(block) = cx.operation(operation).block else { continue };
+                let Some(block) = cx.operation(operation).block else {
+                    continue;
+                };
                 if !tree.is_reachable(block) || is_pinned(cx, operation, registers) {
                     continue;
                 }
-                if cx.operation(operation).results().iter().all(|&r| cx.value(r).uses().is_empty()) {
+                if cx
+                    .operation(operation)
+                    .results()
+                    .iter()
+                    .all(|&r| cx.value(r).uses().is_empty())
+                {
                     cx.invalidate_operation(operation);
                     continue;
                 }
@@ -947,13 +1103,24 @@ fn sink(
                 });
                 let best = sink_below(early, late, unspillable, tree, frequencies);
                 if best == late && !unspillable && is_constant(cx, operation) {
-                    if let Some(copies) = split_constant(cx, operation, late, tree, frequencies, &mut split_budget) {
+                    if let Some(copies) =
+                        split_constant(cx, operation, late, tree, frequencies, &mut split_budget)
+                    {
                         visited.extend(copies);
                         continue;
                     }
                 }
                 if let Some(index) = demand_index
-                    && let Some(copies) = place_demands(cx, operation, &blocks, best, tree, frequencies, index, budget)
+                    && let Some(copies) = place_demands(
+                        cx,
+                        operation,
+                        &blocks,
+                        best,
+                        tree,
+                        frequencies,
+                        index,
+                        budget,
+                    )
                 {
                     visited.extend(copies);
                     continue;
@@ -971,15 +1138,24 @@ fn restore_order(cx: &mut Context, block: BlockId, original: &[OperationId]) {
     let operations = cx.block(block).operations().to_vec();
     let arrived: HashSet<OperationId> = {
         let before: HashSet<OperationId> = original.iter().copied().collect();
-        operations.iter().copied().filter(|o| !before.contains(o)).collect()
+        operations
+            .iter()
+            .copied()
+            .filter(|o| !before.contains(o))
+            .collect()
     };
-    let terminators: Vec<OperationId> =
-        operations.iter().copied().filter(|&o| cx.has_trait(o, &Trait::Terminator)).collect();
+    let terminators: Vec<OperationId> = operations
+        .iter()
+        .copied()
+        .filter(|&o| cx.has_trait(o, &Trait::Terminator))
+        .collect();
     let stayed: Vec<OperationId> = original
         .iter()
         .copied()
         .filter(|&o| {
-            cx.operation_exists(o) && cx.operation(o).block == Some(block) && !cx.has_trait(o, &Trait::Terminator)
+            cx.operation_exists(o)
+                && cx.operation(o).block == Some(block)
+                && !cx.has_trait(o, &Trait::Terminator)
         })
         .collect();
     let mut order = stayed;
@@ -989,15 +1165,20 @@ fn restore_order(cx: &mut Context, block: BlockId, original: &[OperationId]) {
 }
 
 fn is_sign_extension(cx: &Context, operation: OperationId) -> bool {
-    opcode_of(cx, operation).and_then(register_extension_of).is_some_and(|(_, signed, _)| signed)
+    opcode_of(cx, operation)
+        .and_then(register_extension_of)
+        .is_some_and(|(_, signed, _)| signed)
 }
 
 /// Put every operation that is free to move into the block that suits it.
 pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placement: bool) {
     let registers = [R_EFLAGS];
     let entry = function.entry(cx).expect("an entry block");
-    let original: Vec<(BlockId, Vec<OperationId>)> =
-        function.blocks(cx).iter().map(|&b| (b, cx.block(b).operations().to_vec())).collect();
+    let original: Vec<(BlockId, Vec<OperationId>)> = function
+        .blocks(cx)
+        .iter()
+        .map(|&b| (b, cx.block(b).operations().to_vec()))
+        .collect();
     let tree = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
     hoist(cx, function, &tree, &registers);
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
@@ -1015,8 +1196,16 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placemen
         survivor_moved: false,
     };
     cse_function(cx, &mut policy, &tree, true);
-    let index = demand_placement.then(|| DemandPlacementIndex::build(&loops, |b| cx.successors(b), None));
-    sink(cx, &tree, &frequencies, &registers, index.as_ref(), &mut PlacementBudget::default());
+    let index =
+        demand_placement.then(|| DemandPlacementIndex::build(&loops, |b| cx.successors(b), None));
+    sink(
+        cx,
+        &tree,
+        &frequencies,
+        &registers,
+        index.as_ref(),
+        &mut PlacementBudget::default(),
+    );
     for (block, operations) in original {
         restore_order(cx, block, &operations);
     }

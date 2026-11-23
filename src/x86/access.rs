@@ -15,7 +15,11 @@ pub fn value_of_operand(cx: &Context, operand: OperandId) -> ValueId {
 
 /// The values the operands of `operation` read.
 pub fn operand_values(cx: &Context, operation: OperationId) -> Vec<ValueId> {
-    cx.operation(operation).operands().iter().map(|&o| value_of_operand(cx, o)).collect()
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| value_of_operand(cx, o))
+        .collect()
 }
 
 /// The operation that computes `value`, if it is not a block argument.
@@ -28,7 +32,9 @@ pub fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
 
 /// The block of a placed operation.
 pub fn block_of(cx: &Context, operation: OperationId) -> BlockId {
-    cx.operation(operation).block.expect("an operation in a block")
+    cx.operation(operation)
+        .block
+        .expect("an operation in a block")
 }
 
 /// The block a value is defined in (an argument's block or its operation's).

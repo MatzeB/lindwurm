@@ -17,14 +17,16 @@ use super::hooks::{self, SlotId};
 use super::loop_invariants::CarriedValue;
 use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::ordered::{OrderedMap, OrderedSet};
+pub use super::support::assigned_register;
+pub use super::support::operand_constraints as constraints_of;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, Member};
-use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{
+    BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
+};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
-pub use super::support::assigned_register;
-pub use super::support::operand_constraints as constraints_of;
 use crate::x86::placement::is_frame_ready;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
@@ -101,7 +103,10 @@ impl SpillPoint {
         let operations = cx.block(self.block).operations();
         match self.after {
             Some(after) if !cx.has_trait(after, &Trait::Unscheduled) => {
-                let index = operations.iter().position(|&o| o == after).expect("the operation");
+                let index = operations
+                    .iter()
+                    .position(|&o| o == after)
+                    .expect("the operation");
                 operations[index + 1]
             }
             // Frame setup may have been inserted since this point was saved.
@@ -279,24 +284,40 @@ pub struct Moves {
 
 /// The bytes a slot for `value` takes (`make_spill_slot`'s size), without making it.
 fn spill_slot_bytes(cx: &Context, moves: &Moves, value: ValueId) -> u64 {
-    let narrow = (moves.narrow.contains(&value) || hooks::is_narrow(cx, value)) && !moves.whole.contains(&value);
+    let narrow = (moves.narrow.contains(&value) || hooks::is_narrow(cx, value))
+        && !moves.whole.contains(&value);
     match u64::from(hooks::vector_bytes(cx, value)) {
         0 => {
-            if narrow { 4 } else { 8 }
+            if narrow {
+                4
+            } else {
+                8
+            }
         }
         bytes => bytes,
     }
 }
 
 /// `make_copy` of the function's move hooks.
-pub fn make_copy(env: &mut Env, before: OperationId, value: ValueId, register_class: Option<RegisterClass>) -> ValueId {
+pub fn make_copy(
+    env: &mut Env,
+    before: OperationId,
+    value: ValueId,
+    register_class: Option<RegisterClass>,
+) -> ValueId {
     let narrow = env.ctx.moves.narrow.contains(&value);
     hooks::make_copy(env.cx, before, value, narrow, register_class)
 }
 
 /// `swap` of the function's move hooks: two narrow values swap narrow.
-pub fn swap_values(env: &mut Env, before: OperationId, first: ValueId, second: ValueId) -> Option<(ValueId, ValueId)> {
-    let narrow = |env: &Env, v: ValueId| env.ctx.moves.narrow.contains(&v) || hooks::is_narrow(env.cx, v);
+pub fn swap_values(
+    env: &mut Env,
+    before: OperationId,
+    first: ValueId,
+    second: ValueId,
+) -> Option<(ValueId, ValueId)> {
+    let narrow =
+        |env: &Env, v: ValueId| env.ctx.moves.narrow.contains(&v) || hooks::is_narrow(env.cx, v);
     let both = narrow(env, first) && narrow(env, second);
     hooks::swap(env.cx, before, first, second, both)
 }
@@ -322,7 +343,12 @@ pub fn reload(env: &mut Env, before: OperationId, slot: SlotId) -> ValueId {
 /// The type of a value in `register_class` that holds `value`, such as a block argument the
 /// allocator adds for it: of the same bits, if `value` is only a subregister. A narrow value's
 /// stand-in is narrow.
-pub fn stand_in_type(cx: &Context, moves: &Moves, value: ValueId, register_class: RegisterClass) -> Type {
+pub fn stand_in_type(
+    cx: &Context,
+    moves: &Moves,
+    value: ValueId,
+    register_class: RegisterClass,
+) -> Type {
     let mut class = crate::mir::ClassConstraint::new(register_class);
     class.subregister = match &cx.value(value).ty {
         Type::Class(c) => c.subregister,
@@ -381,7 +407,9 @@ pub fn iter_bits(units: &RegisterUnits) -> Vec<usize> {
 /// computation that reads a register. A load from the constant pool qualifies: nothing orders it;
 /// so does the address of a stack slot.
 pub fn is_rematerializable(cx: &Context, value: ValueId) -> bool {
-    let Some(operation) = owner_of(cx, value) else { return false };
+    let Some(operation) = owner_of(cx, value) else {
+        return false;
+    };
     matches!(cx.value(value).ty, Type::Class(_))
         && !cx.has_trait(operation, &Trait::Clobbers)
         && cx.operation(operation).results().iter().all(|&result| {
@@ -395,7 +423,12 @@ pub fn is_rematerializable(cx: &Context, value: ValueId) -> bool {
         })
 }
 
-pub fn assign_register(env: &mut Env, state: &mut RegAllocState, value: ValueId, register: Register) {
+pub fn assign_register(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    value: ValueId,
+    register: Register,
+) {
     let (cx, ctx) = (&mut *env.cx, &env.ctx);
     let units = register.units();
     assert!(!state.assigned_units.intersects(&units));
@@ -426,7 +459,12 @@ pub fn assign_register(env: &mut Env, state: &mut RegAllocState, value: ValueId,
 
 /// A restore or copy of a value narrowed to a smaller class (regalloc/class_constraints.py) stays
 /// in that class where its register lies in it, so that moving it later keeps it there too.
-fn keep_class(cx: &Context, value_type: &mut crate::mir::ClassConstraint, original: ValueId, register: Register) {
+fn keep_class(
+    cx: &Context,
+    value_type: &mut crate::mir::ClassConstraint,
+    original: ValueId,
+    register: Register,
+) {
     if let Type::Class(original_type) = &cx.value(original).ty
         && original_type.class != value_type.class
         && original_type.class.contains(register)
@@ -438,7 +476,12 @@ fn keep_class(cx: &Context, value_type: &mut crate::mir::ClassConstraint, origin
 
 /// Where an operand of `register_class` reloads `original`: in the value's own class where that
 /// is smaller, so that a later operand asking for the smaller class finds it there.
-pub fn reload_class(cx: &Context, _ctx: &RegAllocContext, original: ValueId, register_class: RegisterClass) -> RegisterClass {
+pub fn reload_class(
+    cx: &Context,
+    _ctx: &RegAllocContext,
+    original: ValueId,
+    register_class: RegisterClass,
+) -> RegisterClass {
     match hooks::copy_register_class(cx, original) {
         Some(home) if home != register_class && subclass_of(home, register_class) => home,
         _ => register_class,
@@ -462,11 +505,23 @@ pub fn copy_into_class(
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
 ) -> (ValueId, Register) {
-    let target = take_register(env, state, register_class, operation, pinned, RegisterUnits::EMPTY, 0, None);
+    let target = take_register(
+        env,
+        state,
+        register_class,
+        operation,
+        pinned,
+        RegisterUnits::EMPTY,
+        0,
+        None,
+    );
     let copy = copy_value(env, state, value, operation, Some(register_class));
     if last_uses.contains(&operand) {
-        let remaining: Vec<OperandId> =
-            operands.iter().copied().filter(|&o| o != operand && value_of_operand(env.cx, o) == value).collect();
+        let remaining: Vec<OperandId> = operands
+            .iter()
+            .copied()
+            .filter(|&o| o != operand && value_of_operand(env.cx, o) == value)
+            .collect();
         if let Some(&last) = remaining.last() {
             // Another operand still reads the value; it dies there instead.
             last_uses.insert(last);
@@ -482,7 +537,12 @@ pub fn copy_into_class(
     (copy, target)
 }
 
-pub fn free_register(ctx: &RegAllocContext, state: &mut RegAllocState, value: ValueId, register: Register) {
+pub fn free_register(
+    ctx: &RegAllocContext,
+    state: &mut RegAllocState,
+    value: ValueId,
+    register: Register,
+) {
     let units = register.units();
     assert!(state.assigned_units.contains(&units));
 
@@ -498,7 +558,11 @@ pub fn free_register(ctx: &RegAllocContext, state: &mut RegAllocState, value: Va
     }
 }
 
-pub fn compute_last_uses(cx: &Context, block: BlockId, live_outs: &[ValueId]) -> OrderedSet<OperandId> {
+pub fn compute_last_uses(
+    cx: &Context,
+    block: BlockId,
+    live_outs: &[ValueId],
+) -> OrderedSet<OperandId> {
     let mut seen: ValueSet = live_outs.iter().copied().collect();
     let mut last_uses = OrderedSet::new();
     for &operation in cx.block(block).operations().iter().rev() {
@@ -514,13 +578,23 @@ pub fn compute_last_uses(cx: &Context, block: BlockId, live_outs: &[ValueId]) ->
     last_uses
 }
 
-pub fn desired_register(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result: ValueId) -> Option<Register> {
+pub fn desired_register(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    result: ValueId,
+) -> Option<Register> {
     desire(cx, ctx, state, result).0
 }
 
 /// The register `result` would best be in, and how strongly its uses vote for it, in weighted
 /// uses: infinite for a fixed result.
-pub fn desire(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result: ValueId) -> (Option<Register>, f64) {
+pub fn desire(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    result: ValueId,
+) -> (Option<Register>, f64) {
     match &cx.value(result).ty {
         Type::Register(fixed) => (Some(fixed.register), f64::INFINITY),
         Type::Class(constraint) => {
@@ -537,7 +611,9 @@ pub fn desire(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result
                 distances.insert(hint.register, hint.distance);
             }
             for &use_ in cx.value(result).uses() {
-                let OperandOwner::Edge(edge) = cx.operand(use_).owner else { continue };
+                let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
+                    continue;
+                };
                 let dest = cx.edge(edge).dest;
                 let target = cx.block(dest).arguments()[cx.operand(use_).number];
                 let target_register = match ctx.entry_states.get(&dest) {
@@ -559,9 +635,13 @@ pub fn desire(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result
                 let better = match register {
                     None => true,
                     Some(best) => {
-                        let (best_vote, best_distance) = (votes.get(&best).copied().unwrap(), distances.get(&best).copied().unwrap_or(0));
+                        let (best_vote, best_distance) = (
+                            votes.get(&best).copied().unwrap(),
+                            distances.get(&best).copied().unwrap_or(0),
+                        );
                         let distance = distances.get(&candidate).copied().unwrap_or(0);
-                        (-vote, distance, candidate.name()) < (-best_vote, best_distance, best.name())
+                        (-vote, distance, candidate.name())
+                            < (-best_vote, best_distance, best.name())
                     }
                 };
                 if better {
@@ -593,13 +673,22 @@ pub fn desire(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result
 /// `pin_fixed_and_tied` commutes the operation to overwrite whichever of them holds the wanted
 /// register. A preference never displaces a live value, so the operand that cannot have the
 /// register simply takes another.
-pub fn inherit_tied_preferences(cx: &Context, ctx: &RegAllocContext, state: &mut RegAllocState, last_uses: &OrderedSet<OperandId>) {
+pub fn inherit_tied_preferences(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &mut RegAllocState,
+    last_uses: &OrderedSet<OperandId>,
+) {
     let block_weight = weight(ctx, state.block);
     for &operation in cx.block(state.block).operations().iter().rev() {
         let operands = cx.operation(operation).operands().to_vec();
         for (index, constraint) in constraints_of(cx, operation).iter().enumerate() {
-            let Some(Type::Class(_)) = constraint else { continue };
-            let Some(tied_to) = tied_result_of(cx, operation, index) else { continue };
+            let Some(Type::Class(_)) = constraint else {
+                continue;
+            };
+            let Some(tied_to) = tied_result_of(cx, operation, index) else {
+                continue;
+            };
             let mut candidates = vec![operands[index]];
             for commutation in hooks::can_commute(cx, operation) {
                 if commutation.index0 == index {
@@ -614,15 +703,20 @@ pub fn inherit_tied_preferences(cx: &Context, ctx: &RegAllocContext, state: &mut
                     continue;
                 }
                 let value = value_of_operand(cx, operand);
-                let Type::Class(value_type) = &cx.value(value).ty else { continue };
+                let Type::Class(value_type) = &cx.value(value).ty else {
+                    continue;
+                };
                 if register.is_none() {
-                    (register, strength) = desire(cx, ctx, state, cx.operation(operation).results()[tied_to]);
+                    (register, strength) =
+                        desire(cx, ctx, state, cx.operation(operation).results()[tied_to]);
                     if register.is_none() {
                         break;
                     }
                 }
                 if value_type.class.contains(register.unwrap()) {
-                    state.tied_preferences.insert(value, (register.unwrap(), strength.min(block_weight)));
+                    state
+                        .tied_preferences
+                        .insert(value, (register.unwrap(), strength.min(block_weight)));
                 }
             }
         }
@@ -646,14 +740,18 @@ pub fn tie_coalesces(
     desired_register: Option<Register>,
     desired_weight: f64,
 ) -> bool {
-    let Some(current_register) = current_register else { return false };
+    let Some(current_register) = current_register else {
+        return false;
+    };
     if clobbered(tied_avoid_units, current_register) {
         return false;
     }
     if !tied_constraint.class.contains(current_register) {
         return false;
     }
-    let Some(desired_register) = desired_register else { return true };
+    let Some(desired_register) = desired_register else {
+        return true;
+    };
     if desired_register == current_register {
         return true;
     }
@@ -667,14 +765,20 @@ pub fn tie_coalesces(
     !available(&state.assigned_units, desired_register)
 }
 
-pub fn avoid_units(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> RegisterUnits {
+pub fn avoid_units(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> RegisterUnits {
     // Most constants are cheap to recreate. A repeated loop-entry recreation can cost more than a
     // store/reload pair around their definition, though.
     let original = origin(ctx, value);
     let rematerializable = is_rematerializable(cx, original);
     if rematerializable
         && (!ctx.loop_rematerialization.contains_key(&original)
-            || rematerialization_cost(cx, ctx, state, original) <= 4.0 * weight(ctx, value_block(cx, original)))
+            || rematerialization_cost(cx, ctx, state, original)
+                <= 4.0 * weight(ctx, value_block(cx, original)))
     {
         return RegisterUnits::EMPTY;
     }
@@ -682,7 +786,11 @@ pub fn avoid_units(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, v
     // A phi can change the value's register, but choosing a surviving register at the definition
     // can avoid that edge copy. This is a preference only; actual preservation checks still use
     // this SSA lifetime's may_clobber.
-    if rematerializable { ahead.may_clobber } else { ahead.affinity_clobbers }
+    if rematerializable {
+        ahead.may_clobber
+    } else {
+        ahead.affinity_clobbers
+    }
 }
 
 /// Keep cross-phi survival from evicting a loop invariant unnecessarily.
@@ -697,8 +805,12 @@ pub fn fallback_clobbers(
     register_class: RegisterClass,
     avoid_units: RegisterUnits,
 ) -> RegisterUnits {
-    let Some(flow) = &ctx.flow else { return avoid_units };
-    if avoid_units.is_empty() || flow.loops.loops[flow.loops.node_to_loop[&state.block].0].depth == 0 {
+    let Some(flow) = &ctx.flow else {
+        return avoid_units;
+    };
+    if avoid_units.is_empty()
+        || flow.loops.loops[flow.loops.node_to_loop[&state.block].0].depth == 0
+    {
         return avoid_units;
     }
     let free = available_from_class(
@@ -730,9 +842,17 @@ pub fn fallback_clobbers(
 /// preserving it once at the exit costs less than the copy every iteration would make when its
 /// loop-carried successor, or the operand it is tied to, sits in that register. The loop entry
 /// counts survival the same way, so the two choices agree on the register.
-pub fn loop_local_clobbers(ctx: &RegAllocContext, state: &RegAllocState, clobbers: RegisterUnits) -> RegisterUnits {
-    let Some(flow) = &ctx.flow else { return clobbers };
-    let Some(&loop_id) = flow.loops.node_to_loop.get(&state.block) else { return clobbers };
+pub fn loop_local_clobbers(
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    clobbers: RegisterUnits,
+) -> RegisterUnits {
+    let Some(flow) = &ctx.flow else {
+        return clobbers;
+    };
+    let Some(&loop_id) = flow.loops.node_to_loop.get(&state.block) else {
+        return clobbers;
+    };
     intersection(&clobbers, &ctx.loop_clobbers[&loop_id])
 }
 
@@ -749,9 +869,13 @@ pub fn intersection(a: &RegisterUnits, b: &RegisterUnits) -> RegisterUnits {
 pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> RegisterUnits {
     let mut units = RegisterUnits::EMPTY;
     for &use_ in cx.value(result).uses() {
-        let OperandOwner::Edge(edge) = cx.operand(use_).owner else { continue };
+        let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
+            continue;
+        };
         let dest = cx.edge(edge).dest;
-        let Some(boundary) = ctx.entry_states.get(&dest) else { continue };
+        let Some(boundary) = ctx.entry_states.get(&dest) else {
+            continue;
+        };
         for (number, &argument) in cx.block(dest).arguments().iter().enumerate() {
             if number == cx.operand(use_).number {
                 continue;
@@ -784,9 +908,17 @@ pub fn free_beside_arguments(
         return None;
     }
     let both = avoid_units.union(&units);
-    let register =
-        available_from_class(&state.assigned_units, register_class, &both, ctx.cheaper_registers.get(&register_class).copied())?;
-    if clobbered(&both, register) { None } else { Some(register) }
+    let register = available_from_class(
+        &state.assigned_units,
+        register_class,
+        &both,
+        ctx.cheaper_registers.get(&register_class).copied(),
+    )?;
+    if clobbered(&both, register) {
+        None
+    } else {
+        Some(register)
+    }
 }
 
 pub fn clobbered(clobbered_units: &RegisterUnits, register: Register) -> bool {
@@ -809,7 +941,10 @@ pub fn available_from_class(
     let mut fallback: Option<Register> = None;
     let mut order: Vec<Register> = register_class.members().collect();
     if let Some((subclass, reserve)) = cheaper {
-        let free = subclass.members().filter(|&r| available(assigned_units, r)).count();
+        let free = subclass
+            .members()
+            .filter(|&r| available(assigned_units, r))
+            .count();
         if free <= reserve {
             order = register_class
                 .members()
@@ -836,7 +971,11 @@ pub fn available_from_class(
 ///
 /// Inside a block that may be a reload or rematerialization rather than the pre-regalloc value
 /// itself. None means the value is in its stack slot or can be rematerialized from its definition.
-pub fn current_value(ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> Option<ValueId> {
+pub fn current_value(
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> Option<ValueId> {
     state.current.get(&origin(ctx, value)).copied()
 }
 
@@ -867,7 +1006,9 @@ pub fn duplicate_value(
 /// only a part of it.
 pub fn narrower(cx: &Context, value: ValueId, register_class: Option<RegisterClass>) -> bool {
     match (register_class, &cx.value(value).ty) {
-        (Some(class), Type::Class(constraint)) => class_units(class) < class_units(constraint.class),
+        (Some(class), Type::Class(constraint)) => {
+            class_units(class) < class_units(constraint.class)
+        }
         _ => false,
     }
 }
@@ -879,7 +1020,11 @@ fn class_units(register_class: RegisterClass) -> u32 {
     let units = UNITS.get_or_init(|| {
         (0..crate::x86::registers::CLASS_COUNT)
             .map(|i| {
-                RegisterClass(i as u16).members().map(|register| register.units().iter_units().count() as u32).max().unwrap_or(0)
+                RegisterClass(i as u16)
+                    .members()
+                    .map(|register| register.units().iter_units().count() as u32)
+                    .max()
+                    .unwrap_or(0)
             })
             .collect()
     });
@@ -888,11 +1033,24 @@ fn class_units(register_class: RegisterClass) -> u32 {
 
 /// Let `operand` of `operation`, which read a part of a value, read all of `copy` where that
 /// holds just the part (a copy into a class of smaller registers, `make_copy`).
-pub fn read_copy_whole(cx: &mut Context, operation: OperationId, operand: OperandId, copy: ValueId) {
+pub fn read_copy_whole(
+    cx: &mut Context,
+    operation: OperationId,
+    operand: OperandId,
+    copy: ValueId,
+) {
     let number = cx.operand(operand).number;
-    let Some(Type::Class(mut constraint)) = super::support::operand_constraints(cx, operation)[number].clone() else { return };
-    let Type::Class(copy_type) = &cx.value(copy).ty else { return };
-    if constraint.subregister.is_some() && class_units(copy_type.class) < class_units(constraint.class) {
+    let Some(Type::Class(mut constraint)) =
+        super::support::operand_constraints(cx, operation)[number].clone()
+    else {
+        return;
+    };
+    let Type::Class(copy_type) = &cx.value(copy).ty else {
+        return;
+    };
+    if constraint.subregister.is_some()
+        && class_units(copy_type.class) < class_units(constraint.class)
+    {
         constraint.class = copy_type.class;
         constraint.subregister = None;
         super::support::set_operand_constraint(cx, operation, number, Type::Class(constraint));
@@ -925,7 +1083,12 @@ pub fn stack_object(env: &mut Env, value: ValueId) -> SlotId {
         None => {
             // A slot as large as the largest of them (x86: a narrow value sharing it with a wider
             // one).
-            let members: Vec<ValueId> = env.ctx.spill_groups.get(&leader).cloned().unwrap_or_else(|| vec![value]);
+            let members: Vec<ValueId> = env
+                .ctx
+                .spill_groups
+                .get(&leader)
+                .cloned()
+                .unwrap_or_else(|| vec![value]);
             // The first of the largest: only that slot is made, as the others would be orphans.
             let mut best: Option<(ValueId, u64)> = None;
             for member in members {
@@ -956,7 +1119,12 @@ pub fn stack_object(env: &mut Env, value: ValueId) -> SlotId {
 /// representative in a register there. If local preservation copies have moved it since, use the
 /// first preservation point, whose representative was still valid before those copies. A slot
 /// filled earlier still holds the right bits, and a rematerializable value needs no slot at all.
-pub fn spill_value(env: &mut Env, state: &mut RegAllocState, original: ValueId, before: OperationId) {
+pub fn spill_value(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    original: ValueId,
+    before: OperationId,
+) {
     let value = *state.current.get(&original).expect("a current value");
     let register = *state.register.get(&original).expect("a register");
     let rematerializable = is_rematerializable(env.cx, original);
@@ -966,13 +1134,23 @@ pub fn spill_value(env: &mut Env, state: &mut RegAllocState, original: ValueId, 
             stack_object(env, original);
             let block = block_of(env.cx, before);
             let operations = env.cx.block(block).operations();
-            let index = operations.iter().position(|&o| o == before).expect("the operation");
+            let index = operations
+                .iter()
+                .position(|&o| o == before)
+                .expect("the operation");
             let point = point.unwrap_or_else(|| SpillPoint {
                 block,
-                after: if index > 0 { Some(operations[index - 1]) } else { None },
+                after: if index > 0 {
+                    Some(operations[index - 1])
+                } else {
+                    None
+                },
                 value,
             });
-            env.ctx.spill_points.get_or_insert_with(original, Vec::new).push(point);
+            env.ctx
+                .spill_points
+                .get_or_insert_with(original, Vec::new)
+                .push(point);
         }
         state.in_memory.insert(original);
     }
@@ -1005,7 +1183,9 @@ pub fn restore_value(
 pub fn register_occupant(state: &RegAllocState, register: Register) -> Option<ValueId> {
     let mut occupant: Option<ValueId> = None;
     for unit in iter_bits(&register.units()) {
-        let Some(&value) = state.regunit2value.get(&unit) else { continue };
+        let Some(&value) = state.regunit2value.get(&unit) else {
+            continue;
+        };
         match occupant {
             None => occupant = Some(value),
             Some(existing) if existing != value => return None,
@@ -1017,7 +1197,10 @@ pub fn register_occupant(state: &RegAllocState, register: Register) -> Option<Va
 
 /// Values occupying any unit of `register`, including aliasing registers.
 pub fn register_occupants(state: &RegAllocState, register: Register) -> ValueSet {
-    iter_bits(&register.units()).into_iter().filter_map(|unit| state.regunit2value.get(&unit).copied()).collect()
+    iter_bits(&register.units())
+        .into_iter()
+        .filter_map(|unit| state.regunit2value.get(&unit).copied())
+        .collect()
 }
 
 pub fn next_use_distance(next_uses: &FlowCursor, value: ValueId) -> i64 {
@@ -1044,16 +1227,25 @@ pub fn weight(ctx: &RegAllocContext, block: BlockId) -> f64 {
 /// even if its next instruction use is conditional. That register obligation can cost more than
 /// the nearest actual use. It only exists for a value the loop reads where it could use the
 /// register as it is (`reads_in_place`); the others are rebuilt where they are needed.
-pub fn prepare_loop_costs(cx: &Context, ctx: &mut RegAllocContext, pressure: Option<&HashMap<BlockId, Vec<i64>>>) {
+pub fn prepare_loop_costs(
+    cx: &Context,
+    ctx: &mut RegAllocContext,
+    pressure: Option<&HashMap<BlockId, Vec<i64>>>,
+) {
     let flow = ctx.flow.clone().expect("lookahead");
     let mut loops: Vec<LoopId> = Vec::new();
     let mut pending = vec![flow.loops.root];
     while let Some(loop_id) = pending.pop() {
         loops.push(loop_id);
-        pending.extend(flow.loops.loops[loop_id.0].members.iter().filter_map(|m| match m {
-            Member::Loop(l) => Some(*l),
-            _ => None,
-        }));
+        pending.extend(
+            flow.loops.loops[loop_id.0]
+                .members
+                .iter()
+                .filter_map(|m| match m {
+                    Member::Loop(l) => Some(*l),
+                    _ => None,
+                }),
+        );
     }
     for &loop_id in loops.iter().rev() {
         let mut members: HashSet<BlockId> = HashSet::new();
@@ -1071,7 +1263,12 @@ pub fn prepare_loop_costs(cx: &Context, ctx: &mut RegAllocContext, pressure: Opt
                 uses.extend(operand_values(cx, operation));
             }
             for &edge in cx.block(block).outgoing() {
-                uses.extend(cx.edge(edge).operands().iter().map(|&o| value_of_operand(cx, o)));
+                uses.extend(
+                    cx.edge(edge)
+                        .operands()
+                        .iter()
+                        .map(|&o| value_of_operand(cx, o)),
+                );
             }
         }
         ctx.loop_uses.insert(loop_id, uses);
@@ -1118,12 +1315,16 @@ pub fn prepare_loop_costs(cx: &Context, ctx: &mut RegAllocContext, pressure: Opt
         let header = flow.loops.header(loop_id);
         let live_in: Vec<ValueId> = ctx.liveness[&header].live_in.iter().collect();
         for value in live_in {
-            if !is_rematerializable(cx, value) || ctx.loop_members[&loop_id].contains(&value_block(cx, value)) {
+            if !is_rematerializable(cx, value)
+                || ctx.loop_members[&loop_id].contains(&value_block(cx, value))
+            {
                 continue;
             }
             if reads_in_place(cx, ctx, value, loop_id) {
                 let w = weight(ctx, header);
-                ctx.loop_rematerialization.get_or_insert_with(value, OrderedMap::new).insert(loop_id, w);
+                ctx.loop_rematerialization
+                    .get_or_insert_with(value, OrderedMap::new)
+                    .insert(loop_id, w);
             }
         }
     }
@@ -1137,11 +1338,18 @@ pub fn prepare_loop_costs(cx: &Context, ctx: &mut RegAllocContext, pressure: Opt
 /// worthwhile, but for a tied read of a value whose copy is cheaper (`copy_cheaper`) where the
 /// loop's peak demand leaves its bank a register for it: the saving is in bytes, too little to
 /// spill another value for.
-pub fn reads_in_place(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_id: LoopId) -> bool {
+pub fn reads_in_place(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    value: ValueId,
+    loop_id: LoopId,
+) -> bool {
     let cheaper = hooks::copy_cheaper(cx, value) && has_room(cx, ctx, value, loop_id);
     let members = &ctx.loop_members[&loop_id];
     for &use_ in cx.value(value).uses() {
-        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { continue };
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+            continue;
+        };
         if !members.contains(&block_of(cx, owner)) {
             continue;
         }
@@ -1160,7 +1368,9 @@ pub fn reads_in_place(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_
 /// unread: those give up a register for a store before it and a reload after, at most, such as the
 /// callee-saved registers, pushed and popped once per call, and constants of later code.
 fn has_room(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_id: LoopId) -> bool {
-    let Some(peak) = ctx.loop_pressure.get(&loop_id) else { return false };
+    let Some(peak) = ctx.loop_pressure.get(&loop_id) else {
+        return false;
+    };
     let flow = ctx.flow.as_ref().expect("lookahead");
     let mut outermost = loop_id;
     while let Some(parent) = flow.loops.loops[outermost.0].parent {
@@ -1170,21 +1380,36 @@ fn has_room(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_id: LoopId
         outermost = parent;
     }
     let header = flow.loops.header(loop_id);
-    let passing: Vec<ValueId> =
-        ctx.liveness[&header].live_in.iter().filter(|live| !ctx.loop_uses[&outermost].contains(live)).collect();
-    ctx.pressure_banks.iter().enumerate().filter(|(_, bank)| bank.domain(Some(&cx.value(value).ty)) != 0).all(
-        |(index, bank)| {
-            let crossing = passing.iter().filter(|&&live| bank.domain(Some(&cx.value(live).ty)) != 0).count() as i64;
+    let passing: Vec<ValueId> = ctx.liveness[&header]
+        .live_in
+        .iter()
+        .filter(|live| !ctx.loop_uses[&outermost].contains(live))
+        .collect();
+    ctx.pressure_banks
+        .iter()
+        .enumerate()
+        .filter(|(_, bank)| bank.domain(Some(&cx.value(value).ty)) != 0)
+        .all(|(index, bank)| {
+            let crossing = passing
+                .iter()
+                .filter(|&&live| bank.domain(Some(&cx.value(live).ty)) != 0)
+                .count() as i64;
             peak[index] - crossing <= bank.registers.len() as i64
-        },
-    )
+        })
 }
 
-pub fn rematerialization_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> f64 {
+pub fn rematerialization_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> f64 {
     let mut cost = state.next_uses.lookahead(value).use_weight;
     if let Some(loops) = ctx.loop_rematerialization.get(&value) {
         for (loop_id, &weight) in loops.iter() {
-            if Some(state.block) == cx.value_block(value) || ctx.loop_members[loop_id].contains(&state.block) {
+            if Some(state.block) == cx.value_block(value)
+                || ctx.loop_members[loop_id].contains(&state.block)
+            {
                 cost = cost.max(weight);
             }
         }
@@ -1194,7 +1419,12 @@ pub fn rematerialization_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAl
 
 /// The weighted store that spilling `value` adds: none for a value with a valid stack copy,
 /// otherwise one at its definition or here, whichever is colder. Not for rematerializable values.
-pub fn spill_store_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> f64 {
+pub fn spill_store_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> f64 {
     if state.in_memory.contains(&value) {
         return 0.0;
     }
@@ -1202,7 +1432,12 @@ pub fn spill_store_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocSta
 }
 
 /// Additional work until the next restore, in weighted instruction units.
-pub fn spill_restore_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> f64 {
+pub fn spill_restore_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> f64 {
     let ahead = state.next_uses.lookahead(value);
     if is_rematerializable(cx, value) {
         return rematerialization_cost(cx, ctx, state, value);
@@ -1244,7 +1479,9 @@ pub fn evict_register(
         if clobbered(avoid_units, register) {
             continue;
         }
-        let Some(occupant) = register_occupant(state, register) else { continue };
+        let Some(occupant) = register_occupant(state, register) else {
+            continue;
+        };
         if keep.contains(&occupant) {
             continue;
         }
@@ -1289,7 +1526,10 @@ pub fn evict_register(
 }
 
 fn key_greater(a: (bool, bool, f64, i64), b: (bool, bool, f64, i64)) -> bool {
-    (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)).then(a.3.cmp(&b.3))
+    (a.0, a.1)
+        .cmp(&(b.0, b.1))
+        .then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+        .then(a.3.cmp(&b.3))
         == std::cmp::Ordering::Greater
 }
 
@@ -1307,7 +1547,13 @@ fn key_greater(a: (bool, bool, f64, i64), b: (bool, bool, f64, i64)) -> bool {
 /// The distance divides without its loop exit penalties, the instructions alone: a use beyond a
 /// loop exit is otherwise a million instructions off, and every value read next in the hot loop
 /// after a cold block looks free to restore there.
-pub fn two_part_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, value: ValueId, distance: i64) -> f64 {
+pub fn two_part_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+    distance: i64,
+) -> f64 {
     let mut distance = distance;
     if distance < NO_NEXT_USE {
         distance = distance.rem_euclid(LOOP_EXIT_PENALTY);
@@ -1332,14 +1578,19 @@ pub fn two_part_cost(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState,
 /// once frame layout is done, however far away the return is, also on the paths that return early
 /// without needing the register.
 pub fn waits_for_return(cx: &Context, value: ValueId) -> bool {
-    let ValueProducer::Block(block) = cx.value(value).owner else { return false };
+    let ValueProducer::Block(block) = cx.value(value).owner else {
+        return false;
+    };
     if !cx.block(block).incoming().is_empty() {
         return false;
     }
-    cx.value(value).uses().iter().all(|&u| match cx.operand(u).owner {
-        OperandOwner::Edge(edge) => cx.block(cx.edge(edge).dest).outgoing().is_empty(),
-        _ => false,
-    })
+    cx.value(value)
+        .uses()
+        .iter()
+        .all(|&u| match cx.operand(u).owner {
+            OperandOwner::Edge(edge) => cx.block(cx.edge(edge).dest).outgoing().is_empty(),
+            _ => false,
+        })
 }
 
 /// A register from `register_class`, spilling someone out of one if needed.
@@ -1373,17 +1624,49 @@ pub fn take_register(
         // a copy into a surviving phi register. Evicting a value that is needed later out of one
         // it may keep is the cheaper trade: it pays for itself once and leaves this value in a
         // register throughout.
-        if let Some(register) = evict_register(env, state, register_class, before, keep, &avoid_units, distance, loop_id) {
+        if let Some(register) = evict_register(
+            env,
+            state,
+            register_class,
+            before,
+            keep,
+            &avoid_units,
+            distance,
+            loop_id,
+        ) {
             return register;
         }
     }
     if let Some(register) = available_register {
         return register;
     }
-    let mut register = evict_register(env, state, register_class, before, keep, &avoid_units, -1, None);
+    let mut register = evict_register(
+        env,
+        state,
+        register_class,
+        before,
+        keep,
+        &avoid_units,
+        -1,
+        None,
+    );
     if register.is_none() && !avoid_units.is_empty() {
         // Better to spill around the call than to fail.
-        register = evict_register(env, state, register_class, before, keep, &RegisterUnits::EMPTY, -1, None);
+        register = evict_register(
+            env,
+            state,
+            register_class,
+            before,
+            keep,
+            &RegisterUnits::EMPTY,
+            -1,
+            None,
+        );
     }
-    register.unwrap_or_else(|| panic!("No register in x.{} can be freed", register_class.name().to_lowercase()))
+    register.unwrap_or_else(|| {
+        panic!(
+            "No register in x.{} can be freed",
+            register_class.name().to_lowercase()
+        )
+    })
 }

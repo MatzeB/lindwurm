@@ -30,8 +30,12 @@ fn complement(op: GenericOp) -> Option<GenericOp> {
 
 fn ordinary_memory(cx: &crate::mir::Context, operation: OperationId) -> bool {
     match GenericOp::from_id(cx.opcode(operation)) {
-        Some(GenericOp::Load) => matches!(matchers::generic(cx, operation), GenericProps::Load(l) if !l.volatile && l.ordering.is_none()),
-        Some(GenericOp::Store) => matches!(matchers::generic(cx, operation), GenericProps::Store(s) if !s.volatile && s.ordering.is_none()),
+        Some(GenericOp::Load) => {
+            matches!(matchers::generic(cx, operation), GenericProps::Load(l) if !l.volatile && l.ordering.is_none())
+        }
+        Some(GenericOp::Store) => {
+            matches!(matchers::generic(cx, operation), GenericProps::Store(s) if !s.volatile && s.ordering.is_none())
+        }
         _ => false,
     }
 }
@@ -44,9 +48,12 @@ fn follows(cx: &crate::mir::Context, first: OperationId, incoming: Option<ValueI
             return false;
         }
         match cx.value(value).owner {
-            ValueProducer::Operation(owner) if owner == first => return cx.value(value).ty == Type::State,
+            ValueProducer::Operation(owner) if owner == first => {
+                return cx.value(value).ty == Type::State;
+            }
             ValueProducer::Operation(owner)
-                if cx.operation(owner).block == cx.operation(first).block && ordinary_memory(cx, owner) =>
+                if cx.operation(owner).block == cx.operation(first).block
+                    && ordinary_memory(cx, owner) =>
             {
                 incoming = crate::mir::state::optional_input_state(cx, owner);
             }
@@ -76,7 +83,10 @@ fn compatible(cx: &crate::mir::Context, first: OperationId, second: OperationId)
 
 /// Both members of each disjoint, state-compatible quotient/remainder pair that one native
 /// divide can implement.
-pub fn division_pairs(cx: &crate::mir::Context, function: &crate::mir::MIFunction) -> HashMap<OperationId, DivisionPair> {
+pub fn division_pairs(
+    cx: &crate::mir::Context,
+    function: &crate::mir::MIFunction,
+) -> HashMap<OperationId, DivisionPair> {
     let mut result = HashMap::new();
     for &block in function.blocks(cx) {
         let mut previous: Option<OperationId> = None;
@@ -84,7 +94,11 @@ pub fn division_pairs(cx: &crate::mir::Context, function: &crate::mir::MIFunctio
             let op = GenericOp::from_id(cx.opcode(operation));
             if op.and_then(complement).is_none() {
                 if !ordinary_memory(cx, operation)
-                    && cx.operation(operation).results().iter().any(|&r| cx.value(r).ty == Type::State)
+                    && cx
+                        .operation(operation)
+                        .results()
+                        .iter()
+                        .any(|&r| cx.value(r).ty == Type::State)
                 {
                     previous = None;
                 }
@@ -100,7 +114,10 @@ pub fn division_pairs(cx: &crate::mir::Context, function: &crate::mir::MIFunctio
             if let Some(first) = previous
                 && compatible(cx, first, operation)
             {
-                let pair = DivisionPair { first, second: operation };
+                let pair = DivisionPair {
+                    first,
+                    second: operation,
+                };
                 result.insert(first, pair);
                 result.insert(operation, pair);
                 previous = None;
@@ -121,7 +138,13 @@ struct Sequence<'a, 'b> {
 }
 
 impl Sequence<'_, '_> {
-    fn binary(&mut self, opcode: Opcode, a: ValueId, b: Option<ValueId>, imm: Option<i128>) -> Result<ValueId> {
+    fn binary(
+        &mut self,
+        opcode: Opcode,
+        a: ValueId,
+        b: Option<ValueId>,
+        imm: Option<i128>,
+    ) -> Result<ValueId> {
         let mut builder = MachineBuilder::new(opcode, self.block).reg("src1", a);
         if let Some(imm) = imm {
             builder = builder.imm("src2", imm);
@@ -132,7 +155,13 @@ impl Sequence<'_, '_> {
         Ok(self.selector.build(builder)?.result("dst"))
     }
 
-    fn shift_right(&mut self, value: ValueId, count: u32, arithmetic: bool, at: u32) -> Result<ValueId> {
+    fn shift_right(
+        &mut self,
+        value: ValueId,
+        count: u32,
+        arithmetic: bool,
+        at: u32,
+    ) -> Result<ValueId> {
         if count == 0 {
             return Ok(value);
         }
@@ -160,7 +189,9 @@ impl Sequence<'_, '_> {
     /// An instruction `opcode` of `a` and a 64-bit constant register, made before it (the
     /// constant is an argument of the instruction's creation).
     fn with_constant(&mut self, opcode: Opcode, a: ValueId, constant: i128) -> Result<ValueId> {
-        let register = self.selector.int_constant(&num_bigint::BigInt::from(constant), 64)?;
+        let register = self
+            .selector
+            .int_constant(&num_bigint::BigInt::from(constant), 64)?;
         self.binary(opcode, a, Some(register), None)
     }
 
@@ -168,7 +199,11 @@ impl Sequence<'_, '_> {
         if !self.wide {
             return self.binary(IMUL32rri, value, None, Some(factor & 0xFFFF_FFFF));
         }
-        let signed_factor = if factor >= 1i128 << 63 { factor - (1i128 << 64) } else { factor };
+        let signed_factor = if factor >= 1i128 << 63 {
+            factor - (1i128 << 64)
+        } else {
+            factor
+        };
         if (-(1i128 << 31)..(1i128 << 31)).contains(&signed_factor) {
             return self.binary(IMUL64rri32, value, None, Some(signed_factor));
         }
@@ -180,7 +215,11 @@ impl Sequence<'_, '_> {
         if !self.wide {
             return self.binary(AND32ri, value, None, Some(mask));
         }
-        let signed_mask = if mask >= 1i128 << 63 { mask - (1i128 << 64) } else { mask };
+        let signed_mask = if mask >= 1i128 << 63 {
+            mask - (1i128 << 64)
+        } else {
+            mask
+        };
         if (-(1i128 << 31)..(1i128 << 31)).contains(&signed_mask) {
             return self.binary(AND64ri32, value, None, Some(signed_mask));
         }
@@ -188,20 +227,39 @@ impl Sequence<'_, '_> {
     }
 
     /// The high 64 bits of the 128-bit product.
-    fn high_multiply(&mut self, value: ValueId, magic: i128, signed_multiply: bool) -> Result<ValueId> {
-        if !signed_multiply && self.selector.policy.features.contains(crate::x86::features::FeatureBMI2) {
+    fn high_multiply(
+        &mut self,
+        value: ValueId,
+        magic: i128,
+        signed_multiply: bool,
+    ) -> Result<ValueId> {
+        if !signed_multiply
+            && self
+                .selector
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureBMI2)
+        {
             let built = self.selector.build(
-                MachineBuilder::new(MULX64Hrr, self.block).reg("rdx", value).reg("src", Input::Empty),
+                MachineBuilder::new(MULX64Hrr, self.block)
+                    .reg("rdx", value)
+                    .reg("src", Input::Empty),
             )?;
-            let constant = self.selector.int_constant(&num_bigint::BigInt::from(magic), 64)?;
+            let constant = self
+                .selector
+                .int_constant(&num_bigint::BigInt::from(magic), 64)?;
             self.selector.cx.set_operand(built.empty[0], Some(constant));
             return Ok(built.result("dst"));
         }
         let opcode = if signed_multiply { IMUL64r } else { MUL64r };
         let built = self.selector.build(
-            MachineBuilder::new(opcode, self.block).reg("rax", value).reg("src1", Input::Empty),
+            MachineBuilder::new(opcode, self.block)
+                .reg("rax", value)
+                .reg("src1", Input::Empty),
         )?;
-        let constant = self.selector.int_constant(&num_bigint::BigInt::from(magic), 64)?;
+        let constant = self
+            .selector
+            .int_constant(&num_bigint::BigInt::from(magic), 64)?;
         self.selector.cx.set_operand(built.empty[0], Some(constant));
         Ok(built.result("rdx"))
     }
@@ -217,11 +275,20 @@ impl Sequence<'_, '_> {
             return Ok(value);
         }
         let opcode = if signed { MOVSX64rr32 } else { MOV32rr };
-        let built = self.selector.build(MachineBuilder::new(opcode, self.block).reg("src", value))?;
+        let built = self
+            .selector
+            .build(MachineBuilder::new(opcode, self.block).reg("src", value))?;
         Ok(built.result("dst"))
     }
 
-    fn cmov(&mut self, bits: u32, condition: crate::x86::operands::CondCode, flags: ValueId, otherwise: ValueId, selected: ValueId) -> Result<ValueId> {
+    fn cmov(
+        &mut self,
+        bits: u32,
+        condition: crate::x86::operands::CondCode,
+        flags: ValueId,
+        otherwise: ValueId,
+        selected: ValueId,
+    ) -> Result<ValueId> {
         let opcode = if bits == 32 { CMOV32rr } else { CMOV64rr };
         let builder = MachineBuilder::new(opcode, self.block)
             .cond("cond", condition)
@@ -255,7 +322,12 @@ impl Selector<'_> {
         use num_traits::ToPrimitive;
         let width = if bits <= 32 { 32 } else { 64 };
         let wide = width == 64;
-        let mut s = Sequence { selector: self, block, width, wide };
+        let mut s = Sequence {
+            selector: self,
+            block,
+            width,
+            wide,
+        };
         let big = |value: i128| BigInt::from(value);
         let to_i128 = |value: &BigInt| value.to_i128().expect("a magic number fits");
 
@@ -324,21 +396,41 @@ impl Selector<'_> {
                     s.add(x, bias)?
                 } else {
                     let lea = if wide { LEA64r } else { LEA64_32r };
-                    let address = crate::x86::builder::Address::base(x, i64::try_from(magnitude - 1).expect("small"));
-                    let plus_bias = s.selector.build(MachineBuilder::new(lea, block).address("src", address))?.result("dst");
+                    let address = crate::x86::builder::Address::base(
+                        x,
+                        i64::try_from(magnitude - 1).expect("small"),
+                    );
+                    let plus_bias = s
+                        .selector
+                        .build(MachineBuilder::new(lea, block).address("src", address))?
+                        .result("dst");
                     let test = if wide { TEST64rr } else { TEST32rr };
                     let flags = s
                         .selector
-                        .build(MachineBuilder::new(test, block).reg("src1", x).reg("src2", x))?
+                        .build(
+                            MachineBuilder::new(test, block)
+                                .reg("src1", x)
+                                .reg("src2", x),
+                        )?
                         .result("eflags");
-                    s.cmov(width, crate::x86::operands::CondCode::SIGN, flags, x, plus_bias)?
+                    s.cmov(
+                        width,
+                        crate::x86::operands::CondCode::SIGN,
+                        flags,
+                        x,
+                        plus_bias,
+                    )?
                 };
                 if remainder {
                     let masked = s.and_constant(biased, -magnitude)?;
                     return s.sub(x, masked);
                 }
                 let quotient = s.shift_right(biased, k, true, width)?;
-                return if divisor < 0 { s.negate(quotient) } else { Ok(quotient) };
+                return if divisor < 0 {
+                    s.negate(quotient)
+                } else {
+                    Ok(quotient)
+                };
             }
             if bits <= 16 {
                 // The magic number of the value's own width: the product of a sign-extended
@@ -350,7 +442,11 @@ impl Selector<'_> {
                 let (t, sign);
                 if fix_up {
                     let high = s.shift_right(product, bits, true, 32)?;
-                    let corrected = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                    let corrected = if divisor > 0 {
+                        s.add(high, x)?
+                    } else {
+                        s.sub(high, x)?
+                    };
                     sign = s.shift_right(corrected, 31, false, 32)?;
                     t = s.shift_right(corrected, plan.shift, true, 32)?;
                 } else {
@@ -367,7 +463,11 @@ impl Selector<'_> {
             if wide {
                 let mut high = s.high_multiply(x, magic_value, true)?;
                 if fix_up {
-                    high = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                    high = if divisor > 0 {
+                        s.add(high, x)?
+                    } else {
+                        s.sub(high, x)?
+                    };
                 }
                 sign = s.shift_right(high, 63, false, 64)?;
                 t = s.shift_right(high, plan.shift, true, 64)?;
@@ -376,7 +476,11 @@ impl Selector<'_> {
                 let product = s.binary(IMUL64rri32, extended, None, Some(magic_value))?;
                 if fix_up {
                     let high = s.shift_right(product, 32, true, 64)?;
-                    let corrected = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                    let corrected = if divisor > 0 {
+                        s.add(high, x)?
+                    } else {
+                        s.sub(high, x)?
+                    };
                     sign = s.shift_right(corrected, 31, false, 32)?;
                     t = s.shift_right(corrected, plan.shift, true, 32)?;
                 } else {
@@ -404,20 +508,27 @@ impl Selector<'_> {
         {
             let bounded = magic::bounded_unsigned_division(&big(divisor), &BigInt::from(largest));
             let bounded_magic = to_i128(&bounded.magic);
-            if bounded_magic < 1i128 << 31 && BigInt::from(largest) * &bounded.magic < (BigInt::from(1) << 64) {
+            if bounded_magic < 1i128 << 31
+                && BigInt::from(largest) * &bounded.magic < (BigInt::from(1) << 64)
+            {
                 let operand = if wide { x } else { s.extend_to_64(x, false)? };
                 let product = s.binary(IMUL64rri32, operand, None, Some(bounded_magic))?;
                 let shifted = s.shift_right(product, bounded.shift, false, 64)?;
                 finish!(shifted);
             }
         }
-        let plan = magic::unsigned_division(&big(divisor), width, largest.map(BigInt::from).as_ref());
+        let plan =
+            magic::unsigned_division(&big(divisor), width, largest.map(BigInt::from).as_ref());
         let plan_magic = to_i128(&plan.magic);
         if wide {
             let mut operand = s.shift_right(x, plan.pre_shift, false, 64)?;
             if plan.increment {
                 // x + 1, saturating at the top: the carry of the add taken back by the sbb.
-                let add = s.selector.build(MachineBuilder::new(ADD64ri32, block).imm("src2", 1).reg("src1", x))?;
+                let add = s.selector.build(
+                    MachineBuilder::new(ADD64ri32, block)
+                        .imm("src2", 1)
+                        .reg("src1", x),
+                )?;
                 let sbb = s.selector.build(
                     MachineBuilder::new(SBB64ri32, block)
                         .imm("src2", 0)
@@ -439,7 +550,10 @@ impl Selector<'_> {
         if plan.increment {
             // No overflow: a 32-bit dividend plus one still fits 64 bits.
             let address = crate::x86::builder::Address::base(operand, 1);
-            operand = s.selector.build(MachineBuilder::new(LEA64r, block).address("src", address))?.result("dst");
+            operand = s
+                .selector
+                .build(MachineBuilder::new(LEA64r, block).address("src", address))?
+                .result("dst");
         }
         let product = if plan_magic < 1i128 << 31 {
             s.binary(IMUL64rri32, operand, None, Some(plan_magic))?
@@ -452,7 +566,11 @@ impl Selector<'_> {
 
     /// An operand as an input: waiting for its selection unless it is selected already.
     pub(super) fn input_of(&self, value: ValueId) -> Input {
-        if self.is_selected(value) { Input::Now(value) } else { Input::Later(value) }
+        if self.is_selected(value) {
+            Input::Now(value)
+        } else {
+            Input::Later(value)
+        }
     }
 
     pub(super) fn select_divrem_state(&mut self, instruction: OperationId) -> Result<Selected> {
@@ -466,12 +584,19 @@ impl Selector<'_> {
     }
 
     /// Normalize a narrow value to the actual LLVM width before a native divide.
-    fn divrem_operand(&mut self, block: crate::ir::BlockId, value: ValueId, bits: u32, signed: bool) -> Result<ValueId> {
+    fn divrem_operand(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        bits: u32,
+        signed: bool,
+    ) -> Result<ValueId> {
         if bits == 32 || bits == 64 {
             return Ok(value);
         }
         if (bits == 8 || bits == 16)
-            && let Some((load, address)) = self.match_load_address_operand(value, &Fold::default())?
+            && let Some((load, address)) =
+                self.match_load_address_operand(value, &Fold::default())?
         {
             // The extension loads: `movsbl (mem)` rather than `movzbl` and `movsbl` of the register.
             let opcode = match (signed, bits) {
@@ -484,32 +609,59 @@ impl Selector<'_> {
             let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
             let builder = self.with_address(builder, "src", &address, false)?;
             let built = self.build(builder)?;
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
             return Ok(built.result("dst"));
         }
         let source = self.input_of(value);
         if signed {
             if bits == 8 || bits == 16 {
                 let opcode = if bits == 8 { MOVSX32rr8 } else { MOVSX32rr16 };
-                return Ok(self.build(MachineBuilder::new(opcode, block).reg("src", source))?.result("dst"));
+                return Ok(self
+                    .build(MachineBuilder::new(opcode, block).reg("src", source))?
+                    .result("dst"));
             }
             // Discard unused bits, then replicate the narrow sign bit.
             let shift = i128::from((if bits < 32 { 32 } else { 64 }) - bits);
-            let (left, right) = if bits < 32 { (SHL32ri, SAR32ri) } else { (SHL64ri, SAR64ri) };
-            let shifted = self.build(MachineBuilder::new(left, block).imm("src2", shift).reg("src1", source))?;
-            let result = self.build(MachineBuilder::new(right, block).imm("src2", shift).reg("src1", shifted.result("dst")))?;
+            let (left, right) = if bits < 32 {
+                (SHL32ri, SAR32ri)
+            } else {
+                (SHL64ri, SAR64ri)
+            };
+            let shifted = self.build(
+                MachineBuilder::new(left, block)
+                    .imm("src2", shift)
+                    .reg("src1", source),
+            )?;
+            let result = self.build(
+                MachineBuilder::new(right, block)
+                    .imm("src2", shift)
+                    .reg("src1", shifted.result("dst")),
+            )?;
             return Ok(result.result("dst"));
         }
         if bits == 8 || bits == 16 {
             let opcode = if bits == 8 { MOVZX32rr8 } else { MOVZX32rr16 };
-            return Ok(self.build(MachineBuilder::new(opcode, block).reg("src", source))?.result("dst"));
+            return Ok(self
+                .build(MachineBuilder::new(opcode, block).reg("src", source))?
+                .result("dst"));
         }
         let mask = (1i128 << bits) - 1;
         if bits < 32 {
-            let built = self.build(MachineBuilder::new(AND32ri, block).imm("src2", mask).reg("src1", source))?;
+            let built = self.build(
+                MachineBuilder::new(AND32ri, block)
+                    .imm("src2", mask)
+                    .reg("src1", source),
+            )?;
             return Ok(built.result("dst"));
         }
-        let built = self.build(MachineBuilder::new(AND64rr, block).reg("src1", source).reg("src2", Input::Empty))?;
+        let built = self.build(
+            MachineBuilder::new(AND64rr, block)
+                .reg("src1", source)
+                .reg("src2", Input::Empty),
+        )?;
         let constant = self.int_constant(&num_bigint::BigInt::from(mask), 64)?;
         self.cx.set_operand(built.empty[0], Some(constant));
         Ok(built.result("dst"))
@@ -522,8 +674,14 @@ impl Selector<'_> {
             && instruction == pair.second
         {
             self.divrem(pair.first)?;
-            let state = *self.state_map.get(&instruction).ok_or("the pair's first division selected no state")?;
-            let value = *self.value_map.get(&result_value).ok_or("the pair's first division selected no value")?;
+            let state = *self
+                .state_map
+                .get(&instruction)
+                .ok_or("the pair's first division selected no state")?;
+            let value = *self
+                .value_map
+                .get(&result_value)
+                .ok_or("the pair's first division selected no value")?;
             return Ok((state, value));
         }
         let ty = matchers::value_type(self.cx, result_value);
@@ -558,7 +716,8 @@ impl Selector<'_> {
             let dividend = if self.is_selected(dividend) {
                 dividend
             } else {
-                self.select_value_now(dividend)?.ok_or("cannot select the dividend")?
+                self.select_value_now(dividend)?
+                    .ok_or("cannot select the dividend")?
             };
             let demanded = crate::isel::demanded_bits::demanded_low_bits(
                 self.cx,
@@ -572,7 +731,17 @@ impl Selector<'_> {
             };
             let exact = matches!(matchers::generic(self.cx, instruction), GenericProps::BinOp(b)
                 if b.flags.contains(crate::mir::generic::Flags::keyword_bit("exact").expect("exact")));
-            let value = self.divide_by_constant(block, dividend, bits, divisor, signed, remainder, largest, Some(demanded), exact)?;
+            let value = self.divide_by_constant(
+                block,
+                dividend,
+                bits,
+                divisor,
+                signed,
+                remainder,
+                largest,
+                Some(demanded),
+                exact,
+            )?;
             // Nothing traps any more: the division leaves the state as it was.
             let state = self.builtin_state(instruction)?;
             self.map_value(result_value, value);
@@ -609,15 +778,26 @@ impl Selector<'_> {
         let opcode;
         if signed {
             let extend = if narrow { CDQ } else { CQO };
-            let (low_key, low_result, high_result) = if narrow { ("eax", "eax", "edx") } else { ("rax", "rax", "rdx") };
-            let built = self.build(MachineBuilder::new(extend, block).reg(low_key, self.input_of(lhs)))?;
+            let (low_key, low_result, high_result) = if narrow {
+                ("eax", "eax", "edx")
+            } else {
+                ("rax", "rax", "rdx")
+            };
+            let built =
+                self.build(MachineBuilder::new(extend, block).reg(low_key, self.input_of(lhs)))?;
             lhs = built.result(low_result);
             high_value = built.result(high_result);
             opcode = if narrow { IDIV32r } else { IDIV64r };
         } else {
             // MOV32 zeroes the whole register, including RDX's upper half for DIV64.
             high_value = self.int_constant(&num_bigint::BigInt::from(0), 32)?;
-            opcode = if narrow { DIV32r } else if fast32 { DIV64r_FAST32 } else { DIV64r };
+            opcode = if narrow {
+                DIV32r
+            } else if fast32 {
+                DIV64r_FAST32
+            } else {
+                DIV64r
+            };
         }
         let opcode = if matched.is_some() {
             match (signed, bits) {
@@ -629,7 +809,11 @@ impl Selector<'_> {
         } else {
             opcode
         };
-        let (low, high, quotient, rest) = if narrow { ("eax", "edx", "eax", "edx") } else { ("rax", "rdx", "rax", "rdx") };
+        let (low, high, quotient, rest) = if narrow {
+            ("eax", "edx", "eax", "edx")
+        } else {
+            ("rax", "rdx", "rax", "rdx")
+        };
         let mut builder = MachineBuilder::new(opcode, block)
             .state(Input::Later(state_input))
             .reg(low, self.input_of(lhs))
@@ -646,13 +830,24 @@ impl Selector<'_> {
         }
         let quotient_value = built.result(quotient);
         let remainder_value = built.result(rest);
-        let result = if remainder { remainder_value } else { quotient_value };
+        let result = if remainder {
+            remainder_value
+        } else {
+            quotient_value
+        };
         self.map_state(instruction, state);
         self.map_value(result_value, result);
         if let Some(pair) = pair {
             let other = pair.second;
-            let other_remainder = matches!(GenericOp::from_id(self.cx.opcode(other)), Some(GenericOp::Srem | GenericOp::Urem));
-            let other_result = if other_remainder { remainder_value } else { quotient_value };
+            let other_remainder = matches!(
+                GenericOp::from_id(self.cx.opcode(other)),
+                Some(GenericOp::Srem | GenericOp::Urem)
+            );
+            let other_result = if other_remainder {
+                remainder_value
+            } else {
+                quotient_value
+            };
             if self.state_input(other) == self.state_input(instruction) {
                 self.map_state(other, state);
             } else {

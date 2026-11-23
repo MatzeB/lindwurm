@@ -21,10 +21,18 @@ pub struct KnownBits {
 
 impl KnownBits {
     pub fn unknown(bits: u32) -> Self {
-        Self { bits, zero: 0, one: 0 }
+        Self {
+            bits,
+            zero: 0,
+            one: 0,
+        }
     }
     pub fn mask(&self) -> u128 {
-        if self.bits >= 128 { u128::MAX } else { (1u128 << self.bits) - 1 }
+        if self.bits >= 128 {
+            u128::MAX
+        } else {
+            (1u128 << self.bits) - 1
+        }
     }
     pub fn is_constant(&self) -> bool {
         self.zero | self.one == self.mask()
@@ -39,7 +47,11 @@ impl KnownBits {
     }
     /// What holds for both: the facts they share.
     pub fn intersect(&self, other: &Self) -> Self {
-        Self { bits: self.bits, zero: self.zero & other.zero, one: self.one & other.one }
+        Self {
+            bits: self.bits,
+            zero: self.zero & other.zero,
+            one: self.one & other.one,
+        }
     }
 }
 
@@ -49,7 +61,11 @@ fn bits_of(context: &Context, value: ValueId) -> Option<u32> {
     }
     match matchers::value_type(context, value) {
         LlvmType::Integer(bits) if bits <= 128 => Some(bits),
-        LlvmType::Vector { element, scalable: false, .. } => match *element {
+        LlvmType::Vector {
+            element,
+            scalable: false,
+            ..
+        } => match *element {
             LlvmType::Integer(bits) if bits <= 128 => Some(bits),
             _ => None,
         },
@@ -83,12 +99,24 @@ fn constant(context: &Context, value: ValueId, bits: u32) -> KnownBits {
 /// LLVM's computeForAddCarry with a known carry in.
 fn add_carry(left: KnownBits, right: KnownBits, carry: u128) -> KnownBits {
     let mask = left.mask();
-    let possible_zero = left.maximum().wrapping_add(right.maximum()).wrapping_add(carry) & mask;
-    let possible_one = left.minimum().wrapping_add(right.minimum()).wrapping_add(carry) & mask;
+    let possible_zero = left
+        .maximum()
+        .wrapping_add(right.maximum())
+        .wrapping_add(carry)
+        & mask;
+    let possible_one = left
+        .minimum()
+        .wrapping_add(right.minimum())
+        .wrapping_add(carry)
+        & mask;
     let carry_zero = !(possible_zero ^ left.zero ^ right.zero) & mask;
     let carry_one = (possible_one ^ left.one ^ right.one) & mask;
     let known = (left.zero | left.one) & (right.zero | right.one) & (carry_zero | carry_one);
-    KnownBits { bits: left.bits, zero: !possible_zero & known & mask, one: possible_one & known }
+    KnownBits {
+        bits: left.bits,
+        zero: !possible_zero & known & mask,
+        one: possible_one & known,
+    }
 }
 
 /// KnownBits::shl, lshr and ashr: the facts shared by every shift amount the amount's known bits
@@ -125,7 +153,11 @@ pub fn shift_known(name: GenericOp, value: KnownBits, amount: KnownBits) -> Know
         });
     }
     // Always poison: LLVM returns zero rather than a conflict.
-    result.unwrap_or(KnownBits { bits, zero: mask, one: 0 })
+    result.unwrap_or(KnownBits {
+        bits,
+        zero: mask,
+        one: 0,
+    })
 }
 
 const UNDERSTOOD: [GenericOp; 12] = [
@@ -144,7 +176,11 @@ const UNDERSTOOD: [GenericOp; 12] = [
 ];
 
 /// The block of which `value` is a data argument fed by edges, LLVM's PHI.
-fn phi_block(context: &Context, function: Option<&crate::mir::MIFunction>, value: ValueId) -> Option<crate::ir::BlockId> {
+fn phi_block(
+    context: &Context,
+    function: Option<&crate::mir::MIFunction>,
+    value: ValueId,
+) -> Option<crate::ir::BlockId> {
     let ValueProducer::Block(block) = context.value(value).owner else {
         return None;
     };
@@ -209,15 +245,27 @@ pub fn known_bits(
     if !UNDERSTOOD.contains(&name) {
         return Some(unknown);
     }
-    let operand = |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
+    let operand =
+        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
     use GenericOp::*;
     Some(match name {
         Select => recurse(operand(1), depth + 1).intersect(&recurse(operand(2), depth + 1)),
         And | Or | Xor => {
-            let (l, r) = (recurse(operand(0), depth + 1), recurse(operand(1), depth + 1));
+            let (l, r) = (
+                recurse(operand(0), depth + 1),
+                recurse(operand(1), depth + 1),
+            );
             match name {
-                And => KnownBits { bits, zero: l.zero | r.zero, one: l.one & r.one },
-                Or => KnownBits { bits, zero: l.zero & r.zero, one: l.one | r.one },
+                And => KnownBits {
+                    bits,
+                    zero: l.zero | r.zero,
+                    one: l.one & r.one,
+                },
+                Or => KnownBits {
+                    bits,
+                    zero: l.zero & r.zero,
+                    one: l.one | r.one,
+                },
                 _ => KnownBits {
                     bits,
                     zero: (l.zero & r.zero) | (l.one & r.one),
@@ -226,12 +274,23 @@ pub fn known_bits(
             }
         }
         Add | Sub => {
-            let (l, r) = (recurse(operand(0), depth + 1), recurse(operand(1), depth + 1));
+            let (l, r) = (
+                recurse(operand(0), depth + 1),
+                recurse(operand(1), depth + 1),
+            );
             if name == Add {
                 add_carry(l, r, 0)
             } else {
                 // LHS - RHS is LHS + ~RHS + 1.
-                add_carry(l, KnownBits { bits, zero: r.one, one: r.zero }, 1)
+                add_carry(
+                    l,
+                    KnownBits {
+                        bits,
+                        zero: r.one,
+                        one: r.zero,
+                    },
+                    1,
+                )
             }
         }
         Zext | Sext | Trunc => {
@@ -240,19 +299,39 @@ pub fn known_bits(
             };
             let mask = unknown.mask();
             if name == Trunc {
-                return Some(KnownBits { bits, zero: inner.zero & mask, one: inner.one & mask });
+                return Some(KnownBits {
+                    bits,
+                    zero: inner.zero & mask,
+                    one: inner.one & mask,
+                });
             }
             let high = mask & !inner.mask();
             let sign = 1u128 << (inner.bits - 1);
             if name == Zext || inner.zero & sign != 0 {
-                KnownBits { bits, zero: inner.zero | high, one: inner.one }
+                KnownBits {
+                    bits,
+                    zero: inner.zero | high,
+                    one: inner.one,
+                }
             } else if inner.one & sign != 0 {
-                KnownBits { bits, zero: inner.zero, one: inner.one | high }
+                KnownBits {
+                    bits,
+                    zero: inner.zero,
+                    one: inner.one | high,
+                }
             } else {
-                KnownBits { bits, zero: inner.zero, one: inner.one }
+                KnownBits {
+                    bits,
+                    zero: inner.zero,
+                    one: inner.one,
+                }
             }
         }
-        _ => shift_known(name, recurse(operand(0), depth + 1), recurse(operand(1), depth + 1)),
+        _ => shift_known(
+            name,
+            recurse(operand(0), depth + 1),
+            recurse(operand(1), depth + 1),
+        ),
     })
 }
 
@@ -265,7 +344,11 @@ fn constant_sign_bits(context: &Context, value: ValueId, bits: u32) -> Option<u3
             IntLane::Undef => return Some(1),
             IntLane::Value(v) => {
                 let sign = v >> (bits - 1);
-                let flipped = if sign != 0 { v ^ KnownBits::unknown(bits).mask() } else { v };
+                let flipped = if sign != 0 {
+                    v ^ KnownBits::unknown(bits).mask()
+                } else {
+                    v
+                };
                 result = result.min(bits - (128 - flipped.leading_zeros()));
             }
         }
@@ -313,7 +396,10 @@ fn operation_sign_bits(
     depth: usize,
 ) -> u32 {
     if phi_block(context, function, value).is_some() {
-        let values: Vec<ValueId> = incoming(context, value).into_iter().filter(|&v| v != value).collect();
+        let values: Vec<ValueId> = incoming(context, value)
+            .into_iter()
+            .filter(|&v| v != value)
+            .collect();
         return values
             .into_iter()
             .map(|v| num_sign_bits(context, function, v, MAX_DEPTH - 1))
@@ -329,7 +415,8 @@ fn operation_sign_bits(
     if !UNDERSTOOD.contains(&name) {
         return 1;
     }
-    let operand = |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
+    let operand =
+        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
     let signs = |v: ValueId| num_sign_bits(context, function, v, depth + 1);
     use GenericOp::*;
     match name {

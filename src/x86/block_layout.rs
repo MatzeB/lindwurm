@@ -7,7 +7,9 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use crate::graph::block_frequency::{BlockFrequencyInfo, BranchProbabilityInfo, compute_block_frequencies};
+use crate::graph::block_frequency::{
+    BlockFrequencyInfo, BranchProbabilityInfo, compute_block_frequencies,
+};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::compute_dominator_tree;
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
@@ -17,7 +19,9 @@ use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::access::{operand_value, value_of_operand};
 use crate::x86::extension::{opcode_of, property};
-use crate::x86::instructions::{CALL64pcrel32, CALL64pcrel32_INVOKE, ControlFlow, OperandSpec, traits};
+use crate::x86::instructions::{
+    CALL64pcrel32, CALL64pcrel32_INVOKE, ControlFlow, OperandSpec, traits,
+};
 use crate::x86::operands::{AddressTarget, PropValue};
 use crate::x86::policy::X86Policy;
 use crate::x86::regalloc::ordered::{OrderedMap, OrderedSet};
@@ -48,16 +52,27 @@ struct Analysis {
 impl Analysis {
     fn bounded_weight(&self, block: BlockId) -> f64 {
         let frequency = self.frequencies.frequency(block);
-        if DEFAULT_MAX_FREQUENCY < frequency { DEFAULT_MAX_FREQUENCY } else { frequency }
+        if DEFAULT_MAX_FREQUENCY < frequency {
+            DEFAULT_MAX_FREQUENCY
+        } else {
+            frequency
+        }
     }
 
     fn edge_frequency(&self, block: BlockId, index: usize) -> f64 {
         let probability = self.branches.probabilities[&block][index];
-        if probability != 0.0 { self.frequencies.frequency(block) * probability } else { 0.0 }
+        if probability != 0.0 {
+            self.frequencies.frequency(block) * probability
+        } else {
+            0.0
+        }
     }
 
     fn edge_weight(&self, block: BlockId, index: usize) -> f64 {
-        let (a, b) = (self.edge_frequency(block, index), self.bounded_weight(block));
+        let (a, b) = (
+            self.edge_frequency(block, index),
+            self.bounded_weight(block),
+        );
         if b < a { b } else { a }
     }
 
@@ -89,7 +104,10 @@ impl Analysis {
     }
 
     fn innermost(&self, id: LoopId) -> bool {
-        !self.loops.loops[id.0].members.iter().any(|m| matches!(m, Member::Loop(_)))
+        !self.loops.loops[id.0]
+            .members
+            .iter()
+            .any(|m| matches!(m, Member::Loop(_)))
     }
 }
 
@@ -124,8 +142,12 @@ struct Shape {
 fn shape_of(cx: &Context, operation: OperationId) -> Option<Shape> {
     if let Some(opcode) = opcode_of(cx, operation) {
         let info = opcode.info();
-        let mut shape =
-            Shape { flow: info.control_flow, no_code: info.has_trait(traits::NO_CODE), reads: vec![], writes: vec![] };
+        let mut shape = Shape {
+            flow: info.control_flow,
+            no_code: info.has_trait(traits::NO_CODE),
+            reads: vec![],
+            writes: vec![],
+        };
         for spec in info.operands() {
             match spec {
                 OperandSpec::ReadState { operand } => shape.reads.push(usize::from(*operand)),
@@ -148,17 +170,27 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<Shape> {
         GenericFlow::Always => ControlFlow::Always,
         GenericFlow::Invoke => ControlFlow::Invoke,
     };
-    let mut shape =
-        Shape { flow, no_code: generic.has_trait(GenericTrait::NoCode), reads: vec![], writes: vec![] };
+    let mut shape = Shape {
+        flow,
+        no_code: generic.has_trait(GenericTrait::NoCode),
+        reads: vec![],
+        writes: vec![],
+    };
     for &(is_result, index) in info.state_slots {
-        if is_result { shape.writes.push(usize::from(index)) } else { shape.reads.push(usize::from(index)) }
+        if is_result {
+            shape.writes.push(usize::from(index))
+        } else {
+            shape.reads.push(usize::from(index))
+        }
     }
     Some(shape)
 }
 
 fn flow_of(cx: &Context, block: BlockId) -> ControlFlow {
     let terminator = cx.block(block).terminator().expect("a terminator");
-    shape_of(cx, terminator).expect("a terminator with a known shape").flow
+    shape_of(cx, terminator)
+        .expect("a terminator with a known shape")
+        .flow
 }
 
 fn can_fall_through(cx: &Context, block: BlockId, index: usize) -> bool {
@@ -179,7 +211,12 @@ fn cmp_f64(a: f64, b: f64) -> Ordering {
 /// The state that `operation` reads, if it emits nothing, passes that state on as its only
 /// result with uses, and is no terminator.
 fn passed_state(cx: &Context, operation: OperationId) -> Option<ValueId> {
-    let Shape { flow, no_code, reads, writes } = shape_of(cx, operation)?;
+    let Shape {
+        flow,
+        no_code,
+        reads,
+        writes,
+    } = shape_of(cx, operation)?;
     if !no_code || flow != ControlFlow::None {
         return None;
     }
@@ -243,16 +280,25 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
         let outgoing = data.outgoing()[0];
         let operations = data.operations();
         if !cx.operation(terminator).results().is_empty()
-            || !operations[..operations.len() - 1].iter().all(|&o| passed_state(cx, o).is_some())
+            || !operations[..operations.len() - 1]
+                .iter()
+                .all(|&o| passed_state(cx, o).is_some())
         {
             continue;
         }
         let definitions = data.arguments().iter().copied().chain(
-            operations.iter().flat_map(|&o| cx.operation(o).results().iter().copied()),
+            operations
+                .iter()
+                .flat_map(|&o| cx.operation(o).results().iter().copied()),
         );
         let mut foreign = false;
         for value in definitions {
-            if cx.value(value).uses().iter().any(|&u| !local_use(cx, u, block)) {
+            if cx
+                .value(value)
+                .uses()
+                .iter()
+                .any(|&u| !local_use(cx, u, block))
+            {
                 foreign = true;
                 break;
             }
@@ -272,12 +318,18 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
         }
         let mut seen: OrderedSet<BlockId> = OrderedSet::new();
         let mut target = block;
-        while jumps.contains_key(&target) && !resolved.contains_key(&target) && !seen.contains(&target) {
+        while jumps.contains_key(&target)
+            && !resolved.contains_key(&target)
+            && !seen.contains(&target)
+        {
             seen.insert(target);
             target = jumps[&target];
         }
-        let destination =
-            if seen.contains(&target) { None } else { Some(resolved.get(&target).copied().unwrap_or(Some(target))) };
+        let destination = if seen.contains(&target) {
+            None
+        } else {
+            Some(resolved.get(&target).copied().unwrap_or(Some(target)))
+        };
         let destination = destination.flatten();
         for member in seen.iter() {
             resolved.insert(member, destination);
@@ -322,8 +374,10 @@ fn diamond_constraints(
             continue;
         }
         let (first, second) = (&edges[branches[0]], &edges[branches[1]]);
-        let arms: Vec<&[usize]> =
-            [first, second].iter().map(|e| outgoing.get(&e.target).map(|v| v.as_slice()).unwrap_or(&[])).collect();
+        let arms: Vec<&[usize]> = [first, second]
+            .iter()
+            .map(|e| outgoing.get(&e.target).map(|v| v.as_slice()).unwrap_or(&[]))
+            .collect();
         if arms.iter().any(|arm| arm.len() != 1) {
             continue;
         }
@@ -331,16 +385,28 @@ fn diamond_constraints(
         if edges[arms[1][0]].target != join {
             continue;
         }
-        let distinct: HashSet<BlockId> = [source, first.target, second.target, join].into_iter().collect();
+        let distinct: HashSet<BlockId> = [source, first.target, second.target, join]
+            .into_iter()
+            .collect();
         if distinct.len() != 4
             || incoming[&join].len() != 2
-            || [first, second].iter().any(|e| cx.block(e.target).outgoing().len() != 1)
-            || [first, second].iter().any(|e| incoming[&e.target].len() != 1)
-            || [first.target, second.target, join].iter().any(|&b| a.loop_of(b) != a.loop_of(source))
+            || [first, second]
+                .iter()
+                .any(|e| cx.block(e.target).outgoing().len() != 1)
+            || [first, second]
+                .iter()
+                .any(|e| incoming[&e.target].len() != 1)
+            || [first.target, second.target, join]
+                .iter()
+                .any(|&b| a.loop_of(b) != a.loop_of(source))
         {
             continue;
         }
-        let (likely, other) = if first.frequency > second.frequency { (first, second) } else { (second, first) };
+        let (likely, other) = if first.frequency > second.frequency {
+            (first, second)
+        } else {
+            (second, first)
+        };
         if likely.frequency > 4.0 * other.frequency {
             continue;
         }
@@ -380,7 +446,11 @@ fn preserves_join_order(
     for &other in joins {
         let other = &edges[other];
         let at = position[&other.source];
-        if start < at && at < end && a.loop_of(other.source) == loop_id && edge.frequency <= 4.0 * other.frequency {
+        if start < at
+            && at < end
+            && a.loop_of(other.source) == loop_id
+            && edge.frequency <= 4.0 * other.frequency
+        {
             return false;
         }
     }
@@ -407,7 +477,9 @@ fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignme
     let mut aligned = Vec::new();
     for pair in placed.windows(2) {
         let (previous, block) = (pair[0], pair[1]);
-        let Some(&loop_id) = a.loops.node_to_loop.get(&block) else { continue };
+        let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
+            continue;
+        };
         if a.depth(loop_id) == 0 {
             continue;
         }
@@ -422,13 +494,23 @@ fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignme
         let mut fallthrough = 0.0;
         for (index, &edge) in cx.block(previous).outgoing().iter().enumerate() {
             if cx.edge(edge).dest == block && can_fall_through(cx, previous, index) {
-                let (x, y) = (a.edge_frequency(previous, index), a.bounded_weight(previous));
+                let (x, y) = (
+                    a.edge_frequency(previous, index),
+                    a.bounded_weight(previous),
+                );
                 fallthrough += if y < x { y } else { x };
             }
         }
         let limit = frequency * COLD;
-        let limit = if entry_frequency < limit { entry_frequency } else { limit };
-        if fallthrough <= limit || (a.innermost(loop_id) && header == block && fallthrough * PADDED_ITERATIONS <= frequency)
+        let limit = if entry_frequency < limit {
+            entry_frequency
+        } else {
+            limit
+        };
+        if fallthrough <= limit
+            || (a.innermost(loop_id)
+                && header == block
+                && fallthrough * PADDED_ITERATIONS <= frequency)
         {
             aligned.push(block);
         }
@@ -457,7 +539,8 @@ fn branch_cost(
     let mut taken: Vec<usize> = Vec::new();
     let mut not_taken = 0.0;
     let is_following = |index: usize| Some(targets[index]) == following;
-    if shape == ControlFlow::Jump || (shape == ControlFlow::Conditional && targets[0] == targets[1]) {
+    if shape == ControlFlow::Jump || (shape == ControlFlow::Conditional && targets[0] == targets[1])
+    {
         if !is_following(0) {
             taken = (0..count).collect();
         }
@@ -485,7 +568,12 @@ fn branch_cost(
 }
 
 /// The most frequent target outside `inside` that `block` can fall into.
-fn exit_target(cx: &Context, a: &Analysis, block: BlockId, inside: &HashSet<BlockId>) -> Option<BlockId> {
+fn exit_target(
+    cx: &Context,
+    a: &Analysis,
+    block: BlockId,
+    inside: &HashSet<BlockId>,
+) -> Option<BlockId> {
     let mut best = None;
     let mut best_weight = -1.0;
     for index in 0..cx.block(block).outgoing().len() {
@@ -532,7 +620,15 @@ fn rotate_loop(
     // Only the tails of members change their successor between rotations.
     let cyclic: Vec<[f64; 3]> = boundaries
         .iter()
-        .map(|&boundary| branch_cost(cx, a, order[boundary - 1], Some(order[boundary % size]), &inside))
+        .map(|&boundary| {
+            branch_cost(
+                cx,
+                a,
+                order[boundary - 1],
+                Some(order[boundary % size]),
+                &inside,
+            )
+        })
         .collect();
     let mut base = [0.0f64; 3];
     for part in 0..3 {
@@ -555,13 +651,19 @@ fn rotate_loop(
         let cost = branch_cost(cx, a, tail, outside, &inside);
         let mut entry = 0.0;
         let mut seen = false;
-        for &(source, weight) in fallthrough_in.get(&first).map(|v| v.as_slice()).unwrap_or(&[]) {
+        for &(source, weight) in fallthrough_in
+            .get(&first)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+        {
             if !inside.contains(&source) && (!seen || weight > entry) {
                 entry = weight;
                 seen = true;
             }
         }
-        let mut key: Vec<f64> = (0..3).map(|part| base[part] - cyclic[position][part] + cost[part]).collect();
+        let mut key: Vec<f64> = (0..3)
+            .map(|part| base[part] - cyclic[position][part] + cost[part])
+            .collect();
         key[1] -= entry;
         key.push(-a.bounded_weight(first));
         if best.is_empty() || less(&key, &best, tolerance) {
@@ -594,20 +696,26 @@ fn fallthrough_member(
         .map(|index| (a.target(cx, tail, index), a.edge_weight(tail, index)))
         .collect();
     let following = pending.iter().next()?;
-    if targets.iter().any(|(target, _)| heads.get(target) == Some(&following)) {
+    if targets
+        .iter()
+        .any(|(target, _)| heads.get(target) == Some(&following))
+    {
         return None;
     }
     let mut best = None;
     let mut best_weight = 0.0;
     for &(target, weight) in &targets {
-        let Some(&candidate) = heads.get(&target) else { continue };
+        let Some(&candidate) = heads.get(&target) else {
+            continue;
+        };
         if !pending.contains(&candidate) || weight <= best_weight {
             continue;
         }
         if let Some(&previous) = greedy_prev.get(&target) {
             if previous != tail
-                && (0..cx.block(previous).outgoing().len())
-                    .any(|index| a.target(cx, previous, index) == target && can_fall_through(cx, previous, index))
+                && (0..cx.block(previous).outgoing().len()).any(|index| {
+                    a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
+                })
             {
                 continue;
             }
@@ -621,7 +729,12 @@ fn fallthrough_member(
 /// Natural innermost loops with a call on every completed iteration. A call block must dominate
 /// every backedge and every exit, not merely occur on a rare recovery path. Keep irreducible
 /// loops unchanged.
-fn called_loop_iterations(cx: &Context, a: &Analysis, placed: &[BlockId], candidates: HashSet<LoopId>) -> HashSet<LoopId> {
+fn called_loop_iterations(
+    cx: &Context,
+    a: &Analysis,
+    placed: &[BlockId],
+    candidates: HashSet<LoopId>,
+) -> HashSet<LoopId> {
     let candidates: HashSet<LoopId> = candidates.into_iter().filter(|&l| a.innermost(l)).collect();
     if candidates.is_empty() {
         return HashSet::new();
@@ -638,7 +751,8 @@ fn called_loop_iterations(cx: &Context, a: &Analysis, placed: &[BlockId], candid
     if calls.is_empty() {
         return HashSet::new();
     }
-    let mut scopes: HashMap<LoopId, HashSet<BlockId>> = candidates.iter().map(|&l| (l, HashSet::new())).collect();
+    let mut scopes: HashMap<LoopId, HashSet<BlockId>> =
+        candidates.iter().map(|&l| (l, HashSet::new())).collect();
     for (&block, &owner) in &a.loops.node_to_loop {
         for l in a.ancestors(Some(owner)) {
             if let Some(scope) = scopes.get_mut(&l) {
@@ -672,7 +786,10 @@ fn called_loop_iterations(cx: &Context, a: &Analysis, placed: &[BlockId], candid
         for &block in &boundary[1..] {
             common = tree.nearest_common_dominator(common, block);
         }
-        if calls.iter().any(|&call| inside.contains(&call) && tree.dominates(call, common)) {
+        if calls
+            .iter()
+            .any(|&call| inside.contains(&call) && tree.dominates(call, common))
+        {
             eligible.insert(l);
         }
     }
@@ -705,7 +822,10 @@ fn compact_loops(
     while cut > 1 {
         let block = placed[cut - 1];
         let l = a.loop_of(block);
-        if a.parent(l).is_none() || headers.contains(&block) || a.bounded_weight(block) >= entry_frequency * COLD {
+        if a.parent(l).is_none()
+            || headers.contains(&block)
+            || a.bounded_weight(block) >= entry_frequency * COLD
+        {
             break;
         }
         cut -= 1;
@@ -731,7 +851,10 @@ fn compact_loops(
         for index in 0..cx.block(block).outgoing().len() {
             if can_fall_through(cx, block, index) {
                 let target = a.target(cx, block, index);
-                fallthrough_in.entry(target).or_default().push((block, a.edge_weight(block, index)));
+                fallthrough_in
+                    .entry(target)
+                    .or_default()
+                    .push((block, a.edge_weight(block, index)));
             }
         }
     }
@@ -740,7 +863,9 @@ fn compact_loops(
         let mut scope = a.loop_of(block);
         let mut member = Mem::Block(block);
         loop {
-            members.get_or_insert_with(scope, OrderedSet::new).insert(member);
+            members
+                .get_or_insert_with(scope, OrderedSet::new)
+                .insert(member);
             match a.parent(scope) {
                 None => break,
                 Some(parent) => {
@@ -784,7 +909,9 @@ fn compact_loops(
                         let candidate = heads.get(&a.target(cx, tail, index)).copied();
                         let frequency = a.edge_frequency(tail, index);
                         if let Some(candidate) = candidate {
-                            if pending.contains(&candidate) && can_fall_through(cx, tail, index) && frequency > best_frequency
+                            if pending.contains(&candidate)
+                                && can_fall_through(cx, tail, index)
+                                && frequency > best_frequency
                             {
                                 chosen = Some(candidate);
                                 best_frequency = frequency;
@@ -797,7 +924,10 @@ fn compact_loops(
         // A loop around a call of the function itself is entered once per call: its entries are
         // as frequent as its iterations, whatever the estimates say, and it keeps the greedy
         // cut, which enters it and leaves it by falling through.
-        if a.parent(scope).is_some() && !result.contains(&placed[0]) && result.iter().all(|b| !recursive.contains(b)) {
+        if a.parent(scope).is_some()
+            && !result.contains(&placed[0])
+            && result.iter().all(|b| !recursive.contains(b))
+        {
             // Compaction can put an outlined arm after the selected exit. Prefer the cut that
             // restores the greedy fall-through exit at the end where the costs are equal.
             let inside: HashSet<BlockId> = result.iter().copied().collect();
@@ -805,7 +935,9 @@ fn compact_loops(
             let mut best_frequency = -1.0;
             for &boundary in &boundaries {
                 let tail = result[boundary - 1];
-                let Some(&following) = greedy_next.get(&tail) else { continue };
+                let Some(&following) = greedy_next.get(&tail) else {
+                    continue;
+                };
                 if inside.contains(&following) {
                     continue;
                 }
@@ -830,7 +962,9 @@ fn compact_loops(
     }
     let mut cold_loops: OrderedMap<LoopId, Vec<BlockId>> = OrderedMap::new();
     for &block in &cold {
-        cold_loops.get_or_insert_with(a.loop_of(block), Vec::new).push(block);
+        cold_loops
+            .get_or_insert_with(a.loop_of(block), Vec::new)
+            .push(block);
     }
     let mut last: HashMap<LoopId, BlockId> = HashMap::new();
     for &block in &orders[&root] {
@@ -846,7 +980,10 @@ fn compact_loops(
     let mut cold_scopes: Vec<LoopId> = cold_loops.keys().collect();
     cold_scopes.sort_by_key(|&l| std::cmp::Reverse(a.depth(l)));
     for scope in cold_scopes {
-        after.entry(last[&scope]).or_default().extend_from_slice(&cold_loops[&scope]);
+        after
+            .entry(last[&scope])
+            .or_default()
+            .extend_from_slice(&cold_loops[&scope]);
     }
     let mut result = Vec::new();
     for &block in &orders[&root] {
@@ -860,12 +997,21 @@ fn compact_loops(
 
 // ---- rewriting
 
-fn rewrite_forwarded_edges(cx: &mut Context, function: &MIFunction, forward: &HashMap<BlockId, BlockId>) {
+fn rewrite_forwarded_edges(
+    cx: &mut Context,
+    function: &MIFunction,
+    forward: &HashMap<BlockId, BlockId>,
+) {
     // Resolve argument substitutions once per jump block, from the end of each chain backwards.
     // Each list expresses the final target's inputs in terms of this block's arguments or
     // definitions that dominate it.
     let mut values: HashMap<BlockId, Vec<ValueId>> = HashMap::new();
-    let mut starts: Vec<BlockId> = function.blocks(cx).iter().copied().filter(|b| forward.contains_key(b)).collect();
+    let mut starts: Vec<BlockId> = function
+        .blocks(cx)
+        .iter()
+        .copied()
+        .filter(|b| forward.contains_key(b))
+        .collect();
     starts.dedup();
     for start in starts {
         let mut path = Vec::new();
@@ -887,7 +1033,9 @@ fn rewrite_forwarded_edges(cx: &mut Context, function: &MIFunction, forward: &Ha
                 arguments = known
                     .iter()
                     .map(|&value| match cx.value(value).owner {
-                        ValueProducer::Block(owner) if owner == dest => arguments[cx.value(value).number],
+                        ValueProducer::Block(owner) if owner == dest => {
+                            arguments[cx.value(value).number]
+                        }
                         _ => value,
                     })
                     .collect();
@@ -977,13 +1125,22 @@ impl Ord for Item {
 /// Rewrite forwarding edges and put blocks in emission order in place. `policy.loop_alignment` is
 /// the target's preferred alignment in bytes for the blocks of hot loops that are mostly entered
 /// by a jump; 1 aligns nothing. Loops around calls of the function itself are not rotated.
-pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Policy) -> Result<(), String> {
+pub fn layout_blocks(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    policy: &X86Policy,
+) -> Result<(), String> {
     if !function.properties.contains(&FunctionProperty::Scheduled)
-        || !function.properties.contains(&FunctionProperty::RegistersAssigned)
+        || !function
+            .properties
+            .contains(&FunctionProperty::RegistersAssigned)
     {
         return Err("layout_blocks needs a scheduled function with registers assigned".into());
     }
-    if function.properties.contains(&FunctionProperty::BlocksLayouted) {
+    if function
+        .properties
+        .contains(&FunctionProperty::BlocksLayouted)
+    {
         return Ok(());
     }
     let entry = function.entry(cx).expect("an entry block");
@@ -993,13 +1150,22 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
     let branches = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &branches);
-    let a = Analysis { loops, branches, frequencies, forward };
+    let a = Analysis {
+        loops,
+        branches,
+        frequencies,
+        forward,
+    };
 
     let mut order = postorder([entry], |b| cx.successors(b));
     order.reverse();
-    let position: HashMap<BlockId, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-    let blocks: Vec<BlockId> =
-        order.iter().copied().filter(|&b| b != exit_block && !a.forward.contains_key(&b)).collect();
+    let position: HashMap<BlockId, usize> =
+        order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let blocks: Vec<BlockId> = order
+        .iter()
+        .copied()
+        .filter(|&b| b != exit_block && !a.forward.contains_key(&b))
+        .collect();
 
     let successors = |block: BlockId, fallthrough_only: bool| -> Vec<BlockId> {
         let mut result = Vec::new();
@@ -1033,7 +1199,14 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
             if a.depth(a.loop_of(block)) > a.depth(a.loop_of(target)) {
                 exit_penalty = -(a.bounded_weight(block) - frequency);
             }
-            edges.push(Edge { source: block, target, index, frequency, exit_penalty, hottest_in: false });
+            edges.push(Edge {
+                source: block,
+                target,
+                index,
+                frequency,
+                exit_penalty,
+                hottest_in: false,
+            });
         }
     }
 
@@ -1065,7 +1238,8 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
     for (i, edge) in edges.iter().enumerate() {
         let pair = (edge.source, edge.target);
         if !rejected.contains(&pair)
-            && (preferred.contains(&pair) || preserves_join_order(cx, edge, &edges, &incoming, &position, &a))
+            && (preferred.contains(&pair)
+                || preserves_join_order(cx, edge, &edges, &incoming, &position, &a))
         {
             active.push(i);
         }
@@ -1084,14 +1258,21 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
     // Step 3: link.
     let mut next_block: HashMap<BlockId, BlockId> = HashMap::new();
     let mut prev_block: HashMap<BlockId, BlockId> = HashMap::new();
-    fn is_free(edge: &Edge, next: &HashMap<BlockId, BlockId>, prev: &HashMap<BlockId, BlockId>) -> bool {
+    fn is_free(
+        edge: &Edge,
+        next: &HashMap<BlockId, BlockId>,
+        prev: &HashMap<BlockId, BlockId>,
+    ) -> bool {
         !next.contains_key(&edge.source) && !prev.contains_key(&edge.target)
     }
 
     // Run 1: jumps, each block's most frequent incoming edge.
     for &i in &active {
         let edge = &edges[i];
-        if edge.hottest_in && cx.block(edge.source).outgoing().len() == 1 && is_free(edge, &next_block, &prev_block) {
+        if edge.hottest_in
+            && cx.block(edge.source).outgoing().len() == 1
+            && is_free(edge, &next_block, &prev_block)
+        {
             next_block.insert(edge.source, edge.target);
             prev_block.insert(edge.target, edge.source);
         }
@@ -1099,9 +1280,14 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
 
     // Run 2: loop exits, hottest loop first, one per loop.
     let mut has_exit: HashSet<LoopId> = HashSet::new();
-    let mut exits: Vec<usize> = active.iter().copied().filter(|&i| edges[i].exit_penalty < 0.0).collect();
+    let mut exits: Vec<usize> = active
+        .iter()
+        .copied()
+        .filter(|&i| edges[i].exit_penalty < 0.0)
+        .collect();
     exits.sort_by(|&x, &y| {
-        cmp_f64(edges[x].exit_penalty, edges[y].exit_penalty).then(by_frequency(&edges[x], &edges[y]))
+        cmp_f64(edges[x].exit_penalty, edges[y].exit_penalty)
+            .then(by_frequency(&edges[x], &edges[y]))
     });
     for i in exits {
         let edge = &edges[i];
@@ -1115,7 +1301,10 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
         next_block.insert(edge.source, edge.target);
         prev_block.insert(edge.target, edge.source);
         // Every loop the edge leaves has its exit now.
-        let staying: HashSet<LoopId> = a.ancestors(Some(a.loop_of(edge.target))).into_iter().collect();
+        let staying: HashSet<LoopId> = a
+            .ancestors(Some(a.loop_of(edge.target)))
+            .into_iter()
+            .collect();
         for l in a.ancestors(Some(source_loop)) {
             if staying.contains(&l) {
                 break;
@@ -1155,7 +1344,10 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
             }
             let mut head = successor;
             let mut path: Vec<BlockId> = Vec::new();
-            while prev_block.contains_key(&head) && !visited.contains(&head) && !chain_heads.contains_key(&head) {
+            while prev_block.contains_key(&head)
+                && !visited.contains(&head)
+                && !chain_heads.contains_key(&head)
+            {
                 path.push(head);
                 let before = prev_block[&head];
                 if before == successor {
@@ -1221,12 +1413,22 @@ pub fn layout_blocks(cx: &mut Context, function: &mut MIFunction, policy: &X86Po
     let recursive: HashSet<BlockId> = placed
         .iter()
         .copied()
-        .filter(|&block| cx.block(block).operations().iter().any(|&o| calls_itself(cx, &name, o)))
+        .filter(|&block| {
+            cx.block(block)
+                .operations()
+                .iter()
+                .any(|&o| calls_itself(cx, &name, o))
+        })
         .collect();
     let placed = compact_loops(cx, &a, placed, &recursive);
     rewrite_forwarded_edges(cx, function, &a.forward);
     let retained: HashSet<BlockId> = placed.iter().copied().chain([exit_block]).collect();
-    let removed: Vec<BlockId> = function.blocks(cx).iter().copied().filter(|b| !retained.contains(b)).collect();
+    let removed: Vec<BlockId> = function
+        .blocks(cx)
+        .iter()
+        .copied()
+        .filter(|b| !retained.contains(b))
+        .collect();
     remove_blocks(cx, &removed)?;
     let mut final_order = placed.clone();
     final_order.push(exit_block);

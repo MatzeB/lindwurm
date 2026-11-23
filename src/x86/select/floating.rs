@@ -16,7 +16,12 @@ impl Selector<'_> {
             .results()
             .iter()
             .copied()
-            .chain(operation_ref.operands().iter().filter_map(|&o| self.cx.operand(o).value))
+            .chain(
+                operation_ref
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| self.cx.operand(o).value),
+            )
             .filter(|&v| self.cx.value(v).ty != crate::mir::Type::State);
         for value in values {
             if matches!(matchers::value_type(self.cx, value), LlvmType::X86Fp80) {
@@ -26,7 +31,11 @@ impl Selector<'_> {
         Ok(())
     }
 
-    pub(super) fn select_fp_binary(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
+    pub(super) fn select_fp_binary(
+        &mut self,
+        operation: OperationId,
+        op: GenericOp,
+    ) -> Result<Selected> {
         self.refuse_fp80(operation)?;
         let result = matchers::result_value(self.cx, operation);
         let width = match matchers::value_type(self.cx, result) {
@@ -43,21 +52,40 @@ impl Selector<'_> {
             (GenericOp::Fmul, _) => (MULSDrr, MULSDrm),
             _ => (DIVSSrr, DIVSSrm),
         };
-        let (register, memory) = if op == GenericOp::Fdiv && width == 64 { (DIVSDrr, DIVSDrm) } else { (register, memory) };
+        let (register, memory) = if op == GenericOp::Fdiv && width == 64 {
+            (DIVSDrr, DIVSDrm)
+        } else {
+            (register, memory)
+        };
         let inputs = matchers::data_inputs(self.cx, operation);
-        let (mut lhs, mut matched) =
-            self.match_binary_load(inputs[0], inputs[1], matches!(op, GenericOp::Fadd | GenericOp::Fmul))?;
-        if op == GenericOp::Fadd && matched.as_ref().is_none_or(|(load, _)| self.is_independent_load(*load)) {
+        let (mut lhs, mut matched) = self.match_binary_load(
+            inputs[0],
+            inputs[1],
+            matches!(op, GenericOp::Fadd | GenericOp::Fmul),
+        )?;
+        if op == GenericOp::Fadd
+            && matched
+                .as_ref()
+                .is_none_or(|(load, _)| self.is_independent_load(*load))
+        {
             // The add is pure in LLVM's default FP environment. Move it to the volatile read's
             // state, rather than moving or contracting that read.
             for (source, other) in [(inputs[1], inputs[0]), (inputs[0], inputs[1])] {
-                let Some(candidate) = matchers::defining_op(self.cx, source) else { continue };
+                let Some(candidate) = matchers::defining_op(self.cx, source) else {
+                    continue;
+                };
                 let volatile = matches!(matchers::generic(self.cx, candidate),
                     GenericProps::Load(l) if l.volatile);
-                if GenericOp::from_id(self.cx.opcode(candidate)) != Some(GenericOp::Load) || !volatile {
+                if GenericOp::from_id(self.cx.opcode(candidate)) != Some(GenericOp::Load)
+                    || !volatile
+                {
                     continue;
                 }
-                let fold = Fold { hoist_consumer: Some(operation), preserve_volatile: true, ..Fold::default() };
+                let fold = Fold {
+                    hoist_consumer: Some(operation),
+                    preserve_volatile: true,
+                    ..Fold::default()
+                };
                 if let Some(folded) = self.match_load_address_operand(source, &fold)? {
                     lhs = other;
                     matched = Some(folded);
@@ -70,15 +98,24 @@ impl Selector<'_> {
             Some((load, address)) => {
                 let state = self.state_input(load);
                 let first = self.input_of(lhs);
-                let builder = MachineBuilder::new(memory, block).state(Input::Later(state)).reg("src1", first);
+                let builder = MachineBuilder::new(memory, block)
+                    .state(Input::Later(state))
+                    .reg("src1", first);
                 let builder = self.with_address(builder, "src2", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 Ok(Selected::Value(built.result("dst")))
             }
             None => {
                 let (first, second) = (self.input_of(lhs), self.input_of(inputs[1]));
-                let built = self.build(MachineBuilder::new(register, block).reg("src1", first).reg("src2", second))?;
+                let built = self.build(
+                    MachineBuilder::new(register, block)
+                        .reg("src1", first)
+                        .reg("src2", second),
+                )?;
                 Ok(Selected::Value(built.result("dst")))
             }
         }
@@ -97,25 +134,38 @@ impl Selector<'_> {
         }
         let digits = constant.text.trim().trim_start_matches('-');
         let zero = digits.strip_prefix("0x").is_some_and(|rest| {
-            rest.split(['p', 'P']).next().is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
+            rest.split(['p', 'P'])
+                .next()
+                .is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
         });
-        if !matches!(ty, LlvmType::Float | LlvmType::Double) || !zero || constant.text.trim().starts_with('-') {
+        if !matches!(ty, LlvmType::Float | LlvmType::Double)
+            || !zero
+            || constant.text.trim().starts_with('-')
+        {
             return Err("Nonzero FP constant requires legalization".into());
         }
         let entry = self.entry;
-        Ok(Selected::Value(self.build(MachineBuilder::new(V_SET0, entry))?.result("dst")))
+        Ok(Selected::Value(
+            self.build(MachineBuilder::new(V_SET0, entry))?
+                .result("dst"),
+        ))
     }
 
     /// `ptrtoint` keeps the 64-bit value.
     pub(super) fn select_ptrtoint(&mut self, operation: OperationId) -> Result<Selected> {
-        Ok(Selected::Forward(matchers::data_inputs(self.cx, operation)[0]))
+        Ok(Selected::Forward(
+            matchers::data_inputs(self.cx, operation)[0],
+        ))
     }
 
     /// `inttoptr` zero-extends a narrow integer: forwarding a truncated value could expose stale
     /// high register bits to an address operand.
     pub(super) fn select_inttoptr(&mut self, operation: OperationId) -> Result<Selected> {
         let source = matchers::data_inputs(self.cx, operation)[0];
-        if matches!(matchers::value_type(self.cx, source), LlvmType::Vector { .. }) {
+        if matches!(
+            matchers::value_type(self.cx, source),
+            LlvmType::Vector { .. }
+        ) {
             // Vector legalization keeps only casts between qword lanes, which are bitcasts.
             return Ok(Selected::Forward(source));
         }
@@ -137,14 +187,21 @@ impl Selector<'_> {
         let unwind_table = attributes.contains("uwtable")
             || !attributes.split_whitespace().any(|a| a == "nounwind")
             || self.source.personality.is_some();
-        let source_block = self.cx.operation(operation).block.expect("a placed unreachable");
+        let source_block = self
+            .cx
+            .operation(operation)
+            .block
+            .expect("a placed unreachable");
         let block = self.block(source_block);
         let state = self.state_input(operation);
         if unwind_table {
             // The trap keeps the caller's values of the callee-saved registers alive up to it.
             let mut builder = MachineBuilder::new(TRAP_KEEP, block).state(Input::Later(state));
             for name in ["rbp", "r15", "r14", "r13", "r12", "rbx"] {
-                let index = super::CALLEE_SAVED.iter().position(|n| *n == name).expect("a callee-saved register");
+                let index = super::CALLEE_SAVED
+                    .iter()
+                    .position(|n| *n == name)
+                    .expect("a callee-saved register");
                 builder = builder.reg(name, Input::Now(self.callee_saves[index].entry));
             }
             let built = self.build(builder)?;
@@ -160,11 +217,19 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, operation);
         if matchers::is_undef_or_poison(self.cx, operand) {
             let entry = self.entry;
-            if matches!(matchers::value_type(self.cx, result), LlvmType::Float | LlvmType::Double) {
-                return Ok(Selected::Value(self.build(MachineBuilder::new(V_SET0, entry))?.result("dst")));
+            if matches!(
+                matchers::value_type(self.cx, result),
+                LlvmType::Float | LlvmType::Double
+            ) {
+                return Ok(Selected::Value(
+                    self.build(MachineBuilder::new(V_SET0, entry))?
+                        .result("dst"),
+                ));
             }
             let bits = self.gpr_bits(result)?;
-            return Ok(Selected::Value(self.int_constant(&num_bigint::BigInt::from(0), bits)?));
+            return Ok(Selected::Value(
+                self.int_constant(&num_bigint::BigInt::from(0), bits)?,
+            ));
         }
         Ok(Selected::Forward(operand))
     }
@@ -173,7 +238,10 @@ impl Selector<'_> {
         self.refuse_fp80(operation)?;
         let source = matchers::data_inputs(self.cx, operation)[0];
         let result = matchers::result_value(self.cx, operation);
-        let (source_type, dest_type) = (matchers::value_type(self.cx, source), matchers::value_type(self.cx, result));
+        let (source_type, dest_type) = (
+            matchers::value_type(self.cx, source),
+            matchers::value_type(self.cx, result),
+        );
         if source_type == dest_type {
             return Ok(Selected::Forward(source));
         }
@@ -183,13 +251,16 @@ impl Selector<'_> {
             (LlvmType::Integer(32), LlvmType::Float) => MOVDI2PDIrr,
             (LlvmType::Integer(64), LlvmType::Double) => MOV64toPQIrr,
             (LlvmType::Float | LlvmType::Double, _) | (_, LlvmType::Float | LlvmType::Double) => {
-                return Err("Unsupported floating-point bitcast".into())
+                return Err("Unsupported floating-point bitcast".into());
             }
             _ => return Err("Unsupported bitcast".into()),
         };
         let block = self.parent(operation);
         let input = self.input_of(source);
-        Ok(Selected::Value(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst")))
+        Ok(Selected::Value(
+            self.build(MachineBuilder::new(opcode, block).reg("src", input))?
+                .result("dst"),
+        ))
     }
 
     /// A cast between address space zero and a segment's keeps the 64-bit value: only how a
@@ -197,11 +268,17 @@ impl Selector<'_> {
     pub(super) fn select_addrspacecast(&mut self, operation: OperationId) -> Result<Selected> {
         let source: ValueId = matchers::data_inputs(self.cx, operation)[0];
         let result = matchers::result_value(self.cx, operation);
-        for ty in [matchers::value_type(self.cx, source), matchers::value_type(self.cx, result)] {
+        for ty in [
+            matchers::value_type(self.cx, source),
+            matchers::value_type(self.cx, result),
+        ] {
             match ty {
-                LlvmType::Pointer { address_space } if address_space == 0 || matches!(address_space, 256 | 257 | 258) => {}
+                LlvmType::Pointer { address_space }
+                    if address_space == 0 || matches!(address_space, 256 | 257 | 258) => {}
                 LlvmType::Pointer { address_space } => {
-                    return Err(format!("Unsupported addrspacecast with address space {address_space}"))
+                    return Err(format!(
+                        "Unsupported addrspacecast with address space {address_space}"
+                    ));
                 }
                 _ => return Err("Unsupported addrspacecast of a pointer vector".into()),
             }

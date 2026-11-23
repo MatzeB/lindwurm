@@ -1,6 +1,6 @@
 use super::*;
-use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
+use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
 use std::collections::VecDeque;
 
 fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String>) {
@@ -31,7 +31,9 @@ impl MIFunction {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
             ..Default::default()
         };
-        let registers_assigned = self.properties.contains(&FunctionProperty::RegistersAssigned);
+        let registers_assigned = self
+            .properties
+            .contains(&FunctionProperty::RegistersAssigned);
         let mut errors = c.verify_region(self.body, options);
         let mut labels = HashSet::default();
         let mut names = HashSet::default();
@@ -88,7 +90,10 @@ impl MIFunction {
                 let edge = c.edge(e);
                 for (&operand, &arg) in edge.operands().iter().zip(c.block(edge.dest).arguments()) {
                     let machine = |ty: &Type| matches!(ty, Type::Register(_) | Type::Class(_));
-                    let operand_machine = c.operand(operand).value.is_some_and(|v| machine(&c.value(v).ty));
+                    let operand_machine = c
+                        .operand(operand)
+                        .value
+                        .is_some_and(|v| machine(&c.value(v).ty));
                     if machine(&c.value(arg).ty)
                         || (operand_machine && matches!(c.value(arg).ty, Type::Fixed(..)))
                     {
@@ -119,7 +124,8 @@ impl MIFunction {
             }
             for &o in block.operations() {
                 let op = c.operation(o);
-                let ctx = crate::ir::LazyStr::new(|| format!("{ctx}, g.{}", c.op_name(op.name).name));
+                let ctx =
+                    crate::ir::LazyStr::new(|| format!("{ctx}, g.{}", c.op_name(op.name).name));
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
                     if let Some(opcode) = super::x86_instructions::instruction_of(c, op.name) {
                         let location = || ctx.to_string();
@@ -130,11 +136,19 @@ impl MIFunction {
                             errors: &mut errors,
                             location: &location,
                         }
-                        .check_operation(op, opcode, block.outgoing().len());
+                        .check_operation(
+                            op,
+                            opcode,
+                            block.outgoing().len(),
+                        );
                         continue;
                     }
                     if super::x86_ops::X86Op::from_id(op.name).is_none() {
-                        report(&mut errors, &ctx, "only generic and x86 operations are supported");
+                        report(
+                            &mut errors,
+                            &ctx,
+                            "only generic and x86 operations are supported",
+                        );
                     }
                     continue;
                 };

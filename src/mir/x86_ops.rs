@@ -71,7 +71,11 @@ impl X86Op {
 
 /// Register the x86 opcodes, right after the generic ones.
 pub fn register_x86_ops<T, B>(context: &mut crate::ir::Context<T, B>) {
-    assert_eq!(context.registered_ops(), GENERIC_OP_COUNT, "x86 opcodes follow the generic ones");
+    assert_eq!(
+        context.registered_ops(),
+        GENERIC_OP_COUNT,
+        "x86 opcodes follow the generic ones"
+    );
     for op in ALL {
         let name = OperationName::new(op.spelling())
             .in_namespace(NAMESPACE)

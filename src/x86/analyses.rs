@@ -5,11 +5,13 @@
 
 use crate::ir::Trait;
 use crate::mir::notes::{NoteItem, Notes};
-use crate::mir::value_names;
 use crate::mir::state::is_arbitrary;
+use crate::mir::value_names;
 use crate::mir::{Context, MIFunction};
 use crate::x86::policy::X86Policy;
-use crate::x86::schedule::pressure::{LiveValues, compute_liveness, instruction_pressure, x86_pressure_banks};
+use crate::x86::schedule::pressure::{
+    LiveValues, compute_liveness, instruction_pressure, x86_pressure_banks,
+};
 
 pub const NAMES: [&str; 7] = [
     "regalloc.liveness",
@@ -22,27 +24,42 @@ pub const NAMES: [&str; 7] = [
 ];
 
 /// The notes of the analysis `name` about `function`.
-pub fn run(name: &str, context: &Context, function: &MIFunction, policy: &X86Policy) -> Option<Notes> {
+pub fn run(
+    name: &str,
+    context: &Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+) -> Option<Notes> {
     Some(match name {
         "regalloc.liveness" => liveness_notes(context, function),
         "regalloc.pressure" => pressure_notes(context, function, policy),
         "regalloc.loops" => loops_notes(context, function),
         "regalloc.flow" => flow_notes(context, function),
         "regalloc.state" => state_notes(context, function),
-        "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function).unwrap_or_else(|error| {
-            let mut notes = Notes::default();
-            if let Some(entry) = function.entry(context) {
-                notes.add(NoteItem::Block(entry), format!("error: {error}"));
-            }
-            notes
-        }),
-        "x86.lsda.exception_table" => crate::x86::emit::lsda::exception_table_notes(context, function),
+        "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function)
+            .unwrap_or_else(|error| {
+                let mut notes = Notes::default();
+                if let Some(entry) = function.entry(context) {
+                    notes.add(NoteItem::Block(entry), format!("error: {error}"));
+                }
+                notes
+            }),
+        "x86.lsda.exception_table" => {
+            crate::x86::emit::lsda::exception_table_notes(context, function)
+        }
         _ => return None,
     })
 }
 
-fn names_of(names: &std::collections::HashMap<crate::ir::ValueId, String>, values: &LiveValues) -> String {
-    values.iter().map(|v| names[&v].as_str()).collect::<Vec<_>>().join(" ")
+fn names_of(
+    names: &std::collections::HashMap<crate::ir::ValueId, String>,
+    values: &LiveValues,
+) -> String {
+    values
+        .iter()
+        .map(|v| names[&v].as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The values live into and out of each block, in the order the sparse liveness found them.
@@ -52,8 +69,14 @@ fn liveness_notes(context: &Context, function: &MIFunction) -> Notes {
     let liveness = compute_liveness(context, function);
     for &block in function.blocks(context) {
         let info = &liveness[&block];
-        notes.add(NoteItem::Block(block), format!("in {}", names_of(&names, &info.live_in)).trim_end());
-        notes.add(NoteItem::Block(block), format!("out {}", names_of(&names, &info.live_out)).trim_end());
+        notes.add(
+            NoteItem::Block(block),
+            format!("in {}", names_of(&names, &info.live_in)).trim_end(),
+        );
+        notes.add(
+            NoteItem::Block(block),
+            format!("out {}", names_of(&names, &info.live_out)).trim_end(),
+        );
     }
     notes
 }
@@ -71,7 +94,12 @@ fn pressure_notes(context: &Context, function: &MIFunction, policy: &X86Policy) 
                 let counts: Vec<String> = banks
                     .iter()
                     .zip(["GPR", "XMM"])
-                    .map(|(bank, name)| format!("{name}={}", instruction_pressure(context, bank, operation, &live.order)))
+                    .map(|(bank, name)| {
+                        format!(
+                            "{name}={}",
+                            instruction_pressure(context, bank, operation, &live.order)
+                        )
+                    })
                     .collect();
                 notes.add(NoteItem::Operation(operation), counts.join(" "));
             }
@@ -110,8 +138,11 @@ fn units_text(units: &crate::x86::registers::RegisterUnits) -> String {
 }
 
 fn summary_text(summary: &crate::x86::regalloc::flow::Summary) -> String {
-    let hints: Vec<String> =
-        summary.hints.iter().map(|h| format!("{}:{:.6}:{}", h.register.name(), h.weight, h.distance)).collect();
+    let hints: Vec<String> = summary
+        .hints
+        .iter()
+        .map(|h| format!("{}:{:.6}:{}", h.register.name(), h.weight, h.distance))
+        .collect();
     format!(
         "distance={} weight={:.6} clobber={} affinity={} before={} hints=[{}]",
         summary.distance(),
@@ -126,15 +157,22 @@ fn summary_text(summary: &crate::x86::regalloc::flow::Summary) -> String {
 fn loops_and_frequencies(
     context: &Context,
     function: &MIFunction,
-) -> (std::rc::Rc<crate::graph::loops::LoopInfo<crate::ir::BlockId>>, std::rc::Rc<crate::graph::block_frequency::BlockFrequencyInfo<crate::ir::BlockId>>) {
+) -> (
+    std::rc::Rc<crate::graph::loops::LoopInfo<crate::ir::BlockId>>,
+    std::rc::Rc<crate::graph::block_frequency::BlockFrequencyInfo<crate::ir::BlockId>>,
+) {
     let entry = function.entry(context).expect("an entry block");
     let loops = std::rc::Rc::new(crate::graph::loops::compute_loopinfo(
         entry,
         |b| context.predecessors(b),
         |b| context.successors(b),
     ));
-    let probabilities = crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);
-    let frequencies = std::rc::Rc::new(crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities));
+    let probabilities =
+        crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);
+    let frequencies = std::rc::Rc::new(crate::graph::block_frequency::compute_block_frequencies(
+        &loops,
+        &probabilities,
+    ));
     (loops, frequencies)
 }
 
@@ -145,10 +183,15 @@ fn loops_notes(context: &Context, function: &MIFunction) -> Notes {
     for &block in function.blocks(context) {
         let loop_id = loops.node_to_loop.get(&block).copied();
         let depth = loop_id.map_or(0, |l| loops.loops[l.0].depth);
-        let header = loop_id.is_some_and(|l| loops.loops[l.0].depth > 0 && loops.header(l) == block);
+        let header =
+            loop_id.is_some_and(|l| loops.loops[l.0].depth > 0 && loops.header(l) == block);
         notes.add(
             NoteItem::Block(block),
-            format!("depth {depth}{} frequency {:.6}", if header { " header" } else { "" }, frequencies.frequency(block)),
+            format!(
+                "depth {depth}{} frequency {:.6}",
+                if header { " header" } else { "" },
+                frequencies.frequency(block)
+            ),
         );
     }
     notes
@@ -175,14 +218,28 @@ fn flow_notes(context: &Context, function: &MIFunction) -> Notes {
         let mut cursor = flow.cursor(block);
         for &argument in context.block(block).arguments() {
             if has_register(argument) {
-                notes.add(NoteItem::Block(block), format!("{}: {}", names[&argument], summary_text(&cursor.lookahead(argument))));
+                notes.add(
+                    NoteItem::Block(block),
+                    format!(
+                        "{}: {}",
+                        names[&argument],
+                        summary_text(&cursor.lookahead(argument))
+                    ),
+                );
             }
         }
         for &operation in context.block(block).operations() {
             cursor.move_to(operation);
             for &result in context.operation(operation).results() {
                 if has_register(result) {
-                    notes.add(NoteItem::Operation(operation), format!("{}: {}", names[&result], summary_text(&cursor.lookahead(result))));
+                    notes.add(
+                        NoteItem::Operation(operation),
+                        format!(
+                            "{}: {}",
+                            names[&result],
+                            summary_text(&cursor.lookahead(result))
+                        ),
+                    );
                 }
             }
         }
@@ -208,8 +265,14 @@ fn state_notes(context: &Context, function: &MIFunction) -> Notes {
         let info = &liveness[&block];
         let args = registers(&mut context.block(block).arguments().iter().copied());
         notes.add(NoteItem::Block(block), format!("args {args}").trim_end());
-        notes.add(NoteItem::Block(block), format!("in {}", registers(&mut info.live_in.iter())).trim_end());
-        notes.add(NoteItem::Block(block), format!("out {}", registers(&mut info.live_out.iter())).trim_end());
+        notes.add(
+            NoteItem::Block(block),
+            format!("in {}", registers(&mut info.live_in.iter())).trim_end(),
+        );
+        notes.add(
+            NoteItem::Block(block),
+            format!("out {}", registers(&mut info.live_out.iter())).trim_end(),
+        );
     }
     notes
 }

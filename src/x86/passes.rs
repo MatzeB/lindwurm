@@ -7,28 +7,40 @@ use crate::x86::instructions::{ControlFlow, JMP_1};
 /// Whether the block ends in a jump to a `blockaddress`: an indirect jump no jump table
 /// dispatches (Python `is_block_address_branch`).
 fn is_block_address_branch(context: &Context, block: BlockId) -> bool {
-    let Some(&terminator) = context.block(block).operations().last() else { return false };
-    let Some(opcode) = crate::mir::x86_instructions::instruction_of(context, context.operation(terminator).name)
+    let Some(&terminator) = context.block(block).operations().last() else {
+        return false;
+    };
+    let Some(opcode) =
+        crate::mir::x86_instructions::instruction_of(context, context.operation(terminator).name)
     else {
         return false;
     };
-    opcode.info().control_flow == ControlFlow::Indirect && context.block(block).properties.jump_table.is_none()
+    opcode.info().control_flow == ControlFlow::Indirect
+        && context.block(block).properties.jump_table.is_none()
 }
 
 /// Put a block on the edge `edge`, named for its ends; the label of a `blockaddress` goes along
 /// where the source jumps to one.
 fn split_edge(context: &mut Context, function: &MIFunction, edge: crate::ir::EdgeId) -> BlockId {
     let (source, target) = (context.edge(edge).source, context.edge(edge).dest);
-    let stem = format!("{}_{}", context.block(source).label, context.block(target).label);
+    let stem = format!(
+        "{}_{}",
+        context.block(source).label,
+        context.block(target).label
+    );
     let mut label = stem.clone();
     let mut counter = 0;
-    let taken: std::collections::HashSet<String> =
-        function.blocks(context).iter().map(|&b| context.block(b).label.clone()).collect();
+    let taken: std::collections::HashSet<String> = function
+        .blocks(context)
+        .iter()
+        .map(|&b| context.block(b).label.clone())
+        .collect();
     while taken.contains(&label) {
         label = format!("{stem}.{counter}");
         counter += 1;
     }
-    let moves_address = context.block(target).properties.block_address.is_some() && is_block_address_branch(context, source);
+    let moves_address = context.block(target).properties.block_address.is_some()
+        && is_block_address_branch(context, source);
     let block = context.split_edge(edge, label, BlockProperties::default());
     if moves_address {
         let address = context.block_properties_mut(target).block_address.take();
@@ -46,9 +58,13 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         blocks.push(split_edge(context, function, edge));
     }
     for block in function.blocks(context).to_vec() {
-        let Some(&terminator) = context.block(block).operations().last() else { continue };
-        let Some(opcode) = crate::mir::x86_instructions::instruction_of(context, context.operation(terminator).name)
-        else {
+        let Some(&terminator) = context.block(block).operations().last() else {
+            continue;
+        };
+        let Some(opcode) = crate::mir::x86_instructions::instruction_of(
+            context,
+            context.operation(terminator).name,
+        ) else {
             continue;
         };
         if opcode.info().control_flow == ControlFlow::Invoke {
@@ -59,7 +75,9 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         }
     }
     for block in blocks {
-        crate::x86::builder::MachineBuilder::new(JMP_1, block).build(context).expect("a jump");
+        crate::x86::builder::MachineBuilder::new(JMP_1, block)
+            .build(context)
+            .expect("a jump");
     }
 }
 
@@ -79,7 +97,10 @@ pub(crate) fn instruction_count(context: &Context, block: BlockId) -> usize {
         .operations()
         .iter()
         .filter(|&&o| {
-            context.operation(o).properties::<OperationProperties>().is_some()
+            context
+                .operation(o)
+                .properties::<OperationProperties>()
+                .is_some()
                 && !context.has_trait(o, &Trait::Unscheduled)
                 && !context.has_trait(o, &Trait::NoCode)
         })
@@ -95,7 +116,11 @@ pub(crate) fn shape(context: &Context, block: BlockId) -> Option<ControlFlow> {
 /// outgoing edges, so that copies need no SSA repair.
 pub(crate) fn self_contained(context: &Context, block: BlockId) -> bool {
     let values = context.block(block).arguments().iter().copied().chain(
-        context.block(block).operations().iter().flat_map(|&o| context.operation(o).results().iter().copied()),
+        context
+            .block(block)
+            .operations()
+            .iter()
+            .flat_map(|&o| context.operation(o).results().iter().copied()),
     );
     for value in values {
         for &use_ in context.value(value).uses() {
@@ -130,7 +155,13 @@ fn jump_predecessors(
         .iter()
         .map(|&e| {
             let edge = context.edge(e);
-            (edge.source, edge.operands().iter().map(|&o| context.operand(o).value).collect())
+            (
+                edge.source,
+                edge.operands()
+                    .iter()
+                    .map(|&o| context.operand(o).value)
+                    .collect(),
+            )
         })
         .collect();
     let mut seen = std::collections::HashSet::new();
@@ -146,11 +177,17 @@ fn jump_predecessors(
                 .collect();
             for &e in context.block(source).incoming() {
                 let edge = context.edge(e);
-                let passed: Vec<Option<ValueId>> = edge.operands().iter().map(|&o| context.operand(o).value).collect();
+                let passed: Vec<Option<ValueId>> = edge
+                    .operands()
+                    .iter()
+                    .map(|&o| context.operand(o).value)
+                    .collect();
                 let composed = values
                     .iter()
                     .map(|v| match v {
-                        Some(v) if context.value(*v).owner == ValueProducer::Block(source) => passed[context.value(*v).number],
+                        Some(v) if context.value(*v).owner == ValueProducer::Block(source) => {
+                            passed[context.value(*v).number]
+                        }
                         other => *other,
                     })
                     .collect();
@@ -158,10 +195,16 @@ fn jump_predecessors(
             }
             continue;
         }
-        if context.block(source).outgoing().len() != 1 || shape(context, source) != Some(ControlFlow::Jump) {
+        if context.block(source).outgoing().len() != 1
+            || shape(context, source) != Some(ControlFlow::Jump)
+        {
             continue;
         }
-        let terminator = *context.block(source).operations().last().expect("a terminator");
+        let terminator = *context
+            .block(source)
+            .operations()
+            .last()
+            .expect("a terminator");
         if !context.operation(terminator).results().is_empty() {
             continue;
         }
@@ -174,20 +217,36 @@ fn jump_predecessors(
 /// plain values.
 pub(crate) fn clonable(context: &Context, block: BlockId) -> bool {
     context.block(block).operations().iter().all(|&o| {
-        context.operation(o).properties::<OperationProperties>().is_some_and(|p| {
+        context
+            .operation(o)
+            .properties::<OperationProperties>()
+            .is_some_and(|p| {
                 // The operand lists of inline assembly and the programs of x87 expressions are
                 // objects the copy of properties does not know.
                 !p.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
                     && !opcode_of(context, o).is_some_and(|opcode| {
-                        opcode.info().properties().iter().any(|field| field.name == "program")
+                        opcode
+                            .info()
+                            .properties()
+                            .iter()
+                            .any(|field| field.name == "program")
                     })
             })
     })
 }
 
 /// Replace the jump ending `predecessor` with a copy of `block`.
-pub(crate) fn copy_into(context: &mut Context, block: BlockId, predecessor: BlockId, values: &[Option<ValueId>]) {
-    let jump = *context.block(predecessor).operations().last().expect("a jump");
+pub(crate) fn copy_into(
+    context: &mut Context,
+    block: BlockId,
+    predecessor: BlockId,
+    values: &[Option<ValueId>],
+) {
+    let jump = *context
+        .block(predecessor)
+        .operations()
+        .last()
+        .expect("a jump");
     for edge in context.block(predecessor).outgoing().to_vec() {
         context.remove_edge(edge);
     }
@@ -210,7 +269,11 @@ pub(crate) fn copy_into(context: &mut Context, block: BlockId, predecessor: Bloc
     let mut clones: Vec<OperationId> = Vec::new();
     let originals = context.block(block).operations().to_vec();
     for &operation in &originals {
-        let mut properties = context.operation(operation).properties::<OperationProperties>().expect("properties").clone();
+        let mut properties = context
+            .operation(operation)
+            .properties::<OperationProperties>()
+            .expect("properties")
+            .clone();
         properties.operand_constraints = Vec::new();
         let name = context.operation(operation).name;
         let clone = context.add_operation(predecessor, name, properties);
@@ -286,11 +349,21 @@ pub struct DuplicateOptions {
 /// register allocation only joins of values with several such predecessors, whose copies need no
 /// join copies. `limit` bounds the instructions of a copied block, terminator included.
 pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, limit: usize) {
-    let options = DuplicateOptions { min_predecessors: 2, with_arguments: true, calls: false, forward: HashMap::new() };
+    let options = DuplicateOptions {
+        min_predecessors: 2,
+        with_arguments: true,
+        calls: false,
+        forward: HashMap::new(),
+    };
     duplicate_return_blocks_with(context, function, limit, &options);
 }
 
-pub fn duplicate_return_blocks_with(context: &mut Context, function: &MIFunction, limit: usize, options: &DuplicateOptions) {
+pub fn duplicate_return_blocks_with(
+    context: &mut Context,
+    function: &MIFunction,
+    limit: usize,
+    options: &DuplicateOptions,
+) {
     if limit == 0 {
         return;
     }
@@ -313,7 +386,13 @@ pub fn duplicate_return_blocks_with(context: &mut Context, function: &MIFunction
             continue;
         }
         // Only a join of values: a block with arguments other than its state.
-        if options.with_arguments && context.block(block).arguments().iter().all(|&a| context.value(a).ty == Type::State) {
+        if options.with_arguments
+            && context
+                .block(block)
+                .arguments()
+                .iter()
+                .all(|&a| context.value(a).ty == Type::State)
+        {
             continue;
         }
         let predecessors = jump_predecessors(context, block, &options.forward);

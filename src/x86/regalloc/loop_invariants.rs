@@ -14,8 +14,8 @@
 //!   `rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId`.
 //!   The returned map is keyed by the new header argument.
 
-use super::support::{RegisterPressure, bounded_weight};
 use super::ordered::OrderedMap;
+use super::support::{RegisterPressure, bounded_weight};
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, LoopInfo, Member};
 use crate::ir::ssa_construction::SSAConstruct;
@@ -33,7 +33,11 @@ pub struct CarriedValue {
     pub loop_id: LoopId,
 }
 
-fn members(info: &LoopInfo<BlockId>, id: LoopId, cache: &mut HashMap<LoopId, HashSet<BlockId>>) -> HashSet<BlockId> {
+fn members(
+    info: &LoopInfo<BlockId>,
+    id: LoopId,
+    cache: &mut HashMap<LoopId, HashSet<BlockId>>,
+) -> HashSet<BlockId> {
     if let Some(found) = cache.get(&id) {
         return found.clone();
     }
@@ -84,8 +88,14 @@ fn fixed(cx: &Context, use_: OperandId) -> bool {
             matches!(cx.value(destination).ty, Type::Register(_))
         }
         OperandOwner::Operation(o) => {
-            let properties = cx.operation(o).properties::<OperationProperties>().expect("constraints");
-            matches!(properties.operand_constraints[operand.number], Some(Type::Register(_)))
+            let properties = cx
+                .operation(o)
+                .properties::<OperationProperties>()
+                .expect("constraints");
+            matches!(
+                properties.operand_constraints[operand.number],
+                Some(Type::Register(_))
+            )
         }
     }
 }
@@ -114,7 +124,10 @@ pub fn carry_loop_invariants(
     let mut order: HashMap<ValueId, usize> = HashMap::new();
     for &block in function.blocks(cx) {
         let values = cx.block(block).arguments().iter().copied().chain(
-            cx.block(block).operations().iter().flat_map(|&o| cx.operation(o).results().iter().copied()),
+            cx.block(block)
+                .operations()
+                .iter()
+                .flat_map(|&o| cx.operation(o).results().iter().copied()),
         );
         for value in values {
             let next = order.len();
@@ -129,7 +142,13 @@ pub fn carry_loop_invariants(
         let inner: Vec<LoopId> = loop_info.loops[id.0]
             .members
             .iter()
-            .filter_map(|m| if let Member::Loop(l) = m { Some(*l) } else { None })
+            .filter_map(|m| {
+                if let Member::Loop(l) = m {
+                    Some(*l)
+                } else {
+                    None
+                }
+            })
             .collect();
         pending.extend(inner.iter().rev().copied());
         if loop_info.loops[id.0].depth == 0 {
@@ -157,10 +176,16 @@ pub fn carry_loop_invariants(
         if bounded_weight(frequencies, header) <= entry_weight {
             continue;
         }
-        let live_through: Vec<ValueId> =
-            liveness[&header].live_in.iter().filter(|&v| is_register_value(cx, v)).collect();
+        let live_through: Vec<ValueId> = liveness[&header]
+            .live_in
+            .iter()
+            .filter(|&v| is_register_value(cx, v))
+            .collect();
         let calls = loop_members.iter().any(|&block| {
-            cx.block(block).operations().iter().any(|&o| cx.has_trait(o, &Trait::Clobbers))
+            cx.block(block)
+                .operations()
+                .iter()
+                .any(|&o| cx.has_trait(o, &Trait::Clobbers))
         });
         let mut candidates: Vec<(f64, usize, ValueId)> = Vec::new();
         for &value in &live_through {
@@ -188,11 +213,22 @@ pub fn carry_loop_invariants(
                 candidates.push((-weight, order[&value], value));
             }
         }
-        candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).expect("finite weights").then(a.1.cmp(&b.1)));
+        candidates.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .expect("finite weights")
+                .then(a.1.cmp(&b.1))
+        });
         for (bank_index, bank) in banks.iter().enumerate() {
-            let through: Vec<ValueId> =
-                live_through.iter().copied().filter(|&v| bank.domain(Some(&cx.value(v).ty)) != 0).collect();
-            let peak = loop_members.iter().map(|b| pressure.blocks[b][bank_index].count).max().expect("a block");
+            let through: Vec<ValueId> = live_through
+                .iter()
+                .copied()
+                .filter(|&v| bank.domain(Some(&cx.value(v).ty)) != 0)
+                .collect();
+            let peak = loop_members
+                .iter()
+                .map(|b| pressure.blocks[b][bank_index].count)
+                .max()
+                .expect("a block");
             let mut room = bank.registers.len() as i64 - (peak - through.len() as i64);
             room -= through.iter().filter(|v| outer.contains(v)).count() as i64;
             for &(_, _, value) in &candidates {
@@ -219,7 +255,15 @@ pub fn carry_loop_invariants(
     }
     let mut carried = OrderedMap::new();
     for (&value, loops) in by_value.iter() {
-        for (argument, carried_value) in split(cx, function, loop_info, value, loops, register_class, stand_in) {
+        for (argument, carried_value) in split(
+            cx,
+            function,
+            loop_info,
+            value,
+            loops,
+            register_class,
+            stand_in,
+        ) {
             carried.insert(argument, carried_value);
         }
     }
@@ -251,7 +295,9 @@ fn rebuild(
         cx.set_operand(u, Some(clone));
     }
     if cx.value(value).uses().is_empty() {
-        let ValueProducer::Operation(operation) = cx.value(value).owner else { panic!("a result") };
+        let ValueProducer::Operation(operation) = cx.value(value).owner else {
+            panic!("a result")
+        };
         cx.invalidate_operation(operation);
     }
 }
@@ -300,7 +346,9 @@ fn split(
     }
     let mut carried = Vec::new();
     for (id, argument) in arguments {
-        let ValueProducer::Block(header) = cx.value(argument).owner else { panic!("an argument") };
+        let ValueProducer::Block(header) = cx.value(argument).owner else {
+            panic!("an argument")
+        };
         let loop_members = members(loop_info, id, &mut HashMap::new());
         let mut entry: Option<ValueId> = None;
         for edge in cx.block(header).incoming().to_vec() {
@@ -312,7 +360,13 @@ fn split(
                 entry = Some(incoming);
             }
         }
-        carried.push((argument, CarriedValue { value: entry.expect("an entry value"), loop_id: id }));
+        carried.push((
+            argument,
+            CarriedValue {
+                value: entry.expect("an entry value"),
+                loop_id: id,
+            },
+        ));
     }
     carried
 }

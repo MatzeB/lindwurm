@@ -33,25 +33,54 @@ impl CondCode {
     /// The spelling in the text format (`$x.equal`) and the value, canonical names first;
     /// `carry` is an accepted alias of `below`.
     const NAMES: [(&'static str, u8); 34] = [
-        ("overflow", 0x0), ("below", 0x2), ("equal", 0x4), ("below_equal", 0x6), ("sign", 0x8),
-        ("parity", 0xA), ("less", 0xC), ("less_equal", 0xE), ("not_overflow", 0x1),
-        ("above_equal", 0x3), ("not_equal", 0x5), ("above", 0x7), ("not_sign", 0x9),
-        ("not_parity", 0xB), ("greater_equal", 0xD), ("greater", 0xF),
-        ("negated", 0x1), ("float", 0x10), ("float_parity", 0x20),
-        ("float_unordered_below", 0x12), ("float_unordered_below_equal", 0x16),
-        ("float_unordered_equal", 0x14), ("float_unordered", 0x1A), ("float_above_equal", 0x13),
-        ("float_above", 0x17), ("float_ordered_not_equal", 0x15), ("float_ordered", 0x1B),
-        ("float_below", 0x32), ("float_below_equal", 0x36), ("float_equal", 0x34),
-        ("float_unordered_above_equal", 0x33), ("float_unordered_above", 0x37),
-        ("float_not_equal", 0x35), ("carry", 0x2),
+        ("overflow", 0x0),
+        ("below", 0x2),
+        ("equal", 0x4),
+        ("below_equal", 0x6),
+        ("sign", 0x8),
+        ("parity", 0xA),
+        ("less", 0xC),
+        ("less_equal", 0xE),
+        ("not_overflow", 0x1),
+        ("above_equal", 0x3),
+        ("not_equal", 0x5),
+        ("above", 0x7),
+        ("not_sign", 0x9),
+        ("not_parity", 0xB),
+        ("greater_equal", 0xD),
+        ("greater", 0xF),
+        ("negated", 0x1),
+        ("float", 0x10),
+        ("float_parity", 0x20),
+        ("float_unordered_below", 0x12),
+        ("float_unordered_below_equal", 0x16),
+        ("float_unordered_equal", 0x14),
+        ("float_unordered", 0x1A),
+        ("float_above_equal", 0x13),
+        ("float_above", 0x17),
+        ("float_ordered_not_equal", 0x15),
+        ("float_ordered", 0x1B),
+        ("float_below", 0x32),
+        ("float_below_equal", 0x36),
+        ("float_equal", 0x34),
+        ("float_unordered_above_equal", 0x33),
+        ("float_unordered_above", 0x37),
+        ("float_not_equal", 0x35),
+        ("carry", 0x2),
     ];
 
     /// The canonical name; the first one listed for the value (as Python's Enum prints it).
     pub fn name(self) -> Option<&'static str> {
-        Self::NAMES.iter().find(|(_, v)| *v == self.0).map(|(n, _)| *n)
+        Self::NAMES
+            .iter()
+            .find(|(_, v)| *v == self.0)
+            .map(|(n, _)| *n)
     }
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, v)| Self(*v))
+        Self::NAMES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| Self(*v))
     }
     /// The condition that holds for swapped operands: `a < b` is `b > a` (not the negation).
     pub fn swapped(self) -> Option<Self> {
@@ -115,16 +144,31 @@ pub enum Relocation {
 
 impl Relocation {
     const NAMES: [(&'static str, Relocation); 12] = [
-        ("ABSOLUTE", Self::Absolute), ("RIPREL", Self::RipRel), ("GOTPCREL", Self::GotPcRel),
-        ("STACK_ADDRESS", Self::StackAddress), ("PLT", Self::Plt), ("TPOFF", Self::TpOff),
-        ("DTPOFF", Self::DtpOff), ("GOTTPOFF", Self::GotTpOff), ("TLSGD", Self::TlsGd),
-        ("TLSLD", Self::TlsLd), ("TLVP", Self::Tlvp), ("TLSDESC", Self::TlsDesc),
+        ("ABSOLUTE", Self::Absolute),
+        ("RIPREL", Self::RipRel),
+        ("GOTPCREL", Self::GotPcRel),
+        ("STACK_ADDRESS", Self::StackAddress),
+        ("PLT", Self::Plt),
+        ("TPOFF", Self::TpOff),
+        ("DTPOFF", Self::DtpOff),
+        ("GOTTPOFF", Self::GotTpOff),
+        ("TLSGD", Self::TlsGd),
+        ("TLSLD", Self::TlsLd),
+        ("TLVP", Self::Tlvp),
+        ("TLSDESC", Self::TlsDesc),
     ];
     pub fn name(self) -> &'static str {
-        Self::NAMES.iter().find(|(_, r)| *r == self).expect("every relocation is listed").0
+        Self::NAMES
+            .iter()
+            .find(|(_, r)| *r == self)
+            .expect("every relocation is listed")
+            .0
     }
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
+        Self::NAMES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, r)| *r)
     }
 }
 
@@ -176,7 +220,11 @@ pub struct ConstantAddress {
 
 impl ConstantAddress {
     pub fn offset(offset: i64) -> Self {
-        Self { offset, relocation: Relocation::Absolute, target: AddressTarget::None }
+        Self {
+            offset,
+            relocation: Relocation::Absolute,
+            target: AddressTarget::None,
+        }
     }
 }
 
@@ -194,7 +242,14 @@ pub struct AddressProps {
 
 impl AddressProps {
     pub fn new(kind: AddressKind) -> Self {
-        Self { kind, address: None, base: -1, index: -1, scale: 0, segment: None }
+        Self {
+            kind,
+            address: None,
+            base: -1,
+            index: -1,
+            scale: 0,
+            segment: None,
+        }
     }
 }
 
@@ -305,7 +360,10 @@ impl PropValue {
 
 /// The default properties of an instruction: one value per field of its layout.
 pub fn default_properties(layout: &[PropField]) -> Vec<PropValue> {
-    layout.iter().map(|field| PropValue::default_for(field.kind)).collect()
+    layout
+        .iter()
+        .map(|field| PropValue::default_for(field.kind))
+        .collect()
 }
 
 #[cfg(test)]
@@ -319,7 +377,9 @@ mod tests {
         assert_eq!(CondCode::from_name("carry"), Some(CondCode::BELOW));
         assert_eq!(CondCode::BELOW.name(), Some("below"));
         assert_eq!(CondCode::from_name("float_not_equal"), Some(CondCode(0x35)));
-        assert!(CondCode::NOT_EQUAL.is_negated() && CondCode::GREATER.hardware() == CondCode::GREATER);
+        assert!(
+            CondCode::NOT_EQUAL.is_negated() && CondCode::GREATER.hardware() == CondCode::GREATER
+        );
         assert_eq!(CondCode(0x34).hardware(), CondCode::EQUAL);
         assert!(CondCode(0x34).needs_parity());
     }
@@ -329,11 +389,19 @@ mod tests {
         let layout = MOV32mi.info().properties();
         assert_eq!(layout.len(), 2);
         let values = default_properties(layout);
-        assert!(values.iter().zip(layout).all(|(v, field)| v.fits(field.kind)));
+        assert!(
+            values
+                .iter()
+                .zip(layout)
+                .all(|(v, field)| v.fits(field.kind))
+        );
         assert!(MOV32ri.info().properties() == [PropField::new(PropKind::IntOrAddress, "src")]);
         assert_eq!(
             CALL64pcrel32.info().properties(),
-            [PropField::new(PropKind::ConstantAddress, "dst"), PropField::new(PropKind::Clobbers, "clobbers")]
+            [
+                PropField::new(PropKind::ConstantAddress, "dst"),
+                PropField::new(PropKind::Clobbers, "clobbers")
+            ]
         );
         assert_eq!(RET64.info().properties(), []);
     }

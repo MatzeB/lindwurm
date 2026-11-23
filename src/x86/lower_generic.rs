@@ -7,39 +7,53 @@
 //! a key.
 //!
 //! Ported so far: the generic GEP and pointer-addition rules.
-use crate::isel::generic_rewrite::{
-    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_fold_extension_chain, rule_freeze, rule_narrow_loaded_bits, rule_narrow_shifted_load, rule_sign_extend_in_register, rule_extend_load_for_its_users, rule_extend_through_add, rule_fold_negation, rule_fold_shifted_mask_scale, rule_narrow_masked_shift, rule_distribute_multiply, rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply, rule_fold_masked_extension, rule_narrow_extended_comparison,
-    rule_split_multiply, rule_double_fmul, rule_fold_constant_cast, rule_fold_constant_select, rule_gep,
-    rule_narrow_ptradd, rule_peel_ptradd_offset,
-};
-use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
-use crate::isel::lower_memops::memory_intrinsic;
 use super::features::{FeatureFMA, FeaturePOPCNT, FeatureSSE41};
 use super::policy::X86Policy;
-use crate::isel::expand::{
-    expand_abs_difference, expand_byte_funnel_shift, expand_fmuladd, expand_integer_intrinsic, expand_minmax,
-    expand_deposit_extract, expand_is_fpclass, expand_odd_bitreverse, expand_three_way_compare,
-};
-use crate::isel::constant_expr::{operand_const, parse_constant_expr};
-use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
-use crate::isel::rewrite::builder::{self, Arg, Const, as_value, replace_call, replace_pure};
-use crate::mir::generic::GenericProps;
-use num_bigint::BigInt;
-use crate::mir::DataValue;
-use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
-use crate::mir::x86_ops::X86Op;
+use crate::isel::constant_expr::{operand_const, parse_constant_expr};
+use crate::isel::expand::{
+    expand_abs_difference, expand_byte_funnel_shift, expand_deposit_extract, expand_fmuladd,
+    expand_integer_intrinsic, expand_is_fpclass, expand_minmax, expand_odd_bitreverse,
+    expand_three_way_compare,
+};
+use crate::isel::generic_rewrite::{
+    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_distribute_multiply,
+    rule_double_fmul, rule_extend_load_for_its_users, rule_extend_through_add,
+    rule_fold_constant_cast, rule_fold_constant_select, rule_fold_extension_chain,
+    rule_fold_masked_extension, rule_fold_negation, rule_fold_shifted_mask_scale, rule_freeze,
+    rule_gep, rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply,
+    rule_narrow_extended_comparison, rule_narrow_loaded_bits, rule_narrow_masked_shift,
+    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset,
+    rule_sign_extend_in_register, rule_split_multiply,
+};
+use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
+use crate::isel::lower_memops::memory_intrinsic;
+use crate::isel::rewrite::builder::{self, Arg, Const, as_value, replace_call, replace_pure};
+use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
+use crate::isel::rewrite::{RewriteRule, matchers};
+use crate::mir::DataValue;
 use crate::mir::generic::Fields;
+use crate::mir::generic::GenericProps;
+use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Module};
+use num_bigint::BigInt;
 
 /// `llvm.memcpy`, `llvm.memmove` and `llvm.memset` as calls of the C library's functions.
 fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
         return false;
     }
     // Nonvolatile address-space-zero routines with lengths of at most 64 bits.
-    let Some(routine) = memory_intrinsic(cx, operation, 64, false).expect("a memory intrinsic") else {
-        panic!("Unsupported memory intrinsic {}", cx.callee_name(operation).unwrap_or_default());
+    let Some(routine) = memory_intrinsic(cx, operation, 64, false).expect("a memory intrinsic")
+    else {
+        panic!(
+            "Unsupported memory intrinsic {}",
+            cx.callee_name(operation).unwrap_or_default()
+        );
     };
     let arguments = cx.call_arguments(operation);
     let LlvmType::Integer(length_bits) = cx.value_type(arguments[2]) else {
@@ -49,11 +63,23 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
     let (size_type, int_type) = (LlvmType::Integer(64), LlvmType::Integer(32));
     let (destination, mut source, mut length) = (arguments[0], arguments[1], arguments[2]);
     if routine == "memset" {
-        let zext = cx.build(GenericOp::Zext).before(operation).ty(&int_type).operand(source).emit().expect("a zext");
+        let zext = cx
+            .build(GenericOp::Zext)
+            .before(operation)
+            .ty(&int_type)
+            .operand(source)
+            .emit()
+            .expect("a zext");
         source = cx.result(zext);
     }
     if length_bits < 64 {
-        let zext = cx.build(GenericOp::Zext).before(operation).ty(&size_type).operand(length).emit().expect("a zext");
+        let zext = cx
+            .build(GenericOp::Zext)
+            .before(operation)
+            .ty(&size_type)
+            .operand(length)
+            .emit()
+            .expect("a zext");
         length = cx.result(zext);
     }
     let function_type = LlvmType::Function {
@@ -66,9 +92,17 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
         .build(GenericOp::Call)
         .before(operation)
         .ty(&pointer)
-        .operand(Arg::Const(Const::Global(pointer.clone(), routine.to_string())))
+        .operand(Arg::Const(Const::Global(
+            pointer.clone(),
+            routine.to_string(),
+        )))
         .operands([destination, source, length])
-        .fields(Fields::new().function_type(&function_type).num_arguments(3).runtime_call(true))
+        .fields(
+            Fields::new()
+                .function_type(&function_type)
+                .num_arguments(3)
+                .runtime_call(true),
+        )
         .emit()
         .expect("a call");
     replace_call(cx.context, operation, call);
@@ -76,8 +110,11 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
 }
 
 fn rule_lower_memory_call() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_memory_call(cx, op))
-        .on_callee_prefixes(&["llvm.memcpy.", "llvm.memmove.", "llvm.memset."])
+    RewriteRule::new(|cx, op| lower_memory_call(cx, op)).on_callee_prefixes(&[
+        "llvm.memcpy.",
+        "llvm.memmove.",
+        "llvm.memset.",
+    ])
 }
 
 /// The text of the constant a `g.constant` holds.
@@ -112,7 +149,15 @@ fn vector_lanes(ty: &LlvmType, count: usize, element: &LlvmType, text: &str) -> 
     if parts.len() != count {
         return None;
     }
-    parts.iter().map(|part| operand_const(element, part.trim().strip_prefix(&element.mir_text())?.trim())).collect()
+    parts
+        .iter()
+        .map(|part| {
+            operand_const(
+                element,
+                part.trim().strip_prefix(&element.mir_text())?.trim(),
+            )
+        })
+        .collect()
 }
 
 /// The lanes of a `getelementptr` of vectors: the scalar `getelementptr` of each lane's operands,
@@ -127,26 +172,51 @@ pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Con
             match operand_type {
                 LlvmType::Vector { element: inner, .. } if value.starts_with("getelementptr") => {
                     // A vector GEP as operand: the lane of its lanes.
-                    let nested = gep_lanes(count, inner, &format!("{} {value}", operand_type.mir_text()))?;
-                    let Const::Text(_, text) = nested.get(lane)? else { return None };
+                    let nested = gep_lanes(
+                        count,
+                        inner,
+                        &format!("{} {value}", operand_type.mir_text()),
+                    )?;
+                    let Const::Text(_, text) = nested.get(lane)? else {
+                        return None;
+                    };
                     operands.push(format!("{} {text}", inner.mir_text()));
                 }
                 LlvmType::Vector { element: inner, .. } if value == "zeroinitializer" => {
-                    operands.push(format!("{} {}", inner.mir_text(), if matches!(**inner, LlvmType::Pointer { .. }) { "null" } else { "0" }));
+                    operands.push(format!(
+                        "{} {}",
+                        inner.mir_text(),
+                        if matches!(**inner, LlvmType::Pointer { .. }) {
+                            "null"
+                        } else {
+                            "0"
+                        }
+                    ));
                 }
                 LlvmType::Vector { element: inner, .. } => {
                     let items = value.strip_prefix('<')?.strip_suffix('>')?;
-                    let item = crate::isel::constant_expr::split_top_level(items).get(lane)?.trim().to_string();
+                    let item = crate::isel::constant_expr::split_top_level(items)
+                        .get(lane)?
+                        .trim()
+                        .to_string();
                     let item = item.strip_prefix(&inner.mir_text())?.trim().to_string();
                     operands.push(format!("{} {item}", inner.mir_text()));
                 }
                 other => operands.push(format!("{} {value}", other.mir_text())),
             }
         }
-        let flags = if expr.flags.is_empty() { String::new() } else { format!("{} ", expr.flags.join(" ")) };
+        let flags = if expr.flags.is_empty() {
+            String::new()
+        } else {
+            format!("{} ", expr.flags.join(" "))
+        };
         lanes.push(Const::Text(
             element.clone(),
-            format!("getelementptr {flags}({}, {})", source.mir_text(), operands.join(", ")),
+            format!(
+                "getelementptr {flags}({}, {})",
+                source.mir_text(),
+                operands.join(", ")
+            ),
         ));
     }
     Some(lanes)
@@ -162,7 +232,9 @@ fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec
                 .map(|t| match t {
                     LlvmType::Integer(_) => Const::Int(t.clone(), BigInt::from(0)),
                     LlvmType::Pointer { .. } => Const::Null(t.clone()),
-                    LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => Const::Float(t.clone(), "0x0p+0".to_string()),
+                    LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => {
+                        Const::Float(t.clone(), "0x0p+0".to_string())
+                    }
                     _ => Const::Text(t.clone(), "zeroinitializer".to_string()),
                 })
                 .collect(),
@@ -197,7 +269,15 @@ fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec
 }
 
 fn flag_bits(flags: &[String]) -> u32 {
-    (if flags.iter().any(|f| f == "nsw") { 1 } else { 0 }) | (if flags.iter().any(|f| f == "nuw") { 2 } else { 0 })
+    (if flags.iter().any(|f| f == "nsw") {
+        1
+    } else {
+        0
+    }) | (if flags.iter().any(|f| f == "nuw") {
+        2
+    } else {
+        0
+    })
 }
 
 /// Expand a scalar constant expression into the operation computing it: casts, `add`, `sub`,
@@ -210,12 +290,19 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(text) = constant_text(cx.context, value) else {
         return false;
     };
-    if let LlvmType::Vector { count, scalable: false, element } = &ty {
+    if let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = &ty
+    {
         // The lanes of a vector of pointers are scalar constants like any other.
         if !matches!(**element, LlvmType::Pointer { .. }) {
             return false;
         }
-        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text).or_else(|| gep_lanes(*count as usize, element, &text)) else {
+        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text)
+            .or_else(|| gep_lanes(*count as usize, element, &text))
+        else {
             return false;
         };
         let mut result = Arg::Const(Const::Undef(ty.clone()));
@@ -227,7 +314,10 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
                 .ty(&ty)
                 .operand(result)
                 .operand(Arg::Const(lane))
-                .operand(Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(index))))
+                .operand(Arg::Const(Const::Int(
+                    LlvmType::Integer(32),
+                    BigInt::from(index),
+                )))
                 .emit()
                 .expect("insert_element");
             result = Arg::Op(insert);
@@ -238,7 +328,10 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     if matches!(ty, LlvmType::Vector { .. }) {
         return false;
     }
-    if let LlvmType::Struct { fields, packed: false } = &ty
+    if let LlvmType::Struct {
+        fields,
+        packed: false,
+    } = &ty
         && let Some(elements) = struct_elements(&ty, fields, &text)
     {
         let mut result = Arg::Const(Const::Undef(ty.clone()));
@@ -261,7 +354,11 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(expr) = parse_constant_expr(&text) else {
         return false;
     };
-    let operands: Option<Vec<Const>> = expr.operands.iter().map(|(t, v)| operand_const(t, v)).collect();
+    let operands: Option<Vec<Const>> = expr
+        .operands
+        .iter()
+        .map(|(t, v)| operand_const(t, v))
+        .collect();
     let Some(operands) = operands else {
         return false;
     };
@@ -321,7 +418,13 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             .before(operation)
             .ty(&ty)
             .operands(operands.into_iter().map(Arg::Const))
-            .fields(Fields::new().source_element_type(&source).inbounds(has("inbounds")).nusw(has("nusw")).nuw(has("nuw")))
+            .fields(
+                Fields::new()
+                    .source_element_type(&source)
+                    .inbounds(has("inbounds"))
+                    .nusw(has("nusw"))
+                    .nuw(has("nuw")),
+            )
             .emit()
             .expect("a gep");
         replace_pure(cx.context, operation, &Arg::Op(gep));
@@ -344,11 +447,22 @@ fn rule_lower_constant() -> RewriteRule<GenericExtra> {
 }
 
 /// A scalar intrinsic expansion: the value that replaces the call, or none.
-type Expansion = fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> Result<Option<crate::ir::ValueId>, String>;
+type Expansion = fn(
+    &mut RewriteContext<'_, GenericExtra>,
+    OperationId,
+) -> Result<Option<crate::ir::ValueId>, String>;
 
 /// An intrinsic `expand` replaces with ordinary operations, if it does.
-fn expand_intrinsic(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, expand: Expansion) -> bool {
-    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+fn expand_intrinsic(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    expand: Expansion,
+) -> bool {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
         return false;
     }
     let Some(replacement) = expand(cx, operation).expect("a valid intrinsic") else {
@@ -358,12 +472,18 @@ fn expand_intrinsic(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
     true
 }
 
-fn expansion_rule(expand: Expansion) -> impl Fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> bool {
+fn expansion_rule(
+    expand: Expansion,
+) -> impl Fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> bool {
     move |cx, op| expand_intrinsic(cx, op, expand)
 }
 
 fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
         return false;
     }
     let result = cx.result(operation);
@@ -374,7 +494,13 @@ fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
         // These intrinsics are pure. Remove their conservative call state so a saturating pack
         // can cover an otherwise unsupported clamp without selection visiting its unused
         // intermediate calls.
-        if cx.context.operation(operation).results().iter().any(|&r| cx.context.value(r).ty == crate::mir::Type::State) {
+        if cx
+            .context
+            .operation(operation)
+            .results()
+            .iter()
+            .any(|&r| cx.context.value(r).ty == crate::mir::Type::State)
+        {
             let inputs = matchers::data_inputs(cx.context, operation);
             let replacement = cx
                 .build(GenericOp::BuiltinCall)
@@ -397,9 +523,21 @@ fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
     expand_intrinsic(cx, operation, expand_minmax)
 }
 
-fn lower_ctpop(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, popcnt: bool) -> bool {
+fn lower_ctpop(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    popcnt: bool,
+) -> bool {
     let name = cx.callee_name(operation).unwrap_or_default();
-    if popcnt && ["llvm.ctpop.i8", "llvm.ctpop.i16", "llvm.ctpop.i32", "llvm.ctpop.i64"].contains(&name.as_str()) {
+    if popcnt
+        && [
+            "llvm.ctpop.i8",
+            "llvm.ctpop.i16",
+            "llvm.ctpop.i32",
+            "llvm.ctpop.i64",
+        ]
+        .contains(&name.as_str())
+    {
         // `popcnt`.
         return false;
     }
@@ -407,28 +545,55 @@ fn lower_ctpop(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId
 }
 
 /// `llvm.fmuladd` as a product and a sum where no FMA3 instruction computes it.
-fn lower_fmuladd(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, fma: bool) -> bool {
+fn lower_fmuladd(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    fma: bool,
+) -> bool {
     let view = matchers::call_view(cx.context, operation).expect("a call");
     let bundles = !view.bundles.is_empty();
     let is_x87 = matches!(view.function_type, crate::mir::Type::Llvm(t) if t.contains("x86_fp80"));
     if bundles || (!is_x87 && fma) {
         return false;
     }
-    let replacement = expand_fmuladd(cx, operation).expect("a valid fmuladd").expect("an fmuladd");
+    let replacement = expand_fmuladd(cx, operation)
+        .expect("a valid fmuladd")
+        .expect("an fmuladd");
     replace_pure(cx.context, operation, &Arg::Value(replacement));
     true
 }
 
 const LIBM: [&str; 15] = [
-    "ceil", "cos", "exp", "exp2", "floor", "log", "log10", "log2", "nearbyint", "pow", "rint", "round", "sin", "tan",
+    "ceil",
+    "cos",
+    "exp",
+    "exp2",
+    "floor",
+    "log",
+    "log10",
+    "log2",
+    "nearbyint",
+    "pow",
+    "rint",
+    "round",
+    "sin",
+    "tan",
     "trunc",
 ];
 const ROUNDING: [&str; 6] = ["roundeven", "floor", "ceil", "trunc", "rint", "nearbyint"];
 
 /// A scalar floating-point intrinsic as a call of the C library's function, except the roundings
 /// SSE4.1 selects and the `fma` FMA3 does.
-fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, policy: &X86Policy) -> bool {
-    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+fn lower_libm_call(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    policy: &X86Policy,
+) -> bool {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
         return false;
     }
     let name = cx.callee_name(operation).unwrap_or_default();
@@ -441,7 +606,9 @@ fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
         return false;
     }
     let is_fma = parts[1] == "fma";
-    if !(LIBM.contains(&parts[1]) || ROUNDING.contains(&parts[1]) || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
+    if !(LIBM.contains(&parts[1])
+        || ROUNDING.contains(&parts[1])
+        || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
         || !["f32", "f64", "f80"].contains(&parts[2])
     {
         return false;
@@ -453,8 +620,17 @@ fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     };
     let arguments = cx.call_arguments(operation);
     let result = cx.value_type(cx.result(operation));
-    let expected = if is_fma { 3 } else if parts[1] == "pow" { 2 } else { 1 };
-    if result != ty || arguments.len() != expected || arguments.iter().any(|&a| cx.value_type(a) != ty) {
+    let expected = if is_fma {
+        3
+    } else if parts[1] == "pow" {
+        2
+    } else {
+        1
+    };
+    if result != ty
+        || arguments.len() != expected
+        || arguments.iter().any(|&a| cx.value_type(a) != ty)
+    {
         panic!("Invalid floating-point intrinsic {name}");
     }
     let suffix = match ty {
@@ -473,9 +649,17 @@ fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
         .build(GenericOp::Call)
         .before(operation)
         .ty(&ty)
-        .operand(Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, function)))
+        .operand(Arg::Const(Const::Global(
+            LlvmType::Pointer { address_space: 0 },
+            function,
+        )))
         .operands(arguments.iter().copied())
-        .fields(Fields::new().function_type(&function_type).num_arguments(arguments.len()).runtime_call(true))
+        .fields(
+            Fields::new()
+                .function_type(&function_type)
+                .num_arguments(arguments.len())
+                .runtime_call(true),
+        )
         .emit()
         .expect("a call");
     replace_call(cx.context, operation, call);
@@ -498,7 +682,10 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     use crate::mir::x86_ops::X86Op;
     let opcode = GenericOp::from_id(cx.context.opcode(operation));
     if opcode == Some(GenericOp::BuiltinCall)
-        && !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty()
+        && !matchers::call_view(cx.context, operation)
+            .expect("a call")
+            .bundles
+            .is_empty()
     {
         return false;
     }
@@ -517,11 +704,15 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     let name = cx.callee_name(operation);
     let sign_bit = |ty: &LlvmType| BigInt::from(1) << if *ty == LlvmType::Float { 31 } else { 63 };
     let result = if opcode == Some(GenericOp::Fneg) && is_float_or_double(&ty) {
-        let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        let operand =
+            matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
         cx.build_x86(X86Op::FloatNeg)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(operand), Arg::Const(float_const(&ty, sign_bit(&ty)))])
+            .operands([
+                Arg::Value(operand),
+                Arg::Const(float_const(&ty, sign_bit(&ty))),
+            ])
             .emit()
             .expect("an x86 operation")
     } else if matches!(name.as_deref(), Some("llvm.fabs.f32" | "llvm.fabs.f64")) {
@@ -532,12 +723,21 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         cx.build_x86(X86Op::FloatAbs)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(arguments[0]), Arg::Const(float_const(&ty, sign_bit(&ty) - 1))])
+            .operands([
+                Arg::Value(arguments[0]),
+                Arg::Const(float_const(&ty, sign_bit(&ty) - 1)),
+            ])
             .emit()
             .expect("an x86 operation")
-    } else if matches!(name.as_deref(), Some("llvm.copysign.f32" | "llvm.copysign.f64")) {
+    } else if matches!(
+        name.as_deref(),
+        Some("llvm.copysign.f32" | "llvm.copysign.f64")
+    ) {
         let arguments = cx.call_arguments(operation);
-        if !is_float_or_double(&ty) || arguments.len() != 2 || arguments.iter().any(|&a| cx.value_type(a) != ty) {
+        if !is_float_or_double(&ty)
+            || arguments.len() != 2
+            || arguments.iter().any(|&a| cx.value_type(a) != ty)
+        {
             panic!("Invalid floating-point copysign");
         }
         let sign = sign_bit(&ty);
@@ -545,7 +745,10 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             .build_x86(X86Op::FloatAbs)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(arguments[0]), Arg::Const(float_const(&ty, sign.clone() - 1))])
+            .operands([
+                Arg::Value(arguments[0]),
+                Arg::Const(float_const(&ty, sign.clone() - 1)),
+            ])
             .emit()
             .expect("an x86 operation");
         let sign_bit_value = cx
@@ -568,7 +771,8 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             cx.context.operation(operation).operands()[0],
         )))
     {
-        let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        let operand =
+            matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
         let source_type = cx.value_type(operand);
         let bits: BigInt = if source_type == LlvmType::Float {
             1593835520u64.into()
@@ -578,7 +782,10 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         cx.build_x86(X86Op::FpToUi64)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(operand), Arg::Const(float_const(&source_type, bits))])
+            .operands([
+                Arg::Value(operand),
+                Arg::Const(float_const(&source_type, bits)),
+            ])
             .emit()
             .expect("an x86 operation")
     } else {
@@ -591,7 +798,12 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
 fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_float_helpers(cx, op))
         .on_operations(&[GenericOp::Fneg, GenericOp::Fptoui])
-        .on_callees(&["llvm.fabs.f32", "llvm.fabs.f64", "llvm.copysign.f32", "llvm.copysign.f64"])
+        .on_callees(&[
+            "llvm.fabs.f32",
+            "llvm.fabs.f64",
+            "llvm.copysign.f32",
+            "llvm.copysign.f64",
+        ])
 }
 
 /// A call of a runtime library function made in front of `anchor`; the caller gives it its state.
@@ -612,9 +824,17 @@ fn emit_runtime_call(
     let mut build = cx
         .build(GenericOp::Call)
         .before(anchor)
-        .operand(Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string())))
+        .operand(Arg::Const(Const::Global(
+            LlvmType::Pointer { address_space: 0 },
+            name.to_string(),
+        )))
         .operands(arguments.iter().copied())
-        .fields(Fields::new().function_type(&function_type).num_arguments(arguments.len()).runtime_call(true));
+        .fields(
+            Fields::new()
+                .function_type(&function_type)
+                .num_arguments(arguments.len())
+                .runtime_call(true),
+        );
     if *ty != LlvmType::Void {
         build = build.ty(ty);
     }
@@ -638,10 +858,21 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
         .expect("an extract");
     let exception = cx.result(exception);
     let input = crate::mir::state::input_state(cx.context, operation);
-    let call = emit_runtime_call(cx, operation, "_Unwind_Resume", &LlvmType::Void, &[exception], Some(input));
+    let call = emit_runtime_call(
+        cx,
+        operation,
+        "_Unwind_Resume",
+        &LlvmType::Void,
+        &[exception],
+        Some(input),
+    );
     let state = *cx.context.operation(call).results().last().unwrap();
     // A fresh terminator rather than the parsed one, whose operand constraints no longer fit.
-    cx.build(GenericOp::Unreachable).before(operation).operand(state).emit().expect("an unreachable");
+    cx.build(GenericOp::Unreachable)
+        .before(operation)
+        .operand(state)
+        .emit()
+        .expect("an unreachable");
     cx.context.invalidate_operation(operation);
     true
 }
@@ -706,12 +937,24 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
         {
             return false;
         }
-        let suffix = if float_type == LlvmType::Float { "sf" } else { "df" };
+        let suffix = if float_type == LlvmType::Float {
+            "sf"
+        } else {
+            "df"
+        };
         if to_float {
-            let prefix = if name == GenericOp::Sitofp { "float" } else { "floatun" };
+            let prefix = if name == GenericOp::Sitofp {
+                "float"
+            } else {
+                "floatun"
+            };
             format!("__{prefix}ti{suffix}")
         } else {
-            let prefix = if name == GenericOp::Fptosi { "fix" } else { "fixuns" };
+            let prefix = if name == GenericOp::Fptosi {
+                "fix"
+            } else {
+                "fixuns"
+            };
             format!("__{prefix}{suffix}ti")
         }
     };
@@ -746,7 +989,11 @@ fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
 /// that read it.
 fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let double = cx.callee_name(operation).as_deref() == Some("llvm.modf.f64");
-    let ty = if double { LlvmType::Double } else { LlvmType::Float };
+    let ty = if double {
+        LlvmType::Double
+    } else {
+        LlvmType::Float
+    };
     let argument = cx.call_arguments(operation)[0];
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let pointer = LlvmType::Pointer { address_space: 0 };
@@ -757,7 +1004,10 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         .at_end(entry)
         .fresh()
         .ty(&pointer)
-        .operand(Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(1))))
+        .operand(Arg::Const(Const::Int(
+            LlvmType::Integer(32),
+            BigInt::from(1),
+        )))
         .fields(fields)
         .emit()
         .expect("an alloca");
@@ -765,7 +1015,14 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let slot_value = cx.result(slot);
     let input = crate::mir::state::input_state(cx.context, operation);
     let name = if double { "modf" } else { "modff" };
-    let call = emit_runtime_call(cx, operation, name, &ty, &[argument, slot_value], Some(input));
+    let call = emit_runtime_call(
+        cx,
+        operation,
+        name,
+        &ty,
+        &[argument, slot_value],
+        Some(input),
+    );
     let call_value = cx.result(call);
     let state = *cx.context.operation(call).results().last().unwrap();
     let load = cx
@@ -804,7 +1061,11 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let pair_value = cx.result(pair);
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
-        let replacement = if cx.context.value(result).ty == crate::mir::Type::State { after } else { pair_value };
+        let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
+            after
+        } else {
+            pair_value
+        };
         cx.context.replace_uses_with(result, Some(replacement));
     }
     cx.context.invalidate_operation(operation);
@@ -816,9 +1077,17 @@ fn rule_lower_modf() -> RewriteRule<GenericExtra> {
 }
 
 /// With BMI2 the 8 to 64 bit forms stay for `pdep`/`pext`; the rest expand.
-fn lower_deposit_extract(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, bmi2: bool) -> bool {
-    let name = matchers::builtin_record(cx.context, operation).map(|r| r.callee_name.clone()).unwrap_or_default();
-    if bmi2 && let LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) = cx.value_type(cx.result(operation)) {
+fn lower_deposit_extract(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    bmi2: bool,
+) -> bool {
+    let name = matchers::builtin_record(cx.context, operation)
+        .map(|r| r.callee_name.clone())
+        .unwrap_or_default();
+    if bmi2
+        && let LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) = cx.value_type(cx.result(operation))
+    {
         if name.ends_with(&format!(".i{bits}")) {
             return false;
         }
@@ -829,7 +1098,11 @@ fn lower_deposit_extract(cx: &mut RewriteContext<'_, GenericExtra>, operation: O
 /// The largest value below one half, by lane width: added with the sign of the argument before
 /// truncating, it rounds halfway cases away from zero and nothing else up.
 fn below_half(bits: u32) -> u64 {
-    if bits == 32 { 0x3EFF_FFFF } else { 0x3FDF_FFFF_FFFF_FFFF }
+    if bits == 32 {
+        0x3EFF_FFFF
+    } else {
+        0x3FDF_FFFF_FFFF_FFFF
+    }
 }
 
 /// Expand a call to `llvm.round`. Float or double, or vectors of them, follow LLVM's x86
@@ -837,23 +1110,37 @@ fn below_half(bits: u32) -> u64 {
 /// `llvm.trunc`, `roundsd`/`roundpd` with immediate 11. Scalars take the sign through
 /// `FloatSign`/`FloatOr` in an XMM register; vectors through integer `and`/`or`, which vector
 /// legalization keeps packed.
-pub fn expand_round<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, sse41: bool) -> bool {
-    if !sse41 || !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+pub fn expand_round<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    sse41: bool,
+) -> bool {
+    if !sse41
+        || !matchers::call_view(cx.context, operation)
+            .expect("a call")
+            .bundles
+            .is_empty()
+    {
         return false;
     }
-    let Some(name) = cx.callee_name(operation) else { return false };
+    let Some(name) = cx.callee_name(operation) else {
+        return false;
+    };
     let parts: Vec<&str> = name.split('.').collect();
     if parts.len() != 3 || parts[..2] != ["llvm", "round"] {
         return false;
     }
-    let function_type = match matchers::call_view(cx.context, operation).and_then(|v| match v.function_type {
-        crate::mir::Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
-        _ => None,
-    }) {
-        Some(ty) => ty,
-        None => return false,
+    let function_type =
+        match matchers::call_view(cx.context, operation).and_then(|v| match v.function_type {
+            crate::mir::Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
+            _ => None,
+        }) {
+            Some(ty) => ty,
+            None => return false,
+        };
+    let LlvmType::Function { result, .. } = &function_type else {
+        return false;
     };
-    let LlvmType::Function { result, .. } = &function_type else { return false };
     let ty = (**result).clone();
     let element = ty.scalar().clone();
     let arguments = cx.call_arguments(operation);
@@ -863,24 +1150,72 @@ pub fn expand_round<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, s
     let x = arguments[0];
     let bits: u32 = if element == LlvmType::Float { 32 } else { 64 };
     let sign = BigInt::from(1) << (bits - 1);
-    let offset = if let LlvmType::Vector { count, scalable, .. } = &ty {
-        let integer = LlvmType::Vector { count: *count, scalable: *scalable, element: Box::new(LlvmType::Integer(bits)) };
+    let offset = if let LlvmType::Vector {
+        count, scalable, ..
+    } = &ty
+    {
+        let integer = LlvmType::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(LlvmType::Integer(bits)),
+        };
         let splat_of = |cx: &mut RewriteContext<'_, X>, value: BigInt| {
-            let signed = if value.clone() >> (bits - 1) == BigInt::from(1) { value - (BigInt::from(1) << bits) } else { value };
-            let LlvmType::Vector { count, .. } = &integer else { unreachable!() };
+            let signed = if value.clone() >> (bits - 1) == BigInt::from(1) {
+                value - (BigInt::from(1) << bits)
+            } else {
+                value
+            };
+            let LlvmType::Vector { count, .. } = &integer else {
+                unreachable!()
+            };
             let lanes: Vec<String> = (0..*count).map(|_| format!("i{bits} {signed}")).collect();
             let block = cx.block_of(operation);
-            as_value(cx.context, block, &Arg::Const(Const::Text(integer.clone(), format!("<{}>", lanes.join(", ")))))
+            as_value(
+                cx.context,
+                block,
+                &Arg::Const(Const::Text(
+                    integer.clone(),
+                    format!("<{}>", lanes.join(", ")),
+                )),
+            )
         };
-        let pattern = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&integer).operand(x).emit().expect("bitcast");
+        let pattern = cx
+            .build(GenericOp::Bitcast)
+            .before(operation)
+            .fresh()
+            .ty(&integer)
+            .operand(x)
+            .emit()
+            .expect("bitcast");
         let pattern = cx.result(pattern);
         let sign_mask = splat_of(cx, sign);
-        let sign_bits = cx.build(GenericOp::And).before(operation).fresh().ty(&integer).operands([pattern, sign_mask]).emit().expect("and");
+        let sign_bits = cx
+            .build(GenericOp::And)
+            .before(operation)
+            .fresh()
+            .ty(&integer)
+            .operands([pattern, sign_mask])
+            .emit()
+            .expect("and");
         let sign_bits = cx.result(sign_bits);
         let half_mask = splat_of(cx, BigInt::from(below_half(bits)));
-        let offset_bits = cx.build(GenericOp::Or).before(operation).fresh().ty(&integer).operands([sign_bits, half_mask]).emit().expect("or");
+        let offset_bits = cx
+            .build(GenericOp::Or)
+            .before(operation)
+            .fresh()
+            .ty(&integer)
+            .operands([sign_bits, half_mask])
+            .emit()
+            .expect("or");
         let offset_bits = cx.result(offset_bits);
-        let offset = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&ty).operand(offset_bits).emit().expect("bitcast");
+        let offset = cx
+            .build(GenericOp::Bitcast)
+            .before(operation)
+            .fresh()
+            .ty(&ty)
+            .operand(offset_bits)
+            .emit()
+            .expect("bitcast");
         cx.result(offset)
     } else {
         let sign_bit = cx
@@ -894,16 +1229,28 @@ pub fn expand_round<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, s
             .build_x86(X86Op::FloatOr)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Op(sign_bit), Arg::Const(float_const(&ty, BigInt::from(below_half(bits))))])
+            .operands([
+                Arg::Op(sign_bit),
+                Arg::Const(float_const(&ty, BigInt::from(below_half(bits)))),
+            ])
             .emit()
             .expect("an x86 operation");
         cx.result(offset)
     };
-    let total = cx.build(GenericOp::Fadd).before(operation).fresh().ty(&ty).operands([x, offset]).emit().expect("fadd");
+    let total = cx
+        .build(GenericOp::Fadd)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operands([x, offset])
+        .emit()
+        .expect("fadd");
     let total = cx.result(total);
     let target = format!("llvm.trunc.{}", parts[2]);
     cx.declare_function(&target, &function_type);
-    if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(operation)
+    if let Some(props) = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(operation)
         && let GenericProps::BuiltinCall(call) = &mut props.generic
     {
         call.callee_name = target;
@@ -913,8 +1260,7 @@ pub fn expand_round<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, s
 }
 
 fn rule_expand_round(sse41: bool) -> RewriteRule<GenericExtra> {
-    RewriteRule::new(move |cx, op| expand_round(cx, op, sse41))
-        .on_callee_prefixes(&["llvm.round."])
+    RewriteRule::new(move |cx, op| expand_round(cx, op, sse41)).on_callee_prefixes(&["llvm.round."])
 }
 
 /// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
@@ -942,9 +1288,14 @@ fn gcd_u64(a: u64, b: u64) -> u64 {
 fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let loading = cx.context.opcode(operation) == GenericOp::Load.id();
     let operands = cx.context.operation(operation).operands().to_vec();
-    let original_value =
-        if loading { cx.result(operation) } else { matchers::operand_value(cx.context, operands[0]) };
-    let LlvmType::Integer(original_bits) = cx.value_type(original_value) else { return false };
+    let original_value = if loading {
+        cx.result(operation)
+    } else {
+        matchers::operand_value(cx.context, operands[0])
+    };
+    let LlvmType::Integer(original_bits) = cx.value_type(original_value) else {
+        return false;
+    };
     if !(16 < original_bits && original_bits < 64) || original_bits == 32 {
         return false;
     }
@@ -961,11 +1312,20 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
     let align = if align == 0 { 1 } else { align } as u64;
     let address = matchers::operand_value(cx.context, operands[if loading { 0 } else { 1 }]);
     let mut state = matchers::operand_value(cx.context, *operands.last().expect("a state operand"));
-    let LlvmType::Integer(typ_bits) = typ else { unreachable!() };
+    let LlvmType::Integer(typ_bits) = typ else {
+        unreachable!()
+    };
     let stored_value = if loading || typ == original {
         original_value
     } else {
-        cx.build(GenericOp::Zext).before(operation).fresh().ty(&typ).operand(original_value).emit().map(|o| cx.result(o)).expect("zext")
+        cx.build(GenericOp::Zext)
+            .before(operation)
+            .fresh()
+            .ty(&typ)
+            .operand(original_value)
+            .emit()
+            .map(|o| cx.result(o))
+            .expect("zext")
     };
     let pointer = cx.value_type(address);
     let int = |n: u32| Arg::Const(Const::Int(typ.clone(), BigInt::from(n)));
@@ -981,12 +1341,19 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .fresh()
                 .ty(&pointer)
                 .operand(address)
-                .operand(Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(offset))))
+                .operand(Arg::Const(Const::Int(
+                    LlvmType::Integer(64),
+                    BigInt::from(offset),
+                )))
                 .emit()
                 .expect("ptr_add");
             cx.result(o)
         };
-        let piece_align = if offset != 0 { gcd_u64(align, u64::from(offset)) } else { align } as i64;
+        let piece_align = if offset != 0 {
+            gcd_u64(align, u64::from(offset))
+        } else {
+            align
+        } as i64;
         let fields = || Fields::new().align(piece_align);
         if loading {
             let piece = cx
@@ -1001,20 +1368,62 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .expect("load");
             state = cx.context.operation(piece).results()[1];
             let piece = cx.result(piece);
-            let mut part = cx.build(GenericOp::Zext).before(operation).fresh().ty(&typ).operand(piece).emit().map(|o| cx.result(o)).expect("zext");
+            let mut part = cx
+                .build(GenericOp::Zext)
+                .before(operation)
+                .fresh()
+                .ty(&typ)
+                .operand(piece)
+                .emit()
+                .map(|o| cx.result(o))
+                .expect("zext");
             if offset != 0 {
-                part = cx.build(GenericOp::Shl).before(operation).fresh().ty(&typ).operand(part).operand(int(offset * 8)).emit().map(|o| cx.result(o)).expect("shl");
+                part = cx
+                    .build(GenericOp::Shl)
+                    .before(operation)
+                    .fresh()
+                    .ty(&typ)
+                    .operand(part)
+                    .operand(int(offset * 8))
+                    .emit()
+                    .map(|o| cx.result(o))
+                    .expect("shl");
             }
             value = Some(match value {
                 None => part,
-                Some(v) => cx.build(GenericOp::Or).before(operation).fresh().ty(&typ).operands([v, part]).emit().map(|o| cx.result(o)).expect("or"),
+                Some(v) => cx
+                    .build(GenericOp::Or)
+                    .before(operation)
+                    .fresh()
+                    .ty(&typ)
+                    .operands([v, part])
+                    .emit()
+                    .map(|o| cx.result(o))
+                    .expect("or"),
             });
         } else {
             let mut stored = stored_value;
             if offset != 0 {
-                stored = cx.build(GenericOp::Lshr).before(operation).fresh().ty(&typ).operand(stored).operand(int(offset * 8)).emit().map(|o| cx.result(o)).expect("lshr");
+                stored = cx
+                    .build(GenericOp::Lshr)
+                    .before(operation)
+                    .fresh()
+                    .ty(&typ)
+                    .operand(stored)
+                    .operand(int(offset * 8))
+                    .emit()
+                    .map(|o| cx.result(o))
+                    .expect("lshr");
             }
-            stored = cx.build(GenericOp::Trunc).before(operation).fresh().ty(&piece_type).operand(stored).emit().map(|o| cx.result(o)).expect("trunc");
+            stored = cx
+                .build(GenericOp::Trunc)
+                .before(operation)
+                .fresh()
+                .ty(&piece_type)
+                .operand(stored)
+                .emit()
+                .map(|o| cx.result(o))
+                .expect("trunc");
             let piece = cx
                 .build(GenericOp::Store)
                 .before(operation)
@@ -1029,7 +1438,16 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
         }
     }
     if let Some(v) = value.filter(|_| typ != original) {
-        value = Some(cx.build(GenericOp::Trunc).before(operation).fresh().ty(&original).operand(v).emit().map(|o| cx.result(o)).expect("trunc"));
+        value = Some(
+            cx.build(GenericOp::Trunc)
+                .before(operation)
+                .fresh()
+                .ty(&original)
+                .operand(v)
+                .emit()
+                .map(|o| cx.result(o))
+                .expect("trunc"),
+        );
     }
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
@@ -1044,7 +1462,8 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
 }
 
 fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| split_odd_memory(cx, op)).on_operations(&[GenericOp::Load, GenericOp::Store])
+    RewriteRule::new(|cx, op| split_odd_memory(cx, op))
+        .on_operations(&[GenericOp::Load, GenericOp::Store])
 }
 
 /// A `select` of structs selects member by member, as SelectionDAG splits it: an extractvalue of
@@ -1052,7 +1471,9 @@ fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
 /// simplification folds into the extractvalues that read it.
 fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let ty = cx.value_type(cx.result(operation));
-    let LlvmType::Struct { fields, .. } = ty.clone() else { return false };
+    let LlvmType::Struct { fields, .. } = ty.clone() else {
+        return false;
+    };
     let inputs = matchers::data_inputs(cx.context, operation);
     let (condition, chosen, other) = (inputs[0], inputs[1], inputs[2]);
     let mut result = Arg::Const(Const::Poison(ty.clone()));
@@ -1104,12 +1525,19 @@ fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
 /// the module's block if the variable is in this module (`dso_local`); an executable can have the
 /// offset of its own variables as a constant and that of the others from the GOT. A model the IR
 /// asks for wins where it is more specific. The models are ranked as LLVM numbers them.
-fn tls_model(cx: &RewriteContext<'_, GenericExtra>, thread_local: crate::ir::ValueId, variable: &str, shared_library: bool) -> u8 {
+fn tls_model(
+    cx: &RewriteContext<'_, GenericExtra>,
+    thread_local: crate::ir::ValueId,
+    variable: &str,
+    shared_library: bool,
+) -> u8 {
     use crate::llvm_ir::ThreadLocalMode;
     let mut declared = 1u8;
     // A variable the module's data does not define has the attributes of the operation itself.
     let mut local = matchers::global_declares_dso_local(cx.context, thread_local);
-    if let Some(DataValue::Enum(name)) = matchers::source(cx.context, thread_local).and_then(|s| s.attributes.get("tls")) {
+    if let Some(DataValue::Enum(name)) =
+        matchers::source(cx.context, thread_local).and_then(|s| s.attributes.get("tls"))
+    {
         declared = match name.rsplit('.').next() {
             Some("local_dynamic") => 2,
             Some("initial_exec") => 3,
@@ -1152,11 +1580,17 @@ fn tls_model_name(model: u8) -> &'static str {
 /// thread-local operation like the one `llvm2mir` makes of the variable's uses.
 fn retag_thread_local(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let value = cx.result(operation);
-    let Some(source) = matchers::source(cx.context, value) else { return false };
-    let (crate::mir::DataValue::Symbol(name) | crate::mir::DataValue::TypedSymbol(_, name)) = &source.payload else {
+    let Some(source) = matchers::source(cx.context, value) else {
         return false;
     };
-    let Some(data) = cx.data.as_ref() else { return false };
+    let (crate::mir::DataValue::Symbol(name) | crate::mir::DataValue::TypedSymbol(_, name)) =
+        &source.payload
+    else {
+        return false;
+    };
+    let Some(data) = cx.data.as_ref() else {
+        return false;
+    };
     let is_thread_local = data
         .named_global(name.as_bytes())
         .and_then(|value| data.value(value).ok().map(|v| v.kind.clone()))
@@ -1167,7 +1601,8 @@ fn retag_thread_local(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
     if !is_thread_local {
         return false;
     }
-    cx.context.set_operation_name(operation, GenericOp::ThreadLocal.id());
+    cx.context
+        .set_operation_name(operation, GenericOp::ThreadLocal.id());
     true
 }
 
@@ -1181,15 +1616,23 @@ fn lower_thread_local(
 ) -> bool {
     use crate::mir::x86_ops::X86Op;
     let value = cx.result(operation);
-    let variable = matchers::thread_local_variable(cx.context, value).expect("a thread-local variable").to_string();
+    let variable = matchers::thread_local_variable(cx.context, value)
+        .expect("a thread-local variable")
+        .to_string();
     let ty = cx.value_type(value);
-    let LlvmType::Pointer { address_space } = ty else { panic!("a pointer") };
+    let LlvmType::Pointer { address_space } = ty else {
+        panic!("a pointer")
+    };
     if address_space != 0 {
         panic!("Thread-local @{variable} outside address space 0");
     }
     let symbol = || DataValue::String(variable.clone());
     let i64_type = LlvmType::Integer(64);
-    let x86 = |cx: &mut RewriteContext<'_, GenericExtra>, op: X86Op, ty: &LlvmType, attributes: Vec<(&str, DataValue)>, operands: Vec<Arg>| {
+    let x86 = |cx: &mut RewriteContext<'_, GenericExtra>,
+               op: X86Op,
+               ty: &LlvmType,
+               attributes: Vec<(&str, DataValue)>,
+               operands: Vec<Arg>| {
         let mut build = cx.build_x86(op).before(operation).ty(ty).operands(operands);
         for (key, value) in attributes {
             build = build.x86_attribute(key, value);
@@ -1198,30 +1641,67 @@ fn lower_thread_local(
         cx.result(created)
     };
     let thread_pointer = |cx: &mut RewriteContext<'_, GenericExtra>| {
-        x86(cx, X86Op::ThreadPointer, &ty, vec![("segment", DataValue::Bool(policy.thread_pointer_segment))], vec![])
+        x86(
+            cx,
+            X86Op::ThreadPointer,
+            &ty,
+            vec![("segment", DataValue::Bool(policy.thread_pointer_segment))],
+            vec![],
+        )
     };
     let expanded = match policy.object_format {
-        crate::x86::policy::ObjectFormat::MachO => {
-            x86(cx, X86Op::TlvAddress, &ty, vec![("symbol", symbol())], vec![])
-        }
+        crate::x86::policy::ObjectFormat::MachO => x86(
+            cx,
+            X86Op::TlvAddress,
+            &ty,
+            vec![("symbol", symbol())],
+            vec![],
+        ),
         crate::x86::policy::ObjectFormat::Elf => {
             let model = tls_model(cx, value, &variable, policy.shared_library);
             if model == 1 {
                 if policy.tls_descriptors {
                     // The descriptor call returns the offset from the thread pointer.
                     let base = thread_pointer(cx);
-                    let offset = x86(cx, X86Op::TlsDescriptor, &i64_type, vec![("symbol", symbol())], vec![]);
-                    cx.build(GenericOp::PtrAdd).before(operation).ty(&ty).operands([base, offset]).emit().map(|o| cx.result(o)).expect("a pointer addition")
+                    let offset = x86(
+                        cx,
+                        X86Op::TlsDescriptor,
+                        &i64_type,
+                        vec![("symbol", symbol())],
+                        vec![],
+                    );
+                    cx.build(GenericOp::PtrAdd)
+                        .before(operation)
+                        .ty(&ty)
+                        .operands([base, offset])
+                        .emit()
+                        .map(|o| cx.result(o))
+                        .expect("a pointer addition")
                 } else {
-                    x86(cx, X86Op::TlsAddress, &ty, vec![("symbol", symbol())], vec![])
+                    x86(
+                        cx,
+                        X86Op::TlsAddress,
+                        &ty,
+                        vec![("symbol", symbol())],
+                        vec![],
+                    )
                 }
             } else {
                 let descriptor = model == 2 && policy.tls_descriptors;
                 let base = if model == 2 && !descriptor {
                     // Any variable of the module names its block; using one for the whole
                     // function lets CSE share the call.
-                    let name = module_base.borrow_mut().get_or_insert_with(|| variable.clone()).clone();
-                    x86(cx, X86Op::TlsModuleBase, &ty, vec![("symbol", DataValue::String(name))], vec![])
+                    let name = module_base
+                        .borrow_mut()
+                        .get_or_insert_with(|| variable.clone())
+                        .clone();
+                    x86(
+                        cx,
+                        X86Op::TlsModuleBase,
+                        &ty,
+                        vec![("symbol", DataValue::String(name))],
+                        vec![],
+                    )
                 } else {
                     thread_pointer(cx)
                 };
@@ -1229,18 +1709,39 @@ fn lower_thread_local(
                     cx,
                     X86Op::TlsOffset,
                     &i64_type,
-                    vec![("model", DataValue::Enum(tls_model_name(model).into())), ("symbol", symbol())],
+                    vec![
+                        ("model", DataValue::Enum(tls_model_name(model).into())),
+                        ("symbol", symbol()),
+                    ],
                     vec![],
                 );
                 if descriptor {
                     // The offset of the module's block plus that of the variable in it: the
                     // address matcher opens one term at a time and needs each step to fit an
                     // address.
-                    let block = x86(cx, X86Op::TlsDescriptor, &i64_type, vec![("symbol", DataValue::String("_TLS_MODULE_BASE_".into()))], vec![]);
-                    let sum = cx.build(GenericOp::Add).before(operation).ty(&i64_type).operands([block, offset]).emit().expect("an add");
+                    let block = x86(
+                        cx,
+                        X86Op::TlsDescriptor,
+                        &i64_type,
+                        vec![("symbol", DataValue::String("_TLS_MODULE_BASE_".into()))],
+                        vec![],
+                    );
+                    let sum = cx
+                        .build(GenericOp::Add)
+                        .before(operation)
+                        .ty(&i64_type)
+                        .operands([block, offset])
+                        .emit()
+                        .expect("an add");
                     offset = cx.result(sum);
                 }
-                let sum = cx.build(GenericOp::PtrAdd).before(operation).ty(&ty).operands([base, offset]).emit().expect("a pointer addition");
+                let sum = cx
+                    .build(GenericOp::PtrAdd)
+                    .before(operation)
+                    .ty(&ty)
+                    .operands([base, offset])
+                    .emit()
+                    .expect("a pointer addition");
                 cx.result(sum)
             }
         }
@@ -1252,7 +1753,10 @@ fn lower_thread_local(
 
 /// The type infos a `landingpad` clause names: a catch's one, a filter's array of them (none for
 /// `zeroinitializer` of none); `None` stands for null.
-pub(crate) fn clause_type_infos(context: &crate::mir::Context, value: crate::ir::ValueId) -> Vec<Option<String>> {
+pub(crate) fn clause_type_infos(
+    context: &crate::mir::Context,
+    value: crate::ir::ValueId,
+) -> Vec<Option<String>> {
     if matchers::int_constant(context, value).is_some_and(|c| *c == BigInt::from(0)) {
         return vec![None];
     }
@@ -1265,14 +1769,28 @@ pub(crate) fn clause_type_infos(context: &crate::mir::Context, value: crate::ir:
     let text = constant_text(context, value).unwrap_or_default();
     if let Some((type_text, rest)) = text.split_once("] ") {
         // `[N x ptr] zeroinitializer` or `[N x ptr] [ptr @a, ptr null]`.
-        let count: usize = type_text.trim_start_matches('[').split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let count: usize = type_text
+            .trim_start_matches('[')
+            .split(' ')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
         if rest.trim() == "zeroinitializer" {
             return vec![None; count];
         }
-        if let Some(inner) = rest.trim().strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        if let Some(inner) = rest
+            .trim()
+            .strip_prefix('[')
+            .and_then(|r| r.strip_suffix(']'))
+        {
             return inner
                 .split(',')
-                .map(|item| item.trim().strip_prefix("ptr ").and_then(|v| v.strip_prefix('@')).map(|n| n.trim_matches('"').to_string()))
+                .map(|item| {
+                    item.trim()
+                        .strip_prefix("ptr ")
+                        .and_then(|v| v.strip_prefix('@'))
+                        .map(|n| n.trim_matches('"').to_string())
+                })
                 .collect();
         }
     }
@@ -1287,7 +1805,10 @@ fn exception_type_ids(cx: &RewriteContext<'_, GenericExtra>) -> Vec<Option<Strin
 }
 
 /// [`exception_type_ids`] of the function with `blocks`.
-pub(crate) fn exception_type_ids_of(context: &crate::mir::Context, blocks: &[crate::ir::BlockId]) -> Vec<Option<String>> {
+pub(crate) fn exception_type_ids_of(
+    context: &crate::mir::Context,
+    blocks: &[crate::ir::BlockId],
+) -> Vec<Option<String>> {
     let mut ids: Vec<Option<String>> = Vec::new();
     for &block in blocks {
         for &operation in context.block(block).operations() {
@@ -1313,9 +1834,16 @@ fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operation
     let info = matchers::global_symbol(cx.context, argument).map(str::to_string);
     let ids = exception_type_ids(cx);
     // A type info no landing pad names gets the next number, as in LLVM.
-    let number = ids.iter().position(|i| *i == info).map_or(ids.len() + 1, |p| p + 1);
+    let number = ids
+        .iter()
+        .position(|i| *i == info)
+        .map_or(ids.len() + 1, |p| p + 1);
     let block = cx.block_of(operation);
-    let id = as_value(cx.context, block, &Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(number))));
+    let id = as_value(
+        cx.context,
+        block,
+        &Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(number))),
+    );
     replace_pure(cx.context, operation, &Arg::Value(id));
     true
 }
@@ -1331,7 +1859,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         let mut names: Vec<&str> = LIBM.iter().chain(ROUNDING.iter()).copied().collect();
         names.sort();
         names.dedup();
-        names.iter().map(|n| format!("llvm.{n}.")).chain(["llvm.fma.".to_string()]).collect()
+        names
+            .iter()
+            .map(|n| format!("llvm.{n}."))
+            .chain(["llvm.fma.".to_string()])
+            .collect()
     };
     let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
     let module_base: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
@@ -1339,24 +1871,43 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     rewrites_of(vec![
         rule_lower_constant(),
         rule_expand_round(policy.features.contains(FeatureSSE41)),
-        RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy)).on_callee_prefixes(&libm_prefix_refs),
+        RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy))
+            .on_callee_prefixes(&libm_prefix_refs),
         rule_lower_memory_call(),
-        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma))
-            .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"]),
-        RewriteRule::new(lower_minmax).on_callee_prefixes(&["llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."]),
-        RewriteRule::new(move |cx, op| lower_ctpop(cx, op, popcnt)).on_callee_prefixes(&["llvm.ctpop."]),
+        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma)).on_callees(&[
+            "llvm.fmuladd.f32",
+            "llvm.fmuladd.f64",
+            "llvm.fmuladd.f80",
+        ]),
+        RewriteRule::new(lower_minmax).on_callee_prefixes(&[
+            "llvm.smin.",
+            "llvm.smax.",
+            "llvm.umin.",
+            "llvm.umax.",
+        ]),
+        RewriteRule::new(move |cx, op| lower_ctpop(cx, op, popcnt))
+            .on_callee_prefixes(&["llvm.ctpop."]),
         RewriteRule::new(move |cx, op| lower_deposit_extract(cx, op, bmi2))
             .on_callee_prefixes(&["llvm.pdep.", "llvm.pext."]),
-        RewriteRule::new(expansion_rule(expand_odd_bitreverse)).on_callee_prefixes(&["llvm.bitreverse."]),
-        RewriteRule::new(expansion_rule(expand_integer_intrinsic))
-            .on_callee_prefixes(&["llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat."]),
+        RewriteRule::new(expansion_rule(expand_odd_bitreverse))
+            .on_callee_prefixes(&["llvm.bitreverse."]),
+        RewriteRule::new(expansion_rule(expand_integer_intrinsic)).on_callee_prefixes(&[
+            "llvm.uadd.sat.",
+            "llvm.usub.sat.",
+            "llvm.sadd.sat.",
+            "llvm.ssub.sat.",
+        ]),
         RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
-        RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
-        RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
-        RewriteRule::new(expansion_rule(expand_is_fpclass)).on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
+        RewriteRule::new(expansion_rule(expand_three_way_compare))
+            .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
+        RewriteRule::new(expansion_rule(expand_byte_funnel_shift))
+            .on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        RewriteRule::new(expansion_rule(expand_is_fpclass))
+            .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
-        RewriteRule::new(|cx, op| lower_type_id(cx, op)).on_callee_prefixes(&["llvm.eh.typeid.for"]),
+        RewriteRule::new(|cx, op| lower_type_id(cx, op))
+            .on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
         rule_lower_modf(),
         rule_lower_frem(),
@@ -1407,7 +1958,9 @@ fn alloca_alignment(cx: &RewriteContext<'_, GenericExtra>, alloca: OperationId) 
     let crate::mir::Type::Llvm(text) = &record.allocated_type else {
         panic!("an allocated type");
     };
-    let llvm = LlvmType::from_mir_text(text).to_llvm().expect("a sized type");
+    let llvm = LlvmType::from_mir_text(text)
+        .to_llvm()
+        .expect("a sized type");
     cx.layout.abi_alignment(&llvm).expect("an alignment")
 }
 
@@ -1424,11 +1977,13 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             let GenericProps::Alloca(record) = matchers::generic(cx.context, alloca) else {
                 return false;
             };
-            let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
+            let count =
+                matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
             let dynamic = cx.context.operation(alloca).block != entry
                 || matchers::int_constant(cx.context, count).is_none()
                 || record.dynamic_size_lowered;
-            (dynamic || alloca_alignment(cx, alloca) > STACK_ALIGNMENT) && !record.dynamic_size_lowered
+            (dynamic || alloca_alignment(cx, alloca) > STACK_ALIGNMENT)
+                && !record.dynamic_size_lowered
         })
         .collect();
     if candidates.is_empty() {
@@ -1446,7 +2001,9 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
         let crate::mir::Type::Llvm(text) = &record.allocated_type else {
             panic!("an allocated type");
         };
-        let element = LlvmType::from_mir_text(text).to_llvm().expect("a sized type");
+        let element = LlvmType::from_mir_text(text)
+            .to_llvm()
+            .expect("a sized type");
         let element_size = cx.layout.alloc_size(&element).expect("a size");
         let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
         let size: Arg = if let Some(constant) = matchers::int_constant(cx.context, count).cloned() {
@@ -1466,17 +2023,18 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
                 panic!("an integer count");
             };
             let mut count = count;
-            let step = |cx: &mut RewriteContext<'_, GenericExtra>, op: GenericOp, operands: Vec<Arg>| {
-                let created = cx
-                    .build(op)
-                    .before(alloca)
-                    .fresh()
-                    .ty(&i64_type)
-                    .operands(operands)
-                    .emit()
-                    .expect("an operation");
-                cx.result(created)
-            };
+            let step =
+                |cx: &mut RewriteContext<'_, GenericExtra>, op: GenericOp, operands: Vec<Arg>| {
+                    let created = cx
+                        .build(op)
+                        .before(alloca)
+                        .fresh()
+                        .ty(&i64_type)
+                        .operands(operands)
+                        .emit()
+                        .expect("an operation");
+                    cx.result(created)
+                };
             if bits < 64 {
                 count = step(cx, GenericOp::Zext, vec![Arg::Value(count)]);
             } else if bits > 64 {
@@ -1486,18 +2044,30 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
                 count = step(
                     cx,
                     GenericOp::Mul,
-                    vec![Arg::Value(count), Arg::Const(Const::Int(i64_type.clone(), element_size.into()))],
+                    vec![
+                        Arg::Value(count),
+                        Arg::Const(Const::Int(i64_type.clone(), element_size.into())),
+                    ],
                 );
             }
             let rounded = step(
                 cx,
                 GenericOp::Add,
-                vec![Arg::Value(count), Arg::Const(Const::Int(i64_type.clone(), (STACK_ALIGNMENT - 1).into()))],
+                vec![
+                    Arg::Value(count),
+                    Arg::Const(Const::Int(i64_type.clone(), (STACK_ALIGNMENT - 1).into())),
+                ],
             );
             let size = step(
                 cx,
                 GenericOp::And,
-                vec![Arg::Value(rounded), Arg::Const(Const::Int(i64_type.clone(), (-(STACK_ALIGNMENT as i64)).into()))],
+                vec![
+                    Arg::Value(rounded),
+                    Arg::Const(Const::Int(
+                        i64_type.clone(),
+                        (-(STACK_ALIGNMENT as i64)).into(),
+                    )),
+                ],
             );
             Arg::Value(size)
         };
@@ -1505,7 +2075,10 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
         let size_value = as_value(cx.context, block, &size);
         builder::set_operand(cx.context, alloca, 0, &Arg::Value(size_value));
         builder::update_fields(cx.context, alloca, |fields| {
-            fields.set("allocated_type", crate::mir::Type::Llvm(LlvmType::Integer(8).mir_text()));
+            fields.set(
+                "allocated_type",
+                crate::mir::Type::Llvm(LlvmType::Integer(8).mir_text()),
+            );
             fields.set("align", alignment.max(STACK_ALIGNMENT) as i64);
             fields.set("dynamic_size_lowered", true);
         })
@@ -1532,7 +2105,8 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         free_load_extensions: true,
         ..GenericExtra::default()
     };
-    let mut cx = RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
+    let mut cx =
+        RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
     lower_dynamic_allocas(&mut cx);
     crate::isel::negation::fold_subtracted_constant_divisions(&mut cx);
     if policy.features.contains(super::features::FeatureFMA) {

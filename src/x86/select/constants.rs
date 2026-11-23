@@ -28,7 +28,11 @@ impl Selector<'_> {
             return Err("g.iconst without its value".into());
         };
         let result = self.cx.operation(operation).results()[0];
-        let bits = if constant.value.is_negative() { 64 } else { self.gpr_bits(result)? };
+        let bits = if constant.value.is_negative() {
+            64
+        } else {
+            self.gpr_bits(result)?
+        };
         Ok(Selected::Value(self.int_constant(&constant.value, bits)?))
     }
 
@@ -49,7 +53,9 @@ impl Selector<'_> {
         } else {
             (MOV64ri, value.to_i128().expect("fits"))
         };
-        let built = MachineBuilder::new(opcode, self.entry).imm("src", immediate).build(self.cx)?;
+        let built = MachineBuilder::new(opcode, self.entry)
+            .imm("src", immediate)
+            .build(self.cx)?;
         Ok(built.result("dst"))
     }
 

@@ -13,7 +13,10 @@ use crate::x86::registers::*;
 impl Selector<'_> {
     fn tls_attribute(&self, operation: OperationId, key: &str) -> Option<DataValue> {
         let result = self.cx.operation(operation).results().first().copied()?;
-        matchers::source(self.cx, result)?.attributes.get(key).cloned()
+        matchers::source(self.cx, result)?
+            .attributes
+            .get(key)
+            .cloned()
     }
 
     fn tls_symbol(&self, operation: OperationId) -> Result<String> {
@@ -34,13 +37,23 @@ impl Selector<'_> {
     /// a constant pool load, and is free to move.
     fn tls_load(&mut self, operation: OperationId, address: Address) -> Result<ValueId> {
         let block = self.parent(operation);
-        let built = self.build(MachineBuilder::new(MOV64rm, block).state(Input::Empty).address("src", address))?;
+        let built = self.build(
+            MachineBuilder::new(MOV64rm, block)
+                .state(Input::Empty)
+                .address("src", address),
+        )?;
         let arbitrary = self.arbitrary_state();
         self.cx.set_operand(built.empty[0], Some(arbitrary));
         Ok(built.result("dst"))
     }
 
-    fn tls_call(&mut self, operation: OperationId, opcode: Opcode, address: ConstantAddress, clobbers: RegisterUnits) -> Result<ValueId> {
+    fn tls_call(
+        &mut self,
+        operation: OperationId,
+        opcode: Opcode,
+        address: ConstantAddress,
+        clobbers: RegisterUnits,
+    ) -> Result<ValueId> {
         let block = self.parent(operation);
         let frame = self.frame_setup();
         let built = self.build(
@@ -65,20 +78,35 @@ impl Selector<'_> {
                 let model = self.tls_model(operation).unwrap_or_default();
                 if model == "g.tls.initial_exec" {
                     // The dynamic linker writes the offset into the GOT.
-                    let address = ConstantAddress { offset: 0, relocation: Relocation::GotTpOff, target: AddressTarget::Symbol(symbol) };
+                    let address = ConstantAddress {
+                        offset: 0,
+                        relocation: Relocation::GotTpOff,
+                        target: AddressTarget::Symbol(symbol),
+                    };
                     self.tls_load(operation, Address::constant(address))?
                 } else {
-                    let relocation = if model == "g.tls.local_exec" { Relocation::TpOff } else { Relocation::DtpOff };
-                    let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(symbol) };
+                    let relocation = if model == "g.tls.local_exec" {
+                        Relocation::TpOff
+                    } else {
+                        Relocation::DtpOff
+                    };
+                    let address = ConstantAddress {
+                        offset: 0,
+                        relocation,
+                        target: AddressTarget::Symbol(symbol),
+                    };
                     let block = self.parent(operation);
-                    self.build(MachineBuilder::new(MOV64ri32, block).symbol("src", address))?.result("dst")
+                    self.build(MachineBuilder::new(MOV64ri32, block).symbol("src", address))?
+                        .result("dst")
                 }
             }
             X86Op::TlsAddress | X86Op::TlsModuleBase | X86Op::TlsDescriptor | X86Op::TlvAddress => {
                 let symbol = self.tls_symbol(operation)?;
                 let (opcode, relocation, clobbers) = match op {
                     X86Op::TlsAddress => (TLS_addr64, Relocation::TlsGd, self.call_clobbers()),
-                    X86Op::TlsModuleBase => (TLS_base_addr64, Relocation::TlsLd, self.call_clobbers()),
+                    X86Op::TlsModuleBase => {
+                        (TLS_base_addr64, Relocation::TlsLd, self.call_clobbers())
+                    }
                     X86Op::TlsDescriptor => {
                         let mut units = RegisterUnits::EMPTY;
                         units.insert(&R_RAX.units());
@@ -94,7 +122,11 @@ impl Selector<'_> {
                         (TLSCall_64, Relocation::Tlvp, units)
                     }
                 };
-                let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(symbol) };
+                let address = ConstantAddress {
+                    offset: 0,
+                    relocation,
+                    target: AddressTarget::Symbol(symbol),
+                };
                 self.tls_call(operation, opcode, address, clobbers)?
             }
             other => return Err(format!("No x86 value rewrite for {}", other.spelling())),
@@ -114,28 +146,48 @@ impl Selector<'_> {
         let block = self.parent(operation);
         if is_op(self, offset, X86Op::TlsOffset) {
             let offset_op = matchers::defining_op(self.cx, offset).expect("an offset");
-            if self.tls_model(offset_op).as_deref() == Some("g.tls.initial_exec") && self.cx.value(offset).uses().len() == 1 {
+            if self.tls_model(offset_op).as_deref() == Some("g.tls.initial_exec")
+                && self.cx.value(offset).uses().len() == 1
+            {
                 let symbol = self.tls_symbol(offset_op)?;
-                let address = ConstantAddress { offset: 0, relocation: Relocation::GotTpOff, target: AddressTarget::Symbol(symbol) };
-                return Ok(Some(Selected::Value(self.add_memory(block, base, Address::constant(address))?)));
+                let address = ConstantAddress {
+                    offset: 0,
+                    relocation: Relocation::GotTpOff,
+                    target: AddressTarget::Symbol(symbol),
+                };
+                return Ok(Some(Selected::Value(self.add_memory(
+                    block,
+                    base,
+                    Address::constant(address),
+                )?)));
             }
         }
         if is_op(self, base, X86Op::ThreadPointer)
             && matches!(
-                self.tls_attribute(matchers::defining_op(self.cx, base).expect("a pointer"), "segment"),
+                self.tls_attribute(
+                    matchers::defining_op(self.cx, base).expect("a pointer"),
+                    "segment"
+                ),
                 Some(DataValue::Bool(true))
             )
             && is_op(self, offset, X86Op::TlsDescriptor)
         {
             let mut address = Address::constant(ConstantAddress::offset(0));
             address.segment = Some(Segment::Fs);
-            return Ok(Some(Selected::Value(self.add_memory(block, offset, address)?)));
+            return Ok(Some(Selected::Value(
+                self.add_memory(block, offset, address)?,
+            )));
         }
         Ok(None)
     }
 
     /// `addq` of memory nobody writes while the function runs to `register`.
-    fn add_memory(&mut self, block: crate::ir::BlockId, register: ValueId, address: Address) -> Result<ValueId> {
+    fn add_memory(
+        &mut self,
+        block: crate::ir::BlockId,
+        register: ValueId,
+        address: Address,
+    ) -> Result<ValueId> {
         let built = self.build(
             MachineBuilder::new(ADD64rm, block)
                 .state(Input::Empty)

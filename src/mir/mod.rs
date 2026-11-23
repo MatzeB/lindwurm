@@ -16,7 +16,10 @@ use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, T
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
 pub use parse::{ParseError, parse_file};
-pub use print::{FilePrinter, function_roots, print_file, print_function, print_function_with_notes, type_info_text, value_names};
+pub use print::{
+    FilePrinter, function_roots, print_file, print_function, print_function_with_notes,
+    type_info_text, value_names,
+};
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -65,7 +68,13 @@ pub struct ClassConstraint {
 }
 impl ClassConstraint {
     pub fn new(class: crate::x86::registers::RegisterClass) -> Self {
-        Self { class, subregister: None, outer: None, early_clobber: false, assigned: None }
+        Self {
+            class,
+            subregister: None,
+            outer: None,
+            early_clobber: false,
+            assigned: None,
+        }
     }
 }
 
@@ -140,7 +149,12 @@ impl fmt::Display for Type {
             Self::Fixed(inner, constraint) => {
                 write!(f, "{inner}[x.{}", constraint.register)?;
                 if let Some(e) = constraint.extension {
-                    write!(f, ",{}ext={}", if e.sign { "sign" } else { "zero" }, e.extent_bits)?;
+                    write!(
+                        f,
+                        ",{}ext={}",
+                        if e.sign { "sign" } else { "zero" },
+                        e.extent_bits
+                    )?;
                 }
                 f.write_str("]")
             }
@@ -486,8 +500,8 @@ pub mod branch_probability {
     use super::{Context, MIFunction};
     use crate::graph::block_frequency::BranchProbabilityInfo;
     use crate::graph::branch_probability::{
-        LBH_NONTAKEN_WEIGHT, LBH_TAKEN_WEIGHT, WEIGHT_DEFAULT, WEIGHT_LOWEST_NON_ZERO, WEIGHT_NORETURN,
-        WEIGHT_UNWIND,
+        LBH_NONTAKEN_WEIGHT, LBH_TAKEN_WEIGHT, WEIGHT_DEFAULT, WEIGHT_LOWEST_NON_ZERO,
+        WEIGHT_NORETURN, WEIGHT_UNWIND,
     };
     use crate::graph::loops::{LoopId, LoopInfo};
     use crate::ir::BlockId;
@@ -514,7 +528,12 @@ pub mod branch_probability {
     }
 
     /// The local part of LLVM's `calcEstimatedHeuristics()` for a block without probabilities.
-    fn estimated_weights(context: &Context, loops: &LoopInfo<BlockId>, block: BlockId, exit: BlockId) -> Vec<u64> {
+    fn estimated_weights(
+        context: &Context,
+        loops: &LoopInfo<BlockId>,
+        block: BlockId,
+        exit: BlockId,
+    ) -> Vec<u64> {
         let source = loops.node_to_loop[&block];
         context
             .block(block)
@@ -549,7 +568,12 @@ pub mod branch_probability {
         let exit = function.exit(context).expect("an exit block");
         for &block in &loops.order {
             let outs = context.block(block).outgoing();
-            successors.insert(block, outs.iter().map(|&e| context.edge(e).dest).collect::<Vec<_>>());
+            successors.insert(
+                block,
+                outs.iter()
+                    .map(|&e| context.edge(e).dest)
+                    .collect::<Vec<_>>(),
+            );
             if outs.len() < 2 {
                 probabilities.insert(block, vec![1.0; outs.len()]);
                 continue;
@@ -558,15 +582,26 @@ pub mod branch_probability {
                 .block(block)
                 .operations()
                 .last()
-                .and_then(|&t| context.operation(t).properties::<super::OperationProperties>())
+                .and_then(|&t| {
+                    context
+                        .operation(t)
+                        .properties::<super::OperationProperties>()
+                })
                 .and_then(|p| p.successor_probabilities.clone())
                 .map(|p| p.into_iter().map(u64::from).collect())
                 .unwrap_or_else(|| estimated_weights(context, loops, block, exit));
             let floored: Vec<u64> = numerators.iter().map(|&n| n.max(1)).collect();
             let total: u64 = floored.iter().sum();
-            probabilities.insert(block, floored.iter().map(|&n| n as f64 / total as f64).collect());
+            probabilities.insert(
+                block,
+                floored.iter().map(|&n| n as f64 / total as f64).collect(),
+            );
         }
-        BranchProbabilityInfo { order: loops.order.clone(), successors, probabilities }
+        BranchProbabilityInfo {
+            order: loops.order.clone(),
+            successors,
+            probabilities,
+        }
     }
 }
 
@@ -600,7 +635,12 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     reach(name);
                 }
             }
-            let Some(properties) = context.operation(operation).properties::<OperationProperties>() else { continue };
+            let Some(properties) = context
+                .operation(operation)
+                .properties::<OperationProperties>()
+            else {
+                continue;
+            };
             for value in &properties.machine {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots {
@@ -629,16 +669,25 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
     // The slots that have their names already (allocas, incoming arguments) keep their places in
     // front; those made since get theirs in the order the printer first reaches them.
     let originals = std::mem::take(&mut function.stack_objects);
-    let (named, provisional): (Vec<StackObject>, Vec<StackObject>) =
-        originals.into_iter().partition(|o| !o.name.starts_with('\u{1}'));
+    let (named, provisional): (Vec<StackObject>, Vec<StackObject>) = originals
+        .into_iter()
+        .partition(|o| !o.name.starts_with('\u{1}'));
     function.stack_objects.extend(named.iter().cloned());
-    let mut objects: std::collections::HashMap<String, StackObject> =
-        provisional.into_iter().map(|o| (o.name.clone(), o)).collect();
+    let mut objects: std::collections::HashMap<String, StackObject> = provisional
+        .into_iter()
+        .map(|o| (o.name.clone(), o))
+        .collect();
     let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut taken: std::collections::HashSet<String> = named.iter().map(|o| o.name.clone()).collect();
+    let mut taken: std::collections::HashSet<String> =
+        named.iter().map(|o| o.name.clone()).collect();
     for provisional in &order {
-        let Some(mut object) = objects.remove(provisional) else { continue };
-        let base = object.base_name.take().unwrap_or_else(|| "stack".to_string());
+        let Some(mut object) = objects.remove(provisional) else {
+            continue;
+        };
+        let base = object
+            .base_name
+            .take()
+            .unwrap_or_else(|| "stack".to_string());
         let mut name = base.clone();
         let mut counter = 0;
         while taken.contains(&name) {
@@ -666,7 +715,9 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     context.set_value_type(result, Type::StackContents(final_name.clone()));
                 }
             }
-            let Some(properties) = context.properties_mut::<OperationProperties>(operation) else { continue };
+            let Some(properties) = context.properties_mut::<OperationProperties>(operation) else {
+                continue;
+            };
             for constraint in &mut properties.operand_constraints {
                 if let Some(Type::StackContents(name)) = constraint
                     && let Some(final_name) = names.get(name)

@@ -56,9 +56,29 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--enable-tlsdesc" | "--stack-coloring" | "--no-stack-coloring" | "--no-x86-isel-am-protect" | "--no-carry-loop-invariants" | "--no-flag-reuse" | "--demand-placement" | "--no-demand-placement" => selection_args.push(arg.clone()),
-            "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
-            | "--run-pass" | "--early-tail-duplication" | "--tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" | "--asm" | "--object-format" => {
+            "--check-regalloc"
+            | "--emit-cost"
+            | "--no-cmov-conversion"
+            | "--enable-tlsdesc"
+            | "--stack-coloring"
+            | "--no-stack-coloring"
+            | "--no-x86-isel-am-protect"
+            | "--no-carry-loop-invariants"
+            | "--no-flag-reuse"
+            | "--demand-placement"
+            | "--no-demand-placement" => selection_args.push(arg.clone()),
+            "--stop-before"
+            | "--stop-after"
+            | "--start-before"
+            | "--start-after"
+            | "--run-pass"
+            | "--early-tail-duplication"
+            | "--tail-duplication"
+            | "--scheduler"
+            | "--print-analysis"
+            | "--regalloc-experiment"
+            | "--asm"
+            | "--object-format" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -83,13 +103,18 @@ fn parse_arguments(
     let mut selection = driver::Selection::default();
     let leftover = driver::parse_selection(&header, &mut selection).map_err(|e| e.to_string())?;
     // Header `--function=NAME` options select functions like explicit ones; explicit ones win.
-    let (header_functions, leftover): (Vec<String>, Vec<String>) =
-        leftover.into_iter().partition(|a| a.starts_with("--function="));
+    let (header_functions, leftover): (Vec<String>, Vec<String>) = leftover
+        .into_iter()
+        .partition(|a| a.starts_with("--function="));
     if !leftover.is_empty() {
         return Err(format!("unsupported RUN options: {}", leftover.join(" ")));
     }
     if options.functions.is_empty() {
-        options.functions = header_functions.iter().filter_map(|a| a.strip_prefix("--function=")).map(str::to_string).collect();
+        options.functions = header_functions
+            .iter()
+            .filter_map(|a| a.strip_prefix("--function="))
+            .map(str::to_string)
+            .collect();
     }
     let explicit = driver::Selection::default();
     let mut explicit_selection = explicit;
@@ -100,10 +125,16 @@ fn parse_arguments(
         || explicit_selection.start_after.is_some()
         || explicit_selection.stop_before.is_some()
         || explicit_selection.stop_after.is_some();
-    let explicit_asm = selection_args.iter().any(|a| a == "--asm" || a.starts_with("--asm="));
+    let explicit_asm = selection_args
+        .iter()
+        .any(|a| a == "--asm" || a.starts_with("--asm="));
     let explicit_asm_body = explicit_selection.asm_body;
-    let (header_analyses, explicit_analyses) = (selection.analyses.clone(), explicit_selection.analyses.clone());
-    let (header_policy, explicit_policy) = (selection.policy.clone(), explicit_selection.policy.clone());
+    let (header_analyses, explicit_analyses) = (
+        selection.analyses.clone(),
+        explicit_selection.analyses.clone(),
+    );
+    let (header_policy, explicit_policy) =
+        (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
         explicit_selection
     } else {
@@ -133,7 +164,8 @@ fn parse_arguments(
         options.selection.policy.stack_coloring = explicit_policy.stack_coloring;
     }
     if !explicit_policy.regalloc_experiments.is_empty() {
-        options.selection.policy.regalloc_experiments = explicit_policy.regalloc_experiments.clone();
+        options.selection.policy.regalloc_experiments =
+            explicit_policy.regalloc_experiments.clone();
     }
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;

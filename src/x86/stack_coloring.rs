@@ -102,13 +102,25 @@ pub struct SSALivenessQuery<'a> {
 impl<'a> SSALivenessQuery<'a> {
     pub fn new(cx: &'a Context, function: &MIFunction) -> Self {
         let blocks = function.blocks(cx);
-        let dom = blocks.first().map(|&entry| compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b)));
-        let mut ordered: Vec<BlockId> = dom.as_ref().map(|d| d.preorder.clone()).unwrap_or_default();
+        let dom = blocks.first().map(|&entry| {
+            compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
+        });
+        let mut ordered: Vec<BlockId> =
+            dom.as_ref().map(|d| d.preorder.clone()).unwrap_or_default();
         let seen: HashSet<BlockId> = ordered.iter().copied().collect();
         ordered.extend(blocks.iter().copied().filter(|b| !seen.contains(b)));
-        let number: HashMap<BlockId, usize> = ordered.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-        let successors: Vec<Vec<usize>> =
-            ordered.iter().map(|&b| cx.block(b).outgoing().iter().map(|&e| number[&cx.edge(e).dest]).collect()).collect();
+        let number: HashMap<BlockId, usize> =
+            ordered.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+        let successors: Vec<Vec<usize>> = ordered
+            .iter()
+            .map(|&b| {
+                cx.block(b)
+                    .outgoing()
+                    .iter()
+                    .map(|&e| number[&cx.edge(e).dest])
+                    .collect()
+            })
+            .collect();
         let count = ordered.len();
         let mut reduced = vec![Bits::new(count); count];
         let mut back_targets = vec![Bits::new(count); count];
@@ -151,7 +163,15 @@ impl<'a> SSALivenessQuery<'a> {
                 }
             }
         }
-        Self { cx, number, successors, reduced, back_targets, dom, count }
+        Self {
+            cx,
+            number,
+            successors,
+            reduced,
+            back_targets,
+            dom,
+            count,
+        }
     }
 
     /// None marks an edge use, after every instruction in its source.
@@ -163,9 +183,10 @@ impl<'a> SSALivenessQuery<'a> {
         for &use_ in self.cx.value(value).uses() {
             match self.cx.operand(use_).owner {
                 OperandOwner::Edge(edge) => result.push((self.cx.edge(edge).source, None)),
-                OperandOwner::Operation(operation) => {
-                    result.push((crate::x86::access::block_of(self.cx, operation), Some(operation)))
-                }
+                OperandOwner::Operation(operation) => result.push((
+                    crate::x86::access::block_of(self.cx, operation),
+                    Some(operation),
+                )),
             }
         }
         result
@@ -185,7 +206,11 @@ impl<'a> SSALivenessQuery<'a> {
                 let info = &dom.nodes[&definition];
                 // An old SSA instance cannot survive passing its definition again. Search only
                 // its strict dominance subtree.
-                if info.last > info.pre { Bits::range(self.count, info.pre + 1, info.last) } else { Bits::new(self.count) }
+                if info.last > info.pre {
+                    Bits::range(self.count, info.pre + 1, info.last)
+                } else {
+                    Bits::new(self.count)
+                }
             }
             // Dominance is undefined for entry-unreachable components. Exact graph search still
             // works: stop at the definition.
@@ -235,7 +260,10 @@ impl<'a> SSALivenessQuery<'a> {
     }
 
     fn live_out_with(&self, value: ValueId, block: BlockId, uses: &[Use]) -> bool {
-        if uses.iter().any(|&(user, operation)| user == block && operation.is_none()) {
+        if uses
+            .iter()
+            .any(|&(user, operation)| user == block && operation.is_none())
+        {
             return true;
         }
         let mut starts = Bits::new(self.count);
@@ -248,10 +276,16 @@ impl<'a> SSALivenessQuery<'a> {
     fn live_at(&self, value: ValueId, operation: OperationId, after: bool) -> bool {
         let block = crate::x86::access::block_of(self.cx, operation);
         let operations = self.cx.block(block).operations();
-        let position = operations.iter().position(|&o| o == operation).expect("an operation of its block");
+        let position = operations
+            .iter()
+            .position(|&o| o == operation)
+            .expect("an operation of its block");
         if let ValueProducer::Operation(owner) = self.cx.value(value).owner {
             if crate::x86::access::block_of(self.cx, owner) == block {
-                let defined = operations.iter().position(|&o| o == owner).expect("an operation of its block");
+                let defined = operations
+                    .iter()
+                    .position(|&o| o == owner)
+                    .expect("an operation of its block");
                 if defined > position || (defined == position && !after) {
                     return false;
                 }
@@ -261,7 +295,10 @@ impl<'a> SSALivenessQuery<'a> {
         for &(user, instruction) in &uses {
             if user == block {
                 if let Some(instruction) = instruction {
-                    let used = operations.iter().position(|&o| o == instruction).expect("an operation of its block");
+                    let used = operations
+                        .iter()
+                        .position(|&o| o == instruction)
+                        .expect("an operation of its block");
                     if used > position || (used == position && !after) {
                         return true;
                     }
@@ -341,23 +378,30 @@ pub fn color_stack_objects(
     objects: &[usize],
     excluded: &HashSet<usize>,
 ) -> Result<Coloring, String> {
-    let mut versions: Vec<(usize, Vec<ValueId>)> =
-        objects.iter().filter(|&&slot| eligible(function, slot, excluded)).map(|&slot| (slot, Vec::new())).collect();
+    let mut versions: Vec<(usize, Vec<ValueId>)> = objects
+        .iter()
+        .filter(|&&slot| eligible(function, slot, excluded))
+        .map(|&slot| (slot, Vec::new()))
+        .collect();
     if versions.len() < 2 {
         return Ok(Coloring::default());
     }
     if !function.properties.contains(&FunctionProperty::Scheduled) {
         return Err("Stack coloring requires scheduled contents SSA".into());
     }
-    let index: HashMap<&str, usize> = versions.iter().enumerate().map(|(i, (slot, _))| (function.stack_objects[*slot].name.as_str(), i)).collect();
+    let index: HashMap<&str, usize> = versions
+        .iter()
+        .enumerate()
+        .map(|(i, (slot, _))| (function.stack_objects[*slot].name.as_str(), i))
+        .collect();
     let mut found: Vec<(usize, ValueId)> = Vec::new();
     for &block in function.blocks(cx) {
-        let values = cx
-            .block(block)
-            .arguments()
-            .iter()
-            .copied()
-            .chain(cx.block(block).operations().iter().flat_map(|&o| cx.operation(o).results().iter().copied()));
+        let values = cx.block(block).arguments().iter().copied().chain(
+            cx.block(block)
+                .operations()
+                .iter()
+                .flat_map(|&o| cx.operation(o).results().iter().copied()),
+        );
         for value in values {
             if let Type::StackContents(name) = &cx.value(value).ty {
                 if let Some(&i) = index.get(name.as_str()) {
@@ -370,7 +414,10 @@ pub fn color_stack_objects(
         versions[i].1.push(value);
     }
     // Do not share an object whose storage references have no modeled contents.
-    let mut candidates: Vec<(usize, Vec<ValueId>)> = versions.into_iter().filter(|(_, values)| !values.is_empty()).collect();
+    let mut candidates: Vec<(usize, Vec<ValueId>)> = versions
+        .into_iter()
+        .filter(|(_, values)| !values.is_empty())
+        .collect();
     if candidates.len() < 2 {
         return Ok(Coloring::default());
     }
@@ -383,8 +430,14 @@ pub fn color_stack_objects(
         let mut chosen = None;
         for (color_index, color) in coloring.colors.iter().enumerate() {
             let clash = color.objects.iter().any(|other| {
-                let other_values = &placed.iter().find(|(s, _)| s == other).expect("a placed object").1;
-                values.iter().any(|&a| other_values.iter().any(|&b| query.interferes(a, b)))
+                let other_values = &placed
+                    .iter()
+                    .find(|(s, _)| s == other)
+                    .expect("a placed object")
+                    .1;
+                values
+                    .iter()
+                    .any(|&a| other_values.iter().any(|&b| query.interferes(a, b)))
             });
             if !clash {
                 chosen = Some(color_index);
@@ -400,7 +453,11 @@ pub fn color_stack_objects(
                 i
             }
             None => {
-                coloring.colors.push(StackColor { objects: vec![slot], size_bytes: object.size_bytes, alignment: object.alignment });
+                coloring.colors.push(StackColor {
+                    objects: vec![slot],
+                    size_bytes: object.size_bytes,
+                    alignment: object.alignment,
+                });
                 coloring.colors.len() - 1
             }
         };
@@ -461,8 +518,14 @@ fn entry_masks(
     incoming
 }
 
-fn live_points(cx: &Context, function: &MIFunction, events: &HashMap<OperationId, LifetimeEvent>) -> Option<HashSet<OperationId>> {
-    if !events.values().any(|&e| e == LifetimeEvent::Start) || !events.values().any(|&e| e == LifetimeEvent::End) {
+fn live_points(
+    cx: &Context,
+    function: &MIFunction,
+    events: &HashMap<OperationId, LifetimeEvent>,
+) -> Option<HashSet<OperationId>> {
+    if !events.values().any(|&e| e == LifetimeEvent::Start)
+        || !events.values().any(|&e| e == LifetimeEvent::End)
+    {
         return None;
     }
     let incoming = entry_masks(cx, function, events, false);
@@ -528,7 +591,11 @@ pub fn color_lifetime_regions(
         let mut chosen = None;
         for (color_index, color) in coloring.colors.iter().enumerate() {
             let clash = color.objects.iter().any(|other| {
-                let other_points = &points[..position].iter().find(|(s, _)| s == other).expect("a placed object").1;
+                let other_points = &points[..position]
+                    .iter()
+                    .find(|(s, _)| s == other)
+                    .expect("a placed object")
+                    .1;
                 !live.is_disjoint(other_points)
             });
             if !clash {
@@ -545,7 +612,11 @@ pub fn color_lifetime_regions(
                 i
             }
             None => {
-                coloring.colors.push(StackColor { objects: vec![*slot], size_bytes: object.size_bytes, alignment: object.alignment });
+                coloring.colors.push(StackColor {
+                    objects: vec![*slot],
+                    size_bytes: object.size_bytes,
+                    alignment: object.alignment,
+                });
                 coloring.colors.len() - 1
             }
         };

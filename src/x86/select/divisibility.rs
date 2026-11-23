@@ -24,7 +24,9 @@ impl Selector<'_> {
         bits: u32,
         multiply: bool,
     ) -> Result<ValueId> {
-        let signed = crate::isel::magic_division::signed_low_bits(constant, bits).to_i128().ok_or("a constant")?;
+        let signed = crate::isel::magic_division::signed_low_bits(constant, bits)
+            .to_i128()
+            .ok_or("a constant")?;
         let built = if bits == 32 || (-(1i128 << 31)..1i128 << 31).contains(&signed) {
             let opcode = match (multiply, bits == 32) {
                 (true, true) => IMUL32rri,
@@ -32,10 +34,18 @@ impl Selector<'_> {
                 (false, true) => ADD32ri,
                 (false, false) => ADD64ri32,
             };
-            self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(value)).imm("src2", signed))?
+            self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(value))
+                    .imm("src2", signed),
+            )?
         } else {
             let opcode = if multiply { IMUL64rr } else { ADD64rr };
-            let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(value)).reg("src2", Input::Empty))?;
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(value))
+                    .reg("src2", Input::Empty),
+            )?;
             let constant = self.int_constant(constant, bits)?;
             self.cx.set_operand(built.empty[0], Some(constant));
             built
@@ -62,7 +72,9 @@ impl Selector<'_> {
         let source = matchers::defining_op(self.cx, remainder).expect("a remainder");
         let inputs = matchers::data_inputs(self.cx, source);
         let (dividend, divisor) = (inputs[0], inputs[1]);
-        let Some(mut constant) = self.immediate_simple(divisor) else { return Ok(None) };
+        let Some(mut constant) = self.immediate_simple(divisor) else {
+            return Ok(None);
+        };
         constant &= (1i128 << bits) - 1;
         let signed = matchers::matches(self.cx, remainder, &[GenericOp::Srem]);
         if signed && constant >> (bits - 1) != 0 {
@@ -71,7 +83,9 @@ impl Selector<'_> {
         if constant.abs() < 2 || constant.abs().count_ones() == 1 {
             return Ok(None);
         }
-        let Some(value) = self.select_value_now(dividend)? else { return Ok(None) };
+        let Some(value) = self.select_value_now(dividend)? else {
+            return Ok(None);
+        };
         let plan = divisibility_test(&BigInt::from(constant), bits, signed);
         let mut value = self.divisibility_constant(block, value, &plan.inverse, bits, true)?;
         if plan.bias.to_i128() != Some(0) {
@@ -79,16 +93,28 @@ impl Selector<'_> {
         }
         if plan.rotate != 0 {
             let opcode = if bits == 32 { ROR32ri } else { ROR64ri };
-            let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(value)).imm("src2", i128::from(plan.rotate)))?;
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(value))
+                    .imm("src2", i128::from(plan.rotate)),
+            )?;
             value = built.result("dst");
         }
         self.builtin_state(source)?;
         let limit = plan.limit.to_i128().ok_or("a limit")?;
         let built = if bits == 32 || limit < 1i128 << 31 {
             let opcode = if bits == 32 { CMP32ri } else { CMP64ri32 };
-            self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(value)).imm("src2", limit))?
+            self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(value))
+                    .imm("src2", limit),
+            )?
         } else {
-            let built = self.build(MachineBuilder::new(CMP64rr, block).reg("src1", Input::Now(value)).reg("src2", Input::Empty))?;
+            let built = self.build(
+                MachineBuilder::new(CMP64rr, block)
+                    .reg("src1", Input::Now(value))
+                    .reg("src2", Input::Empty),
+            )?;
             let constant = self.int_constant(&plan.limit, bits)?;
             self.cx.set_operand(built.empty[0], Some(constant));
             built
@@ -129,7 +155,9 @@ impl Selector<'_> {
             };
             let opcode = if bits == 64 { ANDN64rr } else { ANDN32rr };
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg("src1", self.input_of(other)).reg("src2", self.input_of(subset)),
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", self.input_of(other))
+                    .reg("src2", self.input_of(subset)),
             )?;
             return Ok(Some(built.result("eflags")));
         }
@@ -146,21 +174,37 @@ impl Selector<'_> {
         ccode: CondCode,
         fold_loads: bool,
     ) -> Result<Option<ValueId>> {
-        let Some(immediate) = self.immediate(rhs, 16) else { return Ok(None) };
-        let signed_immediate = if immediate >> 15 != 0 { immediate - (1 << 16) } else { immediate };
+        let Some(immediate) = self.immediate(rhs, 16) else {
+            return Ok(None);
+        };
+        let signed_immediate = if immediate >> 15 != 0 {
+            immediate - (1 << 16)
+        } else {
+            immediate
+        };
         if (-128..128).contains(&signed_immediate) {
             return Ok(None);
         }
-        if fold_loads && self.match_load_address_operand(lhs, &Fold::default())?.is_some() {
+        if fold_loads
+            && self
+                .match_load_address_operand(lhs, &Fold::default())?
+                .is_some()
+        {
             return Ok(None);
         }
-        let Some(value) = self.select_value_now(lhs)? else { return Ok(None) };
+        let Some(value) = self.select_value_now(lhs)? else {
+            return Ok(None);
+        };
         let signed = super::compare::SIGN_CONDITIONS.contains(&ccode)
             || ((ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
                 && self.is_extended(value, 16, ExtensionKind::Sign, 32));
         let extended = self.extended(block, lhs, 16, 32, signed)?;
         let operand = (if signed { signed_immediate } else { immediate }) & 0xFFFF_FFFF;
-        let built = self.build(MachineBuilder::new(CMP32ri, block).reg("src1", Input::Now(extended)).imm("src2", operand))?;
+        let built = self.build(
+            MachineBuilder::new(CMP32ri, block)
+                .reg("src1", Input::Now(extended))
+                .imm("src2", operand),
+        )?;
         Ok(Some(built.result("eflags")))
     }
 }

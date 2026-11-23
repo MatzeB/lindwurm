@@ -54,11 +54,15 @@ pub fn fill_name(template: &str, name: &str) -> String {
 }
 /// Fill `{name}` and `{size}`.
 pub fn fill_size(template: &str, name: &str, size: u64) -> String {
-    template.replace("{name}", name).replace("{size}", &size.to_string())
+    template
+        .replace("{name}", name)
+        .replace("{size}", &size.to_string())
 }
 /// Fill `{name}` and `{end_label}`.
 pub fn fill_function_size(template: &str, name: &str, end_label: &str) -> String {
-    template.replace("{name}", name).replace("{end_label}", end_label)
+    template
+        .replace("{name}", name)
+        .replace("{end_label}", end_label)
 }
 /// Fill `{priority:05d}`.
 pub fn fill_priority(template: &str, priority: u64) -> String {
@@ -185,7 +189,10 @@ pub fn split_block_address_symbol(symbol: &str) -> Option<(&str, &str)> {
 /// The private label of a block-address symbol, where an indirect branch lands.
 pub fn block_address_assembly_label(format: &AssemblyFormat, symbol: &str) -> Option<String> {
     let (function, label) = split_block_address_symbol(symbol)?;
-    Some(quoted(&format.private_label(&format!("BA{}_{function}_{label}", function.chars().count()))))
+    Some(quoted(&format.private_label(&format!(
+        "BA{}_{function}_{label}",
+        function.chars().count()
+    ))))
 }
 
 /// The symbol-name table: global name to assembly symbol.
@@ -196,7 +203,10 @@ pub struct SymbolNames {
 
 impl SymbolNames {
     /// Python `x86_symbol_names` over `(name, linkage)` pairs.
-    pub fn new<'a>(format: &AssemblyFormat, globals: impl IntoIterator<Item = (&'a str, Linkage)>) -> Self {
+    pub fn new<'a>(
+        format: &AssemblyFormat,
+        globals: impl IntoIterator<Item = (&'a str, Linkage)>,
+    ) -> Self {
         let names = globals
             .into_iter()
             .map(|(name, linkage)| (name.to_string(), format.symbol_name(name, linkage)))
@@ -237,14 +247,22 @@ pub fn name_unnamed_globals(names: &[String]) -> Vec<String> {
 }
 
 /// `.LJTI<function_number>_<index>_<name>` (Python `_jump_table_label`).
-pub fn jump_table_label(format: &AssemblyFormat, function_number: usize, function_name: &str, index: usize) -> String {
+pub fn jump_table_label(
+    format: &AssemblyFormat,
+    function_number: usize,
+    function_name: &str,
+    index: usize,
+) -> String {
     let name = function_name.strip_prefix('\x01').unwrap_or(function_name);
     quoted(&format.private_label(&format!("JTI{function_number}_{index}_{name}")))
 }
 
 /// Linkages whose definition another object's may replace at link time.
 pub fn is_weak_linkage(linkage: Linkage) -> bool {
-    matches!(linkage, Linkage::Weak | Linkage::WeakOdr | Linkage::LinkOnce | Linkage::LinkOnceOdr)
+    matches!(
+        linkage,
+        Linkage::Weak | Linkage::WeakOdr | Linkage::LinkOnce | Linkage::LinkOnceOdr
+    )
 }
 
 /// The section group a function's code goes into: its comdat's, unless that one asks for
@@ -258,12 +276,22 @@ pub fn function_comdat_group(module: &IrModule, comdat: Option<ComdatId>) -> Opt
 }
 
 /// How a definition's symbol is visible (Python `symbol_directives`).
-pub fn symbol_directives(format: &AssemblyFormat, name: &str, linkage: Linkage, visibility: Visibility, alias: bool) -> String {
+pub fn symbol_directives(
+    format: &AssemblyFormat,
+    name: &str,
+    linkage: Linkage,
+    visibility: Visibility,
+    alias: bool,
+) -> String {
     if linkage.is_local() {
         return String::new();
     }
     let mut directives = if is_weak_linkage(linkage) {
-        let weak = if alias { format.weak_reference } else { format.weak_definition };
+        let weak = if alias {
+            format.weak_reference
+        } else {
+            format.weak_definition
+        };
         fill_name(weak, name)
     } else {
         format!(".globl\t{name}\n")
@@ -292,7 +320,13 @@ pub fn begin_function(
     section: &str,
 ) {
     let global = symbol_directives(format, name, linkage, visibility, false);
-    let align = if alignment > 1 { format!(".p2align\t{}, 0x90\n", 63 - alignment.leading_zeros()) } else { String::new() };
+    let align = if alignment > 1 {
+        format!(".p2align\t{}, 0x90\n", 63 - alignment.leading_zeros())
+    } else {
+        String::new()
+    };
     let type_directive = fill_name(format.function_type, name);
-    out.push_str(&format!("{section}\n{global}{align}{type_directive}{name}:\n"));
+    out.push_str(&format!(
+        "{section}\n{global}{align}{type_directive}{name}:\n"
+    ));
 }

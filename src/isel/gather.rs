@@ -54,7 +54,11 @@ fn signed_index(value: i128, bits: u32) -> i128 {
     }
     let modulus = 1i128 << bits;
     let reduced = value.rem_euclid(modulus);
-    if reduced >= modulus >> 1 { reduced - modulus } else { reduced }
+    if reduced >= modulus >> 1 {
+        reduced - modulus
+    } else {
+        reduced
+    }
 }
 
 /// The scalar every lane of `value` holds, where it is a splat of one:
@@ -110,7 +114,11 @@ fn signed_i128(value: u128, bits: u32) -> i128 {
     if bits >= 128 {
         return value as i128;
     }
-    if value >> (bits - 1) & 1 == 1 { value as i128 - (1i128 << bits) } else { value as i128 }
+    if value >> (bits - 1) & 1 == 1 {
+        value as i128 - (1i128 << bits)
+    } else {
+        value as i128
+    }
 }
 
 fn add_index<X>(
@@ -139,7 +147,11 @@ fn add_index<X>(
         vector = false;
     }
     let entry = (index, signed_index(stride, bits));
-    if vector { address.vectors.push(entry) } else { address.scalars.push(entry) }
+    if vector {
+        address.vectors.push(entry)
+    } else {
+        address.scalars.push(entry)
+    }
 }
 
 /// A constant vector GEP, `<4 x ptr> getelementptr (T, ptr @base, <4 x i64> <...>)`: its source
@@ -239,7 +251,10 @@ fn add_gep<X>(
             let crate::mir::Type::Llvm(text) = &properties.source_element_type else {
                 return Err("a GEP source type".into());
             };
-            (matchers::data_inputs(cx.context, gep), LlvmType::from_mir_text(text))
+            (
+                matchers::data_inputs(cx.context, gep),
+                LlvmType::from_mir_text(text),
+            )
         }
         Err(constant) => {
             let inputs = constant
@@ -254,7 +269,11 @@ fn add_gep<X>(
     let layout = &cx.layout;
     let size_of = |ty: &LlvmType, store: bool| -> R<i128> {
         let llvm = ty.to_llvm().ok_or("a type with a size")?;
-        let size = if store { layout.store_size(&llvm) } else { layout.alloc_size(&llvm) };
+        let size = if store {
+            layout.store_size(&llvm)
+        } else {
+            layout.alloc_size(&llvm)
+        };
         size.map(i128::from).map_err(|e| format!("{e:?}"))
     };
     for (position, &index) in indices.iter().enumerate() {
@@ -265,7 +284,10 @@ fn add_gep<X>(
         } else if let LlvmType::Struct { fields, .. } = &current {
             let field = splat_constant(cx, index).ok_or("a constant field index")? as usize;
             let llvm = current.to_llvm().ok_or("a struct type")?;
-            let offsets = layout.struct_layout(&llvm).map_err(|e| format!("{e:?}"))?.field_offsets;
+            let offsets = layout
+                .struct_layout(&llvm)
+                .map_err(|e| format!("{e:?}"))?
+                .field_offsets;
             address.constant += i128::from(offsets[field]);
             let next = fields[field].clone();
             current = next;
@@ -325,7 +347,13 @@ struct Emitter {
 }
 
 impl Emitter {
-    fn emit<X>(&self, cx: &mut RewriteContext<'_, X>, op: GenericOp, ty: &LlvmType, inputs: &[ValueId]) -> R<ValueId> {
+    fn emit<X>(
+        &self,
+        cx: &mut RewriteContext<'_, X>,
+        op: GenericOp,
+        ty: &LlvmType,
+        inputs: &[ValueId],
+    ) -> R<ValueId> {
         let operation = cx
             .build(op)
             .before(self.call)
@@ -342,7 +370,11 @@ impl Emitter {
 }
 
 fn vector_of(ty: &LlvmType, count: u64) -> LlvmType {
-    LlvmType::Vector { count, scalable: false, element: Box::new(ty.clone()) }
+    LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(ty.clone()),
+    }
 }
 
 fn splat_text(ty: &LlvmType, value: i128, count: u64) -> String {
@@ -352,7 +384,12 @@ fn splat_text(ty: &LlvmType, value: i128, count: u64) -> String {
 
 /// `value`'s integer lanes, or scalar, sign-extended or truncated to `bits`; pointers as
 /// integers.
-fn extended<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value: ValueId, bits: u32) -> R<ValueId> {
+fn extended<X>(
+    cx: &mut RewriteContext<'_, X>,
+    emitter: &Emitter,
+    value: ValueId,
+    bits: u32,
+) -> R<ValueId> {
     let ty = cx.value_type(value);
     let (lanes, element) = match &ty {
         LlvmType::Vector { count, element, .. } => (Some(*count), (**element).clone()),
@@ -368,21 +405,33 @@ fn extended<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value: ValueId
             if width == bits {
                 return Ok(value);
             }
-            let op = if width < bits { GenericOp::Sext } else { GenericOp::Trunc };
+            let op = if width < bits {
+                GenericOp::Sext
+            } else {
+                GenericOp::Trunc
+            };
             emitter.emit(cx, op, &target, &[value])
         }
         _ => Err("an integer or pointer".into()),
     }
 }
 
-fn scaled<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value: ValueId, stride: i128, bits: u32) -> R<ValueId> {
+fn scaled<X>(
+    cx: &mut RewriteContext<'_, X>,
+    emitter: &Emitter,
+    value: ValueId,
+    stride: i128,
+    bits: u32,
+) -> R<ValueId> {
     if stride == 1 {
         return Ok(value);
     }
     let ty = cx.value_type(value);
     let element = LlvmType::Integer(bits);
     let factor = match &ty {
-        LlvmType::Vector { count, .. } => Const::Text(ty.clone(), splat_text(&element, stride, *count)),
+        LlvmType::Vector { count, .. } => {
+            Const::Text(ty.clone(), splat_text(&element, stride, *count))
+        }
         _ => Const::Int(element, BigInt::from(stride)),
     };
     let factor = emitter.constant(cx, factor);
@@ -390,7 +439,12 @@ fn scaled<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value: ValueId, 
 }
 
 /// The scalar base: pointer, scalar terms and the constant offset.
-fn base_of<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, address: &Address, bits: u32) -> R<ValueId> {
+fn base_of<X>(
+    cx: &mut RewriteContext<'_, X>,
+    emitter: &Emitter,
+    address: &Address,
+    bits: u32,
+) -> R<ValueId> {
     let mut base = match address.base {
         Some(base) => base,
         None => emitter.constant(cx, Const::Null(LlvmType::Pointer { address_space: 0 })),
@@ -404,7 +458,10 @@ fn base_of<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, address: &Addre
     if address.constant != 0 {
         let offset = emitter.constant(
             cx,
-            Const::Int(LlvmType::Integer(bits), BigInt::from(signed_index(address.constant, bits))),
+            Const::Int(
+                LlvmType::Integer(bits),
+                BigInt::from(signed_index(address.constant, bits)),
+            ),
         );
         base = emitter.emit(cx, GenericOp::PtrAdd, &ty, &[base, offset])?;
     }
@@ -414,7 +471,11 @@ fn base_of<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, address: &Addre
 /// Subtract zero-extended narrow lanes in i32, where the difference fits a signed gather index.
 /// Two unsigned values of at most 31 bits differ by at most 2**31 - 1, including negative
 /// differences.
-fn narrow_difference<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value: ValueId) -> R<Option<ValueId>> {
+fn narrow_difference<X>(
+    cx: &mut RewriteContext<'_, X>,
+    emitter: &Emitter,
+    value: ValueId,
+) -> R<Option<ValueId>> {
     if !matchers::matches(cx.context, value, &[GenericOp::Sub]) {
         return Ok(None);
     }
@@ -426,7 +487,8 @@ fn narrow_difference<X>(cx: &mut RewriteContext<'_, X>, emitter: &Emitter, value
         }
         let source = cx.input(operand, 0);
         match cx.value_type(source) {
-            LlvmType::Vector { element, .. } if matches!(*element, LlvmType::Integer(bits) if bits < 32) => {}
+            LlvmType::Vector { element, .. } if matches!(*element, LlvmType::Integer(bits) if bits < 32) =>
+                {}
             _ => return Ok(None),
         }
         sources.push(source);
@@ -457,7 +519,10 @@ fn index_of<X>(
         };
         if matchers::matches(cx.context, value, &[GenericOp::Sext]) {
             let source = cx.input(value, 0);
-            if let LlvmType::Vector { element: source_element, .. } = cx.value_type(source)
+            if let LlvmType::Vector {
+                element: source_element,
+                ..
+            } = cx.value_type(source)
                 && *source_element == LlvmType::Integer(32)
             {
                 return Ok((source, stride));
@@ -473,7 +538,10 @@ fn index_of<X>(
             let fits = num_sign_bits(cx.context, Some(function), value, 0) > width - 32;
             if matchers::matches(cx.context, value, &[GenericOp::Zext]) {
                 let source = cx.input(value, 0);
-                if let LlvmType::Vector { element: source_element, .. } = cx.value_type(source)
+                if let LlvmType::Vector {
+                    element: source_element,
+                    ..
+                } = cx.value_type(source)
                     && *source_element == LlvmType::Integer(32)
                 {
                     let op = matchers::defining_op(cx.context, value).expect("an operation");
@@ -533,9 +601,19 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, value: ValueId) {
         };
         if !cx.context.is_live(operation)
             || !cx.context.value(value).uses().is_empty()
-            || ![Gep, Add, Sub, Mul, Shl, Sext, Zext, ShuffleVector, InsertElement]
-                .iter()
-                .any(|o| o.id() == cx.context.opcode(operation))
+            || ![
+                Gep,
+                Add,
+                Sub,
+                Mul,
+                Shl,
+                Sext,
+                Zext,
+                ShuffleVector,
+                InsertElement,
+            ]
+            .iter()
+            .any(|o| o.id() == cx.context.opcode(operation))
             || cx
                 .context
                 .operation(operation)
@@ -561,13 +639,20 @@ pub fn form_gather<X>(
     passthru: ValueId,
     ty: &LlvmType,
 ) -> R<()> {
-    let LlvmType::Vector { element: pointer_element, .. } = cx.value_type(pointers) else {
+    let LlvmType::Vector {
+        element: pointer_element,
+        ..
+    } = cx.value_type(pointers)
+    else {
         return Err("a pointer vector".into());
     };
     let LlvmType::Pointer { address_space } = *pointer_element else {
         return Err("pointer lanes".into());
     };
-    let bits = cx.layout.index_size_bits(address_space).map_err(|e| format!("{e:?}"))? as u32;
+    let bits = cx
+        .layout
+        .index_size_bits(address_space)
+        .map_err(|e| format!("{e:?}"))? as u32;
     let emitter = Emitter { call };
     let address = decompose(cx, &emitter, pointers, bits)?;
     let base = base_of(cx, &emitter, &address, bits)?;

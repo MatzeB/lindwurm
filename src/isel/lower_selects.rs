@@ -62,7 +62,12 @@ fn operand_value_at(context: &Context, op: OperationId, index: usize) -> ValueId
 }
 
 /// The operations only the arm `arm` (1 true, 2 false) of the select uses, bottom up reversed.
-pub fn arm_slice(context: &Context, select: OperationId, arm: usize, limit: usize) -> Vec<OperationId> {
+pub fn arm_slice(
+    context: &Context,
+    select: OperationId,
+    arm: usize,
+    limit: usize,
+) -> Vec<OperationId> {
     let mut selected: HashSet<OperationId> = HashSet::new();
     let mut result: Vec<OperationId> = Vec::new();
     let mut pending = VecDeque::from([operand_value_at(context, select, arm)]);
@@ -82,15 +87,18 @@ pub fn arm_slice(context: &Context, select: OperationId, arm: usize, limit: usiz
         {
             continue;
         }
-        let only_used_by_slice = context.value(value).uses().iter().all(|&u| {
-            match context.operand(u).owner {
-                OperandOwner::Operation(owner) => {
-                    selected.contains(&owner)
-                        || (owner == select && context.operand(u).number == arm)
-                }
-                OperandOwner::Edge(_) => false,
-            }
-        });
+        let only_used_by_slice =
+            context
+                .value(value)
+                .uses()
+                .iter()
+                .all(|&u| match context.operand(u).owner {
+                    OperandOwner::Operation(owner) => {
+                        selected.contains(&owner)
+                            || (owner == select && context.operand(u).number == arm)
+                    }
+                    OperandOwner::Edge(_) => false,
+                });
         if !only_used_by_slice {
             continue;
         }
@@ -133,7 +141,10 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
     let mut selected: HashSet<OperationId> = HashSet::from([select]);
     selected.extend(context.block(block).terminator());
     let operations = context.block(block).operations();
-    let position = operations.iter().position(|&o| o == select).expect("in block");
+    let position = operations
+        .iter()
+        .position(|&o| o == select)
+        .expect("in block");
     let effects: Vec<OperationId> = operations[position + 1..]
         .iter()
         .copied()
@@ -275,7 +286,8 @@ fn lower<X>(
         .emit()?;
     for (&destination, value) in destinations.iter().zip([true_value, false_value]) {
         if destination == merge {
-            cx.context.add_successor(block, destination, &[state, value]);
+            cx.context
+                .add_successor(block, destination, &[state, value]);
         } else {
             cx.context.add_successor(block, destination, &[state]);
         }
@@ -362,7 +374,10 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
                     GenericOp::Poison,
                 ],
             )
-            || matches!(matchers::value_type(context, result), LlvmType::Vector { .. })
+            || matches!(
+                matchers::value_type(context, result),
+                LlvmType::Vector { .. }
+            )
             || true_value == false_value
             || unpredictable
         {

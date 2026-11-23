@@ -27,9 +27,9 @@ use crate::x86::extension::opcode_of;
 use crate::x86::instructions::TRAP_KEEP;
 use crate::x86::registers::CLS_GR64;
 
-use crate::x86::operands::PropValue;
 use super::hooks::{Folded, SlotId};
 use super::support::arbitrary_value;
+use crate::x86::operands::PropValue;
 
 /// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
 /// every operand stays where it is. Returns the new trap and, for every operand but `index`, its
@@ -46,7 +46,11 @@ pub fn fold_trap(
     let name = instruction_op(cx, TRAP_KEEP);
     let mut properties = OperationProperties::machine(TRAP_KEEP);
     // The operands folded into slots and the slot each now reads instead.
-    let mut folded = match cx.operation(operation).properties::<OperationProperties>().and_then(|p| p.machine.first()) {
+    let mut folded = match cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .and_then(|p| p.machine.first())
+    {
         Some(PropValue::TrapSlots(slots)) => slots.clone(),
         _ => Vec::new(),
     };
@@ -60,7 +64,9 @@ pub fn fold_trap(
         .operand_constraints
         .clone();
     for position in 0..cx.operation(operation).operands().len() {
-        let constraint = constraints[position].clone().expect("a constrained operand");
+        let constraint = constraints[position]
+            .clone()
+            .expect("a constrained operand");
         let value = if position == index {
             arbitrary_value(cx, function, CLS_GR64)
         } else {
@@ -74,5 +80,11 @@ pub fn fold_trap(
     insert_before(cx, operation, replacement);
     cx.invalidate_operation(operation);
     let operands = cx.operation(replacement).operands().len();
-    (replacement, (0..operands).filter(|&position| position != index).map(|p| (p, p)).collect::<HashMap<_, _>>())
+    (
+        replacement,
+        (0..operands)
+            .filter(|&position| position != index)
+            .map(|p| (p, p))
+            .collect::<HashMap<_, _>>(),
+    )
 }

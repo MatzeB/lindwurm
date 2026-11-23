@@ -20,7 +20,9 @@ use super::support::{operand_constraints, result_tied_operand, set_operand_const
 /// register class comes straight from the LLVM tables and lists them regardless.
 pub fn reserved() -> Vec<Register> {
     let mut registers = vec![R_RSP, R_EIP, R_RIP];
-    registers.extend((16..32).map(|number| Register::by_name(&format!("R{number}")).expect("an APX register")));
+    registers.extend(
+        (16..32).map(|number| Register::by_name(&format!("R{number}")).expect("an APX register")),
+    );
     registers
 }
 
@@ -52,24 +54,36 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
         }
     }
     while let Some(value) = pending.pop() {
-        let Type::Class(class) = cx.value(value).ty.clone() else { continue };
+        let Type::Class(class) = cx.value(value).ty.clone() else {
+            continue;
+        };
         if class.subregister.is_some() {
             continue;
         }
         let uses = cx.value(value).uses().to_vec();
-        let Some(narrowed) = use_class(cx, &uses, class.class) else { continue };
+        let Some(narrowed) = use_class(cx, &uses, class.class) else {
+            continue;
+        };
         let mut narrowed_type = class;
         narrowed_type.class = narrowed;
         cx.set_value_type(value, Type::Class(narrowed_type));
-        let ValueProducer::Operation(operation) = cx.value(value).owner else { continue };
+        let ValueProducer::Operation(operation) = cx.value(value).owner else {
+            continue;
+        };
         let result = cx.value(value).number;
-        let Some(tied) = result_tied_operand(cx, operation, result) else { continue };
+        let Some(tied) = result_tied_operand(cx, operation, result) else {
+            continue;
+        };
         if let Some(Type::Class(constraint)) = operand_constraints(cx, operation)[tied] {
             if constraint.class != narrowed && subclass_of(narrowed, constraint.class) {
                 let mut constraint = constraint;
                 constraint.class = narrowed;
                 set_operand_constraint(cx, operation, tied, Type::Class(constraint));
-                pending.push(cx.operand(cx.operation(operation).operands()[tied]).value.expect("a value"));
+                pending.push(
+                    cx.operand(cx.operation(operation).operands()[tied])
+                        .value
+                        .expect("a value"),
+                );
             }
         }
     }
@@ -77,7 +91,11 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
 
 /// The smallest class that operand uses ask for, if it lies within `register_class` and within
 /// every other class asked for.
-pub fn use_class(cx: &Context, uses: &[OperandId], register_class: RegisterClass) -> Option<RegisterClass> {
+pub fn use_class(
+    cx: &Context,
+    uses: &[OperandId],
+    register_class: RegisterClass,
+) -> Option<RegisterClass> {
     let mut classes = vec![register_class];
     for &use_ in uses {
         let operand = cx.operand(use_);
@@ -101,7 +119,11 @@ pub fn use_class(cx: &Context, uses: &[OperandId], register_class: RegisterClass
         }
     }
     // The first of the smallest, as Python's min().
-    let smallest = classes.iter().copied().min_by_key(|c| c.info().members.len()).expect("a class");
+    let smallest = classes
+        .iter()
+        .copied()
+        .min_by_key(|c| c.info().members.len())
+        .expect("a class");
     if smallest == register_class || !classes.iter().all(|&c| subclass_of(smallest, c)) {
         return None;
     }
@@ -156,7 +178,9 @@ pub fn widen_sign_extended_arguments(
     let mut known = KnownExtensions::new(x86_extension_rule);
     for block in function.blocks(cx).to_vec() {
         for argument in cx.block(block).arguments().to_vec() {
-            let Type::Class(mut class) = cx.value(argument).ty.clone() else { continue };
+            let Type::Class(mut class) = cx.value(argument).ty.clone() else {
+                continue;
+            };
             if !is_narrow(cx, argument) {
                 continue;
             }
@@ -186,5 +210,8 @@ pub fn cheaper_registers(policy: &X86Policy) -> Vec<(RegisterClass, (RegisterCla
     if evex_forms(&policy.features).is_empty() {
         return Vec::new();
     }
-    vec![(CLS_VR128X, (CLS_VR128, LOW_VECTOR_RESERVE)), (CLS_VR256X, (CLS_VR256, LOW_VECTOR_RESERVE))]
+    vec![
+        (CLS_VR128X, (CLS_VR128, LOW_VECTOR_RESERVE)),
+        (CLS_VR256X, (CLS_VR256, LOW_VECTOR_RESERVE)),
+    ]
 }

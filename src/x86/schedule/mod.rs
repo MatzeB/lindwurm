@@ -28,22 +28,40 @@ pub fn unspillable_registers() -> Registers {
 
 /// The operand swaps `operation` allows, the most natural first.
 fn can_commute(cx: &Context, operation: OperationId) -> Vec<(usize, usize)> {
-    let Some(opcode) = opcode_of(cx, operation) else { return Vec::new() };
-    let Some(&(_, mirrored, pairs)) = COMMUTATIONS.iter().find(|(name, ..)| *name == opcode.name()) else {
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return Vec::new();
+    };
+    let Some(&(_, mirrored, pairs)) = COMMUTATIONS
+        .iter()
+        .find(|(name, ..)| *name == opcode.name())
+    else {
         return Vec::new();
     };
     // Only where every flags user has a condition for swapped operands.
     if mirrored {
-        let flags = opcode.info().operands().iter().find_map(|spec| match *spec {
-            OperandSpec::WriteRegister { name: "eflags", result, .. } => Some(usize::from(result)),
-            _ => None,
-        });
-        let Some(flags) = flags else { return Vec::new() };
+        let flags = opcode
+            .info()
+            .operands()
+            .iter()
+            .find_map(|spec| match *spec {
+                OperandSpec::WriteRegister {
+                    name: "eflags",
+                    result,
+                    ..
+                } => Some(usize::from(result)),
+                _ => None,
+            });
+        let Some(flags) = flags else {
+            return Vec::new();
+        };
         if !can_invert_ccode_uses(cx, cx.operation(operation).results()[flags]) {
             return Vec::new();
         }
     }
-    pairs.iter().map(|&(a, b)| (usize::from(a), usize::from(b))).collect()
+    pairs
+        .iter()
+        .map(|&(a, b)| (usize::from(a), usize::from(b)))
+        .collect()
 }
 
 /// Schedule each block of `function`; with `pressure`, then reorder by register pressure.
@@ -61,19 +79,33 @@ pub fn x86_schedule(
     }
     let reserved = Registers::new(&reserved);
     let unspillable = unspillable_registers();
-    let fusion = MacroFusion { features: policy.features.clone() };
-    let fused = |cx: &Context, first: OperationId, second: OperationId| fusion.should_schedule_adjacent(cx, first, second);
+    let fusion = MacroFusion {
+        features: policy.features.clone(),
+    };
+    let fused = |cx: &Context, first: OperationId, second: OperationId| {
+        fusion.should_schedule_adjacent(cx, first, second)
+    };
     let adjacency: Option<pressure_schedule::Policy> = fusion.enabled().then_some(&fused as _);
     let banks = x86_pressure_banks(context, function, policy);
 
     schedule_function(context, function, &unspillable, &reserved, true)?;
-    function.properties.insert(crate::mir::FunctionProperty::Scheduled);
+    function
+        .properties
+        .insert(crate::mir::FunctionProperty::Scheduled);
     let everything = unspillable.union(&reserved);
     if let Some(policy) = adjacency {
         schedule_adjacent(context, function, &banks, &everything, policy)?;
     }
     if pressure {
-        schedule_pressure(context, function, &banks, &everything, &DEFAULT_OPTIONS, adjacency, Some(&can_commute))?;
+        schedule_pressure(
+            context,
+            function,
+            &banks,
+            &everything,
+            &DEFAULT_OPTIONS,
+            adjacency,
+            Some(&can_commute),
+        )?;
         check_unspillable_register_lifetimes(context, function, &unspillable, true)?;
     }
     Ok(())

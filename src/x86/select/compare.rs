@@ -91,8 +91,12 @@ const SHIFT_FLAG_WIDTHS: &[(&str, u32)] = &[
     ("SAR64ri", 64),
 ];
 
-pub(crate) const ZERO_SIGN: [CondCode; 4] =
-    [CondCode::EQUAL, CondCode::NOT_EQUAL, CondCode::SIGN, CondCode::NOT_SIGN];
+pub(crate) const ZERO_SIGN: [CondCode; 4] = [
+    CondCode::EQUAL,
+    CondCode::NOT_EQUAL,
+    CondCode::SIGN,
+    CondCode::NOT_SIGN,
+];
 /// The conditions that read SF, whose bit a narrower `test` moves.
 pub(super) const SIGN_CONDITIONS: [CondCode; 6] = [
     CondCode::SIGN,
@@ -121,7 +125,11 @@ fn flag_opcode(prefix: &str, bits: u32, form: &str) -> Result<Opcode> {
         (64, "mi") => "mi32",
         (_, form) => form,
     };
-    let suffix = if prefix == "TEST" && bits == 64 && form == "ri" { "ri32" } else { suffix };
+    let suffix = if prefix == "TEST" && bits == 64 && form == "ri" {
+        "ri32"
+    } else {
+        suffix
+    };
     let name = format!("{prefix}{bits}{suffix}");
     Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
 }
@@ -131,17 +139,26 @@ fn flag_opcode(prefix: &str, bits: u32, form: &str) -> Result<Opcode> {
 pub fn flag_producer_kind(opcode: Opcode, machine: &[PropValue]) -> Option<(bool, u32)> {
     let name = opcode.name();
     if let Some(&(_, width)) = SHIFT_FLAG_WIDTHS.iter().find(|(n, _)| *n == name) {
-        let PropValue::Int(count) = machine.first()? else { return None };
+        let PropValue::Int(count) = machine.first()? else {
+            return None;
+        };
         return (count & i128::from(width - 1) != 0).then_some((false, width));
     }
-    FLAG_PRODUCERS.iter().find(|(n, _, _)| *n == name).map(|&(_, logic, width)| (logic, width))
+    FLAG_PRODUCERS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, logic, width)| (logic, width))
 }
 
 impl Selector<'_> {
     /// An immediate a `cmp` or `test` of `bits` can encode: of its own width for narrow
     /// operands, sign-extended from 32 bits for 64-bit ones.
     fn compare_immediate(&self, value: ValueId, bits: u32) -> Option<i128> {
-        if bits == 64 { self.arithmetic_immediate(value) } else { self.immediate(value, bits) }
+        if bits == 64 {
+            self.arithmetic_immediate(value)
+        } else {
+            self.immediate(value, bits)
+        }
     }
 
     /// Choose the form for comparing `first` with `second`: an immediate second operand (`mi` or
@@ -156,7 +173,10 @@ impl Selector<'_> {
         commutative: bool,
     ) -> Result<FlagOperands> {
         if let Some(immediate) = self.compare_immediate(second, bits) {
-            if fold_loads && let Some((load, address)) = self.match_load_address_operand(first, &Fold::default())? {
+            if fold_loads
+                && let Some((load, address)) =
+                    self.match_load_address_operand(first, &Fold::default())?
+            {
                 return Ok(FlagOperands {
                     form: "mi",
                     immediate: Some(immediate),
@@ -165,19 +185,53 @@ impl Selector<'_> {
                     ..Default::default()
                 });
             }
-            return Ok(FlagOperands { form: "ri", first: Some(first), immediate: Some(immediate), ..Default::default() });
-        }
-        if fold_loads && let Some((load, address)) = self.match_load_address_operand(second, &Fold::default())? {
-            return Ok(if commutative {
-                FlagOperands { form: "mr", second: Some(first), load: Some(load), address: Some(address), ..Default::default() }
-            } else {
-                FlagOperands { form: "rm", first: Some(first), load: Some(load), address: Some(address), ..Default::default() }
+            return Ok(FlagOperands {
+                form: "ri",
+                first: Some(first),
+                immediate: Some(immediate),
+                ..Default::default()
             });
         }
-        if fold_loads && let Some((load, address)) = self.match_load_address_operand(first, &Fold::default())? {
-            return Ok(FlagOperands { form: "mr", second: Some(second), load: Some(load), address: Some(address), ..Default::default() });
+        if fold_loads
+            && let Some((load, address)) =
+                self.match_load_address_operand(second, &Fold::default())?
+        {
+            return Ok(if commutative {
+                FlagOperands {
+                    form: "mr",
+                    second: Some(first),
+                    load: Some(load),
+                    address: Some(address),
+                    ..Default::default()
+                }
+            } else {
+                FlagOperands {
+                    form: "rm",
+                    first: Some(first),
+                    load: Some(load),
+                    address: Some(address),
+                    ..Default::default()
+                }
+            });
         }
-        Ok(FlagOperands { form: "rr", first: Some(first), second: Some(second), ..Default::default() })
+        if fold_loads
+            && let Some((load, address)) =
+                self.match_load_address_operand(first, &Fold::default())?
+        {
+            return Ok(FlagOperands {
+                form: "mr",
+                second: Some(second),
+                load: Some(load),
+                address: Some(address),
+                ..Default::default()
+            });
+        }
+        Ok(FlagOperands {
+            form: "rr",
+            first: Some(first),
+            second: Some(second),
+            ..Default::default()
+        })
     }
 
     /// Create the `cmp` or `test` of `operands`; its flags.
@@ -204,12 +258,19 @@ impl Selector<'_> {
             builder = builder.reg("src2", Input::Later(second));
         }
         if let Some(address) = &operands.address {
-            let name = if operands.form == "rm" { "src2" } else { "src1" };
+            let name = if operands.form == "rm" {
+                "src2"
+            } else {
+                "src1"
+            };
             builder = self.with_address(builder, name, address, false)?;
         }
         let built = self.build(builder)?;
         if let Some(load) = operands.load {
-            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
         }
         Ok(built.result("eflags"))
     }
@@ -240,8 +301,15 @@ impl Selector<'_> {
     fn lea_to_add(&mut self, lea: OperationId, bits: u32) -> Result<Option<OperationId>> {
         let opcode = crate::x86::select::memory_opcode(self.cx, lea).ok_or("not a LEA")?;
         let width = if opcode == LEA64r { 64 } else { 32 };
-        let properties = self.cx.operation(lea).properties::<crate::mir::OperationProperties>().cloned().ok_or("no properties")?;
-        let Some(PropValue::Mem(address)) = properties.machine.first().cloned() else { return Ok(None) };
+        let properties = self
+            .cx
+            .operation(lea)
+            .properties::<crate::mir::OperationProperties>()
+            .cloned()
+            .ok_or("no properties")?;
+        let Some(PropValue::Mem(address)) = properties.machine.first().cloned() else {
+            return Ok(None);
+        };
         let operands = self.cx.operation(lea).operands().to_vec();
         let waiting = operands.iter().any(|&o| self.cx.operand(o).value.is_none());
         let Some(constant) = address.address.clone().filter(|a| {
@@ -253,21 +321,33 @@ impl Selector<'_> {
         if waiting || width != bits || address.base < 0 {
             return Ok(None);
         }
-        let base = self.cx.operand(operands[address.base as usize]).value.expect("a resolved base");
+        let base = self
+            .cx
+            .operand(operands[address.base as usize])
+            .value
+            .expect("a resolved base");
         let block = self.cx.operation(lea).block.expect("a placed LEA");
         let builder = if address.index < 0 {
             if constant.offset == 0 {
                 return Ok(None);
             }
             let opcode = if bits == 64 { ADD64ri32 } else { ADD32ri };
-            MachineBuilder::new(opcode, block).imm("src2", i128::from(constant.offset)).reg("src1", base)
+            MachineBuilder::new(opcode, block)
+                .imm("src2", i128::from(constant.offset))
+                .reg("src1", base)
         } else {
             if address.scale != 0 || constant.offset != 0 {
                 return Ok(None);
             }
-            let index = self.cx.operand(operands[address.index as usize]).value.expect("a resolved index");
+            let index = self
+                .cx
+                .operand(operands[address.index as usize])
+                .value
+                .expect("a resolved index");
             let opcode = if bits == 64 { ADD64rr } else { ADD32rr };
-            MachineBuilder::new(opcode, block).reg("src1", base).reg("src2", index)
+            MachineBuilder::new(opcode, block)
+                .reg("src1", base)
+                .reg("src2", index)
         };
         let built = builder.build(self.cx)?;
         let result = built.result("dst");
@@ -287,7 +367,8 @@ impl Selector<'_> {
         carry: bool,
     ) -> Result<Option<ValueId>> {
         let mut value = self.value_map.get(&source_value).copied();
-        let is_add_sub = matchers::matches(self.cx, source_value, &[GenericOp::Add, GenericOp::Sub]);
+        let is_add_sub =
+            matchers::matches(self.cx, source_value, &[GenericOp::Add, GenericOp::Sub]);
         if value.is_none() && is_add_sub {
             // Not selected yet: select the form that sets flags right away.
             let operation = matchers::defining_op(self.cx, source_value).expect("an add or sub");
@@ -300,11 +381,17 @@ impl Selector<'_> {
         } else if value.is_none() {
             value = self.select_value_now(source_value)?;
         }
-        let Some(mut value) = value else { return Ok(None) };
-        let ValueProducer::Operation(mut producer) = self.cx.value(value).owner else { return Ok(None) };
+        let Some(mut value) = value else {
+            return Ok(None);
+        };
+        let ValueProducer::Operation(mut producer) = self.cx.value(value).owner else {
+            return Ok(None);
+        };
         let opcode = crate::x86::select::memory_opcode(self.cx, producer);
         if matches!(opcode, Some(LEA64r | LEA64_32r)) {
-            let Some(converted) = self.lea_to_add(producer, bits)? else { return Ok(None) };
+            let Some(converted) = self.lea_to_add(producer, bits)? else {
+                return Ok(None);
+            };
             let replaced = value;
             producer = converted;
             value = self.cx.operation(producer).results()[0];
@@ -315,14 +402,18 @@ impl Selector<'_> {
                 }
             }
         }
-        let Some(opcode) = crate::x86::select::memory_opcode(self.cx, producer) else { return Ok(None) };
+        let Some(opcode) = crate::x86::select::memory_opcode(self.cx, producer) else {
+            return Ok(None);
+        };
         let machine = self
             .cx
             .operation(producer)
             .properties::<crate::mir::OperationProperties>()
             .map(|p| p.machine.clone())
             .unwrap_or_default();
-        let Some((logic, width)) = flag_producer_kind(opcode, &machine) else { return Ok(None) };
+        let Some((logic, width)) = flag_producer_kind(opcode, &machine) else {
+            return Ok(None);
+        };
         // The result its flags describe: the destination, behind the state of a memory form.
         let results = self.cx.operation(producer).results().to_vec();
         let destination = opcode
@@ -330,7 +421,11 @@ impl Selector<'_> {
             .operands()
             .iter()
             .find_map(|spec| match spec {
-                OperandSpec::WriteRegister { name: "dst", result, .. } => Some(*result as usize),
+                OperandSpec::WriteRegister {
+                    name: "dst",
+                    result,
+                    ..
+                } => Some(*result as usize),
                 _ => None,
             })
             .and_then(|index| results.get(index).copied());
@@ -339,7 +434,8 @@ impl Selector<'_> {
         }
         let flags = *results.last().expect("a flags result");
         if carry {
-            let adds = matches!(opcode.name(), n if n.starts_with("ADD32") || n.starts_with("ADD64"));
+            let adds =
+                matches!(opcode.name(), n if n.starts_with("ADD32") || n.starts_with("ADD64"));
             return Ok((adds && width == bits).then_some(flags));
         }
         if width != bits || (!logic && !ZERO_SIGN.contains(&ccode)) {
@@ -355,9 +451,18 @@ impl Selector<'_> {
             return Ok(Some(flags));
         }
         for use_ in self.cx.value(value).uses().to_vec() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { continue };
-            let number = self.cx.operation(user).operands().iter().position(|&o| o == use_);
-            if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::Store) && number == Some(0) {
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                continue;
+            };
+            let number = self
+                .cx
+                .operation(user)
+                .operands()
+                .iter()
+                .position(|&o| o == use_);
+            if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::Store)
+                && number == Some(0)
+            {
                 if let Some(found) = self.match_read_modify_write(user)? {
                     self.select_read_modify_write(found)?;
                     return Ok(self.memory_flags.get(&value).copied());
@@ -378,9 +483,14 @@ impl Selector<'_> {
             if matchers::matches(self.cx, other, &[GenericOp::Shl])
                 && self.immediate_simple(matchers::input_value(self.cx, other, 0)) == Some(1)
             {
-                return Some((value, BitIndex::Value(matchers::input_value(self.cx, other, 1))));
+                return Some((
+                    value,
+                    BitIndex::Value(matchers::input_value(self.cx, other, 1)),
+                ));
             }
-            if matchers::matches(self.cx, value, &[GenericOp::Lshr]) && self.immediate_simple(other) == Some(1) {
+            if matchers::matches(self.cx, value, &[GenericOp::Lshr])
+                && self.immediate_simple(other) == Some(1)
+            {
                 return Some((
                     matchers::input_value(self.cx, value, 0),
                     BitIndex::Value(matchers::input_value(self.cx, value, 1)),
@@ -401,12 +511,25 @@ impl Selector<'_> {
     }
 
     /// `bt` of the bit in `value`, which leaves it in CF. Always on a register.
-    fn bit_test(&mut self, block: crate::ir::BlockId, value: ValueId, bit: BitIndex, bits: u32) -> Result<ValueId> {
+    fn bit_test(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        bit: BitIndex,
+        bits: u32,
+    ) -> Result<ValueId> {
         let register_bits = if bits <= 32 { 32 } else { 64 };
         let builder = match bit {
-            BitIndex::Constant(index) => MachineBuilder::new(if register_bits == 64 { BT64ri8 } else { BT32ri8 }, block)
-                .imm("src2", i128::from(index))
-                .reg("src1", Input::Later(value)),
+            BitIndex::Constant(index) => MachineBuilder::new(
+                if register_bits == 64 {
+                    BT64ri8
+                } else {
+                    BT32ri8
+                },
+                block,
+            )
+            .imm("src2", i128::from(index))
+            .reg("src1", Input::Later(value)),
             BitIndex::Value(index) => {
                 let index = self.strip_count_mask(index, bits, register_bits);
                 MachineBuilder::new(if register_bits == 64 { BT64rr } else { BT32rr }, block)
@@ -427,7 +550,10 @@ impl Selector<'_> {
         loop {
             if matchers::matches(self.cx, count, &[GenericOp::Zext]) {
                 let source = matchers::input_value(self.cx, count, 0);
-                if self.gpr_bits(source).map_or(true, |b| b < u32::BITS - (bits - 1).leading_zeros()) {
+                if self
+                    .gpr_bits(source)
+                    .map_or(true, |b| b < u32::BITS - (bits - 1).leading_zeros())
+                {
                     break;
                 }
                 count = source;
@@ -468,7 +594,9 @@ impl Selector<'_> {
         let (mut tested, mut tested_bits) = (value, bits);
         // The extension's load folds where the extension is, so it has to be in the block of
         // the `and`, which is the comparison's.
-        if matchers::matches(self.cx, value, &[GenericOp::Zext]) && self.cx.value(value).uses().len() == 1 {
+        if matchers::matches(self.cx, value, &[GenericOp::Zext])
+            && self.cx.value(value).uses().len() == 1
+        {
             let user = match self.cx.operand(self.cx.value(value).uses()[0]).owner {
                 OperandOwner::Operation(user) => Some(user),
                 OperandOwner::Edge(_) => None,
@@ -488,11 +616,18 @@ impl Selector<'_> {
                 }
             }
         }
-        let matched = if fold_loads { self.match_load_address_operand(tested, &Fold::default())? } else { None };
+        let matched = if fold_loads {
+            self.match_load_address_operand(tested, &Fold::default())?
+        } else {
+            None
+        };
         let low_byte = (mask & -mask).trailing_zeros() >> 3;
-        let (width, low) = if (mask >> (8 * low_byte)) < 1 << 8 && (low_byte == 0 || matched.is_some()) {
+        let (width, low) = if (mask >> (8 * low_byte)) < 1 << 8
+            && (low_byte == 0 || matched.is_some())
+        {
             (8u32, 8 * low_byte)
-        } else if mask >> 32 == 0 && (tested_bits == 64 || (tested_bits == 16 && matched.is_none())) {
+        } else if mask >> 32 == 0 && (tested_bits == 64 || (tested_bits == 16 && matched.is_none()))
+        {
             // Memory of 16 bits has no 32 to read, and loading it into a register would cost an
             // instruction for the prefix.
             (32, 0)
@@ -500,7 +635,9 @@ impl Selector<'_> {
             return Ok(None);
         };
         let top = low + width - 1;
-        let keeps_sign = !sign_used || top == tested_bits - 1 || (mask & (1i128 << top | 1i128 << (tested_bits - 1))) == 0;
+        let keeps_sign = !sign_used
+            || top == tested_bits - 1
+            || (mask & (1i128 << top | 1i128 << (tested_bits - 1))) == 0;
         if (tested == value && width == bits) || !keeps_sign {
             return Ok(None);
         }
@@ -512,18 +649,34 @@ impl Selector<'_> {
                 second: Some(tested),
                 ..Default::default()
             },
-            None => FlagOperands { form: "ri", first: Some(tested), immediate: Some(immediate), ..Default::default() },
+            None => FlagOperands {
+                form: "ri",
+                first: Some(tested),
+                immediate: Some(immediate),
+                ..Default::default()
+            },
             Some((load, mut address)) => {
                 let offset = i64::from(low >> 3);
                 if offset != 0 {
-                    let mut constant = address.address.take().unwrap_or_else(|| ConstantAddress::offset(0));
+                    let mut constant = address
+                        .address
+                        .take()
+                        .unwrap_or_else(|| ConstantAddress::offset(0));
                     constant.offset += offset;
                     address.address = Some(constant);
                 }
-                FlagOperands { form: "mi", immediate: Some(immediate), load: Some(load), address: Some(address), ..Default::default() }
+                FlagOperands {
+                    form: "mi",
+                    immediate: Some(immediate),
+                    load: Some(load),
+                    address: Some(address),
+                    ..Default::default()
+                }
             }
         };
-        Ok(Some(self.emit_flag_operation(block, true, width, operands)?))
+        Ok(Some(
+            self.emit_flag_operation(block, true, width, operands)?,
+        ))
     }
 
     // Comparisons.
@@ -539,8 +692,13 @@ impl Selector<'_> {
 
     /// Whether `use_` is a `zext` or `sext` that an addition or subtraction alone reads.
     fn carry_term_use(&self, use_: crate::ir::OperandId) -> bool {
-        let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { return false };
-        if !matches!(GenericOp::from_id(self.cx.opcode(user)), Some(GenericOp::Zext | GenericOp::Sext)) {
+        let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+            return false;
+        };
+        if !matches!(
+            GenericOp::from_id(self.cx.opcode(user)),
+            Some(GenericOp::Zext | GenericOp::Sext)
+        ) {
             return false;
         }
         let result = matchers::result_value(self.cx, user);
@@ -554,11 +712,17 @@ impl Selector<'_> {
     pub(super) fn shares_flags(&self, comparison: OperationId) -> bool {
         let result = matchers::result_value(self.cx, comparison);
         let uses = self.cx.value(result).uses();
-        uses.len() > 1 && self.flags_stay_in_block(comparison) && !uses.iter().any(|&u| self.carry_term_use(u))
+        uses.len() > 1
+            && self.flags_stay_in_block(comparison)
+            && !uses.iter().any(|&u| self.carry_term_use(u))
     }
 
     /// The flags of an integer comparison and the condition to test them for.
-    pub fn icmp_flags(&mut self, icmp: OperationId, local_flags: bool) -> Result<(CondCode, ValueId)> {
+    pub fn icmp_flags(
+        &mut self,
+        icmp: OperationId,
+        local_flags: bool,
+    ) -> Result<(CondCode, ValueId)> {
         if !self.shares_flags(icmp) {
             return self.select_icmp_flags(icmp, local_flags);
         }
@@ -570,7 +734,11 @@ impl Selector<'_> {
         Ok(shared)
     }
 
-    fn select_icmp_flags(&mut self, icmp: OperationId, local_flags: bool) -> Result<(CondCode, ValueId)> {
+    fn select_icmp_flags(
+        &mut self,
+        icmp: OperationId,
+        local_flags: bool,
+    ) -> Result<(CondCode, ValueId)> {
         let GenericProps::Compare(compare) = matchers::generic(self.cx, icmp).clone() else {
             return Err("a comparison without its predicate".into());
         };
@@ -584,14 +752,16 @@ impl Selector<'_> {
             return Err("comparisons of odd widths are not selected yet".into());
         }
         let block = self.parent(icmp);
-        let predicate = super::rmw::predicate_condition(compare.pred).ok_or("not an integer predicate")?;
+        let predicate =
+            super::rmw::predicate_condition(compare.pred).ok_or("not an integer predicate")?;
         // A constant on the left is not canonical LLVM, but legal: turn around.
-        let mut ccode = if self.immediate_simple(lhs).is_some() && self.immediate_simple(rhs).is_none() {
-            std::mem::swap(&mut lhs, &mut rhs);
-            predicate.swapped().ok_or("no swapped condition")?
-        } else {
-            predicate
-        };
+        let mut ccode =
+            if self.immediate_simple(lhs).is_some() && self.immediate_simple(rhs).is_none() {
+                std::mem::swap(&mut lhs, &mut rhs);
+                predicate.swapped().ok_or("no swapped condition")?
+            } else {
+                predicate
+            };
         let mut compare_zero = self.is_zero(rhs);
         // `x > -1` is how LLVM spells `x >= 0`, which is a sign test.
         if ccode == CondCode::GREATER && self.is_all_ones(rhs, bits) {
@@ -609,7 +779,11 @@ impl Selector<'_> {
             if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
                 && let Some(flags) = self.divisibility_flags(block, icmp, lhs, bits)?
             {
-                let condition = if ccode == CondCode::EQUAL { CondCode::BELOW_EQUAL } else { CondCode::ABOVE };
+                let condition = if ccode == CondCode::EQUAL {
+                    CondCode::BELOW_EQUAL
+                } else {
+                    CondCode::ABOVE
+                };
                 return Ok((condition, flags));
             }
             // Against zero, `test` and `cmp` leave the same flags, with OF clear.
@@ -651,7 +825,11 @@ impl Selector<'_> {
                 };
                 if let Some((value, bit)) = bit_test {
                     // The bit lands in CF: clear for equal to zero, set otherwise.
-                    let ccode = if ccode == CondCode::EQUAL { CondCode::ABOVE_EQUAL } else { CondCode::BELOW };
+                    let ccode = if ccode == CondCode::EQUAL {
+                        CondCode::ABOVE_EQUAL
+                    } else {
+                        CondCode::BELOW
+                    };
                     return Ok((ccode, self.bit_test(block, value, bit, bits)?));
                 }
                 let and_inputs = matchers::data_inputs(self.cx, and);
@@ -660,30 +838,63 @@ impl Selector<'_> {
                     std::mem::swap(&mut first, &mut second);
                 }
                 if let Some(mask) = self.immediate_simple(second)
-                    && let Some(flags) = self.narrow_test(block, first, mask, bits, ccode, fold_loads)?
+                    && let Some(flags) =
+                        self.narrow_test(block, first, mask, bits, ccode, fold_loads)?
                 {
                     return Ok((ccode, flags));
                 }
                 let operands = self.match_flag_operands(first, second, bits, fold_loads, true)?;
-                return Ok((ccode, self.emit_flag_operation(block, true, bits, operands)?));
+                return Ok((
+                    ccode,
+                    self.emit_flag_operation(block, true, bits, operands)?,
+                ));
             }
             if self.policy.reuse_flags
                 && (bits == 32 || bits == 64)
                 && matchers::matches(
                     self.cx,
                     lhs,
-                    &[GenericOp::Add, GenericOp::Sub, GenericOp::And, GenericOp::Or, GenericOp::Xor, GenericOp::Shl, GenericOp::Lshr, GenericOp::Ashr],
+                    &[
+                        GenericOp::Add,
+                        GenericOp::Sub,
+                        GenericOp::And,
+                        GenericOp::Or,
+                        GenericOp::Xor,
+                        GenericOp::Shl,
+                        GenericOp::Lshr,
+                        GenericOp::Ashr,
+                    ],
                 )
                 && let Some(flags) = self.reuse_flags(lhs, bits, ccode, false)?
             {
                 return Ok((ccode, flags));
             }
-            if fold_loads && let Some((load, address)) = self.match_load_address_operand(lhs, &Fold::default())? {
-                let operands = FlagOperands { form: "mi", immediate: Some(0), load: Some(load), address: Some(address), ..Default::default() };
-                return Ok((ccode, self.emit_flag_operation(block, false, bits, operands)?));
+            if fold_loads
+                && let Some((load, address)) =
+                    self.match_load_address_operand(lhs, &Fold::default())?
+            {
+                let operands = FlagOperands {
+                    form: "mi",
+                    immediate: Some(0),
+                    load: Some(load),
+                    address: Some(address),
+                    ..Default::default()
+                };
+                return Ok((
+                    ccode,
+                    self.emit_flag_operation(block, false, bits, operands)?,
+                ));
             }
-            let operands = FlagOperands { form: "rr", first: Some(lhs), second: Some(lhs), ..Default::default() };
-            return Ok((ccode, self.emit_flag_operation(block, true, bits, operands)?));
+            let operands = FlagOperands {
+                form: "rr",
+                first: Some(lhs),
+                second: Some(lhs),
+                ..Default::default()
+            };
+            return Ok((
+                ccode,
+                self.emit_flag_operation(block, true, bits, operands)?,
+            ));
         }
 
         if bits == 16
@@ -704,7 +915,10 @@ impl Selector<'_> {
             return Ok((ccode, flags));
         }
         let operands = self.match_flag_operands(lhs, rhs, bits, fold_loads, false)?;
-        Ok((ccode, self.emit_flag_operation(block, false, bits, operands)?))
+        Ok((
+            ccode,
+            self.emit_flag_operation(block, false, bits, operands)?,
+        ))
     }
 
     // Conditions, branches and booleans.
@@ -715,17 +929,23 @@ impl Selector<'_> {
         if matchers::int_constant(self.cx, value).is_some() {
             return true;
         }
-        let Some(owner) = matchers::defining_op(self.cx, value) else { return false };
+        let Some(owner) = matchers::defining_op(self.cx, value) else {
+            return false;
+        };
         if depth > 4 {
             return false;
         }
         match GenericOp::from_id(self.cx.opcode(owner)) {
             Some(GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Load) => true,
             Some(GenericOp::Freeze | GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
-                matchers::data_inputs(self.cx, owner).into_iter().all(|v| self.zero_or_one(v, depth + 1))
+                matchers::data_inputs(self.cx, owner)
+                    .into_iter()
+                    .all(|v| self.zero_or_one(v, depth + 1))
             }
             Some(GenericOp::Select) => {
-                let inputs = if let Some((_, first, second)) = crate::isel::branch_conditions::logical_parts(self.cx, value) {
+                let inputs = if let Some((_, first, second)) =
+                    crate::isel::branch_conditions::logical_parts(self.cx, value)
+                {
                     vec![first, second]
                 } else {
                     matchers::data_inputs(self.cx, owner)[1..].to_vec()
@@ -737,7 +957,11 @@ impl Selector<'_> {
     }
 
     /// The flags of `bt`: the carry flag holds the tested bit.
-    pub(super) fn bit_test_flags(&mut self, test: OperationId, block: crate::ir::BlockId) -> Result<ValueId> {
+    pub(super) fn bit_test_flags(
+        &mut self,
+        test: OperationId,
+        block: crate::ir::BlockId,
+    ) -> Result<ValueId> {
         let inputs = matchers::data_inputs(self.cx, test);
         if inputs.len() != 2 {
             return Err("a bit test of two operands".into());
@@ -749,23 +973,39 @@ impl Selector<'_> {
             _ => return Err("a bit test of 32 or 64 bits".into()),
         };
         let (first, second) = (self.input_of(inputs[0]), self.input_of(inputs[1]));
-        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second))?;
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", first)
+                .reg("src2", second),
+        )?;
         Ok(built.result("eflags"))
     }
 
     pub(super) fn select_bit_test(&mut self, test: OperationId) -> Result<Selected> {
         let block = self.parent(test);
         let flags = self.bit_test_flags(test, block)?;
-        Ok(Selected::Value(self.setcc(block, flags, CondCode::BELOW)?))
+        Ok(Selected::Value(self.setcc(
+            block,
+            flags,
+            CondCode::BELOW,
+        )?))
     }
 
     /// The condition and flags that decide an i1 `value` (Python's `_isel_condition`).
-    pub fn condition(&mut self, value: ValueId, block: crate::ir::BlockId) -> Result<(CondCode, ValueId)> {
+    pub fn condition(
+        &mut self,
+        value: ValueId,
+        block: crate::ir::BlockId,
+    ) -> Result<(CondCode, ValueId)> {
         let mut value = value;
         // A private freeze of a comparison needs no boolean materialization.
-        if matchers::matches(self.cx, value, &[GenericOp::Freeze]) && self.cx.value(value).uses().len() == 1 {
+        if matchers::matches(self.cx, value, &[GenericOp::Freeze])
+            && self.cx.value(value).uses().len() == 1
+        {
             let inner = matchers::input_value(self.cx, value, 0);
-            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp]) && self.cx.value(inner).uses().len() == 1 {
+            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp])
+                && self.cx.value(inner).uses().len() == 1
+            {
                 value = inner;
             }
         }
@@ -790,11 +1030,22 @@ impl Selector<'_> {
         }
         if !self.zero_or_one(value, 0) {
             // Only bit 0 holds the boolean.
-            let operands = FlagOperands { form: "ri", first: Some(value), immediate: Some(1), ..Default::default() };
-            return Ok((CondCode::NOT_EQUAL, self.emit_flag_operation(block, true, 8, operands)?));
+            let operands = FlagOperands {
+                form: "ri",
+                first: Some(value),
+                immediate: Some(1),
+                ..Default::default()
+            };
+            return Ok((
+                CondCode::NOT_EQUAL,
+                self.emit_flag_operation(block, true, 8, operands)?,
+            ));
         }
-        if matchers::matches(self.cx, value, &[GenericOp::And, GenericOp::Or, GenericOp::Xor])
-            || crate::isel::branch_conditions::logical_parts(self.cx, value).is_some()
+        if matchers::matches(
+            self.cx,
+            value,
+            &[GenericOp::And, GenericOp::Or, GenericOp::Xor],
+        ) || crate::isel::branch_conditions::logical_parts(self.cx, value).is_some()
         {
             // A byte `and`/`or`/`xor` leaves the flags `test` would.
             if let Some(selected) = self.select_value_now(value)?
@@ -804,28 +1055,53 @@ impl Selector<'_> {
                 && self.cx.operation(producer).results().first() == Some(&selected)
                 && !self.flags_pin_into_loop(value, block)
             {
-                let flags = *self.cx.operation(producer).results().last().expect("a result");
+                let flags = *self
+                    .cx
+                    .operation(producer)
+                    .results()
+                    .last()
+                    .expect("a result");
                 return Ok((CondCode::NOT_EQUAL, flags));
             }
         }
-        let built = self.build(MachineBuilder::new(TEST8rr, block).reg("src1", Input::Later(value)).reg("src2", Input::Later(value)))?;
+        let built = self.build(
+            MachineBuilder::new(TEST8rr, block)
+                .reg("src1", Input::Later(value))
+                .reg("src2", Input::Later(value)),
+        )?;
         Ok((CondCode::NOT_EQUAL, built.result("eflags")))
     }
 
     /// The `setcc` alone: 0 or 1 in the low byte, the rest unspecified.
-    pub fn setcc_byte(&mut self, block: crate::ir::BlockId, flags: ValueId, condition: CondCode) -> Result<ValueId> {
-        let builder = MachineBuilder::new(SETCCr, block).cond("cond", condition).reg("eflags", flags);
+    pub fn setcc_byte(
+        &mut self,
+        block: crate::ir::BlockId,
+        flags: ValueId,
+        condition: CondCode,
+    ) -> Result<ValueId> {
+        let builder = MachineBuilder::new(SETCCr, block)
+            .cond("cond", condition)
+            .reg("eflags", flags);
         Ok(self.build(builder)?.result("dst"))
     }
 
     /// A boolean register: `setcc`, zero-extended.
-    pub fn setcc(&mut self, block: crate::ir::BlockId, flags: ValueId, condition: CondCode) -> Result<ValueId> {
+    pub fn setcc(
+        &mut self,
+        block: crate::ir::BlockId,
+        flags: ValueId,
+        condition: CondCode,
+    ) -> Result<ValueId> {
         if condition.needs_parity() {
             let (rest, parity, both) = super::fcmp::parity_parts(condition);
             let first = self.setcc(block, flags, rest)?;
             let second = self.setcc(block, flags, parity)?;
             let opcode = if both { AND32rr } else { OR32rr };
-            let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(first)).reg("src2", Input::Now(second)))?;
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(first))
+                    .reg("src2", Input::Now(second)),
+            )?;
             return Ok(built.result("dst"));
         }
         let byte = self.setcc_byte(block, flags, condition)?;
@@ -840,8 +1116,15 @@ impl Selector<'_> {
         }
         let uses = self.cx.value(value).uses();
         for &use_ in uses {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { return false };
-            let number = self.cx.operation(user).operands().iter().position(|&o| o == use_);
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                return false;
+            };
+            let number = self
+                .cx
+                .operation(user)
+                .operands()
+                .iter()
+                .position(|&o| o == use_);
             let op = GenericOp::from_id(self.cx.opcode(user));
             let result = self.cx.operation(user).results().first().copied();
             if op == Some(GenericOp::Br) {
@@ -855,8 +1138,13 @@ impl Selector<'_> {
             }
             let boolean_logic = matches!(op, Some(GenericOp::And | GenericOp::Or | GenericOp::Xor));
             let logical_select = op == Some(GenericOp::Select)
-                && result.is_some_and(|r| crate::isel::branch_conditions::logical_parts(self.cx, r).is_some());
-            if (boolean_logic || logical_select) && depth > 0 && result.is_some_and(|r| self.byte_boolean(r, depth - 1)) {
+                && result.is_some_and(|r| {
+                    crate::isel::branch_conditions::logical_parts(self.cx, r).is_some()
+                });
+            if (boolean_logic || logical_select)
+                && depth > 0
+                && result.is_some_and(|r| self.byte_boolean(r, depth - 1))
+            {
                 continue;
             }
             return false;
@@ -869,12 +1157,17 @@ impl Selector<'_> {
     pub(super) fn select_select(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
         let result = matchers::result_value(self.cx, operation);
-        let floating = matches!(matchers::value_type(self.cx, result), LlvmType::Float | LlvmType::Double);
+        let floating = matches!(
+            matchers::value_type(self.cx, result),
+            LlvmType::Float | LlvmType::Double
+        );
         if floating && let Some(selected) = self.select_fp_select(operation)? {
             return Ok(selected);
         }
         let block = self.parent(operation);
-        if let Some((is_and, first, second)) = crate::isel::branch_conditions::logical_parts(self.cx, result) {
+        if let Some((is_and, first, second)) =
+            crate::isel::branch_conditions::logical_parts(self.cx, result)
+        {
             // `select a, b, false` and `select a, true, b` differ from `and`/`or` only where b
             // is poison, which machine code does not have.
             let byte = self.byte_boolean(result, 8);
@@ -885,7 +1178,9 @@ impl Selector<'_> {
                 (false, true) => OR8rr,
             };
             let built = self.build(
-                MachineBuilder::new(opcode, block).reg("src1", Input::Later(first)).reg("src2", Input::Later(second)),
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Later(first))
+                    .reg("src2", Input::Later(second)),
             )?;
             return Ok(Selected::Value(built.result("dst")));
         }
@@ -893,7 +1188,11 @@ impl Selector<'_> {
         let (condition, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
         let (ccode, eflags) = self.condition(condition, block)?;
         let bits = if floating {
-            if matchers::value_type(self.cx, result) == LlvmType::Float { 32 } else { 64 }
+            if matchers::value_type(self.cx, result) == LlvmType::Float {
+                32
+            } else {
+                64
+            }
         } else {
             self.gpr_bits(result)?
         };
@@ -903,7 +1202,11 @@ impl Selector<'_> {
         let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
         let (mut false_bits, mut true_bits) = (None, None);
         if floating {
-            let to_int = if bits == 32 { MOVPDI2DIrr } else { MOVPQIto64rr };
+            let to_int = if bits == 32 {
+                MOVPDI2DIrr
+            } else {
+                MOVPQIto64rr
+            };
             false_bits = Some(self.register_move(block, to_int, false_value)?);
             true_bits = Some(self.register_move(block, to_int, true_value)?);
         }
@@ -914,8 +1217,10 @@ impl Selector<'_> {
                 (false_bits.expect("bits"), true_bits.expect("bits"))
             } else {
                 (
-                    self.select_value_now(false_value)?.ok_or("cannot select the false value")?,
-                    self.select_value_now(true_value)?.ok_or("cannot select the true value")?,
+                    self.select_value_now(false_value)?
+                        .ok_or("cannot select the false value")?,
+                    self.select_value_now(true_value)?
+                        .ok_or("cannot select the true value")?,
                 )
             };
             let (rest, _parity, both) = super::fcmp::parity_parts(ccode);
@@ -923,18 +1228,26 @@ impl Selector<'_> {
             let unordered = if both { false_now } else { true_now };
             self.cmov(opcode, block, eflags, CondCode(0x1A), first, unordered)?
         } else {
-            let mut builder = MachineBuilder::new(opcode, block).cond("cond", ccode).reg("eflags", eflags);
+            let mut builder = MachineBuilder::new(opcode, block)
+                .cond("cond", ccode)
+                .reg("eflags", eflags);
             builder = if floating {
                 builder
                     .reg("src1", Input::Now(false_bits.expect("bits")))
                     .reg("src2", Input::Now(true_bits.expect("bits")))
             } else {
-                builder.reg("src1", Input::Later(false_value)).reg("src2", Input::Later(true_value))
+                builder
+                    .reg("src1", Input::Later(false_value))
+                    .reg("src2", Input::Later(true_value))
             };
             self.build(builder)?.result("dst")
         };
         if floating {
-            let to_fp = if bits == 32 { MOVDI2PDIrr } else { MOV64toPQIrr };
+            let to_fp = if bits == 32 {
+                MOVDI2PDIrr
+            } else {
+                MOV64toPQIrr
+            };
             return Ok(Selected::Value(self.register_move(block, to_fp, selected)?));
         }
         Ok(Selected::Value(selected))

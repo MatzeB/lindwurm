@@ -21,7 +21,11 @@ impl Selector<'_> {
     pub(super) fn call_clobbers(&self) -> RegisterUnits {
         let mut saved = RegisterUnits::EMPTY;
         for name in super::CALLEE_SAVED {
-            saved.insert(&Register::by_text_name(name).expect("a callee-saved register").units());
+            saved.insert(
+                &Register::by_text_name(name)
+                    .expect("a callee-saved register")
+                    .units(),
+            );
         }
         let mut clobbers = CLS_GR64.info().units.without(&saved);
         clobbers.insert(&R_EFLAGS.units());
@@ -33,7 +37,10 @@ impl Selector<'_> {
     /// `LLVMGlobalValue.dso_local`).
     fn symbol_dso_local(&self, target: ValueId, name: &str) -> bool {
         super::address::defined_in_pool(self.source.constant_pool.as_deref(), name)
-            || match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
+            || match self
+                .data
+                .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+            {
                 Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
                 None => matchers::global_declares_dso_local(self.cx, target),
             }
@@ -44,15 +51,27 @@ impl Selector<'_> {
         if self.symbol_dso_local(target, name) || self.policy.object_format != ObjectFormat::Elf {
             return false;
         }
-        if self.policy.rtlib_use_got && matchers::call_record(self.cx, call).is_some_and(|c| c.runtime_call) {
+        if self.policy.rtlib_use_got
+            && matchers::call_record(self.cx, call).is_some_and(|c| c.runtime_call)
+        {
             return true;
         }
         let Some(data) = self.data else { return false };
-        let Some(value) = data.named_global(name.as_bytes()) else { return false };
-        let Ok(kind) = data.value(value).map(|v| v.kind.clone()) else { return false };
-        let crate::llvm_ir::ValueKind::Function(function) = kind else { return false };
+        let Some(value) = data.named_global(name.as_bytes()) else {
+            return false;
+        };
+        let Ok(kind) = data.value(value).map(|v| v.kind.clone()) else {
+            return false;
+        };
+        let crate::llvm_ir::ValueKind::Function(function) = kind else {
+            return false;
+        };
         data.function_attributes(function)
-            .map(|attributes| attributes.iter().any(|a| a.kind().is_some_and(|k| k.to_string() == "nonlazybind")))
+            .map(|attributes| {
+                attributes
+                    .iter()
+                    .any(|a| a.kind().is_some_and(|k| k.to_string() == "nonlazybind"))
+            })
             .unwrap_or(false)
     }
 
@@ -68,14 +87,27 @@ impl Selector<'_> {
     }
 
     /// A call, or with `tail` the jump a call in tail position becomes.
-    pub(super) fn call(&mut self, call: OperationId, tail: bool) -> Result<(Selected, Option<ValueId>)> {
+    pub(super) fn call(
+        &mut self,
+        call: OperationId,
+        tail: bool,
+    ) -> Result<(Selected, Option<ValueId>)> {
         self.call_or_invoke(call, tail, false)
     }
 
     /// A call, the jump a call in tail position becomes, or with `invoke` the call that ends its
     /// block with a normal and an unwind edge.
-    pub(super) fn call_or_invoke(&mut self, call: OperationId, tail: bool, invoke: bool) -> Result<(Selected, Option<ValueId>)> {
-        let opcode = if invoke { GenericOp::Invoke } else { GenericOp::Call };
+    pub(super) fn call_or_invoke(
+        &mut self,
+        call: OperationId,
+        tail: bool,
+        invoke: bool,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let opcode = if invoke {
+            GenericOp::Invoke
+        } else {
+            GenericOp::Call
+        };
         if self.cx.opcode(call) != opcode.id() {
             return Err("this kind of call is not selected yet".into());
         }
@@ -83,8 +115,13 @@ impl Selector<'_> {
         if !view.bundles.is_empty() {
             return Err("calls with operand bundles are not selected yet".into());
         }
-        let Type::Llvm(text) = view.function_type else { return Err("a call without its function type".into()) };
-        let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+        let Type::Llvm(text) = view.function_type else {
+            return Err("a call without its function type".into());
+        };
+        let LlvmType::Function {
+            result, variadic, ..
+        } = LlvmType::from_mir_text(text)
+        else {
             return Err("a call without its function type".into());
         };
         let result = Box::new(result.resolved().into_owned());
@@ -100,19 +137,35 @@ impl Selector<'_> {
         let convention = match planned {
             Some(convention) => convention,
             None => {
-                if view.argument_attributes.iter().map(|v| v.as_slice()).chain(std::iter::once(view.return_attributes)).any(|names| {
+                if view
+                    .argument_attributes
+                    .iter()
+                    .map(|v| v.as_slice())
+                    .chain(std::iter::once(view.return_attributes))
+                    .any(|names| {
                         names.iter().any(|a| {
                             let text = format!("{a:?}");
-                            ["inalloca", "preallocated", "byref", "inreg", "nest", "returned"]
-                                .iter()
-                                .any(|bad| text.contains(bad))
+                            [
+                                "inalloca",
+                                "preallocated",
+                                "byref",
+                                "inreg",
+                                "nest",
+                                "returned",
+                            ]
+                            .iter()
+                            .any(|bad| text.contains(bad))
                         })
                     })
                 {
-                    return Err("this call's calling convention is not planned yet (attributes)".into());
+                    return Err(
+                        "this call's calling convention is not planned yet (attributes)".into(),
+                    );
                 }
-                let types: Vec<LlvmType> =
-                    call_arguments.iter().map(|&a| matchers::value_type(self.cx, a)).collect();
+                let types: Vec<LlvmType> = call_arguments
+                    .iter()
+                    .map(|&a| matchers::value_type(self.cx, a))
+                    .collect();
                 let (byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
                     Some(name) => super::memory_arguments::declared_memory_arguments(
                         self.data,
@@ -124,26 +177,44 @@ impl Selector<'_> {
                     None => (Vec::new(), None),
                 };
                 let call_sret = declared_sret.is_some()
-                    || view.argument_attributes.iter().any(|a| format!("{a:?}").contains("sret"));
+                    || view
+                        .argument_attributes
+                        .iter()
+                        .any(|a| format!("{a:?}").contains("sret"));
                 if byval.iter().all(Option::is_none)
-                    && view.argument_attributes.iter().any(|a| format!("{a:?}").contains("byval"))
+                    && view
+                        .argument_attributes
+                        .iter()
+                        .any(|a| format!("{a:?}").contains("byval"))
                 {
                     return Err("this call's calling convention is not planned yet (byval of an undeclared callee)".into());
                 }
                 crate::x86::abi::decide_calling_conv_full(
                     &result,
                     &types,
-                    if self.policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
+                    if self
+                        .policy
+                        .features
+                        .contains(crate::x86::features::FeatureAVX)
+                    {
+                        256
+                    } else {
+                        128
+                    },
                     &byval,
                     // What a tail call forwarding our sret pointer returns in RAX.
                     tail && call_sret,
                 )
-                    .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
+                .map_err(|reason| {
+                    format!("this call's calling convention is not planned yet [{reason}]")
+                })?
             }
         };
         let result_parts = crate::x86::abi::abi_parts(&result);
         // Results on the x87 stack drain into XMM registers in the call's pseudo.
-        let returned_types = result_parts.clone().unwrap_or_else(|| vec![(*result).clone()]);
+        let returned_types = result_parts
+            .clone()
+            .unwrap_or_else(|| vec![(*result).clone()]);
         let x87_results: Vec<(usize, u32)> = convention
             .return_values
             .iter()
@@ -161,7 +232,10 @@ impl Selector<'_> {
         if !x87_results.is_empty() {
             use crate::x86::features::{FeatureSSE1, FeatureSSE2, FeatureX87};
             let features = &self.policy.features;
-            if !(features.contains(FeatureX87) && features.contains(FeatureSSE1) && features.contains(FeatureSSE2)) {
+            if !(features.contains(FeatureX87)
+                && features.contains(FeatureSSE1)
+                && features.contains(FeatureSSE2))
+            {
                 return Err("The x87 result ABI requires x87 and SSE2".into());
             }
         }
@@ -169,7 +243,10 @@ impl Selector<'_> {
             if x87_results.is_empty() {
                 return Ok(native);
             }
-            let layout: Vec<String> = x87_results.iter().map(|(index, bits)| format!("{index}F{bits}")).collect();
+            let layout: Vec<String> = x87_results
+                .iter()
+                .map(|(index, bits)| format!("{index}F{bits}"))
+                .collect();
             let name = format!("X87_CALL__{}__{}", native.name(), layout.join("_"));
             Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
         };
@@ -199,9 +276,17 @@ impl Selector<'_> {
         // be: each call allocates its own instead.
         let mut area: Option<(ValueId, i64)> = None;
         let stack_end = stack_end(&convention);
-        if stack_end != 0 && self.function.properties.contains(&crate::mir::FunctionProperty::DynamicStack) {
+        if stack_end != 0
+            && self
+                .function
+                .properties
+                .contains(&crate::mir::FunctionProperty::DynamicStack)
+        {
             if tail || invoke {
-                return Err("Stack arguments of a tail call or invoke in a function with a dynamic stack".into());
+                return Err(
+                    "Stack arguments of a tail call or invoke in a function with a dynamic stack"
+                        .into(),
+                );
             }
             let size = (stack_end + 15) & -16;
             let (pointer, state) = self.select_call_area(call, size, state_input)?;
@@ -221,7 +306,10 @@ impl Selector<'_> {
             }
             let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
             let size = self.layout.alloc_size(&llvm).map_err(|e| e.to_string())?;
-            let align = self.layout.abi_alignment(&llvm).map_err(|e| e.to_string())?;
+            let align = self
+                .layout
+                .abi_alignment(&llvm)
+                .map_err(|e| e.to_string())?;
             let slot = self.argument_slot(None, None);
             self.slots[slot].size = size;
             self.slots[slot].alignment = align;
@@ -249,14 +337,19 @@ impl Selector<'_> {
             return Err("the arguments do not match the calling convention".into());
         }
         // Arguments on the stack are stored first, in a chain of states the call then follows.
-        for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
+        for ((argument, location), ty) in arguments
+            .iter()
+            .zip(&convention.argument_locations)
+            .zip(&argument_types)
+        {
             if let Location::Block { offset, .. } = location
                 && *ty == LlvmType::X86Fp80
             {
                 if tail {
                     return Err("An fp80 stack argument cannot be forwarded by a tail call".into());
                 }
-                let (address, _) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let (address, _) =
+                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
                 let builder = MachineBuilder::new(X87_STORE80, block)
                     .state(self.input_of(state_input))
                     .reg("src1", self.input_of(*argument))
@@ -272,7 +365,8 @@ impl Selector<'_> {
                 if tail {
                     return Err("A vector stack argument cannot be forwarded by a tail call".into());
                 }
-                let (address, frame) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let (address, frame) =
+                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
                 let mut builder = MachineBuilder::new(MOVUPSmr, block)
                     .state(self.input_of(state_input))
                     .reg("src", self.input_of(*argument))
@@ -288,10 +382,18 @@ impl Selector<'_> {
                 if tail {
                     return Err("A tail call cannot pass memory byval".into());
                 }
-                state_input = self.copy_byval(block, state_input, *argument, location, area.map(|(p, _)| p))?;
+                state_input = self.copy_byval(
+                    block,
+                    state_input,
+                    *argument,
+                    location,
+                    area.map(|(p, _)| p),
+                )?;
                 continue;
             }
-            let Location::Stack(offset) = location else { continue };
+            let Location::Stack(offset) = location else {
+                continue;
+            };
             let opcode = match ty {
                 LlvmType::Float => MOVSSmr,
                 LlvmType::Double => MOVSDmr,
@@ -300,7 +402,8 @@ impl Selector<'_> {
                 }
                 _ => MOV64mr,
             };
-            let (address, frame) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?;
+            let (address, frame) =
+                self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?;
             let mut builder = MachineBuilder::new(opcode, block)
                 .state(self.input_of(state_input))
                 .reg("src", self.input_of(*argument))
@@ -312,7 +415,11 @@ impl Selector<'_> {
             state_input = store.state().expect("a store's state");
         }
         let mut clobbers = self.call_clobbers();
-        if convention.return_values.iter().any(|name| matches!(name.as_str(), "st0" | "st1")) {
+        if convention
+            .return_values
+            .iter()
+            .any(|name| matches!(name.as_str(), "st0" | "st1"))
+        {
             // Only result-bearing calls expose the x87 bank in MIR, including its unused
             // physical stack registers.
             clobbers.insert(&crate::x86::registers::CLS_RST.info().units);
@@ -328,31 +435,58 @@ impl Selector<'_> {
                 builder = if tail {
                     MachineBuilder::new(TAILJMPm64, block)
                 } else {
-                    MachineBuilder::new(call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?, block).clobbers(clobbers)
+                    MachineBuilder::new(
+                        call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?,
+                        block,
+                    )
+                    .clobbers(clobbers)
                 };
-                builder = builder.state(self.input_of(state_input)).address("dst", Address::constant(address));
+                builder = builder
+                    .state(self.input_of(state_input))
+                    .address("dst", Address::constant(address));
             } else {
-                let relocation = if self.symbol_dso_local(target, name) { Relocation::RipRel } else { Relocation::Plt };
-                let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(name.to_string()) };
+                let relocation = if self.symbol_dso_local(target, name) {
+                    Relocation::RipRel
+                } else {
+                    Relocation::Plt
+                };
+                let address = ConstantAddress {
+                    offset: 0,
+                    relocation,
+                    target: AddressTarget::Symbol(name.to_string()),
+                };
                 builder = if tail {
                     MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)
                 } else {
-                    MachineBuilder::new(call_opcode(if invoke { CALL64pcrel32_INVOKE } else { CALL64pcrel32 })?, block)
-                        .symbol("dst", address)
-                        .clobbers(clobbers)
+                    MachineBuilder::new(
+                        call_opcode(if invoke {
+                            CALL64pcrel32_INVOKE
+                        } else {
+                            CALL64pcrel32
+                        })?,
+                        block,
+                    )
+                    .symbol("dst", address)
+                    .clobbers(clobbers)
                 };
                 builder = builder.state(self.input_of(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
-            builder = MachineBuilder::new(call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?, block)
-                .clobbers(clobbers)
-                .state(self.input_of(state_input));
+            builder = MachineBuilder::new(
+                call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?,
+                block,
+            )
+            .clobbers(clobbers)
+            .state(self.input_of(state_input));
             builder = self.with_address(builder, "dst", address, false)?;
         } else {
-            builder = MachineBuilder::new(call_opcode(if invoke { CALL64r_INVOKE } else { CALL64r })?, block)
-                .clobbers(clobbers)
-                .state(self.input_of(state_input))
-                .reg("dst", Input::Later(target));
+            builder = MachineBuilder::new(
+                call_opcode(if invoke { CALL64r_INVOKE } else { CALL64r })?,
+                block,
+            )
+            .clobbers(clobbers)
+            .state(self.input_of(state_input))
+            .reg("dst", Input::Later(target));
         }
         if invoke {
             // Normal destination, then landing pad: the generic invoke's order.
@@ -365,14 +499,28 @@ impl Selector<'_> {
                 builder = builder.probabilities(probabilities);
             }
         }
-        for (index, (argument, location)) in arguments.iter().zip(&convention.argument_locations).enumerate() {
-            let Location::Register(name) = location else { continue };
-            let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
+        for (index, (argument, location)) in arguments
+            .iter()
+            .zip(&convention.argument_locations)
+            .enumerate()
+        {
+            let Location::Register(name) = location else {
+                continue;
+            };
+            let register =
+                Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
             let constraint = match argument_numbers[index].and_then(|n| constraints.get(n + 1)) {
                 Some(Some(Type::Register(fixed))) => Type::Register(*fixed),
-                _ => Type::Register(FixedRegister { register, subregister: None }),
+                _ => Type::Register(FixedRegister {
+                    register,
+                    subregister: None,
+                }),
             };
-            let input = if self.is_selected(*argument) { Input::Now(*argument) } else { Input::Later(*argument) };
+            let input = if self.is_selected(*argument) {
+                Input::Now(*argument)
+            } else {
+                Input::Later(*argument)
+            };
             builder = builder.extra_operand(constraint, input);
         }
         let mut vector_count = None;
@@ -387,7 +535,10 @@ impl Selector<'_> {
                 .count();
             vector_count = Some(count);
             let rax = Register::by_text_name("rax").expect("rax");
-            let constraint = Type::Register(FixedRegister { register: rax, subregister: Some(crate::x86::registers::sub_8bit) });
+            let constraint = Type::Register(FixedRegister {
+                register: rax,
+                subregister: Some(crate::x86::registers::sub_8bit),
+            });
             builder = builder.extra_operand(constraint, Input::Empty);
         }
         // Calls need the aligned body stack even without explicit stack arguments.
@@ -398,27 +549,52 @@ impl Selector<'_> {
         }
         if result_parts.is_some() {
             for (index, name) in convention.return_values.iter().enumerate() {
-                let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
+                let register = Register::by_text_name(name)
+                    .ok_or_else(|| format!("unknown register {name}"))?;
                 let constraint = if matches!(name.as_str(), "st0" | "st1") {
-                    Type::Class(crate::mir::ClassConstraint::new(crate::x86::registers::CLS_VR128))
+                    Type::Class(crate::mir::ClassConstraint::new(
+                        crate::x86::registers::CLS_VR128,
+                    ))
                 } else {
-                    Type::Register(FixedRegister { register, subregister: None })
+                    Type::Register(FixedRegister {
+                        register,
+                        subregister: None,
+                    })
                 };
                 builder = builder.extra_result(&format!("return{index}"), constraint);
             }
         } else if let Some(name) = convention.return_values.first() {
-            let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
+            let register =
+                Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
             // A void call has none: the sret pointer a tail call forwards comes back in RAX.
-            let source_result =
-                self.cx.operation(call).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
+            let source_result = self
+                .cx
+                .operation(call)
+                .results()
+                .iter()
+                .copied()
+                .find(|&r| self.cx.value(r).ty != Type::State);
             let constraint = match source_result.map(|r| self.cx.value(r).ty.clone()) {
                 Some(Type::Fixed(_, c)) => Register::by_text_name(&c.register)
-                    .map(|r| Type::Register(FixedRegister { register: r, subregister: None }))
-                    .unwrap_or(Type::Register(FixedRegister { register, subregister: None })),
-                _ => Type::Register(FixedRegister { register, subregister: None }),
+                    .map(|r| {
+                        Type::Register(FixedRegister {
+                            register: r,
+                            subregister: None,
+                        })
+                    })
+                    .unwrap_or(Type::Register(FixedRegister {
+                        register,
+                        subregister: None,
+                    })),
+                _ => Type::Register(FixedRegister {
+                    register,
+                    subregister: None,
+                }),
             };
             let constraint = if matches!(name.as_str(), "st0" | "st1") {
-                Type::Class(crate::mir::ClassConstraint::new(crate::x86::registers::CLS_VR128))
+                Type::Class(crate::mir::ClassConstraint::new(
+                    crate::x86::registers::CLS_VR128,
+                ))
             } else {
                 constraint
             };
@@ -428,27 +604,36 @@ impl Selector<'_> {
         let mut empties = built.empty.iter();
         if let Some(count) = vector_count {
             let constant = self.int_constant(&num_bigint::BigInt::from(count), 8)?;
-            self.cx.set_operand(*empties.next().expect("the vector count operand"), Some(constant));
+            self.cx.set_operand(
+                *empties.next().expect("the vector count operand"),
+                Some(constant),
+            );
         }
         let frame = self.frame_setup();
-        self.cx.set_operand(*empties.next().expect("the frame operand"), Some(frame));
+        self.cx
+            .set_operand(*empties.next().expect("the frame operand"), Some(frame));
         let mut state = Selected::Value(built.state().expect("a call's state"));
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
         }
         if let Some((pointer, size)) = area {
-            let Selected::Value(after) = state else { unreachable!() };
+            let Selected::Value(after) = state else {
+                unreachable!()
+            };
             state = Selected::Value(self.release_call_area(call, pointer, size, after)?);
         }
         let mut loaded_parts = None;
         if let Some(slot) = result_slot {
             // The members come back from the frame slot.
-            let Selected::Value(mut chain) = state else { unreachable!() };
+            let Selected::Value(mut chain) = state else {
+                unreachable!()
+            };
             let mut parts = Vec::new();
             for (offset, member) in self.memory_result_members(&result)? {
                 let frame = self.frame_setup();
                 let address = Address::constant(self.stack_address(slot, offset));
-                let (after, loaded) = self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
+                let (after, loaded) =
+                    self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
                 chain = after;
                 parts.push(loaded);
             }
@@ -459,12 +644,15 @@ impl Selector<'_> {
         let mut value = None;
         if let Some(parts) = loaded_parts {
             let limbs = self.from_abi_parts(&result, parts)?;
-            self.aggregate_parts.insert(matchers::result_value(self.cx, call), limbs);
+            self.aggregate_parts
+                .insert(matchers::result_value(self.cx, call), limbs);
         } else if result_parts.is_some() {
-            let returned: Vec<ValueId> =
-                (0..convention.return_values.len()).map(|i| built.result(&format!("return{i}"))).collect();
+            let returned: Vec<ValueId> = (0..convention.return_values.len())
+                .map(|i| built.result(&format!("return{i}")))
+                .collect();
             let limbs = self.from_abi_parts(&result, returned)?;
-            self.aggregate_parts.insert(matchers::result_value(self.cx, call), limbs);
+            self.aggregate_parts
+                .insert(matchers::result_value(self.cx, call), limbs);
         } else if !matches!(*result, LlvmType::Void) {
             let returned = built.result("return");
             if !invoke {

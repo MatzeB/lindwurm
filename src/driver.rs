@@ -182,7 +182,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 selection.asm_body = Some(match value(&mut iter)?.as_str() {
                     "body" => true,
                     "full" => false,
-                    other => return fail(format!("{name}: expected 'body' or 'full', not '{other}'")),
+                    other => {
+                        return fail(format!("{name}: expected 'body' or 'full', not '{other}'"));
+                    }
                 });
             }
             "--scheduler" => {
@@ -195,14 +197,18 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--regalloc-experiment" => {
                 let name = value(&mut iter)?;
-                if !["legacy-evict", "call-exchange", "call-exchange-bytes"].contains(&name.as_str()) {
+                if !["legacy-evict", "call-exchange", "call-exchange-bytes"]
+                    .contains(&name.as_str())
+                {
                     return fail(format!("{name}: unknown regalloc experiment"));
                 }
                 selection.policy.regalloc_experiments.push(name);
             }
             "--tail-duplication" => {
                 let text = value(&mut iter)?;
-                let limit = text.parse().map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                let limit = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.tail_duplication = Some(limit);
             }
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
@@ -226,7 +232,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
-                let limit = text.parse().map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                let limit = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.early_tail_duplication = Some(limit);
             }
             _ => rest.push(argument.clone()),
@@ -262,15 +270,17 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     if first > 0 {
         return fail("starting in the middle of the pipeline takes MIR input");
     }
-    let mut llvm = timing::time("(parse LLVM)", || llvm_parse::parse_module_with_options(
-        text,
-        // Python keeps intrinsic declarations as written.
-        llvm_parse::ParseOptions {
-            llvm_intrinsic_attributes: false,
-            python_declarations: true,
-            ..Default::default()
-        },
-    ))
+    let mut llvm = timing::time("(parse LLVM)", || {
+        llvm_parse::parse_module_with_options(
+            text,
+            // Python keeps intrinsic declarations as written.
+            llvm_parse::ParseOptions {
+                llvm_intrinsic_attributes: false,
+                python_declarations: true,
+                ..Default::default()
+            },
+        )
+    })
     .ctx()?;
     let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
     // Functions are numbered in the module, selected or not (the numbers label jump tables).
@@ -280,12 +290,18 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         .enumerate()
         .filter(|(_, (_, f))| {
             options.functions.is_empty()
-                || options.functions.iter().any(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
+                || options
+                    .functions
+                    .iter()
+                    .any(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
         })
         .map(|(number, (id, _))| (id, number))
         .unzip();
     if !options.functions.is_empty() && targets.is_empty() {
-        return fail(format!("no definition of @{}", options.functions.join(", @")));
+        return fail(format!(
+            "no definition of @{}",
+            options.functions.join(", @")
+        ));
     }
     if last >= 1 {
         for &function in &targets {
@@ -304,12 +320,17 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 continue;
             }
             let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;
-            timing::time(STAGES[0], || llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)).ctx()?;
+            timing::time(STAGES[0], || {
+                llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
+            })
+            .ctx()?;
             llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
         }
     }
     if last < 2 {
-        return crate::llvm_print::print_module(&llvm).ctx().map(|text| (text, Vec::new()));
+        return crate::llvm_print::print_module(&llvm)
+            .ctx()
+            .map(|text| (text, Vec::new()));
     }
     let triple = llvm.target_triple().map_or_else(
         || DEFAULT_TRIPLE.to_string(),
@@ -338,7 +359,13 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         let printer = ValuePrinter::new(&llvm).ctx()?;
         for function in targets {
             timing::time(STAGES[1], || {
-                llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &TransferOptions::default())
+                llvm2mir::llvm2mir(
+                    &llvm,
+                    &printer,
+                    function,
+                    &mut module,
+                    &TransferOptions::default(),
+                )
             })
             .map_err(|error| DriverError(error.to_string()))?;
         }
@@ -346,7 +373,14 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     module.data = Some(llvm);
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
-    write_functions(&mut module, 2..last, extra, &options.selection, false, numbers)
+    write_functions(
+        &mut module,
+        2..last,
+        extra,
+        &options.selection,
+        false,
+        numbers,
+    )
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
@@ -366,23 +400,33 @@ fn write_functions(
     // (`unsupported @name: message`) and left out, so that the others can be compared.
     let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
     // With the emit stage the output is assembly, not MIR (Python's last stage).
-    let emit_stage = STAGES.iter().position(|s| *s == "x86.emit.x86_emit_function");
+    let emit_stage = STAGES
+        .iter()
+        .position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
     let mut writer = crate::x86::emit::AsmWriter::new(module);
     // Python writes the bare body for MIR input, the framing lines for LLVM input.
     writer.asm_body = selection.asm_body.unwrap_or(from_mir);
     writer.numbers = numbers;
     // MIR that starts after the ABI planning stage but is still generic gets its plan first.
-    let plan_stage = STAGES.iter().position(|s| *s == "x86.isel.abi_phases.plan_x86_abi");
-    let plan_first = from_mir && stages.clone().next().zip(plan_stage).is_some_and(|(first, plan)| first > plan);
+    let plan_stage = STAGES
+        .iter()
+        .position(|s| *s == "x86.isel.abi_phases.plan_x86_abi");
+    let plan_first = from_mir
+        && stages
+            .clone()
+            .next()
+            .zip(plan_stage)
+            .is_some_and(|(first, plan)| first > plan);
     for index in 0..module.functions.len() {
         if plan_first && module.functions[index].abi_plan.is_none() {
             let function = &module.functions[index];
-            let generic = function.blocks(&module.context).iter().any(|&b| {
-                module.context.block(b).operations().iter().any(|&o| {
-                    mir::GenericOp::from_id(module.context.operation(o).name).is_some()
-                })
-            });
+            let generic =
+                function.blocks(&module.context).iter().any(|&b| {
+                    module.context.block(b).operations().iter().any(|&o| {
+                        mir::GenericOp::from_id(module.context.operation(o).name).is_some()
+                    })
+                });
             if generic {
                 crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
             }
@@ -395,7 +439,9 @@ fn write_functions(
             continue;
         }
         {
-            let mir::Module { context, functions, .. } = module;
+            let mir::Module {
+                context, functions, ..
+            } = module;
             mir::finalize_frame_names(context, &mut functions[index]);
         }
         if emitting {
@@ -408,7 +454,9 @@ fn write_functions(
             continue;
         }
         let notes = analysis_notes(module, index, &selection.analyses)?;
-        out.push_str(&timing::time("(print MIR)", || printer.function_with_notes(module, index, &notes)));
+        out.push_str(&timing::time("(print MIR)", || {
+            printer.function_with_notes(module, index, &notes)
+        }));
     }
     if emitting {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
@@ -418,13 +466,18 @@ fn write_functions(
 }
 
 /// The notes the requested analyses make about a finished function, each with its short name.
-fn analysis_notes(module: &mir::Module, index: usize, analyses: &[String]) -> Result<Vec<(String, mir::notes::Notes)>> {
+fn analysis_notes(
+    module: &mir::Module,
+    index: usize,
+    analyses: &[String],
+) -> Result<Vec<(String, mir::notes::Notes)>> {
     let function = &module.functions[index];
     let mut result = Vec::new();
     if analyses.is_empty() {
         return Ok(result);
     }
-    let policy = crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref()).map_err(DriverError)?;
+    let policy = crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref())
+        .map_err(DriverError)?;
     for name in analyses {
         let notes = crate::x86::analyses::run(name, &module.context, function, &policy)
             .ok_or_else(|| DriverError(format!("unknown analysis '{name}'")))?;
@@ -475,7 +528,11 @@ pub mod timing {
         totals.sort_by_key(|entry| std::cmp::Reverse(entry.1));
         let mut out = String::new();
         for (name, elapsed, count) in totals {
-            out.push_str(&format!("{:10.3} ms {:6}x  {name}\n", elapsed.as_secs_f64() * 1e3, count));
+            out.push_str(&format!(
+                "{:10.3} ms {:6}x  {name}\n",
+                elapsed.as_secs_f64() * 1e3,
+                count
+            ));
         }
         Some(out)
     }
@@ -504,7 +561,14 @@ fn run_stages(
         if !verify_between_passes() {
             continue;
         }
-        if let Some(error) = timing::time("(verify)", || module.functions[index].verify(&module.context).into_iter().next()).as_ref() {
+        if let Some(error) = timing::time("(verify)", || {
+            module.functions[index]
+                .verify(&module.context)
+                .into_iter()
+                .next()
+        })
+        .as_ref()
+        {
             return fail(format!(
                 "verification failed after {}: {}",
                 STAGES[stage], error.message
@@ -536,7 +600,8 @@ fn run_stage(
             crate::x86::abi::plan_x86_abi(module, function).map_err(DriverError)?;
         }
         "x86.isel.x86_select_instructions" => {
-            crate::x86::select::select_x86_instructions(module, function, overrides).map_err(DriverError)?;
+            crate::x86::select::select_x86_instructions(module, function, overrides)
+                .map_err(DriverError)?;
         }
         "x86.isel.abi_phases.materialize_x86_abi" => {
             crate::x86::abi::materialize_x86_abi(module, function).map_err(DriverError)?;
@@ -551,8 +616,9 @@ fn run_stage(
                 ..
             } = module;
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
-            let mut cx = crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
-                .with_layout(layout);
+            let mut cx =
+                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                    .with_layout(layout);
             if operations {
                 crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(DriverError)?;
             } else {
@@ -560,7 +626,9 @@ fn run_stage(
             }
             let entries = std::mem::take(&mut cx.new_pool_entries);
             if !entries.is_empty() {
-                let pool = functions[function].constant_pool.get_or_insert_with(String::new);
+                let pool = functions[function]
+                    .constant_pool
+                    .get_or_insert_with(String::new);
                 for line in entries {
                     if !pool.is_empty() {
                         pool.push('\n');
@@ -570,7 +638,8 @@ fn run_stage(
             }
         }
         "x86.isel.lower_switch.lower_x86_switches" => {
-            crate::x86::branch_conditions::lower_x86_switches(module, function).map_err(DriverError)?;
+            crate::x86::branch_conditions::lower_x86_switches(module, function)
+                .map_err(DriverError)?;
         }
         "x86.isel.lower_generic.lower_x86_mir" => {
             crate::x86::lower_generic::lower_x86_mir(module, function).map_err(DriverError)?;
@@ -584,13 +653,9 @@ fn run_stage(
                 ..
             } = module;
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
-            let mut cx = crate::isel::rewrite::RewriteContext::new(
-                context,
-                &functions[function],
-                data,
-                (),
-            )
-            .with_layout(layout);
+            let mut cx =
+                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                    .with_layout(layout);
             crate::isel::wide_integers::lower_wide_integers(&mut cx, true, true)
                 .map_err(DriverError)?;
         }
@@ -627,134 +692,255 @@ fn run_stage(
             );
         }
         "x86.combine.x86_combine" => {
-            let mir::Module { context, functions, .. } = module;
+            let mir::Module {
+                context, functions, ..
+            } = module;
             crate::x86::combine::x86_combine(context, &functions[function]);
         }
         "x86.passes.x86_duplicate_return_blocks" => {
-            let mir::Module { context, functions, .. } = module;
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
             // A frame frequency of 0 copies regardless.
-            crate::x86::passes::duplicate_return_blocks(context, &functions[function], policy.early_tail_duplication);
+            crate::x86::passes::duplicate_return_blocks(
+                context,
+                &functions[function],
+                policy.early_tail_duplication,
+            );
         }
         "x86.passes.x86_place_operations" => {
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::placement::place_operations(context, &functions[function], overrides.demand_placement);
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::placement::place_operations(
+                context,
+                &functions[function],
+                overrides.demand_placement,
+            );
             crate::x86::fold::fold_constant_loads(context, &functions[function]);
             crate::x86::fold::fold_compared_loads(context, &functions[function]);
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
-            let mir::Module { context, functions, .. } = module;
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            crate::x86::cmov_conversion::x86_convert_cmovs(context, &functions[function], policy.cmov_conversion);
+            crate::x86::cmov_conversion::x86_convert_cmovs(
+                context,
+                &functions[function],
+                policy.cmov_conversion,
+            );
         }
         "x86.passes.x86_schedule" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::schedule::x86_schedule(context, &mut functions[function], &policy, overrides.pressure_scheduler.unwrap_or(true)).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::schedule::x86_schedule(
+                context,
+                &mut functions[function],
+                &policy,
+                overrides.pressure_scheduler.unwrap_or(true),
+            )
+            .map_err(DriverError)?;
         }
         "x86.setcc.widen_setcc" => {
-            let mir::Module { context, functions, .. } = module;
+            let mir::Module {
+                context, functions, ..
+            } = module;
             crate::x86::setcc::widen_setcc(context, &functions[function]);
         }
         "x86.regalloc.x86_allocate_registers" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, overrides.carry_loop_invariants.unwrap_or(true), &policy.regalloc_experiments)
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::regalloc::x86_allocate_registers(
+                context,
+                &mut functions[function],
+                &policy,
+                overrides.carry_loop_invariants.unwrap_or(true),
+                &policy.regalloc_experiments,
+            )
+            .map_err(DriverError)?;
         }
         "x86.stack_ssa.x86_reconstruct_stack_contents" => {
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::stack_ssa::x86_reconstruct_stack_contents(context, &mut functions[function]).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::stack_ssa::x86_reconstruct_stack_contents(
+                context,
+                &mut functions[function],
+            )
+            .map_err(DriverError)?;
         }
         "scheduler.edge_moves.hoist_edge_moves" => {
-            let policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
-            let fusion = crate::x86::schedule::MacroFusion { features: policy.features.clone() };
-            let fused = |cx: &mir::Context, first: crate::ir::OperationId, second: crate::ir::OperationId| {
+            let policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
+            let fusion = crate::x86::schedule::MacroFusion {
+                features: policy.features.clone(),
+            };
+            let fused = |cx: &mir::Context,
+                         first: crate::ir::OperationId,
+                         second: crate::ir::OperationId| {
                 fusion.should_schedule_adjacent(cx, first, second)
             };
-            let adjacency: Option<&dyn Fn(&mir::Context, crate::ir::OperationId, crate::ir::OperationId) -> bool> =
-                if fusion.enabled() { Some(&fused) } else { None };
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::edge_moves::hoist_edge_moves(context, &mut functions[function], adjacency).map_err(DriverError)?;
+            let adjacency: Option<
+                &dyn Fn(&mir::Context, crate::ir::OperationId, crate::ir::OperationId) -> bool,
+            > = if fusion.enabled() { Some(&fused) } else { None };
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::edge_moves::hoist_edge_moves(context, &mut functions[function], adjacency)
+                .map_err(DriverError)?;
         }
         "x86.frame.x86_layout_frame" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::frame::x86_layout_frame(context, &mut functions[function], &policy, overrides.stack_coloring.unwrap_or(true))
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::frame::x86_layout_frame(
+                context,
+                &mut functions[function],
+                &policy,
+                overrides.stack_coloring.unwrap_or(true),
+            )
+            .map_err(DriverError)?;
         }
         "x86.prologue_epilogue.x86_prologue_epilogue" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::prologue_epilogue::x86_prologue_epilogue(context, &mut functions[function], &policy)
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::prologue_epilogue::x86_prologue_epilogue(
+                context,
+                &mut functions[function],
+                &policy,
+            )
+            .map_err(DriverError)?;
         }
         "x86.late_combine.x86_late_combine" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::late_combine::x86_late_combine(context, &mut functions[function], &policy).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::late_combine::x86_late_combine(context, &mut functions[function], &policy)
+                .map_err(DriverError)?;
         }
         "x86.passes.x86_duplicate_return_blocks@2" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::tail_duplication::duplicate_return_blocks_allocated(context, &mut functions[function], policy.tail_duplication)
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::tail_duplication::duplicate_return_blocks_allocated(
+                context,
+                &mut functions[function],
+                policy.tail_duplication,
+            )
+            .map_err(DriverError)?;
         }
         "x86.vzeroupper.x86_insert_vzeroupper" => {
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function]).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function])
+                .map_err(DriverError)?;
         }
         "scheduler.block_layout.layout_blocks" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy)
+                .map_err(DriverError)?;
         }
         "x86.passes.x86_duplicate_jump_targets" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::tail_duplication::duplicate_jump_targets(context, &mut functions[function], policy.tail_duplication)
-                .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::tail_duplication::duplicate_jump_targets(
+                context,
+                &mut functions[function],
+                policy.tail_duplication,
+            )
+            .map_err(DriverError)?;
         }
         "x86.false_dependencies.x86_break_false_dependencies" => {
-            let mir::Module { context, functions, .. } = module;
-            crate::x86::false_dependencies::x86_break_false_dependencies(context, &mut functions[function]).map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::false_dependencies::x86_break_false_dependencies(
+                context,
+                &mut functions[function],
+            )
+            .map_err(DriverError)?;
         }
         "x86.evex.x86_use_evex_forms" => {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
-                .map_err(DriverError)?;
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            let mir::Module { context, functions, .. } = module;
+            let mir::Module {
+                context, functions, ..
+            } = module;
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
         }
         // The assembly is written by `write_functions` after the passes.
         "x86.emit.x86_emit_function" => {}
         "x86.passes.x86_split_critical_edges" => {
-            let mir::Module { context, functions, .. } = module;
+            let mir::Module {
+                context, functions, ..
+            } = module;
             crate::x86::passes::split_critical_edges(context, &functions[function]);
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
-            crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(DriverError)?;
+            crate::x86::vector_legalize::legalize_x86_vectors(module, function)
+                .map_err(DriverError)?;
         }
         other => return fail(format!("{other} is not a MIR pass")),
     }
@@ -806,7 +992,10 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
         });
         numbers.drain(..position);
         if module.functions.is_empty() {
-            return fail(format!("no definition of @{}", options.functions.join(", @")));
+            return fail(format!(
+                "no definition of @{}",
+                options.functions.join(", @")
+            ));
         }
     }
     if !module.data_blocks.is_empty() {
@@ -835,7 +1024,14 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
             .collect(),
         None => Vec::new(),
     };
-    write_functions(&mut module, stages.into_iter(), extra, &options.selection, true, numbers)
+    write_functions(
+        &mut module,
+        stages.into_iter(),
+        extra,
+        &options.selection,
+        true,
+        numbers,
+    )
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.
@@ -883,7 +1079,9 @@ pub fn check_output_blocks(
     marks: &OutputMarks,
     mode: BlockMode,
 ) -> BlockReport {
-    use crate::mir::output_blocks::{check_text, read_test_file, split_marked_output, split_output, update_text};
+    use crate::mir::output_blocks::{
+        check_text, read_test_file, split_marked_output, split_output, update_text,
+    };
     let shown = path.display().to_string();
     let error_path = {
         let mut name = path.file_name().unwrap_or_default().to_os_string();

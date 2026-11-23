@@ -15,9 +15,7 @@
 //! let sum = add.result("dst");
 //! ```
 use super::instructions::{AddressKind, Constraint, Opcode, OperandSpec, PropKind, traits};
-use super::operands::{
-    AddressProps, ConstantAddress, CondCode, PropValue, Relocation, Segment,
-};
+use super::operands::{AddressProps, CondCode, ConstantAddress, PropValue, Relocation, Segment};
 use super::registers::*;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId};
 use crate::mir::{
@@ -72,12 +70,19 @@ fn narrow_class(class: RegisterClass) -> Option<SubRegIndex> {
 /// A fixed register; a 32-bit one is the low part of its 64-bit register.
 fn fixed_register(register: Register) -> FixedRegister {
     if CLS_GR32.contains(register)
-        && let Some(parent) =
-            CLS_GR64.members().find(|parent| parent.sub_register(sub_32bit) == Some(register))
+        && let Some(parent) = CLS_GR64
+            .members()
+            .find(|parent| parent.sub_register(sub_32bit) == Some(register))
     {
-        return FixedRegister { register: parent, subregister: Some(sub_32bit) };
+        return FixedRegister {
+            register: parent,
+            subregister: Some(sub_32bit),
+        };
     }
-    FixedRegister { register, subregister: None }
+    FixedRegister {
+        register,
+        subregister: None,
+    }
 }
 
 /// What an operand reads: a value that exists, or a value of the source function that selection
@@ -128,7 +133,10 @@ impl Address {
         }
     }
     pub fn constant(constant: ConstantAddress) -> Self {
-        Self { constant: Some(constant), ..Self::default() }
+        Self {
+            constant: Some(constant),
+            ..Self::default()
+        }
     }
     pub fn index(mut self, index: impl Into<Input>, scale: u8) -> Self {
         self.index = Some(index.into());
@@ -174,7 +182,10 @@ impl Built {
     }
     /// The state result, if the instruction makes one.
     pub fn state(&self) -> Option<ValueId> {
-        self.results.iter().find(|(n, _)| n == "state").map(|(_, v)| *v)
+        self.results
+            .iter()
+            .find(|(n, _)| n == "state")
+            .map(|(_, v)| *v)
     }
     pub fn results(&self) -> impl Iterator<Item = (&str, ValueId)> {
         self.results.iter().map(|(n, v)| (n.as_str(), *v))
@@ -262,7 +273,8 @@ impl MachineBuilder {
     }
     /// The mask of registers a call or inline assembly overwrites.
     pub fn clobbers(mut self, units: RegisterUnits) -> Self {
-        self.values.push(("clobbers".into(), PropValue::Clobbers(units)));
+        self.values
+            .push(("clobbers".into(), PropValue::Clobbers(units)));
         self
     }
     /// The address operand `name`.
@@ -307,7 +319,8 @@ impl MachineBuilder {
     /// Make the instruction; `Err` says what is missing or surplus, and nothing is made then.
     pub fn build(mut self, context: &mut Context) -> Result<Built, String> {
         let name = self.opcode.name();
-        self.check().map_err(|message| format!("x.{name}: {message}"))?;
+        self.check()
+            .map_err(|message| format!("x.{name}: {message}"))?;
         Ok(self.make(context))
     }
 
@@ -321,8 +334,14 @@ impl MachineBuilder {
         for spec in info.operands() {
             match *spec {
                 OperandSpec::ReadState { .. } => needs_state = true,
-                OperandSpec::ReadRegister { name, constraint, .. } => {
-                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
+                OperandSpec::ReadRegister {
+                    name, constraint, ..
+                } => {
+                    let key = if name.is_empty() {
+                        implicit_name(constraint)
+                    } else {
+                        name.into()
+                    };
                     if !self.registers.iter().any(|(n, _, _)| *n == key) {
                         return Err(format!("missing register operand '{key}'"));
                     }
@@ -332,7 +351,10 @@ impl MachineBuilder {
                     let Some((_, address)) = self.addresses.iter().find(|(n, _)| n == name) else {
                         return Err(format!("missing address operand '{name}'"));
                     };
-                    if address.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress)
+                    if address
+                        .constant
+                        .as_ref()
+                        .is_some_and(|c| c.relocation == Relocation::StackAddress)
                         && self.frame_state.is_none()
                         && !self.no_frame_state
                     {
@@ -349,7 +371,11 @@ impl MachineBuilder {
         if !needs_state && self.state.is_some() {
             return Err("this instruction takes no state".into());
         }
-        if let Some((key, _, _)) = self.registers.iter().find(|(n, _, _)| !registers.contains(n)) {
+        if let Some((key, _, _)) = self
+            .registers
+            .iter()
+            .find(|(n, _, _)| !registers.contains(n))
+        {
             return Err(format!("no register operand '{key}'"));
         }
         if let Some((key, _)) = self.addresses.iter().find(|(n, _)| !addresses.contains(n)) {
@@ -361,17 +387,26 @@ impl MachineBuilder {
         for (key, value) in &self.values {
             let names = || layout.iter().map(|f| f.name).collect::<Vec<_>>();
             let Some(field) = layout.iter().find(|field| field.name == key) else {
-                return Err(format!("no property '{key}'; the instruction has {:?}", names()));
+                return Err(format!(
+                    "no property '{key}'; the instruction has {:?}",
+                    names()
+                ));
             };
             if !value.fits(field.kind) {
-                return Err(format!("property '{key}' cannot be {value:?}, it is {:?}", field.kind));
+                return Err(format!(
+                    "property '{key}' cannot be {value:?}, it is {:?}",
+                    field.kind
+                ));
             }
             if !given.insert(key.as_str()) {
                 return Err(format!("property '{key}' given twice"));
             }
         }
         for field in layout {
-            let optional = matches!(field.kind, PropKind::Clobbers | PropKind::Address(_) | PropKind::TrapSlots);
+            let optional = matches!(
+                field.kind,
+                PropKind::Clobbers | PropKind::Address(_) | PropKind::TrapSlots
+            );
             if !optional && !given.contains(field.name) {
                 return Err(format!("missing property '{}'", field.name));
             }
@@ -380,7 +415,21 @@ impl MachineBuilder {
     }
 
     fn make(self, context: &mut Context) -> Built {
-        let Self { opcode, block, placement, state, registers, values, addresses, late_addresses, frame_state, no_frame_state, probabilities, extra_operands, extra_results } = self;
+        let Self {
+            opcode,
+            block,
+            placement,
+            state,
+            registers,
+            values,
+            addresses,
+            late_addresses,
+            frame_state,
+            no_frame_state,
+            probabilities,
+            extra_operands,
+            extra_results,
+        } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
@@ -388,7 +437,10 @@ impl MachineBuilder {
         let mut properties = OperationProperties::machine(opcode);
         properties.successor_probabilities = probabilities;
         for (key, value) in values {
-            let position = layout.iter().position(|field| field.name == key).expect("checked");
+            let position = layout
+                .iter()
+                .position(|field| field.name == key)
+                .expect("checked");
             properties.machine[position] = value;
         }
         let id = instruction_op(context, opcode);
@@ -397,12 +449,28 @@ impl MachineBuilder {
         for spec in info.operands() {
             match *spec {
                 OperandSpec::ReadState { .. } => {
-                    add_input(context, op, state.expect("checked"), Type::State, true, &mut pending, &mut empty);
+                    add_input(
+                        context,
+                        op,
+                        state.expect("checked"),
+                        Type::State,
+                        true,
+                        &mut pending,
+                        &mut empty,
+                    );
                 }
-                OperandSpec::ReadRegister { name, constraint, .. } => {
-                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
-                    let (_, value, high) =
-                        registers.iter().find(|(n, _, _)| *n == key).expect("checked");
+                OperandSpec::ReadRegister {
+                    name, constraint, ..
+                } => {
+                    let key = if name.is_empty() {
+                        implicit_name(constraint)
+                    } else {
+                        name.into()
+                    };
+                    let (_, value, high) = registers
+                        .iter()
+                        .find(|(n, _, _)| *n == key)
+                        .expect("checked");
                     let constraint = if *high {
                         let mut class = ClassConstraint::new(CLS_GR64_ABCD);
                         class.subregister = Some(sub_8bit_hi);
@@ -410,7 +478,15 @@ impl MachineBuilder {
                     } else {
                         operand_constraint(constraint)
                     };
-                    add_input(context, op, *value, constraint, false, &mut pending, &mut empty);
+                    add_input(
+                        context,
+                        op,
+                        *value,
+                        constraint,
+                        false,
+                        &mut pending,
+                        &mut empty,
+                    );
                 }
                 _ => {}
             }
@@ -418,48 +494,86 @@ impl MachineBuilder {
         // ... then the base and index of each address, those after the extra operands last.
         let mut extra_operands = Some(extra_operands);
         for late_phase in [false, true] {
-        if late_phase {
-            for (constraint, input) in extra_operands.take().expect("once") {
-                add_input(context, op, input, constraint, false, &mut pending, &mut empty);
-            }
-        }
-        for spec in info.operands() {
-            let OperandSpec::Address { name, kind, .. } = *spec else { continue };
-            if late_addresses.iter().any(|n| n == name) != late_phase {
-                continue;
-            }
-            let (_, given) = addresses.iter().find(|(n, _)| n == name).expect("checked");
-            let mut props = AddressProps::new(kind);
-            props.address = given.constant.clone();
-            props.scale = given.scale;
-            props.segment = given.segment;
-            let (base_class, index_class) = match kind {
-                AddressKind::Plain => (CLS_GR64, CLS_GR64),
-                AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
-                AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
-                AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
-            };
-            for (value, class, is_base) in [(given.base, base_class, true), (given.index, index_class, false)] {
-                let Some(value) = value else { continue };
-                let number = context.operation(op).operands().len() as i32;
-                add_input(context, op, value, Type::Class(ClassConstraint::new(class)), false, &mut pending, &mut empty);
-                if is_base {
-                    props.base = number;
-                } else {
-                    props.index = number;
+            if late_phase {
+                for (constraint, input) in extra_operands.take().expect("once") {
+                    add_input(
+                        context,
+                        op,
+                        input,
+                        constraint,
+                        false,
+                        &mut pending,
+                        &mut empty,
+                    );
                 }
             }
-            if !no_frame_state && given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
-                // Direct stack accesses need the frame set up.
-                add_input(context, op, frame_state.expect("checked"), Type::State, true, &mut pending, &mut empty);
+            for spec in info.operands() {
+                let OperandSpec::Address { name, kind, .. } = *spec else {
+                    continue;
+                };
+                if late_addresses.iter().any(|n| n == name) != late_phase {
+                    continue;
+                }
+                let (_, given) = addresses.iter().find(|(n, _)| n == name).expect("checked");
+                let mut props = AddressProps::new(kind);
+                props.address = given.constant.clone();
+                props.scale = given.scale;
+                props.segment = given.segment;
+                let (base_class, index_class) = match kind {
+                    AddressKind::Plain => (CLS_GR64, CLS_GR64),
+                    AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
+                    AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
+                    AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
+                };
+                for (value, class, is_base) in [
+                    (given.base, base_class, true),
+                    (given.index, index_class, false),
+                ] {
+                    let Some(value) = value else { continue };
+                    let number = context.operation(op).operands().len() as i32;
+                    add_input(
+                        context,
+                        op,
+                        value,
+                        Type::Class(ClassConstraint::new(class)),
+                        false,
+                        &mut pending,
+                        &mut empty,
+                    );
+                    if is_base {
+                        props.base = number;
+                    } else {
+                        props.index = number;
+                    }
+                }
+                if !no_frame_state
+                    && given
+                        .constant
+                        .as_ref()
+                        .is_some_and(|c| c.relocation == Relocation::StackAddress)
+                {
+                    // Direct stack accesses need the frame set up.
+                    add_input(
+                        context,
+                        op,
+                        frame_state.expect("checked"),
+                        Type::State,
+                        true,
+                        &mut pending,
+                        &mut empty,
+                    );
+                }
+                let position = layout
+                    .iter()
+                    .position(|field| {
+                        field.name == name && matches!(field.kind, PropKind::Address(_))
+                    })
+                    .expect("an address operand has an address property");
+                context
+                    .properties_mut::<OperationProperties>(op)
+                    .expect("MIR properties")
+                    .machine[position] = PropValue::Mem(props);
             }
-            let position = layout
-                .iter()
-                .position(|field| field.name == name && matches!(field.kind, PropKind::Address(_)))
-                .expect("an address operand has an address property");
-            context.properties_mut::<OperationProperties>(op).expect("MIR properties").machine[position] =
-                PropValue::Mem(props);
-        }
         }
         // Results.
         let mut results: Vec<(String, ValueId)> = Vec::new();
@@ -468,8 +582,14 @@ impl MachineBuilder {
                 OperandSpec::WriteState { .. } | OperandSpec::AntiDependencyState { .. } => {
                     results.push(("state".into(), context.add_result(op, Type::State)));
                 }
-                OperandSpec::WriteRegister { name, constraint, .. } => {
-                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
+                OperandSpec::WriteRegister {
+                    name, constraint, ..
+                } => {
+                    let key = if name.is_empty() {
+                        implicit_name(constraint)
+                    } else {
+                        name.into()
+                    };
                     results.push((key, context.add_result(op, result_constraint(constraint))));
                 }
                 _ => {}
@@ -495,7 +615,12 @@ impl MachineBuilder {
             }
             Placement::BeforeTerminator => {}
         }
-        Built { op, results, pending, empty }
+        Built {
+            op,
+            results,
+            pending,
+            empty,
+        }
     }
 }
 
@@ -517,7 +642,11 @@ fn add_input(
         }
         Input::Later(source) => {
             let operand = add_mi_operand(context, op, None, Some(constraint));
-            pending.push(Pending { operand, source, state });
+            pending.push(Pending {
+                operand,
+                source,
+                state,
+            });
         }
     }
 }

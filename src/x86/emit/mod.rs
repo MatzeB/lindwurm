@@ -43,7 +43,10 @@ impl AsmWriter {
             let text: Vec<&str> = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
             writer.data_ir = crate::llvm_parse::parse_module_unverified_with_options(
                 &text.join("\n"),
-                crate::llvm_parse::ParseOptions { detached_block_labels: true, ..Default::default() },
+                crate::llvm_parse::ParseOptions {
+                    detached_block_labels: true,
+                    ..Default::default()
+                },
             )
             .ok();
         }
@@ -61,7 +64,9 @@ impl AsmWriter {
 /// and alignment directives, not the indented ones that align blocks (Python `_FRAME_LINE`).
 fn is_frame_line(line: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    let Some(rest) = line.strip_prefix('.') else { return false };
+    let Some(rest) = line.strip_prefix('.') else {
+        return false;
+    };
     for keyword in ["text", "globl", "p2align", "type", "size"] {
         if let Some(after) = rest.strip_prefix(keyword)
             && !after.chars().next().is_some_and(word)
@@ -77,12 +82,18 @@ fn is_frame_line(line: &str) -> bool {
 }
 
 /// The assembly of function `index` of `module`, once its passes have run (Python `_emit_function`).
-pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) -> Result<(), String> {
+pub fn emit_function(
+    module: &mut Module,
+    index: usize,
+    writer: &mut AsmWriter,
+) -> Result<(), String> {
     writer.function_number = writer.numbers.get(index).copied().unwrap_or(index);
     // MIR-owned pool entries are named and emitted with their function; those the final code
     // still reads: passes after selection remove loads that became dead.
     {
-        let Module { context, functions, .. } = &mut *module;
+        let Module {
+            context, functions, ..
+        } = &mut *module;
         data::prune_constant_pool(context, &mut functions[index]);
     }
     let policy = X86Policy::for_function(module, index)?;
@@ -94,7 +105,13 @@ pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) 
     let mut pool_text = String::new();
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
-        data::emit_constant_pool(&mut pool_text, pool, &mut writer.global_names.symbols, format, &layout)?;
+        data::emit_constant_pool(
+            &mut pool_text,
+            pool,
+            &mut writer.global_names.symbols,
+            format,
+            &layout,
+        )?;
     }
     let mut text = function::emit_function_text(
         module,
@@ -108,9 +125,14 @@ pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) 
     )?;
     text.push_str(&pool_text);
     if writer.asm_body {
-        text = text.split_inclusive('\n').filter(|line| !is_frame_line(line)).collect();
+        text = text
+            .split_inclusive('\n')
+            .filter(|line| !is_frame_line(line))
+            .collect();
     }
-    writer.marks.push((Some(module.functions[index].name.clone()), writer.out.len()));
+    writer
+        .marks
+        .push((Some(module.functions[index].name.clone()), writer.out.len()));
     writer.out.push_str(&text);
     Ok(())
 }
@@ -118,7 +140,9 @@ pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) 
 /// What follows the functions: exception data, globals, declarations' directives and the footer
 /// (Python `_emit_module`).
 pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
-    let format = format::assembly_format(crate::x86::policy::module_object_format(&module.target.triple))?;
+    let format = format::assembly_format(crate::x86::policy::module_object_format(
+        &module.target.triple,
+    ))?;
     writer.marks.push((None, writer.out.len()));
     if format.eh_stubs {
         let names = &writer.global_names.symbols;
@@ -135,11 +159,27 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
     // The functions the module only declares: those that no function of it defines.
-    let defined: std::collections::HashSet<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
+    let defined: std::collections::HashSet<&str> =
+        module.functions.iter().map(|f| f.name.as_str()).collect();
     let declarations: Vec<_> = ir
         .functions()
-        .filter(|(_, f)| f.declaration && !ir.name(f.value).ok().flatten().is_some_and(|n| defined.contains(n)))
+        .filter(|(_, f)| {
+            f.declaration
+                && !ir
+                    .name(f.value)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|n| defined.contains(n))
+        })
         .map(|(id, _)| id)
         .collect();
-    data::emit_globals(&mut writer.out, ir, &writer.global_names, format, &layout, &declarations, true)
+    data::emit_globals(
+        &mut writer.out,
+        ir,
+        &writer.global_names,
+        format,
+        &layout,
+        &declarations,
+        true,
+    )
 }

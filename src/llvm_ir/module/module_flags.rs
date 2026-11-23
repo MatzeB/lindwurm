@@ -417,7 +417,10 @@ impl Module {
         })
     }
 
-    pub(crate) fn module_flag_integer(&self, value: &ModuleFlagValue) -> Result<(u32, IntegerValue), IrError> {
+    pub(crate) fn module_flag_integer(
+        &self,
+        value: &ModuleFlagValue,
+    ) -> Result<(u32, IntegerValue), IrError> {
         let ModuleFlagValue::Value(value) = *value else {
             return Err(IrError::InvalidModuleFlag);
         };

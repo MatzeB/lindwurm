@@ -79,7 +79,11 @@ fn split_select<X>(cx: &mut RewriteContext<'_, X>, root: OperationId) -> bool {
         let result = cx.result(select);
         let ty = cx.value_type(result);
         // An i1 select may itself be a logical and/or; rewriting it would only produce another.
-        if ty == I1 || !(matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. }) || ty == LlvmType::Float || ty == LlvmType::Double) {
+        if ty == I1
+            || !(matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. })
+                || ty == LlvmType::Float
+                || ty == LlvmType::Double)
+        {
             continue;
         }
         let inputs = matchers::data_inputs(cx.context, select);
@@ -209,7 +213,11 @@ impl Edges {
             return false;
         };
         self.loops.loops[loop_id.0].depth > 0
-            && self.contains(self.loops.node_to_loop.get(&successor).copied(), loop_id, successor)
+            && self.contains(
+                self.loops.node_to_loop.get(&successor).copied(),
+                loop_id,
+                successor,
+            )
             && !self.contains(self.loops.node_to_loop.get(&other).copied(), loop_id, other)
     }
 }
@@ -247,7 +255,9 @@ enum Node {
 
 fn node(context: &Context, value: ValueId) -> Option<Node> {
     match context.value(value).owner {
-        ValueProducer::Block(_) => (context.value(value).ty != Type::State).then_some(Node::Arg(value)),
+        ValueProducer::Block(_) => {
+            (context.value(value).ty != Type::State).then_some(Node::Arg(value))
+        }
         ValueProducer::Operation(_) => operation_of(context, value).map(Node::Op),
     }
 }
@@ -294,7 +304,9 @@ fn users(context: &Context, node: Node) -> Vec<Option<Node>> {
             OperandOwner::Operation(op) => Some(Node::Op(op)),
             OperandOwner::Edge(edge) => {
                 let dest = context.edge(edge).dest;
-                Some(Node::Arg(context.block(dest).arguments()[context.operand(u).number]))
+                Some(Node::Arg(
+                    context.block(dest).arguments()[context.operand(u).number],
+                ))
             }
         })
         .collect()
@@ -402,7 +414,12 @@ fn keep_together(
 /// comparison and scheduling repairs flags locally, so that clone is not required. Other
 /// external computations retain the same-block restriction; shared logical subtrees remain
 /// opaque leaves.
-fn available_part(context: &Context, entry: Option<BlockId>, value: ValueId, block: BlockId) -> bool {
+fn available_part(
+    context: &Context,
+    entry: Option<BlockId>,
+    value: ValueId,
+    block: BlockId,
+) -> bool {
     if let ValueProducer::Block(owner) = context.value(value).owner {
         return owner == block || Some(owner) == entry;
     }
@@ -465,7 +482,10 @@ fn predicate_of(context: &Context, value: ValueId) -> Option<Predicate> {
 /// fold into one, and `x != null | y != null` into `(x | y) != 0`, as `x == null & y == null`
 /// does.
 fn folds(context: &Context, is_and: bool, first: ValueId, second: ValueId) -> bool {
-    let (Some(a), Some(b)) = (comparison_operands(context, first), comparison_operands(context, second)) else {
+    let (Some(a), Some(b)) = (
+        comparison_operands(context, first),
+        comparison_operands(context, second),
+    ) else {
         return false;
     };
     if (a.0 == b.0 && a.1 == b.1) || (a.0 == b.1 && a.1 == b.0) {
@@ -513,7 +533,8 @@ pub fn split_branch_conditions<X>(
             continue;
         };
         let (taken, not_taken) = (outs[0], outs[1]);
-        let edge_state = |e: EdgeId| matchers::operand_value(context, context.edge(e).operands()[0]);
+        let edge_state =
+            |e: EdgeId| matchers::operand_value(context, context.edge(e).operands()[0]);
         let unpredictable = matches!(
             matchers::generic(context, branch),
             GenericProps::Branch(b) if b.unpredictable
@@ -552,12 +573,25 @@ pub fn split_branch_conditions<X>(
 /// FindMergedConditions() splits them: the parts share the edge each can leave by evenly. For an
 /// `and` of two with (pT, pF) the first branch goes on with pT + pF/2 and leaves with pF/2, the
 /// second goes on with pT and leaves with pF/2, each normalized.
-fn part_probabilities(probabilities: &[u32], is_and: bool, position: usize, count: usize) -> Vec<u32> {
+fn part_probabilities(
+    probabilities: &[u32],
+    is_and: bool,
+    position: usize,
+    count: usize,
+) -> Vec<u32> {
     let (taken, not_taken) = (f64::from(probabilities[0]), f64::from(probabilities[1]));
-    let (last, early) = if is_and { (taken, not_taken) } else { (not_taken, taken) };
+    let (last, early) = if is_and {
+        (taken, not_taken)
+    } else {
+        (not_taken, taken)
+    };
     let leave = early / count as f64;
     let onward = last + early * (count - position - 1) as f64 / count as f64;
-    let masses = if is_and { [onward, leave] } else { [leave, onward] };
+    let masses = if is_and {
+        [onward, leave]
+    } else {
+        [leave, onward]
+    };
     probabilities_from_masses(&masses)
         .into_iter()
         .map(|p| p as u32)
@@ -574,11 +608,18 @@ fn split<X>(
     let outs = cx.context.block(block).outgoing().to_vec();
     let (taken, not_taken) = (outs[0], outs[1]);
     // The edge every part can leave by, and the one only the last part takes.
-    let (early, last) = if is_and { (not_taken, taken) } else { (taken, not_taken) };
+    let (early, last) = if is_and {
+        (not_taken, taken)
+    } else {
+        (taken, not_taken)
+    };
     let probabilities = successor_probabilities(cx.context, block);
 
     let label = cx.context.block(block).label.clone();
-    let stem = format!("{}.cond.split", if label.is_empty() { "block" } else { &label });
+    let stem = format!(
+        "{}.cond.split",
+        if label.is_empty() { "block" } else { &label }
+    );
     let tests: Vec<BlockId> = leaves[1..].iter().map(|_| cx.new_block(&stem)).collect();
     // The and/or tree goes; its parts are what the branches test.
     let condition = matchers::operand_value(cx.context, cx.context.operation(branch).operands()[0]);
@@ -648,7 +689,8 @@ fn split<X>(
             cx.context.block(source).arguments()[0]
         };
         let onward = if position < tests.len() {
-            cx.context.add_successor(source, tests[position], &[source_state])
+            cx.context
+                .add_successor(source, tests[position], &[source_state])
         } else {
             last
         };
@@ -666,7 +708,11 @@ fn split<X>(
         };
         cx.context.set_outgoing_order(
             source,
-            if is_and { vec![onward, leave] } else { vec![leave, onward] },
+            if is_and {
+                vec![onward, leave]
+            } else {
+                vec![leave, onward]
+            },
         );
         if let Some(probabilities) = &probabilities {
             set_successor_probabilities(

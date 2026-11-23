@@ -21,13 +21,14 @@ impl Selector<'_> {
         ccode: CondCode,
         bits: u32,
     ) -> Result<Option<(CondCode, ValueId)>> {
-        let (total, operand, carry_set) = if ccode == CondCode::BELOW || ccode == CondCode::ABOVE_EQUAL {
-            (lhs, rhs, ccode == CondCode::BELOW)
-        } else if ccode == CondCode::ABOVE || ccode == CondCode::BELOW_EQUAL {
-            (rhs, lhs, ccode == CondCode::ABOVE)
-        } else {
-            return Ok(None);
-        };
+        let (total, operand, carry_set) =
+            if ccode == CondCode::BELOW || ccode == CondCode::ABOVE_EQUAL {
+                (lhs, rhs, ccode == CondCode::BELOW)
+            } else if ccode == CondCode::ABOVE || ccode == CondCode::BELOW_EQUAL {
+                (rhs, lhs, ccode == CondCode::ABOVE)
+            } else {
+                return Ok(None);
+            };
         if !matchers::matches(self.cx, total, &[GenericOp::Add]) {
             return Ok(None);
         }
@@ -42,13 +43,22 @@ impl Selector<'_> {
             flags = self.reuse_flags(total, bits, ccode, true)?;
         }
         let Some(flags) = flags else { return Ok(None) };
-        Ok(Some((if carry_set { CondCode::BELOW } else { CondCode::ABOVE_EQUAL }, flags)))
+        Ok(Some((
+            if carry_set {
+                CondCode::BELOW
+            } else {
+                CondCode::ABOVE_EQUAL
+            },
+            flags,
+        )))
     }
 
     /// The flags of `ucomiss`/`ucomisd` for `fcmp` where the carry alone says its outcome, and
     /// whether it is set when the comparison holds.
     fn fcmp_carry_flags(&mut self, fcmp: OperationId) -> Result<Option<(ValueId, bool)>> {
-        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else { return Ok(None) };
+        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else {
+            return Ok(None);
+        };
         let carry = match super::fcmp::fcmp_condition(props.pred) {
             Some(CondCode(0x13)) => false,
             Some(CondCode(0x12)) => true,
@@ -63,7 +73,9 @@ impl Selector<'_> {
         if GenericOp::from_id(self.cx.opcode(icmp)) == Some(GenericOp::Fcmp) {
             return self.fcmp_carry_flags(icmp);
         }
-        let GenericProps::Compare(props) = matchers::generic(self.cx, icmp).clone() else { return Ok(None) };
+        let GenericProps::Compare(props) = matchers::generic(self.cx, icmp).clone() else {
+            return Ok(None);
+        };
         let pred = props.pred;
         let inputs = matchers::data_inputs(self.cx, icmp);
         let (lhs, rhs) = (inputs[0], inputs[1]);
@@ -111,7 +123,11 @@ impl Selector<'_> {
             // Out of reach of the sign-extended 32-bit immediate.
             return Ok(None);
         }
-        let matched = if fold_loads { self.match_load_address_operand(lhs, &super::fold::Fold::default())? } else { None };
+        let matched = if fold_loads {
+            self.match_load_address_operand(lhs, &super::fold::Fold::default())?
+        } else {
+            None
+        };
         let operands = match matched {
             Some((load, address)) => super::compare::FlagOperands {
                 form: "mi",
@@ -120,7 +136,12 @@ impl Selector<'_> {
                 address: Some(address),
                 ..Default::default()
             },
-            None => super::compare::FlagOperands { form: "ri", first: Some(lhs), immediate: Some(next_constant), ..Default::default() },
+            None => super::compare::FlagOperands {
+                form: "ri",
+                first: Some(lhs),
+                immediate: Some(next_constant),
+                ..Default::default()
+            },
         };
         let flags = self.emit_flag_operation(block, false, bits, operands)?;
         Ok(Some((flags, carry)))
@@ -129,8 +150,17 @@ impl Selector<'_> {
     /// The operands of the sum (difference) `value` for an `adc` (`sbb`) to compute with the
     /// carry it adds (takes away): one nothing else reads, of its block and width, not selected
     /// yet, whose operands are no carry terms themselves. A constant goes second.
-    fn fused_carry_operands(&self, value: ValueId, subtract: bool, bits: u32) -> Option<(ValueId, ValueId)> {
-        let name = if subtract { GenericOp::Sub } else { GenericOp::Add };
+    fn fused_carry_operands(
+        &self,
+        value: ValueId,
+        subtract: bool,
+        bits: u32,
+    ) -> Option<(ValueId, ValueId)> {
+        let name = if subtract {
+            GenericOp::Sub
+        } else {
+            GenericOp::Add
+        };
         if !matchers::matches(self.cx, value, &[name]) || self.cx.value(value).uses().len() != 1 {
             return None;
         }
@@ -154,7 +184,11 @@ impl Selector<'_> {
 
     /// `a + zext(cmp)` and its relatives as `adc`/`sbb` of an immediate on the flags of the
     /// comparison, rather than `setcc`, `movzx` and `add`.
-    pub(super) fn carry_arithmetic(&mut self, operation: OperationId, subtract: bool) -> Result<Option<Selected>> {
+    pub(super) fn carry_arithmetic(
+        &mut self,
+        operation: OperationId,
+        subtract: bool,
+    ) -> Result<Option<Selected>> {
         let bits = self.operation_bits(operation)?;
         if bits != 32 && bits != 64 {
             return Ok(None);
@@ -166,12 +200,19 @@ impl Selector<'_> {
             std::mem::swap(&mut lhs, &mut rhs);
             term = self.schedulable_carry_term_public(lhs, rhs);
         }
-        let Some((icmp, sign)) = term else { return Ok(None) };
-        let Some((flags, carry)) = self.carry_flags(icmp)? else { return Ok(None) };
+        let Some((icmp, sign)) = term else {
+            return Ok(None);
+        };
+        let Some((flags, carry)) = self.carry_flags(icmp)? else {
+            return Ok(None);
+        };
         let adds = (sign < 0) == subtract;
         let (immediate, add_carry) = if carry { (0, adds) } else { (-1, !adds) };
         let block = self.parent(operation);
-        if carry && sign > 0 && let Some((x, y)) = self.fused_carry_operands(lhs, subtract, bits) {
+        if carry
+            && sign > 0
+            && let Some((x, y)) = self.fused_carry_operands(lhs, subtract, bits)
+        {
             let (register, immediate_form) = match (subtract, bits == 64) {
                 (true, true) => (SBB64rr, SBB64ri32),
                 (true, false) => (SBB32rr, SBB32ri),
@@ -179,8 +220,14 @@ impl Selector<'_> {
                 (false, false) => (ADC32rr, ADC32ri),
             };
             let imm = self.arithmetic_immediate(y);
-            let opcode = if imm.is_none() { register } else { immediate_form };
-            let mut builder = MachineBuilder::new(opcode, block).reg("eflags", Input::Now(flags)).reg("src1", self.input_of(x));
+            let opcode = if imm.is_none() {
+                register
+            } else {
+                immediate_form
+            };
+            let mut builder = MachineBuilder::new(opcode, block)
+                .reg("eflags", Input::Now(flags))
+                .reg("src1", self.input_of(x));
             builder = match imm {
                 Some(imm) => builder.imm("src2", imm),
                 None => builder.reg("src2", self.input_of(y)),

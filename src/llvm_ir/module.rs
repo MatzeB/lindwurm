@@ -5108,7 +5108,11 @@ impl Module {
 
     /// The element types of an aggregate (or vector) type with `count` elements: the shape,
     /// without building a list of types.
-    fn aggregate_shape<'a>(&'a self, ty: &'a Type, count: usize) -> Result<AggregateShape<'a>, IrError> {
+    fn aggregate_shape<'a>(
+        &'a self,
+        ty: &'a Type,
+        count: usize,
+    ) -> Result<AggregateShape<'a>, IrError> {
         let ty = self
             .resolve_named_type(ty)
             .map_err(|_| IrError::InvalidConstant)?;
@@ -5122,7 +5126,9 @@ impl Module {
                 scalable: false,
                 element,
             } if usize::try_from(*size).ok() == Some(count) => Ok(AggregateShape::Uniform(element)),
-            Type::Struct { fields, .. } if fields.len() == count => Ok(AggregateShape::Fields(fields)),
+            Type::Struct { fields, .. } if fields.len() == count => {
+                Ok(AggregateShape::Fields(fields))
+            }
             _ => Err(IrError::InvalidConstant),
         }
     }
@@ -5135,10 +5141,17 @@ impl Module {
     }
 
     /// The type of element `index` of an aggregate with `count` elements.
-    fn aggregate_element_type(&self, ty: &Type, count: usize, index: usize) -> Result<Type, IrError> {
+    fn aggregate_element_type(
+        &self,
+        ty: &Type,
+        count: usize,
+        index: usize,
+    ) -> Result<Type, IrError> {
         match self.aggregate_shape(ty, count)? {
             AggregateShape::Uniform(element) => Ok(element.clone()),
-            AggregateShape::Fields(fields) => fields.get(index).cloned().ok_or(IrError::InvalidConstant),
+            AggregateShape::Fields(fields) => {
+                fields.get(index).cloned().ok_or(IrError::InvalidConstant)
+            }
         }
     }
 
@@ -7902,7 +7915,8 @@ impl Module {
                         if slots.get(operand.index) != Some(&id) {
                             return Err(IrError::BrokenLink);
                         }
-                        let element = self.aggregate_element_type(&constant.ty, slots.len(), operand.index)?;
+                        let element =
+                            self.aggregate_element_type(&constant.ty, slots.len(), operand.index)?;
                         if candidate.ty != element {
                             return Err(IrError::TypeMismatch);
                         }

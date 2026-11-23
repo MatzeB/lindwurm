@@ -128,8 +128,14 @@ impl RegisterLivenessQuery {
             if units.is_empty() {
                 continue;
             }
-            visited.entry(block).or_insert(RegisterUnits::EMPTY).insert(&units);
-            self.live_in.entry(block).or_insert(RegisterUnits::EMPTY).insert(&units);
+            visited
+                .entry(block)
+                .or_insert(RegisterUnits::EMPTY)
+                .insert(&units);
+            self.live_in
+                .entry(block)
+                .or_insert(RegisterUnits::EMPTY)
+                .insert(&units);
             if let Some(list) = parents.get(&block) {
                 for &(parent, passed) in list {
                     let inherited = and(units, passed);
@@ -154,7 +160,11 @@ impl RegisterLivenessQuery {
         let mut pending: Vec<(BlockId, RegisterUnits)> = if remaining.is_empty() {
             Vec::new()
         } else {
-            cx.block(block).outgoing().iter().map(|&edge| (cx.edge(edge).dest, remaining)).collect()
+            cx.block(block)
+                .outgoing()
+                .iter()
+                .map(|&edge| (cx.edge(edge).dest, remaining))
+                .collect()
         };
         let mut visited: HashMap<BlockId, RegisterUnits> = HashMap::new();
         let mut visit_order: Vec<BlockId> = Vec::new();
@@ -162,7 +172,10 @@ impl RegisterLivenessQuery {
         let mut witnesses: Vec<(BlockId, RegisterUnits)> = Vec::new();
         while !pending.is_empty() && live != self.units {
             let (current, units) = pending.pop().unwrap();
-            let seen = visited.get(&current).copied().unwrap_or(RegisterUnits::EMPTY);
+            let seen = visited
+                .get(&current)
+                .copied()
+                .unwrap_or(RegisterUnits::EMPTY);
             let mut units = units.without(&live).without(&seen);
             if units.is_empty() {
                 continue;
@@ -170,11 +183,24 @@ impl RegisterLivenessQuery {
             if !visited.contains_key(&current) {
                 visit_order.push(current);
             }
-            visited.entry(current).or_insert(RegisterUnits::EMPTY).insert(&units);
-            let found = and(self.live_in.get(&current).copied().unwrap_or(RegisterUnits::EMPTY), units);
-            units = units
-                .without(&found)
-                .without(&self.dead_in.get(&current).copied().unwrap_or(RegisterUnits::EMPTY));
+            visited
+                .entry(current)
+                .or_insert(RegisterUnits::EMPTY)
+                .insert(&units);
+            let found = and(
+                self.live_in
+                    .get(&current)
+                    .copied()
+                    .unwrap_or(RegisterUnits::EMPTY),
+                units,
+            );
+            units = units.without(&found).without(
+                &self
+                    .dead_in
+                    .get(&current)
+                    .copied()
+                    .unwrap_or(RegisterUnits::EMPTY),
+            );
             if !found.is_empty() {
                 live.insert(&found);
                 witnesses.push((current, found));
@@ -204,7 +230,10 @@ impl RegisterLivenessQuery {
         for current in visit_order {
             let proven = and(visited[&current], dead);
             if !proven.is_empty() {
-                self.dead_in.entry(current).or_insert(RegisterUnits::EMPTY).insert(&proven);
+                self.dead_in
+                    .entry(current)
+                    .or_insert(RegisterUnits::EMPTY)
+                    .insert(&proven);
             }
         }
         self.exits.insert(block, live);
@@ -247,7 +276,9 @@ impl RegisterLivenessQuery {
     /// another scan.
     pub fn live_after(&mut self, cx: &Context, operation: OperationId) -> RegisterUnits {
         let block = cx.operation(operation).block.expect("a placed operation");
-        if Some(block) != self.cursor_block || cx.block(block).operations().len() != self.cursor_length {
+        if Some(block) != self.cursor_block
+            || cx.block(block).operations().len() != self.cursor_length
+        {
             self.start_cursor(cx, block);
         }
         self.scan_to(cx, operation)

@@ -9,15 +9,27 @@ use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{
-    DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count, remove_block, self_contained, shape,
+    DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count,
+    remove_block, self_contained, shape,
 };
 
-pub fn duplicate_return_blocks_allocated(cx: &mut Context, function: &mut MIFunction, limit: usize) -> Result<(), String> {
-    if !function.properties.contains(&FunctionProperty::RegistersAssigned) {
+pub fn duplicate_return_blocks_allocated(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    limit: usize,
+) -> Result<(), String> {
+    if !function
+        .properties
+        .contains(&FunctionProperty::RegistersAssigned)
+    {
         return Err("x86_duplicate_return_blocks@2 needs registers_assigned".into());
     }
-    let options =
-        DuplicateOptions { min_predecessors: 1, with_arguments: false, calls: true, forward: forwarding_blocks(cx, function) };
+    let options = DuplicateOptions {
+        min_predecessors: 1,
+        with_arguments: false,
+        calls: true,
+        forward: forwarding_blocks(cx, function),
+    };
     duplicate_return_blocks_with(cx, function, limit, &options);
     Ok(())
 }
@@ -26,7 +38,10 @@ pub fn duplicate_return_blocks_allocated(cx: &mut Context, function: &mut MIFunc
 fn jumps(cx: &Context, block: BlockId) -> bool {
     cx.block(block).outgoing().len() == 1
         && shape(cx, block) == Some(ControlFlow::Jump)
-        && cx.operation(*cx.block(block).operations().last().unwrap()).results().is_empty()
+        && cx
+            .operation(*cx.block(block).operations().last().unwrap())
+            .results()
+            .is_empty()
 }
 
 /// Whether only the never-taken edge of a `LOOP_INFINITE` leads to `block`.
@@ -37,12 +52,22 @@ fn never_reached(cx: &Context, block: BlockId) -> bool {
     }
     let edge = incoming[0];
     let source = cx.edge(edge).source;
-    cx.block(source).operations().last().is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
+    cx.block(source)
+        .operations()
+        .last()
+        .is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
         && cx.block(source).outgoing().get(1) == Some(&edge)
 }
 
-pub fn duplicate_jump_targets(cx: &mut Context, function: &mut MIFunction, limit: usize) -> Result<(), String> {
-    if !function.properties.contains(&FunctionProperty::BlocksLayouted) {
+pub fn duplicate_jump_targets(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    limit: usize,
+) -> Result<(), String> {
+    if !function
+        .properties
+        .contains(&FunctionProperty::BlocksLayouted)
+    {
         return Err("x86_duplicate_jump_targets needs blocks_layouted".into());
     }
     if limit == 0 {
@@ -50,7 +75,11 @@ pub fn duplicate_jump_targets(cx: &mut Context, function: &mut MIFunction, limit
     }
     let entry = function.entry(cx).expect("an entry block");
     let blocks = function.blocks(cx).to_vec();
-    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)].iter().copied().filter(|&b| !never_reached(cx, b)).collect();
+    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
+        .iter()
+        .copied()
+        .filter(|&b| !never_reached(cx, b))
+        .collect();
     let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
     let mut targets: Vec<BlockId> = Vec::new();
     for &source in &layout {
@@ -75,8 +104,12 @@ pub fn duplicate_jump_targets(cx: &mut Context, function: &mut MIFunction, limit
         if !allowed {
             continue;
         }
-        let values: Vec<Option<ValueId>> =
-            cx.edge(edge).operands().iter().map(|&o| cx.operand(o).value).collect();
+        let values: Vec<Option<ValueId>> = cx
+            .edge(edge)
+            .operands()
+            .iter()
+            .map(|&o| cx.operand(o).value)
+            .collect();
         copy_into(cx, target, source, &values);
         targets.push(target);
     }

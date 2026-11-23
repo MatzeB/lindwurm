@@ -4,21 +4,26 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, LlvmType};
 use crate::mir::x86_ops::X86Op;
+use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 
 /// The register 213, memory-addend 213 and memory-factor 132 forms by precision (`SS`, `SD`,
 /// `PS`, `PD`), product sign and addend sign.
-pub fn fma_forms(precision: &str, negative_product: bool, negative_addend: bool) -> Result<(Opcode, Opcode, Opcode)> {
+pub fn fma_forms(
+    precision: &str,
+    negative_product: bool,
+    negative_addend: bool,
+) -> Result<(Opcode, Opcode, Opcode)> {
     let stem = format!(
         "VF{}{}",
         if negative_product { "N" } else { "" },
         if negative_addend { "MSUB" } else { "MADD" }
     );
-    let by_name = |name: String| Opcode::by_name(&name).ok_or_else(|| format!("no FMA form {name}"));
+    let by_name =
+        |name: String| Opcode::by_name(&name).ok_or_else(|| format!("no FMA form {name}"));
     Ok((
         by_name(format!("{stem}213{precision}r"))?,
         by_name(format!("{stem}213{precision}m"))?,
@@ -29,7 +34,8 @@ pub fn fma_forms(precision: &str, negative_product: bool, negative_addend: bool)
 impl Selector<'_> {
     fn is_negation(&self, value: ValueId) -> bool {
         matchers::matches(self.cx, value, &[GenericOp::Fneg])
-            || matchers::defining_op(self.cx, value).is_some_and(|op| self.cx.opcode(op) == X86Op::FloatNeg.id())
+            || matchers::defining_op(self.cx, value)
+                .is_some_and(|op| self.cx.opcode(op) == X86Op::FloatNeg.id())
     }
 
     /// Strip factor/addend negations and return the product and addend signs.
@@ -65,9 +71,19 @@ impl Selector<'_> {
     ) -> Result<Option<ValueId>> {
         let (mut a, mut b, c) = operands;
         let (form213, form132) = forms;
-        let fold = Fold { hoist_consumer: Some(call), hoist_inputs: Some(vec![a, b, c]), ..Fold::default() };
-        let foldable = |this: &mut Self, value: ValueId| -> Result<Option<(OperationId, super::address::AddressMatch)>> {
-            if vector { this.foldable_vector_load_with(value, &fold) } else { this.match_load_address_operand(value, &fold) }
+        let fold = Fold {
+            hoist_consumer: Some(call),
+            hoist_inputs: Some(vec![a, b, c]),
+            ..Fold::default()
+        };
+        let foldable = |this: &mut Self,
+                        value: ValueId|
+         -> Result<Option<(OperationId, super::address::AddressMatch)>> {
+            if vector {
+                this.foldable_vector_load_with(value, &fold)
+            } else {
+                this.match_load_address_operand(value, &fold)
+            }
         };
         let (opcode, second);
         let mut matched = foldable(self, c)?;
@@ -94,7 +110,10 @@ impl Selector<'_> {
             .reg("src2", self.input_of(second));
         let builder = self.with_address(builder, "src3", &address, false)?;
         let built = self.build(builder)?;
-        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
         Ok(Some(built.result("dst")))
     }
 
@@ -107,10 +126,18 @@ impl Selector<'_> {
             _ => return Err("x87 floating-point values are not selected yet".into()),
         };
         let arguments = matchers::call_arguments(self.cx, call);
-        if arguments.len() != 3 || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != expected) {
+        if arguments.len() != 3
+            || arguments
+                .iter()
+                .any(|&a| matchers::value_type(self.cx, a) != expected)
+        {
             return Err(format!("Invalid floating-point intrinsic {name}"));
         }
-        if !self.policy.features.contains(crate::x86::features::FeatureFMA) {
+        if !self
+            .policy
+            .features
+            .contains(crate::x86::features::FeatureFMA)
+        {
             return Err("fmuladd without FMA3 has not been expanded".into());
         }
         let block = self.parent(call);
@@ -168,10 +195,18 @@ impl Selector<'_> {
                 .reg("src2", self.input_of(threshold)),
         )?;
         let shifted = subtract.result("dst");
-        let convert = if width == 32 { CVTTSS2SI64rr } else { CVTTSD2SI64rr };
+        let convert = if width == 32 {
+            CVTTSS2SI64rr
+        } else {
+            CVTTSD2SI64rr
+        };
         let small = self.register_move(block, convert, source)?;
         let large_low = self.register_move(block, convert, shifted)?;
-        let restore = self.build(MachineBuilder::new(XOR64rr, block).reg("src1", Input::Now(large_low)).reg("src2", Input::Empty))?;
+        let restore = self.build(
+            MachineBuilder::new(XOR64rr, block)
+                .reg("src1", Input::Now(large_low))
+                .reg("src2", Input::Empty),
+        )?;
         let constant = self.int_constant(&num_bigint::BigInt::from(i64::MIN), 64)?;
         self.cx.set_operand(restore.empty[0], Some(constant));
         let large = restore.result("dst");

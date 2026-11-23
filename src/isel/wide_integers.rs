@@ -154,7 +154,12 @@ fn emit<X>(
     Ok(cx.result(operation))
 }
 
-fn e<X>(cx: &mut RewriteContext<'_, X>, a: OperationId, op: GenericOp, inputs: &[ValueId]) -> R<ValueId> {
+fn e<X>(
+    cx: &mut RewriteContext<'_, X>,
+    a: OperationId,
+    op: GenericOp,
+    inputs: &[ValueId],
+) -> R<ValueId> {
     emit(cx, a, op, inputs, None, Fields::new())
 }
 
@@ -169,7 +174,11 @@ fn is_join<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<OperationId>
 
 /// The limbs of a wide value, low first, with the bits above its width zero: those of a join, or
 /// extracted from a boundary value, whose upper bits are unspecified.
-fn parts<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: ValueId) -> R<Vec<ValueId>> {
+fn parts<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    value: ValueId,
+) -> R<Vec<ValueId>> {
     if let Some(join) = is_join(cx, value) {
         return Ok(matchers::data_inputs(cx.context, join));
     }
@@ -240,7 +249,14 @@ fn join<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, words: Vec<Value
     };
     assert_eq!(words.len(), limbs(bits));
     let words = mask_top(cx, anchor, words, bits)?;
-    emit(cx, anchor, GenericOp::JoinIntegers, &words, Some(&ty), Fields::new())
+    emit(
+        cx,
+        anchor,
+        GenericOp::JoinIntegers,
+        &words,
+        Some(&ty),
+        Fields::new(),
+    )
 }
 
 fn cmp<X>(
@@ -250,10 +266,23 @@ fn cmp<X>(
     lhs: ValueId,
     rhs: ValueId,
 ) -> R<ValueId> {
-    emit(cx, anchor, GenericOp::Icmp, &[lhs, rhs], Some(&I1), Fields::new().pred(pred))
+    emit(
+        cx,
+        anchor,
+        GenericOp::Icmp,
+        &[lhs, rhs],
+        Some(&I1),
+        Fields::new().pred(pred),
+    )
 }
 
-fn select<X>(cx: &mut RewriteContext<'_, X>, a: OperationId, c: ValueId, yes: ValueId, no: ValueId) -> R<ValueId> {
+fn select<X>(
+    cx: &mut RewriteContext<'_, X>,
+    a: OperationId,
+    c: ValueId,
+    yes: ValueId,
+    no: ValueId,
+) -> R<ValueId> {
     e(cx, a, GenericOp::Select, &[c, yes, no])
 }
 
@@ -261,7 +290,12 @@ fn opcode_of<X>(cx: &RewriteContext<'_, X>, op: OperationId) -> GenericOp {
     GenericOp::from_id(cx.context.opcode(op)).expect("a generic operation")
 }
 
-fn bitwise<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: ValueId, rhs: ValueId) -> R<ValueId> {
+fn bitwise<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    lhs: ValueId,
+    rhs: ValueId,
+) -> R<ValueId> {
     let name = opcode_of(cx, operation);
     let (left, right) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     let mut words = Vec::new();
@@ -312,11 +346,24 @@ fn add_sub<X>(
         };
         if let Some(carry) = carry {
             let through = if add {
-                cmp(cx, operation, Predicate::Ult, *words.last().unwrap(), before)?
+                cmp(
+                    cx,
+                    operation,
+                    Predicate::Ult,
+                    *words.last().unwrap(),
+                    before,
+                )?
             } else {
                 cmp(cx, operation, Predicate::Ult, before, carry)?
             };
-            out = emit(cx, operation, GenericOp::Or, &[out, through], Some(&I1), Fields::new())?;
+            out = emit(
+                cx,
+                operation,
+                GenericOp::Or,
+                &[out, through],
+                Some(&I1),
+                Fields::new(),
+            )?;
         }
         let widened = e(cx, operation, GenericOp::Zext, &[out])?;
         carry = Some(widened);
@@ -336,7 +383,11 @@ fn carry_chain<X>(
     right: &[ValueId],
     add: bool,
 ) -> R<Vec<ValueId>> {
-    let name = if add { GenericOp::AddCarry } else { GenericOp::SubBorrow };
+    let name = if add {
+        GenericOp::AddCarry
+    } else {
+        GenericOp::SubBorrow
+    };
     let mut carry: Option<ValueId> = None;
     let mut words = Vec::new();
     for (&a, &b) in left.iter().zip(right) {
@@ -352,7 +403,11 @@ fn carry_chain<X>(
             Some(carry) => carry,
             None => {
                 let block = cx.block_of(operation);
-                as_value(cx.context, block, &Arg::Const(Const::Int(I1, BigInt::zero())))
+                as_value(
+                    cx.context,
+                    block,
+                    &Arg::Const(Const::Int(I1, BigInt::zero())),
+                )
             }
         };
         let link = cx
@@ -368,7 +423,12 @@ fn carry_chain<X>(
     Ok(words)
 }
 
-fn multiply<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: ValueId, rhs: ValueId) -> R<ValueId> {
+fn multiply<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    lhs: ValueId,
+    rhs: ValueId,
+) -> R<ValueId> {
     let result = cx.result(operation);
     let LlvmType::Integer(bits) = cx.value_type(result) else {
         return Err("an integer".into());
@@ -423,7 +483,11 @@ fn shift_limbs<X>(
     let shifted_in = shift_limbs(
         cx,
         operation,
-        if left { GenericOp::Shl } else { GenericOp::Lshr },
+        if left {
+            GenericOp::Shl
+        } else {
+            GenericOp::Lshr
+        },
         incoming,
         within,
     )?;
@@ -432,7 +496,11 @@ fn shift_limbs<X>(
     let crossed = shift_limbs(
         cx,
         operation,
-        if left { GenericOp::Lshr } else { GenericOp::Shl },
+        if left {
+            GenericOp::Lshr
+        } else {
+            GenericOp::Shl
+        },
         outgoing,
         inverse,
     )?;
@@ -443,7 +511,12 @@ fn shift_limbs<X>(
     }
     let fill = if name == GenericOp::Ashr {
         let sixty_three = small(cx, operation, 63);
-        e(cx, operation, GenericOp::Ashr, &[*high.last().unwrap(), sixty_three])?
+        e(
+            cx,
+            operation,
+            GenericOp::Ashr,
+            &[*high.last().unwrap(), sixty_three],
+        )?
     } else {
         zero
     };
@@ -473,7 +546,10 @@ fn wide_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<BigInt
     }
     let join = is_join(cx, value)?;
     let mut result = BigInt::zero();
-    for (index, limb) in matchers::data_inputs(cx.context, join).into_iter().enumerate() {
+    for (index, limb) in matchers::data_inputs(cx.context, join)
+        .into_iter()
+        .enumerate()
+    {
         let word = int_of(cx, limb)?;
         result |= modulo(&word, &(BigInt::one() << 64)) << (64 * index);
     }
@@ -499,7 +575,12 @@ fn shift_by_constant<X>(
     } else {
         let fill = if name == GenericOp::Ashr {
             let sixty_three = small(cx, operation, 63);
-            e(cx, operation, GenericOp::Ashr, &[*words.last().unwrap(), sixty_three])?
+            e(
+                cx,
+                operation,
+                GenericOp::Ashr,
+                &[*words.last().unwrap(), sixty_three],
+            )?
         } else {
             zero
         };
@@ -528,7 +609,12 @@ fn shift_by_constant<X>(
     Ok(result)
 }
 
-fn shift<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, value: ValueId, amount: ValueId) -> R<ValueId> {
+fn shift<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    value: ValueId,
+    amount: ValueId,
+) -> R<ValueId> {
     let name = opcode_of(cx, operation);
     let mut words = parts(cx, operation, value)?;
     if name == GenericOp::Ashr {
@@ -550,7 +636,12 @@ fn shift<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, value: Value
     join(cx, operation, shifted)
 }
 
-fn compare<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: ValueId, rhs: ValueId) -> R<ValueId> {
+fn compare<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    lhs: ValueId,
+    rhs: ValueId,
+) -> R<ValueId> {
     let LlvmType::Integer(bits) = cx.value_type(lhs) else {
         return Err("an integer".into());
     };
@@ -577,7 +668,10 @@ fn compare<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: Value
         let zero = small(cx, operation, 0);
         return cmp(cx, operation, pred, difference.expect("a limb"), zero);
     }
-    if matches!(pred, Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge) {
+    if matches!(
+        pred,
+        Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge
+    ) {
         left = signed_top(cx, operation, left, lhs)?;
         right = signed_top(cx, operation, right, rhs)?;
     }
@@ -608,7 +702,11 @@ fn compare<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: Value
         let decided = cmp(
             cx,
             operation,
-            if index == left.len() - 1 { strict } else { unsigned_strict },
+            if index == left.len() - 1 {
+                strict
+            } else {
+                unsigned_strict
+            },
             left[index],
             right[index],
         )?;
@@ -617,8 +715,22 @@ fn compare<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, lhs: Value
     }
     let mut result = cmp(cx, operation, unsigned, left[0], right[0])?;
     for (decided, equal) in decisions.into_iter().rev() {
-        let tied = emit(cx, operation, GenericOp::And, &[equal, result], Some(&I1), Fields::new())?;
-        result = emit(cx, operation, GenericOp::Or, &[decided, tied], Some(&I1), Fields::new())?;
+        let tied = emit(
+            cx,
+            operation,
+            GenericOp::And,
+            &[equal, result],
+            Some(&I1),
+            Fields::new(),
+        )?;
+        result = emit(
+            cx,
+            operation,
+            GenericOp::Or,
+            &[decided, tied],
+            Some(&I1),
+            Fields::new(),
+        )?;
     }
     Ok(result)
 }
@@ -627,7 +739,11 @@ fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-fn memory<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, parallel_loads: bool) -> R<()> {
+fn memory<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    parallel_loads: bool,
+) -> R<()> {
     let (words, state) = split_memory(cx, operation, parallel_loads)?;
     let replacement = match words {
         None => None,
@@ -656,7 +772,11 @@ fn split_memory<X>(
 ) -> R<(Option<Vec<ValueId>>, ValueId)> {
     let inputs = matchers::data_inputs(cx.context, operation);
     let load = cx.context.opcode(operation) == GenericOp::Load.id();
-    let value = if load { cx.result(operation) } else { inputs[0] };
+    let value = if load {
+        cx.result(operation)
+    } else {
+        inputs[0]
+    };
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer access".into());
     };
@@ -666,13 +786,19 @@ fn split_memory<X>(
         _ => return Err("a memory access".into()),
     };
     if ordering {
-        return Err(format!("Atomic i{bits} accesses require atomic wide-integer lowering"));
+        return Err(format!(
+            "Atomic i{bits} accesses require atomic wide-integer lowering"
+        ));
     }
     if !cx.layout.little_endian() {
         return Err("Wide integer memory legalization requires little endian".into());
     }
     let pointer = if load { inputs[0] } else { inputs[1] };
-    let words = if load { None } else { Some(parts(cx, operation, inputs[0])?) };
+    let words = if load {
+        None
+    } else {
+        Some(parts(cx, operation, inputs[0])?)
+    };
     let incoming = input_state(cx.context, operation);
     let mut state = incoming;
     let parallel = parallel_loads && load && !volatile;
@@ -682,7 +808,9 @@ fn split_memory<X>(
     let alignment = if align != 0 {
         align as u64
     } else {
-        cx.layout.abi_alignment(&llvm).map_err(|e| format!("{e:?}"))?
+        cx.layout
+            .abi_alignment(&llvm)
+            .map_err(|e| format!("{e:?}"))?
     };
     let size = cx.layout.store_size(&llvm).map_err(|e| format!("{e:?}"))?;
     let mut offset = 0u64;
@@ -698,13 +826,16 @@ fn split_memory<X>(
         } else {
             let amount = small(cx, operation, offset as i64);
             let pointer_type = cx.value_type(pointer);
-            emit(cx, operation, GenericOp::PtrAdd, &[pointer, amount], Some(&pointer_type), Fields::new())?
+            emit(
+                cx,
+                operation,
+                GenericOp::PtrAdd,
+                &[pointer, amount],
+                Some(&pointer_type),
+                Fields::new(),
+            )?
         };
-        let mut build = cx
-            .build(opcode)
-            .before(operation)
-            .fresh()
-            .state(state);
+        let mut build = cx.build(opcode).before(operation).fresh().state(state);
         let fields = Fields::new()
             .align(gcd(alignment, offset) as i64)
             .volatile(volatile);
@@ -720,7 +851,14 @@ fn split_memory<X>(
                 word = e(cx, operation, GenericOp::Lshr, &[word, amount])?;
             }
             if piece_type != I64 {
-                word = emit(cx, operation, GenericOp::Trunc, &[word], Some(&piece_type), Fields::new())?;
+                word = emit(
+                    cx,
+                    operation,
+                    GenericOp::Trunc,
+                    &[word],
+                    Some(&piece_type),
+                    Fields::new(),
+                )?;
             }
             cx.build(opcode)
                 .before(operation)
@@ -985,13 +1123,18 @@ pub fn lower_wide_integers<X>(
             if cx.context.opcode(operation) != GenericOp::ExtractInteger.id() {
                 continue;
             }
-            let value = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+            let value =
+                matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
             if let Some(join) = is_join(cx, value) {
-                let GenericProps::Indices(indices) = matchers::generic(cx.context, operation) else {
+                let GenericProps::Indices(indices) = matchers::generic(cx.context, operation)
+                else {
                     return Err("indices".into());
                 };
                 let index = indices.indices[0] as usize;
-                let limb = matchers::operand_value(cx.context, cx.context.operation(join).operands()[index]);
+                let limb = matchers::operand_value(
+                    cx.context,
+                    cx.context.operation(join).operands()[index],
+                );
                 replace_pure(cx.context, operation, &Arg::Value(limb));
             }
         }
@@ -1022,9 +1165,15 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, existing: &HashSet<Operation
             .iter()
             .filter_map(|&o| cx.context.operand(o).value)
             .collect();
-        if results.iter().any(|&r| !cx.context.value(r).uses().is_empty())
-            || results.iter().any(|&r| cx.context.value(r).ty == Type::State)
-            || operands.iter().any(|&v| cx.context.value(v).ty == Type::State)
+        if results
+            .iter()
+            .any(|&r| !cx.context.value(r).uses().is_empty())
+            || results
+                .iter()
+                .any(|&r| cx.context.value(r).ty == Type::State)
+            || operands
+                .iter()
+                .any(|&v| cx.context.value(v).ty == Type::State)
         {
             continue;
         }
@@ -1045,10 +1194,17 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, existing: &HashSet<Operation
 /// constant expressions are not handled.)
 pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool> {
     let i128_type = LlvmType::Integer(128);
-    let words = LlvmType::Vector { count: 2, scalable: false, element: Box::new(I64) };
+    let words = LlvmType::Vector {
+        count: 2,
+        scalable: false,
+        element: Box::new(I64),
+    };
     let mut changed = false;
-    let mut pending: Vec<OperationId> =
-        cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect();
+    let mut pending: Vec<OperationId> = cx
+        .blocks()
+        .into_iter()
+        .flat_map(|b| cx.context.block(b).operations().to_vec())
+        .collect();
     while let Some(operation) = pending.pop() {
         if !cx.context.is_live(operation) {
             continue;
@@ -1063,15 +1219,27 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
             source_type = cx.value_type(input);
         } else if cx.context.opcode(operation) == GenericOp::Constant.id() {
             let text = match matchers::generic(cx.context, operation) {
-                crate::mir::generic::GenericProps::LlvmSource(l) => match l.attributes.get("constant") {
-                    Some(crate::mir::DataValue::String(t)) => t.clone(),
-                    _ => continue,
-                },
+                crate::mir::generic::GenericProps::LlvmSource(l) => {
+                    match l.attributes.get("constant") {
+                        Some(crate::mir::DataValue::String(t)) => t.clone(),
+                        _ => continue,
+                    }
+                }
                 _ => continue,
             };
-            let Some(expr) = crate::isel::constant_expr::parse_constant_expr(&text).filter(|e| e.opcode == "bitcast") else { continue };
-            let Some((operand_type, operand_value)) = expr.operands.first().cloned() else { continue };
-            let Some(operand) = crate::isel::constant_expr::operand_const(&operand_type, &operand_value) else { continue };
+            let Some(expr) = crate::isel::constant_expr::parse_constant_expr(&text)
+                .filter(|e| e.opcode == "bitcast")
+            else {
+                continue;
+            };
+            let Some((operand_type, operand_value)) = expr.operands.first().cloned() else {
+                continue;
+            };
+            let Some(operand) =
+                crate::isel::constant_expr::operand_const(&operand_type, &operand_value)
+            else {
+                continue;
+            };
             source_type = operand_type;
             constant_source = Some(operand);
             source = None;
@@ -1101,21 +1269,65 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         let result;
         if to_vector {
             let pair = parts(cx, operation, source)?;
-            let mut value = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Poison(words.clone())));
+            let mut value = as_value(
+                cx.context,
+                cx.block_of(operation),
+                &Arg::Const(Const::Poison(words.clone())),
+            );
             for (index, part) in pair.into_iter().enumerate() {
-                let position = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))));
-                value = emit(cx, operation, GenericOp::InsertElement, &[value, part, position], Some(&words), Fields::new())?;
+                let position = as_value(
+                    cx.context,
+                    cx.block_of(operation),
+                    &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))),
+                );
+                value = emit(
+                    cx,
+                    operation,
+                    GenericOp::InsertElement,
+                    &[value, part, position],
+                    Some(&words),
+                    Fields::new(),
+                )?;
             }
-            result = if ty != words { emit(cx, operation, GenericOp::Bitcast, &[value], Some(&ty), Fields::new())? } else { value };
+            result = if ty != words {
+                emit(
+                    cx,
+                    operation,
+                    GenericOp::Bitcast,
+                    &[value],
+                    Some(&ty),
+                    Fields::new(),
+                )?
+            } else {
+                value
+            };
         } else {
             let mut vector = source;
             if source_type != words {
-                vector = emit(cx, operation, GenericOp::Bitcast, &[vector], Some(&words), Fields::new())?;
+                vector = emit(
+                    cx,
+                    operation,
+                    GenericOp::Bitcast,
+                    &[vector],
+                    Some(&words),
+                    Fields::new(),
+                )?;
             }
             let mut pair = Vec::new();
             for index in 0..2 {
-                let position = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))));
-                pair.push(emit(cx, operation, GenericOp::ExtractElement, &[vector, position], Some(&I64), Fields::new())?);
+                let position = as_value(
+                    cx.context,
+                    cx.block_of(operation),
+                    &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))),
+                );
+                pair.push(emit(
+                    cx,
+                    operation,
+                    GenericOp::ExtractElement,
+                    &[vector, position],
+                    Some(&I64),
+                    Fields::new(),
+                )?);
             }
             result = join(cx, operation, pair)?;
         }

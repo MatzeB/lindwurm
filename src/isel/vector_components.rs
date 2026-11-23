@@ -47,9 +47,15 @@ impl Sets {
 
 /// Constant definitions, which take the form their users need.
 pub fn is_constant_operation(opcode: crate::ir::OpId) -> bool {
-    [GenericOp::Constant, GenericOp::Iconst, GenericOp::Fconst, GenericOp::Undef, GenericOp::Poison]
-        .iter()
-        .any(|o| o.id() == opcode)
+    [
+        GenericOp::Constant,
+        GenericOp::Iconst,
+        GenericOp::Fconst,
+        GenericOp::Undef,
+        GenericOp::Poison,
+    ]
+    .iter()
+    .any(|o| o.id() == opcode)
 }
 
 fn is_vector_value<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
@@ -63,7 +69,8 @@ pub fn vector_components<X>(cx: &RewriteContext<'_, X>) -> Vec<(Vec<OperationId>
     let mut sets = Sets::default();
     let vector = |value: ValueId| {
         is_vector_value(cx, value)
-            && !matchers::defining_op(context, value).is_some_and(|o| is_constant_operation(context.opcode(o)))
+            && !matchers::defining_op(context, value)
+                .is_some_and(|o| is_constant_operation(context.opcode(o)))
     };
     let mut operations: Vec<OperationId> = Vec::new();
     let mut arguments: Vec<ValueId> = Vec::new();
@@ -73,10 +80,13 @@ pub fn vector_components<X>(cx: &RewriteContext<'_, X>) -> Vec<(Vec<OperationId>
                 continue;
             }
             arguments.push(argument);
-            sets.parent.entry(Node::Value(argument)).or_insert(Node::Value(argument));
+            sets.parent
+                .entry(Node::Value(argument))
+                .or_insert(Node::Value(argument));
             let number = context.value(argument).number;
             for &edge in context.block(block).incoming() {
-                let passed = matchers::operand_value(context, context.edge(edge).operands()[number]);
+                let passed =
+                    matchers::operand_value(context, context.edge(edge).operands()[number]);
                 if vector(passed) {
                     sets.union(Node::Value(argument), Node::Value(passed));
                 }
@@ -102,7 +112,9 @@ pub fn vector_components<X>(cx: &RewriteContext<'_, X>) -> Vec<(Vec<OperationId>
                 continue;
             }
             operations.push(op);
-            sets.parent.entry(Node::Operation(op)).or_insert(Node::Operation(op));
+            sets.parent
+                .entry(Node::Operation(op))
+                .or_insert(Node::Operation(op));
             for v in values {
                 if vector(v) {
                     sets.union(Node::Operation(op), Node::Value(v));
@@ -114,17 +126,28 @@ pub fn vector_components<X>(cx: &RewriteContext<'_, X>) -> Vec<(Vec<OperationId>
     let mut groups: HashMap<Node, (Vec<OperationId>, Vec<ValueId>)> = HashMap::new();
     for &op in &operations {
         let root = sets.find(Node::Operation(op));
-        groups.entry(root).or_insert_with(|| {
-            order.push(root);
-            Default::default()
-        }).0.push(op);
+        groups
+            .entry(root)
+            .or_insert_with(|| {
+                order.push(root);
+                Default::default()
+            })
+            .0
+            .push(op);
     }
     for &argument in &arguments {
         let root = sets.find(Node::Value(argument));
-        groups.entry(root).or_insert_with(|| {
-            order.push(root);
-            Default::default()
-        }).1.push(argument);
+        groups
+            .entry(root)
+            .or_insert_with(|| {
+                order.push(root);
+                Default::default()
+            })
+            .1
+            .push(argument);
     }
-    order.into_iter().map(|root| groups.remove(&root).unwrap()).collect()
+    order
+        .into_iter()
+        .map(|root| groups.remove(&root).unwrap())
+        .collect()
 }

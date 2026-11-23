@@ -16,13 +16,17 @@ use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
 use crate::x86::extension::opcode_of;
-use crate::x86::instructions::{ControlFlow, LEA32r, LEA64_32r, LEA64r, LIFETIME_END, LIFETIME_START, MOV64mr, MOV64rm, traits};
+use crate::x86::instructions::{
+    ControlFlow, LEA32r, LEA64_32r, LEA64r, LIFETIME_END, LIFETIME_START, MOV64mr, MOV64rm, traits,
+};
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::{assigned_register, bounded_weight, frame_setup};
 use crate::x86::registers::R_EFLAGS;
 use crate::x86::schedule::pressure::compute_liveness;
-use crate::x86::stack_coloring::{Coloring, LifetimeEvent, color_lifetime_regions, color_stack_objects};
+use crate::x86::stack_coloring::{
+    Coloring, LifetimeEvent, color_lifetime_regions, color_stack_objects,
+};
 use crate::x86::stack_ssa::{StackReference, stack_addresses};
 
 /// SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the return address,
@@ -36,20 +40,27 @@ pub const PUSH_SIZE: i64 = 8;
 /// which only clobbers registers.
 pub fn has_calls(cx: &Context, function: &MIFunction) -> bool {
     function.blocks(cx).iter().any(|&block| {
-        cx.block(block)
-            .operations()
-            .iter()
-            .any(|&o| opcode_of(cx, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL)))
+        cx.block(block).operations().iter().any(|&o| {
+            opcode_of(cx, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+        })
     })
 }
 
 /// The slots nothing but spills and reloads of whole general purpose registers access, in
 /// first-use order (keys are indices into `stack_objects`).
-pub(crate) fn spill_slots(cx: &Context, function: &MIFunction, references: &[StackReference]) -> OrderedMap<usize, SpillSlot> {
+pub(crate) fn spill_slots(
+    cx: &Context,
+    function: &MIFunction,
+    references: &[StackReference],
+) -> OrderedMap<usize, SpillSlot> {
     let mut slots: OrderedMap<usize, SpillSlot> = OrderedMap::new();
     let mut other: HashSet<usize> = HashSet::new();
     for reference in references {
-        let address = reference.properties.address.as_ref().expect("a stack address");
+        let address = reference
+            .properties
+            .address
+            .as_ref()
+            .expect("a stack address");
         let slot = reference.slot;
         let opcode = opcode_of(cx, reference.operation);
         let is_store = opcode == Some(MOV64mr) && reference.field == "dst";
@@ -72,13 +83,21 @@ pub(crate) fn spill_slots(cx: &Context, function: &MIFunction, references: &[Sta
             spill.loads.push(reference.operation);
         }
     }
-    slots.iter().filter(|(slot, _)| !other.contains(slot)).map(|(&slot, spill)| (slot, spill.clone())).collect()
+    slots
+        .iter()
+        .filter(|(slot, _)| !other.contains(slot))
+        .map(|(&slot, spill)| (slot, spill.clone()))
+        .collect()
 }
 
 /// The blocks that need the frame: those taking the frame-readiness state of FrameSetup, which
 /// stack accesses and calls do, or addressing a stack object. None when something else holds on
 /// to it.
-fn frame_users(cx: &Context, references: &[StackReference], setup: OperationId) -> Option<Vec<BlockId>> {
+fn frame_users(
+    cx: &Context,
+    references: &[StackReference],
+    setup: OperationId,
+) -> Option<Vec<BlockId>> {
     let mut blocks = Vec::new();
     for &use_ in cx.value(cx.operation(setup).results()[0]).uses() {
         match cx.operand(use_).owner {
@@ -111,7 +130,12 @@ pub fn flags_live_into(cx: &Context, function: &MIFunction) -> HashSet<BlockId> 
 }
 
 /// The blocks `block` dominates, in function order.
-pub fn dominated(cx: &Context, function: &MIFunction, dominators: &DominatorTree<BlockId>, block: BlockId) -> Vec<BlockId> {
+pub fn dominated(
+    cx: &Context,
+    function: &MIFunction,
+    dominators: &DominatorTree<BlockId>,
+    block: BlockId,
+) -> Vec<BlockId> {
     function
         .blocks(cx)
         .iter()
@@ -134,7 +158,12 @@ fn block_frequencies(cx: &Context, function: &MIFunction) -> BlockFrequencyInfo<
 /// recursion, then does without. Every edge leaving the blocks it dominates towards another block
 /// has to be a plain jump, which critical edge splitting provides, to take the teardown. The block
 /// also has to be one where the `pushes` fit.
-pub fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushes: &[CalleeSave]) -> Option<BlockId> {
+pub fn save_point(
+    cx: &Context,
+    function: &MIFunction,
+    setup: OperationId,
+    pushes: &[CalleeSave],
+) -> Option<BlockId> {
     let references = stack_addresses(cx, function).expect("stack addresses");
     let users = frame_users(cx, &references, setup)?;
     let entry = function.entry(cx).expect("an entry block");
@@ -172,8 +201,13 @@ pub fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushe
                 continue;
             }
             let terminator = cx.block(block).terminator().expect("a terminator");
-            let is_jump = opcode_of(cx, terminator).is_some_and(|opcode| opcode.info().control_flow == ControlFlow::Jump);
-            let carries_state = cx.edge(edge).operands().iter().any(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
+            let is_jump = opcode_of(cx, terminator)
+                .is_some_and(|opcode| opcode.info().control_flow == ControlFlow::Jump);
+            let carries_state = cx
+                .edge(edge)
+                .operands()
+                .iter()
+                .any(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
             if cx.block(block).outgoing().len() != 1 || !is_jump || !carries_state {
                 return None;
             }
@@ -188,11 +222,23 @@ pub fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushe
 /// Whether each register still holds its caller's value at the top of `save`, where it is pushed,
 /// and whether popping it where control leaves the blocks `save` dominates overwrites nothing but
 /// that value, which the successor must receive as an edge operand for the pop to replace.
-fn pushes_fit(cx: &Context, function: &MIFunction, save: BlockId, region: &[BlockId], pushes: &[CalleeSave]) -> bool {
+fn pushes_fit(
+    cx: &Context,
+    function: &MIFunction,
+    save: BlockId,
+    region: &[BlockId],
+    pushes: &[CalleeSave],
+) -> bool {
     let liveness = compute_liveness(cx, function);
     let within: HashSet<BlockId> = region.iter().copied().collect();
     let exit = function.exit(cx).expect("an exit block");
-    let at_top: Vec<_> = cx.block(save).arguments().iter().copied().chain(liveness[&save].live_in.iter()).collect();
+    let at_top: Vec<_> = cx
+        .block(save)
+        .arguments()
+        .iter()
+        .copied()
+        .chain(liveness[&save].live_in.iter())
+        .collect();
     for push in pushes {
         if saved_value(cx, push, at_top.iter().copied()).is_none() {
             return false;
@@ -205,7 +251,9 @@ fn pushes_fit(cx: &Context, function: &MIFunction, save: BlockId, region: &[Bloc
                 }
                 let arriving = &liveness[&dest].live_in;
                 for value in liveness[&block].live_out.iter() {
-                    if overlaps(cx, value, push.register) && (!push.values.contains(&value) || arriving.contains(value)) {
+                    if overlaps(cx, value, push.register)
+                        && (!push.values.contains(&value) || arriving.contains(value))
+                    {
                         return false;
                     }
                 }
@@ -220,9 +268,16 @@ fn pushes_fit(cx: &Context, function: &MIFunction, save: BlockId, region: &[Bloc
 /// Those whose slot only ever holds the caller's value, as long as the allocator's stores run at
 /// least as often as frame setup. A push costs about what the store it replaces costs: smaller
 /// encodings alone do not justify executing saves on additional paths.
-fn pushes(cx: &mut Context, function: &MIFunction, policy: &X86Policy, references: &[StackReference]) -> Vec<CalleeSave> {
+fn pushes(
+    cx: &mut Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+    references: &[StackReference],
+) -> Vec<CalleeSave> {
     if policy.decide_frame_pointer(cx, function) == FramePointerKind::All
-        || function.properties.contains(&FunctionProperty::DynamicStack)
+        || function
+            .properties
+            .contains(&FunctionProperty::DynamicStack)
     {
         return Vec::new();
     }
@@ -233,7 +288,9 @@ fn pushes(cx: &mut Context, function: &MIFunction, policy: &X86Policy, reference
     }
     let setup_state = frame_setup(cx, function);
     let setup = crate::x86::access::owner_of(cx, setup_state).expect("an operation result");
-    let at = save_point(cx, function, setup, &saves).or_else(|| function.entry(cx)).expect("an entry block");
+    let at = save_point(cx, function, setup, &saves)
+        .or_else(|| function.entry(cx))
+        .expect("an entry block");
     let frequencies = block_frequencies(cx, function);
     let setup_weight = bounded_weight(&frequencies, at);
     saves
@@ -288,18 +345,29 @@ fn lifetime_events(
         let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
         let mut event = LifetimeEvent::Access;
         if opcode == LIFETIME_START || opcode == LIFETIME_END {
-            if address.offset != 0 || properties.base != -1 || properties.index != -1 || properties.segment.is_some() {
+            if address.offset != 0
+                || properties.base != -1
+                || properties.index != -1
+                || properties.segment.is_some()
+            {
                 events.remove(&slot);
                 continue;
             }
-            event = if opcode == LIFETIME_START { LifetimeEvent::Start } else { LifetimeEvent::End };
+            event = if opcode == LIFETIME_START {
+                LifetimeEvent::Start
+            } else {
+                LifetimeEvent::End
+            };
         } else if matches!(opcode, LEA64r | LEA32r | LEA64_32r) {
             // The source proof follows every derived pointer use and rejects address
             // observations/captures. Computing that pointer early is harmless: all its memory
             // uses remain ordered inside the region.
             continue;
         }
-        events.get_mut(&slot).expect("a candidate").insert(reference.operation, event);
+        events
+            .get_mut(&slot)
+            .expect("a candidate")
+            .insert(reference.operation, event);
     }
     events
 }
@@ -312,7 +380,10 @@ fn take_hole(holes: &mut Vec<(i64, i64)>, size: i64, alignment: i64) -> Option<i
         if offset + size > end {
             continue;
         }
-        let rest: Vec<(i64, i64)> = [(start, offset), (offset + size, end)].into_iter().filter(|hole| hole.0 < hole.1).collect();
+        let rest: Vec<(i64, i64)> = [(start, offset), (offset + size, end)]
+            .into_iter()
+            .filter(|hole| hole.0 < hole.1)
+            .collect();
         holes.splice(index..index + 1, rest);
         return Some(offset);
     }
@@ -359,9 +430,18 @@ fn by_density(
         Unit::Color(c) => colors.colors[c].size_bytes,
         Unit::Object(o) => function.stack_objects[o].size_bytes,
     };
-    let keys: Vec<f64> = units.iter().enumerate().map(|(i, &u)| sign * weights[i] / (size(u).max(1) as f64)).collect();
+    let keys: Vec<f64> = units
+        .iter()
+        .enumerate()
+        .map(|(i, &u)| sign * weights[i] / (size(u).max(1) as f64))
+        .collect();
     let mut order: Vec<usize> = (0..units.len()).collect();
-    order.sort_by(|&a, &b| keys[a].partial_cmp(&keys[b]).expect("finite weights").then(a.cmp(&b)));
+    order.sort_by(|&a, &b| {
+        keys[a]
+            .partial_cmp(&keys[b])
+            .expect("finite weights")
+            .then(a.cmp(&b))
+    });
     order.into_iter().map(|i| units[i]).collect()
 }
 
@@ -380,7 +460,10 @@ pub fn x86_layout_frame(
     policy: &X86Policy,
     stack_coloring: bool,
 ) -> Result<(), String> {
-    if function.properties.contains(&FunctionProperty::FrameLayouted) {
+    if function
+        .properties
+        .contains(&FunctionProperty::FrameLayouted)
+    {
         return Err("Frame is already laid out".into());
     }
     let references = stack_addresses(cx, function)?;
@@ -397,8 +480,12 @@ pub fn x86_layout_frame(
     }
 
     let objects = &function.stack_objects;
-    if function.properties.contains(&FunctionProperty::DynamicStack)
-        && stack_objects.iter().any(|&o| objects[o].outgoing_offset.is_some())
+    if function
+        .properties
+        .contains(&FunctionProperty::DynamicStack)
+        && stack_objects
+            .iter()
+            .any(|&o| objects[o].outgoing_offset.is_some())
     {
         // A dynamic alloca's memory starts at the stack pointer, where the outgoing arguments
         // would go: selection gives each call an area of its own instead.
@@ -421,7 +508,11 @@ pub fn x86_layout_frame(
     // it, even when their first reference precedes a call.
     let mut size: i64 = stack_objects
         .iter()
-        .filter_map(|&o| objects[o].outgoing_offset.map(|offset| offset + objects[o].size_bytes as i64))
+        .filter_map(|&o| {
+            objects[o]
+                .outgoing_offset
+                .map(|offset| offset + objects[o].size_bytes as i64)
+        })
         .max()
         .unwrap_or(0);
     let mut units: Vec<Unit> = Vec::new();
@@ -463,7 +554,10 @@ pub fn x86_layout_frame(
     let from_top = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
     for unit in by_density(cx, function, &references, units, &colors, from_top) {
         let (unit_size, unit_alignment) = match unit {
-            Unit::Color(c) => (colors.colors[c].size_bytes as i64, colors.colors[c].alignment as i64),
+            Unit::Color(c) => (
+                colors.colors[c].size_bytes as i64,
+                colors.colors[c].alignment as i64,
+            ),
             Unit::Object(o) => (objects[o].size_bytes as i64, objects[o].alignment as i64),
         };
         let offset = match take_hole(&mut holes, unit_size, unit_alignment) {
@@ -517,8 +611,14 @@ pub fn x86_layout_frame(
         });
     }
     for reference in &references {
-        let address = reference.properties.address.as_ref().expect("a stack address");
-        let offset = function.stack_objects[reference.slot].offset.expect("a laid-out object");
+        let address = reference
+            .properties
+            .address
+            .as_ref()
+            .expect("a stack address");
+        let offset = function.stack_objects[reference.slot]
+            .offset
+            .expect("a laid-out object");
         let total = address.offset + offset;
         if !(-(1i64 << 31)..1i64 << 31).contains(&total) {
             return Err("Stack address exceeds the signed 32-bit displacement".into());

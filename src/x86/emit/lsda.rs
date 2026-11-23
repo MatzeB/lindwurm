@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::ir::{BlockId, OperationId};
-use crate::mir::notes::Notes;
 use crate::mir::notes::NoteItem;
+use crate::mir::notes::Notes;
 use crate::mir::{Context, MIFunction};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::ControlFlow;
@@ -49,7 +49,10 @@ pub struct LsdaPlan {
 impl LsdaPlan {
     /// The action of the call sites that land at `pad`, if it is one of the plan's landing pads.
     pub fn action(&self, pad: BlockId) -> Option<i64> {
-        self.pads.iter().position(|&p| p == pad).map(|i| self.actions[i])
+        self.pads
+            .iter()
+            .position(|&p| p == pad)
+            .map(|i| self.actions[i])
     }
 }
 
@@ -97,7 +100,9 @@ fn symbol_at(text: &str, at: usize) -> Option<(String, usize)> {
         let end = quoted.find('"')?;
         return Some((quoted[..end].to_string(), at + 1 + 1 + end + 1));
     }
-    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || "_.$-".contains(c))).unwrap_or(rest.len());
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "_.$-".contains(c)))
+        .unwrap_or(rest.len());
     Some((rest[..end].to_string(), at + 1 + end))
 }
 
@@ -135,7 +140,10 @@ fn parse_actions(text: &str) -> Option<LandingPadActions> {
             position = text.len() - after.len();
         } else if let Some(after) = rest.strip_prefix("catch") {
             position = text.len() - after.len();
-            actions.clauses.push(Clause { kind: ClauseKind::Catch, type_infos: vec![type_info(&mut position)?] });
+            actions.clauses.push(Clause {
+                kind: ClauseKind::Catch,
+                type_infos: vec![type_info(&mut position)?],
+            });
         } else if let Some(after) = rest.strip_prefix("filter") {
             position = text.len() - after.len();
             let rest = text[position..].trim_start().strip_prefix('[')?;
@@ -154,7 +162,10 @@ fn parse_actions(text: &str) -> Option<LandingPadActions> {
                 }
                 infos.push(type_info(&mut position)?);
             }
-            actions.clauses.push(Clause { kind: ClauseKind::Filter, type_infos: infos });
+            actions.clauses.push(Clause {
+                kind: ClauseKind::Filter,
+                type_infos: infos,
+            });
         } else {
             return None;
         }
@@ -180,7 +191,11 @@ fn uleb128_size(mut value: i64) -> i64 {
 }
 
 fn type_id(type_infos: &[Option<String>], info: &Option<String>) -> i64 {
-    type_infos.iter().position(|i| i == info).expect("a type info the function lists") as i64 + 1
+    type_infos
+        .iter()
+        .position(|i| i == info)
+        .expect("a type info the function lists") as i64
+        + 1
 }
 
 /// LLVM's `MachineFunction::getFilterIDFor()`: a filter coinciding with the tail of an existing
@@ -207,12 +222,20 @@ fn type_ids(
     filters: &mut Vec<i64>,
     ends: &mut Vec<usize>,
 ) -> Vec<i64> {
-    let mut result = if actions.cleanup && !actions.clauses.is_empty() { vec![0] } else { vec![] };
+    let mut result = if actions.cleanup && !actions.clauses.is_empty() {
+        vec![0]
+    } else {
+        vec![]
+    };
     for clause in actions.clauses.iter().rev() {
         if clause.kind == ClauseKind::Catch {
             result.push(type_id(type_infos, &clause.type_infos[0]));
         } else {
-            let ids: Vec<i64> = clause.type_infos.iter().map(|i| type_id(type_infos, i)).collect();
+            let ids: Vec<i64> = clause
+                .type_infos
+                .iter()
+                .map(|i| type_id(type_infos, i))
+                .collect();
             result.push(filter_id(filters, ends, &ids));
         }
     }
@@ -230,8 +253,10 @@ fn shared(left: &[i64], right: &[i64]) -> usize {
 fn action_table(type_infos: &[Option<String>], pads: &[LandingPadActions]) -> ActionTable {
     let mut table = ActionTable::default();
     let mut ends = Vec::new();
-    let pad_ids: Vec<Vec<i64>> =
-        pads.iter().map(|pad| type_ids(type_infos, pad, &mut table.filters, &mut ends)).collect();
+    let pad_ids: Vec<Vec<i64>> = pads
+        .iter()
+        .map(|pad| type_ids(type_infos, pad, &mut table.filters, &mut ends))
+        .collect();
     let mut offsets = Vec::new();
     let mut offset = -1;
     for &id in &table.filters {
@@ -266,12 +291,23 @@ fn action_table(type_infos: &[Option<String>], pads: &[LandingPadActions]) -> Ac
                 }
             }
             for &id in &ids[shared_count..] {
-                let value = if id < 0 { offsets[(-1 - id) as usize] } else { id };
+                let value = if id < 0 {
+                    offsets[(-1 - id) as usize]
+                } else {
+                    id
+                };
                 let value_size = sleb128_size(value);
-                let next_action = if size_action != 0 { -(size_action + value_size) } else { 0 };
+                let next_action = if size_action != 0 {
+                    -(size_action + value_size)
+                } else {
+                    0
+                };
                 size_action = value_size + sleb128_size(next_action);
                 site_size += size_action;
-                table.records.push(ActionRecord { filter: value, next: next_action });
+                table.records.push(ActionRecord {
+                    filter: value,
+                    next: next_action,
+                });
                 previous_records.push(previous_action);
                 previous_action = table.records.len() as i64 - 1;
             }
@@ -302,7 +338,13 @@ pub fn lsda_plan(cx: &Context, function: &MIFunction) -> Option<LsdaPlan> {
     }
     let table = action_table(type_infos, &actions);
     let first = table.first_actions.clone();
-    Some(LsdaPlan { personality, type_infos: type_infos.clone(), pads, table, actions: first })
+    Some(LsdaPlan {
+        personality,
+        type_infos: type_infos.clone(),
+        pads,
+        table,
+        actions: first,
+    })
 }
 
 /// Whether `operation` is an invoke (a call whose terminator has a normal and an unwind edge).
@@ -348,11 +390,17 @@ pub fn write_lsda(
     let _ = writeln!(out, "\t.byte\t{OMIT}");
     if has_types {
         let _ = writeln!(out, "\t.byte\t{INDIRECT_PCREL_SDATA4}");
-        let _ = write!(out, "\t.uleb128 {ttbase}-{ttbase_reference}\n{ttbase_reference}:\n");
+        let _ = write!(
+            out,
+            "\t.uleb128 {ttbase}-{ttbase_reference}\n{ttbase_reference}:\n"
+        );
     } else {
         let _ = writeln!(out, "\t.byte\t{OMIT}");
     }
-    let _ = write!(out, "\t.byte\t{ULEB128}\n\t.uleb128 {cst_end}-{cst_begin}\n");
+    let _ = write!(
+        out,
+        "\t.byte\t{ULEB128}\n\t.uleb128 {cst_end}-{cst_begin}\n"
+    );
     let _ = writeln!(out, "{cst_begin}:");
     for site in call_sites {
         let _ = writeln!(out, "\t.uleb128 {}-{function_begin}", site.begin);
@@ -367,7 +415,11 @@ pub fn write_lsda(
     }
     let _ = writeln!(out, "{cst_end}:");
     for record in &table.records {
-        let _ = write!(out, "\t.sleb128 {}\n\t.sleb128 {}\n", record.filter, record.next);
+        let _ = write!(
+            out,
+            "\t.sleb128 {}\n\t.sleb128 {}\n",
+            record.filter, record.next
+        );
     }
     if !has_types {
         return;
@@ -383,7 +435,11 @@ pub fn write_lsda(
             continue;
         }
         module.type_infos.insert(info.clone());
-        let _ = writeln!(out, "\t.long\t{}-.", stub_name(&symbol(info), private_label));
+        let _ = writeln!(
+            out,
+            "\t.long\t{}-.",
+            stub_name(&symbol(info), private_label)
+        );
     }
     let _ = writeln!(out, "{ttbase}:");
     for id in &table.filters {
@@ -403,16 +459,26 @@ pub fn write_module_exception_data(
         out.push_str(".data\n\t.p2align\t3, 0x0\n");
         for info in &module.type_infos {
             let name = symbol(info);
-            let _ = write!(out, "{}:\n\t.quad\t{name}\n", stub_name(&name, private_label));
+            let _ = write!(
+                out,
+                "{}:\n\t.quad\t{name}\n",
+                stub_name(&name, private_label)
+            );
         }
     }
     for personality in &module.personalities {
         let name = symbol(personality);
         let reference = personality_reference(&name);
         let _ = write!(out, ".hidden\t{reference}\n.weak\t{reference}\n");
-        let _ = write!(out, ".section\t.data.{reference},\"awG\",@progbits,{reference},comdat\n");
+        let _ = write!(
+            out,
+            ".section\t.data.{reference},\"awG\",@progbits,{reference},comdat\n"
+        );
         let _ = write!(out, "\t.p2align\t3, 0x0\n.type\t{reference},@object\n");
-        let _ = write!(out, ".size\t{reference}, 8\n{reference}:\n\t.quad\t{name}\n");
+        let _ = write!(
+            out,
+            ".size\t{reference}, 8\n{reference}:\n\t.quad\t{name}\n"
+        );
     }
 }
 
@@ -421,18 +487,43 @@ pub fn write_module_exception_data(
 /// invoke. Call-site ranges are addresses; the emitted assembly has them.
 pub fn exception_table_notes(cx: &Context, function: &MIFunction) -> Notes {
     let mut notes = Notes::default();
-    let Some(plan) = lsda_plan(cx, function) else { return notes };
-    let Some(entry) = function.entry(cx) else { return notes };
-    let infos: Vec<String> =
-        plan.type_infos.iter().map(|i| i.as_ref().map_or("null".to_string(), |i| format!("@{i}"))).collect();
-    notes.add(NoteItem::Block(entry), format!("personality @{}, types [{}]", plan.personality, infos.join(", ")));
+    let Some(plan) = lsda_plan(cx, function) else {
+        return notes;
+    };
+    let Some(entry) = function.entry(cx) else {
+        return notes;
+    };
+    let infos: Vec<String> = plan
+        .type_infos
+        .iter()
+        .map(|i| i.as_ref().map_or("null".to_string(), |i| format!("@{i}")))
+        .collect();
+    notes.add(
+        NoteItem::Block(entry),
+        format!(
+            "personality @{}, types [{}]",
+            plan.personality,
+            infos.join(", ")
+        ),
+    );
     if !plan.table.filters.is_empty() {
         let filters: Vec<String> = plan.table.filters.iter().map(|f| f.to_string()).collect();
-        notes.add(NoteItem::Block(entry), format!("filters [{}]", filters.join(", ")));
+        notes.add(
+            NoteItem::Block(entry),
+            format!("filters [{}]", filters.join(", ")),
+        );
     }
     if !plan.table.records.is_empty() {
-        let records: Vec<String> = plan.table.records.iter().map(|r| format!("({}, {})", r.filter, r.next)).collect();
-        notes.add(NoteItem::Block(entry), format!("actions {}", records.join(", ")));
+        let records: Vec<String> = plan
+            .table
+            .records
+            .iter()
+            .map(|r| format!("({}, {})", r.filter, r.next))
+            .collect();
+        notes.add(
+            NoteItem::Block(entry),
+            format!("actions {}", records.join(", ")),
+        );
     }
     for (&pad, &action) in plan.pads.iter().zip(&plan.actions) {
         notes.add(NoteItem::Block(pad), format!("action {action}"));
@@ -442,10 +533,15 @@ pub fn exception_table_notes(cx: &Context, function: &MIFunction) -> Notes {
             if !is_invoke(cx, operation) {
                 continue;
             }
-            let Some(&edge) = cx.block(block).outgoing().get(1) else { continue };
+            let Some(&edge) = cx.block(block).outgoing().get(1) else {
+                continue;
+            };
             let pad = cx.edge(edge).dest;
             if plan.action(pad).is_some() {
-                notes.add(NoteItem::Operation(operation), format!("lands at ^{}", cx.block(pad).label));
+                notes.add(
+                    NoteItem::Operation(operation),
+                    format!("lands at ^{}", cx.block(pad).label),
+                );
             }
         }
     }

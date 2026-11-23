@@ -42,7 +42,10 @@ pub fn fits_class(cx: &Context, value: ValueId, register_class: RegisterClass) -
 }
 
 fn allocatable(register_class: RegisterClass, unallocatable_units: &RegisterUnits) -> usize {
-    register_class.members().filter(|register| !register.units().intersects(unallocatable_units)).count()
+    register_class
+        .members()
+        .filter(|register| !register.units().intersects(unallocatable_units))
+        .count()
 }
 
 /// Where `value` lives in `block`, or None if it lives beyond it.
@@ -55,7 +58,9 @@ fn local_range(
 ) -> Option<(i64, i64)> {
     let start = match cx.value(value).owner {
         ValueProducer::Block(owner) if owner == block => -1,
-        ValueProducer::Operation(owner) if cx.operation(owner).block == Some(block) => positions[&owner],
+        ValueProducer::Operation(owner) if cx.operation(owner).block == Some(block) => {
+            positions[&owner]
+        }
         _ => return None,
     };
     let mut end = start + 1;
@@ -85,7 +90,10 @@ fn most_live(ranges: &Ranges, live: (i64, i64), register_class: RegisterClass) -
     let mut most = 0;
     for &(position, _) in &within {
         let position = position.max(start);
-        let count = within.iter().filter(|&&(s, e)| s <= position && position < e).count();
+        let count = within
+            .iter()
+            .filter(|&&(s, e)| s <= position && position < e)
+            .count();
         most = most.max(count);
     }
     most
@@ -99,7 +107,9 @@ fn can_narrow(
     allocatable: usize,
     min_registers: usize,
 ) -> bool {
-    let Type::Class(constraint) = &cx.value(value).ty else { return false };
+    let Type::Class(constraint) = &cx.value(value).ty else {
+        return false;
+    };
     if cx.value(value).owner == ValueProducer::Block(function.blocks(cx)[0]) {
         return false;
     }
@@ -110,7 +120,9 @@ fn can_narrow(
 }
 
 fn narrow(cx: &mut Context, value: ValueId, register_class: RegisterClass) {
-    let Type::Class(old) = cx.value(value).ty.clone() else { panic!("a register class result") };
+    let Type::Class(old) = cx.value(value).ty.clone() else {
+        panic!("a register class result")
+    };
     let new = ClassConstraint {
         class: register_class,
         subregister: old.subregister,
@@ -145,7 +157,11 @@ pub fn constrain_operand_classes(
 ) {
     for block in function.blocks(cx).to_vec() {
         let operations = cx.block(block).operations().to_vec();
-        let mut positions: Positions = operations.iter().enumerate().map(|(i, &o)| (o, 2 * i as i64)).collect();
+        let mut positions: Positions = operations
+            .iter()
+            .enumerate()
+            .map(|(i, &o)| (o, 2 * i as i64))
+            .collect();
         let block_end = 2 * operations.len() as i64;
         let mut ranges: Ranges = Vec::new();
         for &operation in &operations {
@@ -153,13 +169,17 @@ pub fn constrain_operand_classes(
             let operands = cx.operation(operation).operands().to_vec();
             assert_eq!(operands.len(), constraints.len());
             for (&operand, constraint) in operands.iter().zip(&constraints) {
-                let Some(Type::Class(constraint)) = constraint else { continue };
+                let Some(Type::Class(constraint)) = constraint else {
+                    continue;
+                };
                 let value = cx.operand(operand).value.expect("a value");
                 let register_class = constraint.class;
                 if is_arbitrary(cx, value) || fits_class(cx, value, register_class) {
                     continue;
                 }
-                let Some(home) = copy_register_class(cx, value) else { continue };
+                let Some(home) = copy_register_class(cx, value) else {
+                    continue;
+                };
                 if !subclass_of(register_class, home) {
                     continue;
                 }
@@ -174,11 +194,15 @@ pub fn constrain_operand_classes(
                     }
                 }
                 let copy = make_copy(cx, operation, value, Some(register_class));
-                let Type::Class(copy_type) = cx.value(copy).ty.clone() else { panic!("a register class copy") };
+                let Type::Class(copy_type) = cx.value(copy).ty.clone() else {
+                    panic!("a register class copy")
+                };
                 assert_eq!(copy_type.class, register_class);
                 cx.set_operand(operand, Some(copy));
                 let position = positions[&operation];
-                let ValueProducer::Operation(copy_operation) = cx.value(copy).owner else { panic!("a copy operation") };
+                let ValueProducer::Operation(copy_operation) = cx.value(copy).owner else {
+                    panic!("a copy operation")
+                };
                 positions.insert(copy_operation, position - 1);
                 ranges.push((position - 1, position, register_class));
             }

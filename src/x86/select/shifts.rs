@@ -59,9 +59,13 @@ impl Selector<'_> {
         };
         let extended = match kind {
             Shift::Left => None,
-            _ if size < register_bits => {
-                Some(self.extended(block, lhs, size, register_bits, kind == Shift::ArithmeticRight)?)
-            }
+            _ if size < register_bits => Some(self.extended(
+                block,
+                lhs,
+                size,
+                register_bits,
+                kind == Shift::ArithmeticRight,
+            )?),
             _ => None,
         };
         let source = |value: crate::ir::ValueId| extended.map_or(Input::Later(value), Input::Now);
@@ -81,7 +85,9 @@ impl Selector<'_> {
                     return Ok(address);
                 }
             }
-            let builder = MachineBuilder::new(by_immediate, block).imm("src2", count).reg("src1", source(lhs));
+            let builder = MachineBuilder::new(by_immediate, block)
+                .imm("src2", count)
+                .reg("src1", source(lhs));
             let built = self.build(builder)?;
             return Ok(Selected::Value(built.result("dst")));
         }
@@ -89,7 +95,11 @@ impl Selector<'_> {
         let count = self.strip_count_mask(rhs, size, register_bits);
         // Both encodings read five count bits for a 32-bit shift. Truncating an i1..i4 count is
         // otherwise a no-op, leaving garbage among those bits.
-        let extended_count = if size < 5 { Some(self.extended(block, count, size, 32, false)?) } else { None };
+        let extended_count = if size < 5 {
+            Some(self.extended(block, count, size, 32, false)?)
+        } else {
+            None
+        };
         let count_source = extended_count.map_or(Input::Later(count), Input::Now);
 
         if self.policy.features.contains(FeatureBMI2) {
@@ -109,18 +119,27 @@ impl Selector<'_> {
             };
             if let Some((load, address)) = matched {
                 let state = self.state_input(load);
-                let builder = MachineBuilder::new(memory, block).state(Input::Later(state)).reg("src2", count_source);
+                let builder = MachineBuilder::new(memory, block)
+                    .state(Input::Later(state))
+                    .reg("src2", count_source);
                 let builder = self.with_address(builder, "src1", &address, false)?;
                 let built = self.build(builder)?;
-                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
                 return Ok(Selected::Value(built.result("dst")));
             }
-            let builder = MachineBuilder::new(register, block).reg("src1", source(lhs)).reg("src2", count_source);
+            let builder = MachineBuilder::new(register, block)
+                .reg("src1", source(lhs))
+                .reg("src2", count_source);
             let built = self.build(builder)?;
             return Ok(Selected::Value(built.result("dst")));
         }
 
-        let builder = MachineBuilder::new(by_cl, block).reg("cl", count_source).reg("src1", source(lhs));
+        let builder = MachineBuilder::new(by_cl, block)
+            .reg("cl", count_source)
+            .reg("src1", source(lhs));
         let built = self.build(builder)?;
         // The count is read from CL, which is the low byte of RCX.
         let index = by_cl
@@ -128,16 +147,23 @@ impl Selector<'_> {
             .operands()
             .iter()
             .find_map(|spec| match spec {
-                OperandSpec::ReadRegister { operand, constraint: Constraint::Register(r), .. } if r.name() == "CL" => {
-                    Some(usize::from(*operand))
-                }
+                OperandSpec::ReadRegister {
+                    operand,
+                    constraint: Constraint::Register(r),
+                    ..
+                } if r.name() == "CL" => Some(usize::from(*operand)),
                 _ => None,
             })
             .expect("a shift by CL reads CL");
         let rcx = Register::by_text_name("rcx").expect("rcx");
-        let properties = self.cx.properties_mut::<OperationProperties>(built.op).expect("MIR properties");
-        properties.operand_constraints[index] =
-            Some(Type::Register(FixedRegister { register: rcx, subregister: Some(sub_8bit) }));
+        let properties = self
+            .cx
+            .properties_mut::<OperationProperties>(built.op)
+            .expect("MIR properties");
+        properties.operand_constraints[index] = Some(Type::Register(FixedRegister {
+            register: rcx,
+            subregister: Some(sub_8bit),
+        }));
         Ok(Selected::Value(built.result("dst")))
     }
 }

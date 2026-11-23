@@ -22,15 +22,23 @@ enum Event {
 impl Selector<'_> {
     /// Whether argument `index` of the call carries `nocapture` (or `captures(none)`).
     fn noncapturing(&self, call: OperationId, index: usize) -> bool {
-        let Some(view) = matchers::call_view(self.cx, call) else { return false };
+        let Some(view) = matchers::call_view(self.cx, call) else {
+            return false;
+        };
         if index >= view.num_arguments as usize || !view.bundles.is_empty() {
             return false;
         }
         let text = |s: String| {
             let s = s.to_ascii_lowercase();
-            s.contains("nocapture") || s.contains("captures(none)") || (s.contains("captures") && s.contains("none"))
+            s.contains("nocapture")
+                || s.contains("captures(none)")
+                || (s.contains("captures") && s.contains("none"))
         };
-        if view.argument_attributes.get(index).is_some_and(|a| text(format!("{a:?}"))) {
+        if view
+            .argument_attributes
+            .get(index)
+            .is_some_and(|a| text(format!("{a:?}")))
+        {
             return true;
         }
         if let Some(name) = matchers::direct_callee(self.cx, call)
@@ -55,8 +63,15 @@ impl Selector<'_> {
                 continue;
             }
             for &use_ in self.cx.value(value).uses() {
-                let OperandOwner::Operation(operation) = self.cx.operand(use_).owner else { return None };
-                let number = self.cx.operation(operation).operands().iter().position(|&o| o == use_)?;
+                let OperandOwner::Operation(operation) = self.cx.operand(use_).owner else {
+                    return None;
+                };
+                let number = self
+                    .cx
+                    .operation(operation)
+                    .operands()
+                    .iter()
+                    .position(|&o| o == use_)?;
                 let op = GenericOp::from_id(self.cx.opcode(operation))?;
                 if matches!(op, GenericOp::PtrAdd | GenericOp::Bitcast) && number == 0 {
                     let result = matchers::result_value(self.cx, operation);
@@ -65,17 +80,26 @@ impl Selector<'_> {
                     continue;
                 }
                 crate::mir::state::optional_input_state(self.cx, operation)?;
-                if (op == GenericOp::Load && number == 0) || (op == GenericOp::Store && number == 1) {
+                if (op == GenericOp::Load && number == 0) || (op == GenericOp::Store && number == 1)
+                {
                     events.insert(operation, Event::Access);
                     continue;
                 }
-                let name = if op == GenericOp::BuiltinCall { matchers::callee_name(self.cx, operation) } else { None };
-                if let Some(name) = name.filter(|n| n.starts_with("llvm.lifetime.start") || n.starts_with("llvm.lifetime.end")) {
+                let name = if op == GenericOp::BuiltinCall {
+                    matchers::callee_name(self.cx, operation)
+                } else {
+                    None
+                };
+                if let Some(name) = name.filter(|n| {
+                    n.starts_with("llvm.lifetime.start") || n.starts_with("llvm.lifetime.end")
+                }) {
                     let arguments = matchers::call_arguments(self.cx, operation);
                     let view = matchers::call_view(self.cx, operation)?;
                     let sized = arguments.len() == 2
-                        && !matchers::int_constant(self.cx, arguments[0])
-                            .is_some_and(|c| num_traits::ToPrimitive::to_i128(c).is_some_and(|c| c == -1 || c == size));
+                        && !matchers::int_constant(self.cx, arguments[0]).is_some_and(|c| {
+                            num_traits::ToPrimitive::to_i128(c)
+                                .is_some_and(|c| c == -1 || c == size)
+                        });
                     if value != pointer
                         || !matches!(arguments.len(), 1 | 2)
                         || *arguments.last()? != pointer
@@ -84,9 +108,19 @@ impl Selector<'_> {
                     {
                         return None;
                     }
-                    events.insert(operation, if name.starts_with("llvm.lifetime.start") { Event::Start } else { Event::End });
-                } else if matches!(op, GenericOp::Call | GenericOp::BuiltinCall | GenericOp::InlineAsmCall)
-                    && self.noncapturing(operation, number - usize::from(op == GenericOp::Call))
+                    events.insert(
+                        operation,
+                        if name.starts_with("llvm.lifetime.start") {
+                            Event::Start
+                        } else {
+                            Event::End
+                        },
+                    );
+                } else if matches!(
+                    op,
+                    GenericOp::Call | GenericOp::BuiltinCall | GenericOp::InlineAsmCall
+                ) && self
+                    .noncapturing(operation, number - usize::from(op == GenericOp::Call))
                 {
                     events.insert(operation, Event::Access);
                 } else {
@@ -111,7 +145,9 @@ impl Selector<'_> {
 
     /// All pointer uses are noncapturing accesses within whole-object regions.
     pub(super) fn has_scoped_lifetime(&self, pointer: ValueId, size: i128) -> bool {
-        let Some(events) = self.lifetime_events(pointer, size) else { return false };
+        let Some(events) = self.lifetime_events(pointer, size) else {
+            return false;
+        };
         let kinds: std::collections::HashSet<_> = events.values().map(|e| *e as u8).collect();
         if kinds.len() != 3 {
             return false;
@@ -146,7 +182,9 @@ impl Selector<'_> {
                 }
                 for &operation in self.cx.block(block).operations() {
                     let mut mask = self.input_mask(operation, &states);
-                    if mask != 0 && let Some(event) = events.get(&operation) {
+                    if mask != 0
+                        && let Some(event) = events.get(&operation)
+                    {
                         if *event == Event::Start {
                             mask = LIVE;
                         } else if *event == Event::End {
@@ -154,7 +192,9 @@ impl Selector<'_> {
                         }
                     }
                     for &result in self.cx.operation(operation).results() {
-                        if self.cx.value(result).ty == Type::State && mask != states.get(&result).copied().unwrap_or(0) {
+                        if self.cx.value(result).ty == Type::State
+                            && mask != states.get(&result).copied().unwrap_or(0)
+                        {
                             states.insert(result, mask);
                             changed = true;
                         }
@@ -174,25 +214,41 @@ impl Selector<'_> {
 
     /// `llvm.lifetime.start/end` of a static alloca: a marker in the state chain; other pointers
     /// stay opaque and pass the state on.
-    pub(super) fn lifetime_marker(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+    pub(super) fn lifetime_marker(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(Selected, Option<ValueId>)> {
         let arguments = matchers::call_arguments(self.cx, call);
-        let pointer = *arguments.last().ok_or("a lifetime marker without a pointer")?;
-        if crate::mir::state::optional_input_state(self.cx, call).is_some() && self.is_static_alloca(Some(pointer)) {
+        let pointer = *arguments
+            .last()
+            .ok_or("a lifetime marker without a pointer")?;
+        if crate::mir::state::optional_input_state(self.cx, call).is_some()
+            && self.is_static_alloca(Some(pointer))
+        {
             let alloca = matchers::defining_op(self.cx, pointer).expect("an alloca");
             let slot = self.alloca_slot(alloca)?;
             let size = if arguments.len() == 2 {
-                matchers::int_constant(self.cx, arguments[0]).and_then(num_traits::ToPrimitive::to_i128)
+                matchers::int_constant(self.cx, arguments[0])
+                    .and_then(num_traits::ToPrimitive::to_i128)
             } else {
                 Some(-1)
             };
             if size == Some(-1) || size == Some(self.slots[slot].size as i128) {
-                let opcode = if name.starts_with("llvm.lifetime.start") { LIFETIME_START } else { LIFETIME_END };
+                let opcode = if name.starts_with("llvm.lifetime.start") {
+                    LIFETIME_START
+                } else {
+                    LIFETIME_END
+                };
                 let block = self.parent(call);
                 let state = self.state_input(call);
                 let address = Address::constant(self.stack_address(slot, 0));
                 let frame = self.frame_setup();
                 let built = self.build(
-                    MachineBuilder::new(opcode, block).state(Input::Later(state)).address("address", address).frame_state(frame),
+                    MachineBuilder::new(opcode, block)
+                        .state(Input::Later(state))
+                        .address("address", address)
+                        .frame_state(frame),
                 )?;
                 let result = Selected::Value(built.state().expect("a marker's state"));
                 self.map_state(call, result);
@@ -208,9 +264,17 @@ impl Selector<'_> {
         let mut markers = Vec::new();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
-                let Some(opcode) = crate::x86::select::memory_opcode(self.cx, operation) else { continue };
+                let Some(opcode) = crate::x86::select::memory_opcode(self.cx, operation) else {
+                    continue;
+                };
                 let marker = opcode == LIFETIME_START || opcode == LIFETIME_END;
-                let Some(properties) = self.cx.operation(operation).properties::<crate::mir::OperationProperties>() else { continue };
+                let Some(properties) = self
+                    .cx
+                    .operation(operation)
+                    .properties::<crate::mir::OperationProperties>()
+                else {
+                    continue;
+                };
                 for value in &properties.machine {
                     let constant = match value {
                         PropValue::Mem(address) => address.address.as_ref(),
@@ -232,7 +296,10 @@ impl Selector<'_> {
         for (operation, name) in markers {
             if !used.contains(&name) {
                 let result = self.cx.operation(operation).results()[0];
-                let state = self.cx.operand(self.cx.operation(operation).operands()[0]).value;
+                let state = self
+                    .cx
+                    .operand(self.cx.operation(operation).operands()[0])
+                    .value;
                 self.cx.replace_uses_with(result, state);
                 self.cx.invalidate_operation(operation);
             }

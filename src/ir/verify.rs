@@ -1,6 +1,6 @@
 use super::*;
-use crate::graph::dominance::compute_dominator_tree;
 use super::{FastMap, FastSet};
+use crate::graph::dominance::compute_dominator_tree;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +71,8 @@ impl<T, B> Context<T, B> {
             }
             for (oi, &o) in block.operations.iter().enumerate() {
                 let op = self.operation(o);
-                let ctx = LazyStr::new(|| format!("{ctx}, operation {}", self.op_name(op.name).name));
+                let ctx =
+                    LazyStr::new(|| format!("{ctx}, operation {}", self.op_name(op.name).name));
                 positions.insert(o, oi);
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
@@ -123,7 +124,13 @@ impl<T, B> Context<T, B> {
                 }
                 for (i, &id) in edge.operands.iter().enumerate() {
                     attached_operands.insert(id);
-                    self.verify_operand(id, OperandOwner::Edge(e), i, &LazyStr::new(|| ctx.clone()), &mut errors);
+                    self.verify_operand(
+                        id,
+                        OperandOwner::Edge(e),
+                        i,
+                        &LazyStr::new(|| ctx.clone()),
+                        &mut errors,
+                    );
                 }
             }
             for &e in &block.ins {
@@ -165,7 +172,11 @@ impl<T, B> Context<T, B> {
         }
         for &id in &attached_operands {
             if self.operand(id).value.is_some() && !listed.contains(&id) {
-                error(&mut errors, &format!("operand {}", id.0), "operand missing or repeated in use list");
+                error(
+                    &mut errors,
+                    &format!("operand {}", id.0),
+                    "operand missing or repeated in use list",
+                );
             }
             if let Some(v) = self.operand(id).value
                 && !attached_values.contains(&v)
@@ -246,7 +257,10 @@ pub struct LazyStr<F: Fn() -> String> {
 
 impl<F: Fn() -> String> LazyStr<F> {
     pub fn new(make: F) -> Self {
-        LazyStr { make, text: std::cell::OnceCell::new() }
+        LazyStr {
+            make,
+            text: std::cell::OnceCell::new(),
+        }
     }
 }
 

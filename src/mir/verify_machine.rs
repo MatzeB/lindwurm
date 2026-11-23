@@ -3,13 +3,10 @@
 //! referenced operands and control flow.
 use super::*;
 use crate::ir::VerifyError;
-use crate::x86::instructions::{
-    AddressKind, ControlFlow, Constraint, Opcode, OperandSpec, traits,
-};
+use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterUnits,
-    SubRegIndex,
+    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterUnits, SubRegIndex,
 };
 
 pub(super) struct MachineCheck<'a> {
@@ -23,7 +20,10 @@ pub(super) struct MachineCheck<'a> {
 
 impl MachineCheck<'_> {
     fn error(&mut self, message: impl Into<String>) {
-        self.errors.push(VerifyError { context: (self.location)(), message: message.into() });
+        self.errors.push(VerifyError {
+            context: (self.location)(),
+            message: message.into(),
+        });
     }
 }
 
@@ -75,7 +75,11 @@ impl MachineCheck<'_> {
         if let Some(index) = subregister
             && register.recursive_sub_register(index).is_none()
         {
-            self.error(format!("No subregister {} for {}", index.name(), register.name()));
+            self.error(format!(
+                "No subregister {} for {}",
+                index.name(),
+                register.name()
+            ));
         }
     }
 
@@ -123,7 +127,9 @@ impl MachineCheck<'_> {
                         got.map_or("?", Register::name)
                     ));
                 }
-                if self.registers_assigned && let Some(register) = register {
+                if self.registers_assigned
+                    && let Some(register) = register
+                {
                     self.check_subregister(register, fixed.subregister);
                 }
             }
@@ -143,7 +149,9 @@ impl MachineCheck<'_> {
                             class.class.text_name()
                         ));
                     }
-                    Type::Class(value_class) if !value_class.class.info().units.intersects(&wanted) => {
+                    Type::Class(value_class)
+                        if !value_class.class.info().units.intersects(&wanted) =>
+                    {
                         self.error(format!(
                             "value of x.{} read by an operand of x.{}",
                             value_class.class.text_name(),
@@ -152,7 +160,9 @@ impl MachineCheck<'_> {
                     }
                     _ => {}
                 }
-                if self.registers_assigned && let Some(register) = register {
+                if self.registers_assigned
+                    && let Some(register) = register
+                {
                     if !class.class.contains(register) {
                         self.error(format!(
                             "Register {} not a member of x.{}",
@@ -162,7 +172,9 @@ impl MachineCheck<'_> {
                     }
                     self.check_subregister(register, class.subregister);
                     if let Some(outer) = class.outer
-                        && !outer.members().any(|m| m.units().contains(&register.units()))
+                        && !outer
+                            .members()
+                            .any(|m| m.units().contains(&register.units()))
                     {
                         self.error(format!(
                             "No register of x.{} around {}",
@@ -177,7 +189,12 @@ impl MachineCheck<'_> {
     }
 
     /// `constraint`, of an operand or a result, names registers sharing units with `expected`.
-    fn check_register_constraint(&mut self, what: &str, constraint: Option<&Type>, expected: Constraint) {
+    fn check_register_constraint(
+        &mut self,
+        what: &str,
+        constraint: Option<&Type>,
+        expected: Constraint,
+    ) {
         let Some(units) = constraint.and_then(constraint_units) else {
             self.error(format!("{what} must be a register"));
             return;
@@ -219,7 +236,12 @@ impl MachineCheck<'_> {
             .nth(n)
     }
 
-    pub(super) fn check_operation(&mut self, op: &crate::ir::Operation, opcode: Opcode, edges: usize) {
+    pub(super) fn check_operation(
+        &mut self,
+        op: &crate::ir::Operation,
+        opcode: Opcode,
+        edges: usize,
+    ) {
         let c = self.context;
         let info = opcode.info();
         let Some(properties) = op.properties::<OperationProperties>() else {
@@ -228,7 +250,11 @@ impl MachineCheck<'_> {
         };
         let layout = info.properties();
         if properties.machine.len() != layout.len()
-            || !properties.machine.iter().zip(layout).all(|(value, field)| value.fits(field.kind))
+            || !properties
+                .machine
+                .iter()
+                .zip(layout)
+                .all(|(value, field)| value.fits(field.kind))
         {
             self.error("properties do not match the layout of the opcode");
             return;
@@ -250,13 +276,19 @@ impl MachineCheck<'_> {
         }
         // Operands.
         for (index, value_type) in operand_values.iter().enumerate() {
-            if let (Some(Some(constraint)), Some(value_type)) = (constraints.get(index), value_type) {
+            if let (Some(Some(constraint)), Some(value_type)) = (constraints.get(index), value_type)
+            {
                 self.check_operand_constraint(constraint, value_type);
             }
         }
         // Ties, from the opcode's description.
         for spec in info.operands() {
-            if let OperandSpec::WriteRegister { result, tied_to: Some(tied), .. } = *spec {
+            if let OperandSpec::WriteRegister {
+                result,
+                tied_to: Some(tied),
+                ..
+            } = *spec
+            {
                 let (Some(result_type), Some(Some(constraint)), Some(Some(value_type))) = (
                     results.get(usize::from(result)),
                     constraints.get(usize::from(tied)),
@@ -281,7 +313,11 @@ impl MachineCheck<'_> {
                         Some(_) => self.error(format!("operand {index} () must be a state")),
                     }
                 }
-                OperandSpec::ReadRegister { name, operand, constraint } => {
+                OperandSpec::ReadRegister {
+                    name,
+                    operand,
+                    constraint,
+                } => {
                     let index = usize::from(operand);
                     let what = format!("operand {index} ({name})");
                     described.insert(index);
@@ -292,14 +328,20 @@ impl MachineCheck<'_> {
                         }
                     }
                 }
-                OperandSpec::WriteState { result } | OperandSpec::AntiDependencyState { result } => {
+                OperandSpec::WriteState { result }
+                | OperandSpec::AntiDependencyState { result } => {
                     if let Some(found) = results.get(usize::from(result))
                         && !matches!(found, Type::State | Type::AntiDependency)
                     {
                         self.error(format!("result {result} () must be a state"));
                     }
                 }
-                OperandSpec::WriteRegister { name, result, constraint, .. } => {
+                OperandSpec::WriteRegister {
+                    name,
+                    result,
+                    constraint,
+                    ..
+                } => {
                     if let Some(found) = results.get(usize::from(result)) {
                         let what = format!("result {result} ({name})");
                         self.check_register_constraint(&what, Some(found), constraint);
@@ -317,8 +359,11 @@ impl MachineCheck<'_> {
                         AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
                         AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
                     };
-                    for (index, class) in [(address.base, base_class), (address.index, index_class)] {
-                        let Ok(index) = usize::try_from(index) else { continue };
+                    for (index, class) in [(address.base, base_class), (address.index, index_class)]
+                    {
+                        let Ok(index) = usize::try_from(index) else {
+                            continue;
+                        };
                         if index >= constraints.len() {
                             continue; // reported with the referenced operands
                         }
@@ -386,7 +431,11 @@ impl MachineCheck<'_> {
             }
             if let Some(constant) = constant
                 && let AddressTarget::FrameSlot(name) = &constant.target
-                && !self.function.stack_objects.iter().any(|slot| &slot.name == name)
+                && !self
+                    .function
+                    .stack_objects
+                    .iter()
+                    .any(|slot| &slot.name == name)
             {
                 self.error(format!("unknown stack slot '{name}'; globals require @"));
             }
@@ -395,14 +444,20 @@ impl MachineCheck<'_> {
         let expected = match info.control_flow {
             ControlFlow::None => None,
             ControlFlow::Jump | ControlFlow::Exit => Some(1),
-            ControlFlow::Conditional | ControlFlow::ConditionalFixed | ControlFlow::Invoke | ControlFlow::Always => Some(2),
+            ControlFlow::Conditional
+            | ControlFlow::ConditionalFixed
+            | ControlFlow::Invoke
+            | ControlFlow::Always => Some(2),
             ControlFlow::NoReturn => Some(0),
             ControlFlow::Indirect => None,
         };
         if let Some(expected) = expected
             && edges != expected
         {
-            self.error(format!("{:?} terminator needs {expected} outgoing edges, has {edges}", info.control_flow));
+            self.error(format!(
+                "{:?} terminator needs {expected} outgoing edges, has {edges}",
+                info.control_flow
+            ));
         }
         if info.has_trait(traits::TERMINATOR) != (info.control_flow != ControlFlow::None) {
             self.error("a terminator has a control-flow shape, and only a terminator");

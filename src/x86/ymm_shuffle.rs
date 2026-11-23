@@ -15,12 +15,26 @@ pub enum Plan {
     /// Input `index`: 0 for `a`, 1 for `b`.
     Source(usize),
     /// `vperm2i128 first, second`: result half i is half `halves[i]` of the concatenation.
-    Halves { first: Box<Plan>, second: Box<Plan>, halves: (Option<usize>, Option<usize>) },
+    Halves {
+        first: Box<Plan>,
+        second: Box<Plan>,
+        halves: (Option<usize>, Option<usize>),
+    },
     /// Lane i of the result is lane `lanes[i]` of `source`.
-    Permute { source: Box<Plan>, width: u32, lanes: Mask },
+    Permute {
+        source: Box<Plan>,
+        width: u32,
+        lanes: Mask,
+    },
     /// One instruction `op` of `first` and `second` with `immediate`, which keeps every lane in
     /// its 128-bit half.
-    InLane { op: &'static str, first: Box<Plan>, second: Box<Plan>, immediate: BigInt, extra: (BigInt, BigInt) },
+    InLane {
+        op: &'static str,
+        first: Box<Plan>,
+        second: Box<Plan>,
+        immediate: BigInt,
+        extra: (BigInt, BigInt),
+    },
 }
 
 fn source(index: usize) -> Plan {
@@ -42,8 +56,14 @@ fn steps(plan: &Plan, seen: &mut HashSet<Plan>) -> usize {
         Plan::Source(_) => 0,
         Plan::Permute { source, .. } => steps(source, seen) + 1,
         Plan::Halves { first, second, .. } => steps(first, seen) + steps(second, seen) + 1,
-        Plan::InLane { op, first, second, .. } => {
-            let own = if *op == "shuffled_blend" || *op == "pshufb_or" { 3 } else { 1 };
+        Plan::InLane {
+            op, first, second, ..
+        } => {
+            let own = if *op == "shuffled_blend" || *op == "pshufb_or" {
+                3
+            } else {
+                1
+            };
             steps(first, seen) + steps(second, seen) + own
         }
     }
@@ -87,13 +107,22 @@ fn coarsen(mask: &[Option<usize>], width: u32, coarse: u32) -> Option<Mask> {
     let group = (coarse / width) as usize;
     let mut result = Vec::new();
     for chunk in mask.chunks(group) {
-        let defined: Vec<(usize, usize)> = chunk.iter().enumerate().filter_map(|(i, l)| l.map(|l| (i, l))).collect();
+        let defined: Vec<(usize, usize)> = chunk
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| l.map(|l| (i, l)))
+            .collect();
         let Some(&(first_i, first_lane)) = defined.first() else {
             result.push(None);
             continue;
         };
         let base = first_lane as i64 - first_i as i64;
-        if base < 0 || base % group as i64 != 0 || defined.iter().any(|&(i, lane)| lane as i64 != base + i as i64) {
+        if base < 0
+            || base % group as i64 != 0
+            || defined
+                .iter()
+                .any(|&(i, lane)| lane as i64 != base + i as i64)
+        {
             return None;
         }
         result.push(Some(base as usize / group));
@@ -103,7 +132,9 @@ fn coarsen(mask: &[Option<usize>], width: u32, coarse: u32) -> Option<Mask> {
 
 fn identity_of(mask: &[Option<usize>], index: usize) -> bool {
     let lanes = mask.len();
-    mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l == i + index * lanes))
+    mask.iter()
+        .enumerate()
+        .all(|(i, l)| l.is_none_or(|l| l == i + index * lanes))
 }
 
 fn make_plan(mask: &[Option<usize>], width: u32) -> Option<Plan> {
@@ -117,7 +148,11 @@ fn make_plan(mask: &[Option<usize>], width: u32) -> Option<Plan> {
         }
     }
     if width == 128 {
-        return Some(Plan::Halves { first: Box::new(source(0)), second: Box::new(source(1)), halves: (mask[0], mask[1]) });
+        return Some(Plan::Halves {
+            first: Box::new(source(0)),
+            second: Box::new(source(1)),
+            halves: (mask[0], mask[1]),
+        });
     }
     let mut candidates = Vec::new();
     // In order of preference among plans of the same cost: no index vector.
@@ -149,7 +184,11 @@ fn half_node(halves: (Option<usize>, Option<usize>)) -> Plan {
             return source(index);
         }
     }
-    Plan::Halves { first: Box::new(source(0)), second: Box::new(source(1)), halves }
+    Plan::Halves {
+        first: Box::new(source(0)),
+        second: Box::new(source(1)),
+        halves,
+    }
 }
 
 fn halves_then_in_lane(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
@@ -169,7 +208,10 @@ fn halves_then_in_lane(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
     let orders: Vec<Vec<(Option<usize>, Option<usize>)>> = used
         .iter()
         .map(|halves| match halves.len() {
-            2 => vec![(Some(halves[0]), Some(halves[1])), (Some(halves[1]), Some(halves[0]))],
+            2 => vec![
+                (Some(halves[0]), Some(halves[1])),
+                (Some(halves[1]), Some(halves[0])),
+            ],
             1 => vec![(Some(halves[0]), None), (None, Some(halves[0]))],
             _ => vec![(None, None)],
         })
@@ -209,7 +251,8 @@ fn in_lane_then_qwords(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
     let chunks: Vec<&[Option<usize>]> = mask.chunks(group).collect();
     let mut options: Vec<Vec<Option<usize>>> = Vec::new();
     for chunk in &chunks {
-        let positions: HashSet<usize> = chunk.iter().flatten().map(|l| (l % lanes) / half).collect();
+        let positions: HashSet<usize> =
+            chunk.iter().flatten().map(|l| (l % lanes) / half).collect();
         match positions.len() {
             0 => options.push(vec![None]),
             1 => {
@@ -234,7 +277,11 @@ fn in_lane_then_qwords(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
         slots_list = next;
     }
     for slots in slots_list {
-        if slots.iter().enumerate().all(|(k, s)| s.is_none_or(|s| s == k)) {
+        if slots
+            .iter()
+            .enumerate()
+            .all(|(k, s)| s.is_none_or(|s| s == k))
+        {
             continue; // In place: a shuffle within the halves alone.
         }
         let mut inner: Mask = vec![None; lanes];
@@ -258,11 +305,19 @@ fn in_lane_then_qwords(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
             .iter()
             .enumerate()
             .map(|(place, lane)| {
-                lane.map(|lane| (place / half) * half + lane % half + if lane >= lanes { lanes } else { 0 })
+                lane.map(|lane| {
+                    (place / half) * half + lane % half + if lane >= lanes { lanes } else { 0 }
+                })
             })
             .collect();
-        let Some(step) = in_lane(&relative, width, &source(0), &source(1)) else { continue };
-        plans.push(Plan::Permute { source: Box::new(step), width: 64, lanes: slots });
+        let Some(step) = in_lane(&relative, width, &source(0), &source(1)) else {
+            continue;
+        };
+        plans.push(Plan::Permute {
+            source: Box::new(step),
+            width: 64,
+            lanes: slots,
+        });
     }
     plans
 }
@@ -270,7 +325,10 @@ fn in_lane_then_qwords(mask: &[Option<usize>], width: u32) -> Vec<Plan> {
 fn permutes_and_blend(mask: &[Option<usize>], width: u32) -> Plan {
     let lanes = mask.len();
     let from_a: Mask = mask.iter().map(|l| l.filter(|&l| l < lanes)).collect();
-    let from_b: Mask = mask.iter().map(|l| l.filter(|&l| l >= lanes).map(|l| l - lanes)).collect();
+    let from_b: Mask = mask
+        .iter()
+        .map(|l| l.filter(|&l| l >= lanes).map(|l| l - lanes))
+        .collect();
     let group = (width / 32) as usize;
     let mut immediate = BigInt::from(0);
     for (i, lane) in mask.iter().enumerate() {
@@ -288,10 +346,18 @@ fn permutes_and_blend(mask: &[Option<usize>], width: u32) -> Plan {
 }
 
 fn permute(plan: Plan, width: u32, lanes: Mask) -> Plan {
-    if lanes.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l == i)) {
+    if lanes
+        .iter()
+        .enumerate()
+        .all(|(i, l)| l.is_none_or(|l| l == i))
+    {
         return plan;
     }
-    Plan::Permute { source: Box::new(plan), width, lanes }
+    Plan::Permute {
+        source: Box::new(plan),
+        width,
+        lanes,
+    }
 }
 
 fn lane_plan(op: &'static str, first: &Plan, second: &Plan, immediate: impl Into<BigInt>) -> Plan {
@@ -373,7 +439,12 @@ fn in_lane_qwords(mask: &[Option<usize>], x: &Plan, y: &Plan) -> Option<Plan> {
             immediate |= ((lane % 2) as u64) << i;
         }
         if fits {
-            return Some(lane_plan("shufpd", inputs[first], inputs[second], immediate));
+            return Some(lane_plan(
+                "shufpd",
+                inputs[first],
+                inputs[second],
+                immediate,
+            ));
         }
     }
     None
@@ -381,8 +452,17 @@ fn in_lane_qwords(mask: &[Option<usize>], x: &Plan, y: &Plan) -> Option<Plan> {
 
 fn in_lane_dwords(mask: &[Option<usize>], x: &Plan, y: &Plan) -> Option<Plan> {
     let inputs = [x, y];
-    if mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l % 8 == i)) {
-        let immediate: u64 = mask.iter().enumerate().filter(|(_, l)| l.is_some_and(|l| l >= 8)).map(|(i, _)| 1u64 << i).sum();
+    if mask
+        .iter()
+        .enumerate()
+        .all(|(i, l)| l.is_none_or(|l| l % 8 == i))
+    {
+        let immediate: u64 = mask
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.is_some_and(|l| l >= 8))
+            .map(|(i, _)| 1u64 << i)
+            .sum();
         return Some(lane_plan("blend", x, y, immediate));
     }
     // The same choice in both halves: (input, dword of its half) per lane.
@@ -396,37 +476,95 @@ fn in_lane_dwords(mask: &[Option<usize>], x: &Plan, y: &Plan) -> Option<Plan> {
         pattern[i % 4] = Some(choice);
     }
     let used: HashSet<usize> = pattern.iter().flatten().map(|c| c.0).collect();
-    let picks: Vec<usize> = pattern.iter().enumerate().map(|(k, c)| c.map_or(k, |c| c.1)).collect();
-    let immediate: u64 = picks.iter().enumerate().map(|(k, &p)| (p as u64) << (2 * k)).sum();
+    let picks: Vec<usize> = pattern
+        .iter()
+        .enumerate()
+        .map(|(k, c)| c.map_or(k, |c| c.1))
+        .collect();
+    let immediate: u64 = picks
+        .iter()
+        .enumerate()
+        .map(|(k, &p)| (p as u64) << (2 * k))
+        .sum();
     if used.len() == 1 {
         let index = *used.iter().next().unwrap();
         return Some(lane_plan("pshufd", inputs[index], inputs[index], immediate));
     }
     for (first, second) in [(0usize, 1usize), (1, 0)] {
-        if pattern.iter().enumerate().all(|(k, c)| c.is_none_or(|c| c.0 == [first, first, second, second][k])) {
-            return Some(lane_plan("shufps", inputs[first], inputs[second], immediate));
+        if pattern
+            .iter()
+            .enumerate()
+            .all(|(k, c)| c.is_none_or(|c| c.0 == [first, first, second, second][k]))
+        {
+            return Some(lane_plan(
+                "shufps",
+                inputs[first],
+                inputs[second],
+                immediate,
+            ));
         }
         for (op, base) in [("punpckldq", 0usize), ("punpckhdq", 2)] {
-            if pattern.iter().enumerate().all(|(k, c)| c.is_none_or(|c| c == ([first, second][k % 2], base + k / 2))) {
+            if pattern
+                .iter()
+                .enumerate()
+                .all(|(k, c)| c.is_none_or(|c| c == ([first, second][k % 2], base + k / 2)))
+            {
                 return Some(lane_plan(op, inputs[first], inputs[second], 0));
             }
         }
         for shift in [1usize, 2, 3] {
             // The lower part's dwords from `shift` on, then the upper one's.
             if pattern.iter().enumerate().all(|(k, c)| {
-                c.is_none_or(|c| c == if k + shift < 4 { (second, k + shift) } else { (first, k + shift - 4) })
+                c.is_none_or(|c| {
+                    c == if k + shift < 4 {
+                        (second, k + shift)
+                    } else {
+                        (first, k + shift - 4)
+                    }
+                })
             }) {
-                return Some(lane_plan("palignr", inputs[first], inputs[second], 4 * shift as u64));
+                return Some(lane_plan(
+                    "palignr",
+                    inputs[first],
+                    inputs[second],
+                    4 * shift as u64,
+                ));
             }
         }
     }
-    let picks_x: Vec<usize> = pattern.iter().enumerate().map(|(k, c)| match c { Some(c) if c.0 == 0 => c.1, _ => k }).collect();
-    let picks_y: Vec<usize> = pattern.iter().enumerate().map(|(k, c)| match c { Some(c) if c.0 == 1 => c.1, _ => k }).collect();
+    let picks_x: Vec<usize> = pattern
+        .iter()
+        .enumerate()
+        .map(|(k, c)| match c {
+            Some(c) if c.0 == 0 => c.1,
+            _ => k,
+        })
+        .collect();
+    let picks_y: Vec<usize> = pattern
+        .iter()
+        .enumerate()
+        .map(|(k, c)| match c {
+            Some(c) if c.0 == 1 => c.1,
+            _ => k,
+        })
+        .collect();
     let blend: u64 = [0usize, 1]
         .iter()
-        .flat_map(|h| pattern.iter().enumerate().filter(|(_, c)| c.is_some_and(|c| c.0 == 1)).map(move |(k, _)| 1u64 << (k + 4 * h)))
+        .flat_map(|h| {
+            pattern
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.is_some_and(|c| c.0 == 1))
+                .map(move |(k, _)| 1u64 << (k + 4 * h))
+        })
         .sum();
-    let pack = |picks: &[usize]| -> u64 { picks.iter().enumerate().map(|(k, &p)| (p as u64) << (2 * k)).sum() };
+    let pack = |picks: &[usize]| -> u64 {
+        picks
+            .iter()
+            .enumerate()
+            .map(|(k, &p)| (p as u64) << (2 * k))
+            .sum()
+    };
     Some(Plan::InLane {
         op: "shuffled_blend",
         first: Box::new(x.clone()),

@@ -11,9 +11,19 @@ use crate::mir::GenericOp;
 use std::collections::HashSet;
 
 /// The operation using a value and the operand's position.
-fn user_of<X>(cx: &RewriteContext<'_, X>, use_: crate::ir::OperandId) -> Option<(OperationId, usize)> {
-    let OperandOwner::Operation(user) = cx.context.operand(use_).owner else { return None };
-    let index = cx.context.operation(user).operands().iter().position(|&o| o == use_)?;
+fn user_of<X>(
+    cx: &RewriteContext<'_, X>,
+    use_: crate::ir::OperandId,
+) -> Option<(OperationId, usize)> {
+    let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+        return None;
+    };
+    let index = cx
+        .context
+        .operation(user)
+        .operands()
+        .iter()
+        .position(|&o| o == use_)?;
     Some((user, index))
 }
 
@@ -21,11 +31,16 @@ fn is_fmuladd_operand<X>(cx: &RewriteContext<'_, X>, user: OperationId, index: u
     if cx.context.opcode(user) != GenericOp::BuiltinCall.id() || index > 2 {
         return false;
     }
-    cx.callee_name(user).is_some_and(|name| name.starts_with("llvm.fmuladd.") || name.starts_with("llvm.fma."))
+    cx.callee_name(user)
+        .is_some_and(|name| name.starts_with("llvm.fmuladd.") || name.starts_with("llvm.fma."))
 }
 
 /// The shuffle that makes a lane splat of the value inserted by `insert`.
-fn splat_of<X>(cx: &RewriteContext<'_, X>, insert: OperationId, index: usize) -> Option<OperationId> {
+fn splat_of<X>(
+    cx: &RewriteContext<'_, X>,
+    insert: OperationId,
+    index: usize,
+) -> Option<OperationId> {
     if cx.context.opcode(insert) != GenericOp::InsertElement.id() || index != 1 {
         return None;
     }
@@ -44,7 +59,8 @@ fn splat_of<X>(cx: &RewriteContext<'_, X>, insert: OperationId, index: usize) ->
     }
     let second = matchers::operand_value(cx.context, cx.context.operation(shuffle).operands()[1]);
     let mask = matchers::vector_mask(cx.context, cx.result(shuffle))?;
-    (matchers::is_undef_or_poison(cx.context, second) && mask.iter().all(|&lane| lane == Some(0))).then_some(shuffle)
+    (matchers::is_undef_or_poison(cx.context, second) && mask.iter().all(|&lane| lane == Some(0)))
+        .then_some(shuffle)
 }
 
 /// Every use must lead to a fused multiply-add operand, without phi cycles.
@@ -56,7 +72,9 @@ fn absorbed<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
             continue;
         }
         for &use_ in cx.context.value(current).uses() {
-            let Some((user, index)) = user_of(cx, use_) else { return false };
+            let Some((user, index)) = user_of(cx, use_) else {
+                return false;
+            };
             if is_fmuladd_operand(cx, user, index) {
                 continue;
             }
@@ -77,7 +95,13 @@ fn absorbed<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
 fn negate_result<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) -> OperationId {
     let result = cx.result(operation);
     let ty = cx.value_type(result);
-    let replacement = cx.build(GenericOp::Fneg).before(operation).fresh().ty(&ty).emit().expect("an fneg");
+    let replacement = cx
+        .build(GenericOp::Fneg)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .emit()
+        .expect("an fneg");
     let negated = cx.result(replacement);
     cx.context.replace_uses_with(result, Some(negated));
     crate::mir::add_mi_operand(cx.context, replacement, Some(result), None);
@@ -96,13 +120,20 @@ pub fn push_negations<X>(cx: &mut RewriteContext<'_, X>) -> bool {
         }
     }
     while let Some(negation) = worklist.pop() {
-        let source = matchers::operand_value(cx.context, cx.context.operation(negation).operands()[0]);
+        let source =
+            matchers::operand_value(cx.context, cx.context.operation(negation).operands()[0]);
         let result = cx.result(negation);
         for use_ in cx.context.value(result).uses().to_vec() {
-            let Some((user, index)) = user_of(cx, use_) else { continue };
-            let target = if cx.context.opcode(user) == GenericOp::Fmul.id() && absorbed(cx, cx.result(user)) {
+            let Some((user, index)) = user_of(cx, use_) else {
+                continue;
+            };
+            let target = if cx.context.opcode(user) == GenericOp::Fmul.id()
+                && absorbed(cx, cx.result(user))
+            {
                 user
-            } else if let Some(shuffle) = splat_of(cx, user, index).filter(|&s| absorbed(cx, cx.result(s))) {
+            } else if let Some(shuffle) =
+                splat_of(cx, user, index).filter(|&s| absorbed(cx, cx.result(s)))
+            {
                 shuffle
             } else {
                 continue;
@@ -146,27 +177,43 @@ pub fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> 
                 matchers::float_constant(cx.context, value)
                     .and_then(|text| crate::llvm_text::floating::parse_value_literal(&llvm, text))
             };
-            let Some(bits) = bits_of(cx, constant) else { continue };
-            let Some(division) = matchers::defining_op(cx.context, quotient) else { continue };
-            if cx.context.opcode(division) != GenericOp::Fdiv.id() || cx.context.value(quotient).uses().len() != 1 {
+            let Some(bits) = bits_of(cx, constant) else {
+                continue;
+            };
+            let Some(division) = matchers::defining_op(cx.context, quotient) else {
+                continue;
+            };
+            if cx.context.opcode(division) != GenericOp::Fdiv.id()
+                || cx.context.value(quotient).uses().len() != 1
+            {
                 continue;
             }
-            let divisor = matchers::operand_value(cx.context, cx.context.operation(division).operands()[1]);
-            let Some(divisor_bits) = bits_of(cx, divisor) else { continue };
+            let divisor =
+                matchers::operand_value(cx.context, cx.context.operation(division).operands()[1]);
+            let Some(divisor_bits) = bits_of(cx, divisor) else {
+                continue;
+            };
             let magnitude = (1u128 << (exponent_bits + mantissa_bits)) - 1;
             if divisor_bits & magnitude == 0 {
                 continue;
             }
-            let finite = |pattern: u128| (pattern >> mantissa_bits) & ((1 << exponent_bits) - 1) != (1 << exponent_bits) - 1;
+            let finite = |pattern: u128| {
+                (pattern >> mantissa_bits) & ((1 << exponent_bits) - 1) != (1 << exponent_bits) - 1
+            };
             if !finite(bits) || !finite(divisor_bits) {
                 continue;
             }
             let sign = 1u128 << (exponent_bits + mantissa_bits);
-            let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign).expect("a float literal");
-            let negative = cx.constant_before(division, super::rewrite::builder::Const::Float(ty.clone(), text));
+            let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign)
+                .expect("a float literal");
+            let negative = cx.constant_before(
+                division,
+                super::rewrite::builder::Const::Float(ty.clone(), text),
+            );
             let slot = cx.context.operation(division).operands()[1];
             cx.context.set_operand(slot, Some(negative));
-            cx.context.set_operation_name(operation, GenericOp::Fadd.id());
+            cx.context
+                .set_operation_name(operation, GenericOp::Fadd.id());
             let slots = cx.context.operation(operation).operands().to_vec();
             cx.context.set_operand(slots[0], Some(quotient));
             cx.context.set_operand(slots[1], Some(constant));

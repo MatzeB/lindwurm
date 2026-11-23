@@ -36,11 +36,21 @@ impl Selector<'_> {
     }
 
     /// The UB-safe shift-count forms InstCombine turns into fshl/fshr.
-    fn funnel_shift_amount(&self, primary: ValueId, complement: ValueId, bits: u32, rotate: bool) -> Option<ValueId> {
-        let (primary_imm, complement_imm) = (self.immediate_simple(primary), self.immediate_simple(complement));
+    fn funnel_shift_amount(
+        &self,
+        primary: ValueId,
+        complement: ValueId,
+        bits: u32,
+        rotate: bool,
+    ) -> Option<ValueId> {
+        let (primary_imm, complement_imm) = (
+            self.immediate_simple(primary),
+            self.immediate_simple(complement),
+        );
         if let (Some(p), Some(c)) = (primary_imm, complement_imm) {
             let width = i128::from(bits);
-            return (0 <= p && p < width && 0 <= c && c < width && p + c == width).then_some(primary);
+            return (0 <= p && p < width && 0 <= c && c < width && p + c == width)
+                .then_some(primary);
         }
         if !rotate {
             return None;
@@ -48,7 +58,8 @@ impl Selector<'_> {
         let mask = i128::from(bits) - 1;
         let primary_masked = self.masked_count(primary, mask);
         if matchers::matches(self.cx, complement, &[GenericOp::Sub])
-            && self.immediate_simple(matchers::input_value(self.cx, complement, 0)) == Some(i128::from(bits))
+            && self.immediate_simple(matchers::input_value(self.cx, complement, 0))
+                == Some(i128::from(bits))
             && matchers::input_value(self.cx, complement, 1) == primary
             && primary_masked.is_some()
         {
@@ -64,13 +75,20 @@ impl Selector<'_> {
 
     /// InstCombine's canonical opposite-shift funnel-shift idioms: `(left, first, second,
     /// count)`.
-    pub(super) fn match_or_funnel_shift(&self, or: OperationId) -> Option<(bool, ValueId, ValueId, ValueId)> {
+    pub(super) fn match_or_funnel_shift(
+        &self,
+        or: OperationId,
+    ) -> Option<(bool, ValueId, ValueId, ValueId)> {
         let inputs = matchers::data_inputs(self.cx, or);
         let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
-        if matchers::matches(self.cx, lhs, &[GenericOp::Lshr]) && matchers::matches(self.cx, rhs, &[GenericOp::Shl]) {
+        if matchers::matches(self.cx, lhs, &[GenericOp::Lshr])
+            && matchers::matches(self.cx, rhs, &[GenericOp::Shl])
+        {
             std::mem::swap(&mut lhs, &mut rhs);
         }
-        if !matchers::matches(self.cx, lhs, &[GenericOp::Shl]) || !matchers::matches(self.cx, rhs, &[GenericOp::Lshr]) {
+        if !matchers::matches(self.cx, lhs, &[GenericOp::Shl])
+            || !matchers::matches(self.cx, rhs, &[GenericOp::Lshr])
+        {
             return None;
         }
         if self.cx.value(lhs).uses().len() != 1 || self.cx.value(rhs).uses().len() != 1 {
@@ -84,20 +102,33 @@ impl Selector<'_> {
         if bits != 32 && bits != 64 {
             return None;
         }
-        if let Some(count) = self.funnel_shift_amount(left_count, right_count, bits, first == second) {
+        if let Some(count) =
+            self.funnel_shift_amount(left_count, right_count, bits, first == second)
+        {
             return Some((true, first, second, count));
         }
-        if let Some(count) = self.funnel_shift_amount(right_count, left_count, bits, first == second) {
+        if let Some(count) =
+            self.funnel_shift_amount(right_count, left_count, bits, first == second)
+        {
             return Some((false, first, second, count));
         }
         None
     }
 
     /// A load of `rotated` of the rotate's width that RORX reads from memory, volatile too.
-    fn rotated_load(&mut self, source: OperationId, rotated: ValueId, bits: u32) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
+    fn rotated_load(
+        &mut self,
+        source: OperationId,
+        rotated: ValueId,
+        bits: u32,
+    ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
         let is_or = GenericOp::from_id(self.cx.opcode(source)) == Some(GenericOp::Or);
         let is_call = GenericOp::from_id(self.cx.opcode(source)) == Some(GenericOp::BuiltinCall);
-        let input_state = if !is_or && is_call { Some(self.state_input(source)) } else { None };
+        let input_state = if !is_or && is_call {
+            Some(self.state_input(source))
+        } else {
+            None
+        };
         let absorbed: Vec<OperationId> = if is_or {
             matchers::data_inputs(self.cx, source)
                 .into_iter()
@@ -108,8 +139,15 @@ impl Selector<'_> {
         } else {
             return Ok(None);
         };
-        let fold = Fold { hoist_consumer: Some(source), hoist_inputs: Some(vec![rotated]), preserve_volatile: true, absorbed };
-        let Some((load, address)) = self.match_load_address_operand(rotated, &fold)? else { return Ok(None) };
+        let fold = Fold {
+            hoist_consumer: Some(source),
+            hoist_inputs: Some(vec![rotated]),
+            preserve_volatile: true,
+            absorbed,
+        };
+        let Some((load, address)) = self.match_load_address_operand(rotated, &fold)? else {
+            return Ok(None);
+        };
         let memory_bits = match matchers::generic(self.cx, load) {
             crate::mir::GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
             _ => bits,
@@ -153,31 +191,47 @@ impl Selector<'_> {
         };
         // SHLD shifts its first source left and fills its low bits from the second; SHRD shifts
         // its first source right and fills its high bits from the second.
-        let (destination, source) = if left { (first, second) } else { (second, first) };
+        let (destination, source) = if left {
+            (first, second)
+        } else {
+            (second, first)
+        };
         let block = self.parent(source_value);
         if let Some(imm) = self.immediate_simple(count) {
             if rotate && bits >= 32 && self.policy.features.contains(FeatureBMI2) {
                 // BMI2 has only a right rotate. Reverse a left rotate's count; RORX has no
                 // destination tie or flag clobber, and reads a load of the rotated value.
-                let amount = i128::from((if left { -imm } else { imm }).rem_euclid(i128::from(bits)));
+                let amount =
+                    i128::from((if left { -imm } else { imm }).rem_euclid(i128::from(bits)));
                 if let Some((load, address)) = self.rotated_load(source_value, destination, bits)? {
                     let opcode = if bits == 32 { RORX32mi } else { RORX64mi };
                     let state = self.state_input(load);
-                    let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).imm("src2", amount);
+                    let builder = MachineBuilder::new(opcode, block)
+                        .state(Input::Later(state))
+                        .imm("src2", amount);
                     let builder = self.with_address(builder, "src1", &address, false)?;
                     let built = self.build(builder)?;
-                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
                     return Ok(built.result("dst"));
                 }
                 let opcode = if bits == 32 { RORX32ri } else { RORX64ri };
                 let built = self.build(
-                    MachineBuilder::new(opcode, block).imm("src2", amount).reg("src1", self.input_of(destination)),
+                    MachineBuilder::new(opcode, block)
+                        .imm("src2", amount)
+                        .reg("src1", self.input_of(destination)),
                 )?;
                 return Ok(built.result("dst"));
             }
             let amount = imm.rem_euclid(i128::from(bits));
             let mut builder = MachineBuilder::new(immediate, block);
-            builder = if rotate { builder.imm("src2", amount) } else { builder.imm("src3", amount) };
+            builder = if rotate {
+                builder.imm("src2", amount)
+            } else {
+                builder.imm("src3", amount)
+            };
             builder = builder.reg("src1", self.input_of(destination));
             if !rotate {
                 builder = builder.reg("src2", self.input_of(source));
@@ -186,7 +240,14 @@ impl Selector<'_> {
         }
         let mut builder = MachineBuilder::new(variable, block);
         let masks = bits == 16 && !rotate;
-        builder = builder.reg("cl", if masks { Input::Empty } else { self.input_of(count) });
+        builder = builder.reg(
+            "cl",
+            if masks {
+                Input::Empty
+            } else {
+                self.input_of(count)
+            },
+        );
         builder = builder.reg("src1", self.input_of(destination));
         if !rotate {
             builder = builder.reg("src2", self.input_of(source));
@@ -195,8 +256,13 @@ impl Selector<'_> {
         if masks {
             // The count is modulo 16, but SHLD and SHRD take it modulo 32 and leave the result
             // undefined above 16, as llc masks it.
-            let masked = self.build(MachineBuilder::new(AND32ri, block).reg("src1", self.input_of(count)).imm("src2", 15))?;
-            self.cx.set_operand(built.empty[0], Some(masked.result("dst")));
+            let masked = self.build(
+                MachineBuilder::new(AND32ri, block)
+                    .reg("src1", self.input_of(count))
+                    .imm("src2", 15),
+            )?;
+            self.cx
+                .set_operand(built.empty[0], Some(masked.result("dst")));
         }
         // The count is read from CL, which is the low byte of RCX.
         let index = variable
@@ -204,17 +270,23 @@ impl Selector<'_> {
             .operands()
             .iter()
             .find_map(|spec| match spec {
-                crate::x86::instructions::OperandSpec::ReadRegister { operand, constraint: crate::x86::instructions::Constraint::Register(r), .. }
-                    if r.name() == "CL" =>
-                {
-                    Some(usize::from(*operand))
-                }
+                crate::x86::instructions::OperandSpec::ReadRegister {
+                    operand,
+                    constraint: crate::x86::instructions::Constraint::Register(r),
+                    ..
+                } if r.name() == "CL" => Some(usize::from(*operand)),
                 _ => None,
             })
             .expect("a shift by CL reads CL");
         let rcx = Register::by_text_name("rcx").expect("rcx");
-        let properties = self.cx.properties_mut::<OperationProperties>(built.op).expect("MIR properties");
-        properties.operand_constraints[index] = Some(Type::Register(FixedRegister { register: rcx, subregister: Some(sub_8bit) }));
+        let properties = self
+            .cx
+            .properties_mut::<OperationProperties>(built.op)
+            .expect("MIR properties");
+        properties.operand_constraints[index] = Some(Type::Register(FixedRegister {
+            register: rcx,
+            subregister: Some(sub_8bit),
+        }));
         Ok(built.result("dst"))
     }
 }

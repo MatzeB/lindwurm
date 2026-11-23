@@ -51,7 +51,11 @@ fn meet_one(a: Extension, b: Extension) -> Option<Extension> {
     let (bits, kind) = if a.kind == b.kind {
         (a.bits.max(b.bits), a.kind)
     } else {
-        let (zero, sign) = if a.kind == ExtensionKind::Zero { (a, b) } else { (b, a) };
+        let (zero, sign) = if a.kind == ExtensionKind::Zero {
+            (a, b)
+        } else {
+            (b, a)
+        };
         ((zero.bits + 1).max(sign.bits), ExtensionKind::Sign)
     };
     (bits < width).then_some(Extension { bits, kind, width })
@@ -74,7 +78,11 @@ pub fn meet(a: &[Extension], b: &[Extension]) -> Vec<Extension> {
 
 /// Whether every fact in `wanted` follows from one in `facts`.
 pub fn implies_all(facts: &[Extension], wanted: &[Extension]) -> bool {
-    wanted.iter().all(|want| facts.iter().any(|fact| fact.implies(want.bits, want.kind, want.width)))
+    wanted.iter().all(|want| {
+        facts
+            .iter()
+            .any(|fact| fact.implies(want.bits, want.kind, want.width))
+    })
 }
 
 /// The target's facts about the result of an operation; it may ask `known` about the operands.
@@ -89,13 +97,27 @@ pub struct KnownExtensions {
 
 impl KnownExtensions {
     pub fn new(rule: ExtensionRule) -> Self {
-        Self { rule, infer_block_arguments: true, cache: HashMap::new(), pending: HashSet::new() }
+        Self {
+            rule,
+            infer_block_arguments: true,
+            cache: HashMap::new(),
+            pending: HashSet::new(),
+        }
     }
 
     /// Whether bits `bits` to `width - 1` of `value`'s register are known to be zero or copies
     /// of bit `bits - 1`, as `kind` asks.
-    pub fn is_extended(&mut self, context: &Context, value: ValueId, bits: u32, kind: ExtensionKind, width: u32) -> bool {
-        self.facts(context, value).iter().any(|fact| fact.implies(bits, kind, width))
+    pub fn is_extended(
+        &mut self,
+        context: &Context,
+        value: ValueId,
+        bits: u32,
+        kind: ExtensionKind,
+        width: u32,
+    ) -> bool {
+        self.facts(context, value)
+            .iter()
+            .any(|fact| fact.implies(bits, kind, width))
     }
 
     pub fn facts(&mut self, context: &Context, value: ValueId) -> Vec<Extension> {
@@ -120,17 +142,28 @@ impl KnownExtensions {
         if !self.infer_block_arguments {
             return Vec::new();
         }
-        let ValueProducer::Block(block) = context.value(argument).owner else { return Vec::new() };
-        let number = context.block(block).arguments().iter().position(|&a| a == argument).expect("an argument");
+        let ValueProducer::Block(block) = context.value(argument).owner else {
+            return Vec::new();
+        };
+        let number = context
+            .block(block)
+            .arguments()
+            .iter()
+            .position(|&a| a == argument)
+            .expect("an argument");
         let edges = context.block(block).incoming().to_vec();
         if edges.is_empty() {
             return Vec::new();
         }
         let mut result: Option<Vec<Extension>> = None;
         for edge in edges {
-            let Some(&operand) = context.edge(edge).operands().get(number) else { return Vec::new() };
+            let Some(&operand) = context.edge(edge).operands().get(number) else {
+                return Vec::new();
+            };
             // Not selected yet.
-            let Some(incoming) = context.operand(operand).value else { return Vec::new() };
+            let Some(incoming) = context.operand(operand).value else {
+                return Vec::new();
+            };
             let facts = self.facts(context, incoming);
             let merged = match &result {
                 None => facts,

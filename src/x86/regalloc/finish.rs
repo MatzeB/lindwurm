@@ -2,23 +2,25 @@
 //! (Python `regalloc/regalloc.py`, `_fold_reload` to `allocate_registers`).
 
 use super::alloc::*;
-use super::edges::{emit_restore, reconcile_from, block_arguments};
+use super::edges::{block_arguments, emit_restore, reconcile_from};
 use super::entry::{check_demoted_arguments, entry_state};
 use super::flow::{FlowCursor, compute_flow};
 use super::hooks;
 use super::loop_invariants::carry_loop_invariants;
 use super::operation::{allocate_operation, edge_weight};
 use super::ordered::{OrderedMap, OrderedSet};
+use super::support::compute_register_pressure;
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::{LoopId, Member, compute_loopinfo};
-use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{
+    BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
+};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
-use super::support::compute_register_pressure;
 use crate::x86::registers::{Register, RegisterClass};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
@@ -45,16 +47,23 @@ pub fn fold_reload(
     last_uses: &mut OrderedSet<OperandId>,
     operation: OperationId,
 ) -> OperationId {
-    if env.cx.has_trait(operation, &Trait::Unscheduled) || env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id() {
+    if env.cx.has_trait(operation, &Trait::Unscheduled)
+        || env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id()
+    {
         return operation;
     }
     let block = block_of(env.cx, operation);
     let operations = env.cx.block(block).operations();
-    let position = operations.iter().position(|&o| o == operation).expect("the operation");
+    let position = operations
+        .iter()
+        .position(|&o| o == operation)
+        .expect("the operation");
     let later: Vec<OperationId> = operations[position + 1..].to_vec();
     let constraints = constraints_of(env.cx, operation);
     for (index, constraint) in constraints.iter().enumerate() {
-        if !matches!(constraint, Some(Type::Class(_))) || tied_result_of(env.cx, operation, index).is_some() {
+        if !matches!(constraint, Some(Type::Class(_)))
+            || tied_result_of(env.cx, operation, index).is_some()
+        {
             continue;
         }
         if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, index, &later) {
@@ -66,7 +75,10 @@ pub fn fold_reload(
         if commutation.kind != hooks::CommuteKind::Natural {
             continue;
         }
-        for (tied, untied) in [(commutation.index0, commutation.index1), (commutation.index1, commutation.index0)] {
+        for (tied, untied) in [
+            (commutation.index0, commutation.index1),
+            (commutation.index1, commutation.index0),
+        ] {
             let operands = env.cx.operation(operation).operands().to_vec();
             if !matches!(constraints[tied], Some(Type::Class(_)))
                 || tied_result_of(env.cx, operation, tied).is_none()
@@ -77,7 +89,9 @@ pub fn fold_reload(
                 continue;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
-            if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, untied, &later) {
+            if let Some(folded) =
+                fold_operand_reload(env, state, last_uses, operation, untied, &later)
+            {
                 return folded;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
@@ -88,7 +102,12 @@ pub fn fold_reload(
 
 /// Swap the operands of `commutation`; whether an operand is a value's last use goes with the
 /// value.
-fn commute_reload(cx: &mut Context, commutation: &hooks::CommutationInfo, operation: OperationId, last_uses: &mut OrderedSet<OperandId>) {
+fn commute_reload(
+    cx: &mut Context,
+    commutation: &hooks::CommutationInfo,
+    operation: OperationId,
+    last_uses: &mut OrderedSet<OperandId>,
+) {
     let operands = cx.operation(operation).operands().to_vec();
     let (first, second) = (operands[commutation.index0], operands[commutation.index1]);
     let first_dies = last_uses.contains(&first);
@@ -128,9 +147,14 @@ fn fold_operand_reload(
     {
         return None;
     }
-    let same_value: Vec<OperandId> =
-        operands.iter().copied().filter(|&o| origin(&env.ctx, value_of_operand(env.cx, o)) == original).collect();
-    if same_value.iter().any(|&o| value_of_operand(env.cx, o) != value)
+    let same_value: Vec<OperandId> = operands
+        .iter()
+        .copied()
+        .filter(|&o| origin(&env.ctx, value_of_operand(env.cx, o)) == original)
+        .collect();
+    if same_value
+        .iter()
+        .any(|&o| value_of_operand(env.cx, o) != value)
         || (same_value.len() > 1 && !same_value.iter().any(|o| last_uses.contains(o)))
     {
         return None;
@@ -144,12 +168,24 @@ fn fold_operand_reload(
     }) {
         return None;
     }
-    let dying: Vec<(usize, OperandId)> =
-        operands.iter().copied().enumerate().filter(|(_, o)| last_uses.contains(o)).collect();
+    let dying: Vec<(usize, OperandId)> = operands
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, o)| last_uses.contains(o))
+        .collect();
     let dying_indices: HashSet<usize> = dying.iter().map(|(i, _)| *i).collect();
     let living = registers_living_on(env, state, operation, last_uses);
     let slot = env.ctx.spill_infos[&original];
-    let (replacement, moved) = hooks::fold_reload_or_trap(env.cx, env.function, operation, index, slot, &dying_indices, &living)?;
+    let (replacement, moved) = hooks::fold_reload_or_trap(
+        env.cx,
+        env.function,
+        operation,
+        index,
+        slot,
+        &dying_indices,
+        &living,
+    )?;
     // Reading the slot may have set up the frame in front of everything.
     state.instructions_inserted = true;
     // The operands that were last uses are the replacement's now.
@@ -166,7 +202,12 @@ fn fold_operand_reload(
 /// The registers whose values live on past `operation`: everything in a register now but what
 /// `operation` reads last. A value live into the block from a predecessor counts as well as one
 /// defined in it, and a value read in a later block as well as one read later in this one.
-fn registers_living_on(env: &Env, state: &RegAllocState, operation: OperationId, last_uses: &OrderedSet<OperandId>) -> HashSet<Register> {
+fn registers_living_on(
+    env: &Env,
+    state: &RegAllocState,
+    operation: OperationId,
+    last_uses: &OrderedSet<OperandId>,
+) -> HashSet<Register> {
     let dying: HashSet<ValueId> = env
         .cx
         .operation(operation)
@@ -175,7 +216,12 @@ fn registers_living_on(env: &Env, state: &RegAllocState, operation: OperationId,
         .filter(|o| last_uses.contains(o))
         .map(|&o| origin(&env.ctx, value_of_operand(env.cx, o)))
         .collect();
-    state.register.iter().filter(|(v, _)| !dying.contains(v)).map(|(_, r)| *r).collect()
+    state
+        .register
+        .iter()
+        .filter(|(v, _)| !dying.contains(v))
+        .map(|(_, r)| *r)
+        .collect()
 }
 
 pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
@@ -211,7 +257,10 @@ pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) 
         allocate_operation(env, state, &mut last_uses, operation);
         if state.instructions_inserted {
             let operations = env.cx.block(block).operations();
-            index = operations.iter().position(|&o| o == operation).expect("the operation");
+            index = operations
+                .iter()
+                .position(|&o| o == operation)
+                .expect("the operation");
             count = operations.len();
             state.instructions_inserted = false;
         }
@@ -222,7 +271,12 @@ pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) 
 }
 
 /// Start a block's allocation from the state its edges agreed on.
-pub fn seed_state(env: &mut Env, block: BlockId, entry: &mut AllocState, next_uses: FlowCursor) -> RegAllocState {
+pub fn seed_state(
+    env: &mut Env,
+    block: BlockId,
+    entry: &mut AllocState,
+    next_uses: FlowCursor,
+) -> RegAllocState {
     let mut state = RegAllocState {
         block,
         assigned_units: env.ctx.unallocatable_units,
@@ -235,7 +289,8 @@ pub fn seed_state(env: &mut Env, block: BlockId, entry: &mut AllocState, next_us
         tied_preferences: OrderedMap::new(),
         preservation_points: OrderedMap::new(),
     };
-    let registers: Vec<(ValueId, Register)> = entry.register.iter().map(|(v, r)| (*v, *r)).collect();
+    let registers: Vec<(ValueId, Register)> =
+        entry.register.iter().map(|(v, r)| (*v, *r)).collect();
     for (value, register) in registers {
         let mut current = value;
         if value_block(env.cx, value) != block {
@@ -252,7 +307,10 @@ pub fn seed_state(env: &mut Env, block: BlockId, entry: &mut AllocState, next_us
                 env.cx.add_operand(OperandOwner::Edge(edge), None);
             }
             env.ctx.origin.insert(current, value);
-            env.ctx.boundary_parameters.get_or_insert_with(block, OrderedMap::new).insert(value, current);
+            env.ctx
+                .boundary_parameters
+                .get_or_insert_with(block, OrderedMap::new)
+                .insert(value, current);
         }
         entry.current.insert(value, current);
         assign_register(env, &mut state, current, register);
@@ -272,12 +330,20 @@ fn after_definition(cx: &Context, value: ValueId) -> OperationId {
         ValueProducer::Operation(operation) => {
             let block = block_of(cx, operation);
             let operations = cx.block(block).operations();
-            let index = operations.iter().position(|&o| o == operation).expect("the operation") + 1;
+            let index = operations
+                .iter()
+                .position(|&o| o == operation)
+                .expect("the operation")
+                + 1;
             if index < operations.len() {
                 return operations[index];
             }
             let successor = cx.edge(cx.block(block).outgoing()[0]).dest;
-            assert_eq!(cx.block(successor).incoming().len(), 1, "a value defined by a terminator has a unique successor");
+            assert_eq!(
+                cx.block(successor).incoming().len(),
+                1,
+                "a value defined by a terminator has a unique successor"
+            );
             top_of(cx, successor)
         }
     }
@@ -308,9 +374,15 @@ fn dominating_top(
             && !state.in_memory.contains(&value)
             && best.is_none_or(|b| weight(ctx, block) < b.1)
         {
-            best = Some((top_of(cx, block), weight(ctx, block), state.representative(value)));
+            best = Some((
+                top_of(cx, block),
+                weight(ctx, block),
+                state.representative(value),
+            ));
         }
-        let Some(parent) = dominators.immediate_dominator(block) else { break };
+        let Some(parent) = dominators.immediate_dominator(block) else {
+            break;
+        };
         block = parent;
     }
     best
@@ -321,7 +393,11 @@ fn dominating_top(
 fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec<SpillPoint> {
     needs
         .iter()
-        .filter(|need| !needs.iter().any(|other| dominators.strictly_dominates(other.block, need.block)))
+        .filter(|need| {
+            !needs
+                .iter()
+                .any(|other| dominators.strictly_dominates(other.block, need.block))
+        })
         .cloned()
         .collect()
 }
@@ -348,7 +424,8 @@ fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec
 /// On ties the later point wins, which leaves the earlier paths alone.
 pub fn emit_deferred_spills(env: &mut Env) {
     let entry = env.function.entry(env.cx).expect("an entry block");
-    let dominators = compute_dominator_tree(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
+    let dominators =
+        compute_dominator_tree(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
     // Sorted, because `displaced` is a set of values.
     let mut displaced_only: Vec<ValueId> = env
         .ctx
@@ -369,21 +446,31 @@ pub fn emit_deferred_spills(env: &mut Env) {
                     _ => true,
                 }
         });
-        let edges: Vec<SpillPoint> =
-            if ctx.displaced.contains(&value) { ctx.displaced_edges.get(&value).cloned().unwrap_or_default() } else { Vec::new() };
+        let edges: Vec<SpillPoint> = if ctx.displaced.contains(&value) {
+            ctx.displaced_edges.get(&value).cloned().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let definition = weight(ctx, value_block(cx, value));
         // Candidates as (weight, preference, insertion points); later positions prefer lower
         // numbers.
         let mut choices: Vec<(f64, i32, Vec<(OperationId, ValueId)>)> =
             vec![(definition, 3, vec![(after_definition(cx, value), value)])];
         if available_points && points.len() == 1 && !ctx.displaced.contains(&value) {
-            choices.push((weight(ctx, points[0].block), 0, vec![(points[0].insertion_point(cx), points[0].value)]));
+            choices.push((
+                weight(ctx, points[0].block),
+                0,
+                vec![(points[0].insertion_point(cx), points[0].value)],
+            ));
         }
         if points.is_empty() && !edges.is_empty() {
             choices.push((
                 edges.iter().map(|e| weight(ctx, e.block)).sum(),
                 1,
-                edges.iter().map(|e| (e.insertion_point(cx), e.value)).collect(),
+                edges
+                    .iter()
+                    .map(|e| (e.insertion_point(cx), e.value))
+                    .collect(),
             ));
         } else if available_points && !points.is_empty() && !edges.is_empty() {
             // Below the definition only when strictly less frequent: the factor keeps sums of
@@ -393,7 +480,10 @@ pub fn emit_deferred_spills(env: &mut Env) {
             choices.push((
                 first.iter().map(|n| weight(ctx, n.block)).sum::<f64>() * (1.0 + 1e-9),
                 4,
-                first.iter().map(|n| (n.insertion_point(cx), n.value)).collect(),
+                first
+                    .iter()
+                    .map(|n| (n.insertion_point(cx), n.value))
+                    .collect(),
             ));
         } else if available_points && points.len() > 1 && edges.is_empty() {
             // A store where each need arises: the cases of a dispatch that evict a value only some
@@ -401,7 +491,10 @@ pub fn emit_deferred_spills(env: &mut Env) {
             choices.push((
                 points.iter().map(|p| weight(ctx, p.block)).sum(),
                 1,
-                points.iter().map(|p| (p.insertion_point(cx), p.value)).collect(),
+                points
+                    .iter()
+                    .map(|p| (p.insertion_point(cx), p.value))
+                    .collect(),
             ));
         }
         // Complete: a slot is first expected full after an eviction, or at a boundary that
@@ -447,12 +540,22 @@ pub fn snapshot(state: &RegAllocState) -> AllocState {
 pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAllocContext) {
     // A carried argument goes first into the slot of the value it stands in for: it is the same
     // bits, and the slot is filled before the loop.
-    let mut pairs: Vec<(ValueId, ValueId)> = ctx.carried.iter().map(|(argument, carried)| (carried.value, *argument)).collect();
+    let mut pairs: Vec<(ValueId, ValueId)> = ctx
+        .carried
+        .iter()
+        .map(|(argument, carried)| (carried.value, *argument))
+        .collect();
     for &block in function.blocks(cx) {
         for &edge in cx.block(block).outgoing() {
-            for (&operand, &argument) in cx.edge(edge).operands().iter().zip(cx.block(cx.edge(edge).dest).arguments()) {
+            for (&operand, &argument) in cx
+                .edge(edge)
+                .operands()
+                .iter()
+                .zip(cx.block(cx.edge(edge).dest).arguments())
+            {
                 let source = value_of_operand(cx, operand);
-                if let (Type::Class(a), Type::Class(b)) = (&cx.value(source).ty, &cx.value(argument).ty)
+                if let (Type::Class(a), Type::Class(b)) =
+                    (&cx.value(source).ty, &cx.value(argument).ty)
                     && source != argument
                     && !ctx.carried.contains_key(&argument)
                     && a.class == b.class
@@ -468,7 +571,8 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         candidates.insert(a);
         candidates.insert(b);
     }
-    let mut conflicts: HashMap<ValueId, HashSet<ValueId>> = candidates.iter().map(|v| (v, HashSet::new())).collect();
+    let mut conflicts: HashMap<ValueId, HashSet<ValueId>> =
+        candidates.iter().map(|v| (v, HashSet::new())).collect();
     fn interfere(conflicts: &mut HashMap<ValueId, HashSet<ValueId>>, live: &HashSet<ValueId>) {
         for &value in live {
             let entry = conflicts.get_mut(&value).expect("a candidate");
@@ -480,23 +584,41 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         }
     }
     for &block in function.blocks(cx) {
-        let mut live: HashSet<ValueId> =
-            ctx.liveness[&block].live_out.iter().filter(|v| candidates.contains(v)).collect();
+        let mut live: HashSet<ValueId> = ctx.liveness[&block]
+            .live_out
+            .iter()
+            .filter(|v| candidates.contains(v))
+            .collect();
         interfere(&mut conflicts, &live);
         for &operation in cx.block(block).operations().iter().rev() {
-            let definitions: HashSet<ValueId> =
-                cx.operation(operation).results().iter().copied().filter(|v| candidates.contains(v)).collect();
+            let definitions: HashSet<ValueId> = cx
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .filter(|v| candidates.contains(v))
+                .collect();
             let mut both = live.clone();
             both.extend(definitions.iter().copied());
             interfere(&mut conflicts, &both);
             for d in &definitions {
                 live.remove(d);
             }
-            live.extend(operand_values(cx, operation).into_iter().filter(|v| candidates.contains(v)));
+            live.extend(
+                operand_values(cx, operation)
+                    .into_iter()
+                    .filter(|v| candidates.contains(v)),
+            );
             interfere(&mut conflicts, &live);
         }
         let mut both = live.clone();
-        both.extend(cx.block(block).arguments().iter().copied().filter(|v| candidates.contains(v)));
+        both.extend(
+            cx.block(block)
+                .arguments()
+                .iter()
+                .copied()
+                .filter(|v| candidates.contains(v)),
+        );
         interfere(&mut conflicts, &both);
     }
     for (argument, carried) in ctx.carried.iter() {
@@ -504,14 +626,21 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         conflicts.get_mut(&carried.value).unwrap().remove(argument);
     }
 
-    let mut groups: OrderedMap<ValueId, Vec<ValueId>> = candidates.iter().map(|v| (v, vec![v])).collect();
+    let mut groups: OrderedMap<ValueId, Vec<ValueId>> =
+        candidates.iter().map(|v| (v, vec![v])).collect();
     let mut leaders: HashMap<ValueId, ValueId> = candidates.iter().map(|v| (v, v)).collect();
     for (first, second) in pairs {
         let (left, right) = (leaders[&first], leaders[&second]);
         if left == right {
             continue;
         }
-        let blocked = groups.get(&left).unwrap().iter().any(|v| groups.get(&right).unwrap().iter().any(|w| conflicts[v].contains(w)));
+        let blocked = groups.get(&left).unwrap().iter().any(|v| {
+            groups
+                .get(&right)
+                .unwrap()
+                .iter()
+                .any(|w| conflicts[v].contains(w))
+        });
         if blocked {
             continue;
         }
@@ -522,7 +651,11 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         groups.get_mut(&left).unwrap().extend(moved);
     }
     ctx.spill_leader = leaders;
-    ctx.spill_groups = groups.iter().filter(|(_, members)| members.len() > 1).map(|(l, m)| (*l, m.clone())).collect();
+    ctx.spill_groups = groups
+        .iter()
+        .filter(|(_, members)| members.len() > 1)
+        .map(|(l, m)| (*l, m.clone()))
+        .collect();
 }
 
 /// Number every value by where it appears, for use as a tiebreak.
@@ -558,7 +691,9 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         if !parameters.contains(&parameter) {
             continue;
         }
-        let ValueProducer::Block(block) = env.cx.value(parameter).owner else { panic!("a block parameter") };
+        let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
+            panic!("a block parameter")
+        };
         let number = env.cx.value(parameter).number;
         let mut incoming: Vec<ValueId> = Vec::new();
         for &edge in env.cx.block(block).incoming() {
@@ -573,7 +708,8 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         let replacement = incoming[0];
         for &use_ in env.cx.value(parameter).uses().to_vec().iter() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
-                let other = env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
+                let other =
+                    env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
                 if parameters.contains(&other) {
                     pending.push(other);
                 }
@@ -598,11 +734,21 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         let (cx, ctx) = (&*env.cx, &env.ctx);
         let mut set: HashSet<ValueId> = HashSet::new();
         for &operation in cx.block(block).operations() {
-            set.extend(operand_values(cx, operation).into_iter().map(|v| origin(ctx, v)));
+            set.extend(
+                operand_values(cx, operation)
+                    .into_iter()
+                    .map(|v| origin(ctx, v)),
+            );
         }
         for &edge in cx.block(block).outgoing() {
             // (An edge operand for an allocator-added parameter has no value yet.)
-            set.extend(cx.edge(edge).operands().iter().filter_map(|&o| cx.operand(o).value).map(|v| origin(ctx, v)));
+            set.extend(
+                cx.edge(edge)
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| cx.operand(o).value)
+                    .map(|v| origin(ctx, v)),
+            );
             if let Some(transfers) = ctx.pending_transfers.get(&edge) {
                 set.extend(transfers.iter().map(|t| origin(ctx, t.source)));
             }
@@ -611,7 +757,12 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
     }
     let mut propagated: Vec<(BlockId, ValueId)> = Vec::new();
 
-    fn forget(env: &mut Env, propagated: &mut Vec<(BlockId, ValueId)>, block: BlockId, value: ValueId) -> bool {
+    fn forget(
+        env: &mut Env,
+        propagated: &mut Vec<(BlockId, ValueId)>,
+        block: BlockId,
+        value: ValueId,
+    ) -> bool {
         let mut changed = false;
         for entry in [true, false] {
             let boundary = if entry {
@@ -636,17 +787,27 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
     let mut pending = vec![flow.loops.root];
     let demoted: HashSet<ValueId> = env.ctx.demoted_arguments.iter().copied().collect();
     while let Some(loop_id) = pending.pop() {
-        pending.extend(flow.loops.loops[loop_id.0].members.iter().filter_map(|m| match m {
-            Member::Loop(l) => Some(*l),
-            _ => None,
-        }));
+        pending.extend(
+            flow.loops.loops[loop_id.0]
+                .members
+                .iter()
+                .filter_map(|m| match m {
+                    Member::Loop(l) => Some(*l),
+                    _ => None,
+                }),
+        );
         if flow.loops.loops[loop_id.0].depth == 0 {
             continue;
         }
         let members: Vec<BlockId> = {
             // The members in a fixed order: the blocks of the function that belong.
             let set = &env.ctx.loop_members[&loop_id];
-            env.function.blocks(env.cx).iter().copied().filter(|b| set.contains(b)).collect()
+            env.function
+                .blocks(env.cx)
+                .iter()
+                .copied()
+                .filter(|b| set.contains(b))
+                .collect()
         };
         let member_set: HashSet<BlockId> = members.iter().copied().collect();
         let mut used: HashSet<ValueId> = HashSet::new();
@@ -665,19 +826,36 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         // (The dict order of `spill_infos` is that of creation: keep it.)
         let infos = ordered_spill_values(&env.ctx, infos);
         for value in infos {
-            if used.contains(&value) || demoted.contains(&value) || member_set.contains(&value_block(env.cx, value)) {
+            if used.contains(&value)
+                || demoted.contains(&value)
+                || member_set.contains(&value_block(env.cx, value))
+            {
                 continue;
             }
-            if !members.iter().any(|b| env.ctx.exit_states[b].in_memory.contains(&value)) {
+            if !members
+                .iter()
+                .any(|b| env.ctx.exit_states[b].in_memory.contains(&value))
+            {
                 continue;
             }
             let points: Vec<SpillPoint> = env
                 .ctx
                 .spill_points
                 .get(&value)
-                .map(|p| p.iter().filter(|p| member_set.contains(&p.block)).cloned().collect())
+                .map(|p| {
+                    p.iter()
+                        .filter(|p| member_set.contains(&p.block))
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default();
-            if !points.is_empty() && points.iter().map(|p| weight(&env.ctx, p.block)).sum::<f64>() < entry_weight {
+            if !points.is_empty()
+                && points
+                    .iter()
+                    .map(|p| weight(&env.ctx, p.block))
+                    .sum::<f64>()
+                    < entry_weight
+            {
                 // Evicted only on paths rarer than the loop's entry: the store there and the
                 // restore on the way back to the header cost less than a store on every entry and
                 // a reload after the loop.
@@ -685,7 +863,8 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
             }
             if env.ctx.carried.contains_key(&value)
                 && members.iter().all(|b| {
-                    env.ctx.entry_states[b].register.contains_key(&value) && env.ctx.exit_states[b].register.contains_key(&value)
+                    env.ctx.entry_states[b].register.contains_key(&value)
+                        && env.ctx.exit_states[b].register.contains_key(&value)
                 })
             {
                 // Carried through an enclosing loop, which has room for it, and nothing in this
@@ -742,10 +921,16 @@ fn ordered_spill_values(ctx: &RegAllocContext, values: Vec<ValueId>) -> Vec<Valu
 /// Whether another edge out of `edge.source` leads to a block that does not expect `value` in a
 /// register.
 fn sibling_edge_lacks(cx: &Context, ctx: &RegAllocContext, edge: EdgeId, value: ValueId) -> bool {
-    cx.block(cx.edge(edge).source).outgoing().iter().any(|&other| {
-        other != edge
-            && ctx.entry_states.get(&cx.edge(other).dest).is_some_and(|state| !state.register.contains_key(&value))
-    })
+    cx.block(cx.edge(edge).source)
+        .outgoing()
+        .iter()
+        .any(|&other| {
+            other != edge
+                && ctx
+                    .entry_states
+                    .get(&cx.edge(other).dest)
+                    .is_some_and(|state| !state.register.contains_key(&value))
+        })
 }
 
 /// Reload `value` at the top of `block` rather than on its one incoming edge, which holds it only
@@ -757,8 +942,15 @@ fn sibling_edge_lacks(cx: &Context, ctx: &RegAllocContext, edge: EdgeId, value: 
 /// representative read the reload too.
 fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
     let register = env.ctx.entry_states[&block].register.get(&value).copied();
-    let parameter = env.ctx.boundary_parameters.get(&block).and_then(|m| m.get(&value)).copied();
-    let (Some(register), Some(parameter)) = (register, parameter) else { return };
+    let parameter = env
+        .ctx
+        .boundary_parameters
+        .get(&block)
+        .and_then(|m| m.get(&value))
+        .copied();
+    let (Some(register), Some(parameter)) = (register, parameter) else {
+        return;
+    };
     let top = top_of(env.cx, block);
     let reloaded = emit_restore(env, top, value, register);
     env.ctx.origin.insert(reloaded, value);
@@ -767,7 +959,12 @@ fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
     entry.register.remove(&value);
     entry.in_memory.insert(value);
     entry.current.remove(&value);
-    for boundary in env.ctx.entry_states.values_mut().chain(env.ctx.exit_states.values_mut()) {
+    for boundary in env
+        .ctx
+        .entry_states
+        .values_mut()
+        .chain(env.ctx.exit_states.values_mut())
+    {
         if boundary.current.get(&value) == Some(&parameter) {
             boundary.current.insert(value, reloaded);
         }
@@ -792,7 +989,8 @@ pub fn cfg_rpo(cx: &Context, entry: BlockId) -> Vec<BlockId> {
 /// bounded to 32 blocks.
 pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
     let order = cfg_rpo(cx, entry);
-    let positions: HashMap<BlockId, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let positions: HashMap<BlockId, usize> =
+        order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
     let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
     let mut joins: HashSet<BlockId> = HashSet::new();
     for &join in &order {
@@ -800,11 +998,18 @@ pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
         if !(2..=8).contains(&ins) {
             continue;
         }
-        let Some(head) = dominators.immediate_dominator(join) else { continue };
+        let Some(head) = dominators.immediate_dominator(join) else {
+            continue;
+        };
         if cx.block(head).outgoing().len() != 2 {
             continue;
         }
-        if cx.block(join).incoming().iter().any(|&e| dominators.dominates(join, cx.edge(e).source)) {
+        if cx
+            .block(join)
+            .incoming()
+            .iter()
+            .any(|&e| dominators.dominates(join, cx.edge(e).source))
+        {
             continue;
         }
         let mut pending = vec![head];
@@ -860,15 +1065,20 @@ pub fn record_join_preferences(env: &mut Env, block: BlockId, joins: &HashSet<Bl
         let bypass = env.cx.edge(edge).dest;
         let is_jump = |cx: &Context, b: BlockId| {
             cx.block(b).terminator().is_some_and(|t| {
-                crate::x86::extension::opcode_of(cx, t)
-                    .is_some_and(|o| o.info().control_flow == crate::x86::instructions::ControlFlow::Jump)
+                crate::x86::extension::opcode_of(cx, t).is_some_and(|o| {
+                    o.info().control_flow == crate::x86::instructions::ControlFlow::Jump
+                })
             })
         };
         if !joins.contains(&bypass)
             && env.cx.block(bypass).incoming().len() == 1
             && env.cx.block(bypass).outgoing().len() == 1
             && env.cx.block(bypass).operations().len() == 1
-            && env.cx.operation(env.cx.block(bypass).terminator().unwrap()).results().is_empty()
+            && env
+                .cx
+                .operation(env.cx.block(bypass).terminator().unwrap())
+                .results()
+                .is_empty()
             && is_jump(env.cx, bypass)
         {
             edge = env.cx.block(bypass).outgoing()[0];
@@ -903,9 +1113,13 @@ pub fn record_join_preferences(env: &mut Env, block: BlockId, joins: &HashSet<Bl
 fn untied_read_classes(cx: &Context, reads: &[OperandId]) -> Option<Vec<RegisterClass>> {
     let mut classes = Vec::new();
     for &use_ in reads {
-        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+            return None;
+        };
         let number = cx.operand(use_).number;
-        let Some(Type::Class(required)) = operand_constraint_of(cx, owner, number) else { return None };
+        let Some(Type::Class(required)) = operand_constraint_of(cx, owner, number) else {
+            return None;
+        };
         if tied_result_of(cx, owner, number).is_some() {
             return None;
         }
@@ -926,17 +1140,30 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
         return;
     }
     let incoming = env.cx.block(block).incoming().to_vec();
-    let (backedges, forward): (Vec<EdgeId>, Vec<EdgeId>) =
-        incoming.iter().partition(|&&e| env.ctx.loop_members[&loop_id].contains(&env.cx.edge(e).source));
-    let back_weight: f64 = backedges.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)).sum();
-    let forward_weight: f64 = forward.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)).sum();
+    let (backedges, forward): (Vec<EdgeId>, Vec<EdgeId>) = incoming
+        .iter()
+        .partition(|&&e| env.ctx.loop_members[&loop_id].contains(&env.cx.edge(e).source));
+    let back_weight: f64 = backedges
+        .iter()
+        .map(|&e| edge_weight(env.cx, &env.ctx, e))
+        .sum();
+    let forward_weight: f64 = forward
+        .iter()
+        .map(|&e| edge_weight(env.cx, &env.ctx, e))
+        .sum();
     if back_weight <= forward_weight {
         return;
     }
     let operations = env.cx.block(block).operations().to_vec();
-    let positions: HashMap<OperationId, usize> = operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+    let positions: HashMap<OperationId, usize> = operations
+        .iter()
+        .enumerate()
+        .map(|(i, &o)| (o, i))
+        .collect();
     let entry_register = env.ctx.entry_states[&block].register.clone();
-    let mut occupied = env.ctx.entry_states[&block].assigned_units().union(&env.ctx.unallocatable_units);
+    let mut occupied = env.ctx.entry_states[&block]
+        .assigned_units()
+        .union(&env.ctx.unallocatable_units);
     for &operation in &operations {
         occupied.insert(&clobbered_register_units(env.cx, operation));
         for required in constraints_of(env.cx, operation) {
@@ -954,7 +1181,9 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
     }
     let mut moved_sources: HashSet<ValueId> = HashSet::new();
     for argument in block_arguments(env.cx, &env.ctx, block) {
-        let Type::Class(constraint) = env.cx.value(argument).ty.clone() else { continue };
+        let Type::Class(constraint) = env.cx.value(argument).ty.clone() else {
+            continue;
+        };
         if !entry_register.contains_key(&argument)
             || env.ctx.spill_infos.contains_key(&argument)
             || state.register.contains_key(&argument)
@@ -970,7 +1199,9 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
         if reads.is_empty() || reads.len() != uses.len() {
             continue;
         }
-        let Some(classes) = untied_read_classes(env.cx, &reads) else { continue };
+        let Some(classes) = untied_read_classes(env.cx, &reads) else {
+            continue;
+        };
         let number = env.cx.value(argument).number;
         let mut sources: Vec<ValueId> = Vec::new();
         for &edge in &backedges {
@@ -983,8 +1214,12 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             continue;
         }
         let source = sources[0];
-        let Type::Class(source_type) = env.cx.value(source).ty.clone() else { continue };
-        let Some(source_owner) = owner_of(env.cx, source) else { continue };
+        let Type::Class(source_type) = env.cx.value(source).ty.clone() else {
+            continue;
+        };
+        let Some(source_owner) = owner_of(env.cx, source) else {
+            continue;
+        };
         let max_read = reads
             .iter()
             .map(|&u| match env.cx.operand(u).owner {
@@ -1012,11 +1247,16 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             .copied()
             .filter(|&u| matches!(env.cx.operand(u).owner, OperandOwner::Operation(o) if block_of(env.cx, o) == block))
             .collect();
-        let Some(source_classes) = untied_read_classes(env.cx, &source_reads) else { continue };
+        let Some(source_classes) = untied_read_classes(env.cx, &source_reads) else {
+            continue;
+        };
         for register in constraint.class.members() {
             if !available(&occupied, register)
                 || !source_type.class.contains(register)
-                || classes.iter().chain(source_classes.iter()).any(|c| !c.contains(register))
+                || classes
+                    .iter()
+                    .chain(source_classes.iter())
+                    .any(|c| !c.contains(register))
             {
                 continue;
             }
@@ -1025,7 +1265,12 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             let mut argument_type = constraint.clone();
             argument_type.assigned = Some(register);
             env.cx.set_value_type(argument, Type::Class(argument_type));
-            env.ctx.entry_states.get_mut(&block).unwrap().register.insert(argument, register);
+            env.ctx
+                .entry_states
+                .get_mut(&block)
+                .unwrap()
+                .register
+                .insert(argument, register);
             let mut new_source_type = source_type.clone();
             new_source_type.assigned = Some(register);
             env.cx.set_value_type(source, Type::Class(new_source_type));
@@ -1039,19 +1284,35 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
 
 /// Allocate registers for the scheduled function (Python `allocate_registers`).
 pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
-    let entry = env.function.entry(env.cx).ok_or("a function without blocks")?;
-    let loop_info = Rc::new(compute_loopinfo(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b)));
+    let entry = env
+        .function
+        .entry(env.cx)
+        .ok_or("a function without blocks")?;
+    let loop_info = Rc::new(compute_loopinfo(
+        entry,
+        |b| env.cx.predecessors(b),
+        |b| env.cx.successors(b),
+    ));
     let probabilities = mir_branch_probabilities(env.cx, env.function, &loop_info);
     let frequencies = Rc::new(compute_block_frequencies(&loop_info, &probabilities));
     env.ctx.probabilities = probabilities.probabilities.clone();
     env.ctx.frequencies = Some(frequencies.clone());
     // Only loops ask for the pressure, of their own blocks; it stays valid until carrying
     // invariants changes the function.
-    let in_loops: HashSet<BlockId> =
-        loop_info.node_to_loop.iter().filter(|(_, l)| loop_info.loops[l.0].depth > 0).map(|(b, _)| *b).collect();
+    let in_loops: HashSet<BlockId> = loop_info
+        .node_to_loop
+        .iter()
+        .filter(|(_, l)| loop_info.loops[l.0].depth > 0)
+        .map(|(b, _)| *b)
+        .collect();
     let mut pressure = None;
     if !env.ctx.pressure_banks.is_empty() && !in_loops.is_empty() {
-        pressure = Some(compute_register_pressure(env.cx, env.function, &env.ctx.pressure_banks, Some(&in_loops)));
+        pressure = Some(compute_register_pressure(
+            env.cx,
+            env.function,
+            &env.ctx.pressure_banks,
+            Some(&in_loops),
+        ));
     }
     if let Some(initial) = &pressure
         && env.ctx.carry_loop_invariants
@@ -1071,7 +1332,12 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         env.ctx.carried = carried;
         if changed {
             env.ctx.liveness = compute_liveness(env.cx, env.function);
-            pressure = Some(compute_register_pressure(env.cx, env.function, &env.ctx.pressure_banks, Some(&in_loops)));
+            pressure = Some(compute_register_pressure(
+                env.cx,
+                env.function,
+                &env.ctx.pressure_banks,
+                Some(&in_loops),
+            ));
         }
     }
     let flow = compute_flow(
@@ -1085,11 +1351,19 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     let flow = Rc::new(flow);
     env.ctx.flow = Some(flow.clone());
     env.ctx.value_order = value_order(env.cx, env.function);
-    let peaks: Option<HashMap<BlockId, Vec<i64>>> = pressure
-        .as_ref()
-        .map(|p| p.blocks.iter().map(|(b, peaks)| (*b, peaks.iter().map(|peak| peak.count).collect())).collect());
+    let peaks: Option<HashMap<BlockId, Vec<i64>>> = pressure.as_ref().map(|p| {
+        p.blocks
+            .iter()
+            .map(|(b, peaks)| (*b, peaks.iter().map(|peak| peak.count).collect()))
+            .collect()
+    });
     prepare_loop_costs(env.cx, &mut env.ctx, peaks.as_ref());
-    if env.ctx.experiments.iter().any(|e| e == "call-exchange" || e == "call-exchange-bytes") {
+    if env
+        .ctx
+        .experiments
+        .iter()
+        .any(|e| e == "call-exchange" || e == "call-exchange-bytes")
+    {
         super::call_exchange::call_reloads(env);
     }
     let (cx, function) = (&*env.cx, &*env.function);
@@ -1157,4 +1431,3 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     crate::mir::dead_code::remove_dead_code(env.cx, env.function);
     Ok(())
 }
-

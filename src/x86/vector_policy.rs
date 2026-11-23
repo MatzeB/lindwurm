@@ -28,7 +28,12 @@ pub fn lane_only(ty: &LlvmType) -> bool {
 
 /// The bits of a lane of an x86 vector.
 pub fn element_bits(ty: &LlvmType) -> u32 {
-    let LlvmType::Vector { element, scalable, .. } = ty else { panic!("a vector type") };
+    let LlvmType::Vector {
+        element, scalable, ..
+    } = ty
+    else {
+        panic!("a vector type")
+    };
     assert!(!scalable, "X86 scalable vectors are not supported");
     match **element {
         LlvmType::Float => 32,
@@ -52,7 +57,14 @@ pub struct X86VectorPolicy {
 impl X86VectorPolicy {
     /// The legal pieces of a vector type, in lane order, or the type itself for a legal one.
     pub fn pieces(&self, ty: &LlvmType) -> Vec<LlvmType> {
-        let LlvmType::Vector { count, scalable, element } = ty else { panic!("a vector type") };
+        let LlvmType::Vector {
+            count,
+            scalable,
+            element,
+        } = ty
+        else {
+            panic!("a vector type")
+        };
         if **element == LlvmType::Integer(1) {
             // A compare's mask, which only its extensions read.
             return vec![ty.clone()];
@@ -71,7 +83,11 @@ impl X86VectorPolicy {
             while !legal_bits((piece * u64::from(bits)) as u32, self.ymm) {
                 piece += 1;
             }
-            parts.push(LlvmType::Vector { count: piece, scalable: *scalable, element: element.clone() });
+            parts.push(LlvmType::Vector {
+                count: piece,
+                scalable: *scalable,
+                element: element.clone(),
+            });
             start += lanes;
         }
         parts
@@ -92,7 +108,9 @@ impl X86VectorPolicy {
 
     /// What vector type `ty` becomes, whatever the operations around.
     pub fn type_action(&self, ty: &LlvmType) -> TypeAction {
-        let LlvmType::Vector { count, element, .. } = ty else { panic!("a vector type") };
+        let LlvmType::Vector { count, element, .. } = ty else {
+            panic!("a vector type")
+        };
         if **element == LlvmType::Integer(1) {
             return TypeAction::Legal;
         }
@@ -103,8 +121,21 @@ impl X86VectorPolicy {
         if parts.len() == 1 && parts[0] == *ty {
             return TypeAction::Legal;
         }
-        let lanes: u64 = parts.iter().filter_map(|p| if let LlvmType::Vector { count, .. } = p { Some(*count) } else { None }).sum();
-        if lanes == *count { TypeAction::Split } else { TypeAction::Widen }
+        let lanes: u64 = parts
+            .iter()
+            .filter_map(|p| {
+                if let LlvmType::Vector { count, .. } = p {
+                    Some(*count)
+                } else {
+                    None
+                }
+            })
+            .sum();
+        if lanes == *count {
+            TypeAction::Split
+        } else {
+            TypeAction::Widen
+        }
     }
 }
 
@@ -113,18 +144,46 @@ mod tests {
     use super::*;
 
     fn vector(count: u64, element: LlvmType) -> LlvmType {
-        LlvmType::Vector { count, scalable: false, element: Box::new(element) }
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element: Box::new(element),
+        }
     }
 
     #[test]
     fn actions() {
         let policy = X86VectorPolicy::default();
-        assert_eq!(policy.type_action(&vector(4, LlvmType::Float)), TypeAction::Legal);
-        assert_eq!(policy.type_action(&vector(8, LlvmType::Float)), TypeAction::Split);
-        assert_eq!(policy.type_action(&vector(3, LlvmType::Float)), TypeAction::Widen);
-        assert_eq!(policy.type_action(&vector(2, LlvmType::Integer(24))), TypeAction::Scalarize);
-        assert_eq!(policy.pieces(&vector(6, LlvmType::Integer(32))), vec![vector(4, LlvmType::Integer(32)), vector(2, LlvmType::Integer(32))]);
-        assert_eq!(policy.pieces(&vector(3, LlvmType::Integer(8))), vec![vector(4, LlvmType::Integer(8))]);
-        assert_eq!(X86VectorPolicy { ymm: true }.type_action(&vector(8, LlvmType::Float)), TypeAction::Legal);
+        assert_eq!(
+            policy.type_action(&vector(4, LlvmType::Float)),
+            TypeAction::Legal
+        );
+        assert_eq!(
+            policy.type_action(&vector(8, LlvmType::Float)),
+            TypeAction::Split
+        );
+        assert_eq!(
+            policy.type_action(&vector(3, LlvmType::Float)),
+            TypeAction::Widen
+        );
+        assert_eq!(
+            policy.type_action(&vector(2, LlvmType::Integer(24))),
+            TypeAction::Scalarize
+        );
+        assert_eq!(
+            policy.pieces(&vector(6, LlvmType::Integer(32))),
+            vec![
+                vector(4, LlvmType::Integer(32)),
+                vector(2, LlvmType::Integer(32))
+            ]
+        );
+        assert_eq!(
+            policy.pieces(&vector(3, LlvmType::Integer(8))),
+            vec![vector(4, LlvmType::Integer(8))]
+        );
+        assert_eq!(
+            X86VectorPolicy { ymm: true }.type_action(&vector(8, LlvmType::Float)),
+            TypeAction::Legal
+        );
     }
 }

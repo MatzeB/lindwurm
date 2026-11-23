@@ -33,7 +33,11 @@ pub trait MaskTarget {
 type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
 
 fn vector_of(count: u64, bits: u32) -> LlvmType {
-    LlvmType::Vector { count, scalable: false, element: Box::new(LlvmType::Integer(bits)) }
+    LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(bits)),
+    }
 }
 
 fn is_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
@@ -42,12 +46,15 @@ fn is_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
 }
 
 fn is_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
-    matchers::defining_op(cx.context, value).is_some_and(|o| is_constant_operation(cx.context.opcode(o)))
+    matchers::defining_op(cx.context, value)
+        .is_some_and(|o| is_constant_operation(cx.context.opcode(o)))
 }
 
 /// The lanes of a constant mask, none for an undefined one; no answer for a mask not constant.
 pub fn constant_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<Vec<Option<bool>>> {
-    let LlvmType::Vector { count, .. } = cx.value_type(value) else { return None };
+    let LlvmType::Vector { count, .. } = cx.value_type(value) else {
+        return None;
+    };
     let count = count as usize;
     if matchers::is_undef_or_poison(cx.context, value) {
         return Some(vec![None; count]);
@@ -65,7 +72,10 @@ pub fn constant_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<Ve
                 "true" => Some(Some(true)),
                 "false" => Some(Some(false)),
                 "undef" | "poison" => Some(None),
-                other => other.parse::<BigInt>().ok().map(|n| Some(n != BigInt::from(0))),
+                other => other
+                    .parse::<BigInt>()
+                    .ok()
+                    .map(|n| Some(n != BigInt::from(0))),
             }
         })
         .collect()
@@ -102,7 +112,12 @@ fn lanes_of(ty: &LlvmType) -> u64 {
     }
 }
 
-const MASK_LOGIC: [GenericOp; 4] = [GenericOp::And, GenericOp::Or, GenericOp::Xor, GenericOp::Freeze];
+const MASK_LOGIC: [GenericOp; 4] = [
+    GenericOp::And,
+    GenericOp::Or,
+    GenericOp::Xor,
+    GenericOp::Freeze,
+];
 const REDUCTIONS: [&str; 3] = ["or", "and", "xor"];
 
 #[derive(Default)]
@@ -120,13 +135,21 @@ fn name_of<X>(cx: &RewriteContext<'_, X>, op: OperationId) -> Option<GenericOp> 
 
 fn data_bits<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u32> {
     match vector_element(ty) {
-        LlvmType::Pointer { address_space } => cx.layout.pointer_size_bits(*address_space).ok().map(|b| b as u32),
+        LlvmType::Pointer { address_space } => cx
+            .layout
+            .pointer_size_bits(*address_space)
+            .ok()
+            .map(|b| b as u32),
         other => element_bits(other),
     }
 }
 
 /// Whether `operation`, defining a mask, has an integer form.
-fn makes_mask<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, operation: OperationId) -> bool {
+fn makes_mask<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    operation: OperationId,
+) -> bool {
     match name_of(cx, operation) {
         Some(GenericOp::Icmp | GenericOp::Fcmp) => target.compare_width(cx, operation).is_some(),
         Some(GenericOp::Trunc) => {
@@ -137,7 +160,8 @@ fn makes_mask<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, operatio
         Some(GenericOp::Select) => is_mask(cx, matchers::data_inputs(cx.context, operation)[0]),
         Some(GenericOp::ShuffleVector) => true,
         Some(GenericOp::InsertElement) => {
-            matchers::int_constant(cx.context, matchers::data_inputs(cx.context, operation)[2]).is_some()
+            matchers::int_constant(cx.context, matchers::data_inputs(cx.context, operation)[2])
+                .is_some()
         }
         _ => false,
     }
@@ -168,11 +192,14 @@ fn reads_mask<X>(cx: &RewriteContext<'_, X>, operation: OperationId, value: Valu
             inputs[0] == value && matchers::int_constant(cx.context, inputs[1]).is_some()
         }
         Some(GenericOp::Bitcast) => {
-            matches!(result_type, Some(LlvmType::Integer(bits)) if bits <= 64) && cx.layout.little_endian()
+            matches!(result_type, Some(LlvmType::Integer(bits)) if bits <= 64)
+                && cx.layout.little_endian()
         }
         Some(GenericOp::BuiltinCall) => {
             if masked_kind(cx, operation).is_some() {
-                let Ok(parts) = masked_parts(cx, operation) else { return false };
+                let Ok(parts) = masked_parts(cx, operation) else {
+                    return false;
+                };
                 return parts.mask == value
                     && Some(value) != parts.stored
                     && value != parts.pointer
@@ -257,12 +284,18 @@ fn groups<X>(cx: &RewriteContext<'_, X>) -> Vec<Vec<ValueId>> {
     let mut by_root: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
     for &value in &masks {
         let root = find(&mut parent, value);
-        by_root.entry(root).or_insert_with(|| {
-            order.push(root);
-            Vec::new()
-        }).push(value);
+        by_root
+            .entry(root)
+            .or_insert_with(|| {
+                order.push(root);
+                Vec::new()
+            })
+            .push(value);
     }
-    order.into_iter().map(|r| by_root.remove(&r).unwrap()).collect()
+    order
+        .into_iter()
+        .map(|r| by_root.remove(&r).unwrap())
+        .collect()
 }
 
 /// Whether every operation that makes or reads a mask of `group` has an integer form; `Lanes`
@@ -274,7 +307,11 @@ enum Support {
     Lanes,
 }
 
-fn supported<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, group: &[ValueId]) -> Support {
+fn supported<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    group: &[ValueId],
+) -> Support {
     let context = &*cx.context;
     let members: HashSet<ValueId> = group.iter().copied().collect();
     let mut lanes_only = true;
@@ -283,7 +320,8 @@ fn supported<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, group: &[
             ValueProducer::Block(block) => {
                 let number = context.value(value).number;
                 for &edge in context.block(block).incoming() {
-                    let passed = matchers::operand_value(context, context.edge(edge).operands()[number]);
+                    let passed =
+                        matchers::operand_value(context, context.edge(edge).operands()[number]);
                     if !members.contains(&passed) && constant_mask(cx, passed).is_none() {
                         return Support::No;
                     }
@@ -294,7 +332,9 @@ fn supported<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, group: &[
                     return Support::No;
                 }
                 for &operand in context.operation(owner).operands() {
-                    let Some(v) = context.operand(operand).value else { continue };
+                    let Some(v) = context.operand(operand).value else {
+                        continue;
+                    };
                     if context.value(v).ty != Type::State
                         && is_mask(cx, v)
                         && !members.contains(&v)
@@ -308,14 +348,24 @@ fn supported<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, group: &[
         for &use_ in context.value(value).uses() {
             match context.operand(use_).owner {
                 OperandOwner::Edge(edge) => {
-                    let number = context.edge(edge).operands().iter().position(|&o| o == use_).unwrap();
+                    let number = context
+                        .edge(edge)
+                        .operands()
+                        .iter()
+                        .position(|&o| o == use_)
+                        .unwrap();
                     let argument = context.block(context.edge(edge).dest).arguments()[number];
                     if !members.contains(&argument) {
                         return Support::No;
                     }
                 }
                 OperandOwner::Operation(user) => {
-                    if context.operation(user).results().iter().any(|r| members.contains(r)) {
+                    if context
+                        .operation(user)
+                        .results()
+                        .iter()
+                        .any(|r| members.contains(r))
+                    {
                         continue;
                     }
                     if !reads_mask(cx, user, value) {
@@ -329,10 +379,17 @@ fn supported<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, group: &[
         }
     }
     let all_compares = group.iter().all(|&v| {
-        matchers::defining_op(context, v)
-            .is_some_and(|o| [GenericOp::Icmp, GenericOp::Fcmp].iter().any(|c| c.id() == context.opcode(o)))
+        matchers::defining_op(context, v).is_some_and(|o| {
+            [GenericOp::Icmp, GenericOp::Fcmp]
+                .iter()
+                .any(|c| c.id() == context.opcode(o))
+        })
     });
-    if lanes_only && all_compares { Support::Lanes } else { Support::Yes }
+    if lanes_only && all_compares {
+        Support::Lanes
+    } else {
+        Support::Yes
+    }
 }
 
 /// The groups to rewrite: those whose every operation has an integer form and that have no mask
@@ -358,7 +415,11 @@ fn lowered_groups<X, T: MaskTarget>(
     let mut packed: HashSet<usize> = HashSet::new();
     for group in groups(cx) {
         let graphs: HashSet<usize> = group.iter().filter_map(|v| graph.get(v).copied()).collect();
-        let support = if group.iter().any(|v| excluded.contains(v)) { Support::No } else { supported(cx, target, &group) };
+        let support = if group.iter().any(|v| excluded.contains(v)) {
+            Support::No
+        } else {
+            supported(cx, target, &group)
+        };
         if support == Support::Yes {
             packed.extend(&graphs);
         }
@@ -375,17 +436,28 @@ fn lowered_groups<X, T: MaskTarget>(
 
 /// The lane width of each mask: its compare's, a truncated vector's, or that of the first mask it
 /// is made from.
-fn widths<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, state: &mut State, group: &[ValueId]) {
+fn widths<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    state: &mut State,
+    group: &[ValueId],
+) {
     let context = &*cx.context;
     for &value in group {
         if let ValueProducer::Operation(owner) = context.value(value).owner {
             match name_of(cx, owner) {
                 Some(GenericOp::Icmp | GenericOp::Fcmp) => {
-                    state.width.insert(value, target.compare_width(cx, owner).expect("a packed compare"));
+                    state.width.insert(
+                        value,
+                        target.compare_width(cx, owner).expect("a packed compare"),
+                    );
                 }
                 Some(GenericOp::Trunc) => {
                     let source = cx.value_type(matchers::data_inputs(context, owner)[0]);
-                    state.width.insert(value, element_bits(vector_element(&source)).expect("integer lanes"));
+                    state.width.insert(
+                        value,
+                        element_bits(vector_element(&source)).expect("integer lanes"),
+                    );
                 }
                 _ => {}
             }
@@ -405,7 +477,9 @@ fn widths<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, state: &mut 
                         .block(block)
                         .incoming()
                         .iter()
-                        .map(|&e| matchers::operand_value(context, context.edge(e).operands()[number]))
+                        .map(|&e| {
+                            matchers::operand_value(context, context.edge(e).operands()[number])
+                        })
                         .collect()
                 }
                 ValueProducer::Operation(owner) => context
@@ -427,8 +501,21 @@ fn widths<X, T: MaskTarget>(cx: &RewriteContext<'_, X>, target: &T, state: &mut 
     }
 }
 
-fn emit<X>(cx: Cx<'_, '_, X>, anchor: OperationId, op: GenericOp, ty: &LlvmType, inputs: &[ValueId]) -> ValueId {
-    let operation = cx.build(op).before(anchor).fresh().ty(ty).operands(inputs.iter().copied()).emit().expect("an operation");
+fn emit<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    op: GenericOp,
+    ty: &LlvmType,
+    inputs: &[ValueId],
+) -> ValueId {
+    let operation = cx
+        .build(op)
+        .before(anchor)
+        .fresh()
+        .ty(ty)
+        .operands(inputs.iter().copied())
+        .emit()
+        .expect("an operation");
     cx.result(operation)
 }
 
@@ -438,20 +525,41 @@ fn int_constant<X>(cx: Cx<'_, '_, X>, anchor: OperationId, bits: u32, number: i1
     if bits < 100 && number >= modulus / 2 {
         number -= modulus;
     }
-    cx.constant_before(anchor, Const::Int(LlvmType::Integer(bits), BigInt::from(number)))
+    cx.constant_before(
+        anchor,
+        Const::Int(LlvmType::Integer(bits), BigInt::from(number)),
+    )
 }
 
-fn vector_constant_text<X>(cx: Cx<'_, '_, X>, anchor: OperationId, ty: &LlvmType, lanes: &[String]) -> ValueId {
+fn vector_constant_text<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    ty: &LlvmType,
+    lanes: &[String],
+) -> ValueId {
     let element = vector_element(ty).mir_text();
     let text: Vec<String> = lanes.iter().map(|l| format!("{element} {l}")).collect();
-    cx.constant_before(anchor, Const::Text(ty.clone(), format!("<{}>", text.join(", "))))
+    cx.constant_before(
+        anchor,
+        Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
+    )
 }
 
 fn splat<X>(cx: Cx<'_, '_, X>, anchor: OperationId, lanes: u64, bits: u32, number: i64) -> ValueId {
-    vector_constant_text(cx, anchor, &vector_of(lanes, bits), &vec![number.to_string(); lanes as usize])
+    vector_constant_text(
+        cx,
+        anchor,
+        &vector_of(lanes, bits),
+        &vec![number.to_string(); lanes as usize],
+    )
 }
 
-fn integer_constant<X>(cx: Cx<'_, '_, X>, anchor: OperationId, lanes: &[Option<bool>], bits: u32) -> ValueId {
+fn integer_constant<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    lanes: &[Option<bool>],
+    bits: u32,
+) -> ValueId {
     let text: Vec<String> = lanes
         .iter()
         .map(|l| match l {
@@ -478,7 +586,13 @@ fn after_definition<X>(cx: &RewriteContext<'_, X>, state: &State, value: ValueId
 }
 
 /// `value`, a mask of the group or a constant one, as `bits`-bit lanes.
-fn mask<X>(cx: Cx<'_, '_, X>, state: &mut State, anchor: OperationId, value: ValueId, bits: u32) -> ValueId {
+fn mask<X>(
+    cx: Cx<'_, '_, X>,
+    state: &mut State,
+    anchor: OperationId,
+    value: ValueId,
+    bits: u32,
+) -> ValueId {
     if is_constant(cx, value)
         && let Some(lanes) = constant_mask(cx, value)
     {
@@ -496,20 +610,38 @@ fn mask<X>(cx: Cx<'_, '_, X>, state: &mut State, anchor: OperationId, value: Val
     // The lanes are all ones or zeros: truncation and sign extension keep that. Every reader
     // shares the conversion.
     let at = after_definition(cx, state, value);
-    let result = emit(cx, at, if bits > width { GenericOp::Sext } else { GenericOp::Trunc }, &vector_of(count, bits), &[base]);
+    let result = emit(
+        cx,
+        at,
+        if bits > width {
+            GenericOp::Sext
+        } else {
+            GenericOp::Trunc
+        },
+        &vector_of(count, bits),
+        &[base],
+    );
     state.converted.insert((value, bits), result);
     result
 }
 
 fn not<X>(cx: Cx<'_, '_, X>, anchor: OperationId, value: ValueId) -> ValueId {
     let ty = cx.value_type(value);
-    let LlvmType::Integer(bits) = *vector_element(&ty) else { panic!("integer lanes") };
+    let LlvmType::Integer(bits) = *vector_element(&ty) else {
+        panic!("integer lanes")
+    };
     let ones = splat(cx, anchor, lanes_of(&ty), bits, -1);
     emit(cx, anchor, GenericOp::Xor, &ty, &[value, ones])
 }
 
 /// `(mask & a) | (~mask & b)`, with simpler forms for zero or all-ones operands.
-fn blend<X>(cx: Cx<'_, '_, X>, anchor: OperationId, mask_value: ValueId, a: ValueId, b: ValueId) -> ValueId {
+fn blend<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    mask_value: ValueId,
+    a: ValueId,
+    b: ValueId,
+) -> ValueId {
     let ty = cx.value_type(a);
     let kind = |cx: &RewriteContext<'_, X>, v: ValueId| -> Option<&'static str> {
         if matchers::is_zeroinitializer(cx.context, v) {
@@ -547,7 +679,9 @@ fn blend<X>(cx: Cx<'_, '_, X>, anchor: OperationId, mask_value: ValueId, a: Valu
 
 /// The integer mask of group member `value`, from its definition.
 fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
-    let ValueProducer::Operation(owner) = cx.context.value(value).owner else { return };
+    let ValueProducer::Operation(owner) = cx.context.value(value).owner else {
+        return;
+    };
     let ty = cx.value_type(value);
     let count = lanes_of(&ty);
     let width = state.width[&value];
@@ -568,7 +702,10 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
             emit(cx, owner, GenericOp::Sub, &mask_type, &[zero, low])
         }
         op if MASK_LOGIC.contains(&op) => {
-            let operands: Vec<ValueId> = inputs.iter().map(|&v| mask(cx, state, owner, v, width)).collect();
+            let operands: Vec<ValueId> = inputs
+                .iter()
+                .map(|&v| mask(cx, state, owner, v, width))
+                .collect();
             emit(cx, owner, op, &mask_type, &operands)
         }
         GenericOp::Select => {
@@ -580,29 +717,58 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
         GenericOp::ShuffleVector => {
             let a = mask(cx, state, owner, inputs[0], width);
             let b = mask(cx, state, owner, inputs[1], width);
-            emit(cx, owner, GenericOp::ShuffleVector, &mask_type, &[a, b, inputs[2]])
+            emit(
+                cx,
+                owner,
+                GenericOp::ShuffleVector,
+                &mask_type,
+                &[a, b, inputs[2]],
+            )
         }
         GenericOp::InsertElement => {
-            let element = emit(cx, owner, GenericOp::Sext, &LlvmType::Integer(width), &[inputs[1]]);
+            let element = emit(
+                cx,
+                owner,
+                GenericOp::Sext,
+                &LlvmType::Integer(width),
+                &[inputs[1]],
+            );
             let base = mask(cx, state, owner, inputs[0], width);
-            emit(cx, owner, GenericOp::InsertElement, &mask_type, &[base, element, inputs[2]])
+            emit(
+                cx,
+                owner,
+                GenericOp::InsertElement,
+                &mask_type,
+                &[base, element, inputs[2]],
+            )
         }
         other => panic!("no integer form for mask {other:?}"),
     };
     state.new.insert(value, made);
 }
 
-fn call<X>(cx: Cx<'_, '_, X>, anchor: OperationId, name: &str, ty: &LlvmType, arguments: &[ValueId]) -> ValueId {
+fn call<X>(
+    cx: Cx<'_, '_, X>,
+    anchor: OperationId,
+    name: &str,
+    ty: &LlvmType,
+    arguments: &[ValueId],
+) -> ValueId {
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
         variadic: false,
     };
     cx.declare_function(name, &function_type);
-    let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
+    let mut fields = Fields::new()
+        .function_type(&function_type)
+        .num_arguments(arguments.len());
     fields.set("callee_name", name.to_string());
     // The callee's address, a definition nothing reads.
-    cx.constant_before(anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()));
+    cx.constant_before(
+        anchor,
+        Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
+    );
     let operation = cx
         .build(GenericOp::BuiltinCall)
         .before(anchor)
@@ -628,7 +794,11 @@ fn sign_bits<X, T: MaskTarget>(
     let ty = cx.value_type(value);
     let lanes = lanes_of(&ty);
     let width = state.width[&value];
-    let target_width = if target.movmsk(width).is_some() { width } else { 8 };
+    let target_width = if target.movmsk(width).is_some() {
+        width
+    } else {
+        8
+    };
     let (name, operand_type) = target.movmsk(target_width).expect("a movmsk");
     let mask_value = mask(cx, state, anchor, value, target_width);
     let per_chunk = u64::from(128 / target_width);
@@ -637,24 +807,55 @@ fn sign_bits<X, T: MaskTarget>(
     let mut first = 0;
     while first < lanes {
         let count = per_chunk.min(lanes - first);
-        let indices: Vec<String> =
-            (0..per_chunk).map(|i| if i < count { (first + i).to_string() } else { "undef".to_string() }).collect();
+        let indices: Vec<String> = (0..per_chunk)
+            .map(|i| {
+                if i < count {
+                    (first + i).to_string()
+                } else {
+                    "undef".to_string()
+                }
+            })
+            .collect();
         let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
-        let mut chunk = emit(cx, anchor, GenericOp::ShuffleVector, &vector_of(per_chunk, target_width), &[mask_value, poison, index_vector]);
+        let mut chunk = emit(
+            cx,
+            anchor,
+            GenericOp::ShuffleVector,
+            &vector_of(per_chunk, target_width),
+            &[mask_value, poison, index_vector],
+        );
         if cx.value_type(chunk) != operand_type {
             chunk = emit(cx, anchor, GenericOp::Bitcast, &operand_type, &[chunk]);
         }
         let mut part = call(cx, anchor, name, &LlvmType::Integer(32), &[chunk]);
         if count < per_chunk {
             let bound = int_constant(cx, anchor, 32, (1i128 << count) - 1);
-            part = emit(cx, anchor, GenericOp::And, &LlvmType::Integer(32), &[part, bound]);
+            part = emit(
+                cx,
+                anchor,
+                GenericOp::And,
+                &LlvmType::Integer(32),
+                &[part, bound],
+            );
         }
         if (first / per_chunk) % 2 == 1 {
             let shift = int_constant(cx, anchor, 32, per_chunk as i128);
-            let high = emit(cx, anchor, GenericOp::Shl, &LlvmType::Integer(32), &[part, shift]);
+            let high = emit(
+                cx,
+                anchor,
+                GenericOp::Shl,
+                &LlvmType::Integer(32),
+                &[part, shift],
+            );
             let last = parts.len() - 1;
-            parts[last] = emit(cx, anchor, GenericOp::Or, &LlvmType::Integer(32), &[parts[last], high]);
+            parts[last] = emit(
+                cx,
+                anchor,
+                GenericOp::Or,
+                &LlvmType::Integer(32),
+                &[parts[last], high],
+            );
         } else {
             parts.push(part);
         }
@@ -664,7 +865,17 @@ fn sign_bits<X, T: MaskTarget>(
     for (n, part) in parts.into_iter().enumerate() {
         let mut part = part;
         if bits != 32 {
-            part = emit(cx, anchor, if bits > 32 { GenericOp::Zext } else { GenericOp::Trunc }, &result_type, &[part]);
+            part = emit(
+                cx,
+                anchor,
+                if bits > 32 {
+                    GenericOp::Zext
+                } else {
+                    GenericOp::Trunc
+                },
+                &result_type,
+                &[part],
+            );
         }
         if n > 0 {
             let shift = int_constant(cx, anchor, bits, (2 * per_chunk * n as u64) as i128);
@@ -702,15 +913,37 @@ fn fold_chunks<X>(
         let indices: Vec<String> = (0..per_chunk).map(|i| (first + i).to_string()).collect();
         let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
-        let chunk = emit(cx, anchor, GenericOp::ShuffleVector, &chunk_type, &[mask_value, poison, index_vector]);
+        let chunk = emit(
+            cx,
+            anchor,
+            GenericOp::ShuffleVector,
+            &chunk_type,
+            &[mask_value, poison, index_vector],
+        );
         result = Some(match result {
             None => chunk,
-            Some(r) => emit(cx, anchor, if kind == "or" { GenericOp::Or } else { GenericOp::And }, &chunk_type, &[r, chunk]),
+            Some(r) => emit(
+                cx,
+                anchor,
+                if kind == "or" {
+                    GenericOp::Or
+                } else {
+                    GenericOp::And
+                },
+                &chunk_type,
+                &[r, chunk],
+            ),
         });
         first += per_chunk;
     }
     // A new mask of the same width, for `sign_bits` to read.
-    let folded = emit(cx, anchor, GenericOp::Freeze, &chunk_type, &[result.unwrap()]);
+    let folded = emit(
+        cx,
+        anchor,
+        GenericOp::Freeze,
+        &chunk_type,
+        &[result.unwrap()],
+    );
     state.width.insert(folded, width);
     state.new.insert(folded, folded);
     Some((folded, per_chunk))
@@ -718,7 +951,13 @@ fn fold_chunks<X>(
 
 /// Replace `user`, reading mask `value` and making no mask; a masked access reads the integer
 /// mask instead.
-fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user: OperationId, value: ValueId) {
+fn read<X, T: MaskTarget>(
+    cx: Cx<'_, '_, X>,
+    target: &T,
+    state: &mut State,
+    user: OperationId,
+    value: ValueId,
+) {
     let name = name_of(cx, user);
     if name == Some(GenericOp::BuiltinCall) && masked_kind(cx, user).is_some() {
         let parts = masked_parts(cx, user).expect("a masked call");
@@ -729,7 +968,11 @@ fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user
     }
     let inputs = matchers::data_inputs(cx.context, user);
     let result = cx.context.operation(user).results()[0];
-    let ty = if cx.context.value(result).ty == Type::State { LlvmType::Void } else { cx.value_type(result) };
+    let ty = if cx.context.value(result).ty == Type::State {
+        LlvmType::Void
+    } else {
+        cx.value_type(result)
+    };
     let replacement = match name.expect("a generic operation") {
         GenericOp::Select => {
             let bits = element_bits(vector_element(&ty)).expect("lane bits");
@@ -747,7 +990,9 @@ fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user
             replacement
         }
         op @ (GenericOp::Zext | GenericOp::Sext) => {
-            let LlvmType::Integer(bits) = *vector_element(&ty) else { panic!("integer lanes") };
+            let LlvmType::Integer(bits) = *vector_element(&ty) else {
+                panic!("integer lanes")
+            };
             let mut replacement = mask(cx, state, user, value, bits);
             if op == GenericOp::Zext {
                 let one = splat(cx, user, lanes_of(&ty), bits, 1);
@@ -765,15 +1010,26 @@ fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user
                 state.bits.insert(value, word);
             }
             let mut word = state.bits[&value];
-            let index: i128 = i128::try_from(matchers::int_constant(cx.context, inputs[1]).expect("a constant index")).unwrap();
+            let index: i128 = i128::try_from(
+                matchers::int_constant(cx.context, inputs[1]).expect("a constant index"),
+            )
+            .unwrap();
             if index != 0 {
                 let shift = int_constant(cx, user, bits, index);
-                word = emit(cx, user, GenericOp::Lshr, &LlvmType::Integer(bits), &[word, shift]);
+                word = emit(
+                    cx,
+                    user,
+                    GenericOp::Lshr,
+                    &LlvmType::Integer(bits),
+                    &[word, shift],
+                );
             }
             emit(cx, user, GenericOp::Trunc, &LlvmType::Integer(1), &[word])
         }
         GenericOp::Bitcast => {
-            let LlvmType::Integer(result_bits) = ty else { panic!("an integer") };
+            let LlvmType::Integer(result_bits) = ty else {
+                panic!("an integer")
+            };
             let mut replacement = sign_bits(cx, target, state, user, value, result_bits.max(8));
             if cx.value_type(replacement) != ty {
                 replacement = emit(cx, user, GenericOp::Trunc, &ty, &[replacement]);
@@ -799,14 +1055,36 @@ fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user
             match kind.as_str() {
                 "or" => {
                     let zero = int_constant(cx, user, bits, 0);
-                    cx.build(GenericOp::Icmp).before(user).fresh().ty(&boolean).operands([word, zero]).fields(Fields::new().pred(Predicate::Ne)).emit().map(|o| cx.result(o)).expect("icmp")
+                    cx.build(GenericOp::Icmp)
+                        .before(user)
+                        .fresh()
+                        .ty(&boolean)
+                        .operands([word, zero])
+                        .fields(Fields::new().pred(Predicate::Ne))
+                        .emit()
+                        .map(|o| cx.result(o))
+                        .expect("icmp")
                 }
                 "and" => {
                     let all = int_constant(cx, user, bits, (1i128 << lanes) - 1);
-                    cx.build(GenericOp::Icmp).before(user).fresh().ty(&boolean).operands([word, all]).fields(Fields::new().pred(Predicate::Eq)).emit().map(|o| cx.result(o)).expect("icmp")
+                    cx.build(GenericOp::Icmp)
+                        .before(user)
+                        .fresh()
+                        .ty(&boolean)
+                        .operands([word, all])
+                        .fields(Fields::new().pred(Predicate::Eq))
+                        .emit()
+                        .map(|o| cx.result(o))
+                        .expect("icmp")
                 }
                 _ => {
-                    let count = call(cx, user, &format!("llvm.ctpop.i{bits}"), &word_type, &[word]);
+                    let count = call(
+                        cx,
+                        user,
+                        &format!("llvm.ctpop.i{bits}"),
+                        &word_type,
+                        &[word],
+                    );
                     emit(cx, user, GenericOp::Trunc, &boolean, &[count])
                 }
             }
@@ -815,8 +1093,14 @@ fn read<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, user
     };
     cx.context.replace_uses_with(result, Some(replacement));
     // A reduction orders nothing: what came after it follows what came before.
-    let states: Vec<ValueId> =
-        cx.context.operation(user).results().iter().copied().filter(|&r| cx.context.value(r).ty == Type::State).collect();
+    let states: Vec<ValueId> = cx
+        .context
+        .operation(user)
+        .results()
+        .iter()
+        .copied()
+        .filter(|&r| cx.context.value(r).ty == Type::State)
+        .collect();
     if let [after] = states[..] {
         let before = crate::mir::state::input_state(cx.context, user);
         cx.context.replace_uses_with(after, Some(before));
@@ -830,7 +1114,9 @@ fn constant_selects<X>(cx: Cx<'_, '_, X>) -> bool {
     let mut changed = false;
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
-            if name_of(cx, operation) != Some(GenericOp::Select) || cx.context.operation(operation).results().is_empty() {
+            if name_of(cx, operation) != Some(GenericOp::Select)
+                || cx.context.operation(operation).results().is_empty()
+            {
                 continue;
             }
             let inputs = matchers::data_inputs(cx.context, operation);
@@ -839,11 +1125,15 @@ fn constant_selects<X>(cx: Cx<'_, '_, X>) -> bool {
                 continue;
             }
             let ty = cx.value_type(cx.result(operation));
-            let Some(lanes) = constant_mask(cx, cond) else { continue };
+            let Some(lanes) = constant_mask(cx, cond) else {
+                continue;
+            };
             if !matches!(ty, LlvmType::Vector { .. }) {
                 continue;
             }
-            let Some(bits) = element_bits(vector_element(&ty)) else { continue };
+            let Some(bits) = element_bits(vector_element(&ty)) else {
+                continue;
+            };
             let replacement = if lanes.iter().all(|l| *l != Some(false)) {
                 a
             } else if lanes.iter().all(|l| *l != Some(true)) {
@@ -876,7 +1166,11 @@ fn constant_selects<X>(cx: Cx<'_, '_, X>) -> bool {
 
 /// Replace the masks of supported groups by integer masks (see the module documentation). Groups
 /// with a mask in `exclude` stay.
-pub fn lower_vector_masks<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, exclude: &HashSet<ValueId>) -> bool {
+pub fn lower_vector_masks<X, T: MaskTarget>(
+    cx: Cx<'_, '_, X>,
+    target: &T,
+    exclude: &HashSet<ValueId>,
+) -> bool {
     let mut state = State::default();
     let mut changed = constant_selects(cx);
     let selected = lowered_groups(cx, target, exclude);
@@ -893,7 +1187,9 @@ pub fn lower_vector_masks<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, exclu
             if let ValueProducer::Block(block) = cx.context.value(value).owner {
                 let ty = cx.value_type(value);
                 let new_type = vector_of(lanes_of(&ty), state.width[&value]);
-                let argument = cx.context.add_argument(block, Type::Llvm(new_type.mir_text()));
+                let argument = cx
+                    .context
+                    .add_argument(block, Type::Llvm(new_type.mir_text()));
                 state.new.insert(value, argument);
                 arguments.push(value);
             }
@@ -906,15 +1202,19 @@ pub fn lower_vector_masks<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, exclu
         }
     }
     for &argument in &arguments {
-        let ValueProducer::Block(block) = cx.context.value(argument).owner else { unreachable!() };
+        let ValueProducer::Block(block) = cx.context.value(argument).owner else {
+            unreachable!()
+        };
         let number = cx.context.value(argument).number;
         let width = state.width[&argument];
         for edge in cx.context.block(block).incoming().to_vec() {
-            let passed = matchers::operand_value(cx.context, cx.context.edge(edge).operands()[number]);
+            let passed =
+                matchers::operand_value(cx.context, cx.context.edge(edge).operands()[number]);
             let source = cx.context.edge(edge).source;
             let anchor = cx.context.block(source).terminator().expect("a terminator");
             let converted = mask(cx, &mut state, anchor, passed, width);
-            cx.context.add_operand(OperandOwner::Edge(edge), Some(converted));
+            cx.context
+                .add_operand(OperandOwner::Edge(edge), Some(converted));
         }
     }
     let mut readers: Vec<(OperationId, ValueId)> = Vec::new();
@@ -922,8 +1222,16 @@ pub fn lower_vector_masks<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, exclu
     ordered.dedup();
     for value in ordered {
         for use_ in cx.context.value(value).uses().to_vec() {
-            let OperandOwner::Operation(user) = cx.context.operand(use_).owner else { continue };
-            if cx.context.operation(user).results().iter().any(|r| members.contains(r)) {
+            let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+                continue;
+            };
+            if cx
+                .context
+                .operation(user)
+                .results()
+                .iter()
+                .any(|r| members.contains(r))
+            {
                 continue;
             }
             if name_of(cx, user) == Some(GenericOp::Sext)

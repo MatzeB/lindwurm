@@ -4,7 +4,7 @@ use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::instructions::{JCC_1, JMP64m, JMP64r, JMP_1, NEG8r, RET64};
+use crate::x86::instructions::{JCC_1, JMP_1, JMP64m, JMP64r, NEG8r, RET64};
 
 impl Selector<'_> {
     pub(super) fn select_br(&mut self, branch: OperationId) -> Result<Selected> {
@@ -32,7 +32,9 @@ impl Selector<'_> {
             .operation(branch)
             .properties::<crate::mir::OperationProperties>()
             .and_then(|p| p.successor_probabilities.clone());
-        let mut jcc = MachineBuilder::new(JCC_1, block).cond("cond", ccode).reg("eflags", eflags);
+        let mut jcc = MachineBuilder::new(JCC_1, block)
+            .cond("cond", ccode)
+            .reg("eflags", eflags);
         if let Some(probabilities) = probabilities {
             jcc = jcc.probabilities(probabilities);
         }
@@ -58,11 +60,17 @@ impl Selector<'_> {
         let target = matchers::data_inputs(self.cx, branch)[0];
         let mut matched = self.match_load_address_operand(target, &super::fold::Fold::default())?;
         if let Some((load, _)) = &matched {
-            let edge_states: Vec<_> =
-                edges.iter().filter_map(|&e| self.cx.operand(self.cx.edge(e).operands()[0]).value).collect();
+            let edge_states: Vec<_> = edges
+                .iter()
+                .filter_map(|&e| self.cx.operand(self.cx.edge(e).operands()[0]).value)
+                .collect();
             let blocked = self.cx.operation(*load).results().iter().any(|&r| {
                 self.cx.value(r).ty == Type::State
-                    && self.cx.value(r).uses().iter().any(|u| !edge_states.iter().any(|s| self.cx.value(*s).uses().contains(u)))
+                    && self.cx.value(r).uses().iter().any(|u| {
+                        !edge_states
+                            .iter()
+                            .any(|s| self.cx.value(*s).uses().contains(u))
+                    })
             });
             if blocked {
                 matched = None;
@@ -74,7 +82,10 @@ impl Selector<'_> {
             let builder = self.with_address(builder, "dst", &address, false)?;
             let built_builder = builder;
             let built = self.build_with_probabilities(built_builder, probabilities)?;
-            self.map_state(load, Selected::Value(built.state().expect("a jump's state")));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("a jump's state")),
+            );
             return Ok(Selected::Nothing);
         } else {
             MachineBuilder::new(JMP64r, block).reg("dst", Input::Later(target))
@@ -121,17 +132,28 @@ impl Selector<'_> {
         self.guard_return(source_block)?;
         if let Some(call) = self.match_tail_call(ret)? {
             let (state, value) = self.call(call, true)?;
-            let Selected::Value(state) = state else { return Err("a tail call makes a state".into()) };
+            let Selected::Value(state) = state else {
+                return Err("a tail call makes a state".into());
+            };
             // An ABI restoration edge, not a branch to emitted code: its operands make the
             // callee-save restoration visible to allocation and the verifier.
             let edge = self.cx.add_successor(block, self.exit, &[state]);
-            let call_result = self.cx.operation(call).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
+            let call_result = self
+                .cx
+                .operation(call)
+                .results()
+                .iter()
+                .copied()
+                .find(|&r| self.cx.value(r).ty != Type::State);
             let returned: Vec<ValueId> = match call_result
                 .map(|r| matchers::value_type(self.cx, r))
                 .and_then(|ty| crate::x86::abi::abi_parts(&ty).map(|members| members.len()))
             {
                 Some(count) => {
-                    let parts = self.aggregate_parts.get(&call_result.expect("a result")).ok_or("a call without its parts")?;
+                    let parts = self
+                        .aggregate_parts
+                        .get(&call_result.expect("a result"))
+                        .ok_or("a call without its parts")?;
                     parts[..count].to_vec()
                 }
                 None => value.into_iter().collect(),
@@ -158,7 +180,10 @@ impl Selector<'_> {
             // The callee returns the sret pointer in RAX.
             let entry = self.source.entry(self.cx).expect("an entry block");
             let argument = self.cx.block(entry).arguments()[1 + index];
-            let pointer = *self.value_map.get(&argument).ok_or("the sret pointer was not selected")?;
+            let pointer = *self
+                .value_map
+                .get(&argument)
+                .ok_or("the sret pointer was not selected")?;
             returned.push(pointer);
         }
         if let Some(pointer) = self.return_pointer {
@@ -166,7 +191,10 @@ impl Selector<'_> {
             let value_type = source_returned_type(self, source_edge);
             let members = self.memory_result_members(&value_type)?;
             let mut state = if let Some(&first) = self.cx.block(source_block).outgoing().first() {
-                self.cx.operand(self.cx.edge(first).operands()[0]).value.expect("a state")
+                self.cx
+                    .operand(self.cx.edge(first).operands()[0])
+                    .value
+                    .expect("a state")
             } else {
                 self.state_input(ret)
             };
@@ -180,9 +208,14 @@ impl Selector<'_> {
                     base: Some(Input::Now(pointer)),
                     ..Default::default()
                 };
-                let state_input = if chain_started { Input::Now(state) } else { self.input_of(state) };
+                let state_input = if chain_started {
+                    Input::Now(state)
+                } else {
+                    self.input_of(state)
+                };
                 let value_input = self.input_of(value);
-                state = self.member_store(block, state_input, value_input, &member, address, None)?;
+                state =
+                    self.member_store(block, state_input, value_input, &member, address, None)?;
                 chain_started = true;
             }
             if chain_started {
@@ -199,18 +232,27 @@ impl Selector<'_> {
         }
         // Values returned on the x87 stack are moved from their XMM registers by a pseudo.
         let mut bridged_state = None;
-        if self.convention.return_values.iter().any(|n| matches!(n.as_str(), "st0" | "st1")) {
+        if self
+            .convention
+            .return_values
+            .iter()
+            .any(|n| matches!(n.as_str(), "st0" | "st1"))
+        {
             let value_type = source_returned_type(self, source_edge);
-            let types = crate::x86::abi::scalar_parts(&value_type).unwrap_or_else(|| vec![value_type]);
+            let types =
+                crate::x86::abi::scalar_parts(&value_type).unwrap_or_else(|| vec![value_type]);
             let source_state = self.block_end_state(source_block);
             let registers = self.convention.return_values.clone();
-            let (state, converted) = self.bridge_abi(block, source_state, &returned, &types, &registers, true)?;
+            let (state, converted) =
+                self.bridge_abi(block, source_state, &returned, &types, &registers, true)?;
             returned = converted;
             bridged_state = Some(state);
         }
         let single = returned.len() == 1;
         for value in returned {
-            if single && let Some(byte) = self.returned_condition_byte(block, source_block, value)? {
+            if single
+                && let Some(byte) = self.returned_condition_byte(block, source_block, value)?
+            {
                 self.cx.add_operand(OperandOwner::Edge(edge), Some(byte));
             } else if self.is_selected(value) {
                 self.cx.add_operand(OperandOwner::Edge(edge), Some(value));
@@ -235,11 +277,15 @@ impl Selector<'_> {
         if self.convention.return_pointer {
             return Ok(None);
         }
-        let Some(Some(call)) = self.previous_effect.get(&ret).copied() else { return Ok(None) };
+        let Some(Some(call)) = self.previous_effect.get(&ret).copied() else {
+            return Ok(None);
+        };
         if self.cx.opcode(call) != GenericOp::Call.id() {
             return Ok(None);
         }
-        let Some(view) = matchers::call_view(self.cx, call) else { return Ok(None) };
+        let Some(view) = matchers::call_view(self.cx, call) else {
+            return Ok(None);
+        };
         let tail_kind = view.tail_kind;
         // `notail` forbids a jump, and `"disable-tail-calls"` leaves only `musttail` ones.
         if tail_kind == crate::mir::generic::TailCallKind::Notail
@@ -247,14 +293,28 @@ impl Selector<'_> {
         {
             return Ok(None);
         }
-        let Type::Llvm(text) = view.function_type else { return Ok(None) };
-        let LlvmType::Function { result: call_result_type, .. } = LlvmType::from_mir_text(text) else { return Ok(None) };
+        let Type::Llvm(text) = view.function_type else {
+            return Ok(None);
+        };
+        let LlvmType::Function {
+            result: call_result_type,
+            ..
+        } = LlvmType::from_mir_text(text)
+        else {
+            return Ok(None);
+        };
         let arguments = matchers::call_arguments(self.cx, call);
         let aggregate = |ty: &LlvmType| {
-            matches!(&*ty.resolved(), LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::X86Fp80)
-                || matches!(ty, LlvmType::Integer(bits) if *bits > 64)
+            matches!(
+                &*ty.resolved(),
+                LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::X86Fp80
+            ) || matches!(ty, LlvmType::Integer(bits) if *bits > 64)
         };
-        if arguments.iter().any(|&a| aggregate(&matchers::value_type(self.cx, a))) || arguments.len() > 6 {
+        if arguments
+            .iter()
+            .any(|&a| aggregate(&matchers::value_type(self.cx, a)))
+            || arguments.len() > 6
+        {
             return Ok(None);
         }
         let source_block = self.cx.operation(ret).block.expect("a placed return");
@@ -282,7 +342,11 @@ impl Selector<'_> {
             }
             let result_register = match &self.cx.value(returned[0]).ty {
                 Type::Fixed(_, c) => crate::x86::registers::Register::by_text_name(&c.register),
-                _ => self.convention.return_values.first().and_then(|n| crate::x86::registers::Register::by_text_name(n)),
+                _ => self
+                    .convention
+                    .return_values
+                    .first()
+                    .and_then(|n| crate::x86::registers::Register::by_text_name(n)),
             };
             let return_register = match &self.cx.value(self.return_values[0]).ty {
                 Type::Register(fixed) => Some(fixed.register),
@@ -304,31 +368,59 @@ impl Selector<'_> {
         let memory_attribute = |names: &[crate::mir::DataValue]| {
             names.iter().any(|a| {
                 let text = format!("{a:?}");
-                ["byval", "inalloca", "preallocated"].iter().any(|bad| text.contains(bad))
+                ["byval", "inalloca", "preallocated"]
+                    .iter()
+                    .any(|bad| text.contains(bad))
             })
         };
         let declared_byval = matchers::direct_callee(self.cx, call)
             .and_then(|name| {
-                super::memory_arguments::declared_memory_arguments(self.data, &self.layout, name, arguments.len()).ok()
+                super::memory_arguments::declared_memory_arguments(
+                    self.data,
+                    &self.layout,
+                    name,
+                    arguments.len(),
+                )
+                .ok()
             })
             .is_some_and(|(byval, _)| byval.iter().any(Option::is_some));
-        if own_memory || declared_byval || view.argument_attributes.iter().any(|a| memory_attribute(a)) {
+        if own_memory
+            || declared_byval
+            || view.argument_attributes.iter().any(|a| memory_attribute(a))
+        {
             return Ok(None);
         }
         // An sret call may be a tail call where it passes our own sret pointer.
         let call_sret = matchers::direct_callee(self.cx, call)
-            .and_then(|name| super::memory_arguments::declared_memory_arguments(self.data, &self.layout, name, arguments.len()).ok())
+            .and_then(|name| {
+                super::memory_arguments::declared_memory_arguments(
+                    self.data,
+                    &self.layout,
+                    name,
+                    arguments.len(),
+                )
+                .ok()
+            })
             .and_then(|(_, sret)| sret);
         if self.sret_index.is_some() || call_sret.is_some() {
             let entry = self.source.entry(self.cx).expect("an entry block");
-            let own = self.sret_index.map(|index| self.cx.block(entry).arguments()[1 + index]);
-            if own.is_none() || call_sret.is_none() || Some(arguments[call_sret.expect("an sret")]) != own {
+            let own = self
+                .sret_index
+                .map(|index| self.cx.block(entry).arguments()[1 + index]);
+            if own.is_none()
+                || call_sret.is_none()
+                || Some(arguments[call_sret.expect("an sret")]) != own
+            {
                 return Ok(None);
             }
         }
         // A function with an alloca declines: its storage must outlive the callee.
         let has_alloca = self.source.blocks(self.cx).iter().any(|&b| {
-            self.cx.block(b).operations().iter().any(|&o| self.cx.opcode(o) == GenericOp::Alloca.id())
+            self.cx
+                .block(b)
+                .operations()
+                .iter()
+                .any(|&o| self.cx.opcode(o) == GenericOp::Alloca.id())
         });
         Ok((!has_alloca).then_some(call))
     }
@@ -343,14 +435,21 @@ impl Selector<'_> {
         source_value: crate::ir::ValueId,
     ) -> Result<Option<crate::ir::ValueId>> {
         let exit = self.source.exit(self.cx).expect("an exit block");
-        let Some(&returned) = self.cx.block(exit).arguments().get(1) else { return Ok(None) };
-        if !matches!(matchers::value_type(self.cx, returned), LlvmType::Integer(1 | 8)) {
+        let Some(&returned) = self.cx.block(exit).arguments().get(1) else {
+            return Ok(None);
+        };
+        if !matches!(
+            matchers::value_type(self.cx, returned),
+            LlvmType::Integer(1 | 8)
+        ) {
             return Ok(None);
         }
         let mut condition = source_value;
         let mut negate = false;
         if matchers::matches(self.cx, source_value, &[GenericOp::Zext, GenericOp::Sext]) {
-            let LlvmType::Integer(bits) = matchers::value_type(self.cx, source_value) else { return Ok(None) };
+            let LlvmType::Integer(bits) = matchers::value_type(self.cx, source_value) else {
+                return Ok(None);
+            };
             if bits > 8 {
                 return Ok(None);
             }
@@ -364,7 +463,9 @@ impl Selector<'_> {
             // One `setcc` for the conditions a single test decides, not those that also look at
             // the parity flag, nor x87 comparisons.
             let fcmp = matchers::defining_op(self.cx, condition).expect("a comparison");
-            let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else { return Ok(None) };
+            let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else {
+                return Ok(None);
+            };
             let single = super::fcmp::fcmp_condition(props.pred).is_some_and(|c| !c.needs_parity());
             if !single || !self.fcmp_uses_flags(fcmp) {
                 return Ok(None);

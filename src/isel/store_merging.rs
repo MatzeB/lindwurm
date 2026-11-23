@@ -14,15 +14,21 @@ use num_bigint::BigInt;
 /// Split constant PtrAdd offsets where index arithmetic cannot wrap narrowly.
 pub fn base_offset<X>(cx: &RewriteContext<'_, X>, mut pointer: ValueId) -> (ValueId, BigInt) {
     let mut offset = BigInt::from(0);
-    let LlvmType::Pointer { address_space } = cx.value_type(pointer) else { return (pointer, offset) };
+    let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
+        return (pointer, offset);
+    };
     // Adding offsets across a narrow index wrap needs further reasoning.
-    if cx.layout.index_size_bits(address_space).ok() != cx.layout.pointer_size_bits(address_space).ok() {
+    if cx.layout.index_size_bits(address_space).ok()
+        != cx.layout.pointer_size_bits(address_space).ok()
+    {
         return (pointer, offset);
     }
     while matchers::matches(cx.context, pointer, &[GenericOp::PtrAdd]) {
         let producer = matchers::defining_op(cx.context, pointer).expect("a ptr_add");
         let inputs = matchers::data_inputs(cx.context, producer);
-        let Some(value) = matchers::int_constant(cx.context, inputs[1]) else { break };
+        let Some(value) = matchers::int_constant(cx.context, inputs[1]) else {
+            break;
+        };
         offset += value;
         pointer = inputs[0];
     }
@@ -37,28 +43,41 @@ struct Mergeable {
 }
 
 fn mergeable<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<Mergeable> {
-    let GenericProps::Store(record) = matchers::generic(cx.context, store) else { return None };
+    let GenericProps::Store(record) = matchers::generic(cx.context, store) else {
+        return None;
+    };
     if record.volatile || record.ordering.is_some() {
         return None;
     }
     let inputs = matchers::data_inputs(cx.context, store);
     let (value, pointer) = (inputs[0], inputs[1]);
     let constant = matchers::int_constant(cx.context, value)?;
-    let LlvmType::Integer(bits @ (8 | 16 | 32)) = cx.value_type(value) else { return None };
+    let LlvmType::Integer(bits @ (8 | 16 | 32)) = cx.value_type(value) else {
+        return None;
+    };
     let (base, offset) = base_offset(cx, pointer);
-    Some(Mergeable { base, offset, size: bits / 8, value: constant & ((BigInt::from(1) << bits) - 1) })
+    Some(Mergeable {
+        base,
+        offset,
+        size: bits / 8,
+        value: constant & ((BigInt::from(1) << bits) - 1),
+    })
 }
 
 fn merge<X>(cx: &mut RewriteContext<'_, X>, second: OperationId, max_bytes: u32) -> bool {
     let state = crate::mir::state::input_state(cx.context, second);
-    let crate::ir::ValueProducer::Operation(first) = cx.context.value(state).owner else { return false };
+    let crate::ir::ValueProducer::Operation(first) = cx.context.value(state).owner else {
+        return false;
+    };
     if cx.context.value(state).uses().len() != 1
         || cx.context.opcode(first) != GenericOp::Store.id()
         || cx.block_of(first) != cx.block_of(second)
     {
         return false;
     }
-    let (Some(a), Some(b)) = (mergeable(cx, first), mergeable(cx, second)) else { return false };
+    let (Some(a), Some(b)) = (mergeable(cx, first), mergeable(cx, second)) else {
+        return false;
+    };
     let same_base = a.base == b.base
         || matches!(
             (matchers::global_symbol(cx.context, a.base), matchers::global_symbol(cx.context, b.base)),
@@ -80,7 +99,9 @@ fn merge<X>(cx: &mut RewriteContext<'_, X>, second: OperationId, max_bytes: u32)
     if (&value >> (bits - 1)) != BigInt::from(0) {
         value -= BigInt::from(1) << bits;
     }
-    let GenericProps::Store(record) = matchers::generic(cx.context, pointer) else { return false };
+    let GenericProps::Store(record) = matchers::generic(cx.context, pointer) else {
+        return false;
+    };
     let align = record.align;
     let address = matchers::data_inputs(cx.context, pointer)[1];
     let first_state = crate::mir::state::input_state(cx.context, first);

@@ -8,14 +8,16 @@
 //! subtraction, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
 //! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::isel::extension::{ExtensionKind, KnownExtensions};
+use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
 use crate::x86::builder::{Built, MachineBuilder};
-use crate::x86::extension::{int_property, memory_property, opcode_of, property, x86_extension_rule};
+use crate::x86::extension::{
+    int_property, memory_property, opcode_of, property, x86_extension_rule,
+};
 use crate::x86::flags_late::reuse_surviving_comparisons;
-use crate::x86::instructions::*;
 use crate::x86::instructions::AddressKind;
+use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, CondCode, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
@@ -43,8 +45,16 @@ fn units_of(cx: &Context, value: ValueId) -> RegisterUnits {
 }
 
 fn assign(cx: &mut Context, value: ValueId, register: Option<Register>) {
-    let Type::Class(class) = cx.value(value).ty.clone() else { panic!("a result in a register class") };
-    cx.set_value_type(value, Type::Class(ClassConstraint { assigned: register, ..class }));
+    let Type::Class(class) = cx.value(value).ty.clone() else {
+        panic!("a result in a register class")
+    };
+    cx.set_value_type(
+        value,
+        Type::Class(ClassConstraint {
+            assigned: register,
+            ..class
+        }),
+    );
 }
 
 /// The units written by `operation`: its clobbers and the registers of its results.
@@ -62,7 +72,11 @@ fn built(result: Result<Built, String>) -> Built {
 
 fn position(cx: &Context, operation: OperationId) -> usize {
     let block = block_of(cx, operation);
-    cx.block(block).operations().iter().position(|&o| o == operation).expect("an operation in its block")
+    cx.block(block)
+        .operations()
+        .iter()
+        .position(|&o| o == operation)
+        .expect("an operation in its block")
 }
 
 fn incdec(wide: bool, amount: i128) -> Opcode {
@@ -90,7 +104,9 @@ fn match_lea(
     if cx.operation(operation).results().len() != 1 {
         return None;
     }
-    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    let address = memory_property(cx, operation, "src")
+        .expect("an address")
+        .clone();
     let constant = address.address.as_ref();
     if let Some(constant) = constant
         && (constant.relocation != Relocation::Absolute || constant.target != AddressTarget::None)
@@ -119,7 +135,10 @@ fn match_lea(
     if indexes.is_empty() || distinct != (0..operand_count).collect() {
         return None;
     }
-    let mut sources: Vec<ValueId> = indexes.iter().map(|&i| operand_value(cx, operation, i as usize)).collect();
+    let mut sources: Vec<ValueId> = indexes
+        .iter()
+        .map(|&i| operand_value(cx, operation, i as usize))
+        .collect();
     let register = assigned_register(cx, cx.operation(operation).results()[0])?;
     if assigned_register(cx, sources[0]) != Some(register) {
         if sources.len() != 2 || assigned_register(cx, sources[1]) != Some(register) {
@@ -132,7 +151,11 @@ fn match_lea(
         if amount != 0 || !flags.live_after(cx, operation).is_empty() {
             return None;
         }
-        return Some(Replacement { opcode: if wide { ADD64rr } else { ADD32rr }, sources, immediate: None });
+        return Some(Replacement {
+            opcode: if wide { ADD64rr } else { ADD32rr },
+            sources,
+            immediate: None,
+        });
     }
     if amount == 0 || !(-(1i64 << 31)..(1i64 << 31)).contains(&amount) {
         return None;
@@ -141,7 +164,11 @@ fn match_lea(
         return None;
     }
     if (amount == -1 || amount == 1) && use_inc_dec {
-        return Some(Replacement { opcode: incdec(wide, amount as i128), sources, immediate: None });
+        return Some(Replacement {
+            opcode: incdec(wide, amount as i128),
+            sources,
+            immediate: None,
+        });
     }
     if -(1i64 << 31) < amount && amount < 0 {
         return Some(Replacement {
@@ -150,7 +177,11 @@ fn match_lea(
             immediate: Some(-amount as i128),
         });
     }
-    Some(Replacement { opcode: if wide { ADD64ri32 } else { ADD32ri }, sources, immediate: Some(amount as i128) })
+    Some(Replacement {
+        opcode: if wide { ADD64ri32 } else { ADD32ri },
+        sources,
+        immediate: Some(amount as i128),
+    })
 }
 
 /// `lea (,%r,4)` into its own index register is `shl $2, %r`.
@@ -173,7 +204,11 @@ fn match_scale(
         return None;
     }
     let wide = opcode_of(cx, operation) == Some(LEA64r);
-    Some(Replacement { opcode: if wide { SHL64ri } else { SHL32ri }, sources: vec![source], immediate: Some(shift as i128) })
+    Some(Replacement {
+        opcode: if wide { SHL64ri } else { SHL32ri },
+        sources: vec![source],
+        immediate: Some(shift as i128),
+    })
 }
 
 fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
@@ -181,16 +216,28 @@ fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
     if ![ADD32ri, ADD64ri32, SUB32ri, SUB64ri32].contains(&opcode) {
         return None;
     }
-    if cx.operation(operation).operands().len() != 1 || cx.operation(operation).results().len() != 2 {
+    if cx.operation(operation).operands().len() != 1 || cx.operation(operation).results().len() != 2
+    {
         return None;
     }
     // INC/DEC preserve carry. ZF/SF/OF/PF agree with +/-1 arithmetic. AF can also differ for ADD
     // -1 / SUB -1, but no condition below reads it; unknown consumers (e.g. LAHF) and edge uses
     // veto the rewrite.
     for &use_ in cx.value(cx.operation(operation).results()[1]).uses() {
-        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
-        let Some(PropValue::Cond(condition)) = property(cx, owner, "cond") else { return None };
-        if [CondCode::BELOW, CondCode::ABOVE_EQUAL, CondCode::BELOW_EQUAL, CondCode::ABOVE].contains(condition) {
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
+            return None;
+        };
+        let Some(PropValue::Cond(condition)) = property(cx, owner, "cond") else {
+            return None;
+        };
+        if [
+            CondCode::BELOW,
+            CondCode::ABOVE_EQUAL,
+            CondCode::BELOW_EQUAL,
+            CondCode::ABOVE,
+        ]
+        .contains(condition)
+        {
             return None;
         }
     }
@@ -209,7 +256,11 @@ fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
         return None;
     }
     let wide = opcode == ADD64ri32 || opcode == SUB64ri32;
-    Some(Replacement { opcode: incdec(wide, amount), sources: vec![source], immediate: None })
+    Some(Replacement {
+        opcode: incdec(wide, amount),
+        sources: vec![source],
+        immediate: None,
+    })
 }
 
 fn replace(cx: &mut Context, operation: OperationId, replacement: Replacement) -> OperationId {
@@ -243,7 +294,10 @@ fn negation(cx: &Context, value: ValueId, opcode: Opcode, block: BlockId) -> Opt
     if opcode_of(cx, negation) != Some(opcode)
         || cx.operation(negation).block != Some(block)
         || cx.value(value).uses().len() != 1
-        || !cx.value(cx.operation(negation).results()[1]).uses().is_empty()
+        || !cx
+            .value(cx.operation(negation).results()[1])
+            .uses()
+            .is_empty()
     {
         return None;
     }
@@ -252,7 +306,9 @@ fn negation(cx: &Context, value: ValueId, opcode: Opcode, block: BlockId) -> Opt
 
 /// Whether nothing between `start` and `end` in their block writes the register of `source`.
 fn keeps_register(cx: &Context, source: ValueId, start: OperationId, end: OperationId) -> bool {
-    let Some(register) = assigned_register(cx, source) else { return false };
+    let Some(register) = assigned_register(cx, source) else {
+        return false;
+    };
     let block = block_of(cx, start);
     let operations = cx.block(block).operations();
     let from = operations.iter().position(|&o| o == start).unwrap();
@@ -266,10 +322,20 @@ fn keeps_register(cx: &Context, source: ValueId, start: OperationId, end: Operat
 }
 
 /// Replace `operation`, an addition, with `minuend - source` in its register.
-fn subtraction(cx: &mut Context, operation: OperationId, subtract: Opcode, minuend: ValueId, source: ValueId) {
+fn subtraction(
+    cx: &mut Context,
+    operation: OperationId,
+    subtract: Opcode,
+    minuend: ValueId,
+    source: ValueId,
+) {
     let block = block_of(cx, operation);
     let new = built(
-        MachineBuilder::new(subtract, block).before(operation).reg("src1", minuend).reg("src2", source).build(cx),
+        MachineBuilder::new(subtract, block)
+            .before(operation)
+            .reg("src1", minuend)
+            .reg("src2", source)
+            .build(cx),
     );
     let result = new.result("dst");
     let register = assigned_register(cx, cx.operation(operation).results()[0]);
@@ -281,29 +347,44 @@ fn subtraction(cx: &mut Context, operation: OperationId, subtract: Opcode, minue
 
 /// An addition of a negation that nothing else reads, where neither reads flags, is a
 /// subtraction.
-fn fold_negation(cx: &mut Context, operation: OperationId, extensions: &mut KnownExtensions) -> bool {
+fn fold_negation(
+    cx: &mut Context,
+    operation: OperationId,
+    extensions: &mut KnownExtensions,
+) -> bool {
     let (negation_opcode, subtract) = match opcode_of(cx, operation) {
         Some(ADD64rr) => (NEG64r, SUB64rr),
         Some(ADD32rr) => (NEG32r, SUB32rr),
         _ => return false,
     };
-    if !cx.value(cx.operation(operation).results()[1]).uses().is_empty() {
+    if !cx
+        .value(cx.operation(operation).results()[1])
+        .uses()
+        .is_empty()
+    {
         return false;
     }
     let block = block_of(cx, operation);
     if let Some(neg) = negation(cx, operand_value(cx, operation, 1), negation_opcode, block) {
         let source = operand_value(cx, neg, 0);
-        debug_assert_eq!(assigned_register(cx, source), assigned_register(cx, cx.operation(neg).results()[0]));
+        debug_assert_eq!(
+            assigned_register(cx, source),
+            assigned_register(cx, cx.operation(neg).results()[0])
+        );
         let minuend = operand_value(cx, operation, 0);
         subtraction(cx, operation, subtract, minuend, source);
         cx.invalidate_operation(neg);
         return true;
     }
-    let Some(neg) = negation(cx, operand_value(cx, operation, 0), negation_opcode, block) else { return false };
+    let Some(neg) = negation(cx, operand_value(cx, operation, 0), negation_opcode, block) else {
+        return false;
+    };
     if opcode_of(cx, operation) != Some(ADD64rr) {
         return false;
     }
-    let Some(copy) = owner_of(cx, operand_value(cx, neg, 0)) else { return false };
+    let Some(copy) = owner_of(cx, operand_value(cx, neg, 0)) else {
+        return false;
+    };
     let copy_opcode = opcode_of(cx, copy);
     if (copy_opcode != Some(MOV64rr) && copy_opcode != Some(MOV32rr))
         || cx.operation(copy).block != Some(block)
@@ -312,7 +393,9 @@ fn fold_negation(cx: &mut Context, operation: OperationId, extensions: &mut Know
         return false;
     }
     let source = operand_value(cx, copy, 0);
-    if copy_opcode == Some(MOV32rr) && !extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64) {
+    if copy_opcode == Some(MOV32rr)
+        && !extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64)
+    {
         return false;
     }
     let register = assigned_register(cx, cx.operation(operation).results()[0]);
@@ -320,7 +403,12 @@ fn fold_negation(cx: &mut Context, operation: OperationId, extensions: &mut Know
         return false;
     }
     let base = operand_value(cx, operation, 1);
-    let move_ = built(MachineBuilder::new(MOV64rr, block).before(operation).reg("src", base).build(cx));
+    let move_ = built(
+        MachineBuilder::new(MOV64rr, block)
+            .before(operation)
+            .reg("src", base)
+            .build(cx),
+    );
     let minuend = move_.result("dst");
     assign(cx, minuend, register);
     subtraction(cx, operation, subtract, minuend, source);
@@ -330,13 +418,18 @@ fn fold_negation(cx: &mut Context, operation: OperationId, extensions: &mut Know
 }
 
 /// `movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes.
-fn match_zero(cx: &mut Context, operation: OperationId, flags: &mut RegisterLivenessQuery) -> Option<Replacement> {
+fn match_zero(
+    cx: &mut Context,
+    operation: OperationId,
+    flags: &mut RegisterLivenessQuery,
+) -> Option<Replacement> {
     if opcode_of(cx, operation) != Some(MOV32ri) || int_property(cx, operation, "src") != Some(0) {
         return None;
     }
     let mut live = flags.live_after(cx, operation);
     if !live.is_empty() {
-        let register = assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
+        let register = assigned_register(cx, cx.operation(operation).results()[0])
+            .expect("an assigned register");
         let block = block_of(cx, operation);
         let end = position(cx, operation);
         // Moving the constant extends its physical-register lifetime. No crossed instruction may
@@ -368,7 +461,11 @@ fn match_zero(cx: &mut Context, operation: OperationId, flags: &mut RegisterLive
             return None;
         }
     }
-    Some(Replacement { opcode: MOV32r0, sources: Vec::new(), immediate: None })
+    Some(Replacement {
+        opcode: MOV32r0,
+        sources: Vec::new(),
+        immediate: None,
+    })
 }
 
 fn and(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
@@ -389,14 +486,22 @@ fn slot_adjustment(cx: &Context, operation: OperationId) -> i64 {
             if results.len() != 3 {
                 return 0;
             }
-            if int_property(cx, operation, "src2") != Some(SLOT_SIZE as i128) || !cx.value(results[1]).uses().is_empty() {
+            if int_property(cx, operation, "src2") != Some(SLOT_SIZE as i128)
+                || !cx.value(results[1]).uses().is_empty()
+            {
                 return 0;
             }
-            if opcode == ADD64ri32 { SLOT_SIZE } else { -SLOT_SIZE }
+            if opcode == ADD64ri32 {
+                SLOT_SIZE
+            } else {
+                -SLOT_SIZE
+            }
         }
         Some(LEA64r) => {
             let address = memory_property(cx, operation, "src").expect("an address");
-            let Some(constant) = &address.address else { return 0 };
+            let Some(constant) = &address.address else {
+                return 0;
+            };
             if results.len() != 2
                 || cx.operation(operation).operands().len() != 2
                 || address.base != 0
@@ -412,13 +517,20 @@ fn slot_adjustment(cx: &Context, operation: OperationId) -> i64 {
         }
         _ => return 0,
     };
-    if assigned_register(cx, results[0]) == Some(R_RSP) && assigned_register(cx, operand_value(cx, operation, 0)) == Some(R_RSP) {
+    if assigned_register(cx, results[0]) == Some(R_RSP)
+        && assigned_register(cx, operand_value(cx, operation, 0)) == Some(R_RSP)
+    {
         return size;
     }
     0
 }
 
-fn replace_adjustment(cx: &mut Context, adjustment: OperationId, stack_pointer: ValueId, state: ValueId) {
+fn replace_adjustment(
+    cx: &mut Context,
+    adjustment: OperationId,
+    stack_pointer: ValueId,
+    state: ValueId,
+) {
     let results = cx.operation(adjustment).results().to_vec();
     cx.replace_uses_with(results[0], Some(stack_pointer));
     cx.replace_uses_with(*results.last().unwrap(), Some(state));
@@ -432,7 +544,14 @@ fn push_slot(cx: &mut Context, function: &MIFunction, sub: OperationId) {
     let state = operand_value(cx, sub, 1);
     let sp = operand_value(cx, sub, 0);
     let arbitrary = arbitrary_value(cx, function, CLS_GR64);
-    let push = built(MachineBuilder::new(PUSH64r, block).before(sub).state(state).reg("rsp", sp).reg("reg", arbitrary).build(cx));
+    let push = built(
+        MachineBuilder::new(PUSH64r, block)
+            .before(sub)
+            .state(state)
+            .reg("rsp", sp)
+            .reg("reg", arbitrary)
+            .build(cx),
+    );
     let (new_sp, new_state) = (push.result("rsp"), push.state().expect("a state result"));
     replace_adjustment(cx, sub, new_sp, new_state);
 }
@@ -440,11 +559,23 @@ fn push_slot(cx: &mut Context, function: &MIFunction, sub: OperationId) {
 /// Release the slot with a pop into a register dead after `add`.
 fn pop_slot(cx: &mut Context, add: OperationId, liveness: &mut RegisterLivenessQuery) {
     let live = liveness.live_after(cx, add);
-    let Some(register) = POP_REGISTERS.iter().copied().find(|r| !r.units().intersects(&live)) else { return };
+    let Some(register) = POP_REGISTERS
+        .iter()
+        .copied()
+        .find(|r| !r.units().intersects(&live))
+    else {
+        return;
+    };
     let block = block_of(cx, add);
     let state = operand_value(cx, add, 1);
     let sp = operand_value(cx, add, 0);
-    let pop = built(MachineBuilder::new(POP64r, block).before(add).state(state).reg("rsp", sp).build(cx));
+    let pop = built(
+        MachineBuilder::new(POP64r, block)
+            .before(add)
+            .state(state)
+            .reg("rsp", sp)
+            .build(cx),
+    );
     let value = pop.result("reg");
     assign(cx, value, Some(register));
     let (new_sp, new_state) = (pop.result("rsp"), pop.state().expect("a state result"));
@@ -453,12 +584,16 @@ fn pop_slot(cx: &mut Context, add: OperationId, liveness: &mut RegisterLivenessQ
 
 /// Put an already local, dying MOVABS in RAX instead of copying x there.
 fn place_multiply_constant(cx: &mut Context, operation: OperationId) {
-    if !matches!(opcode_of(cx, operation), Some(IMUL64r | MUL64r)) || cx.operation(operation).operands().len() != 2 {
+    if !matches!(opcode_of(cx, operation), Some(IMUL64r | MUL64r))
+        || cx.operation(operation).operands().len() != 2
+    {
         return;
     }
     let copied = operand_value(cx, operation, 0);
     let constant = operand_value(cx, operation, 1);
-    let (Some(move_), Some(immediate)) = (owner_of(cx, copied), owner_of(cx, constant)) else { return };
+    let (Some(move_), Some(immediate)) = (owner_of(cx, copied), owner_of(cx, constant)) else {
+        return;
+    };
     let block = block_of(cx, operation);
     if opcode_of(cx, move_) != Some(MOV64rr)
         || cx.operation(move_).operands().len() != 1
@@ -481,7 +616,10 @@ fn place_multiply_constant(cx: &mut Context, operation: OperationId) {
     let end = position(cx, operation);
     let start = end.saturating_sub(8);
     let window: Vec<OperationId> = cx.block(block).operations()[start..end].to_vec();
-    let (Some(move_at), Some(immediate_at)) = (window.iter().position(|&o| o == move_), window.iter().position(|&o| o == immediate)) else {
+    let (Some(move_at), Some(immediate_at)) = (
+        window.iter().position(|&o| o == move_),
+        window.iter().position(|&o| o == immediate),
+    ) else {
         return;
     };
     if immediate_at < move_at {
@@ -514,7 +652,8 @@ fn is_vector_zero(opcode: Opcode) -> bool {
 /// there rather than inferring their incoming values. A unique-predecessor walk cannot cross a
 /// join or a loop's entry.
 fn previous_vector_zero(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
-    let register = assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
+    let register =
+        assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
     let opcode = opcode_of(cx, operation);
     let mut block = block_of(cx, operation);
     let mut end = position(cx, operation);
@@ -564,12 +703,16 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
     if !(2..=8).contains(&cx.value(result).uses().len()) {
         return false;
     }
-    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    let address = memory_property(cx, operation, "src")
+        .expect("an address")
+        .clone();
     if address.base < 0 || address.index < 0 || address.segment.is_some() {
         return false;
     }
     if let Some(constant) = &address.address
-        && (constant.offset != 0 || constant.target != AddressTarget::None || constant.relocation != Relocation::Absolute)
+        && (constant.offset != 0
+            || constant.target != AddressTarget::None
+            || constant.relocation != Relocation::Absolute)
     {
         return false;
     }
@@ -581,7 +724,9 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
     let mut users: Vec<(OperationId, usize, crate::x86::operands::AddressProps)> = Vec::new();
     let uses = cx.value(result).uses().to_vec();
     for &use_ in &uses {
-        let OperandOwner::Operation(user) = cx.operand(use_).owner else { return false };
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            return false;
+        };
         if cx.operation(user).block != Some(block) {
             return false;
         }
@@ -612,7 +757,11 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
         }
         let number = cx.operand(use_).number as i32;
         let layout = user_opcode.expect("an x86 instruction").info().properties();
-        let machine = &cx.operation(user).properties::<OperationProperties>().expect("MIR properties").machine;
+        let machine = &cx
+            .operation(user)
+            .properties::<OperationProperties>()
+            .expect("MIR properties")
+            .machine;
         let mut found = None;
         for (field, _) in layout.iter().enumerate() {
             if let Some(PropValue::Mem(memory)) = machine.get(field)
@@ -624,7 +773,9 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
                 break;
             }
         }
-        let Some((field, memory)) = found else { return false };
+        let Some((field, memory)) = found else {
+            return false;
+        };
         users.push((user, field, memory));
     }
     let mut remaining: Vec<OperationId> = users.iter().map(|(u, _, _)| *u).collect();
@@ -647,10 +798,17 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
     for (user, field, mut memory) in users {
         let operand = cx.operation(user).operands()[memory.base as usize];
         cx.set_operand(operand, Some(base));
-        let added = add_mi_operand(cx, user, Some(index), Some(Type::Class(ClassConstraint::new(CLS_GR64))));
+        let added = add_mi_operand(
+            cx,
+            user,
+            Some(index),
+            Some(Type::Class(ClassConstraint::new(CLS_GR64))),
+        );
         memory.index = cx.operand(added).number as i32;
         memory.scale = address.scale;
-        cx.properties_mut::<OperationProperties>(user).expect("MIR properties").machine[field] = PropValue::Mem(memory);
+        cx.properties_mut::<OperationProperties>(user)
+            .expect("MIR properties")
+            .machine[field] = PropValue::Mem(memory);
     }
     cx.invalidate_operation(operation);
     true
@@ -668,7 +826,8 @@ fn identity_copy(cx: &Context, operation: OperationId, extensions: &mut KnownExt
         return false; // Keep explicit frame/state dependencies on a copy.
     }
     let source = operand_value(cx, operation, 0);
-    if assigned_register(cx, cx.operation(operation).results()[0]) != assigned_register(cx, source) {
+    if assigned_register(cx, cx.operation(operation).results()[0]) != assigned_register(cx, source)
+    {
         return false;
     }
     if opcode == Some(MOV64rr) {
@@ -685,7 +844,9 @@ fn copy_lea(cx: &mut Context, operation: OperationId) -> OperationId {
     if opcode_of(cx, operation) != Some(LEA64r) || cx.operation(operation).results().len() != 1 {
         return operation;
     }
-    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    let address = memory_property(cx, operation, "src")
+        .expect("an address")
+        .clone();
     if address.base < 0 || address.index != -1 || address.segment.is_some() {
         return operation;
     }
@@ -693,13 +854,17 @@ fn copy_lea(cx: &mut Context, operation: OperationId) -> OperationId {
         return operation;
     }
     if let Some(constant) = &address.address
-        && (constant.offset != 0 || constant.target != AddressTarget::None || constant.relocation != Relocation::Absolute)
+        && (constant.offset != 0
+            || constant.target != AddressTarget::None
+            || constant.relocation != Relocation::Absolute)
     {
         return operation;
     }
     let block = block_of(cx, operation);
     let base = operand_value(cx, operation, address.base as usize);
-    let mut builder = MachineBuilder::new(MOV64rr, block).before(operation).reg("src", base);
+    let mut builder = MachineBuilder::new(MOV64rr, block)
+        .before(operation)
+        .reg("src", base);
     for index in 0..cx.operation(operation).operands().len() {
         if index != address.base as usize {
             builder = builder.extra_operand(Type::State, operand_value(cx, operation, index));
@@ -716,8 +881,15 @@ fn copy_lea(cx: &mut Context, operation: OperationId) -> OperationId {
 }
 
 /// Simplify allocated arithmetic, preserving dependencies and assignments.
-pub fn x86_late_combine(cx: &mut Context, function: &mut MIFunction, policy: &X86Policy) -> Result<(), String> {
-    let use_inc_dec = policy.optimize_for_size || !policy.features.contains(crate::x86::gen_tables::features::TuningSlowIncDec);
+pub fn x86_late_combine(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    policy: &X86Policy,
+) -> Result<(), String> {
+    let use_inc_dec = policy.optimize_for_size
+        || !policy
+            .features
+            .contains(crate::x86::gen_tables::features::TuningSlowIncDec);
     fixup_setcc(cx, function);
     reuse_surviving_comparisons(cx, function);
     let blocks = function.blocks(cx).to_vec();
@@ -758,7 +930,8 @@ pub fn x86_late_combine(cx: &mut Context, function: &mut MIFunction, policy: &X8
                     push_slot(cx, function, operation);
                     continue;
                 }
-                let liveness = pop_liveness.get_or_insert_with(|| RegisterLivenessQuery::new(POP_REGISTERS));
+                let liveness =
+                    pop_liveness.get_or_insert_with(|| RegisterLivenessQuery::new(POP_REGISTERS));
                 pop_slot(cx, operation, liveness);
                 continue;
             }

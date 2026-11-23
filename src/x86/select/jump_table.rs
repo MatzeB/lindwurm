@@ -10,9 +10,19 @@ use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation
 
 impl Selector<'_> {
     pub(super) fn select_jump_table(&mut self, dispatch: OperationId) -> Result<Selected> {
-        let source = self.cx.operation(dispatch).block.expect("a placed dispatch");
+        let source = self
+            .cx
+            .operation(dispatch)
+            .block
+            .expect("a placed dispatch");
         let block = self.block(source);
-        let entries = self.cx.block(source).properties.jump_table.clone().ok_or("a dispatch without its table")?;
+        let entries = self
+            .cx
+            .block(source)
+            .properties
+            .jump_table
+            .clone()
+            .ok_or("a dispatch without its table")?;
         // Source and selected graphs stay independently mutable. The table is numbered by the
         // order of its block once the function is complete (`number_jump_tables`); its block
         // stands for it until then.
@@ -22,16 +32,33 @@ impl Selector<'_> {
             relocation: Relocation::RipRel,
             target: AddressTarget::JumpTable(block.index()),
         };
-        let base = self.build(MachineBuilder::new(LEA64r, block).address("src", Address::constant(address)))?.result("dst");
+        let base = self
+            .build(MachineBuilder::new(LEA64r, block).address("src", Address::constant(address)))?
+            .result("dst");
         let index = matchers::data_inputs(self.cx, dispatch)[0];
-        let index = self.select_value_now(index)?.ok_or("cannot select the dispatch index")?;
-        let table_address = Address { base: Some(Input::Now(base)), index: Some(Input::Now(index)), scale: 2, ..Address::default() };
-        let load = self.build(MachineBuilder::new(MOVSX64rm32, block).state(Input::Empty).address("src", table_address))?;
+        let index = self
+            .select_value_now(index)?
+            .ok_or("cannot select the dispatch index")?;
+        let table_address = Address {
+            base: Some(Input::Now(base)),
+            index: Some(Input::Now(index)),
+            scale: 2,
+            ..Address::default()
+        };
+        let load = self.build(
+            MachineBuilder::new(MOVSX64rm32, block)
+                .state(Input::Empty)
+                .address("src", table_address),
+        )?;
         self.set_or_enqueue_block_end(load.empty[0], source)?;
         let state = load.state().expect("a load's state");
         let offset = load.result("dst");
         let target = self
-            .build(MachineBuilder::new(ADD64rr, block).reg("src1", Input::Now(base)).reg("src2", Input::Now(offset)))?
+            .build(
+                MachineBuilder::new(ADD64rr, block)
+                    .reg("src1", Input::Now(base))
+                    .reg("src2", Input::Now(offset)),
+            )?
             .result("dst");
         let probabilities = self
             .cx
@@ -95,14 +122,22 @@ impl Selector<'_> {
         }
         for block in blocks {
             for operation in self.cx.block(block).operations().to_vec() {
-                let Some(properties) = self.cx.properties_mut::<crate::mir::OperationProperties>(operation) else { continue };
+                let Some(properties) = self
+                    .cx
+                    .properties_mut::<crate::mir::OperationProperties>(operation)
+                else {
+                    continue;
+                };
                 for value in &mut properties.machine {
                     let constant = match value {
                         PropValue::Mem(address) => address.address.as_mut(),
                         PropValue::Address(constant) => Some(constant),
                         _ => None,
                     };
-                    if let Some(ConstantAddress { target: AddressTarget::JumpTable(table), .. }) = constant
+                    if let Some(ConstantAddress {
+                        target: AddressTarget::JumpTable(table),
+                        ..
+                    }) = constant
                         && let Some(&number) = numbering.get(table)
                     {
                         *table = number;

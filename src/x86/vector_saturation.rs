@@ -18,10 +18,18 @@ type Cx<'a, 'b> = &'a mut RewriteContext<'b, ()>;
 
 /// The orders of `a` and `b` in a compare that holds where `a - b` does not wrap below zero, and
 /// where it does; each with whether it compares `b` with `a`.
-const NO_BORROW: [(Predicate, bool); 4] =
-    [(Predicate::Ugt, false), (Predicate::Uge, false), (Predicate::Ult, true), (Predicate::Ule, true)];
-const BORROW: [(Predicate, bool); 4] =
-    [(Predicate::Ult, false), (Predicate::Ule, false), (Predicate::Ugt, true), (Predicate::Uge, true)];
+const NO_BORROW: [(Predicate, bool); 4] = [
+    (Predicate::Ugt, false),
+    (Predicate::Uge, false),
+    (Predicate::Ult, true),
+    (Predicate::Ule, true),
+];
+const BORROW: [(Predicate, bool); 4] = [
+    (Predicate::Ult, false),
+    (Predicate::Ule, false),
+    (Predicate::Ugt, true),
+    (Predicate::Uge, true),
+];
 
 fn vector(ty: &LlvmType) -> Option<(u64, u32)> {
     match ty {
@@ -63,30 +71,61 @@ fn splat(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
     Arg::Const(Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))))
 }
 
-fn call(cx: Cx<'_, '_>, anchor: OperationId, stem: &str, ty: &LlvmType, arguments: Vec<Arg>) -> OperationId {
+fn call(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    stem: &str,
+    ty: &LlvmType,
+    arguments: Vec<Arg>,
+) -> OperationId {
     builtin(cx, anchor, &intrinsic_name(stem, ty), ty, arguments)
 }
 
-fn operation_of(cx: &RewriteContext<'_, ()>, value: ValueId, names: &[GenericOp]) -> Option<OperationId> {
+fn operation_of(
+    cx: &RewriteContext<'_, ()>,
+    value: ValueId,
+    names: &[GenericOp],
+) -> Option<OperationId> {
     let op = matchers::defining_op(cx.context, value)?;
-    names.iter().any(|n| n.id() == cx.context.opcode(op)).then_some(op)
+    names
+        .iter()
+        .any(|n| n.id() == cx.context.opcode(op))
+        .then_some(op)
 }
 
-fn compare_of(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<(Predicate, ValueId, ValueId)> {
+fn compare_of(
+    cx: &RewriteContext<'_, ()>,
+    value: ValueId,
+) -> Option<(Predicate, ValueId, ValueId)> {
     let compare = operation_of(cx, value, &[GenericOp::Icmp])?;
     let inputs = matchers::data_inputs(cx.context, compare);
-    let GenericProps::Compare(record) = matchers::generic(cx.context, compare) else { return None };
+    let GenericProps::Compare(record) = matchers::generic(cx.context, compare) else {
+        return None;
+    };
     Some((record.pred, inputs[0], inputs[1]))
 }
 
-fn is_compare(cx: &RewriteContext<'_, ()>, value: ValueId, a: ValueId, b: ValueId, forms: &[(Predicate, bool)]) -> bool {
-    let Some((predicate, lhs, rhs)) = compare_of(cx, value) else { return false };
-    forms.iter().any(|&(form, swapped)| predicate == form && (lhs, rhs) == if swapped { (b, a) } else { (a, b) })
+fn is_compare(
+    cx: &RewriteContext<'_, ()>,
+    value: ValueId,
+    a: ValueId,
+    b: ValueId,
+    forms: &[(Predicate, bool)],
+) -> bool {
+    let Some((predicate, lhs, rhs)) = compare_of(cx, value) else {
+        return false;
+    };
+    forms.iter().any(|&(form, swapped)| {
+        predicate == form && (lhs, rhs) == if swapped { (b, a) } else { (a, b) }
+    })
 }
 
 /// The kind and operands of the saturating operation a select computes: `a >u b ? a - b : 0` and
 /// the like is `usub.sat(a, b)`, `a >u a + b ? -1 : a + b` is `uadd.sat(a, b)`.
-fn saturating_select(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<(&'static str, ValueId, ValueId)> {
+fn saturating_select(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> Option<(&'static str, ValueId, ValueId)> {
     let inputs = matchers::data_inputs(cx.context, operation);
     let (condition, yes, no) = (inputs[0], inputs[1], inputs[2]);
     for (difference, zero, forms) in [(yes, no, &NO_BORROW), (no, yes, &BORROW)] {
@@ -100,11 +139,15 @@ fn saturating_select(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Opt
         }
     }
     for (ones, total, wrapped) in [(yes, no, true), (no, yes, false)] {
-        let Some(add) = operation_of(cx, total, &[GenericOp::Add]) else { continue };
+        let Some(add) = operation_of(cx, total, &[GenericOp::Add]) else {
+            continue;
+        };
         if lane_constant(cx, ones) != Some(BigInt::from(-1)) {
             continue;
         }
-        let Some((predicate, lhs, rhs)) = compare_of(cx, condition) else { continue };
+        let Some((predicate, lhs, rhs)) = compare_of(cx, condition) else {
+            continue;
+        };
         let operands = matchers::data_inputs(cx.context, add);
         let (a, b) = (operands[0], operands[1]);
         // The sum wrapped where it is below either operand.
@@ -120,7 +163,10 @@ fn saturating_select(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Opt
 }
 
 /// `umax(a, b) - b` and `a - umin(a, b)`, `usub.sat(a, b)`.
-fn saturating_difference(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<(&'static str, ValueId, ValueId)> {
+fn saturating_difference(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> Option<(&'static str, ValueId, ValueId)> {
     let inputs = matchers::data_inputs(cx.context, operation);
     let (lhs, rhs) = (inputs[0], inputs[1]);
     let ty = cx.value_type(cx.result(operation));
@@ -164,12 +210,24 @@ fn form(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization) 
     if vector(&ty).is_none() {
         return false;
     }
-    let found = if is_select { saturating_select(cx, operation) } else { saturating_difference(cx, operation) };
-    let Some((kind, a, b)) = found else { return false };
+    let found = if is_select {
+        saturating_select(cx, operation)
+    } else {
+        saturating_difference(cx, operation)
+    };
+    let Some((kind, a, b)) = found else {
+        return false;
+    };
     if !policy.native_saturation(kind, &ty) {
         return false;
     }
-    let replacement = call(cx, operation, &format!("{kind}.sat"), &ty, vec![Arg::Value(a), Arg::Value(b)]);
+    let replacement = call(
+        cx,
+        operation,
+        &format!("{kind}.sat"),
+        &ty,
+        vec![Arg::Value(a), Arg::Value(b)],
+    );
     replace_pure(cx.context, operation, &Arg::Op(replacement));
     true
 }
@@ -189,7 +247,12 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
             _ => None,
         })
         .collect();
-    if users.is_empty() || users.len() != uses.len() || users.iter().any(|&u| cx.context.opcode(u) != GenericOp::Trunc.id()) {
+    if users.is_empty()
+        || users.len() != uses.len()
+        || users
+            .iter()
+            .any(|&u| cx.context.opcode(u) != GenericOp::Trunc.id())
+    {
         return false;
     }
     let ty = cx.value_type(cx.result(users[0]));
@@ -199,28 +262,54 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
     }
     let arguments = cx.call_arguments(operation);
     let (x, y) = (arguments[0], arguments[1]);
-    let Some(extension) = operation_of(cx, x, &[GenericOp::Zext]) else { return false };
+    let Some(extension) = operation_of(cx, x, &[GenericOp::Zext]) else {
+        return false;
+    };
     let narrow_value = matchers::data_inputs(cx.context, extension)[0];
-    if cx.value_type(narrow_value) != ty || !policy.native_saturation("usub", &ty) || policy.native_saturation("usub", &wide) {
+    if cx.value_type(narrow_value) != ty
+        || !policy.native_saturation("usub", &ty)
+        || policy.native_saturation("usub", &wide)
+    {
         return false;
     }
     let (_, bits) = vector(&ty).unwrap();
     let limit = (BigInt::from(1) << bits) - 1;
     let source = operation_of(cx, y, &[GenericOp::Zext]);
     let constant = lane_constant(cx, y);
-    let bound: Arg = if let Some(source) = source.filter(|&s| cx.value_type(matchers::data_inputs(cx.context, s)[0]) == ty) {
+    let bound: Arg = if let Some(source) =
+        source.filter(|&s| cx.value_type(matchers::data_inputs(cx.context, s)[0]) == ty)
+    {
         Arg::Value(matchers::data_inputs(cx.context, source)[0])
     } else if let Some(constant) = constant {
         let (_, wide_bits) = vector(&wide).unwrap();
         let masked: BigInt = constant & ((BigInt::from(1) << wide_bits) - 1);
         splat(&ty, masked.min(limit))
     } else {
-        let clamped = call(cx, operation, "umin", &wide, vec![Arg::Value(y), splat(&wide, limit)]);
-        Arg::Op(eb(cx, operation, GenericOp::Trunc, &ty, vec![Arg::Op(clamped)], Fields::new()))
+        let clamped = call(
+            cx,
+            operation,
+            "umin",
+            &wide,
+            vec![Arg::Value(y), splat(&wide, limit)],
+        );
+        Arg::Op(eb(
+            cx,
+            operation,
+            GenericOp::Trunc,
+            &ty,
+            vec![Arg::Op(clamped)],
+            Fields::new(),
+        ))
     };
     let mut narrowed = None;
     for user in users {
-        let made = call(cx, user, "usub.sat", &ty, vec![Arg::Value(narrow_value), bound.clone()]);
+        let made = call(
+            cx,
+            user,
+            "usub.sat",
+            &ty,
+            vec![Arg::Value(narrow_value), bound.clone()],
+        );
         replace_pure(cx.context, user, &Arg::Op(made));
         narrowed = Some(made);
     }
@@ -248,16 +337,31 @@ fn frozen_or_constant(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, ty: &
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
         return Arg::Value(value);
     }
-    Arg::Op(eb(cx, anchor, GenericOp::Freeze, ty, vec![Arg::Value(value)], Fields::new()))
+    Arg::Op(eb(
+        cx,
+        anchor,
+        GenericOp::Freeze,
+        ty,
+        vec![Arg::Value(value)],
+        Fields::new(),
+    ))
 }
 
 /// A saturating sum or difference of vectors without an instruction of its own in other vector
 /// operations, as LLVM's `expandAddSubSat()`. Non-constant operands are frozen.
-pub fn expand_saturating_arithmetic(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization) -> OperationId {
+pub fn expand_saturating_arithmetic(
+    cx: Cx<'_, '_>,
+    operation: OperationId,
+    policy: &X86VectorLegalization,
+) -> OperationId {
     let kind = saturating_kind(cx, operation).expect("a saturating call");
     let ty = cx.value_type(cx.result(operation));
     let (count, bits) = vector(&ty).unwrap();
-    let mask = LlvmType::Vector { count, scalable: false, element: Box::new(LlvmType::Integer(1)) };
+    let mask = LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(1)),
+    };
     let arguments = cx.call_arguments(operation);
     let a = frozen_or_constant(cx, operation, arguments[0], &ty);
     let b = frozen_or_constant(cx, operation, arguments[1], &ty);
@@ -265,11 +369,39 @@ pub fn expand_saturating_arithmetic(cx: Cx<'_, '_>, operation: OperationId, poli
     if kind == "usub" {
         if policy.native_minmax("umax", &ty) {
             let maximum = call(cx, operation, "umax", &ty, vec![a, b.clone()]);
-            return eb(cx, operation, GenericOp::Sub, &ty, vec![Arg::Op(maximum), b], fields());
+            return eb(
+                cx,
+                operation,
+                GenericOp::Sub,
+                &ty,
+                vec![Arg::Op(maximum), b],
+                fields(),
+            );
         }
-        let difference = eb(cx, operation, GenericOp::Sub, &ty, vec![a.clone(), b.clone()], fields());
-        let borrow = eb(cx, operation, GenericOp::Icmp, &mask, vec![a, b], fields().pred(Predicate::Ugt));
-        return eb(cx, operation, GenericOp::Select, &ty, vec![Arg::Op(borrow), Arg::Op(difference), splat(&ty, 0)], fields());
+        let difference = eb(
+            cx,
+            operation,
+            GenericOp::Sub,
+            &ty,
+            vec![a.clone(), b.clone()],
+            fields(),
+        );
+        let borrow = eb(
+            cx,
+            operation,
+            GenericOp::Icmp,
+            &mask,
+            vec![a, b],
+            fields().pred(Predicate::Ugt),
+        );
+        return eb(
+            cx,
+            operation,
+            GenericOp::Select,
+            &ty,
+            vec![Arg::Op(borrow), Arg::Op(difference), splat(&ty, 0)],
+            fields(),
+        );
     }
     if kind == "uadd" {
         if policy.native_minmax("umin", &ty) {
@@ -280,18 +412,67 @@ pub fn expand_saturating_arithmetic(cx: Cx<'_, '_>, operation: OperationId, poli
             let constant = b_value.and_then(|v| lane_constant(cx, v));
             let inverse = match constant {
                 Some(c) => splat(&ty, !c),
-                None => Arg::Op(eb(cx, operation, GenericOp::Xor, &ty, vec![b.clone(), splat(&ty, -1)], fields())),
+                None => Arg::Op(eb(
+                    cx,
+                    operation,
+                    GenericOp::Xor,
+                    &ty,
+                    vec![b.clone(), splat(&ty, -1)],
+                    fields(),
+                )),
             };
             let minimum = call(cx, operation, "umin", &ty, vec![a, inverse]);
-            return eb(cx, operation, GenericOp::Add, &ty, vec![Arg::Op(minimum), b], fields());
+            return eb(
+                cx,
+                operation,
+                GenericOp::Add,
+                &ty,
+                vec![Arg::Op(minimum), b],
+                fields(),
+            );
         }
-        let total = eb(cx, operation, GenericOp::Add, &ty, vec![a.clone(), b], fields());
-        let carry = eb(cx, operation, GenericOp::Icmp, &mask, vec![a, Arg::Op(total)], fields().pred(Predicate::Ugt));
-        return eb(cx, operation, GenericOp::Select, &ty, vec![Arg::Op(carry), splat(&ty, -1), Arg::Op(total)], fields());
+        let total = eb(
+            cx,
+            operation,
+            GenericOp::Add,
+            &ty,
+            vec![a.clone(), b],
+            fields(),
+        );
+        let carry = eb(
+            cx,
+            operation,
+            GenericOp::Icmp,
+            &mask,
+            vec![a, Arg::Op(total)],
+            fields().pred(Predicate::Ugt),
+        );
+        return eb(
+            cx,
+            operation,
+            GenericOp::Select,
+            &ty,
+            vec![Arg::Op(carry), splat(&ty, -1), Arg::Op(total)],
+            fields(),
+        );
     }
     let add = kind == "sadd";
-    let result = eb(cx, operation, if add { GenericOp::Add } else { GenericOp::Sub }, &ty, vec![a.clone(), b.clone()], fields());
-    let below = eb(cx, operation, GenericOp::Icmp, &mask, vec![Arg::Op(result), a], fields().pred(Predicate::Slt));
+    let result = eb(
+        cx,
+        operation,
+        if add { GenericOp::Add } else { GenericOp::Sub },
+        &ty,
+        vec![a.clone(), b.clone()],
+        fields(),
+    );
+    let below = eb(
+        cx,
+        operation,
+        GenericOp::Icmp,
+        &mask,
+        vec![Arg::Op(result), a],
+        fields().pred(Predicate::Slt),
+    );
     let side = eb(
         cx,
         operation,
@@ -300,8 +481,36 @@ pub fn expand_saturating_arithmetic(cx: Cx<'_, '_>, operation: OperationId, poli
         vec![b, splat(&ty, 0)],
         fields().pred(if add { Predicate::Slt } else { Predicate::Sgt }),
     );
-    let overflow = eb(cx, operation, GenericOp::Xor, &mask, vec![Arg::Op(below), Arg::Op(side)], fields());
-    let sign = eb(cx, operation, GenericOp::Ashr, &ty, vec![Arg::Op(result), splat(&ty, bits - 1)], fields());
-    let bound = eb(cx, operation, GenericOp::Xor, &ty, vec![Arg::Op(sign), splat(&ty, BigInt::from(1) << (bits - 1))], fields());
-    eb(cx, operation, GenericOp::Select, &ty, vec![Arg::Op(overflow), Arg::Op(bound), Arg::Op(result)], fields())
+    let overflow = eb(
+        cx,
+        operation,
+        GenericOp::Xor,
+        &mask,
+        vec![Arg::Op(below), Arg::Op(side)],
+        fields(),
+    );
+    let sign = eb(
+        cx,
+        operation,
+        GenericOp::Ashr,
+        &ty,
+        vec![Arg::Op(result), splat(&ty, bits - 1)],
+        fields(),
+    );
+    let bound = eb(
+        cx,
+        operation,
+        GenericOp::Xor,
+        &ty,
+        vec![Arg::Op(sign), splat(&ty, BigInt::from(1) << (bits - 1))],
+        fields(),
+    );
+    eb(
+        cx,
+        operation,
+        GenericOp::Select,
+        &ty,
+        vec![Arg::Op(overflow), Arg::Op(bound), Arg::Op(result)],
+        fields(),
+    )
 }

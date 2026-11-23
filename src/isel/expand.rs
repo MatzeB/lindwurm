@@ -14,7 +14,12 @@ use num_bigint::BigInt;
 
 type R<T> = Result<T, String>;
 
-const SATURATING: [&str; 4] = ["llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat"];
+const SATURATING: [&str; 4] = [
+    "llvm.uadd.sat",
+    "llvm.usub.sat",
+    "llvm.sadd.sat",
+    "llvm.ssub.sat",
+];
 
 fn i1() -> LlvmType {
     LlvmType::Integer(1)
@@ -45,7 +50,14 @@ fn int(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
     Arg::Const(Const::Int(ty.clone(), value.into()))
 }
 
-fn simple<X>(cx: &mut RewriteContext<'_, X>, a: OperationId, op: GenericOp, ty: &LlvmType, x: impl Into<Arg>, y: impl Into<Arg>) -> R<ValueId> {
+fn simple<X>(
+    cx: &mut RewriteContext<'_, X>,
+    a: OperationId,
+    op: GenericOp,
+    ty: &LlvmType,
+    x: impl Into<Arg>,
+    y: impl Into<Arg>,
+) -> R<ValueId> {
     eb(cx, a, op, ty, vec![x.into(), y.into()], Fields::new())
 }
 
@@ -56,7 +68,14 @@ fn compare<X>(
     x: impl Into<Arg>,
     y: impl Into<Arg>,
 ) -> R<ValueId> {
-    eb(cx, a, GenericOp::Icmp, &i1(), vec![x.into(), y.into()], Fields::new().pred(predicate))
+    eb(
+        cx,
+        a,
+        GenericOp::Icmp,
+        &i1(),
+        vec![x.into(), y.into()],
+        Fields::new().pred(predicate),
+    )
 }
 
 /// The return type, argument values and variadic flag of a builtin call.
@@ -72,13 +91,18 @@ fn call_info<X>(cx: &RewriteContext<'_, X>, value: OperationId) -> Option<CallIn
     let Type::Llvm(text) = view.function_type else {
         return None;
     };
-    let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+    let LlvmType::Function {
+        result, variadic, ..
+    } = LlvmType::from_mir_text(text)
+    else {
         return None;
     };
     Some(CallInfo {
         result: *result,
         variadic,
-        name: matchers::builtin_record(cx.context, value)?.callee_name.clone(),
+        name: matchers::builtin_record(cx.context, value)?
+            .callee_name
+            .clone(),
         arguments: cx.call_arguments(value),
     })
 }
@@ -93,7 +117,10 @@ fn int_bits(ty: &LlvmType) -> Option<u32> {
 /// Reverse an odd-width scalar through the next supported byte width. Zero-extension puts the
 /// input in the low bits. Reversal moves it to the high bits, so shift right by the added width
 /// before truncation. Keep the widened intrinsic intact for target-specific bitreverse selection.
-pub fn expand_odd_bitreverse<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_odd_bitreverse<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
@@ -112,7 +139,14 @@ pub fn expand_odd_bitreverse<X>(cx: &mut RewriteContext<'_, X>, value: Operation
     }
     let width = [8u32, 16, 32, 64].into_iter().find(|&w| w >= bits).unwrap();
     let wide = LlvmType::Integer(width);
-    let operand = eb(cx, value, GenericOp::Zext, &wide, vec![Arg::Value(info.arguments[0])], Fields::new())?;
+    let operand = eb(
+        cx,
+        value,
+        GenericOp::Zext,
+        &wide,
+        vec![Arg::Value(info.arguments[0])],
+        Fields::new(),
+    )?;
     let signature = LlvmType::Function {
         result: Box::new(wide.clone()),
         parameters: vec![wide.clone()],
@@ -126,21 +160,60 @@ pub fn expand_odd_bitreverse<X>(cx: &mut RewriteContext<'_, X>, value: Operation
         value,
         GenericOp::Call,
         &wide,
-        vec![Arg::Const(Const::Global(pointer, callee_name)), Arg::Value(operand)],
-        Fields::new().function_type(&signature).num_arguments(1).argument_attributes(vec![vec![]]),
+        vec![
+            Arg::Const(Const::Global(pointer, callee_name)),
+            Arg::Value(operand),
+        ],
+        Fields::new()
+            .function_type(&signature)
+            .num_arguments(1)
+            .argument_attributes(vec![vec![]]),
     )?;
-    let shifted = simple(cx, value, GenericOp::Lshr, &wide, reversed, int(&wide, width - bits))?;
-    Ok(Some(eb(cx, value, GenericOp::Trunc, &info.result, vec![Arg::Value(shifted)], Fields::new())?))
+    let shifted = simple(
+        cx,
+        value,
+        GenericOp::Lshr,
+        &wide,
+        reversed,
+        int(&wide, width - bits),
+    )?;
+    Ok(Some(eb(
+        cx,
+        value,
+        GenericOp::Trunc,
+        &info.result,
+        vec![Arg::Value(shifted)],
+        Fields::new(),
+    )?))
 }
 
-fn population_count<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, operand: ValueId, bits: u32) -> R<ValueId> {
+fn population_count<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    operand: ValueId,
+    bits: u32,
+) -> R<ValueId> {
     let ty = LlvmType::Integer(bits);
     let width = [8u32, 16, 32, 64].into_iter().find(|&w| w >= bits).unwrap();
     if width != bits {
         let wide = LlvmType::Integer(width);
-        let widened = eb(cx, anchor, GenericOp::Zext, &wide, vec![Arg::Value(operand)], Fields::new())?;
+        let widened = eb(
+            cx,
+            anchor,
+            GenericOp::Zext,
+            &wide,
+            vec![Arg::Value(operand)],
+            Fields::new(),
+        )?;
         let counted = population_count(cx, anchor, widened, width)?;
-        return eb(cx, anchor, GenericOp::Trunc, &ty, vec![Arg::Value(counted)], Fields::new());
+        return eb(
+            cx,
+            anchor,
+            GenericOp::Trunc,
+            &ty,
+            vec![Arg::Value(counted)],
+            Fields::new(),
+        );
     }
     let mut result = operand;
     let mut shift = 1u32;
@@ -152,7 +225,14 @@ fn population_count<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, oper
             i += 2 * shift;
         }
         let upper = simple(cx, anchor, GenericOp::Lshr, &ty, result, int(&ty, shift))?;
-        let lower = simple(cx, anchor, GenericOp::And, &ty, result, int(&ty, mask.clone()))?;
+        let lower = simple(
+            cx,
+            anchor,
+            GenericOp::And,
+            &ty,
+            result,
+            int(&ty, mask.clone()),
+        )?;
         let upper = simple(cx, anchor, GenericOp::And, &ty, upper, int(&ty, mask))?;
         result = simple(cx, anchor, GenericOp::Add, &ty, lower, upper)?;
         shift *= 2;
@@ -171,7 +251,14 @@ fn select_of<X>(
     ty: &LlvmType,
 ) -> R<ValueId> {
     let condition = compare(cx, anchor, predicate, lhs, rhs)?;
-    eb(cx, anchor, GenericOp::Select, ty, vec![Arg::Value(condition), chosen, other], Fields::new())
+    eb(
+        cx,
+        anchor,
+        GenericOp::Select,
+        ty,
+        vec![Arg::Value(condition), chosen, other],
+        Fields::new(),
+    )
 }
 
 fn saturating<X>(
@@ -185,15 +272,37 @@ fn saturating<X>(
 ) -> R<ValueId> {
     let signed = stem.starts_with("llvm.s");
     let adding = stem.ends_with("add.sat");
-    let arithmetic = if adding { GenericOp::Add } else { GenericOp::Sub };
+    let arithmetic = if adding {
+        GenericOp::Add
+    } else {
+        GenericOp::Sub
+    };
     let result = simple(cx, anchor, arithmetic, ty, lhs, rhs)?;
     if !signed {
         // The sum wrapped if it is below an operand, the difference if the subtrahend exceeds
         // the minuend.
         return if adding {
-            select_of(cx, anchor, Predicate::Ult, result.into(), lhs.into(), int(ty, -1), result.into(), ty)
+            select_of(
+                cx,
+                anchor,
+                Predicate::Ult,
+                result.into(),
+                lhs.into(),
+                int(ty, -1),
+                result.into(),
+                ty,
+            )
         } else {
-            select_of(cx, anchor, Predicate::Ult, lhs.into(), rhs.into(), int(ty, 0), result.into(), ty)
+            select_of(
+                cx,
+                anchor,
+                Predicate::Ult,
+                lhs.into(),
+                rhs.into(),
+                int(ty, 0),
+                result.into(),
+                ty,
+            )
         };
     }
     // Overflow if the operands' signs agree (for a sum) or differ (for a difference) and the
@@ -207,8 +316,24 @@ fn saturating<X>(
     let overflow = simple(cx, anchor, GenericOp::And, ty, flipped, other)?;
     // The bound on the first operand's side: its sign smeared, the largest value flipped by it.
     let sign = simple(cx, anchor, GenericOp::Ashr, ty, lhs, int(ty, bits - 1))?;
-    let bound = simple(cx, anchor, GenericOp::Xor, ty, sign, int(ty, (BigInt::from(1) << (bits - 1)) - 1))?;
-    select_of(cx, anchor, Predicate::Slt, overflow.into(), int(ty, 0), bound.into(), result.into(), ty)
+    let bound = simple(
+        cx,
+        anchor,
+        GenericOp::Xor,
+        ty,
+        sign,
+        int(ty, (BigInt::from(1) << (bits - 1)) - 1),
+    )?;
+    select_of(
+        cx,
+        anchor,
+        Predicate::Slt,
+        overflow.into(),
+        int(ty, 0),
+        bound.into(),
+        result.into(),
+        ty,
+    )
 }
 
 /// Baseline expansions for saturating addition and subtraction and for population count, of
@@ -216,33 +341,60 @@ fn saturating<X>(
 /// the next byte width. Saturating arithmetic wraps and then selects the bound where it
 /// overflowed: the unsigned forms compare the result with an operand, the signed ones derive
 /// overflow from the signs, as LLVM's expandAddSubSat() does. Operands read twice are frozen.
-pub fn expand_integer_intrinsic<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_integer_intrinsic<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
     let Some(bits) = int_bits(&info.result) else {
         return Ok(None);
     };
-    let stem = info.name.rsplit_once('.').map_or(info.name.as_str(), |(s, _)| s).to_string();
-    if info.name != format!("{stem}.i{bits}") || !(stem == "llvm.ctpop" || SATURATING.contains(&stem.as_str())) {
+    let stem = info
+        .name
+        .rsplit_once('.')
+        .map_or(info.name.as_str(), |(s, _)| s)
+        .to_string();
+    if info.name != format!("{stem}.i{bits}")
+        || !(stem == "llvm.ctpop" || SATURATING.contains(&stem.as_str()))
+    {
         return Ok(None);
     }
     let count = if stem == "llvm.ctpop" { 1 } else { 2 };
     if !(1..=64).contains(&bits)
         || info.arguments.len() != count
-        || info.arguments.iter().any(|&v| cx.value_type(v) != info.result)
+        || info
+            .arguments
+            .iter()
+            .any(|&v| cx.value_type(v) != info.result)
         || info.variadic
     {
         return Err(format!("Unsupported integer intrinsic {}", info.name));
     }
     let mut operands = Vec::new();
     for &argument in &info.arguments {
-        operands.push(eb(cx, value, GenericOp::Freeze, &info.result, vec![Arg::Value(argument)], Fields::new())?);
+        operands.push(eb(
+            cx,
+            value,
+            GenericOp::Freeze,
+            &info.result,
+            vec![Arg::Value(argument)],
+            Fields::new(),
+        )?);
     }
     if stem == "llvm.ctpop" {
         return Ok(Some(population_count(cx, value, operands[0], bits)?));
     }
-    Ok(Some(saturating(cx, value, &stem, operands[0], operands[1], &info.result, bits)?))
+    Ok(Some(saturating(
+        cx,
+        value,
+        &stem,
+        operands[0],
+        operands[1],
+        &info.result,
+        bits,
+    )?))
 }
 
 /// Expand scalar integer min/max to a comparison and select. Width legalization follows this
@@ -251,7 +403,10 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
-    let stem = info.name.rsplit_once('.').map_or(info.name.as_str(), |(s, _)| s);
+    let stem = info
+        .name
+        .rsplit_once('.')
+        .map_or(info.name.as_str(), |(s, _)| s);
     let predicate = match stem {
         "llvm.smin" => Predicate::Slt,
         "llvm.smax" => Predicate::Sgt,
@@ -263,7 +418,10 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
     let bits = int_bits(&info.result);
     if bits.is_none_or(|b| info.name != format!("{stem}.i{b}"))
         || info.arguments.len() != 2
-        || info.arguments.iter().any(|&a| cx.value_type(a) != info.result)
+        || info
+            .arguments
+            .iter()
+            .any(|&a| cx.value_type(a) != info.result)
         || info.variadic
     {
         return Err(format!("Invalid integer min/max intrinsic {}", info.name));
@@ -273,7 +431,14 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
         // The comparison and select must see the same choice for undef. Keep integer constants
         // visible to immediate-operand matching.
         operands.push(if matchers::int_constant(cx.context, argument).is_none() {
-            eb(cx, value, GenericOp::Freeze, &info.result, vec![Arg::Value(argument)], Fields::new())?
+            eb(
+                cx,
+                value,
+                GenericOp::Freeze,
+                &info.result,
+                vec![Arg::Value(argument)],
+                Fields::new(),
+            )?
         } else {
             argument
         });
@@ -284,7 +449,11 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
         value,
         GenericOp::Select,
         &info.result,
-        vec![Arg::Value(condition), Arg::Value(operands[0]), Arg::Value(operands[1])],
+        vec![
+            Arg::Value(condition),
+            Arg::Value(operands[0]),
+            Arg::Value(operands[1]),
+        ],
         Fields::new(),
     )?))
 }
@@ -292,7 +461,10 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
 /// Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`: 1, 0 or -1 in the result
 /// type, as LLVM's expandCMP() does. Both comparisons must see the same choice for undef, so
 /// non-constant operands are frozen. Width legalization follows this expansion.
-pub fn expand_three_way_compare<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_three_way_compare<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
@@ -322,25 +494,53 @@ pub fn expand_three_way_compare<X>(cx: &mut RewriteContext<'_, X>, value: Operat
     let mut operands = Vec::new();
     for &argument in &info.arguments {
         operands.push(if matchers::int_constant(cx.context, argument).is_none() {
-            eb(cx, value, GenericOp::Freeze, &operand_type, vec![Arg::Value(argument)], Fields::new())?
+            eb(
+                cx,
+                value,
+                GenericOp::Freeze,
+                &operand_type,
+                vec![Arg::Value(argument)],
+                Fields::new(),
+            )?
         } else {
             argument
         });
     }
-    let predicates = if signed { [Predicate::Sgt, Predicate::Slt] } else { [Predicate::Ugt, Predicate::Ult] };
+    let predicates = if signed {
+        [Predicate::Sgt, Predicate::Slt]
+    } else {
+        [Predicate::Ugt, Predicate::Ult]
+    };
     let mut flags = Vec::new();
     for predicate in predicates {
         let condition = compare(cx, value, predicate, operands[0], operands[1])?;
-        flags.push(eb(cx, value, GenericOp::Zext, &info.result, vec![Arg::Value(condition)], Fields::new())?);
+        flags.push(eb(
+            cx,
+            value,
+            GenericOp::Zext,
+            &info.result,
+            vec![Arg::Value(condition)],
+            Fields::new(),
+        )?);
     }
-    Ok(Some(simple(cx, value, GenericOp::Sub, &info.result, flags[0], flags[1])?))
+    Ok(Some(simple(
+        cx,
+        value,
+        GenericOp::Sub,
+        &info.result,
+        flags[0],
+        flags[1],
+    )?))
 }
 
 /// Expand `llvm.fshl.i8`/`llvm.fshr.i8` of two different values, which x86 has no instruction
 /// for, as LLVM does: the two bytes side by side in a 32-bit value, shifted by the count modulo 8;
 /// a left funnel takes the second byte from the bottom. A rotate, of the same value twice, stays
 /// for `rol`/`ror`.
-pub fn expand_byte_funnel_shift<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_byte_funnel_shift<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
@@ -356,15 +556,43 @@ pub fn expand_byte_funnel_shift<X>(cx: &mut RewriteContext<'_, X>, value: Operat
         return Ok(None);
     }
     let wide = LlvmType::Integer(32);
-    let high = eb(cx, value, GenericOp::Zext, &wide, vec![Arg::Value(first)], Fields::new())?;
+    let high = eb(
+        cx,
+        value,
+        GenericOp::Zext,
+        &wide,
+        vec![Arg::Value(first)],
+        Fields::new(),
+    )?;
     let high = simple(cx, value, GenericOp::Shl, &wide, high, int(&wide, 8))?;
-    let low = eb(cx, value, GenericOp::Zext, &wide, vec![Arg::Value(second)], Fields::new())?;
+    let low = eb(
+        cx,
+        value,
+        GenericOp::Zext,
+        &wide,
+        vec![Arg::Value(second)],
+        Fields::new(),
+    )?;
     let both = simple(cx, value, GenericOp::Or, &wide, high, low)?;
     let amount: Arg = match matchers::int_constant(cx.context, count).cloned() {
         Some(constant) => int(&wide, constant & BigInt::from(7)),
         None => {
-            let widened = eb(cx, value, GenericOp::Zext, &wide, vec![Arg::Value(count)], Fields::new())?;
-            Arg::Value(simple(cx, value, GenericOp::And, &wide, widened, int(&wide, 7))?)
+            let widened = eb(
+                cx,
+                value,
+                GenericOp::Zext,
+                &wide,
+                vec![Arg::Value(count)],
+                Fields::new(),
+            )?;
+            Arg::Value(simple(
+                cx,
+                value,
+                GenericOp::And,
+                &wide,
+                widened,
+                int(&wide, 7),
+            )?)
         }
     };
     let shifted = if info.name == "llvm.fshl.i8" {
@@ -373,11 +601,21 @@ pub fn expand_byte_funnel_shift<X>(cx: &mut RewriteContext<'_, X>, value: Operat
     } else {
         simple(cx, value, GenericOp::Lshr, &wide, both, amount)?
     };
-    Ok(Some(eb(cx, value, GenericOp::Trunc, &i8, vec![Arg::Value(shifted)], Fields::new())?))
+    Ok(Some(eb(
+        cx,
+        value,
+        GenericOp::Trunc,
+        &i8,
+        vec![Arg::Value(shifted)],
+        Fields::new(),
+    )?))
 }
 
 /// Expand abs(sub nsw a, b) into a signed absolute-difference expression.
-pub fn expand_abs_difference<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_abs_difference<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
@@ -396,11 +634,28 @@ pub fn expand_abs_difference<X>(cx: &mut RewriteContext<'_, X>, value: Operation
     if !nsw {
         return Ok(None);
     }
-    let parts = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, difference).unwrap());
+    let parts = matchers::data_inputs(
+        cx.context,
+        matchers::defining_op(cx.context, difference).unwrap(),
+    );
     let ty = info.result.clone();
     // Duplicated operands must have consistent values even if they are undef.
-    let lhs = eb(cx, value, GenericOp::Freeze, &ty, vec![Arg::Value(parts[0])], Fields::new())?;
-    let rhs = eb(cx, value, GenericOp::Freeze, &ty, vec![Arg::Value(parts[1])], Fields::new())?;
+    let lhs = eb(
+        cx,
+        value,
+        GenericOp::Freeze,
+        &ty,
+        vec![Arg::Value(parts[0])],
+        Fields::new(),
+    )?;
+    let rhs = eb(
+        cx,
+        value,
+        GenericOp::Freeze,
+        &ty,
+        vec![Arg::Value(parts[1])],
+        Fields::new(),
+    )?;
     let forward = simple(cx, value, GenericOp::Sub, &ty, lhs, rhs)?;
     // The reverse subtraction must wrap: even a non-overflowing a-b may be INT_MIN, whose negation
     // is INT_MIN when abs's poison flag is false.
@@ -413,7 +668,11 @@ pub fn expand_abs_difference<X>(cx: &mut RewriteContext<'_, X>, value: Operation
         value,
         GenericOp::Select,
         &ty,
-        vec![Arg::Value(condition), Arg::Value(forward), Arg::Value(reverse)],
+        vec![
+            Arg::Value(condition),
+            Arg::Value(forward),
+            Arg::Value(reverse),
+        ],
         Fields::new(),
     )?))
 }
@@ -441,8 +700,22 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
     // The call's fast-math flags hold for both halves, as LLVM's expansion.
     let flags = matchers::call_view(cx.context, value).map_or(0, |v| v.flags.0);
     let fields = || Fields::new().flags(Flags(flags));
-    let product = eb(cx, value, GenericOp::Fmul, &ty, vec![Arg::Value(a), Arg::Value(b)], fields())?;
-    Ok(Some(eb(cx, value, GenericOp::Fadd, &ty, vec![Arg::Value(product), Arg::Value(c)], fields())?))
+    let product = eb(
+        cx,
+        value,
+        GenericOp::Fmul,
+        &ty,
+        vec![Arg::Value(a), Arg::Value(b)],
+        fields(),
+    )?;
+    Ok(Some(eb(
+        cx,
+        value,
+        GenericOp::Fadd,
+        &ty,
+        vec![Arg::Value(product), Arg::Value(c)],
+        fields(),
+    )?))
 }
 
 /// `llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in shifts, ANDs and XORs, as
@@ -453,20 +726,32 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
 /// then runs the rounds backwards, from the farthest distance down, moving bits up. A move mask
 /// comes from the parallel suffix of the mask's complement, the XOR of all bits below each bit.
 /// Operands read more than once are frozen.
-pub fn expand_deposit_extract<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_deposit_extract<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
     let Some(bits) = int_bits(&info.result) else {
         return Ok(None);
     };
-    let stem = info.name.rsplit_once('.').map_or("", |(stem, _)| stem).to_string();
-    if info.name != format!("{stem}.i{bits}") || !["llvm.pdep", "llvm.pext"].contains(&stem.as_str()) {
+    let stem = info
+        .name
+        .rsplit_once('.')
+        .map_or("", |(stem, _)| stem)
+        .to_string();
+    if info.name != format!("{stem}.i{bits}")
+        || !["llvm.pdep", "llvm.pext"].contains(&stem.as_str())
+    {
         return Ok(None);
     }
     if !(1..=64).contains(&bits)
         || info.arguments.len() != 2
-        || info.arguments.iter().any(|&a| cx.value_type(a) != info.result)
+        || info
+            .arguments
+            .iter()
+            .any(|&a| cx.value_type(a) != info.result)
         || info.variadic
     {
         return Err(format!("Unsupported integer intrinsic {}", info.name));
@@ -474,11 +759,20 @@ pub fn expand_deposit_extract<X>(cx: &mut RewriteContext<'_, X>, value: Operatio
     let ty = info.result.clone();
     let mut frozen = Vec::new();
     for &argument in &info.arguments {
-        frozen.push(eb(cx, value, GenericOp::Freeze, &ty, vec![Arg::Value(argument)], Fields::new())?);
+        frozen.push(eb(
+            cx,
+            value,
+            GenericOp::Freeze,
+            &ty,
+            vec![Arg::Value(argument)],
+            Fields::new(),
+        )?);
     }
     let (source, mask) = (frozen[0], frozen[1]);
     // The powers of two below the width: one round per bit of `bits - 1`.
-    let shifts: Vec<u32> = (0..u32::BITS - (bits - 1).leading_zeros()).map(|i| 1 << i).collect();
+    let shifts: Vec<u32> = (0..u32::BITS - (bits - 1).leading_zeros())
+        .map(|i| 1 << i)
+        .collect();
     if stem == "llvm.pext" {
         extract_bits(cx, value, source, mask, &ty, &shifts).map(Some)
     } else {
@@ -486,20 +780,44 @@ pub fn expand_deposit_extract<X>(cx: &mut RewriteContext<'_, X>, value: Operatio
     }
 }
 
-fn not_value<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, operand: ValueId, ty: &LlvmType) -> R<ValueId> {
+fn not_value<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    operand: ValueId,
+    ty: &LlvmType,
+) -> R<ValueId> {
     simple(cx, anchor, GenericOp::Xor, ty, operand, int(ty, -1))
 }
 
-fn binary<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, op: GenericOp, lhs: ValueId, rhs: ValueId, ty: &LlvmType) -> R<ValueId> {
+fn binary<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    op: GenericOp,
+    lhs: ValueId,
+    rhs: ValueId,
+    ty: &LlvmType,
+) -> R<ValueId> {
     simple(cx, anchor, op, ty, lhs, rhs)
 }
 
-fn shifted_by<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, op: GenericOp, lhs: ValueId, amount: u32, ty: &LlvmType) -> R<ValueId> {
+fn shifted_by<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    op: GenericOp,
+    lhs: ValueId,
+    amount: u32,
+    ty: &LlvmType,
+) -> R<ValueId> {
     simple(cx, anchor, op, ty, lhs, int(ty, amount))
 }
 
 /// Each bit the XOR of itself and all bits below it.
-fn parallel_suffix<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, operand: ValueId, ty: &LlvmType) -> R<ValueId> {
+fn parallel_suffix<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    operand: ValueId,
+    ty: &LlvmType,
+) -> R<ValueId> {
     let bits = int_bits(ty).expect("an integer");
     let (mut result, mut shift) = (operand, 1);
     while shift < bits {
@@ -577,13 +895,25 @@ fn deposit_bits<X>(
     binary(cx, anchor, GenericOp::And, result, mask, ty)
 }
 
-fn compare_bound<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, predicate: Predicate, lhs: ValueId, bound: u64) -> R<ValueId> {
+fn compare_bound<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    predicate: Predicate,
+    lhs: ValueId,
+    bound: u64,
+) -> R<ValueId> {
     let ty = cx.value_type(lhs);
     compare(cx, anchor, predicate, lhs, int(&ty, bound))
 }
 
 /// `low <= value < high`, unsigned, as one comparison.
-fn in_range<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: ValueId, low: u64, high: u64) -> R<ValueId> {
+fn in_range<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    value: ValueId,
+    low: u64,
+    high: u64,
+) -> R<ValueId> {
     let ty = cx.value_type(value);
     let shifted = simple(cx, anchor, GenericOp::Sub, &ty, value, int(&ty, low))?;
     compare_bound(cx, anchor, Predicate::Ult, shifted, high - low)
@@ -593,7 +923,10 @@ fn in_range<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: Value
 /// LLVM's expandIS_FPCLASS() does: the magnitude compared with the bit patterns that bound zero,
 /// the subnormals, the normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
 /// sign bit where a class is tested for one sign only.
-pub fn expand_is_fpclass<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+pub fn expand_is_fpclass<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
@@ -602,7 +935,11 @@ pub fn expand_is_fpclass<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) 
         "llvm.is.fpclass.f64" => (LlvmType::Double, 64, 52),
         _ => return Ok(None),
     };
-    let mask = if info.arguments.len() == 2 { matchers::int_constant(cx.context, info.arguments[1]).cloned() } else { None };
+    let mask = if info.arguments.len() == 2 {
+        matchers::int_constant(cx.context, info.arguments[1]).cloned()
+    } else {
+        None
+    };
     let Some(mask) = mask.filter(|_| cx.value_type(info.arguments[0]) == ty) else {
         return Err(format!("Invalid {}", info.name));
     };
@@ -612,21 +949,58 @@ pub fn expand_is_fpclass<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) 
     let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
     let quiet: u64 = 1 << (mantissa - 1);
     let smallest_normal: u64 = 1 << mantissa;
-    let pattern = eb(cx, value, GenericOp::Bitcast, &integer, vec![Arg::Value(info.arguments[0])], Fields::new())?;
-    let magnitude = simple(cx, value, GenericOp::And, &integer, pattern, int(&integer, (1u128 << (bits - 1)) - 1))?;
+    let pattern = eb(
+        cx,
+        value,
+        GenericOp::Bitcast,
+        &integer,
+        vec![Arg::Value(info.arguments[0])],
+        Fields::new(),
+    )?;
+    let magnitude = simple(
+        cx,
+        value,
+        GenericOp::And,
+        &integer,
+        pattern,
+        int(&integer, (1u128 << (bits - 1)) - 1),
+    )?;
     let (signaling_nan, quiet_nan) = (1u64, 2u64);
     let mut tests: Vec<ValueId> = Vec::new();
     let nans = mask & (signaling_nan | quiet_nan);
     if nans == signaling_nan | quiet_nan {
-        tests.push(compare_bound(cx, value, Predicate::Ugt, magnitude, infinity)?);
+        tests.push(compare_bound(
+            cx,
+            value,
+            Predicate::Ugt,
+            magnitude,
+            infinity,
+        )?);
     } else if nans == quiet_nan {
-        tests.push(compare_bound(cx, value, Predicate::Uge, magnitude, infinity | quiet)?);
+        tests.push(compare_bound(
+            cx,
+            value,
+            Predicate::Uge,
+            magnitude,
+            infinity | quiet,
+        )?);
     } else if nans == signaling_nan {
-        tests.push(in_range(cx, value, magnitude, infinity + 1, infinity | quiet)?);
+        tests.push(in_range(
+            cx,
+            value,
+            magnitude,
+            infinity + 1,
+            infinity | quiet,
+        )?);
     }
     // inf, normal, subnormal, zero: each a pair of its negative and its positive test bit.
     let classes = [(2u32, 9u32), (3, 8), (4, 7), (5, 6)];
-    let bounds = [(infinity, infinity + 1), (smallest_normal, infinity), (1, smallest_normal), (0, 1)];
+    let bounds = [
+        (infinity, infinity + 1),
+        (smallest_normal, infinity),
+        (1, smallest_normal),
+        (0, 1),
+    ];
     for ((negative, positive), (low, high)) in classes.into_iter().zip(bounds) {
         let wanted = ((mask >> negative) & 1, (mask >> positive) & 1);
         if wanted == (0, 0) {
@@ -638,14 +1012,26 @@ pub fn expand_is_fpclass<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) 
             in_range(cx, value, magnitude, low, high)?
         };
         if wanted != (1, 1) {
-            let predicate = if wanted.0 == 1 { Predicate::Slt } else { Predicate::Sge };
+            let predicate = if wanted.0 == 1 {
+                Predicate::Slt
+            } else {
+                Predicate::Sge
+            };
             let sign = compare_bound(cx, value, predicate, pattern, 0)?;
             test = simple(cx, value, GenericOp::And, &boolean, test, sign)?;
         }
         tests.push(test);
     }
     if tests.is_empty() {
-        return eb(cx, value, GenericOp::Freeze, &boolean, vec![int(&boolean, 0)], Fields::new()).map(Some);
+        return eb(
+            cx,
+            value,
+            GenericOp::Freeze,
+            &boolean,
+            vec![int(&boolean, 0)],
+            Fields::new(),
+        )
+        .map(Some);
     }
     let mut result = tests[0];
     for &test in &tests[1..] {
