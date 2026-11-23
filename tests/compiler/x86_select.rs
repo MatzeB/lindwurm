@@ -103,3 +103,11 @@ fn byval_arguments_of_an_indirect_call_come_from_the_call_site() {
         "x86_select_byval_indirect.mi",
     );
 }
+
+#[test]
+fn pointer_vector_lanes_that_are_constant_expressions_are_taken_apart_whole() {
+    golden(
+        "x86_select_pointer_vector_lanes.ll",
+        "x86_select_pointer_vector_lanes.mi",
+    );
+}

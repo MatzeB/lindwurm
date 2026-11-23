@@ -458,7 +458,7 @@ pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
     }
     let inner = rest.strip_prefix('<')?.strip_suffix('>')?;
     let mut lanes = Vec::new();
-    for lane in inner.split(',') {
+    for lane in crate::isel::constant_expr::split_top_level(inner) {
         let (lane_type, lane_value) = lane.trim().split_once(' ')?;
         if lane_type != format!("i{bits}") {
             return None;
@@ -514,7 +514,8 @@ pub fn vector_constant_lane(
         .trim()
         .strip_prefix('<')?
         .strip_suffix('>')?;
-    let lane = inner.split(',').nth(number)?;
+    // A lane may be a constant expression with commas of its own.
+    let lane = *crate::isel::constant_expr::split_top_level(inner).get(number)?;
     let (ty, value) = lane.trim().split_once(' ')?;
     Some((ty.to_string(), value.trim().to_string()))
 }

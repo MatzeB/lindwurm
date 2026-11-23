@@ -1,0 +1,33 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@table = global [4096 x i8] zeroinitializer
+declare ptr @lane()
+declare void @store_lanes(ptr)
+}
+g = import generic
+x = import x86
+func @lane {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64 = x.LEA64r [2048(#0)] %10:x.gr64
+    %9:state, %10:x.gr64 = x.MOV64rm [@table@GOTPCREL] %11:state
+    %11:state = g.arbitrary [state]
+    x.RET64
+    > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+func @store_lanes {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = x.MOVUPSmr [(#2)] %0:state, %11:x.vr128, %1:x.gr64
+    %10:x.vr128 = x.MOV64toPQIrr %12:x.gr64
+    %11:x.vr128 = x.SHUFPDrri [0] %13:x.vr128, %10:x.vr128
+    %12:x.gr64 = x.LEA64r [16(#0)] %15:x.gr64
+    %13:x.vr128 = x.MOV64toPQIrr %17:x.gr64
+    %14:state, %15:x.gr64 = x.MOV64rm [@table@GOTPCREL] %16:state
+    %16:state = g.arbitrary [state]
+    %17:x.gr64 = x.LEA64r [8(#0)] %19:x.gr64
+    %18:state, %19:x.gr64 = x.MOV64rm [@table@GOTPCREL] %16:state
+    x.RET64
+    > ^exit %9, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+}

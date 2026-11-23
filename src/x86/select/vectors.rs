@@ -3379,7 +3379,11 @@ impl Selector<'_> {
             return Err("this vector constant is not selected yet".into());
         };
         let mut value: u256 = [0; 2];
-        for (lane, text) in inner.split(',').enumerate().take(count as usize) {
+        for (lane, text) in crate::isel::constant_expr::split_top_level(inner)
+            .into_iter()
+            .enumerate()
+            .take(count as usize)
+        {
             let Some((_, literal)) = text.trim().split_once(' ') else {
                 return Err("a vector lane without a type".into());
             };
