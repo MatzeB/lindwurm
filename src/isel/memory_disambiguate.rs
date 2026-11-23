@@ -247,3 +247,62 @@ pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after
     }
     true
 }
+
+/// Second minus first, including seeded, equal-step pointer arguments.
+///
+/// Only a pair in one block is considered. Every incoming edge either proves the same concrete
+/// displacement or passes that pair on with equal affine increments. At least one concrete seed
+/// is required; no cyclic assumption alone proves a displacement. This is a query, not a
+/// pointer/Phi rewrite.
+pub fn pointer_difference<X>(
+    cx: &RewriteContext<'_, X>,
+    first: ValueId,
+    second: ValueId,
+) -> Option<BigInt> {
+    let (a, b) = (memory_address(cx, first)?, memory_address(cx, second)?);
+    if let Some(known) = address_difference(cx, &a, &b) {
+        return Some(known);
+    }
+    if a.bits != b.bits || a.address_space != b.address_space || a.terms != b.terms {
+        return None;
+    }
+    let (first_base, second_base) = (a.base, b.base);
+    let ValueProducer::Block(block) = cx.context.value(first_base).owner else {
+        return None;
+    };
+    if cx.context.value(second_base).owner != ValueProducer::Block(block)
+        || cx.context.block(block).incoming().len() > 32
+    {
+        return None;
+    }
+    let (first_number, second_number) = (
+        cx.context.value(first_base).number,
+        cx.context.value(second_base).number,
+    );
+    let mut displacement: Option<BigInt> = None;
+    let modulus = (BigInt::from(1) << a.bits) - 1;
+    for &edge in cx.context.block(block).incoming() {
+        let operands = cx.context.edge(edge).operands();
+        let x = memory_address(
+            cx,
+            matchers::operand_value(cx.context, operands[first_number]),
+        )?;
+        let y = memory_address(
+            cx,
+            matchers::operand_value(cx.context, operands[second_number]),
+        )?;
+        if let Some(delta) = address_difference(cx, &x, &y) {
+            if displacement.as_ref().is_some_and(|known| *known != delta) {
+                return None;
+            }
+            displacement = Some(delta);
+        } else if !(x.base == first_base
+            && y.base == second_base
+            && x.terms == y.terms
+            && x.offset == y.offset)
+        {
+            return None;
+        }
+    }
+    Some((displacement? + &b.offset - &a.offset) & modulus)
+}

@@ -1946,6 +1946,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_bswap(),
         crate::isel::generic_rewrite::rule_integer_slices(),
         crate::isel::generic_rewrite::rule_load_window(),
+        crate::isel::generic_rewrite::rule_stored_load(),
         crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),
     ])

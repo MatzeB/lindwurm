@@ -1185,6 +1185,12 @@ pub fn rule_load_window() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::InsertElement, GenericOp::ShuffleVector])
 }
 
+/// Python's `R_STORED_LOAD`.
+pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::store_forward::forward_stored_load(cx, op))
+        .on_operations(&[GenericOp::Load])
+}
+
 /// Python's `R_INTEGER_SLICES`.
 pub fn rule_integer_slices() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::byte_combine::rewrite_integer_slices(cx, op))

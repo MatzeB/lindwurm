@@ -32,6 +32,7 @@ pub mod permuted_reductions;
 pub mod rewrite;
 pub mod shuffle_chains;
 pub mod state;
+pub mod store_forward;
 pub mod store_merging;
 pub mod switch;
 pub mod tail_returns;
