@@ -10,7 +10,9 @@
 //! `load_unchanged_at` proves that an ordinary load's byte range retains its contents at another
 //! explicit state. Every required path must reach its original input through ordinary reads or
 //! proven-disjoint ordinary stores in one block. Unknown effects, synchronization and the work
-//! budget reject the query. This proves contents only: consumers must separately preserve
+//! budget reject the query. `stored_load_value` uses the same walk to find a same-type reaching
+//! value on every required path. Both queries share byte-address disambiguation. This proves
+//! contents only: consumers must separately preserve
 //! outgoing observations and check dependency cycles when contracting or moving memory
 //! operations.
 use super::rewrite::{RewriteContext, matchers};
@@ -167,9 +169,8 @@ const STATE_WORK_LIMIT: i64 = 64;
 
 /// Whether an ordinary load would read the same bytes at `after`.
 ///
-/// Follow at most a fixed budget of state references, including duplicate join edges. Every
-/// required path must reach the load's original input. This is a side-effect-free query; it
-/// does not authorize rewiring the load's outputs.
+/// This proves contents, not permission to rewire state outputs. Every required path must reach
+/// the original input without a possible clobber.
 pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after: ValueId) -> bool {
     if !unordered_load(cx, load) {
         return false;
@@ -180,35 +181,53 @@ pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after
     if before == after {
         return true;
     }
-    let Some(address) = memory_address(cx, matchers::data_inputs(cx.context, load)[0]) else {
-        return false;
+    reaching_stores(cx, load, after, Some(before)).is_some_and(|stores| stores.is_empty())
+}
+
+/// First possible writes on every state path, or None for unknown history.
+///
+/// A known `before` ends a path without a clobber. With no such frontier, every path must reach
+/// an ordinary store. Only proven-disjoint stores are crossed. Both public queries use this
+/// same bounded traversal.
+fn reaching_stores<X>(
+    cx: &RewriteContext<'_, X>,
+    load: OperationId,
+    after: ValueId,
+    before: Option<ValueId>,
+) -> Option<Vec<OperationId>> {
+    let pointer = matchers::data_inputs(cx.context, load)[0];
+    let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
+        panic!("a load reads through a pointer");
     };
-    let Some(size) = store_size(cx, &cx.value_type(cx.result(load))) else {
-        return false;
-    };
+    let bits = cx
+        .layout
+        .pointer_size_bits(address_space)
+        .expect("a pointer width");
+    let size = store_size(cx, &cx.value_type(cx.result(load)))?;
     let block = cx.context.operation(load).block;
     let mut pending = vec![after];
     let mut seen = HashSet::new();
+    let mut stores = Vec::new();
     let mut remaining = STATE_WORK_LIMIT;
     while !pending.is_empty() {
         remaining -= 1;
         if remaining < 0 {
-            return false;
+            return None;
         }
         let state = pending.pop().expect("a pending state");
-        if state == before || !seen.insert(state) {
+        if Some(state) == before || !seen.insert(state) {
             continue;
         }
         let ValueProducer::Operation(owner) = cx.context.value(state).owner else {
-            return false;
+            return None;
         };
         if cx.context.operation(owner).block != block {
-            return false;
+            return None;
         }
         if cx.context.opcode(owner) == GenericOp::StateJoin.id() {
             let operands = cx.context.operation(owner).operands();
             if (pending.len() + operands.len()) as i64 > remaining {
-                return false;
+                return None;
             }
             for &operand in operands {
                 pending.push(matchers::operand_value(cx.context, operand));
@@ -216,36 +235,74 @@ pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after
             continue;
         }
         if unordered_load(cx, owner) {
-            let Some(previous) = optional_input_state(cx.context, owner) else {
-                return false;
-            };
-            pending.push(previous);
+            pending.push(optional_input_state(cx.context, owner)?);
             continue;
         }
         if cx.context.opcode(owner) != GenericOp::Store.id() {
-            return false;
+            return None;
         }
         let GenericProps::Store(record) = matchers::generic(cx.context, owner) else {
-            return false;
+            return None;
         };
         if record.volatile || record.ordering.is_some() {
-            return false;
+            return None;
         }
         let inputs = matchers::data_inputs(cx.context, owner);
-        let (value, pointer) = (inputs[0], inputs[1]);
-        let written = memory_address(cx, pointer);
-        let Some(written_size) = store_size(cx, &cx.value_type(value)) else {
-            return false;
-        };
-        let Some(written) = written else {
-            return false;
-        };
-        if !disjoint_ranges(cx, &address, size, &written, written_size) {
-            return false;
+        let (value, destination) = (inputs[0], inputs[1]);
+        let distance = pointer_difference(cx, pointer, destination);
+        let written_size = store_size(cx, &cx.value_type(value))?;
+        if distance.is_some_and(|distance| {
+            BigInt::from(size) <= distance && distance <= (BigInt::from(1) << bits) - written_size
+        }) {
+            pending.push(input_state(cx.context, owner));
+        } else {
+            stores.push(owner);
         }
-        pending.push(input_state(cx.context, owner));
     }
-    true
+    Some(stores)
+}
+
+fn forwardable_type(ty: &LlvmType) -> bool {
+    let element = match ty {
+        LlvmType::Vector { scalable: true, .. } => return false,
+        LlvmType::Vector { element, .. } => element,
+        other => other,
+    };
+    matches!(
+        element,
+        LlvmType::Float | LlvmType::Double | LlvmType::Integer(8 | 16 | 32 | 64)
+    )
+}
+
+/// A same-type SSA value every required reaching store wrote, if known.
+///
+/// Native byte-sized integer and float/double scalars or fixed vectors are supported, without
+/// byte reinterpretation or aggregate-padding reasoning. This is a query; ordinary load
+/// elimination remains the caller's job.
+pub fn stored_load_value<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> Option<ValueId> {
+    if !unordered_load(cx, load) {
+        return None;
+    }
+    let ty = cx.value_type(cx.result(load));
+    let after = optional_input_state(cx.context, load)?;
+    if !forwardable_type(&ty) {
+        return None;
+    }
+    let stores = reaching_stores(cx, load, after, None)?;
+    let pointer = matchers::data_inputs(cx.context, load)[0];
+    let mut replacement: Option<ValueId> = None;
+    for store in stores {
+        let inputs = matchers::data_inputs(cx.context, store);
+        let (value, destination) = (inputs[0], inputs[1]);
+        if cx.value_type(value) != ty
+            || !pointer_difference(cx, pointer, destination).is_some_and(|d| d.is_zero())
+            || replacement.is_some_and(|replacement| replacement != value)
+        {
+            return None;
+        }
+        replacement = Some(value);
+    }
+    replacement
 }
 
 /// Second minus first, including seeded, equal-step pointer arguments.

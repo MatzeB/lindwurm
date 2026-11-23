@@ -1187,8 +1187,18 @@ pub fn rule_load_window() -> RewriteRule<GenericExtra> {
 
 /// Python's `R_STORED_LOAD`.
 pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::store_forward::forward_stored_load(cx, op))
-        .on_operations(&[GenericOp::Load])
+    RewriteRule::new(|cx, op| {
+        let Some(value) = super::memory_disambiguate::stored_load_value(cx, op) else {
+            return false;
+        };
+        super::rewrite::builder::replace_pure(
+            cx.context,
+            op,
+            &super::rewrite::builder::Arg::Value(value),
+        );
+        true
+    })
+    .on_operations(&[GenericOp::Load])
 }
 
 /// Python's `R_INTEGER_SLICES`.
