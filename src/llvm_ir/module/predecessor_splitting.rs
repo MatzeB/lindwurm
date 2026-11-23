@@ -80,6 +80,22 @@ impl Module {
         predecessors: &[BlockId],
         name: Option<ValueName>,
     ) -> Result<BlockId, IrError> {
+        self.verify()?;
+        let split = self.split_predecessors_unverified(destination, predecessors, name)?;
+        self.verify()?;
+        Ok(split)
+    }
+
+    /// [`split_predecessors`](Self::split_predecessors) without verifying the whole module before
+    /// and after: for a pass that verifies between its steps by its own policy, where a
+    /// verification per split makes a pass over a large module quadratic. The module must be
+    /// valid on entry.
+    pub fn split_predecessors_unverified(
+        &mut self,
+        destination: BlockId,
+        predecessors: &[BlockId],
+        name: Option<ValueName>,
+    ) -> Result<BlockId, IrError> {
         let function = self.block(destination)?.parent;
         if predecessors.is_empty() {
             return Err(IrError::InvalidEdgeSplit);
@@ -91,7 +107,6 @@ impl Module {
             }
             selected.insert(source);
         }
-        self.verify()?;
         let first = self.instruction(self.first_non_phi(destination)?)?;
         if matches!(
             first.opcode,
@@ -183,7 +198,6 @@ impl Module {
                 .map(|slot| (slot, label))
                 .collect::<Vec<_>>(),
         )?;
-        self.verify()?;
         Ok(split)
     }
 }

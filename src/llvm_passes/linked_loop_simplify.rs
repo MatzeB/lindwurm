@@ -150,7 +150,7 @@ pub fn simplify_loop(
         } else {
             "loopexit"
         };
-        let split = module.split_predecessors(
+        let split = module.split_predecessors_unverified(
             plan.destination,
             &plan.sources,
             Some(format!("{header_name}.{suffix}").into()),
