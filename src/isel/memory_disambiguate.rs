@@ -21,6 +21,7 @@
 //! contents only: consumers must separately preserve
 //! outgoing observations and check dependency cycles when contracting or moving memory
 //! operations.
+use super::memory_effects::{self, MemoryEffects};
 use super::rewrite::{RewriteContext, matchers};
 
 /// Which proofs the queries may use and how far their searches go (Python's
@@ -44,6 +45,10 @@ pub struct DisambiguationPolicy {
     pub argument_edges: usize,
     /// Values each dependency walk of moving a load may visit.
     pub move_work: i64,
+    /// Calls whose memory attributes keep them off the bytes (`call_may_modify`).
+    pub calls: bool,
+    /// The size of the C `int` errno is: no wider access can be errno.
+    pub errno_bytes: u64,
 }
 
 impl Default for DisambiguationPolicy {
@@ -55,6 +60,8 @@ impl Default for DisambiguationPolicy {
             state_work: 64,
             argument_edges: 32,
             move_work: 256,
+            calls: true,
+            errno_bytes: 4,
         }
     }
 }
@@ -65,17 +72,24 @@ impl DisambiguationPolicy {
         let all = Self::default();
         Some(match name {
             "all" => all,
+            "no-calls" => Self {
+                calls: false,
+                ..all
+            },
             "same-base" => Self {
                 distinct_objects: false,
+                calls: false,
                 ..all
             },
             "objects" => Self {
                 same_base: false,
+                calls: false,
                 ..all
             },
             "none" => Self {
                 same_base: false,
                 distinct_objects: false,
+                calls: false,
                 ..all
             },
             _ => return None,
@@ -487,6 +501,196 @@ pub fn accesses_disjoint(
     }
 }
 
+/// The LLVM declaration of the function a call calls directly, from the module's data.
+fn callee_declaration<'a>(
+    cx: &'a impl MemoryCx,
+    call: OperationId,
+) -> Option<&'a crate::llvm_ir::Function> {
+    let name = matchers::direct_callee(cx.context(), call)?;
+    let data = cx.data()?;
+    let global = data.named_global(name.as_bytes())?;
+    match data.value(global).ok()?.kind {
+        crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
+        _ => None,
+    }
+}
+
+/// The callee's function attributes as effects, or none for an unknown callee: an intrinsic's
+/// from the table, a declaration's inline and grouped ones; an intrinsic declared with string
+/// attributes only takes the table's (Python `_callee_attributes`, `function_attributes`).
+fn callee_effects(cx: &impl MemoryCx, call: OperationId) -> Option<MemoryEffects> {
+    use crate::llvm_ir::IntrinsicAttributes;
+    if let GenericProps::BuiltinCall(record) = matchers::generic(cx.context(), call) {
+        let intrinsic = IntrinsicAttributes::lookup(&record.callee_name)?;
+        return Some(memory_effects::ir_function_effects(
+            &intrinsic.function_attributes(),
+        ));
+    }
+    let data = cx.data()?;
+    let name = matchers::direct_callee(cx.context(), call)?;
+    let global = data.named_global(name.as_bytes())?;
+    let crate::llvm_ir::ValueKind::Function(id) = data.value(global).ok()?.kind else {
+        return None;
+    };
+    let attributes = data.function_attributes(id).ok()?;
+    if name.starts_with("llvm.")
+        && attributes
+            .iter()
+            .all(|a| matches!(a, crate::llvm_ir::Attribute::String { .. }))
+        && let Some(intrinsic) = IntrinsicAttributes::lookup(name)
+    {
+        return Some(memory_effects::ir_function_effects(
+            &intrinsic.function_attributes(),
+        ));
+    }
+    Some(memory_effects::ir_function_effects(attributes))
+}
+
+/// What the call may do to memory: its call site's attributes with its callee's. Operand bundles
+/// may add effects, so a call with any is unknown (Python `call_effects`).
+pub fn call_effects(cx: &impl MemoryCx, call: OperationId) -> MemoryEffects {
+    let Some(view) = matchers::call_view(cx.context(), call) else {
+        return MemoryEffects::default();
+    };
+    if !view.bundles.is_empty() {
+        return MemoryEffects::default();
+    }
+    let effects = memory_effects::record_effects(view.attributes);
+    match callee_effects(cx, call) {
+        Some(callee) => effects.intersect(callee),
+        None => effects,
+    }
+}
+
+fn argument_mod_ref(cx: &impl MemoryCx, call: OperationId, index: usize) -> memory_effects::ModRef {
+    let mut kind = memory_effects::MODREF;
+    let callee_arguments = match matchers::generic(cx.context(), call) {
+        GenericProps::Call(record) => Some(&record.callee_argument_attributes),
+        GenericProps::BuiltinCall(record) => Some(&record.callee_argument_attributes),
+        _ => None,
+    };
+    if let Some(view) = matchers::call_view(cx.context(), call)
+        && let Some(attributes) = view.argument_attributes.get(index)
+    {
+        kind &= memory_effects::record_argument_mod_ref(attributes);
+    }
+    if let Some(attributes) = callee_arguments.and_then(|a| a.get(index)) {
+        kind &= memory_effects::record_argument_mod_ref(attributes);
+    }
+    if cx.context().opcode(call) == GenericOp::Call.id()
+        && let Some(function) = callee_declaration(cx, call)
+        && index < function.arguments().len()
+    {
+        kind &=
+            memory_effects::ir_argument_mod_ref(function.argument_attributes(index).unwrap_or(&[]));
+    }
+    kind
+}
+
+const ESCAPE_WORK: i64 = 64;
+
+/// Whether the pointer is only ever an address of loads and stores, so no other code can reach
+/// its object through it (Python `never_escapes`).
+pub fn never_escapes(cx: &impl MemoryCx, base: ValueId) -> bool {
+    let context = cx.context();
+    let mut pending = vec![base];
+    let mut seen = HashSet::new();
+    let mut remaining = ESCAPE_WORK;
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        for &use_ in context.value(value).uses() {
+            remaining -= 1;
+            if remaining < 0 {
+                return false;
+            }
+            let operand = context.operand(use_);
+            let crate::ir::OperandOwner::Operation(owner) = operand.owner else {
+                return false;
+            };
+            let opcode = context.opcode(owner);
+            if (opcode == GenericOp::Load.id() && operand.number == 0)
+                || (opcode == GenericOp::Store.id() && operand.number == 1)
+            {
+                continue;
+            }
+            if opcode == GenericOp::PtrAdd.id() && operand.number == 0 {
+                pending.push(context.operation(owner).results()[0]);
+                continue;
+            }
+            return false;
+        }
+    }
+    true
+}
+
+fn local_object(cx: &impl MemoryCx, base: ValueId) -> bool {
+    underlying_object(cx, base).is_some_and(|(kind, _)| kind == ObjectKind::Local)
+}
+
+/// Whether a pointer argument the callee may write through may point into the object of `base`.
+fn argument_reaches(cx: &impl MemoryCx, call: OperationId, base: ValueId) -> bool {
+    for (index, argument) in matchers::call_arguments(cx.context(), call)
+        .into_iter()
+        .enumerate()
+    {
+        match cx.value_type(argument) {
+            LlvmType::Vector { element, .. } if matches!(*element, LlvmType::Pointer { .. }) => {
+                return true;
+            }
+            LlvmType::Pointer { .. } => {}
+            _ => continue,
+        }
+        if argument_mod_ref(cx, call, index) & memory_effects::MOD == 0 {
+            continue;
+        }
+        match memory_address(cx, argument) {
+            Some(address)
+                if cx.policy().distinct_objects && distinct_objects(cx, address.base, base) => {}
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// Whether the call may write some of the `size` bytes at `pointer`, as LLVM's
+/// AAResults::getModRefInfo() asks of a call's memory effects (Python `call_may_modify`).
+///
+/// `inaccessiblemem` and the target locations are no memory the program names. `argmem` is
+/// reached only through pointer arguments the callee may write through, none of which may point
+/// into the bytes' object. `errnomem` is no access wider than an `int` and no object the function
+/// owns (BasicAA's aliasErrno()). And `other` cannot reach an object whose address never escapes.
+pub fn call_may_modify(cx: &impl MemoryCx, call: OperationId, pointer: ValueId, size: u64) -> bool {
+    if !cx.policy().calls {
+        return true;
+    }
+    let effects = call_effects(cx, call);
+    if !effects.writes() {
+        return false;
+    }
+    let Some(address) = memory_address(cx, pointer) else {
+        return true;
+    };
+    let base = address.base;
+    for (location, kind) in memory_effects::LOCATIONS.iter().zip(effects.0) {
+        if kind & memory_effects::MOD == 0
+            || matches!(*location, "inaccessiblemem" | "target_mem0" | "target_mem1")
+        {
+            continue;
+        }
+        let reaches = match *location {
+            "argmem" => argument_reaches(cx, call, base),
+            "errnomem" => size <= cx.policy().errno_bytes && !local_object(cx, base),
+            _ => !(local_object(cx, base) && never_escapes(cx, base)),
+        };
+        if reaches {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether an ordinary load would read the same bytes at `after`.
 ///
 /// This proves contents, not permission to rewire state outputs. Every required path must reach
@@ -551,7 +755,16 @@ fn reaching_stores(
             pending.push(optional_input_state(cx.context(), owner)?);
             continue;
         }
-        if cx.context().opcode(owner) != GenericOp::Store.id() {
+        let opcode = cx.context().opcode(owner);
+        if opcode == GenericOp::Call.id() || opcode == GenericOp::BuiltinCall.id() {
+            let previous = optional_input_state(cx.context(), owner)?;
+            if call_may_modify(cx, owner, pointer, size) {
+                return None;
+            }
+            pending.push(previous);
+            continue;
+        }
+        if opcode != GenericOp::Store.id() {
             return None;
         }
         let GenericProps::Store(record) = matchers::generic(cx.context(), owner) else {

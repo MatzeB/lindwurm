@@ -81,6 +81,16 @@ fn intervening_writes_as_python() {
         ("obj_arguments", false),
         ("obj_global_argument", false),
         ("obj_fresh_argument", true),
+        ("call_other_object", true),
+        ("call_same_object", false),
+        ("call_reads_argument", true),
+        ("call_errno_wide", true),
+        ("call_errno_int", false),
+        ("call_hidden", true),
+        ("call_escaped_alloca", false),
+        ("call_unknown", false),
+        ("call_unknown_restrict", true),
+        ("call_private_alloca", true),
     ] {
         assert_eq!(unchanged(&mut module, name), expected, "@{name}");
     }

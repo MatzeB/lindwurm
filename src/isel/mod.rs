@@ -25,6 +25,7 @@ pub mod magic_division;
 pub mod masked_memory;
 pub mod memcmp;
 pub mod memory_disambiguate;
+pub mod memory_effects;
 pub mod mir_bounds;
 pub mod mir_state;
 pub mod negation;
