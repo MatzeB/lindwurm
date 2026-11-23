@@ -208,6 +208,8 @@ pub struct MachineBuilder {
     probabilities: Option<Vec<u32>>,
     extra_operands: Vec<(Type, Input)>,
     extra_results: Vec<(String, Type)>,
+    /// Address operands whose base and index registers take another class than GR64.
+    address_classes: Vec<(String, RegisterClass)>,
 }
 
 impl MachineBuilder {
@@ -227,7 +229,13 @@ impl MachineBuilder {
             probabilities: None,
             extra_operands: Vec::new(),
             extra_results: Vec::new(),
+            address_classes: Vec::new(),
         }
+    }
+    /// Base and index registers of the plain address `name` in `class`, not GR64.
+    pub fn address_class(mut self, name: &str, class: RegisterClass) -> Self {
+        self.address_classes.push((name.to_string(), class));
+        self
     }
     /// Insert before `anchor` instead, which has to be in `block`.
     pub fn before(mut self, anchor: OperationId) -> Self {
@@ -429,6 +437,7 @@ impl MachineBuilder {
             probabilities,
             extra_operands,
             extra_results,
+            address_classes,
         } = self;
         let info = opcode.info();
         let layout = info.properties();
@@ -519,8 +528,12 @@ impl MachineBuilder {
                 props.address = given.constant.clone();
                 props.scale = given.scale;
                 props.segment = given.segment;
+                let plain = address_classes
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or(CLS_GR64, |&(_, class)| class);
                 let (base_class, index_class) = match kind {
-                    AddressKind::Plain => (CLS_GR64, CLS_GR64),
+                    AddressKind::Plain => (plain, plain),
                     AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
                     AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
                     AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),

@@ -95,46 +95,39 @@ impl Selector<'_> {
         self.call_or_invoke(call, tail, false)
     }
 
-    /// A call, the jump a call in tail position becomes, or with `invoke` the call that ends its
-    /// block with a normal and an unwind edge.
-    pub(super) fn call_or_invoke(
-        &mut self,
+    /// A copy of `source` in GR64_TC (Python `_isel_constrained_register`): tail targets must leave
+    /// callee-saved registers before the epilogue pops them. A class constraint alone cannot read
+    /// an inline-asm result fixed in such a register; the explicit copy provides that transition.
+    fn tail_call_register(&mut self, block: crate::ir::BlockId, source: Input) -> Result<ValueId> {
+        let built = self.build(MachineBuilder::new(MOV64rr, block).reg("src", source))?;
+        let copy = built.result("dst");
+        self.cx.set_value_type(
+            copy,
+            Type::Class(crate::mir::ClassConstraint::new(
+                crate::x86::registers::CLS_GR64_TC,
+            )),
+        );
+        Ok(copy)
+    }
+
+    /// The calling convention of `call`: the ABI plan's, or decided from the call's types; with
+    /// `tail` one that returns in RAX what a call forwarding our sret pointer returns (Python
+    /// `_call_convention`).
+    pub(super) fn call_convention(
+        &self,
         call: OperationId,
+        view: &matchers::CallView<'_>,
+        result: &LlvmType,
         tail: bool,
-        invoke: bool,
-    ) -> Result<(Selected, Option<ValueId>)> {
-        let opcode = if invoke {
-            GenericOp::Invoke
-        } else {
-            GenericOp::Call
-        };
-        if self.cx.opcode(call) != opcode.id() {
-            return Err("this kind of call is not selected yet".into());
-        }
-        let view = matchers::call_view(self.cx, call).ok_or("a call without its record")?;
-        if !view.bundles.is_empty() {
-            return Err("calls with operand bundles are not selected yet".into());
-        }
-        let Type::Llvm(text) = view.function_type else {
-            return Err("a call without its function type".into());
-        };
-        let LlvmType::Function {
-            result, variadic, ..
-        } = LlvmType::from_mir_text(text)
-        else {
-            return Err("a call without its function type".into());
-        };
-        let result = Box::new(result.resolved().into_owned());
+    ) -> Result<crate::x86::abi::CallingConvention> {
         let planned = self
             .source
             .abi_plan
             .as_ref()
             .and_then(|plan| plan.calls.iter().find(|(op, _)| *op == call))
             .map(|(_, plan)| plan.convention.clone());
-        let operands = self.cx.operation(call).operands().to_vec();
-        let target = matchers::operand_value(self.cx, operands[0]);
         let call_arguments = matchers::call_arguments(self.cx, call);
-        let convention = match planned {
+        Ok(match planned {
             Some(convention) => convention,
             None => {
                 if view
@@ -207,7 +200,43 @@ impl Selector<'_> {
                     format!("this call's calling convention is not planned yet [{reason}]")
                 })?
             }
+        })
+    }
+
+    /// A call, the jump a call in tail position becomes, or with `invoke` the call that ends its
+    /// block with a normal and an unwind edge.
+    pub(super) fn call_or_invoke(
+        &mut self,
+        call: OperationId,
+        tail: bool,
+        invoke: bool,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let opcode = if invoke {
+            GenericOp::Invoke
+        } else {
+            GenericOp::Call
         };
+        if self.cx.opcode(call) != opcode.id() {
+            return Err("this kind of call is not selected yet".into());
+        }
+        let view = matchers::call_view(self.cx, call).ok_or("a call without its record")?;
+        if !view.bundles.is_empty() {
+            return Err("calls with operand bundles are not selected yet".into());
+        }
+        let Type::Llvm(text) = view.function_type else {
+            return Err("a call without its function type".into());
+        };
+        let LlvmType::Function {
+            result, variadic, ..
+        } = LlvmType::from_mir_text(text)
+        else {
+            return Err("a call without its function type".into());
+        };
+        let result = Box::new(result.resolved().into_owned());
+        let operands = self.cx.operation(call).operands().to_vec();
+        let target = matchers::operand_value(self.cx, operands[0]);
+        let call_arguments = matchers::call_arguments(self.cx, call);
+        let convention = self.call_convention(call, &view, &result, tail)?;
         let result_parts = crate::x86::abi::abi_parts(&result);
         // Results on the x87 stack drain into XMM registers in the call's pseudo.
         let returned_types = result_parts
@@ -261,7 +290,10 @@ impl Selector<'_> {
         let mut state_input = self.state_input(call);
         let global = matchers::global_symbol(self.cx, target).map(str::to_string);
         let mut memory_target = None;
-        if global.is_none() {
+        // AL carries the vector-register count of a variadic call. With all six integer
+        // arguments, only R11 remains for an indirect target; a complex address is materialized
+        // before the tail jump instead.
+        if global.is_none() && !(tail && variadic) {
             memory_target = self.match_load_address_operand(target, &Fold::default())?;
             if let Some((load, _)) = memory_target.as_ref() {
                 match self.contract_load_state_public(*load, call) {
@@ -423,6 +455,8 @@ impl Selector<'_> {
             clobbers.insert(&crate::x86::registers::CLS_RST.info().units);
         }
         let mut builder;
+        // The sources of the GR64_TC copies a tail jump's target registers are.
+        let mut tail_copies: Vec<Input> = Vec::new();
         if let Some(name) = global.as_deref() {
             if self.call_uses_got(call, target, name) {
                 let address = ConstantAddress {
@@ -470,13 +504,38 @@ impl Selector<'_> {
                 builder = builder.state(self.input_of(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
-            builder = MachineBuilder::new(
-                call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?,
-                block,
-            )
-            .clobbers(clobbers)
-            .state(self.input_of(state_input));
-            builder = self.with_address(builder, "dst", address, false)?;
+            if tail {
+                // The target's address registers must survive the epilogue's restoration of the
+                // callee-saved registers: LLVM's GR64_TC excludes them.
+                // They are copied once the jump exists, as Python sets them.
+                let (mut address, frame) = self.address_input(address, false)?;
+                for register in [&mut address.base, &mut address.index]
+                    .into_iter()
+                    .flatten()
+                {
+                    tail_copies.push(std::mem::replace(register, Input::Empty));
+                }
+                builder = MachineBuilder::new(TAILJMPm64, block)
+                    .state(self.input_of(state_input))
+                    .address("dst", address)
+                    .address_class("dst", crate::x86::registers::CLS_GR64_TC);
+                if let Some(frame) = frame {
+                    builder = builder.frame_state(frame);
+                }
+            } else {
+                builder = MachineBuilder::new(
+                    call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?,
+                    block,
+                )
+                .clobbers(clobbers)
+                .state(self.input_of(state_input));
+                builder = self.with_address(builder, "dst", address, false)?;
+            }
+        } else if tail {
+            tail_copies.push(Input::Later(target));
+            builder = MachineBuilder::new(TAILJMPr64, block)
+                .state(self.input_of(state_input))
+                .reg("dst", Input::Empty);
         } else {
             builder = MachineBuilder::new(
                 call_opcode(if invoke { CALL64r_INVOKE } else { CALL64r })?,
@@ -600,6 +659,11 @@ impl Selector<'_> {
         }
         let built = self.build(builder)?;
         let mut empties = built.empty.iter();
+        for source in tail_copies {
+            let copy = self.tail_call_register(block, source)?;
+            self.cx
+                .set_operand(*empties.next().expect("a tail target operand"), Some(copy));
+        }
         if let Some(count) = vector_count {
             let constant = self.int_constant(&num_bigint::BigInt::from(count), 8)?;
             self.cx.set_operand(

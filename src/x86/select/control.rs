@@ -273,6 +273,22 @@ impl Selector<'_> {
     /// Whether the return follows a call that becomes a tail jump (Python's `_match_tail_call`):
     /// the last stateful instruction is a direct call whose result, if any, is returned
     /// unchanged in the same register.
+    /// The calling convention the module's data declares this function with (0, C, without one).
+    fn caller_calling_convention(&self) -> u16 {
+        let Some(data) = self.data else {
+            return 0;
+        };
+        let Some(value) = data.named_global(self.function.name.as_bytes()) else {
+            return 0;
+        };
+        match data.value(value).map(|v| v.kind.clone()) {
+            Ok(crate::llvm_ir::ValueKind::Function(id)) => data
+                .function(id)
+                .map_or(0, |function| function.calling_convention.number()),
+            _ => 0,
+        }
+    }
+
     fn match_tail_call(&mut self, ret: OperationId) -> Result<Option<OperationId>> {
         if self.convention.return_pointer {
             return Ok(None);
@@ -361,7 +377,16 @@ impl Selector<'_> {
         }
         let target = matchers::operand_value(self.cx, self.cx.operation(call).operands()[0]);
         if matchers::global_symbol(self.cx, target).is_none() {
-            return Ok(None);
+            let caller = self.caller_calling_convention();
+            if !matches!(caller, 0 | 8) || view.calling_convention != i64::from(caller) {
+                return Ok(None);
+            }
+            let convention = self.call_convention(call, &view, &call_result_type, true)?;
+            if convention.return_pointer || super::calls::stack_end(&convention) != 0 {
+                // Reusing the caller's incoming argument slots needs separate lowering; the
+                // ordinary outgoing area dies in the epilogue.
+                return Ok(None);
+            }
         }
         // Memory arguments, by value or in place, need their own frame area.
         let own_memory = self.own_byval;
