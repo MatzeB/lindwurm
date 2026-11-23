@@ -1179,6 +1179,12 @@ pub fn rule_bswap() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| rewrite_bswap(cx, op)).on_callee_prefixes(&["llvm.bswap."])
 }
 
+/// Python's `R_LOAD_WINDOW`.
+pub fn rule_load_window() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::load_window::rewrite_load_window(cx, op))
+        .on_operations(&[GenericOp::InsertElement])
+}
+
 /// Python's `R_INTEGER_SLICES`.
 pub fn rule_integer_slices() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::byte_combine::rewrite_integer_slices(cx, op))
