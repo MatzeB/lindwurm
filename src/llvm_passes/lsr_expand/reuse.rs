@@ -359,7 +359,7 @@ impl ExpansionInputs {
             let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind else {
                 return Err(IrError::InvalidPhi.into());
             };
-            if !live.contains(&phi) {
+            if !live.contains(e.module, &phi)? {
                 continue;
             }
             let node = match nodes.project(&candidate.expression, header, &self.data, &e) {
@@ -414,7 +414,7 @@ impl ExpansionInputs {
                 else {
                     return Err(IrError::InvalidPhi.into());
                 };
-                if !live.contains(&phi) {
+                if !live.contains(e.module, &phi)? {
                     continue;
                 }
             }

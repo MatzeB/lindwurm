@@ -268,7 +268,7 @@ pub fn replace_congruent_ivs(
                 Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
             ) || update.operands().len() != 2
                 || module.operand(update.operands()[0])?.value != Some(phi_value)
-                || !live.contains(&id)
+                || !live.contains(module, &id)?
             {
                 continue;
             }
@@ -281,7 +281,7 @@ pub fn replace_congruent_ivs(
                     increment_only = false;
                     break;
                 };
-                if user != id && live.contains(&user) {
+                if user != id && live.contains(module, &user)? {
                     increment_only = false;
                     break;
                 }
@@ -351,7 +351,7 @@ pub(super) fn reuse_increment_for_current(
                 if !matches!(update.opcode, Opcode::Add | Opcode::Sub)
                     || update.operands().len() != 2
                     || module.operand(update.operands()[0])?.value != Some(phi_value)
-                    || !live.contains(&id)
+                    || !live.contains(module, &id)?
                 {
                     continue;
                 }

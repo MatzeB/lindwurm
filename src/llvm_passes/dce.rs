@@ -1,15 +1,78 @@
 //! Transformations over the module-owned LLVM value graph.
 use crate::llvm_ir::{
     Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
-    MetadataNodeData, MetadataValue, Module, ValueId, ValueKind,
+    MetadataNodeData, MetadataValue, Module, OperandOwner, ValueId, ValueKind,
 };
 
-/// The instructions of one function that `live_instructions` reached.
-pub(crate) struct LiveInstructions(Marks);
+/// Which instructions of one function are live, as dead code elimination would decide it,
+/// answered when asked. The passes of a loop ask about a few counters and their users; walking
+/// the whole function for each of their steps was the largest cost of strength reduction in a
+/// function with many loops.
+///
+/// An instruction is live when a root (an instruction that may not be removed when unused)
+/// reads it, directly or through other instructions. That is followed forward from the
+/// instruction asked about. Where one of the values on the way is read by something other than
+/// an instruction or a debug record (metadata), the whole function is walked once instead
+/// (`live_marks`), which decides every case.
+///
+/// The answers are remembered: the module must not change while one of these is in use.
+pub(crate) struct LiveInstructions {
+    function: FunctionId,
+    known: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
+    all: std::cell::OnceCell<Marks>,
+}
 
 impl LiveInstructions {
-    pub(crate) fn contains(&self, id: &InstructionId) -> bool {
-        self.0.contains(id.creation_index())
+    pub(crate) fn contains(&self, module: &Module, id: &InstructionId) -> Result<bool, IrError> {
+        if let Some(all) = self.all.get() {
+            return Ok(all.contains(id.creation_index()));
+        }
+        if let Some(&known) = self.known.borrow().get(&id.creation_index()) {
+            return Ok(known);
+        }
+        let mut seen = std::collections::HashSet::from([*id]);
+        let mut work = vec![*id];
+        let mut live = false;
+        while let Some(current) = work.pop() {
+            let known = self.known.borrow().get(&current.creation_index()).copied();
+            if known == Some(false) {
+                continue;
+            }
+            if known == Some(true) || !module.instruction_is_removable_if_unused(current)? {
+                live = true;
+                break;
+            }
+            let Some(result) = module.instruction(current)?.result else {
+                continue;
+            };
+            for &slot in module.value(result)?.uses() {
+                match module.operand(slot)?.owner {
+                    OperandOwner::Instruction(user) => {
+                        if seen.insert(user) {
+                            work.push(user);
+                        }
+                    }
+                    // A debug record keeps nothing alive.
+                    OperandOwner::DebugRecord(_) => {}
+                    _ => {
+                        let all = live_marks(module, self.function)?;
+                        let answer = all.contains(id.creation_index());
+                        let _ = self.all.set(all);
+                        return Ok(answer);
+                    }
+                }
+            }
+        }
+        let mut known = self.known.borrow_mut();
+        if live {
+            known.insert(id.creation_index(), true);
+        } else {
+            // Nothing that reads any of them is live.
+            for instruction in seen {
+                known.insert(instruction.creation_index(), false);
+            }
+        }
+        Ok(live)
     }
 }
 
@@ -71,9 +134,19 @@ pub(super) fn live_instructions(
     module: &Module,
     function: FunctionId,
 ) -> Result<LiveInstructions, IrError> {
+    module.function(function)?;
+    Ok(LiveInstructions {
+        function,
+        known: Default::default(),
+        all: Default::default(),
+    })
+}
+
+/// The instructions of `function` that its roots reach: every live instruction is marked.
+fn live_marks(module: &Module, function: FunctionId) -> Result<Marks, IrError> {
     let data = module.function(function)?;
     if data.declaration {
-        return Ok(LiveInstructions(Marks::default()));
+        return Ok(Marks::default());
     }
     let mut work = Vec::new();
     for attachment in data.metadata() {
@@ -153,11 +226,11 @@ pub(super) fn live_instructions(
             }
         }
     }
-    Ok(LiveInstructions(live))
+    Ok(live)
 }
 
 fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
-    let live = live_instructions(module, function)?;
+    let live = live_marks(module, function)?;
     let mut dead = Vec::new();
     for &block in module.function(function)?.blocks() {
         dead.extend(
@@ -166,7 +239,7 @@ fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result
                 .instructions()
                 .iter()
                 .copied()
-                .filter(|id| !live.contains(id)),
+                .filter(|id| !live.contains(id.creation_index())),
         );
     }
     for &id in &dead {

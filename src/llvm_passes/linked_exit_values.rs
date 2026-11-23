@@ -161,7 +161,7 @@ fn exit_slots(
             let OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
                 return Ok(None);
             };
-            if user == other || !live.contains(&user) {
+            if user == other || !live.contains(module, &user)? {
                 continue;
             }
             let data = module.instruction(user)?;
@@ -387,7 +387,7 @@ pub fn rewrite_lsr_exit_values(
         if layout.is_non_integral_pointer_type(ty) {
             continue;
         }
-        if !live.contains(&phi)
+        if !live.contains(module, &phi)?
             || module.ordinary_uses(value)?.is_empty()
             || analysis
                 .expressions()

@@ -60,7 +60,7 @@ fn cycles(
         let Type::Integer(bits) = module.value(value)?.ty else {
             continue;
         };
-        if !live.contains(&id) || !phi.metadata().is_empty() || phi.operands().len() != 4 {
+        if !live.contains(module, &id)? || !phi.metadata().is_empty() || phi.operands().len() != 4 {
             continue;
         }
         let incoming = operands(module, id)?;
