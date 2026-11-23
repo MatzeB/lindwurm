@@ -78,7 +78,7 @@ fn writes_elsewhere(cx: &impl MemoryCx, store: OperationId, load: OperationId) -
         return false;
     };
     let pointer = matchers::data_inputs(context, load)[0];
-    accesses_disjoint(cx, pointer, read, destination, written)
+    accesses_disjoint(cx, pointer, read, destination, written, Some((load, store)))
 }
 
 /// Whether every user of the load's output state is something `target` waits for: walking back

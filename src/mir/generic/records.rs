@@ -66,6 +66,9 @@ record!(Load {
     ordering: Option<AtomicOrdering> = None,
     sync_scope: Option<Bytes> = None,
     memory_bits: Option<i64> = None,
+    tbaa: Option<DataValue> = None,
+    alias_scopes: Option<DataValue> = None,
+    noalias_scopes: Option<DataValue> = None,
     elementwise: bool = false,
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
@@ -77,6 +80,9 @@ record!(Store {
     ordering: Option<AtomicOrdering> = None,
     sync_scope: Option<Bytes> = None,
     memory_bits: Option<i64> = None,
+    tbaa: Option<DataValue> = None,
+    alias_scopes: Option<DataValue> = None,
+    noalias_scopes: Option<DataValue> = None,
 });
 record!(Gather {
     scale: i64,

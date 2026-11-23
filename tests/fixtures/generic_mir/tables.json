@@ -1492,6 +1492,27 @@
      "init": true,
      "kw_only": false,
      "default": null
+    },
+    {
+     "name": "tbaa",
+     "type": "TBAATag | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "alias_scopes",
+     "type": "Scopes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "noalias_scopes",
+     "type": "Scopes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
     }
    ]
   },
@@ -1541,6 +1562,27 @@
     {
      "name": "memory_bits",
      "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "tbaa",
+     "type": "TBAATag | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "alias_scopes",
+     "type": "Scopes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "noalias_scopes",
+     "type": "Scopes | None",
      "init": true,
      "kw_only": false,
      "default": null
@@ -1621,6 +1663,27 @@
     {
      "name": "memory_bits",
      "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "tbaa",
+     "type": "TBAATag | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "alias_scopes",
+     "type": "Scopes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "noalias_scopes",
+     "type": "Scopes | None",
      "init": true,
      "kw_only": false,
      "default": null
@@ -2968,7 +3031,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "882ff85f5f74c8090cf0ba454bb83099ddee91facda1aa36b11465e67240306d",
+  "isel/generic_ops.py": "2e4d669104de35b71d675cadf11bb732f0715bb31db7120060a12249d9a6d27a",
   "isel/generic_symbols.py": "68c9cdae871ba7a280ed35ee3a50f1190d56020d06f0c3b210ee111ceeede38f",
   "mir/arbitrary.py": "5bbac45328e4fc13c46bef70de0d24d43410a80adedcbf1fdc6e8640304238b7",
   "mir/state_join.py": "c7fbdfec2e8b61272ff01948a6090c833a23ab024130203e113c261e1d45b49c",

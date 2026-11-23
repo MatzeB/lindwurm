@@ -106,7 +106,12 @@ fn build_properties(
                 }
             }
         } else if opcode == op.id() {
+            // Alias facts describe the source's bytes; the copy states its own.
+            let memory_access = matches!(kind, PropsKind::Load | PropsKind::Store);
             for (name, value) in old.to_attributes() {
+                if memory_access && matches!(name, "tbaa" | "alias_scopes" | "noalias_scopes") {
+                    continue;
+                }
                 fields.0.entry(name.to_string()).or_insert(value);
             }
         }

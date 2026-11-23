@@ -1139,8 +1139,9 @@ fn sync_scope_bytes(llvm: &LlvmModule, scope: Option<crate::llvm_ir::SyncScopeId
         .unwrap_or_default()
 }
 
-/// Of the metadata, what passes interpret becomes fields: `unpredictable`, `nonnull`, and the
-/// pairs of `!range` as `range`, for the records that have them.
+/// Of the metadata, what passes interpret becomes fields: `unpredictable`, `nonnull`, the pairs of
+/// `!range` as `range`, and the alias facts of `!tbaa`, `!alias.scope` and `!noalias`, for the
+/// records that have them.
 fn metadata_fields(
     llvm: &LlvmModule,
     instruction: InstructionId,
@@ -1159,6 +1160,8 @@ fn metadata_fields(
     );
     let has_unpredictable =
         has_value_fields || matches!(kind, PropsKind::Select | PropsKind::Branch);
+    // LLVM's alias metadata on loads and stores (`alias_metadata`).
+    let memory_access = matches!(kind, PropsKind::Load | PropsKind::Store);
     for attachment in llvm.instruction(instruction)?.metadata() {
         match attachment.kind.as_bytes() {
             b"unpredictable" if has_unpredictable => {
@@ -1168,6 +1171,23 @@ fn metadata_fields(
             }
             b"nonnull" if has_value_fields => {
                 fields.0.insert("nonnull".into(), DataValue::Bool(true));
+            }
+            b"tbaa" if memory_access => {
+                if let Some(tag) = super::alias_metadata::tbaa_tag(llvm, attachment.node) {
+                    fields.0.insert("tbaa".into(), tag.to_data());
+                }
+            }
+            b"alias.scope" | b"noalias" if memory_access => {
+                if let Some(scopes) = super::alias_metadata::alias_scopes(llvm, attachment.node) {
+                    let name = if attachment.kind.as_bytes() == b"noalias" {
+                        "noalias_scopes"
+                    } else {
+                        "alias_scopes"
+                    };
+                    fields
+                        .0
+                        .insert(name.into(), super::alias_metadata::scopes_to_data(&scopes));
+                }
             }
             b"range" if has_value_fields => {
                 if let Some(pairs) = range_pairs(llvm, attachment.node) {

@@ -21,6 +21,7 @@
 //! contents only: consumers must separately preserve
 //! outgoing observations and check dependency cycles when contracting or moving memory
 //! operations.
+use super::alias_metadata;
 use super::memory_effects::{self, MemoryEffects};
 use super::rewrite::{RewriteContext, matchers};
 
@@ -49,6 +50,10 @@ pub struct DisambiguationPolicy {
     pub calls: bool,
     /// The size of the C `int` errno is: no wider access can be errno.
     pub errno_bytes: u64,
+    /// LLVM's type-based alias metadata, `!tbaa`.
+    pub tbaa: bool,
+    /// LLVM's scoped alias metadata, `!alias.scope` and `!noalias`.
+    pub scopes: bool,
 }
 
 impl Default for DisambiguationPolicy {
@@ -62,6 +67,8 @@ impl Default for DisambiguationPolicy {
             move_work: 256,
             calls: true,
             errno_bytes: 4,
+            tbaa: true,
+            scopes: true,
         }
     }
 }
@@ -76,13 +83,28 @@ impl DisambiguationPolicy {
                 calls: false,
                 ..all
             },
+            "no-metadata" => Self {
+                tbaa: false,
+                scopes: false,
+                ..all
+            },
             "same-base" => Self {
                 distinct_objects: false,
                 calls: false,
+                tbaa: false,
+                scopes: false,
                 ..all
             },
             "objects" => Self {
                 same_base: false,
+                calls: false,
+                tbaa: false,
+                scopes: false,
+                ..all
+            },
+            "metadata" => Self {
+                same_base: false,
+                distinct_objects: false,
                 calls: false,
                 ..all
             },
@@ -90,6 +112,8 @@ impl DisambiguationPolicy {
                 same_base: false,
                 distinct_objects: false,
                 calls: false,
+                tbaa: false,
+                scopes: false,
                 ..all
             },
             _ => return None,
@@ -471,15 +495,62 @@ fn distinct_objects(cx: &impl MemoryCx, first: ValueId, second: ValueId) -> bool
     true
 }
 
+/// The alias facts of a load or store: its TBAA tag and scope lists.
+fn alias_facts(
+    cx: &impl MemoryCx,
+    access: OperationId,
+) -> Option<(
+    Option<alias_metadata::TbaaTag>,
+    Option<alias_metadata::Scopes>,
+    Option<alias_metadata::Scopes>,
+)> {
+    let (tbaa, scopes, noalias) = match matchers::generic(cx.context(), access) {
+        GenericProps::Load(record) => (&record.tbaa, &record.alias_scopes, &record.noalias_scopes),
+        GenericProps::Store(record) => (&record.tbaa, &record.alias_scopes, &record.noalias_scopes),
+        _ => return None,
+    };
+    Some((
+        tbaa.as_ref().and_then(alias_metadata::TbaaTag::from_data),
+        scopes.as_ref().and_then(alias_metadata::scopes_from_data),
+        noalias.as_ref().and_then(alias_metadata::scopes_from_data),
+    ))
+}
+
+/// Whether LLVM's alias metadata of the two accesses keeps them apart, by the proofs the policy
+/// allows (Python `_metadata_disjoint`).
+fn metadata_disjoint(cx: &impl MemoryCx, first: OperationId, second: OperationId) -> bool {
+    let (Some(a), Some(b)) = (alias_facts(cx, first), alias_facts(cx, second)) else {
+        return false;
+    };
+    let policy = cx.policy();
+    if policy.tbaa
+        && let (Some(x), Some(y)) = (&a.0, &b.0)
+        && alias_metadata::tbaa_disjoint(x, y)
+    {
+        return true;
+    }
+    policy.scopes
+        && alias_metadata::scopes_disjoint(a.1.as_ref(), a.2.as_ref(), b.1.as_ref(), b.2.as_ref())
+}
+
 /// Whether accesses of these sizes at two pointers never share a byte (Python
 /// `accesses_disjoint`).
+///
+/// `accesses` are the load or store operations of the two accesses, whose LLVM alias metadata is
+/// a proof too, where the caller has them.
 pub fn accesses_disjoint(
     cx: &impl MemoryCx,
     first: ValueId,
     first_size: u64,
     second: ValueId,
     second_size: u64,
+    accesses: Option<(OperationId, OperationId)>,
 ) -> bool {
+    if let Some((a, b)) = accesses
+        && metadata_disjoint(cx, a, b)
+    {
+        return true;
+    }
     if cx.policy().same_base
         && let Some(distance) = pointer_difference(cx, first, second)
     {
@@ -776,7 +847,14 @@ fn reaching_stores(
         let inputs = matchers::data_inputs(cx.context(), owner);
         let (value, destination) = (inputs[0], inputs[1]);
         let written_size = store_size(cx, &cx.value_type(value))?;
-        if accesses_disjoint(cx, pointer, size, destination, written_size) {
+        if accesses_disjoint(
+            cx,
+            pointer,
+            size,
+            destination,
+            written_size,
+            Some((load, owner)),
+        ) {
             pending.push(input_state(cx.context(), owner));
         } else {
             stores.push(owner);

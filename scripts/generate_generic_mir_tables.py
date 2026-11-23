@@ -377,7 +377,11 @@ RUST_TYPES = {
     "tuple[Attribute, ...]": "Vec<DataValue>",
     "tuple[tuple[Attribute, ...], ...]": "Vec<Vec<DataValue>>",
     "tuple[OperandBundle, ...]": "Vec<DataValue>",
-    "RegisterClass | None": "Option<DataValue>",
+    "RegisterClass | None": "Option<crate::x86::registers::RegisterClass>",
+    # LLVM's alias metadata (llvm_ir/alias_metadata.py): a TBAATag record and (scope, domain)
+    # pairs, kept as their data values.
+    "TBAATag | None": "Option<DataValue>",
+    "Scopes | None": "Option<DataValue>",
 }
 
 
