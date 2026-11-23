@@ -9,8 +9,7 @@ compared files (the 2 errors are inputs real LLVM rejects too), and every `.mi` 
 `target/debug/cg_test --check`. The pin moves forward one ported Python commit at a time (commit messages `Pin <sha>:`);
 documentation, benchmark-log and test-only commits are taken along, and options that change no default output
 (`90d06741`, `--no-place-fold`) are not ported. The comparison script runs `target/debug/cg_test`: rebuild it first, and use
-a fresh WORKDIR (or `--refresh`) after moving the pin, since the oracle is cached there. What is left
-to port. Move it with `git -C python checkout <sha>` and commit `python`.
+a fresh WORKDIR (or `--refresh`) after moving the pin, since the oracle is cached there. Move it with `git -C python checkout <sha>` and commit `python`.
 
 Extra comparison inputs: the `.ll` files of the benchmark runs (llvm-test-suite and external suites: cpython, zstd,
 jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
