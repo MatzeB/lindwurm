@@ -27,7 +27,23 @@ pub struct ExpansionInputs {
 }
 impl ExpansionInputs {
     /// Consume an analysis, retaining its algebra and eligible source counters.
-    pub fn capture(mut analysis: LoopRecurrences<'_>) -> Result<Self, ExpansionError> {
+    pub fn capture(analysis: LoopRecurrences<'_>) -> Result<Self, ExpansionError> {
+        Self::capture_tested(analysis, None)
+    }
+
+    /// `capture` for the rewrite of the loop at `header`: only values tested by branches above
+    /// that header are remembered for reuse, as in Python's per-loop expander.
+    pub fn capture_for_loop(
+        analysis: LoopRecurrences<'_>,
+        header: BlockId,
+    ) -> Result<Self, ExpansionError> {
+        Self::capture_tested(analysis, Some(header))
+    }
+
+    fn capture_tested(
+        mut analysis: LoopRecurrences<'_>,
+        tested_above: Option<BlockId>,
+    ) -> Result<Self, ExpansionError> {
         let module = analysis.module();
         let function = analysis.function();
         let loops = analysis.loop_info();
@@ -104,7 +120,7 @@ impl ExpansionInputs {
                 });
             }
         }
-        let tested = super::tested::capture(&mut analysis)?;
+        let tested = super::tested::capture(&mut analysis, tested_above)?;
         Ok(Self {
             data: analysis.into_data(),
             tested,

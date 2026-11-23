@@ -414,7 +414,7 @@ pub fn rewrite_lsr_exit_values(
     if plans.is_empty() {
         return Ok(ExitValueReport::default());
     }
-    let inputs = ExpansionInputs::capture(analysis)?;
+    let inputs = ExpansionInputs::capture_for_loop(analysis, header)?;
     let mut expander = ExpressionExpander::new(module, function, layout, &inputs)?;
     let expanded = (|| -> Result<Vec<_>, ExpansionError> {
         let mut assignments = vec![];

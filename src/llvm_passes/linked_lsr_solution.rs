@@ -357,7 +357,7 @@ fn select_and_materialize(
     } else {
         ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?
     };
-    let inputs = ExpansionInputs::capture(analysis)?;
+    let inputs = ExpansionInputs::capture_for_loop(analysis, header)?;
     let expander = ExpressionExpander::new(module, function, layout, &inputs)?;
     let applied = if let Some(chains) = &chain_plan {
         match expander.apply_with_chains(&plan, chains) {

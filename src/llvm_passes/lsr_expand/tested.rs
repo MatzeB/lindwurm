@@ -22,8 +22,13 @@ pub(super) struct TestedInvariant {
 /// Collect while the analysis still borrows the unmodified source graph.
 /// Direct icmp operands propagate poison to the branch. A freeze, select, or
 /// other intervening condition is not sufficient evidence for its operands.
+///
+/// With `only`, just the branches above that loop's header count: Python's expander belongs to
+/// the loop being rewritten and remembers the values tested on the way to it
+/// (`_remember_tested_invariants`), not those tested on the way to other loops of the function.
 pub(super) fn capture(
     analysis: &mut LoopRecurrences<'_>,
+    only: Option<BlockId>,
 ) -> Result<Vec<TestedInvariant>, ExpansionError> {
     let module = analysis.module();
     let loops = analysis.loop_info();
@@ -33,7 +38,7 @@ pub(super) fn capture(
     let mut candidates = vec![];
     for natural in loops.loops() {
         let header = natural.header();
-        if !tree.is_reachable(header) {
+        if !tree.is_reachable(header) || only.is_some_and(|only| only != header) {
             continue;
         }
         let mut block = tree.immediate_dominator(header);
