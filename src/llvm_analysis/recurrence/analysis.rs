@@ -860,14 +860,13 @@ impl<'m> LoopRecurrences<'m> {
                                 .filter(|&input| input != value)
                                 .collect();
                             if !incoming.is_empty() {
+                                // One incoming value at a time, as Python's `_merge`: the
+                                // first one that differs settles the phi, and the others
+                                // are not described at all.
                                 active_phis += 1;
-                                events.push(Event::MergePhi(read, incoming.len()));
-                                events.extend(
-                                    incoming
-                                        .into_iter()
-                                        .rev()
-                                        .map(|value| Event::Enter(read.value(value))),
-                                );
+                                let first = incoming[0];
+                                events.push(Event::MergePhi(read, incoming, 0, None));
+                                events.push(Event::Enter(read.value(first)));
                                 continue;
                             }
                         }
@@ -894,65 +893,80 @@ impl<'m> LoopRecurrences<'m> {
                 Event::StartPhi(read, backs) => {
                     let start = results.pop().unwrap();
                     if let Some(start) = start.filter(Expression::has_zero_step) {
+                        // One back-edge value at a time, as Python's `_phi`: the first
+                        // one that is no invariant step settles the phi.
                         active_phis += 1;
-                        events.push(Event::HeaderPhi(read, start, backs.len()));
-                        events.extend(
-                            backs
-                                .into_iter()
-                                .rev()
-                                .map(|value| Event::Enter(read.value(value))),
-                        );
+                        let first = backs[0];
+                        events.push(Event::HeaderPhi(read, start, backs, 0, None));
+                        events.push(Event::Enter(read.value(first)));
                     } else {
                         events.push(Event::Finish(read, None));
                     }
                 }
-                Event::HeaderPhi(read, start, count) => {
-                    let updates = results.split_off(results.len() - count);
+                Event::HeaderPhi(read, start, backs, index, step) => {
+                    let update = results.pop().unwrap();
                     let itself = self.opaque_read(read)?.unwrap();
-                    let mut step: Option<Linear> = None;
-                    let mut valid = true;
-                    for update in &updates {
-                        let Some(difference) = update
-                            .as_ref()
-                            .map(|update| self.combine(start.ty.clone(), update, &itself, -1))
-                            .transpose()?
-                            .flatten()
-                        else {
-                            valid = false;
-                            break;
-                        };
-                        if !difference.has_zero_step()
-                            || difference.base.is_some()
-                            || self.linear_varies(read.header, &difference.start)?
-                            || step.as_ref().is_some_and(|step| step != &difference.start)
+                    let difference = update
+                        .as_ref()
+                        .map(|update| self.combine(start.ty.clone(), update, &itself, -1))
+                        .transpose()?
+                        .flatten();
+                    let next = match difference {
+                        Some(difference)
+                            if difference.has_zero_step()
+                                && difference.base.is_none()
+                                && !self.linear_varies(read.header, &difference.start)?
+                                && step.as_ref().is_none_or(|step| step == &difference.start) =>
                         {
-                            valid = false;
-                            break;
+                            Some(difference.start)
                         }
-                        step = Some(difference.start);
-                    }
-                    active_phis -= 1;
-                    let result = if valid {
-                        step.map(|step| Expression { step, ..start })
-                    } else if count == 1 {
-                        match updates[0].as_ref() {
-                            Some(update) => self.shifted_phi(read.header, &start, update)?,
-                            None => None,
-                        }
-                    } else {
-                        None
+                        _ => None,
                     };
-                    events.push(Event::Finish(read, result));
+                    match next {
+                        Some(step) if index + 1 < backs.len() => {
+                            let value = backs[index + 1];
+                            events.push(Event::HeaderPhi(
+                                read,
+                                start,
+                                backs,
+                                index + 1,
+                                Some(step),
+                            ));
+                            events.push(Event::Enter(read.value(value)));
+                        }
+                        Some(step) => {
+                            active_phis -= 1;
+                            events.push(Event::Finish(read, Some(Expression { step, ..start })));
+                        }
+                        None => {
+                            active_phis -= 1;
+                            let result = match update.as_ref() {
+                                Some(update) if backs.len() == 1 => {
+                                    self.shifted_phi(read.header, &start, update)?
+                                }
+                                _ => None,
+                            };
+                            events.push(Event::Finish(read, result));
+                        }
+                    }
                 }
-                Event::MergePhi(read, count) => {
-                    let incoming = results.split_off(results.len() - count);
-                    let first = incoming[0].clone();
-                    let valid = incoming.iter().all(|input| input == &first)
-                        && first
+                Event::MergePhi(read, incoming, index, first) => {
+                    let described = results.pop().unwrap();
+                    let valid = first.as_ref().is_none_or(|first| first == &described)
+                        && described
                             .as_ref()
                             .is_some_and(|expression| !self.mentions(expression, read.value));
-                    active_phis -= 1;
-                    events.push(Event::Finish(read, if valid { first } else { None }));
+                    if !valid {
+                        active_phis -= 1;
+                        events.push(Event::Finish(read, None));
+                    } else if index + 1 < incoming.len() {
+                        let value = incoming[index + 1];
+                        events.push(Event::MergePhi(read, incoming, index + 1, Some(described)));
+                        events.push(Event::Enter(read.value(value)));
+                    } else {
+                        active_phis -= 1;
+                        events.push(Event::Finish(read, described));
+                    }
                 }
                 Event::Enclosing(read, outer) => {
                     let result = results.pop().unwrap();
@@ -1217,8 +1231,8 @@ enum Event {
     Leave(Read, usize, bool, usize),
     Structural(Read, InstructionId, usize),
     StartPhi(Read, Vec<ValueId>),
-    HeaderPhi(Read, Expression, usize),
-    MergePhi(Read, usize),
+    HeaderPhi(Read, Expression, Vec<ValueId>, usize, Option<Linear>),
+    MergePhi(Read, Vec<ValueId>, usize, Option<Option<Expression>>),
     Enclosing(Read, BlockId),
     Alias(Read),
     Finish(Read, Option<Expression>),
