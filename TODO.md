@@ -18,12 +18,10 @@ jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
 (ssh config maps `nix76` to `nix76.local`; use `-e 'ssh -o HostName=nix76.lan'` when mDNS fails). Compare with
 `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N`.
 
-Since pin `48b4ed13` Python's parser tests all parse in Rust too (Python's parser was made as strict as Rust's).
-They expose gaps of llvm2mir on unusual inputs, compared after `isel.llvm2mir.llvm2mir`: metadata attached to a
-declaration (`declare !dbg !6`), unnamed functions (`@0`, Python prints `__unnamed_N`), a named type nothing uses,
-the operands of debug records (`g.metadata_as_value`) in `test/llvm_parse/debug_records.ll`, `globals.ll` and
-`function_headers.ll`; `exceptions.ll` stops at `catchswitch` (no LLVM-to-MIR transfer), and the assembly of
-`function_headers.ll` at a `coldcc` call ("calling convention is not planned yet").
+Since pin `48b4ed13` Python's parser tests all parse in Rust too, and all transfer and compile as Python's. The one
+difference left after `isel.llvm2mir.llvm2mir` is deliberate: Python's data block drops the declarations of globals it
+named `__unnamed_N` (`referenced_globals` looks them up by their parse-time name), which leaves its MIR referring to
+undeclared symbols; Rust keeps them (`test/llvm_parse/function_headers.ll`).
 
 Corpus sample at pin `f0abfaf8` (2026-11-23, `--sample 50 --seed 2026`): 44 exact, 4 differ, 2 fail in Python. All 4
 differences start in strength reduction (other induction variables); every later stage matched on the 46 compiled
