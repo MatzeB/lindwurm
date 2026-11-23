@@ -1394,12 +1394,21 @@ fn join_register_conflicts(
 /// This complements `carried_preferences`: the header has already chosen a location, and the join
 /// should keep the same variable there. An edge may read the argument in a later split block,
 /// without another SSA definition between the join and the header.
-fn allocated_header_preferences(
+pub fn allocated_header_preferences(
     cx: &Context,
     ctx: &RegAllocContext,
     argument: ValueId,
 ) -> Vec<Hint> {
     let flow = ctx.flow.as_ref().expect("lookahead");
+    let crate::ir::ValueProducer::Block(block) = cx.value(argument).owner else {
+        panic!("a block argument")
+    };
+    let loop_id: LoopId = flow.loops.node_to_loop[&block];
+    if flow.loops.loops[loop_id.0].depth != 0 && flow.loops.header(loop_id) == block {
+        // A header's own carried value must not become a preference for its preheader
+        // definition. This query describes an ordinary join only.
+        return Vec::new();
+    }
     let mut hints = Vec::new();
     for &use_ in cx.value(argument).uses() {
         let crate::ir::OperandOwner::Edge(edge) = cx.operand(use_).owner else {

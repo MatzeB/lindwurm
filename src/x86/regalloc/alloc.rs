@@ -630,6 +630,26 @@ pub fn desire(
                     let weight = weight(ctx, cx.edge(edge).source);
                     let vote = votes.get(&target_register).copied().unwrap_or(0.0) + weight;
                     votes.insert(target_register, vote);
+                } else if !ctx.entry_states.contains_key(&dest)
+                    && target_register.is_none()
+                    && cx.block(dest).incoming().len() > 1
+                    && matches!(cx.value(target).ty, Type::Class(_))
+                    && let Some(flow) = ctx.flow.as_ref()
+                {
+                    // A join's home is not seeded until its first arm is allocated. Its known
+                    // loop-header destination can guide the definitions before that, including a
+                    // dying tied/commutable chain in the head. Otherwise the join learns the
+                    // header home too late to keep that chain in the carried register.
+                    let target_ahead = flow.cursor(dest).lookahead(target);
+                    for hint in super::entry::allocated_header_preferences(cx, ctx, target) {
+                        if constraint.class.contains(hint.register)
+                            && !clobbered(&target_ahead.may_clobber, hint.register)
+                        {
+                            let vote = votes.get(&hint.register).copied().unwrap_or(0.0)
+                                + super::operation::edge_weight(cx, ctx, edge).min(hint.weight);
+                            votes.insert(hint.register, vote);
+                        }
+                    }
                 }
             }
             // The register with the most votes, then the nearest, then by name: the first of
