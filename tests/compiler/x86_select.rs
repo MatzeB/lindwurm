@@ -43,3 +43,8 @@ fn constants_arguments_undef_and_void_returns() {
 fn loads_stores_globals_allocas_and_pointer_sums() {
     golden("x86_select_memory.ll", "x86_select_memory.mi");
 }
+
+#[test]
+fn ptrtoaddr_is_selected_like_ptrtoint() {
+    golden("x86_select_ptrtoaddr.ll", "x86_select_ptrtoaddr.mi");
+}

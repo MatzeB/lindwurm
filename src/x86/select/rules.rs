@@ -124,7 +124,7 @@ impl Selector<'_> {
             }
             GenericOp::Freeze => self.select_freeze(operation),
             GenericOp::Fconst => self.select_fconst(operation),
-            GenericOp::Ptrtoint => self.select_ptrtoint(operation),
+            GenericOp::Ptrtoint | GenericOp::Ptrtoaddr => self.select_ptrtoint(operation),
             GenericOp::Inttoptr => self.select_inttoptr(operation),
             GenericOp::Bitcast => self.select_scalar_bitcast(operation),
             GenericOp::AddrSpaceCast => self.select_addrspacecast(operation),
