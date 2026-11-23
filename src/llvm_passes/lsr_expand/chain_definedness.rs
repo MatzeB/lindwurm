@@ -242,6 +242,7 @@ pub(super) fn preserves(
 
 /// A symbolic increment reused across links needs a fixed, defined value;
 /// otherwise splitting a multiplication into multiple uses can widen undef.
+#[cfg(test)]
 pub(super) fn guaranteed(module: &Module, root: ValueId) -> Result<bool, ExpansionError> {
     known_dependencies(module, root, DependencyMode::Plain)
 }

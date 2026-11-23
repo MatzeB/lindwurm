@@ -5,12 +5,10 @@
 //! instructions or cache an alias independently of its placement/options.
 use super::*;
 
-/// Exact reads can rebuild an unavailable next value. Offset candidates must
-/// already be available; otherwise the next source is considered.
+/// Exact reads can rebuild an unavailable next value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceRead {
     Exact,
-    Offset,
 }
 
 pub(super) enum SourceReuse {

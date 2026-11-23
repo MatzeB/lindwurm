@@ -31,10 +31,6 @@ enum Work {
     Finish(Key, Action),
 }
 enum Action {
-    Offset {
-        value: ValueId,
-        delta: Key,
-    },
     ReusedPost {
         counter: ExistingCounter,
         step: Key,
@@ -218,7 +214,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         root: NodeId,
         before: InstructionId,
         options: usize,
-        scope: Option<BlockId>,
+        _scope: Option<BlockId>,
     ) -> Result<ValueId, ExpansionError> {
         let root = self.key(root, before, options)?;
         let mut work = vec![Work::Visit(root)];
@@ -292,20 +288,9 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                             self.expanded.insert(key, value);
                             continue;
                         }
-                        if shifted.is_none_or(|(_, preserves_start)| preserves_start)
-                            && let Some(scope) = scope
-                            && scope != header
-                            && self.emitter.placement.loops[&header]
-                                .members
-                                .contains(&scope)
-                            && let Some((value, delta)) =
-                                self.enclosing_offset_counter(key, header, options)?
-                        {
-                            let delta = self.key(delta, key.before, key.options)?;
-                            work.push(Work::Finish(key, Action::Offset { value, delta }));
-                            work.push(Work::Visit(delta));
-                            continue;
-                        }
+                        // Python's `phi_for` reuses a phi with this very recurrence or makes a
+                        // new one: a counter of a loop around this one that differs by a constant
+                        // is not read with an offset.
                     }
                     // Python keeps the base recurrence for post reads, even
                     // where the shifted start cancels a term (as LLVM does):
@@ -367,14 +352,6 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 Work::Finish(key, action) => {
                     let node = self.nodes.node(key.node);
                     let value = match action {
-                        Action::Offset { value, delta } => {
-                            let delta = self.expanded[&delta];
-                            if self.emitter.pointer(&node.ty)?.is_some() {
-                                self.emitter.byte_gep(value, delta, key.before)?
-                            } else {
-                                self.emitter.binary(Opcode::Add, value, delta, key.before)?
-                            }
-                        }
                         Action::ReusedPost { counter, step } => {
                             let step = self.expanded[&step];
                             if self.emitter.pointer(&node.ty)?.is_some() {

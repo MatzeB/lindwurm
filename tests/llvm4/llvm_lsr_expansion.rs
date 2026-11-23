@@ -386,6 +386,7 @@ exit:
 }
 
 #[test]
+#[ignore = "Pins reading an enclosing loop's counter with an offset, which Python does not do (`phi_for` reuses the exact phi or makes one); removed for Python parity"]
 fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
     use llparse::llvm_passes::lsr_expand::InstructionEmitter;
     for pointer in [false, true] {
@@ -566,6 +567,7 @@ fn enclosing_offset_sharing_preserves_distinct_initial_poison_dependencies() {
 }
 
 #[test]
+#[ignore = "Pins reading an enclosing loop's counter with an offset, which Python does not do (`phi_for` reuses the exact phi or makes one); removed for Python parity"]
 fn enclosing_symbolic_offsets_require_a_defined_invariant() {
     use llparse::llvm_passes::lsr_expand::InstructionEmitter;
     for pointer in [false, true] {
