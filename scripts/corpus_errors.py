@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--bin", type=Path, default=ROOT / "target/release/cg_test")
     parser.add_argument("--limit", type=int, help="only the first N files (sorted)")
+    parser.add_argument("--resume", action="store_true", help="continue an interrupted run")
     args = parser.parse_args()
 
     args.ledger.mkdir(parents=True, exist_ok=True)
@@ -96,15 +98,38 @@ def main() -> None:
         cache[path] = outcome
         return outcome
 
+    # Rows are appended as files finish; `--resume` continues an interrupted run (with the same
+    # binary: the rows are not checked).
+    partial_path = args.ledger / "partial.tsv"
+    if not args.resume and partial_path.exists():
+        partial_path.unlink()
+    done: dict[str, tuple[str, str, str, str]] = {}
+    if partial_path.exists():
+        for line in partial_path.read_text().splitlines():
+            row = tuple(line.split("\t"))
+            if len(row) == 4:
+                done[row[1]] = row
+    lock = threading.Lock()
+    finished = [0]
+
     def one(path: str) -> tuple[str, str, str, str]:
+        if path in done:
+            return done[path]
         status, message = run_rust(path)
-        if status == "ok":
-            return status, path, "", ""
-        return status, path, message, python_outcome(path)
+        row = (status, path, "", "") if status == "ok" else (status, path, message, python_outcome(path))
+        with lock:
+            with partial_path.open("a") as partial:
+                partial.write("\t".join(row) + "\n")
+            finished[0] += 1
+            if finished[0] % 200 == 0:
+                cache_path.write_text(json.dumps(cache, indent=0))
+                print(f"{finished[0]} files done", file=sys.stderr, flush=True)
+        return row
 
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(one, files))
     cache_path.write_text(json.dumps(cache, indent=0))
+    partial_path.unlink(missing_ok=True)
 
     if args.failing and results_path.exists():
         # Keep the rows of the files that were not run again.
