@@ -1,5 +1,5 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
-use super::lexical::{closing_delimiter, split_top_level, strip_comment};
+use super::lexical::{blank_block_comments, closing_delimiter, split_top_level, strip_comment};
 use super::{
     ParseError, TypeError, error, parse_comdat_name, parse_decimal_integer, parse_integer_literal,
     parse_literal_constant, parse_metadata_name, parse_value_name,
@@ -4378,7 +4378,8 @@ fn parse_module_impl(
     let mut graph = Module::new();
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);
-    let mut lines: VecDeque<_> = value_source_statements(input)?.into();
+    let input = blank_block_comments(input);
+    let mut lines: VecDeque<_> = value_source_statements(&input)?.into();
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();

@@ -1,4 +1,44 @@
 //! Temporary lexical scanning shared by LLVM readers; no IR model dependency.
+/// `input` with the `/* ... */` comments outside quoted strings and `;` comments replaced by
+/// spaces (newlines kept, so line numbers hold): LLVM prints them in calls such as
+/// `is.fpclass(float %x, /* (nan) */ i32 3)`, and Python's scanner skips them.
+pub(super) fn blank_block_comments(input: &str) -> std::borrow::Cow<'_, str> {
+    if !input.contains("/*") {
+        return std::borrow::Cow::Borrowed(input);
+    }
+    let mut output = String::with_capacity(input.len());
+    let mut quote = false;
+    let mut line_comment = false;
+    let mut block_comment = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if block_comment {
+            if c == '*' && chars.peek() == Some(&'/') {
+                chars.next();
+                output.push_str("  ");
+                block_comment = false;
+            } else {
+                output.push(if c == '\n' { '\n' } else { ' ' });
+            }
+            continue;
+        }
+        match c {
+            '\n' => line_comment = false,
+            '"' if !line_comment => quote = !quote,
+            ';' if !quote => line_comment = true,
+            '/' if !quote && !line_comment && chars.peek() == Some(&'*') => {
+                chars.next();
+                output.push_str("  ");
+                block_comment = true;
+                continue;
+            }
+            _ => {}
+        }
+        output.push(c);
+    }
+    std::borrow::Cow::Owned(output)
+}
+
 /// Remove an LLVM `;` comment outside quoted strings.
 pub(super) fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();

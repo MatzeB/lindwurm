@@ -215,3 +215,19 @@ fn immarg_may_only_be_combined_with_range() {
         llvm_parse::parse_module("declare void @f(i32 immarg range(i32 0, 2) noundef)\n").is_err()
     );
 }
+
+#[test]
+fn block_comments_are_skipped_where_llvm_prints_them() {
+    // LLVM annotates `is.fpclass` masks: `i32 64 /* (pzero) */`; Python's scanner skips block comments.
+    let text = "declare i1 @llvm.is.fpclass.f32(float, i32 immarg)\n\
+         define i1 @f(float %x) {\n  %r = tail call i1 @llvm.is.fpclass.f32(float %x, /* (pzero) */ i32 64)\n  ret i1 %r\n}\n\
+         define i1 @g(float %x) { ; a comment with /* inside\n  %r = call i1 @llvm.is.fpclass.f32(float %x, i32 /* spanning\n  lines */ 3)\n  ret i1 %r\n}\n\
+         @s = constant [7 x i8] c\"/* x */\"\n";
+    let module = llvm_parse::parse_module(text).unwrap();
+    let printed = stable(&module);
+    assert!(printed.contains("/* x */"), "{printed}");
+    assert!(!printed.contains("pzero"), "{printed}");
+    assert!(
+        llvm_parse::parse_module("define void @f() {\n  ret void /* unterminated\n}\n").is_err()
+    );
+}
