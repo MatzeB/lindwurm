@@ -155,6 +155,10 @@ pub struct InstructionEmitter<'m, 'l> {
     no_hoist: bool,
     /// The name of the next binary instruction, where the site decides it (`lsr.iv.next`).
     name_override: Option<&'static str>,
+    /// The updates of reused counters, whose wrap flags are cleared once the expansion
+    /// succeeded. Python clears them when it reuses the counter, so its search for a nearby
+    /// identical instruction (`_scan`) already takes them as plain.
+    plain_soon: std::cell::RefCell<HashSet<InstructionId>>,
 }
 impl<'m, 'l> InstructionEmitter<'m, 'l> {
     pub fn new(
@@ -172,6 +176,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             exact: false,
             no_hoist: false,
             name_override: None,
+            plain_soon: Default::default(),
         })
     }
     pub fn module(&self) -> &Module {
@@ -475,16 +480,16 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             if instruction.opcode != opcode || instruction.operands().len() != 2 {
                 continue;
             }
+            let plain_soon = self.plain_soon.borrow().contains(&candidate);
             let flags_ok = if opcode == Opcode::GetElementPtr {
                 instruction.gep_properties().is_some_and(|p| {
                     p.source_element_type == Type::Integer(8)
-                        && !p.inbounds
-                        && !p.nuw
-                        && !p.nusw
+                        && ((!p.inbounds && !p.nuw && !p.nusw) || plain_soon)
                         && p.inrange.is_none()
                 })
             } else {
                 instruction.integer_flags() == Some(IntegerFlags::default())
+                    || (plain_soon && instruction.integer_flags().is_some())
             };
             let first = self.module.operand(instruction.operands()[0])?.value;
             let second = self.module.operand(instruction.operands()[1])?.value;

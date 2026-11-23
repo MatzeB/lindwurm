@@ -37,6 +37,8 @@ impl ExpressionExpander<'_, '_, '_> {
             && let Some(&counter) = self.existing.get(&key.node)
         {
             self.reused.borrow_mut().push(counter);
+            let updates = self.update_instructions(counter)?;
+            self.emitter.plain_soon.borrow_mut().extend(updates);
         }
         Ok(source)
     }
@@ -93,6 +95,47 @@ impl ExpressionExpander<'_, '_, '_> {
             }
         }
         Ok(joins)
+    }
+    /// The instructions between the counter's phi and its value on the back edge (through a
+    /// join of branch updates, along every one): those `drop_reused_wrap_flags` clears.
+    fn update_instructions(
+        &self,
+        counter: ExistingCounter,
+    ) -> Result<Vec<InstructionId>, ExpansionError> {
+        let module = &*self.emitter.module;
+        let mut starts = vec![counter.increment];
+        if let ValueKind::Instruction(id) = module.value(counter.increment)?.kind
+            && module.instruction(id)?.opcode == Opcode::Phi
+        {
+            starts.clear();
+            for edge in module
+                .instruction(id)?
+                .phi_incomings()
+                .ok_or(IrError::InvalidPhi)?
+            {
+                starts.push(
+                    module
+                        .operand(edge.value)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?,
+                );
+            }
+        }
+        let mut updates = Vec::new();
+        for start in starts {
+            let mut current = start;
+            while current != counter.phi {
+                let ValueKind::Instruction(id) = module.value(current)?.kind else {
+                    break;
+                };
+                updates.push(id);
+                current = module
+                    .operand(module.instruction(id)?.operands()[0])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+            }
+        }
+        Ok(updates)
     }
     fn update_has_wrap_flags(&self, counter: ExistingCounter) -> Result<bool, ExpansionError> {
         let module = &*self.emitter.module;
