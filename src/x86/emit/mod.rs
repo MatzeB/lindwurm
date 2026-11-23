@@ -34,6 +34,11 @@ pub struct AsmWriter {
     pub asm_body: bool,
     /// The module's data parsed from its `data` blocks, for a module without `data`.
     pub data_ir: Option<crate::llvm_ir::Module>,
+    /// Input was LLVM IR: Python's driver then takes the functions it has compiled for
+    /// undefined (their blocks are consumed), so their declarations' directives follow the module.
+    pub llvm_input: bool,
+    /// The functions emitted so far.
+    pub compiled: std::collections::HashSet<String>,
 }
 
 impl AsmWriter {
@@ -88,6 +93,7 @@ pub fn emit_function(
     writer: &mut AsmWriter,
 ) -> Result<(), String> {
     writer.function_number = writer.numbers.get(index).copied().unwrap_or(index);
+    writer.compiled.insert(module.functions[index].name.clone());
     // MIR-owned pool entries are named and emitted with their function; those the final code
     // still reads: passes after selection remove loads that became dead.
     {
@@ -159,12 +165,22 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
     // The functions the module only declares: those that no function of it defines.
-    let defined: std::collections::HashSet<&str> =
-        module.functions.iter().map(|f| f.name.as_str()).collect();
+    let defined: std::collections::HashSet<&str> = module
+        .functions
+        .iter()
+        .map(|f| f.name.as_str())
+        .filter(|name| !(writer.llvm_input && writer.compiled.contains(*name)))
+        .collect();
     let declarations: Vec<_> = ir
         .functions()
         .filter(|(_, f)| {
-            f.declaration
+            let consumed = writer.llvm_input
+                && ir
+                    .name(f.value)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|n| writer.compiled.contains(n));
+            (f.declaration || consumed)
                 && !ir
                     .name(f.value)
                     .ok()

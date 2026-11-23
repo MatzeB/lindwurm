@@ -407,6 +407,7 @@ fn write_functions(
     let mut writer = crate::x86::emit::AsmWriter::new(module);
     // Python writes the bare body for MIR input, the framing lines for LLVM input.
     writer.asm_body = selection.asm_body.unwrap_or(from_mir);
+    writer.llvm_input = !from_mir;
     writer.numbers = numbers;
     // MIR that starts after the ABI planning stage but is still generic gets its plan first.
     let plan_stage = STAGES
