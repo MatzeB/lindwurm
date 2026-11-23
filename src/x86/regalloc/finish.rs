@@ -456,6 +456,24 @@ pub fn emit_deferred_spills(env: &mut Env) {
         // numbers.
         let mut choices: Vec<(f64, i32, Vec<(OperationId, ValueId)>)> =
             vec![(definition, 3, vec![(after_definition(cx, value), value)])];
+        // A carried argument and its entering value have identical bits. When slot coalescing
+        // proved that they can share a home, filling it at the entering definition also serves
+        // every eviction of the argument. Follow enclosing carried arguments as well: a nested
+        // loop need not store an unchanged value on every outer iteration.
+        let leader = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+        let mut entering = value;
+        while let Some(carried) = ctx.carried.get(&entering) {
+            let source = carried.value;
+            if leader(source) != leader(value) {
+                break;
+            }
+            choices.push((
+                weight(ctx, value_block(cx, source)),
+                3,
+                vec![(after_definition(cx, source), source)],
+            ));
+            entering = source;
+        }
         if available_points && points.len() == 1 && !ctx.displaced.contains(&value) {
             choices.push((
                 weight(ctx, points[0].block),
