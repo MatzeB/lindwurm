@@ -174,6 +174,10 @@ impl Selector<'_> {
                             &self.layout,
                         )?;
                     }
+                    // The call's `align` comes first, then the declaration's, then the type's.
+                    if let Some((_, align)) = slot {
+                        *align = self.byval_source_alignment(call, index)?.max(8) as i64;
+                    }
                 }
                 let call_sret = declared_sret.is_some()
                     || view
@@ -367,10 +371,11 @@ impl Selector<'_> {
             return Err("the arguments do not match the calling convention".into());
         }
         // Arguments on the stack are stored first, in a chain of states the call then follows.
-        for ((argument, location), ty) in arguments
+        for (index, ((argument, location), ty)) in arguments
             .iter()
             .zip(&convention.argument_locations)
             .zip(&argument_types)
+            .enumerate()
         {
             if let Location::Block { offset, .. } = location
                 && *ty == LlvmType::X86Fp80
@@ -412,12 +417,15 @@ impl Selector<'_> {
                 if tail {
                     return Err("A tail call cannot pass memory byval".into());
                 }
+                let number = argument_numbers[index].ok_or("a byval argument of parts")?;
+                let source_alignment = self.byval_source_alignment(call, number)?;
                 state_input = self.copy_byval(
                     block,
                     state_input,
                     *argument,
                     location,
                     area.map(|(p, _)| p),
+                    source_alignment,
                 )?;
                 continue;
             }

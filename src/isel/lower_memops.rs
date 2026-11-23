@@ -71,8 +71,11 @@ fn aligned(access: &MemOpAccess, at: u64, source: u64, destination: u64) -> bool
 
 /// Plan every access before mutation, including any overlapping last chunk: one that replaces
 /// several smaller accesses, or a vector whose rest no integer access covers, as LLVM's
-/// findOptimalMemOpLowering does (a memset then needs no second splat).
-fn chunks(
+/// findOptimalMemOpLowering does (a memset then needs no second splat). A pure planner shared with
+/// late ABI copies (Python `plan_memory_accesses`): it enforces the alignments and store limit,
+/// with all accesses inside the byte range. `allow_overlap` permits repeated bytes in the final
+/// chunk, not aliasing between source and destination.
+pub fn plan_memory_accesses(
     size: u64,
     source_alignment: u64,
     destination_alignment: u64,
@@ -528,7 +531,9 @@ fn rewrite_memory_intrinsic<X>(
     } else {
         policy.max_copy_stores as u64
     };
-    let Some(planned) = chunks(size, source_alignment, destination_alignment, policy, limit) else {
+    let Some(planned) =
+        plan_memory_accesses(size, source_alignment, destination_alignment, policy, limit)
+    else {
         return false;
     };
     expand(cx, call, routine, &planned, parallel_loads);

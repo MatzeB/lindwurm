@@ -8,7 +8,7 @@
 use super::features::{
     FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE1, FeatureSSE2, FeatureSSSE3, Features,
     TuningAllowLight256Bit, TuningFastGather, TuningPrefer128Bit, TuningPreferNoGather,
-    TuningSlowUAMem16,
+    TuningSlowUAMem16, TuningSlowUAMem32,
 };
 use super::policy::X86Policy;
 use crate::isel::lower_memops::{
@@ -67,7 +67,8 @@ pub fn memcmp_policy(policy: &X86Policy) -> MemCmpPolicy {
 }
 
 /// As LLVM's `getOptimalMemOpType()`: 32-byte vectors with AVX unless the CPU prefers 128-bit
-/// ones, 16-byte vectors with SSE2, at any alignment unless unaligned 16-byte accesses are slow.
+/// ones, 16-byte vectors with SSE2, at any alignment unless unaligned accesses of that width are
+/// slow.
 pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
     let features = &policy.features;
     let mut accesses = scalar_accesses();
@@ -91,13 +92,14 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
         {
             widths.insert(0, 32);
         }
+        let slow32 = features.contains(TuningSlowUAMem32);
         let vectors = widths.into_iter().map(|width| MemOpAccess {
             ty: LlvmType::Vector {
                 count: width * 8 / element,
                 scalable: false,
                 element: Box::new(LlvmType::Integer(element as u32)),
             },
-            minimum_alignment: alignment,
+            minimum_alignment: alignment.max(if width == 32 && slow32 { 32 } else { 1 }),
         });
         accesses = vectors.chain(accesses).collect();
     }

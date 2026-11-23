@@ -10,27 +10,19 @@ x = import x86
 func @indirect {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:state = g.frame_setup %0:state
-    %13:state, %14:x.gr64 = x.MOV64rm [0(#1)] %0:state, %3:x.gr64
-    %15:state = x.MOV64mr [stack] %13:state, %14:x.gr64, %12:state
-    %16:state, %17:x.gr64 = x.MOV64rm [8(#1)] %15:state, %3:x.gr64
-    %18:state = x.MOV64mr [stack +8] %16:state, %17:x.gr64, %12:state
-    %19:state, %20:x.gr64 = x.MOV64rm [16(#1)] %18:state, %3:x.gr64
-    %21:state = x.MOV64mr [stack +16] %19:state, %20:x.gr64, %12:state
-    %22:state, %23:x.gr64 = x.MOV64rm [24(#1)] %21:state, %3:x.gr64
-    %24:state = x.MOV64mr [stack +24] %22:state, %23:x.gr64, %12:state
-    %25:state, %26:x.gr64 = x.MOV64rm [0(#1)] %24:state, %4:x.gr64
-    %27:state = x.MOV64mr [stack.0] %25:state, %26:x.gr64, %12:state
-    %28:state, %29:x.gr64 = x.MOV64rm [8(#1)] %27:state, %4:x.gr64
-    %30:state = x.MOV64mr [stack.0 +8] %28:state, %29:x.gr64, %12:state
-    %31:state, %32:x.gr64 = x.MOV64rm [16(#1)] %30:state, %4:x.gr64
-    %33:state = x.MOV64mr [stack.0 +16] %31:state, %32:x.gr64, %12:state
-    %34:state, %35:x.gr64 = x.MOV64rm [24(#1)] %33:state, %4:x.gr64
-    %36:state = x.MOV64mr [stack.0 +24] %34:state, %35:x.gr64, %12:state
-    %37:state, %38:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %1:x.gr64, %2:x.rdi, %39:x.rsi, %12:state
-    %39:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %13:state, %14:x.vr128 = x.MOVUPSrm [0(#1)] %0:state, %3:x.gr64
+    %15:state = x.MOVUPSmr [stack] %13:state, %14:x.vr128, %12:state
+    %16:state, %17:x.vr128 = x.MOVUPSrm [16(#1)] %15:state, %3:x.gr64
+    %18:state = x.MOVUPSmr [stack +16] %16:state, %17:x.vr128, %12:state
+    %19:state, %20:x.vr128 = x.MOVUPSrm [0(#1)] %18:state, %4:x.gr64
+    %21:state = x.MOVUPSmr [stack.0] %19:state, %20:x.vr128, %12:state
+    %22:state, %23:x.vr128 = x.MOVUPSrm [16(#1)] %21:state, %4:x.gr64
+    %24:state = x.MOVUPSmr [stack.0 +16] %22:state, %23:x.vr128, %12:state
+    %25:state, %26:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %1:x.gr64, %2:x.rdi, %27:x.rsi, %12:state
+    %27:x.gr64<sub_32bit> = x.MOV32ri [5]
     x.RET64
-    > ^exit %37, %38, %5, %6, %7, %8, %9, %10, %11
-  ^exit(%40:state, %41:x.rax, %42:x.rsp, %43:x.rbx, %44:x.rbp, %45:x.r12, %46:x.r13, %47:x.r14, %48:x.r15):
+    > ^exit %25, %26, %5, %6, %7, %8, %9, %10, %11
+  ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
   frame {
     stack: size=32, align=8, outgoing=0
     stack.0: size=32, align=8, outgoing=32

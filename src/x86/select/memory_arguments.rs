@@ -142,7 +142,87 @@ pub fn call_site_memory_argument(
     Ok(Some((size.max(1) as i64, align.max(8) as i64)))
 }
 
+/// The `byval` type and `align` of call-site attributes.
+fn call_site_byval(
+    attributes: &[crate::mir::DataValue],
+) -> (Option<crate::mir::LlvmType>, Option<u64>) {
+    use crate::mir::{DataValue, Type as MirType};
+    let (mut byval, mut align) = (None, None);
+    for attribute in attributes {
+        let DataValue::Constructor(_, fields) = attribute else {
+            continue;
+        };
+        let field = |name: &str| fields.iter().find(|(key, _)| key == name).map(|(_, v)| v);
+        match field("name") {
+            Some(DataValue::String(name)) if name == "byval" && byval.is_none() => {
+                if let Some(DataValue::Type(MirType::Llvm(text))) = field("argument") {
+                    byval = Some(crate::mir::LlvmType::from_mir_text(text));
+                }
+            }
+            Some(DataValue::String(name)) if name == "align" && align.is_none() => {
+                if let Some(DataValue::Number(n)) = field("argument") {
+                    align = n.parse::<u64>().ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    (byval, align)
+}
+
 impl Selector<'_> {
+    /// The alignment the source pointer of the `byval` argument `index` of `call` promises: its
+    /// `align`, else the ABI alignment of the type, from the call's attributes and then the
+    /// declaration's, as Python's `memory_arguments(call_argument_attributes(...))`. The ABI's
+    /// minimum of eight for the outgoing block does not strengthen it.
+    pub(super) fn byval_source_alignment(
+        &self,
+        call: crate::ir::OperationId,
+        index: usize,
+    ) -> Result<u64> {
+        let view = crate::isel::rewrite::matchers::call_view(self.cx, call)
+            .ok_or("a call without its record")?;
+        let (mut byval, mut align) = view
+            .argument_attributes
+            .get(index)
+            .map(|a| call_site_byval(a))
+            .unwrap_or((None, None));
+        let mut declared_type = None;
+        if let Some(name) = crate::isel::rewrite::matchers::direct_callee(self.cx, call)
+            && let Some(data) = self.data
+            && let Some(global) = data.named_global(name.as_bytes())
+            && let Ok(crate::llvm_ir::ValueKind::Function(id)) =
+                data.value(global).map(|v| v.kind.clone())
+            && let Ok(function) = data.function(id)
+        {
+            for attribute in function.argument_attributes(index).unwrap_or(&[]) {
+                match attribute {
+                    Attribute::Type { kind, ty } if *kind == AttributeKind::ByVal => {
+                        declared_type.get_or_insert(ty.clone());
+                    }
+                    Attribute::Integer {
+                        kind: AttributeKind::Alignment,
+                        value,
+                    } => {
+                        align.get_or_insert(*value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(align) = align {
+            return Ok(align);
+        }
+        let ty = match byval.take() {
+            Some(ty) => ty
+                .resolved()
+                .to_llvm()
+                .ok_or("a byval type the layout cannot size")?,
+            None => declared_type.ok_or("byval without a type")?,
+        };
+        self.layout.abi_alignment(&ty).map_err(|e| e.to_string())
+    }
+
     /// Copy the memory a `byval` argument points to into its block of the outgoing arguments, in
     /// the call's state chain, as LLVM's CreateCopyOfByValArgument does. Blocks of up to 32 bytes
     /// move in quadwords, longer ones in XMM registers first.
@@ -153,6 +233,7 @@ impl Selector<'_> {
         pointer: ValueId,
         location: &Location,
         area: Option<ValueId>,
+        source_alignment: u64,
     ) -> Result<ValueId> {
         let Location::Block {
             offset,
@@ -162,6 +243,11 @@ impl Selector<'_> {
         else {
             return Err("not a byval block".into());
         };
+        if *align > 16 {
+            // Dynamic call areas have no outgoing frame slot for frame layout to validate. They
+            // have the same stack-alignment limit as static ones.
+            return Err("Byval stack alignment above 16 bytes is unsupported".into());
+        }
         let source = self
             .select_value_now(pointer)?
             .ok_or("cannot select the byval pointer")?;
@@ -176,41 +262,70 @@ impl Selector<'_> {
             }
         };
         let base = if area.is_some() { *offset } else { 0 };
+        // The memcpy policy's widths, alignments, overlapping final chunks and store budget. Beyond
+        // that budget, `rep movsq` copies the quadwords and ordinary moves copy the tail. The
+        // outgoing block is private; overlapping tail chunks do not imply overlapping
+        // source/destination ranges.
+        let policy = crate::x86::call_rewrites::memory_lowering_policy(&self.policy);
+        let size_bytes = *size as u64;
+        let destination_alignment = *align as u64;
+        let mut chunks = if size_bytes <= policy.max_bytes {
+            crate::isel::lower_memops::plan_memory_accesses(
+                size_bytes,
+                source_alignment,
+                destination_alignment,
+                &policy,
+                policy.max_copy_stores as u64,
+            )
+        } else {
+            None
+        };
         let mut done = 0i64;
-        if *size > 128 {
-            // Beyond the longest run of moves (LLVM's MaxStoresPerMemcpy), `rep movsq` copies the
-            // quadwords, and moves do the tail.
+        if chunks.is_none() {
             done = size & -8;
-            let (address, frame) = self.block_destination(area, slot, base)?;
-            let mut lea = MachineBuilder::new(LEA64r, block).address("src", address);
-            if let Some(frame) = frame {
-                lea = lea.frame_state(frame);
+            if done != 0 {
+                let (address, frame) = self.block_destination(area, slot, base)?;
+                let mut lea = MachineBuilder::new(LEA64r, block).address("src", address);
+                if let Some(frame) = frame {
+                    lea = lea.frame_state(frame);
+                }
+                let target = self.build(lea)?.result("dst");
+                let copy = self.build(
+                    MachineBuilder::new(REP_MOVSQ_64, block)
+                        .state(self.input_of(state))
+                        .reg("rcx", Input::Empty)
+                        .reg("rdi", Input::Now(target))
+                        .reg("rsi", Input::Now(source)),
+                )?;
+                // The count is made after the instruction, as Python does.
+                let count = self.int_constant(&num_bigint::BigInt::from(done / 8), 64)?;
+                self.cx.set_operand(copy.empty[0], Some(count));
+                state = copy.state().expect("a copy's state");
             }
-            let target = self.build(lea)?.result("dst");
-            let copy = self.build(
-                MachineBuilder::new(REP_MOVSQ_64, block)
-                    .state(self.input_of(state))
-                    .reg("rcx", Input::Empty)
-                    .reg("rdi", Input::Now(target))
-                    .reg("rsi", Input::Now(source)),
-            )?;
-            // The count is made after the instruction, as Python does.
-            let count = self.int_constant(&num_bigint::BigInt::from(done / 8), 64)?;
-            self.cx.set_operand(copy.empty[0], Some(count));
-            state = copy.state().expect("a copy's state");
+            let gcd = |a: u64, b: u64| -> u64 {
+                let (mut a, mut b) = (a, b);
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                a
+            };
+            chunks = crate::isel::lower_memops::plan_memory_accesses(
+                size_bytes - done as u64,
+                gcd(source_alignment, done as u64),
+                gcd(destination_alignment, done as u64),
+                &policy,
+                size_bytes,
+            );
         }
-        while done < *size {
-            let left = size - done;
-            let (width, load, store) = if left >= 16 && *size > 32 {
-                (16, MOVUPSrm, MOVUPSmr)
-            } else if left >= 8 {
-                (8, MOV64rm, MOV64mr)
-            } else if left >= 4 {
-                (4, MOV32rm, MOV32mr)
-            } else if left >= 2 {
-                (2, MOVZX32rm16, MOV16mr)
-            } else {
-                (1, MOVZX32rm8, MOV8mr)
+        for (at, access) in chunks.expect("a plan within the byte count") {
+            let at = done + at as i64;
+            let (load, store) = match access.size() {
+                32 => (VMOVUPSYrm, VMOVUPSYmr),
+                16 => (MOVUPSrm, MOVUPSmr),
+                8 => (MOV64rm, MOV64mr),
+                4 => (MOV32rm, MOV32mr),
+                2 => (MOVZX32rm16, MOV16mr),
+                _ => (MOVZX32rm8, MOV8mr),
             };
             let loaded = self.build(
                 MachineBuilder::new(load, block)
@@ -218,14 +333,14 @@ impl Selector<'_> {
                     .address(
                         "src",
                         Address {
-                            constant: Some(crate::x86::operands::ConstantAddress::offset(done)),
+                            constant: Some(crate::x86::operands::ConstantAddress::offset(at)),
                             base: Some(Input::Now(source)),
                             ..Address::default()
                         },
                     ),
             )?;
             state = loaded.state().expect("a load's state");
-            let (address, frame) = self.block_destination(area, slot, base + done)?;
+            let (address, frame) = self.block_destination(area, slot, base + at)?;
             let mut builder = MachineBuilder::new(store, block)
                 .state(Input::Now(state))
                 .reg("src", Input::Now(loaded.result("dst")))
@@ -235,7 +350,6 @@ impl Selector<'_> {
             }
             let stored = self.build(builder)?;
             state = stored.state().expect("a store's state");
-            done += width;
         }
         Ok(state)
     }
