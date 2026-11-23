@@ -168,6 +168,9 @@ pub struct RegAllocContext {
     /// its slot has to reach all of them, but need not sit at any: `emit_deferred_spills` picks
     /// the placement once they are all known.
     pub spill_points: OrderedMap<ValueId, Vec<SpillPoint>>,
+    /// Local restores retained until allocation reveals whether later reads actually share their
+    /// register, or eviction gives them separate loads.
+    pub local_reloads: OrderedMap<ValueId, SlotId>,
     /// Reload/copy value -> the pre-regalloc value it stands in for.
     pub origin: HashMap<ValueId, ValueId>,
     /// State at each allocated block's entry and exit, so an edge can be reconciled from
@@ -238,6 +241,7 @@ impl RegAllocContext {
             spill_leader: HashMap::new(),
             spill_groups: OrderedMap::new(),
             spill_points: OrderedMap::new(),
+            local_reloads: OrderedMap::new(),
             origin: HashMap::new(),
             entry_states: HashMap::new(),
             exit_states: HashMap::new(),
@@ -1169,7 +1173,9 @@ pub fn restore_value(
         hooks::rematerialize(env.cx, before, original)
     } else {
         let slot = env.ctx.spill_infos[&original];
-        reload(env, before, slot)
+        let reloaded = reload(env, before, slot);
+        env.ctx.local_reloads.insert(reloaded, slot);
+        reloaded
     };
     env.ctx.origin.insert(reloaded, original);
     assign_register(env, state, reloaded, register);

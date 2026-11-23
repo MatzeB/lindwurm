@@ -695,6 +695,93 @@ pub fn value_order(cx: &Context, function: &MIFunction) -> HashMap<ValueId, usiz
 }
 
 /// Remove trivial allocator arguments after all incoming edges are wired.
+/// Fold adjacent single-read restores after actual residency is known.
+///
+/// The early fold keeps a restore when a later instruction reads the same original value.
+/// Allocation may evict that register before the later read, leaving this particular restore with
+/// only one user after all. No lookahead estimate is needed now. Folds are restricted to adjacent
+/// operations, after spill stores and edge transfers have been emitted: nothing can overwrite the
+/// shared stack slot between the load and its user.
+///
+/// No dying operands prohibit destructive reties (such as LEA to ADD) that would require choosing
+/// registers again. Existing untied memory forms keep their results and assignments. Edge and
+/// multiple-user restores stay put.
+fn fold_allocated_reloads(env: &mut Env) {
+    if env.ctx.local_reloads.is_empty() {
+        return;
+    }
+    // The hook must not introduce a new physical-register write now that allocation is complete.
+    // Conservatively protect every assigned register.
+    let mut living_on: HashSet<Register> = HashSet::new();
+    for &block in env.function.blocks(env.cx) {
+        let data = env.cx.block(block);
+        let mut values: Vec<ValueId> = data.arguments().to_vec();
+        for &operation in data.operations() {
+            values.extend(env.cx.operation(operation).results().iter().copied());
+        }
+        living_on.extend(
+            values
+                .into_iter()
+                .filter_map(|value| super::support::assigned_register(env.cx, value)),
+        );
+    }
+    let reloads: Vec<(ValueId, hooks::SlotId)> = env
+        .ctx
+        .local_reloads
+        .iter()
+        .map(|(&value, &slot)| (value, slot))
+        .collect();
+    for (reloaded, slot) in reloads {
+        let ValueProducer::Operation(load) = env.cx.value(reloaded).owner else {
+            continue;
+        };
+        if !env.cx.operation_exists(load) {
+            continue;
+        }
+        let uses = env.cx.value(reloaded).uses();
+        if uses.len() != 1 {
+            continue;
+        }
+        let operand = env.cx.operand(uses[0]);
+        let OperandOwner::Operation(operation) = operand.owner else {
+            continue;
+        };
+        let number = operand.number;
+        let Some(block) = env.cx.operation(operation).block else {
+            continue;
+        };
+        if env.cx.operation(load).block != Some(block) {
+            continue;
+        }
+        let operations = env.cx.block(block).operations();
+        let position = operations
+            .iter()
+            .position(|&o| o == operation)
+            .expect("the operation");
+        // Python's `operations[index - 1]` wraps around to the last operation for the first.
+        let previous = operations[(position + operations.len() - 1) % operations.len()];
+        if previous != load {
+            continue;
+        }
+        if !matches!(
+            constraints_of(env.cx, operation).get(number),
+            Some(Some(Type::Class(_)))
+        ) || tied_result_of(env.cx, operation, number).is_some()
+        {
+            continue;
+        }
+        hooks::fold_reload_or_trap(
+            env.cx,
+            env.function,
+            operation,
+            number,
+            slot,
+            &HashSet::new(),
+            &living_on,
+        );
+    }
+}
+
 pub fn simplify_boundary_parameters(env: &mut Env) {
     let mut pending: Vec<ValueId> = Vec::new();
     for (block, values) in env.ctx.boundary_parameters.iter() {
@@ -1431,6 +1518,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         }
     }
     simplify_boundary_parameters(env);
+    fold_allocated_reloads(env);
     // Allocation leaves values nobody reads: a preservation chain a later spill made unnecessary, a
     // definition every use of which got its own rematerialization, and block arguments that SSA
     // reconstruction for restored values created and the block then evicted before reading -- a
