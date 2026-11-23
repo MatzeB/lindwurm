@@ -198,8 +198,10 @@ fn result_producing_normal_edges_prepare_without_a_critical_edge() {
     llvm_check(&stable(&m), false);
 }
 
+/// Python's `_split_edge` puts one block on all the edges between two blocks and
+/// `_redirect_incoming` leaves one PHI entry for it.
 #[test]
-fn parallel_occurrences_are_prepared_separately_without_collapsing_phi_slots() {
+fn parallel_occurrences_share_one_block_and_one_phi_entry_as_in_python() {
     let mut m = llvm_parse::parse_module(
         r#"
 define i32 @f(i32 %tag, i32 %x) {
@@ -218,13 +220,22 @@ join:
     let phi = m.block(block(&m, "join")).unwrap().instructions()[0];
     let slots = m.instruction(phi).unwrap().operands().to_vec();
     let edges = prepare_lsr_phi_edges(&mut m, f, &[slots[0], slots[4], slots[0]]).unwrap();
-    assert_eq!(edges.len(), 2);
-    assert_ne!(edges[0], edges[1]);
-    assert_eq!(m.instruction(phi).unwrap().operands(), slots);
+    assert_eq!(edges.len(), 1);
+    assert_eq!(m.instruction(phi).unwrap().operands(), &slots[..4]);
     assert_eq!(m.phi_incoming_edge(slots[0]).unwrap().source, edges[0]);
-    assert_eq!(m.phi_incoming_edge(slots[4]).unwrap().source, edges[1]);
+    assert_eq!(
+        m.phi_incoming_edge(slots[2]).unwrap().source,
+        block(&m, "other")
+    );
+    assert_eq!(m.successors(block(&m, "entry")).unwrap().len(), 3);
     assert!(
-        prepare_lsr_phi_edges(&mut m, f, &[slots[0], slots[4]])
+        m.successors(block(&m, "entry"))
+            .unwrap()
+            .iter()
+            .all(|&b| b != block(&m, "join"))
+    );
+    assert!(
+        prepare_lsr_phi_edges(&mut m, f, &[slots[0]])
             .unwrap()
             .is_empty()
     );

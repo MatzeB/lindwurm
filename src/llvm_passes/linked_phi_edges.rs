@@ -1,5 +1,7 @@
 //! Expansion points for selected PHI value operands, before analysis capture.
-use crate::llvm_ir::{BlockId, FunctionId, IrError, Module, Opcode, OperandId, OperandOwner};
+use crate::llvm_ir::{
+    BlockId, FunctionId, IrError, Module, Opcode, OperandId, OperandOwner, ValueId, ValueKind,
+};
 use std::collections::HashSet;
 
 /// Prepare incoming edges used by a selected LSR solution. Ordinary instruction
@@ -11,10 +13,14 @@ use std::collections::HashSet;
 ///
 /// Invoke unwind edges into landing blocks stay unsplit, as in Python: the
 /// value is expanded in front of the invoke. Windows funclet and indirect edges
-/// remain unchanged. Existing PHI slot identities survive splitting.
-/// Every requested slot is validated before mutation. Each split is checked
-/// transactionally; earlier successful splits survive a later edit failure.
-/// All recurrence, loop, candidate and expansion snapshots must be rebuilt.
+/// remain unchanged.
+///
+/// As in Python (`_split_edge`, `_redirect_incoming`), all the edges from a block to the same
+/// target get ONE block: every destination of the terminator that is the target goes to the new
+/// block, and each PHI of the target keeps one entry for it. PHI slots of the removed entries
+/// retire, and the entries behind them move.
+/// Every requested slot is validated before mutation. Earlier successful splits survive a later
+/// edit failure. All recurrence, loop, candidate and expansion snapshots must be rebuilt.
 pub fn prepare_lsr_phi_edges(
     module: &mut Module,
     function: FunctionId,
@@ -24,6 +30,8 @@ pub fn prepare_lsr_phi_edges(
     let pending = phi_edges_to_prepare(module, function, slots)?;
     let mut added = Vec::new();
     for slot in pending {
+        // The first entry from the source is the one that stays, in its place.
+        let slot = first_incoming_from_same_source(module, slot)?;
         let edge = module.phi_incoming_edge(slot)?;
         let target = edge.destination;
         let name = |block| -> Result<String, IrError> {
@@ -50,9 +58,117 @@ pub fn prepare_lsr_phi_edges(
             module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?;
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
+        merge_parallel_edges(module, function, edge.source, target, block)?;
         added.push(block);
     }
     Ok(added)
+}
+
+/// The value slot of the first entry of `slot`'s PHI that comes from the block `slot`'s entry
+/// comes from.
+fn first_incoming_from_same_source(module: &Module, slot: OperandId) -> Result<OperandId, IrError> {
+    let OperandOwner::Instruction(phi) = module.operand(slot)?.owner else {
+        return Err(IrError::InvalidPhi);
+    };
+    let source = module.block(module.phi_incoming_edge(slot)?.source)?.value;
+    for pair in module
+        .instruction(phi)?
+        .phi_incomings()
+        .ok_or(IrError::InvalidPhi)?
+    {
+        if module.operand(pair.predecessor)?.value == Some(source) {
+            return Ok(pair.value);
+        }
+    }
+    Err(IrError::InvalidPhi)
+}
+
+/// After one edge from `source` to `target` went through `block`: send the further edges
+/// between the two through `block` as well. Each PHI of `target` then has one entry too many
+/// for each of them, which is removed the way `PHINode::removeIncomingValue()` does it, by
+/// moving the last entry into its place (Python's `_redirect_incoming`).
+fn merge_parallel_edges(
+    module: &mut Module,
+    function: FunctionId,
+    source: BlockId,
+    target: BlockId,
+    block: BlockId,
+) -> Result<(), IrError> {
+    let terminator = *module
+        .block(source)?
+        .instructions()
+        .last()
+        .ok_or(IrError::BrokenLink)?;
+    // Only a branch or switch has several destinations that can be the same block here; the
+    // other operands of a terminator are not block labels of this kind.
+    if !matches!(
+        module.instruction(terminator)?.opcode,
+        Opcode::Br | Opcode::Switch
+    ) {
+        return Ok(());
+    }
+    let (source_value, target_value, block_value) = (
+        module.block(source)?.value,
+        module.block(target)?.value,
+        module.block(block)?.value,
+    );
+    let labels: Vec<(OperandId, ValueId)> = module
+        .instruction(terminator)?
+        .operands()
+        .iter()
+        .copied()
+        .filter(|&slot| {
+            module
+                .operand(slot)
+                .is_ok_and(|operand| operand.value == Some(target_value))
+        })
+        .map(|slot| (slot, block_value))
+        .collect();
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let phis: Vec<_> = module
+        .block(target)?
+        .instructions()
+        .iter()
+        .copied()
+        .take_while(|&id| {
+            module
+                .instruction(id)
+                .is_ok_and(|i| i.opcode == Opcode::Phi)
+        })
+        .collect();
+    for phi in phis {
+        let mut pairs = Vec::new();
+        for pair in module
+            .instruction(phi)?
+            .phi_incomings()
+            .ok_or(IrError::InvalidPhi)?
+        {
+            let value = module
+                .operand(pair.value)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            let predecessor = module
+                .operand(pair.predecessor)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            pairs.push((value, predecessor));
+        }
+        while let Some(position) = pairs.iter().position(|&(_, from)| from == source_value) {
+            pairs.swap_remove(position);
+        }
+        let incoming = pairs
+            .into_iter()
+            .map(|(value, from)| match module.value(from)?.kind {
+                ValueKind::Block(from) => Ok((value, from)),
+                _ => Err(IrError::InvalidPhi),
+            })
+            .collect::<Result<Vec<_>, IrError>>()?;
+        module.set_phi_incomings(phi, &incoming)?;
+    }
+    module.set_operands(&labels)?;
+    module.verify_function(function)
 }
 
 pub(super) fn phi_edges_to_prepare(
@@ -100,7 +216,7 @@ pub(super) fn phi_edges_to_prepare(
                 > 1;
         if supported
             && (critical || (normal && terminator.result.is_some()))
-            && seen.insert((edge.source, edge.successor_index))
+            && seen.insert((edge.source, edge.destination))
         {
             pending.push(slot);
         }
