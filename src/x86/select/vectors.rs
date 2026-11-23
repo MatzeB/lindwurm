@@ -1439,9 +1439,11 @@ impl Selector<'_> {
         })
     }
 
-    /// A store of qword lane 1 of a 128-bit half that only the store reads, as `movhps` of that
-    /// half (`vextracti128 $1` first for the upper half of a YMM register): no shift down before
-    /// a `movsd`. None for other stores.
+    /// A store of a lane other than the first of a 128-bit half, of a vector only the store reads
+    /// it from, straight from the half (`vextracti128` first for the upper half of a YMM
+    /// register): a qword as `movhps`, and with SSE4.1 a float as `extractps $k`, an integer as
+    /// `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory. No shift down before a `movss` or
+    /// `movd`. None for other stores.
     pub(super) fn select_lane_store(
         &mut self,
         store: OperationId,
@@ -1456,18 +1458,43 @@ impl Selector<'_> {
         let ty = matchers::value_type(self.cx, source);
         let index = self.lane_index(extract)?;
         let Some((_, element)) = vector_shape(&ty) else { return Ok(None) };
-        let Ok(width) = element_bits(element) else { return Ok(None) };
         let bits = vector_bits(&ty).unwrap_or(0);
-        let Some(index) = index.filter(|i| i % 2 == 1) else { return Ok(None) };
-        if width != 64 || !matches!(bits, 128 | 256) {
+        let Some(index) = index else { return Ok(None) };
+        if !matches!(bits, 128 | 256) {
             return Ok(None);
         }
+        let Ok(width) = element_bits(element) else { return Ok(None) };
+        let lanes = u64::from(128 / width);
+        let lane = index % lanes;
+        if lane == 0 {
+            return Ok(None);
+        }
+        let floating = matches!(element, LlvmType::Float | LlvmType::Double);
+        let opcode = if width == 64 && lane == 1 {
+            Some(MOVHPSmr)
+        } else if self.policy.features.contains(FeatureSSE41) {
+            match (width, floating) {
+                (32, true) => Some(EXTRACTPSmri),
+                (32, false) => Some(PEXTRDmri),
+                (16, false) => Some(PEXTRWmri),
+                (8, false) => Some(PEXTRBmri),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let Some(opcode) = opcode else { return Ok(None) };
         let block = self.parent(store);
-        let half = if bits == 256 { self.extract_half(block, source, index >= 2)? } else { source };
+        let half = if bits == 256 { self.extract_half(block, source, index >= lanes)? } else { source };
         let address = self.match_address(pointer, 64, false, true)?;
         let state = self.state_input(store);
         let input = self.vector_input(half);
-        let builder = MachineBuilder::new(MOVHPSmr, block).state(Input::Later(state)).reg("src", input);
+        let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+        builder = if opcode == MOVHPSmr {
+            builder.reg("src", input)
+        } else {
+            builder.reg("src1", input).imm("src2", i128::from(lane))
+        };
         let builder = self.with_address(builder, "dst", &address, false)?;
         let built = self.build(builder)?;
         Ok(Some(Selected::Value(built.state().expect("a store's state"))))
