@@ -3,6 +3,7 @@ mod driver;
 mod graph;
 mod ir;
 mod llvm2mir_golden;
+mod memory_disambiguate;
 mod mir;
 mod mir_corpus;
 mod mir_generic_ops;

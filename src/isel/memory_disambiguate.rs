@@ -3,9 +3,15 @@
 //!
 //! An address is one pointer base plus same-width affine integer terms and a modular
 //! displacement. Only PtrAdd, Add/Sub, constant Mul/Shl and constants are opened; other values
-//! remain opaque identity terms. Distinct copies of one global share a base. No object bounds,
-//! noalias attributes or LLVM provenance are inferred. Narrow pointer-index arithmetic stays
-//! opaque.
+//! remain opaque identity terms. Distinct copies of one global share a base. Narrow pointer-index
+//! arithmetic stays opaque.
+//!
+//! `accesses_disjoint` is the one alias query: two byte ranges are disjoint when the same base
+//! gives them a known distance that keeps them apart, or when their bases are different objects in
+//! LLVM's sense (BasicAA's isIdentifiedObject): allocas, globals other than aliases, results of
+//! `noalias` calls and `noalias` or `byval` arguments of the function. Each of these cannot be
+//! reached from another, and none of the function's own objects can be reached from a plain
+//! argument. No object bounds or capture facts are used; anything else may alias.
 //!
 //! `load_unchanged_at` proves that an ordinary load's byte range retains its contents at another
 //! explicit state. Every required path must reach its original input through ordinary reads or
@@ -165,6 +171,198 @@ pub fn store_size<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
     cx.layout.store_size(&ty.to_llvm()?).ok()
 }
 
+/// The kind of an underlying object. An `Identified` object is distinct from every other
+/// identified object; a `Local` one (an alloca, a fresh allocation, a `noalias` or `byval`
+/// argument) also from whatever a plain `Argument` points to, since the caller cannot pass in what
+/// the function itself creates or what `noalias` keeps to itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ObjectKind {
+    Argument,
+    Global,
+    Local,
+}
+
+/// The identity of an underlying object.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum ObjectId {
+    Value(ValueId),
+    Operation(OperationId),
+    Symbol(String),
+}
+
+/// The attribute names of the LLVM argument an entry block argument stands for, while the entry
+/// block's arguments still correspond to them (Python `_argument_attribute_names`).
+fn argument_attribute_names<X>(
+    cx: &RewriteContext<'_, X>,
+    argument: ValueId,
+) -> Option<Vec<String>> {
+    let data = cx.data.as_ref()?;
+    let global = data.named_global(cx.function.name.as_bytes())?;
+    let crate::llvm_ir::ValueKind::Function(id) = data.value(global).ok()?.kind else {
+        return None;
+    };
+    let declaration = data.function(id).ok()?;
+    let entry = cx.function.entry(cx.context)?;
+    let value = cx.context.value(argument);
+    if value.owner != ValueProducer::Block(entry) || value.number == 0 {
+        return None;
+    }
+    if cx.context.block(entry).arguments().len() - 1 != declaration.arguments().len() {
+        return None;
+    }
+    let source = declaration.arguments()[value.number - 1];
+    if !matches!(
+        data.resolve_type(&data.value(source).ok()?.ty).ok()?,
+        crate::llvm_ir::Type::Pointer { .. }
+    ) {
+        return None;
+    }
+    Some(
+        declaration
+            .argument_attributes(value.number - 1)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|a| a.kind().map(|k| k.to_string()))
+            .collect(),
+    )
+}
+
+/// Whether the call returns a `noalias` pointer (Python `_noalias_call`).
+fn noalias_call<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
+    use crate::mir::DataValue;
+    let noalias = |attributes: &[DataValue]| {
+        attributes.iter().any(|attribute| {
+            let DataValue::Constructor(_, fields) = attribute else {
+                return false;
+            };
+            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+            field("name") == Some(&DataValue::String("noalias".into()))
+                && field("is_string") != Some(&DataValue::Bool(true))
+        })
+    };
+    let (returned, callee) = match matchers::generic(cx.context, operation) {
+        GenericProps::Call(call) => (&call.return_attributes, &call.callee_return_attributes),
+        GenericProps::BuiltinCall(call) => {
+            (&call.return_attributes, &call.callee_return_attributes)
+        }
+        _ => return false,
+    };
+    if noalias(returned) || noalias(callee) {
+        return true;
+    }
+    if cx.context.opcode(operation) != GenericOp::Call.id() {
+        return false;
+    }
+    let Some(name) = matchers::direct_callee(cx.context, operation) else {
+        return false;
+    };
+    let Some(data) = cx.data.as_ref() else {
+        return false;
+    };
+    let Some(global) = data.named_global(name.as_bytes()) else {
+        return false;
+    };
+    match data.value(global).map(|v| v.kind.clone()) {
+        Ok(crate::llvm_ir::ValueKind::Function(id)) => data.function(id).is_ok_and(|f| {
+            f.return_attributes()
+                .iter()
+                .any(|a| a.kind().is_some_and(|k| k.to_string() == "noalias"))
+        }),
+        _ => false,
+    }
+}
+
+/// The kind and identity of the object an address base points into, if LLVM's alias rules name
+/// one; none for a pointer from anywhere (Python `underlying_object`).
+fn underlying_object<X>(
+    cx: &RewriteContext<'_, X>,
+    base: ValueId,
+) -> Option<(ObjectKind, ObjectId)> {
+    let owner = match cx.context.value(base).owner {
+        ValueProducer::Block(_) => {
+            let names = argument_attribute_names(cx, base)?;
+            let kind = if names.iter().any(|n| n == "noalias" || n == "byval") {
+                ObjectKind::Local
+            } else {
+                ObjectKind::Argument
+            };
+            return Some((kind, ObjectId::Value(base)));
+        }
+        ValueProducer::Operation(owner) => owner,
+    };
+    let opcode = cx.context.opcode(owner);
+    if opcode == GenericOp::Alloca.id() {
+        return Some((ObjectKind::Local, ObjectId::Operation(owner)));
+    }
+    if opcode == GenericOp::ThreadLocal.id() {
+        let name = matchers::thread_local_variable(cx.context, base)?;
+        return Some((ObjectKind::Global, ObjectId::Symbol(name.to_string())));
+    }
+    if let Some(name) = matchers::global_symbol(cx.context, base) {
+        let alias = cx.data.as_ref().is_some_and(|data| {
+            data.named_global(name.as_bytes()).is_some_and(|global| {
+                matches!(
+                    data.value(global).map(|v| v.kind.clone()),
+                    Ok(crate::llvm_ir::ValueKind::IndirectSymbol(id))
+                        if data.indirect_symbol(id).is_ok_and(|symbol| {
+                            symbol.kind == crate::llvm_ir::IndirectSymbolKind::Alias
+                        })
+                )
+            })
+        });
+        if alias {
+            return None;
+        }
+        return Some((ObjectKind::Global, ObjectId::Symbol(name.to_string())));
+    }
+    if noalias_call(cx, owner) {
+        return Some((ObjectKind::Local, ObjectId::Operation(owner)));
+    }
+    None
+}
+
+/// Whether the two address bases point into different objects (Python `distinct_objects`).
+fn distinct_objects<X>(cx: &RewriteContext<'_, X>, first: ValueId, second: ValueId) -> bool {
+    let (Some(a), Some(b)) = (underlying_object(cx, first), underlying_object(cx, second)) else {
+        return false;
+    };
+    if a.1 == b.1 {
+        return false;
+    }
+    if a.0 == ObjectKind::Argument && b.0 == ObjectKind::Argument {
+        return false;
+    }
+    if a.0 == ObjectKind::Argument || b.0 == ObjectKind::Argument {
+        return a.0 == ObjectKind::Local || b.0 == ObjectKind::Local;
+    }
+    true
+}
+
+/// Whether accesses of these sizes at two pointers never share a byte (Python
+/// `accesses_disjoint`).
+pub fn accesses_disjoint<X>(
+    cx: &RewriteContext<'_, X>,
+    first: ValueId,
+    first_size: u64,
+    second: ValueId,
+    second_size: u64,
+) -> bool {
+    if let Some(distance) = pointer_difference(cx, first, second) {
+        let LlvmType::Pointer { address_space } = cx.value_type(first) else {
+            return false;
+        };
+        let Ok(bits) = cx.layout.pointer_size_bits(address_space) else {
+            return false;
+        };
+        return BigInt::from(first_size) <= distance
+            && distance <= (BigInt::from(1) << bits) - second_size;
+    }
+    match (memory_address(cx, first), memory_address(cx, second)) {
+        (Some(a), Some(b)) => distinct_objects(cx, a.base, b.base),
+        _ => false,
+    }
+}
+
 const STATE_WORK_LIMIT: i64 = 64;
 
 /// Whether an ordinary load would read the same bytes at `after`.
@@ -196,13 +394,6 @@ fn reaching_stores<X>(
     before: Option<ValueId>,
 ) -> Option<Vec<OperationId>> {
     let pointer = matchers::data_inputs(cx.context, load)[0];
-    let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
-        panic!("a load reads through a pointer");
-    };
-    let bits = cx
-        .layout
-        .pointer_size_bits(address_space)
-        .expect("a pointer width");
     let size = store_size(cx, &cx.value_type(cx.result(load)))?;
     let block = cx.context.operation(load).block;
     let mut pending = vec![after];
@@ -249,11 +440,8 @@ fn reaching_stores<X>(
         }
         let inputs = matchers::data_inputs(cx.context, owner);
         let (value, destination) = (inputs[0], inputs[1]);
-        let distance = pointer_difference(cx, pointer, destination);
         let written_size = store_size(cx, &cx.value_type(value))?;
-        if distance.is_some_and(|distance| {
-            BigInt::from(size) <= distance && distance <= (BigInt::from(1) << bits) - written_size
-        }) {
+        if accesses_disjoint(cx, pointer, size, destination, written_size) {
             pending.push(input_state(cx.context, owner));
         } else {
             stores.push(owner);
