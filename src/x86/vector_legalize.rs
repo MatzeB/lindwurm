@@ -1159,7 +1159,9 @@ fn is_mask_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
 /// Keep a mask scalar only when all its readers feed operations that unroll and read no mask. A
 /// select or extension with only such users costs less lane by lane, as the select for a
 /// `cttz.elts` of more than 32 lanes does. Another reader, such as a bitcast testing whether any
-/// lane matches, needs the packed compare even when the first-set-lane reader is cold.
+/// lane matches, needs the packed compare even when the first-set-lane reader is cold. A
+/// packed-capable compare is not a lane-only reader: its result mask has not been promoted yet, so
+/// `rejects()` alone would mistake the pending mask legalization for forced unrolling.
 fn lane_bound_masks(
     cx: &RewriteContext<'_, ()>,
     vectors: &X86VectorLegalization,
@@ -1203,6 +1205,10 @@ fn lane_bound_masks(
                     !matchers::data_inputs(cx.context, reader)
                         .iter()
                         .any(|&v| is_mask_vector(cx, v))
+                        && !([GenericOp::Icmp.id(), GenericOp::Fcmp.id()]
+                            .contains(&cx.context.opcode(reader))
+                            && super::vector_masks::compare_width(cx, &vectors.features, reader)
+                                .is_some())
                         && crate::isel::vector_legalize::rejects(vectors, cx, reader)
                 })
             {
