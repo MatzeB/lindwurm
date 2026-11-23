@@ -325,7 +325,19 @@ pub fn parse_floating_bits(ty: &Type, text: &str) -> Option<u128> {
         return (*ty == Type::BFloat).then(|| parse_bits(hex, 16)).flatten();
     }
     if let Some(hex) = text.strip_prefix("f0x") {
-        return (*ty == Type::Float).then(|| parse_bits(hex, 32)).flatten();
+        // The bits of any floating type, as many hex digits as the type has bits / 4 (Python's
+        // printer writes its floating constants so).
+        let width: u32 = match ty {
+            Type::Half | Type::BFloat => 16,
+            Type::Float => 32,
+            Type::Double => 64,
+            Type::X86Fp80 => 80,
+            Type::Fp128 | Type::PpcFp128 => 128,
+            _ => return None,
+        };
+        return (hex.len() as u32 * 4 == width)
+            .then(|| parse_bits(hex, width))
+            .flatten();
     }
     if text.starts_with("0x") && !text.contains(['p', 'P', '.']) {
         let double_bits = parse_bits(&text[2..], 64)?;

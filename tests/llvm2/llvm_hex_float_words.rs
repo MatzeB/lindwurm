@@ -169,3 +169,44 @@ fn hex_payloads_require_ascii_digits_and_bounded_word_counts() {
         assert_eq!(llvm_parse::parse_floating_bits(&ty, text), None, "{text}");
     }
 }
+
+#[test]
+fn f0x_words_carry_the_bits_of_any_floating_type_by_digit_count() {
+    // Python's printer writes its floating constants so: as many hex digits as the type has bits / 4.
+    for (ty, text, bits) in [
+        (Type::Half, "f0x3C00", 0x3C00u128),
+        (Type::BFloat, "f0x3F80", 0x3F80),
+        (Type::Float, "f0x3F800000", 0x3F80_0000),
+        (Type::Double, "f0x400921FB54524550", 0x4009_21FB_5452_4550),
+        (
+            Type::X86Fp80,
+            "f0x3FFF8000000000000000",
+            0x3FFF_8000_0000_0000_0000,
+        ),
+        (
+            Type::Fp128,
+            "f0x3FFF0000000000000000000000000000",
+            0x3FFF_0000_0000_0000_0000_0000_0000_0000,
+        ),
+    ] {
+        assert_eq!(
+            llvm_parse::parse_floating_bits(&ty, text),
+            Some(bits),
+            "{text}"
+        );
+    }
+    for (ty, text) in [
+        (Type::Float, "f0x3F8000"),
+        (Type::Float, "f0x3F80000000"),
+        (Type::Double, "f0x3F800000"),
+        (Type::Half, "f0x3F800000"),
+        (Type::Double, "f0x40092zFB54524550"),
+        (Type::Integer(32), "f0x3F800000"),
+    ] {
+        assert_eq!(llvm_parse::parse_floating_bits(&ty, text), None, "{text}");
+    }
+    let module = llvm_parse::parse_module(
+        "define double @f(double %a) {\n  %r = fdiv double %a, f0x400921FB54524550\n  ret double %r\n}\n",
+    );
+    assert!(module.is_ok(), "{module:?}");
+}
