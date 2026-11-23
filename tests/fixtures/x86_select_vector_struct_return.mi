@@ -1,0 +1,19 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { <2 x float>, <2 x float> } @pair()
+declare <2 x float> @first() #0
+attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+sse4.2" }
+}
+g = import generic
+x = import x86
+func @first {
+  attributes "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+sse4.2"
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.frame_setup %0:state
+    %9:x.vr128 = x.VADDPSrr %11:x.vr128, %12:x.vr128
+    %10:state, %11:x.xmm0, %12:x.xmm1 = x.CALL64pcrel32 [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %8:state
+    x.RET64
+    > ^exit %10, %9, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}

@@ -87,3 +87,11 @@ fn constant_ptrtoaddr_expands_like_ptrtoint() {
         "x86_select_ptrtoaddr_constant.mi",
     );
 }
+
+#[test]
+fn vector_members_of_a_returned_struct_are_extracted_like_scalar_ones() {
+    golden(
+        "x86_select_vector_struct_return.ll",
+        "x86_select_vector_struct_return.mi",
+    );
+}

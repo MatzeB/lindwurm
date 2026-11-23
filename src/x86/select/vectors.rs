@@ -3554,6 +3554,9 @@ impl Selector<'_> {
                     matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
                 Ok(Some(Selected::Forward(source)))
             }
+            // A member of a struct a call returns in registers: Python's `extract_value` takes
+            // the aggregate's part whatever its type.
+            Some(GenericOp::ExtractValue) => self.select_extract_integer(operation).map(Some),
             Some(other) => Err(format!(
                 "the vector rule for g.{} is not selected yet",
                 other.spelling()
