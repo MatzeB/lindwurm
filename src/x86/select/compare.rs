@@ -56,6 +56,10 @@ const FLAG_PRODUCERS: &[(&str, bool, u32)] = &[
     ("DEC64r", false, 64),
     ("INC32r", false, 32),
     ("INC64r", false, 64),
+    // Bit-extraction equality reads ZF after SBB $0. A later clobber can recover ZF/SF from the
+    // difference, but never CF/OF from TEST.
+    ("SBB32ri", false, 32),
+    ("SBB64ri32", false, 64),
     ("NEG32r", false, 32),
     ("NEG64r", false, 64),
     ("OR32ri", true, 32),
@@ -510,6 +514,93 @@ impl Selector<'_> {
         None
     }
 
+    /// An unselected private `(x >> n) & 1` with a proven in-range count, as its source and bit
+    /// (Python `_private_extracted_bit`).
+    ///
+    /// A shared shift or extraction is not duplicated. A register BT wraps its index, so a mask is
+    /// only removed after proving the original count in range. Narrow values retain their existing
+    /// low-register comparison path.
+    fn private_extracted_bit(
+        &self,
+        value: ValueId,
+        consumer: OperationId,
+        bits: u32,
+    ) -> Option<(ValueId, BitIndex)> {
+        let consumer_block = self.cx.operation(consumer).block;
+        let private = |v: ValueId| {
+            matchers::data_uses(self.cx, v).len() == 1
+                && !self.value_map.contains_key(&v)
+                && self.cx.value_block(v) == consumer_block
+        };
+        if !(bits == 32 || bits == 64)
+            || !matchers::matches(self.cx, value, &[GenericOp::And])
+            || !private(value)
+        {
+            return None;
+        }
+        let immediate = |v: ValueId| -> Option<num_bigint::BigInt> {
+            if matchers::is_undef_or_poison(self.cx, v) {
+                return Some(num_bigint::BigInt::from(0));
+            }
+            matchers::int_constant(self.cx, v).cloned()
+        };
+        let first = matchers::input_value(self.cx, value, 0);
+        let second = matchers::input_value(self.cx, value, 1);
+        for (shifted, mask) in [(first, second), (second, first)] {
+            if immediate(mask) != Some(num_bigint::BigInt::from(1))
+                || !matchers::matches(self.cx, shifted, &[GenericOp::Lshr])
+                || !private(shifted)
+            {
+                continue;
+            }
+            let source = matchers::input_value(self.cx, shifted, 0);
+            let count = matchers::input_value(self.cx, shifted, 1);
+            if crate::isel::mir_bounds::unsigned_upper_bound(self.cx, count) >= u128::from(bits) {
+                continue;
+            }
+            let bit = match immediate(count) {
+                Some(index) => BitIndex::Constant(index.try_into().ok()?),
+                None => BitIndex::Value(count),
+            };
+            return Some((source, bit));
+        }
+        None
+    }
+
+    /// Equality flags for a word compared with an extracted bit: BT; SBB $0 (Python
+    /// `_isel_bit_equality`).
+    ///
+    /// BT puts the selected bit in CF. Subtracting that carry from the other word sets ZF exactly
+    /// when they are equal, including words beyond 0/1. Its destructive result is dead; the
+    /// ordinary tied operand models the needed copy when the original word remains live. Never
+    /// memory BT: its register index addresses a bit string rather than wrapping in a word.
+    fn bit_equality(
+        &mut self,
+        comparison: OperationId,
+        first: ValueId,
+        second: ValueId,
+        bits: u32,
+    ) -> Result<Option<ValueId>> {
+        for (word, extracted) in [(first, second), (second, first)] {
+            let Some((source, bit)) = self.private_extracted_bit(extracted, comparison, bits)
+            else {
+                continue;
+            };
+            if !self.flags_stay_in_block(comparison) {
+                return Ok(None);
+            }
+            let block = self.parent(comparison);
+            let carry = self.bit_test(block, source, bit, bits)?;
+            let opcode = if bits == 32 { SBB32ri } else { SBB64ri32 };
+            let builder = MachineBuilder::new(opcode, block)
+                .reg("eflags", Input::Now(carry))
+                .reg("src1", self.input_of(word))
+                .imm("src2", 0);
+            return Ok(Some(self.build(builder)?.result("eflags")));
+        }
+        Ok(None)
+    }
+
     /// `bt` of the bit in `value`, which leaves it in CF. Always on a register.
     fn bit_test(
         &mut self,
@@ -908,6 +999,11 @@ impl Selector<'_> {
             && let Some(carried) = self.add_carry_flags(lhs, rhs, ccode, bits)?
         {
             return Ok(carried);
+        }
+        if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+            && let Some(flags) = self.bit_equality(icmp, lhs, rhs, bits)?
+        {
+            return Ok((ccode, flags));
         }
         if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
             && let Some(flags) = self.subset_test(block, icmp, lhs, rhs, bits)?
