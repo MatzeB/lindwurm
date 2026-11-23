@@ -1182,7 +1182,7 @@ pub fn rule_bswap() -> RewriteRule<GenericExtra> {
 /// Python's `R_LOAD_WINDOW`.
 pub fn rule_load_window() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::load_window::rewrite_load_window(cx, op))
-        .on_operations(&[GenericOp::InsertElement])
+        .on_operations(&[GenericOp::InsertElement, GenericOp::ShuffleVector])
 }
 
 /// Python's `R_INTEGER_SLICES`.
