@@ -80,7 +80,10 @@ def main() -> None:
     parser.add_argument(
         "--sample",
         type=int,
-        help="compare only this many of the files, chosen by a fixed seed (a large --corpus)",
+        help="compare only this many of the files, chosen by --seed (a large --corpus)",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=0, help="the random seed of --sample (default 0)"
     )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
@@ -90,7 +93,7 @@ def main() -> None:
     else:
         default = sorted(str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll"))
     if args.sample is not None and args.sample < len(default):
-        default = sorted(random.Random(0).sample(default, args.sample))
+        default = sorted(random.Random(args.seed).sample(default, args.sample))
     files = args.files or default
     suffix = "" if args.stop_after == "isel.llvm2mir.llvm2mir" else "-" + args.stop_after.rsplit(".", 1)[-1]
     def suffix_of(stage: str) -> str:
