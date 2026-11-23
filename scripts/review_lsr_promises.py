@@ -170,7 +170,7 @@ def main():
     parser.add_argument("--ledger", type=Path, default=Path(__file__).resolve().parent.parent / "doc/strength_reduction_cases.json")
     parser.add_argument("--provenance-binary", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--case", action="append", default=[], help="Review selected saved case IDs")
     parser.add_argument("--allow-placement", action="store_true", help="Require a full placement bijection before pairing promises")
     args = parser.parse_args()

@@ -5,7 +5,7 @@ from LLVM 23's Intrinsics.td) into src/llvm_analysis/python_intrinsics.rs.
 The native IR's own table (LLVM 21, with parameter attributes) stays as it is; this one is what
 Python's MIR transfer consults, to decide which intrinsic calls are state-free.
 
-    scripts/generate_python_intrinsic_attributes.py [--python-repo ~/dev/llparse]
+    scripts/generate_python_intrinsic_attributes.py [--python-repo python]
 """
 import argparse
 import importlib.util
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--python-repo", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-repo", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     args = parser.parse_args()
     spec = importlib.util.spec_from_file_location("gen", args.python_repo / "llvm_ir/gen/intrinsics.py")
     module = importlib.util.module_from_spec(spec)

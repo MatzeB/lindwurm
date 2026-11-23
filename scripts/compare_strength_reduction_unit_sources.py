@@ -13,7 +13,7 @@ from pathlib import Path
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--rust-binary", type=Path)
     parser.add_argument("--ignore-local-names", action="store_true")
     parser.add_argument("--classify-operand-order", action="store_true")

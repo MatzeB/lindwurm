@@ -7,7 +7,7 @@ import sys
 from io import StringIO
 from pathlib import Path
 sys.dont_write_bytecode = True
-root = Path.home() / "dev/llparse"
+root = Path(__file__).resolve().parent.parent / "python"
 sys.path.insert(0, str(root))
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import Expression, LoopRecurrences

@@ -18,7 +18,7 @@ REFERENCE = "af583f584cd339bab94fe36ddfd19d3b73b85670"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--python-root",type=Path,default=Path.home()/"dev/llparse")
+    parser.add_argument("--python-root",type=Path,default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--rust-binary",type=Path,required=True)
     args = parser.parse_args()
     assert subprocess.check_output(["git","-C",str(args.python_root),"rev-parse","HEAD"],text=True).strip() == REFERENCE

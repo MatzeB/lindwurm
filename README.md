@@ -1,7 +1,7 @@
 # llparse Rust port
 
 A dependency-free Rust port of the target-independent foundations in
-`~/dev/llparse/{ir,mir,graph}`. See [TODO.md](TODO.md) for remaining port work
+`python/{ir,mir,graph}` (the pinned submodule). See [TODO.md](TODO.md) for remaining port work
 and scope boundaries, [doc/log.md](doc/log.md) for completed work and
 comparison results, and [doc/rust_build.md](doc/rust_build.md) for build modes, the
 verifier switch and profiling.
@@ -156,8 +156,8 @@ run the corpus comparison with the original project's Python environment:
 
 ```sh
 nix develop path:. -c cargo build --example llvm_roundtrip
-~/dev/llparse/.venv/bin/python scripts/compare_llvm_roundtrip.py --require-python ~/dev/llparse/test
-~/dev/llparse/.venv/bin/python scripts/compare_llvm_roundtrip.py ~/dev/llvm-project/llvm/test
+python/.venv/bin/python scripts/compare_llvm_roundtrip.py --require-python python/test
+python/.venv/bin/python scripts/compare_llvm_roundtrip.py ~/dev/llvm-project/llvm/test
 ```
 
 The comparison checks Rust parse/print/parse stability and compares Python's
@@ -199,7 +199,7 @@ Compare the supported stage against Python llparse with:
 
 ```sh
 nix develop path:. -c cargo build --example x86_strength_reduce
-~/dev/llparse/.venv/bin/python scripts/compare_x86_strength_reduce.py --ignore-local-names ~/dev/llparse/test
+python/.venv/bin/python scripts/compare_x86_strength_reduce.py --ignore-local-names python/test
 ```
 
 The script reports matches, unsupported inputs, and parser failures separately.

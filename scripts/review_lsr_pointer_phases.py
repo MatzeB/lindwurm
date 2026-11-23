@@ -131,7 +131,7 @@ def main():
     parser.add_argument('--comparison-dir', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--llvm-opt', type=Path, required=True)
-    parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
+    parser.add_argument('--python-root', type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument('--ledger', type=Path, default=Path(__file__).resolve().parent.parent / 'doc/strength_reduction_cases.json')
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--pointer-family', action='store_true', help='Triage all pointer leads; leave unmatched graphs open')

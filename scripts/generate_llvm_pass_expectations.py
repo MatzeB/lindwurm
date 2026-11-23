@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate native-pass test oracles using the reference Python llparse checkout.
 
-Run with ~/dev/llparse/.venv/bin/python. Cargo tests consume the committed .ll
+Run with python/.venv/bin/python. Cargo tests consume the committed .ll
 files and need neither Python nor an LLVM installation. --check does not write.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ def sha256(data: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     python_root = args.python_root.resolve()

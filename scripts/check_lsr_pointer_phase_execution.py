@@ -423,7 +423,7 @@ def main():
     parser.add_argument('--projected-dir', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--llvm-opt', type=Path, required=True)
-    parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
+    parser.add_argument('--python-root', type=Path, default=Path(__file__).resolve().parent.parent / "python")
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     args.output_dir.mkdir(parents=True, exist_ok=False)

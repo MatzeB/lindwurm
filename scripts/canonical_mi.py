@@ -1,7 +1,7 @@
-"""Writes Python's canonical print of each given .mi file into the directory argument; run from ~/dev/llparse with its venv.
+"""Writes Python's canonical print of each given .mi file into the directory argument; uses python/ with its venv.
 The output is the fixture set tests/fixtures/generic_mir/canonical (generic-dialect files only)."""
 import sys, os
-sys.path.insert(0, os.path.expanduser('~/dev/llparse'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'python'))
 from io import StringIO
 from x86.parse import parse_mir
 from mir.print import print_file

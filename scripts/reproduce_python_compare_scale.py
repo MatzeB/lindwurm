@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     if args.python_root is None:
         historical = Path.home() / "dev/llparse_reference_25e56113"
-        args.python_root = historical if not args.expect_fixed and historical.exists() else Path.home() / "dev/llparse"
+        args.python_root = historical if not args.expect_fixed and historical.exists() else Path(__file__).resolve().parent.parent / "python"
     revision = subprocess.check_output(["git", "-C", str(args.python_root), "rev-parse", "HEAD"], text=True).strip()
     expected_revision = "af583f584cd339bab94fe36ddfd19d3b73b85670" if args.expect_fixed else REFERENCE
     assert revision == expected_revision, revision

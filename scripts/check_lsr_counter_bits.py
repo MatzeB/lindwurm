@@ -85,7 +85,7 @@ def execution_program(projected, source=SOURCE, phase=0):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
+    parser.add_argument('--python-root', type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument('--llvm-opt', type=Path)
     parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()

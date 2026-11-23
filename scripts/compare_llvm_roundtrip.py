@@ -21,7 +21,7 @@ def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="+", type=Path, help=".ll files or directories")
     options.add_argument(
-        "--python-root", type=Path, default=Path.home() / "dev/llparse"
+        "--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python"
     )
     options.add_argument(
         "--rust-binary",

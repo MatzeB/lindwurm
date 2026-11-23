@@ -14,7 +14,7 @@ from pathlib import Path
 def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="+", type=Path)
-    options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    options.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/form_lcssa"))
     options.add_argument("--cleanup", action="store_true", help="Remove the added trivial exit PHIs after constructing LCSSA")
     options.add_argument("--simplify", action="store_true", help="Prepare the selected loop before constructing LCSSA")

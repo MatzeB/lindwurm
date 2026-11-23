@@ -111,7 +111,7 @@ def generate(python_root: Path, extended: bool = False, refinements: list[str] |
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--rust-binary", type=Path, help="Also compare live native diagnostic output")
     parser.add_argument("--extended", action="store_true", help="Record direct sign/zero-extended reads")

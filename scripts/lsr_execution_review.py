@@ -14,7 +14,7 @@ from review_lsr_promises import unnamed
 def arguments(parser):
     for option in ('comparison-dir', 'projected-dir', 'output-dir', 'llvm-opt'):
         parser.add_argument('--' + option, type=Path, required=True)
-    parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
+    parser.add_argument('--python-root', type=Path, default=Path(__file__).resolve().parent.parent / "python")
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     proof = json.loads((args.projected_dir / 'report.json').read_text())

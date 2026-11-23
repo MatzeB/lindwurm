@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the Rust `cg_test` generic MIR with Python's for the `.ll` files of the llparse tests.
 
-    scripts/llvm2mir_compare.py WORKDIR [--python-repo ~/dev/llparse] [--refresh] [files...]
+    scripts/llvm2mir_compare.py WORKDIR [--python-repo python] [--refresh] [files...]
 
 WORKDIR holds the oracle (`oracle/`: Python's `cg_test.py --stop-after=isel.llvm2mir.llvm2mir`
 output, made on first use or with --refresh), the Rust output (`rust/`) and `results.txt`. Each
@@ -42,7 +42,7 @@ def normalize(text: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("workdir", type=Path)
-    parser.add_argument("--python-repo", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-repo", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--refresh", action="store_true", help="make the oracle again")
     parser.add_argument(
         "--stop-after", default="isel.llvm2mir.llvm2mir", help="the pass to compare the output after"

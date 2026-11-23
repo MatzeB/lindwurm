@@ -17,7 +17,7 @@ from compare_lsr_expansion import HISTORICAL_REFERENCE as REFERENCE, ROOT
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--rust-binary", type=Path, required=True)
     parser.add_argument("--opt", type=Path, required=True)
     args = parser.parse_args()

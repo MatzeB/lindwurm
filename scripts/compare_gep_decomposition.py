@@ -16,7 +16,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", type=Path)
     parser.add_argument("--replay", type=Path, help="Use selected paths from a corpus probe JSON report")
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     parser.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/llvm_gep_offsets"))
     parser.add_argument("--max-files", type=int)
     parser.add_argument("--python-timeout", type=float, default=5)

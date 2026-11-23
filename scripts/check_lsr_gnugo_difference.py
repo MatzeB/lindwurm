@@ -201,7 +201,7 @@ def main():
     parser.add_argument("--comparison-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--llvm-opt", required=True, type=Path)
-    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     report = json.loads((args.comparison_dir / "report.json").read_text())

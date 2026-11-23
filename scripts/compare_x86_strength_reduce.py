@@ -71,7 +71,7 @@ def main() -> int:
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
     options.add_argument("--max-bytes", type=int, metavar="N", help="skip files larger than N bytes before sampling")
-    options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    options.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
     options.add_argument(
         "--rust-binary",
         type=Path,

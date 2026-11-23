@@ -1,5 +1,16 @@
 # Remaining port work
 
+## Python reference pin
+
+`python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
+against (`git submodule status`). Currently `21e63d2f` (Python main of 2026-11-02): the whole-pipeline
+assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on
+all 512 corpus files (the 2 errors are inputs real LLVM rejects too). Python changed behaviour after it
+(allocator spill placement from `55dbeb56`, 11-02 evening, on); moving the pin forward shows what is left
+to port. Move it with `git -C python checkout <sha>` and commit `python`. `python/` needs the generated
+tables and a venv, which are untracked: symlink `python/.venv` to a venv and run
+`LLPARSE_X86_JSON=<x86.json> make -C python`.
+
 The first phase targets Python's `ir/`, `mir/`, and `graph/` packages.
 The Rust implementation has working foundations but does not yet provide full
 parity with those packages. Implemented features and ownership invariants are
