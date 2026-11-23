@@ -1444,7 +1444,15 @@ pub fn const_text(constant: &Const, element: &LlvmType) -> String {
         })
         .to_string(),
         Const::Int(_, n) => n.to_string(),
-        Const::Float(_, t) => t.clone(),
+        // A lane of a vector's text is spelled as LLVM prints it (`5.000000e-01`), not as a
+        // `g.fconst` (`0x1p-1`).
+        Const::Float(ty, t) => ty
+            .to_llvm()
+            .and_then(|llvm| {
+                let bits = crate::llvm_text::floating::parse_value_literal(&llvm, t)?;
+                crate::llvm_text::floating::format_floating_bits(&llvm, bits)
+            })
+            .unwrap_or_else(|| t.clone()),
         Const::Null(_) => "null".into(),
         Const::Undef(_) => "undef".into(),
         Const::Poison(_) => "poison".into(),
