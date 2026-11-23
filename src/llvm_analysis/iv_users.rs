@@ -54,10 +54,12 @@ pub fn collect_counter_uses_with_processed(
         }
     }
     let mut entered = processed.clone();
-    let mut positions = HashMap::new();
+    let mut positions = Positions::default();
+    let mut count = 0;
     for &block in module.function(function)?.blocks() {
         for &id in module.block(block)?.instructions() {
-            positions.insert(id, positions.len());
+            positions.set(id, count);
+            count += 1;
         }
     }
     let mut phis = Vec::new();
@@ -162,10 +164,31 @@ struct User {
     id: InstructionId,
     slots: Vec<OperandId>,
 }
+/// The position of each instruction of the function in layout order, by the instruction's
+/// creation index: this is made for every collection, where hashing every handle of a large
+/// function showed up as a cost of its own.
+#[derive(Default)]
+struct Positions(Vec<usize>);
+impl Positions {
+    fn set(&mut self, id: InstructionId, position: usize) {
+        let index = id.creation_index();
+        if index >= self.0.len() {
+            self.0.resize(index + 1, usize::MAX);
+        }
+        self.0[index] = position;
+    }
+    /// `None` for an instruction that is not of the function.
+    fn get(&self, id: InstructionId) -> Option<usize> {
+        self.0
+            .get(id.creation_index())
+            .copied()
+            .filter(|&position| position != usize::MAX)
+    }
+}
 fn ordered_users(
     module: &Module,
     value: ValueId,
-    positions: &HashMap<InstructionId, usize>,
+    positions: &Positions,
 ) -> Result<Vec<User>, RecurrenceError> {
     let mut users: Vec<User> = Vec::new();
     let mut indices = HashMap::new();
@@ -173,7 +196,7 @@ fn ordered_users(
         let OperandOwner::Instruction(id) = use_.owner else {
             continue;
         };
-        if !positions.contains_key(&id) {
+        if positions.get(id).is_none() {
             return Err(IrError::CrossFunction.into());
         }
         let index = *indices.entry(id).or_insert_with(|| {
@@ -189,7 +212,7 @@ fn ordered_users(
         user.slots
             .sort_by_key(|&slot| module.operand(slot).expect("validated use").index);
     }
-    users.sort_by_key(|user| std::cmp::Reverse(positions[&user.id]));
+    users.sort_by_key(|user| std::cmp::Reverse(positions.get(user.id)));
     Ok(users)
 }
 enum Event {
