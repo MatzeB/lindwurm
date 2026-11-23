@@ -187,6 +187,7 @@ fn prepared_multi_block_loops_feed_lcssa_and_temporary_phi_cleanup() {
 }
 
 #[test]
+#[ignore = "Pins loop preparation across invoke, callbr or landing-pad edges, which Python declines (`_movable`); removed for Python parity"]
 fn shared_landingpad_exits_become_dedicated_without_replacing_exception_results() {
     let mut module =
         llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_shared_unwind.ll"))

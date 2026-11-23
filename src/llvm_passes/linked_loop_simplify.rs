@@ -91,6 +91,21 @@ pub fn simplify_loop(
             .copied()
             .find(|&id| module.instruction(id).unwrap().opcode != Opcode::Phi)
             .unwrap();
+        // Python moves only the edges of a `br` or `switch` (`_movable`) and declines, changing
+        // nothing, where another terminator (an invoke, say) is among the predecessors to split.
+        for &source in &plan.sources {
+            let terminator = *module
+                .block(source)?
+                .instructions()
+                .last()
+                .ok_or(IrError::BrokenLink)?;
+            if !matches!(
+                module.instruction(terminator)?.opcode,
+                Opcode::Br | Opcode::Switch
+            ) {
+                return Ok(None);
+            }
+        }
         match module.instruction(first)?.opcode {
             Opcode::LandingPad => {
                 // Only exits can use this repair: replacing an EH loop header
