@@ -294,6 +294,21 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         )
     })
     .ctx()?;
+    // Globals without a name (`@0`) are named `__unnamed_N` as LLVM does, before anything else:
+    // code and data refer to globals by name (Python `name_unnamed_globals`).
+    {
+        let values = crate::x86::emit::data::global_values(&llvm);
+        let names: Vec<String> = values
+            .iter()
+            .map(|&v| llvm.name(v).ok().flatten().unwrap_or("").to_string())
+            .collect();
+        let renamed = crate::x86::emit::format::name_unnamed_globals(&names);
+        for ((&value, old), new) in values.iter().zip(&names).zip(renamed) {
+            if old.is_empty() {
+                llvm.set_name(value, Some(new)).ctx()?;
+            }
+        }
+    }
     let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
     // Functions are numbered in the module, selected or not (the numbers label jump tables).
     let (targets, numbers): (Vec<_>, Vec<usize>) = llvm

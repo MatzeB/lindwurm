@@ -142,7 +142,7 @@ pub struct GlobalNames {
 }
 
 /// The values of the globals (functions, variables, aliases, ifuncs) in module order.
-fn global_values(ir: &IrModule) -> Vec<ValueId> {
+pub fn global_values(ir: &IrModule) -> Vec<ValueId> {
     let mut values = Vec::new();
     for item in ir.items() {
         let value = match item {

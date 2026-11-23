@@ -1038,7 +1038,9 @@ fn print_items(
         };
         let declaration = function.declaration || symbol_only;
         write!(out, "{} ", if declaration { "declare" } else { "define" }).unwrap();
-        if declaration {
+        // The data of MIR keeps no function metadata, which would need its nodes (Python's data
+        // printer leaves the attachments out).
+        if declaration && !symbol_only {
             for attachment in function.metadata() {
                 write!(
                     out,
@@ -2288,11 +2290,16 @@ impl DataPrinter {
                     .copied()
                     .filter(|i| matches!(i, ModuleItem::ModuleAsm(_))),
             );
-            ordered.extend(
-                all.iter()
-                    .copied()
-                    .filter(|i| matches!(i, ModuleItem::TypeDefinition(_))),
-            );
+            // Identified struct types; a named type of another kind is an alias, which LLVM
+            // resolves where it is used and the data writes out resolved.
+            ordered.extend(all.iter().copied().filter(|i| match i {
+                ModuleItem::TypeDefinition(id) => module.named_type(*id).is_ok_and(|d| {
+                    d.body
+                        .as_ref()
+                        .is_none_or(|body| matches!(body, crate::llvm_ir::Type::Struct { .. }))
+                }),
+                _ => false,
+            }));
         }
         for item in all {
             if let ModuleItem::Comdat(index) = item
