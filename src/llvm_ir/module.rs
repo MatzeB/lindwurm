@@ -8180,10 +8180,175 @@ impl Module {
         )
     }
 
+    /// As [`Module::set_function_operands_and_verify`] for a function that verified
+    /// ([`Module::verify_function`]) before `inserted` were inserted into it: only what these
+    /// insertions and the assignments can change is verified, in time independent of the size
+    /// of the function for all but the use-list orders and the function's dominance scan.
+    /// Neither an instruction was moved or erased nor the CFG changed since then.
+    ///
+    /// The checks are those of `verify_function` on the instructions whose operands change, on
+    /// the inserted ones, and on the instructions that define a value that gains or loses a
+    /// use; where one of them is an exception pad, has operand bundles, or a token is involved
+    /// (the contracts across instructions: funclets, convergence), the whole function is
+    /// verified. A pass that applies a solution to each of many loops of a large function
+    /// otherwise spends most of its time verifying the same unchanged instructions.
+    pub fn set_function_operands_and_verify_edit(
+        &mut self,
+        function: FunctionId,
+        assignments: &[(OperandId, ValueId)],
+        inserted: &[InstructionId],
+    ) -> Result<(), IrError> {
+        for &(slot, _) in assignments {
+            let local = match self.operand(slot)?.owner {
+                OperandOwner::Instruction(id) => {
+                    self.block(self.instruction(id)?.parent)?.parent == function
+                }
+                _ => false,
+            };
+            if !local {
+                return self.set_function_operands_and_verify(function, assignments);
+            }
+        }
+        self.set_operands_checked(assignments, OperandVerification::Edit(function, inserted))
+    }
+
+    fn verify_function_edit(
+        &self,
+        function: FunctionId,
+        changes: &[(OperandId, Option<ValueId>, ValueId)],
+        inserted: &[InstructionId],
+    ) -> Result<(), IrError> {
+        let data = self.function(function)?;
+        let mut scope = Vec::new();
+        let mut seen = HashSet::new();
+        let mut whole = false;
+        for &id in inserted {
+            if seen.insert(id) {
+                scope.push(id);
+            }
+        }
+        for &(slot, previous, value) in changes {
+            let OperandOwner::Instruction(owner) = self.operand(slot)?.owner else {
+                whole = true;
+                break;
+            };
+            if seen.insert(owner) {
+                scope.push(owner);
+            }
+            for involved in previous.into_iter().chain(std::iter::once(value)) {
+                let involved = self.value(involved)?;
+                whole |= involved.ty == Type::Token;
+                if let ValueKind::Instruction(definition) = involved.kind
+                    && seen.insert(definition)
+                {
+                    scope.push(definition);
+                }
+            }
+        }
+        for &id in &scope {
+            let instruction = self.instruction(id)?;
+            whole |= self.block(instruction.parent)?.parent != function
+                || matches!(
+                    instruction.opcode,
+                    Opcode::LandingPad
+                        | Opcode::CatchPad
+                        | Opcode::CleanupPad
+                        | Opcode::CatchSwitch
+                        | Opcode::CatchRet
+                        | Opcode::CleanupRet
+                )
+                || instruction
+                    .call_properties()
+                    .is_some_and(|properties| !properties.operand_bundles.is_empty())
+                || match instruction.result {
+                    Some(result) => self.value(result)?.ty == Type::Token,
+                    None => false,
+                };
+        }
+        if whole {
+            return self.verify_function(function);
+        }
+        self.verify_use_list_orders()?;
+        let cfg = self.control_flow_graph(function)?;
+        let mut blocks = HashSet::new();
+        for &id in &scope {
+            let block_id = self.instruction(id)?.parent;
+            if !blocks.insert(block_id) {
+                continue;
+            }
+            let block = self.block(block_id)?;
+            let mut past_terminator = false;
+            for item in block.items() {
+                match item {
+                    BlockItem::Instruction(id) => {
+                        past_terminator |= self.instruction(*id)?.opcode.is_terminator();
+                    }
+                    BlockItem::DebugRecord(_) if past_terminator => {
+                        return Err(IrError::InvalidDebugRecord);
+                    }
+                    _ => {}
+                }
+            }
+            let Some(&last) = block.instructions().last() else {
+                return Err(IrError::BrokenLink);
+            };
+            if !self.instruction(last)?.opcode.is_terminator() {
+                return Err(IrError::BrokenLink);
+            }
+            self.verify_block_phis(&cfg, data, block_id)?;
+        }
+        let dominance = cfg.dominance_info()?;
+        for &id in &scope {
+            let instruction = self.instruction(id)?;
+            if let Some(properties) = instruction.call_properties() {
+                self.check_call_attributes(properties, None)?;
+            }
+            for attachment in &instruction.metadata {
+                self.metadata_node(attachment.node)?
+                    .data
+                    .as_ref()
+                    .ok_or(IrError::InvalidMetadata)?;
+            }
+            let block_id = instruction.parent;
+            let index = self
+                .block(block_id)?
+                .instructions()
+                .iter()
+                .position(|&other| other == id)
+                .ok_or(IrError::BrokenLink)?;
+            self.verify_body_instruction(data, block_id, index, id)?;
+            for (index, &slot) in instruction.operands().iter().enumerate() {
+                let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                if !(instruction.opcode == Opcode::Phi && index % 2 == 1)
+                    && !dominance.value_dominates_use(value, slot)?
+                {
+                    return Err(IrError::NonDominatingUse);
+                }
+                self.check_intrinsic_operand_use(
+                    slot,
+                    value,
+                    StorageContractView::default(),
+                    false,
+                )?;
+            }
+            if instruction.opcode.is_call_like()
+                && let Some(properties) = instruction.call_properties()
+            {
+                let callee = self
+                    .operand(instruction.operands()[0])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+                self.check_special_call_types(properties, callee)?;
+            }
+            self.check_assume_call(id, StorageContractView::default(), false)?;
+        }
+        Ok(())
+    }
+
     fn set_operands_checked(
         &mut self,
         assignments: &[(OperandId, ValueId)],
-        verify: OperandVerification,
+        verify: OperandVerification<'_>,
     ) -> Result<(), IrError> {
         let mut requested = HashMap::new();
         let mut normalized = Vec::new();
@@ -8256,6 +8421,9 @@ impl Module {
                 OperandVerification::Staged => Ok(()),
                 OperandVerification::Module => self.verify(),
                 OperandVerification::Function(function) => self.verify_function(function),
+                OperandVerification::Edit(function, inserted) => {
+                    self.verify_function_edit(function, &changes, inserted)
+                }
             }
         })();
         if let Err(error) = validation {
@@ -9445,33 +9613,61 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
             for (index, &id) in block.instructions().iter().enumerate() {
-                let instruction = self.instruction(id)?;
-                let form = self.instruction_form(id)?;
-                self.verify_instruction_sizedness(instruction)?;
-                self.verify_instruction_data(instruction, false)?;
-                self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
-                self.check_inalloca_call(id, StorageContractView::default(), false)?;
-                self.check_preallocated_call(id, StorageContractView::default(), false)?;
-                if instruction.parent != block_id
-                    || (instruction.opcode.is_terminator()
-                        && index + 1 != block.instructions().len())
-                {
-                    return Err(IrError::BrokenLink);
-                }
-                if matches!(form, InstructionForm::ReturnVoid) && function.return_type != Type::Void
-                {
-                    return Err(IrError::TypeMismatch);
-                }
-                for &operand in instruction.operands() {
-                    self.check_operand_type(
-                        operand,
-                        self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
-                    )?;
-                }
+                self.verify_body_instruction(function, block_id, index, id)?;
             }
         }
         let cfg = self.control_flow_graph(function_id)?;
         for &block_id in cfg.blocks() {
+            self.verify_block_phis(&cfg, function, block_id)?;
+        }
+        self.verify_exception_pads(function_id)?;
+        self.verify_dominance(&cfg)?;
+        self.verify_convergence(&cfg)?;
+        Ok(())
+    }
+
+    /// The checks of [`Module::verify_function_definition`] on one instruction of a block.
+    fn verify_body_instruction(
+        &self,
+        function: &Function,
+        block_id: BlockId,
+        index: usize,
+        id: InstructionId,
+    ) -> Result<(), IrError> {
+        let block = self.block(block_id)?;
+        let instruction = self.instruction(id)?;
+        let form = self.instruction_form(id)?;
+        self.verify_instruction_sizedness(instruction)?;
+        self.verify_instruction_data(instruction, false)?;
+        self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
+        self.check_inalloca_call(id, StorageContractView::default(), false)?;
+        self.check_preallocated_call(id, StorageContractView::default(), false)?;
+        if instruction.parent != block_id
+            || (instruction.opcode.is_terminator() && index + 1 != block.instructions().len())
+        {
+            return Err(IrError::BrokenLink);
+        }
+        if matches!(form, InstructionForm::ReturnVoid) && function.return_type != Type::Void {
+            return Err(IrError::TypeMismatch);
+        }
+        for &operand in instruction.operands() {
+            self.check_operand_type(
+                operand,
+                self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The checks of [`Module::verify_function_definition`] on the place of a block in the CFG
+    /// and on its PHIs.
+    fn verify_block_phis(
+        &self,
+        cfg: &ControlFlowGraph<'_>,
+        function: &Function,
+        block_id: BlockId,
+    ) -> Result<(), IrError> {
+        {
             let block = self.block(block_id)?;
             let mut incoming_edges = HashMap::<BlockId, usize>::new();
             for &predecessor in cfg.predecessors(block_id)? {
@@ -9514,9 +9710,6 @@ impl Module {
                 }
             }
         }
-        self.verify_exception_pads(function_id)?;
-        self.verify_dominance(&cfg)?;
-        self.verify_convergence(&cfg)?;
         Ok(())
     }
 
@@ -9612,13 +9805,16 @@ impl Module {
 
 /// What [`Module::set_operands_checked`] verifies before it commits.
 #[derive(Clone, Copy)]
-enum OperandVerification {
+enum OperandVerification<'a> {
     /// The operand contracts alone: the graph may be under construction.
     Staged,
     /// The whole module.
     Module,
     /// One function, whose instructions own the operands.
     Function(FunctionId),
+    /// One function that was valid before these instructions were inserted into it and the
+    /// operands were assigned: what the insertions and assignments can change.
+    Edit(FunctionId, &'a [InstructionId]),
 }
 
 /// The element types of an aggregate type: all one type, or one per field.

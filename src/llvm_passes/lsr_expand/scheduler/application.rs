@@ -813,9 +813,13 @@ impl ExpressionExpander<'_, '_, '_> {
                         .is_ok_and(|old| old.value != Some(value))
                 })
                 .count();
-            self.emitter
-                .module
-                .set_function_operands_and_verify(plan.function, &assignments)?;
+            // The function verified when this expander was made, and the expander only inserts.
+            let inserted = self.emitter.inserted.clone();
+            self.emitter.module.set_function_operands_and_verify_edit(
+                plan.function,
+                &assignments,
+                &inserted,
+            )?;
             let joins = self.drop_reused_wrap_flags()?;
             Ok((rewritten_slots, joins))
         })();
