@@ -557,8 +557,12 @@ fn automatic_and_default_pipeline_chains_execute_with_full_and_zero_search_budge
     }
 }
 
+/// Python's `_generate_chain` asks for no proof that a link's step is defined, and starts the
+/// links from the head's operand as the solution rewrote it: the chain below a head that carried
+/// a promise (`mul nsw`) is expanded from the rewritten, unflagged head. A chain whose links
+/// would not preserve the original values is still declined, and the ordinary solution rebuilt.
 #[test]
-fn automatic_chain_declines_rebuild_the_ordinary_solution() {
+fn chains_start_from_the_rewritten_head_and_declines_rebuild_the_ordinary_solution() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let poison = include_str!("../fixtures/lsr_chain_poison.ll");
     // Make successful execution return zero after checking the defined stores.
@@ -583,8 +587,8 @@ fn automatic_chain_declines_rebuild_the_ordinary_solution() {
             SelectionOptions { max_states },
         )
         .unwrap();
-        assert_eq!(report.chains, 0);
-        assert_eq!(report.declined_chains, 1);
+        assert_eq!(report.chains, 1);
+        assert_eq!(report.declined_chains, 0);
         assert_eq!(report.outcome, llvm_passes::SolutionOutcome::Applied);
         llvm_check(&stable(&m), true);
     }

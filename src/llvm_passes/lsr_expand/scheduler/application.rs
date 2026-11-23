@@ -780,11 +780,21 @@ impl ExpressionExpander<'_, '_, '_> {
                 }
             }
             let mut assignments = Vec::new();
+            // What took the place of an operand of an instruction (Python's
+            // `expanded_operands`: not recorded for phis and compares against zero).
+            let mut rewritten = HashMap::new();
             // Python rewrites the fixups in use order, whatever their phase.
             for group in &plan.selected {
                 for fixup in &group.fixups {
                     let (value, other) =
                         self.materialize(group, fixup, plan.header, plan.increment_position)?;
+                    if group.kind != UseKind::IcmpZero
+                        && let OperandOwner::Instruction(user) =
+                            self.emitter.module.operand(fixup.source.slot)?.owner
+                        && self.emitter.module.instruction(user)?.opcode != Opcode::Phi
+                    {
+                        rewritten.insert((user, fixup.source.operand), value);
+                    }
                     assignments.push((fixup.source.slot, value));
                     if let Some(slot) = fixup.other {
                         assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
@@ -792,7 +802,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 }
             }
             if let Some(chains) = chains {
-                assignments.extend(self.materialize_chains(chains)?);
+                assignments.extend(self.materialize_chains(chains, &rewritten)?);
             }
             let rewritten_slots = assignments
                 .iter()

@@ -52,6 +52,8 @@ struct Step {
     original: ValueId,
 }
 struct PreparedChain {
+    /// The instruction of the chain's first link, whose operand `source` is.
+    head: InstructionId,
     source: ValueId,
     ty: Type,
     steps: Vec<Step>,
@@ -134,6 +136,7 @@ impl ChainExpansionPlan {
             let mut bases = vec![(accumulated.clone(), Base::Source)];
             let mut current = Base::Source;
             let mut prepared = PreparedChain {
+                head: chain.increments[0].use_.user,
                 source,
                 ty,
                 steps: Vec::new(),
@@ -344,9 +347,14 @@ impl ExpressionExpander<'_, '_, '_> {
         self.emitter.no_hoist = false;
         value
     }
+    /// `rewritten` holds what the solution's fixups put in place of an operand of an
+    /// instruction: as in LLVM and Python (`expanded_operands`), the links go from the head's
+    /// operand as rewriting left it, the same value from the registers the solution chose,
+    /// where the original operand would keep its own counter live.
     pub(super) fn materialize_chains(
         &mut self,
         plan: &ChainExpansionPlan,
+        rewritten: &HashMap<(InstructionId, ValueId), ValueId>,
     ) -> Result<Vec<(OperandId, ValueId)>, ChainExpansionError> {
         if plan.function != self.emitter.function() {
             return Err(IrError::CrossFunction.into());
@@ -358,10 +366,14 @@ impl ExpressionExpander<'_, '_, '_> {
         }
         let mut assignments = Vec::new();
         for chain in &plan.chains {
+            let source = rewritten
+                .get(&(chain.head, chain.source))
+                .copied()
+                .unwrap_or(chain.source);
             let mut values = Vec::new();
             for step in &chain.steps {
                 let base = match step.base {
-                    Base::Source => self.without_zero_add(chain.source)?,
+                    Base::Source => self.without_zero_add(source)?,
                     Base::Step(index) => {
                         *values.get(index).ok_or(ChainExpansionError::InvalidChain)?
                     }
@@ -373,33 +385,25 @@ impl ExpressionExpander<'_, '_, '_> {
                         && delta.step.is_constant()
                         && delta.step.constant().to_bigint() == num_bigint::BigInt::from(0))
                 });
-                let (value, defined_delta) = if let Some(delta) = delta {
-                    let delta_value = self.expand(
+                // Python adds the step without asking whether it may be poison: the link read
+                // the same sum before.
+                let value = if let Some(delta) = delta {
+                    self.expand(
                         delta,
                         plan.header,
                         step.before,
                         &ExpansionOptions::default(),
                     )?;
-                    let defined = super::super::chain_definedness::guaranteed(
-                        self.emitter.module,
-                        delta_value,
-                    )?;
-                    (
-                        self.chain_add(base, delta, plan.header, step.before)?,
-                        defined,
-                    )
+                    self.chain_add(base, delta, plan.header, step.before)?
                 } else {
                     self.emitter.available(base, step.before)?;
-                    (base, true)
+                    base
                 };
                 let value = self.emitter.convert(value, chain.ty.clone(), step.before)?;
                 values.push(value);
                 let converted =
                     self.emitter
                         .convert(value, step.operand_type.clone(), step.before)?;
-                if converted != step.original && !defined_delta {
-                    return Err(ChainExpansionError::UnprovenDefinedness(step.original));
-                }
                 if !super::super::chain_definedness::preserves(
                     self.emitter.module,
                     step.original,
@@ -425,7 +429,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ChainExpansionReport, ChainExpansionError> {
         let mark = self.emitter.inserted.len();
         let result = (|| {
-            let assignments = self.materialize_chains(plan)?;
+            let assignments = self.materialize_chains(plan, &HashMap::new())?;
             let rewritten_slots = assignments
                 .iter()
                 .filter(|&&(slot, value)| {
