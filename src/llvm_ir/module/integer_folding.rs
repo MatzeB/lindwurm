@@ -81,19 +81,23 @@ impl Module {
     /// symbolic pointers or unsupported expressions may be Unevaluated.
     /// Extractelement follows a folded index into supported vector expressions.
     pub fn fold_integer_constant(&self, root: ValueId) -> Result<IntegerConstantFold, IrError> {
-        if width(
+        let Some(bits) = width(
             self,
             FoldKey {
                 value: root,
                 lane: None,
             },
         )?
-        .is_none()
-        {
+        else {
             return Err(IrError::TypeMismatch);
-        }
-        if self.value(root)?.kind != ValueKind::Constant {
+        };
+        let constant = self.value(root)?;
+        if constant.kind != ValueKind::Constant {
             return Err(IrError::InvalidConstant);
+        }
+        // A literal needs no folder: analyses ask for the same few literals over and over.
+        if let Some(Constant::Integer(integer)) = &constant.constant {
+            return Ok(value(bits, integer.to_bigint()));
         }
         IntegerFolder::new(self).fold(root)
     }
