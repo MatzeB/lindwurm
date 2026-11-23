@@ -117,6 +117,7 @@ pub fn carry_loop_invariants(
     stand_in: &dyn Fn(&Context, ValueId, RegisterClass) -> Type,
     rematerializable: &dyn Fn(&Context, ValueId) -> bool,
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
+    fold_constant: Option<&dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool>,
 ) -> (OrderedMap<ValueId, CarriedValue>, bool) {
     let banks = &pressure.banks;
     let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
@@ -135,6 +136,7 @@ pub fn carry_loop_invariants(
         }
     }
     let mut chosen: Vec<(LoopId, ValueId)> = Vec::new();
+    let mut left_out: Vec<(LoopId, ValueId)> = Vec::new();
     let mut carried_in: HashMap<LoopId, HashSet<ValueId>> = HashMap::new();
 
     let mut pending = vec![loop_info.root];
@@ -231,10 +233,13 @@ pub fn carry_loop_invariants(
             let mut room = bank.registers.len() as i64 - (peak - through.len() as i64);
             room -= through.iter().filter(|v| outer.contains(v)).count() as i64;
             for &(_, _, value) in &candidates {
-                if room <= 0 {
-                    break;
-                }
                 if bank.domain(Some(&cx.value(value).ty)) == 0 {
+                    continue;
+                }
+                if room <= 0 {
+                    if fold_constant.is_some() && rematerializable(cx, value) {
+                        left_out.push((id, value));
+                    }
                     continue;
                 }
                 chosen.push((id, value));
@@ -266,7 +271,45 @@ pub fn carry_loop_invariants(
             carried.insert(argument, carried_value);
         }
     }
-    (carried, !chosen.is_empty())
+    let mut folded = false;
+    if let Some(fold_constant) = fold_constant {
+        for &(id, value) in &left_out {
+            let loop_members = members(loop_info, id, &mut cache);
+            folded |= fold_reads(cx, value, &loop_members, fold_constant);
+        }
+    }
+    (carried, !chosen.is_empty() || folded)
+}
+
+/// Read `value` from memory in each instruction of `members` that reads it and has a memory form
+/// for it; whether any did.
+fn fold_reads(
+    cx: &mut Context,
+    value: ValueId,
+    members: &HashSet<BlockId>,
+    fold_constant: &dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool,
+) -> bool {
+    let mut folded = false;
+    for use_ in cx.value(value).uses().to_vec() {
+        // An earlier fold may have replaced the reader, and its operands with it.
+        if !cx.value(value).uses().contains(&use_) {
+            continue;
+        }
+        let operand = cx.operand(use_);
+        let OperandOwner::Operation(owner) = operand.owner else {
+            continue;
+        };
+        let number = operand.number;
+        if cx
+            .operation(owner)
+            .block
+            .is_some_and(|block| members.contains(&block))
+            && fold_constant(cx, owner, number, value)
+        {
+            folded = true;
+        }
+    }
+    folded
 }
 
 /// Have the loop read a clone of `value`'s definition made on its way in.

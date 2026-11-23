@@ -979,6 +979,86 @@ pub fn fold_reload_or_trap(
     fold_reload(cx, function, operation, index, slot, dying, living_on)
 }
 
+/// The address, access size in bits and ARBITRARY state of a whole load from the constant pool,
+/// scalar or vector; none for any other operation (Python `_pool_read`).
+fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, ValueId)> {
+    let opcode = opcode_of(cx, load)?;
+    if !matches!(
+        opcode,
+        MOVUPSrm | VMOVUPSrm | VMOVUPSYrm | MOVSSrm | MOVSDrm | VMOVSSrm | VMOVSDrm
+    ) || cx.operation(load).operands().len() != 1
+    {
+        return None;
+    }
+    let state = operand_value(cx, load, 0);
+    if !is_arbitrary(cx, state) {
+        return None;
+    }
+    let size = opcode.info().operands().iter().find_map(|s| match *s {
+        OperandSpec::Address {
+            name: "src", bits, ..
+        } => Some(bits),
+        _ => None,
+    })?;
+    let memory = memory_property(cx, load, "src")?;
+    let address = memory.address.clone()?;
+    if address.relocation != Relocation::RipRel || memory.base != -1 || memory.index != -1 {
+        return None;
+    }
+    Some((address, size, state))
+}
+
+/// The access size in bits of the memory form `RELOAD_FOLDS` has for operand `index` of
+/// `operation`, read alone; none where there is none (Python `_memory_form_size`).
+fn memory_form_size(cx: &Context, operation: OperationId, index: usize) -> Option<i16> {
+    let opcode = opcode_of(cx, operation)?;
+    let value = operand_value(cx, operation, index);
+    if cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .filter(|&&o| cx.operand(o).value == Some(value))
+        .count()
+        != 1
+    {
+        return None;
+    }
+    let register = named_registers(opcode)
+        .into_iter()
+        .find(|&(_, at)| at == index)?
+        .0;
+    let (memory, _) = reload_folds().get(&(opcode, register))?;
+    let Some(Type::Class(constraint)) = operand_constraint_of(cx, operation, index) else {
+        return None;
+    };
+    if constraint.outer.is_some() || constraint.subregister.is_some() {
+        return None;
+    }
+    memory.info().operands().iter().find_map(|s| match *s {
+        OperandSpec::Address { bits, .. } => Some(bits),
+        _ => None,
+    })
+}
+
+/// Read operand `index` of `operation` from the constant pool entry that `definition` loads, in
+/// place of rematerializing the load: the memory form, as [`fold_reload`] gives it, where it reads
+/// exactly the entry (Python `fold_constant`).
+pub fn fold_constant(
+    cx: &mut Context,
+    operation: OperationId,
+    index: usize,
+    definition: ValueId,
+) -> Option<Folded> {
+    let ValueProducer::Operation(load) = cx.value(definition).owner else {
+        return None;
+    };
+    let (address, size, state) = pool_read(cx, load)?;
+    if memory_form_size(cx, operation, index) != Some(size) {
+        return None;
+    }
+    fold_operand(cx, operation, index, &address, state, None)
+}
+
 /// `TEST x,x` and `CMP x,0` produce the same modeled flags. Unlike an ordinary register/memory
 /// fold this consumes both occurrences of the spilled value.
 fn self_test_fold(opcode: Opcode) -> Option<Opcode> {

@@ -1423,6 +1423,9 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             &|cx, v, class| stand_in_type(cx, &moves, v, class),
             &|cx, v| is_rematerializable(cx, v),
             &mut |cx, before, v| hooks::rematerialize(cx, before, v),
+            Some(&|cx, operation, index, v| {
+                hooks::fold_constant(cx, operation, index, v).is_some()
+            }),
         );
         env.ctx.carried = carried;
         if changed {
@@ -1525,5 +1528,50 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     // loop header's back edge recreating a constant for an argument it overwrites at once
     // (patternCompare) -- together with whatever only fed them.
     crate::mir::dead_code::remove_dead_code(env.cx, env.function);
+    if fold_allocated_constants(env) {
+        crate::mir::dead_code::remove_dead_code(env.cx, env.function);
+    }
     Ok(())
+}
+
+/// Fold each rematerializable value that ended up with one untied reader in its block into that
+/// reader, where the target can read it from memory as its definition does: from the constant
+/// pool, whose contents never change, so the reader need not follow the definition at once. A
+/// value that also feeds an edge or another read keeps its register. Runs once dead code is gone,
+/// block arguments nothing reads included; returns whether anything folded (Python
+/// `_fold_allocated_constants`, doc/regalloc.md, "Reading a constant from memory").
+fn fold_allocated_constants(env: &mut Env) -> bool {
+    let mut folded = false;
+    for block in env.function.blocks(env.cx).to_vec() {
+        for operation in env.cx.block(block).operations().to_vec() {
+            if !env.cx.operation_exists(operation)
+                || env.cx.operation(operation).block != Some(block)
+            {
+                continue;
+            }
+            let mut found = None;
+            for &value in env.cx.operation(operation).results() {
+                let uses = env.cx.value(value).uses();
+                if uses.len() == 1
+                    && let OperandOwner::Operation(owner) = env.cx.operand(uses[0]).owner
+                    && env.cx.operation(owner).block == Some(block)
+                    && is_rematerializable(env.cx, value)
+                {
+                    found = Some((value, owner, env.cx.operand(uses[0]).number));
+                    break;
+                }
+            }
+            let Some((value, reader, number)) = found else {
+                continue;
+            };
+            if matches!(
+                constraints_of(env.cx, reader).get(number),
+                Some(Some(Type::Class(_)))
+            ) && tied_result_of(env.cx, reader, number).is_none()
+            {
+                folded |= hooks::fold_constant(env.cx, reader, number, value).is_some();
+            }
+        }
+    }
+    folded
 }
