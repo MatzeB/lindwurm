@@ -91,6 +91,10 @@ pub type ExtensionRule = fn(&Context, ValueId, &mut KnownExtensions) -> Vec<Exte
 pub struct KnownExtensions {
     rule: ExtensionRule,
     infer_block_arguments: bool,
+    /// Transparent cycles of block arguments carry the facts of their entering definitions; an
+    /// unseeded cycle establishes nothing. Off, the facts stop at cycles, which preserves the
+    /// value boundaries of preallocation.
+    infer_argument_cycles: bool,
     cache: HashMap<ValueId, Vec<Extension>>,
     pending: HashSet<ValueId>,
 }
@@ -100,9 +104,16 @@ impl KnownExtensions {
         Self {
             rule,
             infer_block_arguments: true,
+            infer_argument_cycles: false,
             cache: HashMap::new(),
             pending: HashSet::new(),
         }
+    }
+
+    /// Follow cycles of block arguments too (`infer_argument_cycles`).
+    pub fn with_argument_cycles(mut self) -> Self {
+        self.infer_argument_cycles = true;
+        self
     }
 
     /// Whether bits `bits` to `width - 1` of `value`'s register are known to be zero or copies
@@ -142,6 +153,9 @@ impl KnownExtensions {
         if !self.infer_block_arguments {
             return Vec::new();
         }
+        if self.infer_argument_cycles {
+            return self.argument_graph(context, argument);
+        }
         let ValueProducer::Block(block) = context.value(argument).owner else {
             return Vec::new();
         };
@@ -173,6 +187,80 @@ impl KnownExtensions {
                 return Vec::new();
             }
             result = Some(merged);
+        }
+        result.unwrap_or_default()
+    }
+
+    /// Follow forwarding arguments together: a backedge does not erase a fact established by
+    /// every definition entering their cycle. Stop at operations, whose transfer rules establish
+    /// or weaken register facts.
+    fn argument_graph(&mut self, context: &Context, argument: ValueId) -> Vec<Extension> {
+        let mut pending = vec![argument];
+        let mut seen: HashSet<ValueId> = HashSet::new();
+        let mut parents: HashMap<ValueId, HashSet<ValueId>> = HashMap::new();
+        let mut anchored: HashSet<ValueId> = HashSet::new();
+        let mut result: Option<Vec<Extension>> = None;
+        while let Some(current) = pending.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            let ValueProducer::Block(block) = context.value(current).owner else {
+                panic!("a block argument");
+            };
+            let number = context
+                .block(block)
+                .arguments()
+                .iter()
+                .position(|&a| a == current)
+                .expect("an argument");
+            let edges = context.block(block).incoming().to_vec();
+            if edges.is_empty() {
+                return Vec::new();
+            }
+            for edge in edges {
+                let Some(&operand) = context.edge(edge).operands().get(number) else {
+                    return Vec::new();
+                };
+                // Not selected yet.
+                let Some(incoming) = context.operand(operand).value else {
+                    return Vec::new();
+                };
+                let cached = self.cache.get(&incoming).cloned();
+                if matches!(context.value(incoming).owner, ValueProducer::Block(_))
+                    && cached.is_none()
+                {
+                    parents.entry(incoming).or_default().insert(current);
+                    pending.push(incoming);
+                    continue;
+                }
+                let facts = match cached {
+                    Some(cached) => cached,
+                    None => self.facts(context, incoming),
+                };
+                let merged = match &result {
+                    None => facts,
+                    Some(previous) => meet(previous, &facts),
+                };
+                if merged.is_empty() {
+                    return Vec::new();
+                }
+                result = Some(merged);
+                anchored.insert(current);
+            }
+        }
+
+        // Every contributing component needs a path to a real definition. A separate unseeded
+        // cycle cannot borrow another input's guarantee.
+        let mut pending: Vec<ValueId> = anchored.iter().copied().collect();
+        while let Some(value) = pending.pop() {
+            for &parent in parents.get(&value).into_iter().flatten() {
+                if anchored.insert(parent) {
+                    pending.push(parent);
+                }
+            }
+        }
+        if anchored != seen {
+            return Vec::new();
         }
         result.unwrap_or_default()
     }

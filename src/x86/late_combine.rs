@@ -907,7 +907,9 @@ pub fn x86_late_combine(
     let mut pop_liveness: Option<RegisterLivenessQuery> = None;
     // Removing an identity copy leaves its readers a value with the same facts, so they stay
     // true.
-    let mut extensions = KnownExtensions::new(x86_extension_rule);
+    // Allocation fixed copy locations and spill widths. Cyclic facts can now remove identity
+    // copies without widening values preserved across calls.
+    let mut extensions = KnownExtensions::new(x86_extension_rule).with_argument_cycles();
     let entry = function.entry(cx).expect("an entry block");
     for &block in &blocks {
         let snapshot = cx.block(block).operations().to_vec();
