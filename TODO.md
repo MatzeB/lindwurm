@@ -3,10 +3,13 @@
 ## Python reference pin
 
 `python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
-against (`git submodule status`). Currently `12cae39e` (Python main of 2026-11-01): the whole-pipeline
-assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on
-all 516 corpus files (the 2 errors are inputs real LLVM rejects too). Python changed behaviour after it
-(allocator spill placement from `55dbeb56`, 11-02 evening, on); moving the pin forward shows what is left
+against (`git submodule status`). Currently `f618dd91` (Python main of 2026-11-03 evening): the whole-pipeline
+assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on all 548
+compared files (the 2 errors are inputs real LLVM rejects too), and every `.mi` test with a RUN line passes
+`target/debug/cg_test --check`. The pin moves forward one ported Python commit at a time (commit messages `Pin <sha>:`);
+documentation, benchmark-log and test-only commits are taken along, and options that change no default output
+(`90d06741`, `--no-place-fold`) are not ported. The comparison script runs `target/debug/cg_test`: rebuild it first, and use
+a fresh WORKDIR (or `--refresh`) after moving the pin, since the oracle is cached there. What is left
 to port. Move it with `git -C python checkout <sha>` and commit `python`.
 
 Extra comparison inputs: the `.ll` files of the benchmark runs (llvm-test-suite and external suites: cpython, zstd,
