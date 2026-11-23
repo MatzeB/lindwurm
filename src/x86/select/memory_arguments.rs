@@ -327,18 +327,28 @@ impl Selector<'_> {
                 2 => (MOVZX32rm16, MOV16mr),
                 _ => (MOVZX32rm8, MOV8mr),
             };
-            let loaded = self.build(
-                MachineBuilder::new(load, block)
-                    .state(self.input_of(state))
+            // A frame object's address stays symbolic (Python `_MemoryAccess.address`).
+            let mut builder = MachineBuilder::new(load, block).state(self.input_of(state));
+            builder = match self.selected_stack_address(source, at) {
+                Some(stack) => builder
                     .address(
                         "src",
                         Address {
-                            constant: Some(crate::x86::operands::ConstantAddress::offset(at)),
-                            base: Some(Input::Now(source)),
+                            constant: Some(stack),
                             ..Address::default()
                         },
-                    ),
-            )?;
+                    )
+                    .frame_state(self.frame_setup()),
+                None => builder.address(
+                    "src",
+                    Address {
+                        constant: Some(crate::x86::operands::ConstantAddress::offset(at)),
+                        base: Some(Input::Now(source)),
+                        ..Address::default()
+                    },
+                ),
+            };
+            let loaded = self.build(builder)?;
             state = loaded.state().expect("a load's state");
             let (address, frame) = self.block_destination(area, slot, base + at)?;
             let mut builder = MachineBuilder::new(store, block)

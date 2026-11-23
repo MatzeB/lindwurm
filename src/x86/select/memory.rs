@@ -248,21 +248,30 @@ impl Selector<'_> {
     ) -> Result<(Address, Option<ValueId>)> {
         let mut base = found.base;
         let mut index = found.index;
-        if !self.is_static_alloca(base) && found.scale == 0 && self.is_static_alloca(index) {
-            std::mem::swap(&mut base, &mut index);
-        }
         let mut constant = found.address.clone();
         let mut frame = None;
-        if self.is_static_alloca(base) {
-            if lea && found.segment.is_some() {
+        if constant
+            .as_ref()
+            .is_none_or(|c| c.relocation == Relocation::Absolute && c.target == AddressTarget::None)
+        {
+            if lea && found.segment.is_some() && self.is_static_alloca(base) {
                 return Err("a LEA computes the offset only".into());
             }
-            let alloca = matchers::defining_op(self.cx, base.expect("a base")).expect("an alloca");
-            let slot = self.alloca_slot(alloca)?;
-            let offset = found.address.as_ref().map_or(0, |a| a.offset);
-            constant = Some(self.stack_address(slot, offset));
-            base = None;
-            frame = Some(self.frame_setup());
+            let offset = constant.as_ref().map_or(0, |c| c.offset);
+            let mut stack = self.isel_stack_address(base, offset, found.segment)?;
+            if stack.is_none() && index.is_some() && found.scale == 0 {
+                // Addition at scale one is commutative: the frame object must become the base,
+                // since frame lowering supplies RSP or RBP.
+                stack = self.isel_stack_address(index, offset, found.segment)?;
+                if stack.is_some() {
+                    std::mem::swap(&mut base, &mut index);
+                }
+            }
+            if let Some(stack) = stack {
+                constant = Some(stack);
+                base = None;
+                frame = Some(self.frame_setup());
+            }
         }
         Ok((
             Address {
@@ -274,6 +283,61 @@ impl Selector<'_> {
             },
             frame,
         ))
+    }
+
+    /// A generic alloca or an already mapped frame-object address (Python `_isel_stack_address`).
+    fn isel_stack_address(
+        &mut self,
+        value: Option<ValueId>,
+        offset: i64,
+        segment: Option<crate::x86::operands::Segment>,
+    ) -> Result<Option<ConstantAddress>> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        if self.is_static_alloca(Some(value)) {
+            let alloca = matchers::defining_op(self.cx, value).expect("an alloca");
+            let slot = self.alloca_slot(alloca)?;
+            return Ok(Some(self.stack_address(slot, offset)));
+        }
+        if segment.is_some() {
+            return Ok(None);
+        }
+        let selected = if self.is_selected(value) {
+            Some(value)
+        } else {
+            self.value_map.get(&value).copied()
+        };
+        Ok(selected.and_then(|v| self.selected_stack_address(v, offset)))
+    }
+
+    /// A selected frame-object address plus an encodable displacement (Python
+    /// `selected_stack_address`): the address of a LEA of a stack object alone. Incoming byval
+    /// arguments and selected allocas have such LEAs when their generic users are selected;
+    /// register-based LEAs, truncated addresses and segments do not qualify.
+    pub fn selected_stack_address(&self, value: ValueId, offset: i64) -> Option<ConstantAddress> {
+        let ValueProducer::Operation(operation) = self.cx.value(value).owner else {
+            return None;
+        };
+        if crate::x86::extension::opcode_of(self.cx, operation) != Some(LEA64r) {
+            return None;
+        }
+        let properties = crate::x86::extension::memory_property(self.cx, operation, "src")?;
+        let address = properties.address.as_ref()?;
+        let total = address.offset.checked_add(offset)?;
+        if properties.base >= 0
+            || properties.index >= 0
+            || properties.segment.is_some()
+            || address.relocation != Relocation::StackAddress
+            || !matches!(address.target, AddressTarget::FrameSlot(_))
+            || !(-(1i64 << 31)..1i64 << 31).contains(&total)
+        {
+            return None;
+        }
+        Some(ConstantAddress {
+            offset: total,
+            ..address.clone()
+        })
     }
 
     /// Add the address operand `name` to `builder`.

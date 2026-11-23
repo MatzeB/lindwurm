@@ -156,6 +156,13 @@ impl Selector<'_> {
         offset: i64,
     ) -> Result<(Address, Option<ValueId>)> {
         if self.is_selected(pointer) {
+            if let Some(stack) = self.selected_stack_address(pointer, offset) {
+                let address = Address {
+                    constant: Some(stack),
+                    ..Address::default()
+                };
+                return Ok((address, Some(self.frame_setup())));
+            }
             let address = Address {
                 constant: Some(ConstantAddress::offset(offset)),
                 base: Some(Input::Now(pointer)),
