@@ -26,7 +26,6 @@ pub mod lower_generic;
 pub mod post_regalloc_liveness;
 pub mod tail_duplication;
 pub mod vzeroupper;
-#[rustfmt::skip]
 pub mod gen_tables;
 pub mod operands;
 pub mod passes;
