@@ -41,7 +41,7 @@ pub fn poison_unreachable_counter_uses(
         assignments.push((slot, module.add_constant_value(ty, Constant::Poison)?));
     }
     if !assignments.is_empty() {
-        module.set_operands_and_verify(&assignments)?;
+        module.set_function_operands_and_verify(function, &assignments)?;
     }
     Ok(assignments.len())
 }

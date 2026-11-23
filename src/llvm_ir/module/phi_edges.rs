@@ -66,11 +66,36 @@ impl Module {
         slot: OperandId,
         name: Option<ValueName>,
     ) -> Result<BlockId, IrError> {
+        self.split_phi_incoming_edge_scope(slot, name, false)
+    }
+
+    /// As [`Module::split_phi_incoming_edge`] in a module that was valid before the function's
+    /// body was edited: it verifies the function ([`Module::verify_function`]) instead of the
+    /// whole module.
+    pub fn split_phi_incoming_edge_and_verify_function(
+        &mut self,
+        slot: OperandId,
+        name: Option<ValueName>,
+    ) -> Result<BlockId, IrError> {
+        self.split_phi_incoming_edge_scope(slot, name, true)
+    }
+
+    fn split_phi_incoming_edge_scope(
+        &mut self,
+        slot: OperandId,
+        name: Option<ValueName>,
+        local: bool,
+    ) -> Result<BlockId, IrError> {
         let edge = self.phi_incoming_edge(slot)?;
-        self.verify()?;
+        let scope = if local {
+            Some(self.block(edge.source)?.parent)
+        } else {
+            None
+        };
+        self.verify_scope(scope)?;
         self.phi_edge_transaction(edge, |module| {
             let block = module.split_edge(edge.source, edge.successor_index, name)?;
-            module.verify()?;
+            module.verify_scope(scope)?;
             Ok(block)
         })
     }

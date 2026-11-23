@@ -435,7 +435,9 @@ impl ExpressionExpander<'_, '_, '_> {
                         .is_ok_and(|o| o.value != Some(value))
                 })
                 .count();
-            self.emitter.module.set_operands_and_verify(&assignments)?;
+            self.emitter
+                .module
+                .set_function_operands_and_verify(plan.function, &assignments)?;
             Ok(rewritten_slots)
         })();
         match result {

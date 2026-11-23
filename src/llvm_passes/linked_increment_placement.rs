@@ -157,7 +157,7 @@ pub fn place_lsr_increments(
             continue;
         }
         if module
-            .move_instruction_before_and_verify(increment_id, position)
+            .move_instruction_before_and_verify_function(increment_id, position)
             .is_ok()
         {
             report.moved_increments += 1;

@@ -63,7 +63,11 @@ fn replace(module: &mut Module, from: ValueId, to: ValueId) -> Result<bool, IrEr
     if assignments.is_empty() {
         return Ok(false);
     }
-    module.set_operands_and_verify(&assignments)?;
+    // The replaced value is an instruction's: its uses are in its function.
+    match module.value_function(from)? {
+        Some(function) => module.set_function_operands_and_verify(function, &assignments)?,
+        None => module.set_operands_and_verify(&assignments)?,
+    }
     Ok(true)
 }
 fn dominates_uses(
@@ -123,7 +127,7 @@ fn merge_increment(
         // Pure integer/GEP motion can at most speculate poison, not a trap.
         // Checked movement rejects any source user that would lose dominance.
         if module
-            .move_instruction_before_and_verify(source_id, target_id)
+            .move_instruction_before_and_verify_function(source_id, target_id)
             .is_err()
         {
             return Ok((false, false));
@@ -461,7 +465,7 @@ fn hoist_current_increment(
     // Mandatory EH pads, debug ordering, and every original source use are
     // checked transactionally. A failed move restores the exact old layout.
     Ok(module
-        .move_instruction_before_and_verify(id, anchor)
+        .move_instruction_before_and_verify_function(id, anchor)
         .is_ok())
 }
 

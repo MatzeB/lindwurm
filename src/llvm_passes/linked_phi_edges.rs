@@ -46,7 +46,8 @@ pub fn prepare_lsr_phi_edges(
             serial += 1;
             split_name = format!("{wanted}{serial}");
         }
-        let block = module.split_phi_incoming_edge(slot, Some(split_name.into()))?;
+        let block =
+            module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?;
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
         added.push(block);

@@ -8114,7 +8114,7 @@ impl Module {
     /// CFG/dominance repair still belongs to the transformation, as with
     /// set_operand. This also supports construction with unfilled inputs.
     pub fn set_operands(&mut self, assignments: &[(OperandId, ValueId)]) -> Result<(), IrError> {
-        self.set_operands_checked(assignments, false)
+        self.set_operands_checked(assignments, OperandVerification::Staged)
     }
 
     /// Assign a batch against its final state and verify the complete module
@@ -8125,13 +8125,48 @@ impl Module {
         &mut self,
         assignments: &[(OperandId, ValueId)],
     ) -> Result<(), IrError> {
-        self.set_operands_checked(assignments, true)
+        self.set_operands_checked(assignments, OperandVerification::Module)
+    }
+
+    /// As [`Module::set_operands_and_verify`] for operands of instructions and debug records
+    /// inside `function`, in a module that was valid before the function's body was edited: it
+    /// verifies the function ([`Module::verify_function`]) instead of the whole module, which is
+    /// what a pass that commits many edits of one function needs. Operands with other owners
+    /// (constants, globals, metadata) make it verify the whole module.
+    pub fn set_function_operands_and_verify(
+        &mut self,
+        function: FunctionId,
+        assignments: &[(OperandId, ValueId)],
+    ) -> Result<(), IrError> {
+        let mut local = true;
+        for &(slot, _) in assignments {
+            let block = match self.operand(slot)?.owner {
+                OperandOwner::Instruction(id) => self.instruction(id)?.parent,
+                OperandOwner::DebugRecord(id) => self.debug_record(id)?.parent,
+                _ => {
+                    local = false;
+                    break;
+                }
+            };
+            if self.block(block)?.parent != function {
+                local = false;
+                break;
+            }
+        }
+        self.set_operands_checked(
+            assignments,
+            if local {
+                OperandVerification::Function(function)
+            } else {
+                OperandVerification::Module
+            },
+        )
     }
 
     fn set_operands_checked(
         &mut self,
         assignments: &[(OperandId, ValueId)],
-        verify: bool,
+        verify: OperandVerification,
     ) -> Result<(), IrError> {
         let mut requested = HashMap::new();
         let mut normalized = Vec::new();
@@ -8200,10 +8235,11 @@ impl Module {
                 }
             }
             self.check_dependent_value_uses(dependent_roots)?;
-            if verify {
-                self.verify()?;
+            match verify {
+                OperandVerification::Staged => Ok(()),
+                OperandVerification::Module => self.verify(),
+                OperandVerification::Function(function) => self.verify_function(function),
             }
-            Ok(())
         })();
         if let Err(error) = validation {
             for &(slot, previous, _) in &changes {
@@ -8935,21 +8971,7 @@ impl Module {
                 true,
             )?;
         }
-        for (slot, order) in self.use_list_orders.iter().enumerate() {
-            let id = UseListOrderId {
-                module: self.id,
-                slot,
-            };
-            if self.use_list_order_is_active(id)? {
-                let target = order.target.ok_or(IrError::InvalidUseListOrder)?;
-                let value = self.use_list_target_value(target)?;
-                if !Self::valid_use_list_indices(&order.indices)
-                    || order.indices.len() != self.ordinary_uses(value)?.len()
-                {
-                    return Err(IrError::InvalidUseListOrder);
-                }
-            }
-        }
+        self.verify_use_list_orders()?;
         for record in self.debug_records.iter().flatten() {
             if record.operands.len() != record.kind.argument_count() {
                 return Err(IrError::InvalidDebugRecord);
@@ -9294,164 +9316,292 @@ impl Module {
         self.check_ifunc_resolvers(false)?;
         self.check_aliases()?;
         for (function_id, function) in self.functions() {
-            self.verify_preallocated_function(function_id, StorageContractView::default())?;
-            if !self
-                .resolve_type(&function.return_type)
-                .map_err(|_| IrError::InvalidType)?
-                .is_valid_return_type()
-            {
-                return Err(IrError::InvalidType);
-            }
-            for &argument in function.arguments() {
-                if !self
-                    .resolve_type(&self.value(argument)?.ty)
-                    .map_err(|_| IrError::InvalidType)?
-                    .is_first_class()
-                {
-                    return Err(IrError::InvalidType);
-                }
-            }
-            if self.value(function.value)?.ty
-                != (Type::Pointer {
-                    address_space: function.properties.address_space,
-                })
-            {
-                return Err(IrError::TypeMismatch);
-            }
-            self.check_function_properties(function.declaration, &function.properties)?;
-            if function.argument_attributes.len() != function.arguments.len() {
-                return Err(IrError::BrokenLink);
-            }
-            for data in function.data() {
-                self.check_operand_assignment(
-                    data.operand,
-                    self.operand(data.operand)?
-                        .value
-                        .ok_or(IrError::BrokenLink)?,
-                )?;
-            }
-            for attachment in function.metadata() {
-                self.metadata_node(attachment.node)?
-                    .data
-                    .as_ref()
-                    .ok_or(IrError::InvalidMetadata)?;
-            }
-            for &group in function.attribute_groups() {
-                self.attribute_group(group)?;
-            }
-            if function.declaration {
-                if !function.blocks().is_empty() {
-                    return Err(IrError::InvalidDeclaration);
-                }
-                continue;
-            }
-            if function.blocks().is_empty() {
-                return Err(IrError::InvalidDeclaration);
-            }
-            for &block_id in function.blocks() {
-                let block = self.block(block_id)?;
-                if block.parent != function_id {
-                    return Err(IrError::BrokenLink);
-                }
-                let mut past_terminator = false;
-                for item in block.items() {
-                    match item {
-                        BlockItem::Instruction(id) => {
-                            past_terminator |= self.instruction(*id)?.opcode.is_terminator();
-                        }
-                        BlockItem::DebugRecord(_) if past_terminator => {
-                            return Err(IrError::InvalidDebugRecord);
-                        }
-                        _ => {}
-                    }
-                }
-                let Some(&last) = block.instructions().last() else {
-                    return Err(IrError::BrokenLink);
-                };
-                if !self.instruction(last)?.opcode.is_terminator() {
-                    return Err(IrError::BrokenLink);
-                }
-                for (index, &id) in block.instructions().iter().enumerate() {
-                    let instruction = self.instruction(id)?;
-                    let form = self.instruction_form(id)?;
-                    self.verify_instruction_sizedness(instruction)?;
-                    self.verify_instruction_data(instruction, false)?;
-                    self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
-                    self.check_inalloca_call(id, StorageContractView::default(), false)?;
-                    self.check_preallocated_call(id, StorageContractView::default(), false)?;
-                    if instruction.parent != block_id
-                        || (instruction.opcode.is_terminator()
-                            && index + 1 != block.instructions().len())
-                    {
-                        return Err(IrError::BrokenLink);
-                    }
-                    if matches!(form, InstructionForm::ReturnVoid)
-                        && function.return_type != Type::Void
-                    {
-                        return Err(IrError::TypeMismatch);
-                    }
-                    for &operand in instruction.operands() {
-                        self.check_operand_type(
-                            operand,
-                            self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
-                        )?;
-                    }
-                }
-            }
-            let cfg = self.control_flow_graph(function_id)?;
-            for &block_id in cfg.blocks() {
-                let block = self.block(block_id)?;
-                let mut incoming_edges = HashMap::<BlockId, usize>::new();
-                for &predecessor in cfg.predecessors(block_id)? {
-                    *incoming_edges.entry(predecessor).or_default() += 1;
-                }
-                if function.blocks().first() == Some(&block_id) && !incoming_edges.is_empty() {
-                    return Err(IrError::InvalidEntryBlock);
-                }
-                if function.blocks().first() == Some(&block_id) {
-                    self.check_entry_block_constraints(block_id)?;
-                }
-                let mut past_phis = false;
-                for &id in block.instructions() {
-                    let instruction = self.instruction(id)?;
-                    if instruction.opcode != Opcode::Phi {
-                        past_phis = true;
-                        continue;
-                    }
-                    if past_phis {
-                        return Err(IrError::InvalidPhi);
-                    }
-                    let mut incoming = HashMap::<BlockId, usize>::new();
-                    let mut incoming_values = HashMap::new();
-                    for pair in instruction.operands().chunks_exact(2) {
-                        let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
-                        let ValueKind::Block(predecessor) = self.value(value)?.kind else {
-                            return Err(IrError::InvalidPhi);
-                        };
-                        let incoming_value =
-                            self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
-                        if incoming_values
-                            .insert(predecessor, incoming_value)
-                            .is_some_and(|previous| previous != incoming_value)
-                        {
-                            return Err(IrError::InvalidPhi);
-                        }
-                        *incoming.entry(predecessor).or_default() += 1;
-                    }
-                    if incoming != incoming_edges {
-                        return Err(IrError::InvalidPhi);
-                    }
-                }
-            }
-            self.verify_exception_pads(function_id)?;
-            self.verify_dominance(&cfg)?;
-            self.verify_convergence(&cfg)?;
+            self.verify_function_definition(function_id, function)?;
         }
         self.verify_intrinsic_uses()?;
         self.verify_special_function_types()?;
         self.verify_assumptions()?;
         Ok(())
     }
+
+    /// The use-list orders agree with the uses of their values.
+    fn verify_use_list_orders(&self) -> Result<(), IrError> {
+        for (slot, order) in self.use_list_orders.iter().enumerate() {
+            let id = UseListOrderId {
+                module: self.id,
+                slot,
+            };
+            if self.use_list_order_is_active(id)? {
+                let target = order.target.ok_or(IrError::InvalidUseListOrder)?;
+                let value = self.use_list_target_value(target)?;
+                if !Self::valid_use_list_indices(&order.indices)
+                    || order.indices.len() != self.ordinary_uses(value)?.len()
+                {
+                    return Err(IrError::InvalidUseListOrder);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The checks of [`Module::verify`] on one function's signature and body.
+    fn verify_function_definition(
+        &self,
+        function_id: FunctionId,
+        function: &Function,
+    ) -> Result<(), IrError> {
+        self.verify_preallocated_function(function_id, StorageContractView::default())?;
+        if !self
+            .resolve_type(&function.return_type)
+            .map_err(|_| IrError::InvalidType)?
+            .is_valid_return_type()
+        {
+            return Err(IrError::InvalidType);
+        }
+        for &argument in function.arguments() {
+            if !self
+                .resolve_type(&self.value(argument)?.ty)
+                .map_err(|_| IrError::InvalidType)?
+                .is_first_class()
+            {
+                return Err(IrError::InvalidType);
+            }
+        }
+        if self.value(function.value)?.ty
+            != (Type::Pointer {
+                address_space: function.properties.address_space,
+            })
+        {
+            return Err(IrError::TypeMismatch);
+        }
+        self.check_function_properties(function.declaration, &function.properties)?;
+        if function.argument_attributes.len() != function.arguments.len() {
+            return Err(IrError::BrokenLink);
+        }
+        for data in function.data() {
+            self.check_operand_assignment(
+                data.operand,
+                self.operand(data.operand)?
+                    .value
+                    .ok_or(IrError::BrokenLink)?,
+            )?;
+        }
+        for attachment in function.metadata() {
+            self.metadata_node(attachment.node)?
+                .data
+                .as_ref()
+                .ok_or(IrError::InvalidMetadata)?;
+        }
+        for &group in function.attribute_groups() {
+            self.attribute_group(group)?;
+        }
+        if function.declaration {
+            if !function.blocks().is_empty() {
+                return Err(IrError::InvalidDeclaration);
+            }
+            return Ok(());
+        }
+        if function.blocks().is_empty() {
+            return Err(IrError::InvalidDeclaration);
+        }
+        for &block_id in function.blocks() {
+            let block = self.block(block_id)?;
+            if block.parent != function_id {
+                return Err(IrError::BrokenLink);
+            }
+            let mut past_terminator = false;
+            for item in block.items() {
+                match item {
+                    BlockItem::Instruction(id) => {
+                        past_terminator |= self.instruction(*id)?.opcode.is_terminator();
+                    }
+                    BlockItem::DebugRecord(_) if past_terminator => {
+                        return Err(IrError::InvalidDebugRecord);
+                    }
+                    _ => {}
+                }
+            }
+            let Some(&last) = block.instructions().last() else {
+                return Err(IrError::BrokenLink);
+            };
+            if !self.instruction(last)?.opcode.is_terminator() {
+                return Err(IrError::BrokenLink);
+            }
+            for (index, &id) in block.instructions().iter().enumerate() {
+                let instruction = self.instruction(id)?;
+                let form = self.instruction_form(id)?;
+                self.verify_instruction_sizedness(instruction)?;
+                self.verify_instruction_data(instruction, false)?;
+                self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
+                self.check_inalloca_call(id, StorageContractView::default(), false)?;
+                self.check_preallocated_call(id, StorageContractView::default(), false)?;
+                if instruction.parent != block_id
+                    || (instruction.opcode.is_terminator()
+                        && index + 1 != block.instructions().len())
+                {
+                    return Err(IrError::BrokenLink);
+                }
+                if matches!(form, InstructionForm::ReturnVoid) && function.return_type != Type::Void
+                {
+                    return Err(IrError::TypeMismatch);
+                }
+                for &operand in instruction.operands() {
+                    self.check_operand_type(
+                        operand,
+                        self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
+                    )?;
+                }
+            }
+        }
+        let cfg = self.control_flow_graph(function_id)?;
+        for &block_id in cfg.blocks() {
+            let block = self.block(block_id)?;
+            let mut incoming_edges = HashMap::<BlockId, usize>::new();
+            for &predecessor in cfg.predecessors(block_id)? {
+                *incoming_edges.entry(predecessor).or_default() += 1;
+            }
+            if function.blocks().first() == Some(&block_id) && !incoming_edges.is_empty() {
+                return Err(IrError::InvalidEntryBlock);
+            }
+            if function.blocks().first() == Some(&block_id) {
+                self.check_entry_block_constraints(block_id)?;
+            }
+            let mut past_phis = false;
+            for &id in block.instructions() {
+                let instruction = self.instruction(id)?;
+                if instruction.opcode != Opcode::Phi {
+                    past_phis = true;
+                    continue;
+                }
+                if past_phis {
+                    return Err(IrError::InvalidPhi);
+                }
+                let mut incoming = HashMap::<BlockId, usize>::new();
+                let mut incoming_values = HashMap::new();
+                for pair in instruction.operands().chunks_exact(2) {
+                    let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
+                    let ValueKind::Block(predecessor) = self.value(value)?.kind else {
+                        return Err(IrError::InvalidPhi);
+                    };
+                    let incoming_value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
+                    if incoming_values
+                        .insert(predecessor, incoming_value)
+                        .is_some_and(|previous| previous != incoming_value)
+                    {
+                        return Err(IrError::InvalidPhi);
+                    }
+                    *incoming.entry(predecessor).or_default() += 1;
+                }
+                if incoming != incoming_edges {
+                    return Err(IrError::InvalidPhi);
+                }
+            }
+        }
+        self.verify_exception_pads(function_id)?;
+        self.verify_dominance(&cfg)?;
+        self.verify_convergence(&cfg)?;
+        Ok(())
+    }
+
+    /// The whole module, or what an edit inside one function can change.
+    pub(super) fn verify_scope(&self, function: Option<FunctionId>) -> Result<(), IrError> {
+        match function {
+            Some(function) => self.verify_function(function),
+            None => self.verify(),
+        }
+    }
+
+    /// Verify what an edit inside `function` can change: the checks of [`Module::verify`] on the
+    /// function's body (instruction contracts, PHIs, dominance, exception pads, convergence), on
+    /// its instructions' and debug records' operands (intrinsic uses, special calls, assumptions,
+    /// call attributes, metadata attachments), and the use-list orders, as the uses of values
+    /// change. It takes time in the size of the function, not of the module. What an edit of the
+    /// function's body cannot change is not checked: the types, the constants, the globals, the
+    /// metadata graph, the other functions and the links between the arenas.
+    pub fn verify_function(&self, function: FunctionId) -> Result<(), IrError> {
+        let data = self.function(function)?;
+        self.verify_use_list_orders()?;
+        for &block in data.blocks() {
+            for item in self.block(block)?.items() {
+                match item {
+                    BlockItem::DebugRecord(record) => {
+                        let record = self.debug_record(*record)?;
+                        if record.operands.len() != record.kind.argument_count() {
+                            return Err(IrError::InvalidDebugRecord);
+                        }
+                        for &slot in &record.operands {
+                            self.check_operand_assignment(
+                                slot,
+                                self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
+                            )?;
+                        }
+                    }
+                    BlockItem::Instruction(id) => {
+                        let instruction = self.instruction(*id)?;
+                        if let Some(properties) = instruction.call_properties() {
+                            self.check_call_attributes(properties, None)?;
+                        }
+                        for attachment in &instruction.metadata {
+                            self.metadata_node(attachment.node)?
+                                .data
+                                .as_ref()
+                                .ok_or(IrError::InvalidMetadata)?;
+                        }
+                    }
+                }
+            }
+        }
+        self.verify_function_definition(function, data)?;
+        for &block in data.blocks() {
+            for item in self.block(block)?.items() {
+                let slots = match item {
+                    BlockItem::DebugRecord(record) => &self.debug_record(*record)?.operands,
+                    BlockItem::Instruction(id) => &self.instruction(*id)?.operands,
+                };
+                for &slot in slots {
+                    if let Some(value) = self.operand(slot)?.value {
+                        self.check_intrinsic_operand_use(
+                            slot,
+                            value,
+                            StorageContractView::default(),
+                            false,
+                        )?;
+                    }
+                }
+            }
+        }
+        for &block in data.blocks() {
+            for &id in self.block(block)?.instructions() {
+                let instruction = self.instruction(id)?;
+                if instruction.opcode.is_call_like()
+                    && let Some(properties) = instruction.call_properties()
+                {
+                    let callee = self
+                        .operand(instruction.operands()[0])?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    self.check_special_call_types(properties, callee)?;
+                }
+            }
+        }
+        for &block in data.blocks() {
+            for &id in self.block(block)?.instructions() {
+                self.check_assume_call(id, StorageContractView::default(), false)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What [`Module::set_operands_checked`] verifies before it commits.
+#[derive(Clone, Copy)]
+enum OperandVerification {
+    /// The operand contracts alone: the graph may be under construction.
+    Staged,
+    /// The whole module.
+    Module,
+    /// One function, whose instructions own the operands.
+    Function(FunctionId),
 }
 
 /// The element types of an aggregate type: all one type, or one per field.

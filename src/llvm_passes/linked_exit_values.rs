@@ -436,7 +436,7 @@ pub fn rewrite_lsr_exit_values(
         .map_err(ExitValueError::from)
         .and_then(|assignments| {
             module
-                .set_operands_and_verify(&assignments)
+                .set_function_operands_and_verify(function, &assignments)
                 .map_err(ExitValueError::from)
         });
     if let Err(error) = result {

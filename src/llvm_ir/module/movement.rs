@@ -12,9 +12,31 @@ impl Module {
         instruction: InstructionId,
         anchor: InstructionId,
     ) -> Result<(), IrError> {
+        self.move_instruction_before_and_verify_scope(instruction, anchor, false)
+    }
+
+    /// As [`Module::move_instruction_before_and_verify`] within one function of a module that
+    /// was valid before the function's body was edited: it verifies the function
+    /// ([`Module::verify_function`]) instead of the whole module.
+    pub fn move_instruction_before_and_verify_function(
+        &mut self,
+        instruction: InstructionId,
+        anchor: InstructionId,
+    ) -> Result<(), IrError> {
+        self.move_instruction_before_and_verify_scope(instruction, anchor, true)
+    }
+
+    fn move_instruction_before_and_verify_scope(
+        &mut self,
+        instruction: InstructionId,
+        anchor: InstructionId,
+        local: bool,
+    ) -> Result<(), IrError> {
         let source = self.instruction(instruction)?.parent;
         let target = self.instruction(anchor)?.parent;
-        self.verify()?;
+        let function = self.block(source)?.parent;
+        let scope = (local && self.block(target)?.parent == function).then_some(function);
+        self.verify_scope(scope)?;
         let source_order = self.block(source)?.instructions.clone();
         let source_items = self.block(source)?.items.clone();
         let target_layout = (source != target).then(|| {
@@ -28,7 +50,7 @@ impl Module {
             .collect();
         let result = self
             .move_instruction_before(instruction, anchor)
-            .and_then(|()| self.verify());
+            .and_then(|()| self.verify_scope(scope));
         if result.is_err() {
             let block = self.blocks[source.slot].as_mut().unwrap();
             block.instructions = source_order;

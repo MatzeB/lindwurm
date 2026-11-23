@@ -803,7 +803,9 @@ impl ExpressionExpander<'_, '_, '_> {
                         .is_ok_and(|old| old.value != Some(value))
                 })
                 .count();
-            self.emitter.module.set_operands_and_verify(&assignments)?;
+            self.emitter
+                .module
+                .set_function_operands_and_verify(plan.function, &assignments)?;
             let joins = self.drop_reused_wrap_flags()?;
             Ok((rewritten_slots, joins))
         })();

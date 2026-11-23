@@ -293,7 +293,7 @@ pub fn reduce_shadow_induction_in_loop(
             .iter()
             .map(|&slot| (slot, shadow))
             .collect();
-        module.set_operands_and_verify(&assignments)?;
+        module.set_function_operands_and_verify(function, &assignments)?;
         Ok((phi, increment))
     })();
     let (shadow_phi, shadow_increment) = match emitted {

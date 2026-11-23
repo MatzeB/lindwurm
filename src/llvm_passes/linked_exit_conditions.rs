@@ -339,8 +339,10 @@ pub fn prepare_lsr_exit_conditions(
                     .result
                     .ok_or(IrError::BrokenLink)?;
                 if module.value(result)?.uses().len() == 1 {
-                    module
-                        .move_instruction_before_and_verify(decision.condition, decision.branch)?;
+                    module.move_instruction_before_and_verify_function(
+                        decision.condition,
+                        decision.branch,
+                    )?;
                     report.moved.push(decision.condition);
                     decision.condition
                 } else {
@@ -360,9 +362,10 @@ pub fn prepare_lsr_exit_conditions(
                         .instruction(cloned)?
                         .result
                         .ok_or(IrError::BrokenLink)?;
-                    if let Err(error) =
-                        module.set_operands_and_verify(&[(decision.condition_slot, value)])
-                    {
+                    if let Err(error) = module.set_function_operands_and_verify(
+                        function,
+                        &[(decision.condition_slot, value)],
+                    ) {
                         module.erase_instruction(cloned)?;
                         return Err(error.into());
                     }
