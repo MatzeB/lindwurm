@@ -115,6 +115,11 @@ fn generic_op(opcode: Opcode) -> Option<GenericOp> {
         Opcode::Switch => G::Switch,
         Opcode::Resume => G::Resume,
         Opcode::LandingPad => G::LandingPad,
+        Opcode::CatchSwitch => G::CatchSwitch,
+        Opcode::CatchPad => G::CatchPad,
+        Opcode::CleanupPad => G::CleanupPad,
+        Opcode::CatchRet => G::CatchRet,
+        Opcode::CleanupRet => G::CleanupRet,
         Opcode::ExtractValue => G::ExtractValue,
         Opcode::InsertValue => G::InsertValue,
         Opcode::VAArg => G::VaArg,
@@ -1485,6 +1490,14 @@ fn instruction_properties(
                 "indices",
                 indices.iter().map(|&i| i as i64).collect::<Vec<i64>>(),
             );
+        }
+        PropsKind::CatchSwitch => {
+            let properties = data
+                .catch_switch_properties()
+                .ok_or_else(|| Error::Unsupported("catchswitch without properties".into()))?;
+            fields.set_if("unwinds_to_caller", properties.unwind_to_caller, || {
+                DataValue::Bool(true)
+            });
         }
         PropsKind::LandingPad => {
             let properties = data
