@@ -3,8 +3,8 @@
 ## Python reference pin
 
 `python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
-against (`git submodule status`). Currently `f618dd91` (Python main of 2026-11-03 evening): the whole-pipeline
-assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on all 548
+against (`git submodule status`). Currently `f0abfaf8` (Python main of 2026-11-04 morning): the whole-pipeline
+assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact there on all 557
 compared files (the 2 errors are inputs real LLVM rejects too), and every `.mi` test with a RUN line passes
 `target/debug/cg_test --check`. The pin moves forward one ported Python commit at a time (commit messages `Pin <sha>:`);
 documentation, benchmark-log and test-only commits are taken along, and options that change no default output
