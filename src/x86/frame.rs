@@ -296,11 +296,12 @@ fn pushes(
     saves
         .into_iter()
         .filter(|save| {
-            let mut total = 0.0;
-            for &store in &slots[&save.slot].stores {
-                total += bounded_weight(&frequencies, block_of(cx, store));
-            }
-            total >= setup_weight
+            crate::graph::block_frequency::py_sum(
+                slots[&save.slot]
+                    .stores
+                    .iter()
+                    .map(|&store| bounded_weight(&frequencies, block_of(cx, store))),
+            ) >= setup_weight
         })
         .collect()
 }

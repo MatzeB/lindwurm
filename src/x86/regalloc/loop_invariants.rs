@@ -205,10 +205,9 @@ pub fn carry_loop_invariants(
                 // A read in a fixed register gets a copy or its own clone either way.
                 value_reads.retain(|&u| !fixed(cx, u));
             }
-            let mut weight = 0.0f64;
-            for &u in &value_reads {
-                weight += bounded_weight(frequencies, operand_block(cx, u).expect("a placed read"));
-            }
+            let weight = crate::graph::block_frequency::py_sum(value_reads.iter().map(|&u| {
+                bounded_weight(frequencies, operand_block(cx, u).expect("a placed read"))
+            }));
             if weight > entry_weight {
                 candidates.push((-weight, order[&value], value));
             }

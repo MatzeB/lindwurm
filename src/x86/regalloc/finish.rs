@@ -10,7 +10,7 @@ use super::loop_invariants::carry_loop_invariants;
 use super::operation::{allocate_operation, edge_weight};
 use super::ordered::{OrderedMap, OrderedSet};
 use super::support::compute_register_pressure;
-use crate::graph::block_frequency::compute_block_frequencies;
+use crate::graph::block_frequency::{compute_block_frequencies, py_sum};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::{LoopId, Member, compute_loopinfo};
@@ -465,7 +465,7 @@ pub fn emit_deferred_spills(env: &mut Env) {
         }
         if points.is_empty() && !edges.is_empty() {
             choices.push((
-                edges.iter().map(|e| weight(ctx, e.block)).sum(),
+                py_sum(edges.iter().map(|e| weight(ctx, e.block))),
                 1,
                 edges
                     .iter()
@@ -478,7 +478,7 @@ pub fn emit_deferred_spills(env: &mut Env) {
             let all: Vec<SpillPoint> = points.iter().chain(edges.iter()).cloned().collect();
             let first = first_needs(&dominators, &all);
             choices.push((
-                first.iter().map(|n| weight(ctx, n.block)).sum::<f64>() * (1.0 + 1e-9),
+                py_sum(first.iter().map(|n| weight(ctx, n.block))) * (1.0 + 1e-9),
                 4,
                 first
                     .iter()
@@ -489,7 +489,7 @@ pub fn emit_deferred_spills(env: &mut Env) {
             // A store where each need arises: the cases of a dispatch that evict a value only some
             // of them need otherwise pay for a store in the dispatch, every round.
             choices.push((
-                points.iter().map(|p| weight(ctx, p.block)).sum(),
+                py_sum(points.iter().map(|p| weight(ctx, p.block))),
                 1,
                 points
                     .iter()
@@ -814,14 +814,14 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         for block in &members {
             used.extend(reads[block].iter().copied());
         }
-        let mut entry_weight = 0.0;
-        for &member in &members {
-            for &edge in env.cx.block(member).incoming() {
-                if !member_set.contains(&env.cx.edge(edge).source) {
-                    entry_weight += edge_weight(env.cx, &env.ctx, edge);
-                }
-            }
-        }
+        let entry_weight = py_sum(members.iter().flat_map(|&member| {
+            let (cx, ctx, member_set) = (&*env.cx, &env.ctx, &member_set);
+            cx.block(member)
+                .incoming()
+                .iter()
+                .filter(move |&&edge| !member_set.contains(&cx.edge(edge).source))
+                .map(move |&edge| edge_weight(cx, ctx, edge))
+        }));
         let infos: Vec<ValueId> = env.ctx.spill_infos.keys().collect();
         // (The dict order of `spill_infos` is that of creation: keep it.)
         let infos = ordered_spill_values(&env.ctx, infos);
@@ -850,11 +850,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 })
                 .unwrap_or_default();
             if !points.is_empty()
-                && points
-                    .iter()
-                    .map(|p| weight(&env.ctx, p.block))
-                    .sum::<f64>()
-                    < entry_weight
+                && py_sum(points.iter().map(|p| weight(&env.ctx, p.block))) < entry_weight
             {
                 // Evicted only on paths rarer than the loop's entry: the store there and the
                 // restore on the way back to the header cost less than a store on every entry and
@@ -1143,14 +1139,8 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
     let (backedges, forward): (Vec<EdgeId>, Vec<EdgeId>) = incoming
         .iter()
         .partition(|&&e| env.ctx.loop_members[&loop_id].contains(&env.cx.edge(e).source));
-    let back_weight: f64 = backedges
-        .iter()
-        .map(|&e| edge_weight(env.cx, &env.ctx, e))
-        .sum();
-    let forward_weight: f64 = forward
-        .iter()
-        .map(|&e| edge_weight(env.cx, &env.ctx, e))
-        .sum();
+    let back_weight = py_sum(backedges.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)));
+    let forward_weight = py_sum(forward.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)));
     if back_weight <= forward_weight {
         return;
     }

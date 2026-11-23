@@ -28,6 +28,26 @@ impl<N: Copy + Eq + Hash> BlockFrequencyInfo<N> {
     }
 }
 
+/// CPython's `sum()` of floats (compensated since 3.12): what a port of a Python `sum(...)` over
+/// weights or frequencies has to use, since the plain sum rounds differently and comparisons of
+/// such sums decide between alternatives.
+pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let (mut result, mut compensation) = (0.0f64, 0.0f64);
+    for x in values {
+        let t = result + x;
+        if result.abs() >= x.abs() {
+            compensation += (result - t) + x;
+        } else {
+            compensation += (x - t) + result;
+        }
+        result = t;
+    }
+    if compensation != 0.0 && compensation.is_finite() {
+        result += compensation;
+    }
+    result
+}
+
 /// Python's `math.fsum`: the correctly rounded sum (Shewchuk's algorithm).
 pub fn fsum(values: impl IntoIterator<Item = f64>) -> f64 {
     let mut partials: Vec<f64> = Vec::new();

@@ -301,23 +301,7 @@ fn signed(value: &BigInt, bits: u32) -> i128 {
     signed.to_i128().expect("a selector value")
 }
 
-/// CPython's `sum()` of floats (compensated since 3.12).
-pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
-    let (mut result, mut compensation) = (0.0f64, 0.0f64);
-    for x in values {
-        let t = result + x;
-        if result.abs() >= x.abs() {
-            compensation += (result - t) + x;
-        } else {
-            compensation += (x - t) + result;
-        }
-        result = t;
-    }
-    if compensation != 0.0 && compensation.is_finite() {
-        result += compensation;
-    }
-    result
-}
+pub use crate::graph::block_frequency::py_sum;
 
 fn nonconstant_operations(context: &Context, block: BlockId) -> Vec<OperationId> {
     use GenericOp::*;

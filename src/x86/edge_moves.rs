@@ -244,10 +244,11 @@ fn hoist(
         if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
             continue;
         }
-        let mut other_weight = 0.0;
-        for &other in &others {
-            other_weight += bounded_weight(frequencies, cx.edge(other).dest);
-        }
+        let other_weight = crate::graph::block_frequency::py_sum(
+            others
+                .iter()
+                .map(|&other| bounded_weight(frequencies, cx.edge(other).dest)),
+        );
         if bounded_weight(frequencies, block) < MIN_SHARE * other_weight {
             continue;
         }

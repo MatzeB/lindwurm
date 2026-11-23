@@ -83,7 +83,7 @@ pub const HOT_PROBABILITY: u64 = (4 * DENOMINATOR + 2) / 5;
 /// Numerators for the shares of nonnegative masses, such as a sum of probabilities on each side
 /// of a new branch; all equal when the masses are all zero. (Python's `round` goes to even.)
 pub fn probabilities_from_masses(masses: &[f64]) -> Vec<u64> {
-    let total: f64 = masses.iter().sum();
+    let total = super::block_frequency::py_sum(masses.iter().copied());
     if total.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return uniform_probabilities(masses.len());
     }

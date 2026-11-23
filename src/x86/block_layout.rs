@@ -491,16 +491,17 @@ fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignme
         if frequency < a.bounded_weight(header) * COLD {
             continue;
         }
-        let mut fallthrough = 0.0;
+        let mut parts = Vec::new();
         for (index, &edge) in cx.block(previous).outgoing().iter().enumerate() {
             if cx.edge(edge).dest == block && can_fall_through(cx, previous, index) {
                 let (x, y) = (
                     a.edge_frequency(previous, index),
                     a.bounded_weight(previous),
                 );
-                fallthrough += if y < x { y } else { x };
+                parts.push(if y < x { y } else { x });
             }
         }
+        let fallthrough = crate::graph::block_frequency::py_sum(parts);
         let limit = frequency * COLD;
         let limit = if entry_frequency < limit {
             entry_frequency
@@ -555,16 +556,15 @@ fn branch_cost(
         taken = if is_following(1) { vec![0] } else { vec![0, 1] };
         not_taken = weights[1];
     }
-    let mut within = 0.0;
-    let mut outside = 0.0;
-    for &index in &taken {
-        if inside.contains(&targets[index]) {
-            within += weights[index];
-        } else {
-            outside += weights[index];
-        }
-    }
-    [within, outside, not_taken]
+    let part = |within: bool| {
+        crate::graph::block_frequency::py_sum(
+            taken
+                .iter()
+                .filter(|&&index| inside.contains(&targets[index]) == within)
+                .map(|&index| weights[index]),
+        )
+    };
+    [part(true), part(false), not_taken]
 }
 
 /// The most frequent target outside `inside` that `block` can fall into.
@@ -630,16 +630,10 @@ fn rotate_loop(
             )
         })
         .collect();
-    let mut base = [0.0f64; 3];
-    for part in 0..3 {
-        for cost in &cyclic {
-            base[part] += cost[part];
-        }
-    }
-    let mut total = 0.0;
-    for b in base {
-        total += b;
-    }
+    let base: [f64; 3] = std::array::from_fn(|part| {
+        crate::graph::block_frequency::py_sum(cyclic.iter().map(|cost| cost[part]))
+    });
+    let total = crate::graph::block_frequency::py_sum(base);
     let tolerance = EPSILON * if total > 1.0 { total } else { 1.0 };
     let mut best: Vec<f64> = Vec::new();
     let mut best_cut = preferred % size;

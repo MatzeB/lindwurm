@@ -316,10 +316,9 @@ fn join_entry_sites(
             continue;
         }
         let old_cost = bounded_weight(&frequencies, block);
-        let mut new_cost = 0.0;
-        for &p in &dirty {
-            new_cost += bounded_weight(&frequencies, p);
-        }
+        let new_cost = crate::graph::block_frequency::py_sum(
+            dirty.iter().map(|&p| bounded_weight(&frequencies, p)),
+        );
         if !(new_cost < old_cost * (1.0 - 1e-9)) {
             continue;
         }
@@ -426,14 +425,14 @@ fn loop_entry_sites(
             continue;
         };
         let covered: HashSet<BlockId> = plan.covered.iter().copied().collect();
-        let mut old_cost = 0.0;
-        for &c in calls {
-            old_cost += bounded_weight(&frequencies, cx.operation(c).block.expect("a block"));
-        }
-        let mut new_cost = 0.0;
-        for &s in &plan.sites {
-            new_cost += bounded_weight(&frequencies, s);
-        }
+        let old_cost = crate::graph::block_frequency::py_sum(
+            calls
+                .iter()
+                .map(|&c| bounded_weight(&frequencies, cx.operation(c).block.expect("a block"))),
+        );
+        let new_cost = crate::graph::block_frequency::py_sum(
+            plan.sites.iter().map(|&s| bounded_weight(&frequencies, s)),
+        );
         if !(new_cost < old_cost * (1.0 - 1e-9)) {
             continue;
         }

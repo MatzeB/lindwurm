@@ -959,7 +959,8 @@ fn place_demands(
         return None;
     }
     let old_cost = frequencies.frequency(baseline);
-    let new_cost: f64 = plan.sites.iter().map(|&s| frequencies.frequency(s)).sum();
+    let new_cost =
+        crate::graph::block_frequency::py_sum(plan.sites.iter().map(|&s| frequencies.frequency(s)));
     // Strict benefit avoids duplicating work that already runs on every path, and a tolerance
     // makes that decision insensitive to floating-point noise.
     if new_cost >= old_cost * (1.0 - 1e-9) || new_cost.is_nan() {
