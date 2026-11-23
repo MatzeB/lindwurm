@@ -58,3 +58,11 @@ fn a_returned_parameter_does_not_change_the_calling_convention() {
 fn constant_gep_with_inrange_is_selected_like_one_without() {
     golden("x86_select_inrange_gep.ll", "x86_select_inrange_gep.mi");
 }
+
+#[test]
+fn vector_float_lanes_may_be_bit_words_or_values() {
+    golden(
+        "x86_select_vector_float_lanes.ll",
+        "x86_select_vector_float_lanes.mi",
+    );
+}
