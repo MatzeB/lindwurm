@@ -118,7 +118,8 @@ fn invokes_distinguish_cleanup_search_and_handlers_that_catch_everything() {
     // The primary IR accepts staged/non-EH unwind destinations. They must
     // not turn into a false claim that the invoke cannot unwind.
     let module =
-        llvm_parse::parse_module(include_str!("../fixtures/value_graph_call_terminators.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/value_graph_call_terminators.ll"))
+            .unwrap();
     assert!(
         module
             .instruction_may_unwind(

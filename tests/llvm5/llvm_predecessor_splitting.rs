@@ -186,7 +186,8 @@ fn invalid_groups_are_rejected_before_allocating_or_changing_any_edges() {
 #[test]
 fn shared_exits_without_phis_get_a_dedicated_loop_edge_block() {
     let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/strength_reduce_exit_split.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/strength_reduce_exit_split.ll"))
+            .unwrap();
     let (entry, body, exit) = (
         block(&module, "entry"),
         block(&module, "body"),

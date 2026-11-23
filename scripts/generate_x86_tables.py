@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,9 +41,21 @@ def is_a(record: Record, name: str) -> bool:
     return name in record.get("!superclasses", ())
 
 
+def edition() -> str:
+    for line in (ROOT / "Cargo.toml").read_text(encoding="utf-8").splitlines():
+        if line.startswith("edition"):
+            return line.split("=")[1].strip().strip('"')
+    raise SystemExit("no edition in Cargo.toml")
+
+
 def write(name: str, text: str) -> None:
+    """Write a generated file and format it like the rest of the tree (`cargo fmt` checks it)."""
     GEN.mkdir(exist_ok=True)
-    (GEN / name).write_text(text, encoding="utf-8")
+    path = GEN / name
+    path.write_text(text, encoding="utf-8")
+    if shutil.which("rustfmt") is None:
+        raise SystemExit("rustfmt is needed to format the generated tables; run inside `nix develop`")
+    subprocess.run(["rustfmt", "--edition", edition(), str(path)], check=True)
 
 
 def closure(name, implies, cache):

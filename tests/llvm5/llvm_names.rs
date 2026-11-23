@@ -169,8 +169,10 @@ fn duplicate_byte_and_numeric_debug_names_remain_separate_from_numeric_slots() {
 #[test]
 fn rejected_intrinsic_renames_preserve_symbol_lookup_names_and_call_uses() {
     use llparse::llvm_ir::IrError;
-    let mut module =
-        llvm_parse::parse(include_str!("../fixtures/value_graph_signature_attributes.ll")).unwrap();
+    let mut module = llvm_parse::parse(include_str!(
+        "../fixtures/value_graph_signature_attributes.ll"
+    ))
+    .unwrap();
     let statepoint = module
         .named_global(b"llvm.experimental.gc.statepoint.p0")
         .unwrap();

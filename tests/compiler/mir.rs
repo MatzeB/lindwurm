@@ -148,7 +148,6 @@ fn parser_reports_bad_input_with_source_locations() {
             .message
             .contains("nonempty")
     );
-
 }
 #[test]
 fn verifier_reports_type_arity_probability_and_dependency_errors() {

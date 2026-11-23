@@ -274,8 +274,10 @@ fn resolved_aliases_receive_the_same_checks_as_literal_types() {
 
 #[test]
 fn attribute_queries_include_groups_and_report_unresolved_references() {
-    let mut module =
-        llvm_parse::parse(include_str!("../fixtures/value_graph_attribute_placement.ll")).unwrap();
+    let mut module = llvm_parse::parse(include_str!(
+        "../fixtures/value_graph_attribute_placement.ll"
+    ))
+    .unwrap();
     let function = module.functions().nth(1).unwrap().0;
     let call = module
         .block(module.function(function).unwrap().blocks()[0])

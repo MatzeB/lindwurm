@@ -63,7 +63,8 @@ fn natural_loop_views_share_cfg_dominance_and_canonical_form_queries() {
 #[test]
 fn parallel_edge_occurrences_are_not_unique_preheaders_or_latches() {
     let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_parallel_edges.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_parallel_edges.ll"))
+            .unwrap();
     let f = function(&module);
     let (entry, header, latch) = (
         block(&module, "entry"),

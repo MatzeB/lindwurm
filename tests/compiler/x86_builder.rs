@@ -20,14 +20,24 @@ fn fixture() -> Fixture {
     let function = &module.functions[0];
     let block = function.entry(&module.context).unwrap();
     let arguments = module.context.block(block).arguments().to_vec();
-    Fixture { block, state: arguments[0], a: arguments[1], b: arguments[2], module }
+    Fixture {
+        block,
+        state: arguments[0],
+        a: arguments[1],
+        b: arguments[2],
+        module,
+    }
 }
 
 impl Fixture {
     /// The function's text; it parses back to the same text and verifies.
     fn text(&self) -> String {
         let errors = self.module.verify();
-        assert!(errors.is_empty(), "{errors:?}\n{}", mir::print_file(&self.module));
+        assert!(
+            errors.is_empty(),
+            "{errors:?}\n{}",
+            mir::print_file(&self.module)
+        );
         let text = mir::print_file(&self.module);
         let again = mir::parse_file(&text).unwrap();
         assert_eq!(mir::print_file(&again), text);
@@ -36,7 +46,10 @@ impl Fixture {
 }
 
 fn body(text: &str) -> Vec<&str> {
-    text.lines().filter(|l| l.starts_with("    ")).map(str::trim).collect()
+    text.lines()
+        .filter(|l| l.starts_with("    "))
+        .map(str::trim)
+        .collect()
 }
 
 #[test]
@@ -47,17 +60,28 @@ fn arithmetic_has_widened_constraints_and_implicit_results() {
         .reg("src2", f.b)
         .build(&mut f.module.context)
         .unwrap();
-    assert_eq!(add.results().map(|(n, _)| n).collect::<Vec<_>>(), ["dst", "eflags"]);
+    assert_eq!(
+        add.results().map(|(n, _)| n).collect::<Vec<_>>(),
+        ["dst", "eflags"]
+    );
     let context = &f.module.context;
-    let Type::Class(dst) = &context.value(add.result("dst")).ty else { panic!() };
+    let Type::Class(dst) = &context.value(add.result("dst")).ty else {
+        panic!()
+    };
     assert_eq!(dst.class.name(), "GR64");
     assert_eq!(dst.subregister.map(|s| s.name()), Some("sub_32bit"));
     let text = f.text();
     let lines = body(&text);
     // Before the terminator.
-    assert!(lines[0].contains("x.ADD32rr %") && lines[0].contains("x.gr64<sub_32bit>"), "{lines:?}");
+    assert!(
+        lines[0].contains("x.ADD32rr %") && lines[0].contains("x.gr64<sub_32bit>"),
+        "{lines:?}"
+    );
     assert_eq!(lines[1], "x.RET64");
-    assert!(lines[0].starts_with("%") && lines[0].contains(":x.eflags"), "{lines:?}");
+    assert!(
+        lines[0].starts_with("%") && lines[0].contains(":x.eflags"),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -70,7 +94,10 @@ fn loads_take_state_and_address_registers() {
         .unwrap();
     assert!(load.state().is_some());
     let text = f.text();
-    assert!(body(&text)[0].contains("x.MOV64rm [(#1,#2,8)] %s:state, %a:x.gr64, %b:x.gr64"), "{text}");
+    assert!(
+        body(&text)[0].contains("x.MOV64rm [(#1,#2,8)] %s:state, %a:x.gr64, %b:x.gr64"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -88,8 +115,14 @@ fn stores_immediates_and_offsets() {
         .unwrap();
     let text = f.text();
     let lines = body(&text);
-    assert!(lines[0].contains("x.MOV32mi [8(#1), -3] %s:state, %a:x.gr64"), "{text}");
-    assert!(lines[1].contains("x.MOV64ri [18446744073709551615]"), "{text}");
+    assert!(
+        lines[0].contains("x.MOV32mi [8(#1), -3] %s:state, %a:x.gr64"),
+        "{text}"
+    );
+    assert!(
+        lines[1].contains("x.MOV64ri [18446744073709551615]"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -105,7 +138,9 @@ fn conditions_symbols_and_frame_slots() {
         .cond("cond", CondCode::LESS)
         .build(&mut f.module.context)
         .unwrap();
-    f.module.functions[0].stack_objects.push(StackObject::new("slot", 8, 8));
+    f.module.functions[0]
+        .stack_objects
+        .push(StackObject::new("slot", 8, 8));
     let slot = ConstantAddress {
         offset: 0,
         relocation: Relocation::StackAddress,
@@ -145,7 +180,10 @@ fn placement_before_an_anchor() {
         .unwrap();
     let text = f.text();
     let lines = body(&text);
-    assert!(lines[0].contains("%b:x.gr64") && lines[1].contains("%a:x.gr64"), "{text}");
+    assert!(
+        lines[0].contains("%b:x.gr64") && lines[1].contains("%a:x.gr64"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -155,13 +193,47 @@ fn misuse_is_reported_and_builds_nothing() {
     let context = &mut f.module.context;
     let mut error = |builder: MachineBuilder| builder.build(&mut *context).unwrap_err();
     let (a, b, state) = (f.a, f.b, f.state);
-    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a)).contains("missing register operand 'src2'"));
-    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a).reg("src2", b).reg("src3", a)).contains("no register operand 'src3'"));
-    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a).reg("src2", b).state(state)).contains("takes no state"));
-    assert!(error(MachineBuilder::new(MOV64rm, f.block).address("src", Address::base(a, 0))).contains("missing the state operand"));
+    assert!(
+        error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a))
+            .contains("missing register operand 'src2'")
+    );
+    assert!(
+        error(
+            MachineBuilder::new(ADD32rr, f.block)
+                .reg("src1", a)
+                .reg("src2", b)
+                .reg("src3", a)
+        )
+        .contains("no register operand 'src3'")
+    );
+    assert!(
+        error(
+            MachineBuilder::new(ADD32rr, f.block)
+                .reg("src1", a)
+                .reg("src2", b)
+                .state(state)
+        )
+        .contains("takes no state")
+    );
+    assert!(
+        error(MachineBuilder::new(MOV64rm, f.block).address("src", Address::base(a, 0)))
+            .contains("missing the state operand")
+    );
     assert!(error(MachineBuilder::new(MOV64ri, f.block)).contains("missing property 'src'"));
-    assert!(error(MachineBuilder::new(MOV64ri, f.block).imm("nope", 1)).contains("no property 'nope'"));
-    assert!(error(MachineBuilder::new(SETCCr, f.block).cond("cond", CondCode::LESS)).contains("missing register operand 'eflags'"));
-    assert!(error(MachineBuilder::new(MOV64ri, f.block).cond("src", CondCode::LESS)).contains("cannot be"));
-    assert_eq!(f.module.context.block(f.block).operations().len(), before, "nothing was made");
+    assert!(
+        error(MachineBuilder::new(MOV64ri, f.block).imm("nope", 1)).contains("no property 'nope'")
+    );
+    assert!(
+        error(MachineBuilder::new(SETCCr, f.block).cond("cond", CondCode::LESS))
+            .contains("missing register operand 'eflags'")
+    );
+    assert!(
+        error(MachineBuilder::new(MOV64ri, f.block).cond("src", CondCode::LESS))
+            .contains("cannot be")
+    );
+    assert_eq!(
+        f.module.context.block(f.block).operations().len(),
+        before,
+        "nothing was made"
+    );
 }

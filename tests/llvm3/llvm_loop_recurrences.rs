@@ -434,7 +434,8 @@ fn unrelated_calls_stay_opaque_without_requiring_unused_argument_links() {
 #[test]
 fn minmax_ir_description_keeps_the_narrow_value_as_one_operand() {
     let module =
-        llvm_parse::parse_module(include_str!("../fixtures/recurrence_minmax_truncation.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/recurrence_minmax_truncation.ll"))
+            .unwrap();
     let f = function(&module, "f");
     let header = block(&module, f, "loop");
     let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
@@ -857,7 +858,8 @@ fn extended_long_flagged_updates_remain_iterative_and_query_order_independent() 
 
 #[test]
 fn shifted_integer_pointer_and_widened_chains_match_simultaneous_phi_execution() {
-    let module = llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
+    let module =
+        llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
     let f = function(&module, "scalar");
     let header = block(&module, f, "loop");
     let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
@@ -977,7 +979,8 @@ fn shifted_integer_pointer_and_widened_chains_match_simultaneous_phi_execution()
 
 #[test]
 fn shifted_phi_declines_bad_starts_multiple_edges_cycles_and_different_pointer_bases() {
-    let module = llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
+    let module =
+        llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
     for (name, values) in [
         ("mismatch", vec!["late"]),
         ("multiple_backedges", vec!["late"]),
@@ -1010,7 +1013,8 @@ fn shifted_phi_declines_bad_starts_multiple_edges_cycles_and_different_pointer_b
 
 #[test]
 fn bounded_shifted_counters_widen_but_escaping_phis_keep_the_exit_value() {
-    let module = llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
+    let module =
+        llvm_parse::parse_module(include_str!("../fixtures/recurrence_shifted.ll")).unwrap();
     let f = function(&module, "bounded");
     let header = block(&module, f, "loop");
     let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();

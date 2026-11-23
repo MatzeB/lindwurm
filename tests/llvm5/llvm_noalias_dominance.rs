@@ -206,9 +206,10 @@ fn handle_and_incomplete_schema_errors_are_readonly() {
 
 #[test]
 fn pinned_llvm_optional_verifier_cases_keep_their_expected_results() {
-    let module =
-        llvm_parse::parse_module(include_str!("../fixtures/noalias_declaration_domination.ll"))
-            .unwrap();
+    let module = llvm_parse::parse_module(include_str!(
+        "../fixtures/noalias_declaration_domination.ll"
+    ))
+    .unwrap();
     let mut results = vec![];
     for (id, function) in module.functions().filter(|(_, f)| !f.blocks().is_empty()) {
         results.push((

@@ -43,7 +43,10 @@ fn without_local_names(mut module: Module) -> String {
 #[test]
 fn matches_python_fixtures_and_preserves_surviving_graph_handles() {
     for (source, expected) in [
-        (SOURCE, include_str!("../fixtures/python_passes/countdown.ll")),
+        (
+            SOURCE,
+            include_str!("../fixtures/python_passes/countdown.ll"),
+        ),
         (
             include_str!("../fixtures/strength_reduce_countdown_i16.ll"),
             include_str!("../fixtures/python_passes/countdown_i16.ll"),

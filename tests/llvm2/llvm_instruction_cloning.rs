@@ -175,8 +175,8 @@ fn call_bundles_memory_operations_and_void_instructions_keep_all_typed_propertie
 
 #[test]
 fn phi_branch_landingpad_resume_and_callbr_copies_support_staged_cfg_work() {
-    let source =
-        include_str!("../fixtures/value_graph_loop.ll").replace("[ %next, %loop ]", "[ %i, %loop ]");
+    let source = include_str!("../fixtures/value_graph_loop.ll")
+        .replace("[ %next, %loop ]", "[ %i, %loop ]");
     let mut module = llvm_parse::parse_module(&source).unwrap();
     let f = function(&module, "count");
     let ids = instructions(&module, f);
@@ -287,7 +287,8 @@ fn invalid_maps_names_and_handles_fail_without_modifying_the_original_graph() {
         module.clone_instruction_before(id, id, None, &[(x, wrong)]),
         Err(IrError::TypeMismatch)
     );
-    let other = llvm_parse::parse_module(include_str!("../fixtures/value_graph_rewrite.ll")).unwrap();
+    let other =
+        llvm_parse::parse_module(include_str!("../fixtures/value_graph_rewrite.ll")).unwrap();
     assert_eq!(
         module.clone_instruction_before(id, id, None, &[(y, wrong)]),
         Err(IrError::TypeMismatch)

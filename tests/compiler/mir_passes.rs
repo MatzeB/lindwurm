@@ -8,7 +8,11 @@ fn check(directory: &str, pass: &str, at_least: usize) {
 }
 
 fn check_with(directory: &str, pass: &str, analyses: &[&str], at_least: usize) {
-    let passes: Vec<String> = pass.split(',').filter(|p| !p.is_empty()).map(str::to_string).collect();
+    let passes: Vec<String> = pass
+        .split(',')
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mir_passes")
         .join(directory);
@@ -48,7 +52,11 @@ fn constants_are_shared_as_python_does() {
 
 #[test]
 fn selects_become_diamonds_as_python_does() {
-    check("lower_selects", "x86.isel.lower_selects.lower_x86_selects", 2);
+    check(
+        "lower_selects",
+        "x86.isel.lower_selects.lower_x86_selects",
+        2,
+    );
 }
 
 #[test]
@@ -62,11 +70,7 @@ fn conditions_are_split_as_python_does() {
 
 #[test]
 fn wide_integers_become_limbs_as_python_does() {
-    check(
-        "wide_integers",
-        "isel.wide_integers.lower_wide_integers",
-        3,
-    );
+    check("wide_integers", "isel.wide_integers.lower_wide_integers", 3);
 }
 
 #[test]
@@ -86,7 +90,12 @@ fn abi_and_scalar_types_are_legalized_as_python_does() {
 #[test]
 fn analysis_notes_are_printed_as_python_does() {
     // `cg_test.py --run-pass= --print-analysis=regalloc.liveness,regalloc.pressure NAME.in.mi`
-    check_with("analyses", "", &["regalloc.liveness", "regalloc.pressure"], 3);
+    check_with(
+        "analyses",
+        "",
+        &["regalloc.liveness", "regalloc.pressure"],
+        3,
+    );
 }
 
 #[test]

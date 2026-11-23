@@ -322,7 +322,8 @@ fn an_unsupported_scale_does_not_prevent_other_loops_from_being_reduced() {
 
 #[test]
 fn nonzero_start_and_nonunit_step_with_escaped_values_match_python() {
-    let mut module = llvm_parse::parse(include_str!("../fixtures/strength_reduce_lcssa.ll")).unwrap();
+    let mut module =
+        llvm_parse::parse(include_str!("../fixtures/strength_reduce_lcssa.ll")).unwrap();
     let f = function(&module);
     let report = llparse::llvm_passes::x86_strength_reduce(&mut module, f).unwrap();
     // The general formula solution makes the address counter, as in Python.

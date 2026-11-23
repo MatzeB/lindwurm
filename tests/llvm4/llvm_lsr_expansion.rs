@@ -271,7 +271,8 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
 #[test]
 fn newly_emitted_pre_and_post_reads_share_one_counter_and_execute_wrapping_steps() {
     for post_first in [false, true] {
-        let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll")).unwrap();
+        let mut m =
+            llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll")).unwrap();
         let f = function(&m, "affine");
         let header = block(&m, f, "loop");
         let ret = terminator(&m, block(&m, f, "exit"));
@@ -390,8 +391,8 @@ fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
     for pointer in [false, true] {
         for capture in [false, true] {
             for post in [false, true] {
-                let mut m =
-                    llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll")).unwrap();
+                let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll"))
+                    .unwrap();
                 let name = if pointer { "pointer_nested" } else { "nested" };
                 let f = function(&m, name);
                 let outer = block(&m, f, "outer");
@@ -828,10 +829,11 @@ fn deeply_nested_expression_projection_emission_and_drop_do_not_recurse() {
 
 #[test]
 fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
-    let files: std::collections::BTreeSet<_> = include_str!("../fixtures/python_lsr_candidates.tsv")
-        .lines()
-        .map(|l| l.split('\t').next().unwrap())
-        .collect();
+    let files: std::collections::BTreeSet<_> =
+        include_str!("../fixtures/python_lsr_candidates.tsv")
+            .lines()
+            .map(|l| l.split('\t').next().unwrap())
+            .collect();
     let mut total = 0;
     for file in files {
         let mut m = llvm_parse::parse_module(
@@ -1075,7 +1077,8 @@ fn reuses_only_plain_matching_counters_and_prefers_the_first_equivalent_phi() {
         ("call_attributes", true),
         ("range_call", false),
     ] {
-        let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_reuse.ll")).unwrap();
+        let mut m =
+            llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_reuse.ll")).unwrap();
         let f = function(&m, name);
         let header = block(&m, f, "loop");
         let ret = terminator(&m, block(&m, f, "exit"));
@@ -1128,7 +1131,8 @@ fn reuses_only_plain_matching_counters_and_prefers_the_first_equivalent_phi() {
 #[test]
 fn reused_counter_post_reads_take_the_whole_chain_or_expand_one_early_step() {
     for name in ["plain_add", "plain_sub", "pointer", "chain8"] {
-        let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_reuse.ll")).unwrap();
+        let mut m =
+            llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_reuse.ll")).unwrap();
         let f = function(&m, name);
         let header = block(&m, f, "loop");
         let at = *m
@@ -1210,7 +1214,8 @@ fn flagged_unused_phi_cannot_poison_a_new_wrapping_counter() {
 #[test]
 fn an_outer_post_increment_changes_an_inner_counters_start_and_prevents_reuse() {
     for post_inner in [false, true] {
-        let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll")).unwrap();
+        let mut m =
+            llvm_parse::parse_module(include_str!("../fixtures/lsr_expand_dag.ll")).unwrap();
         let f = function(&m, "pointer_nested");
         let outer = block(&m, f, "outer");
         let inner = block(&m, f, "inner");

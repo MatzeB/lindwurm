@@ -13,8 +13,10 @@ fn stable(module: &Module) -> String {
 
 #[test]
 fn numeric_attributes_use_bounded_native_payloads() {
-    let mut module =
-        llvm_parse::parse(include_str!("../fixtures/value_graph_numeric_attributes.ll")).unwrap();
+    let mut module = llvm_parse::parse(include_str!(
+        "../fixtures/value_graph_numeric_attributes.ll"
+    ))
+    .unwrap();
     let function = module.functions().next().unwrap().0;
     let f = module.function(function).unwrap();
     assert_eq!(

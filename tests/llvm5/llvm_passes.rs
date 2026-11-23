@@ -365,7 +365,10 @@ fn exit_reads_a_loop_value_through_lcssa_phi() {
     let header = block(&module, "loop");
     assert_eq!(form_lcssa(&mut module, header).unwrap().unwrap().len(), 1);
     assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    golden(module, include_str!("../fixtures/python_passes/lcssa_one.ll"));
+    golden(
+        module,
+        include_str!("../fixtures/python_passes/lcssa_one.ll"),
+    );
 }
 
 #[test]
@@ -376,7 +379,10 @@ fn multiple_exit_uses_get_separate_lcssa_phis() {
     let header = block(&module, "loop");
     assert_eq!(form_lcssa(&mut module, header).unwrap().unwrap().len(), 2);
     assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    golden(module, include_str!("../fixtures/python_passes/lcssa_two.ll"));
+    golden(
+        module,
+        include_str!("../fixtures/python_passes/lcssa_two.ll"),
+    );
 }
 
 #[test]

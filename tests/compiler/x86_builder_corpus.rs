@@ -27,9 +27,15 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
     let context = &module.context;
     let operation = context.operation(op);
     let block = operation.block.unwrap();
-    let properties = operation.properties::<OperationProperties>().unwrap().clone();
+    let properties = operation
+        .properties::<OperationProperties>()
+        .unwrap()
+        .clone();
     let value = |index: usize| -> ValueId {
-        context.operand(operation.operands()[index]).value.expect("resolved operand")
+        context
+            .operand(operation.operands()[index])
+            .value
+            .expect("resolved operand")
     };
     let info = opcode.info();
     let layout = info.properties();
@@ -49,7 +55,11 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
     for spec in info.operands() {
         match *spec {
             OperandSpec::ReadState { operand } => inputs.push(Item::State(value(operand.into()))),
-            OperandSpec::ReadRegister { name, operand, constraint } => {
+            OperandSpec::ReadRegister {
+                name,
+                operand,
+                constraint,
+            } => {
                 let key = if name.is_empty() {
                     match constraint {
                         Constraint::Register(r) => r.text_name(),
@@ -65,7 +75,9 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
                 inputs.push(Item::Reg(key, value(operand.into()), high));
             }
             OperandSpec::Address { .. } => {
-                let (field, PropValue::Mem(props)) = addresses.next().unwrap() else { unreachable!() };
+                let (field, PropValue::Mem(props)) = addresses.next().unwrap() else {
+                    unreachable!()
+                };
                 let operand_value = |n: i32| (n >= 0).then(|| value(n as usize));
                 let address = Address {
                     constant: props.address.clone(),
@@ -74,7 +86,11 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
                     scale: props.scale,
                     segment: props.segment,
                 };
-                if props.address.as_ref().is_some_and(|a| a.relocation == Relocation::StackAddress) {
+                if props
+                    .address
+                    .as_ref()
+                    .is_some_and(|a| a.relocation == Relocation::StackAddress)
+                {
                     inputs.push(Item::Frame(value(operation.operands().len() - 1)));
                 }
                 inputs.push(Item::Address(field.name.to_string(), address));
@@ -119,7 +135,12 @@ fn difference(module: &Module, original: OperationId, rebuilt: OperationId) -> O
     if a.operands().len() != b.operands().len() {
         return Some("operand count".into());
     }
-    for (i, (x, y)) in pa.operand_constraints.iter().zip(&pb.operand_constraints).enumerate() {
+    for (i, (x, y)) in pa
+        .operand_constraints
+        .iter()
+        .zip(&pb.operand_constraints)
+        .enumerate()
+    {
         let (x, y) = (x.as_ref().map(plain), y.as_ref().map(plain));
         if x != y {
             let show = |t: &Option<Type>| t.as_ref().map_or("none".to_string(), |t| t.to_string());
@@ -144,7 +165,8 @@ fn difference(module: &Module, original: OperationId, rebuilt: OperationId) -> O
 
 #[test]
 fn builder_reproduces_the_instructions_python_made() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/x86_mir/canonical");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/x86_mir/canonical");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -155,15 +177,20 @@ fn builder_reproduces_the_instructions_python_made() {
     let mut by_kind: std::collections::BTreeMap<String, (usize, String)> = Default::default();
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();
-        let Ok(mut module) = mir::parse_file(&text) else { continue };
+        let Ok(mut module) = mir::parse_file(&text) else {
+            continue;
+        };
         let ops: Vec<(OperationId, Opcode)> = module
             .functions
             .iter()
             .flat_map(|f| f.blocks(&module.context).to_vec())
             .flat_map(|b| module.context.block(b).operations().to_vec())
             .filter_map(|o| {
-                mir::x86_instructions::instruction_of(&module.context, module.context.operation(o).name)
-                    .map(|opcode| (o, opcode))
+                mir::x86_instructions::instruction_of(
+                    &module.context,
+                    module.context.operation(o).name,
+                )
+                .map(|opcode| (o, opcode))
             })
             .collect();
         for (op, opcode) in ops {
@@ -192,7 +219,14 @@ fn builder_reproduces_the_instructions_python_made() {
     // (call arguments, return values, the stack pointer of push and pop), a stack pointer or
     // CL/RCX operand a pass pinned, and operands of other classes that tests spell by hand.
     let explained = [
-        "SUB64rr", "SHL64rCL", "SHL32rCL", "TEST32rr", "LEA32r", "VBLENDPDYrri", "VPSHUFBrr", "TEST8mi",
+        "SUB64rr",
+        "SHL64rCL",
+        "SHL32rCL",
+        "TEST32rr",
+        "LEA32r",
+        "VBLENDPDYrri",
+        "VPSHUFBrr",
+        "TEST8mi",
     ];
     let unexplained: Vec<_> = by_kind
         .iter()
@@ -202,7 +236,10 @@ fn builder_reproduces_the_instructions_python_made() {
                 && !explained.contains(&name.as_str())
         })
         .collect();
-    assert!(unexplained.is_empty(), "builder differs from Python's selection: {unexplained:?}");
+    assert!(
+        unexplained.is_empty(),
+        "builder differs from Python's selection: {unexplained:?}"
+    );
     assert!(same >= 4000, "only {same} of {total} rebuilt identically");
     assert!(total > 4_000, "corpus missing");
 }

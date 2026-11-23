@@ -71,7 +71,8 @@ fn check_leaves_an_err_file_and_update_rewrites_the_test() {
     let path = dir.join("t.mi");
     std::fs::write(&path, INPUT).unwrap();
     let actual = printed();
-    let report = driver::check_output_blocks(&path, INPUT, &actual, &Vec::new(), BlockMode::default());
+    let report =
+        driver::check_output_blocks(&path, INPUT, &actual, &Vec::new(), BlockMode::default());
     assert!(
         !report.ok && report.stdout.contains("has no output block"),
         "{}",
@@ -90,7 +91,8 @@ fn check_leaves_an_err_file_and_update_rewrites_the_test() {
     );
     assert!(report.ok && report.stdout.contains("updated"));
     let text = std::fs::read_to_string(&path).unwrap();
-    let report = driver::check_output_blocks(&path, &text, &actual, &Vec::new(), BlockMode::default());
+    let report =
+        driver::check_output_blocks(&path, &text, &actual, &Vec::new(), BlockMode::default());
     assert!(report.ok);
     assert!(!dir.join("t.mi.err").exists());
     std::fs::remove_dir_all(&dir).unwrap();

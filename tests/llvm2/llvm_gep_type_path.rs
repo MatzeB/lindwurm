@@ -130,9 +130,10 @@ fn paths_follow_native_edits_and_keep_old_owned_index_snapshots() {
 
 #[test]
 fn folded_fixed_vector_selectors_produce_element_paths_without_scalar_decomposition() {
-    let module =
-        llvm_parse::parse_module(include_str!("../fixtures/gep_vector_expression_selectors.ll"))
-            .unwrap();
+    let module = llvm_parse::parse_module(include_str!(
+        "../fixtures/gep_vector_expression_selectors.ll"
+    ))
+    .unwrap();
     for (_, global) in module.globals().skip(1) {
         let value = module
             .operand(global.initializer.unwrap())

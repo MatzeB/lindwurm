@@ -175,7 +175,8 @@ fn automatically_prepares_selected_edges_and_executes_after_reanalysis() {
 
 #[test]
 fn result_producing_normal_edges_prepare_without_a_critical_edge() {
-    let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_invoke_phi_edge.ll")).unwrap();
+    let mut m =
+        llvm_parse::parse_module(include_str!("../fixtures/lsr_invoke_phi_edge.ll")).unwrap();
     let f = m
         .functions()
         .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
@@ -399,7 +400,8 @@ fn independently_prepared_outside_edges_remain_eligible_for_special_formulas() {
         lsr_uses::{UseKind, classify_counter_uses},
         recurrence::LoopRecurrences,
     };
-    let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_phi_edge_context.ll")).unwrap();
+    let mut m =
+        llvm_parse::parse_module(include_str!("../fixtures/lsr_phi_edge_context.ll")).unwrap();
     let f = m.functions().next().unwrap().0;
     let header = block(&m, "loop");
     let exit = block(&m, "exit");

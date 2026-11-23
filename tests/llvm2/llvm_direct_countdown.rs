@@ -104,7 +104,8 @@ fn branching_entry_without_a_distance_matches_python_and_preserves_body_handles(
     let text = stable(&module);
     assert!(!reduce_simple_countdown(&mut module, f).unwrap());
     assert_eq!(stable(&module), text);
-    let expected = llvm_parse::parse(include_str!("../fixtures/python_passes/preheader.ll")).unwrap();
+    let expected =
+        llvm_parse::parse(include_str!("../fixtures/python_passes/preheader.ll")).unwrap();
     assert_eq!(normalized(module), normalized(expected));
     let mut module = llvm_parse::parse(source).unwrap();
     let f = function(&module);

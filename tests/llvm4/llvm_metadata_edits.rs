@@ -114,7 +114,8 @@ fn failed_lists_leave_all_attachments_hints_and_links_unchanged() {
         module.set_instruction_metadata_attachment(id, "".into(), None),
         Err(IrError::InvalidMetadata)
     );
-    let other = llvm_parse::parse_module(include_str!("../fixtures/value_graph_rewrite.ll")).unwrap();
+    let other =
+        llvm_parse::parse_module(include_str!("../fixtures/value_graph_rewrite.ll")).unwrap();
     let foreign_id = first(&other, "scale");
     let foreign = other.instruction(foreign_id).unwrap().metadata()[0].node;
     assert_eq!(

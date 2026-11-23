@@ -225,7 +225,8 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
 #[test]
 fn mixed_filters_and_nested_literal_edits_use_the_same_classification() {
     let module =
-        llvm_parse::parse_module(include_str!("../fixtures/landingpad_filter_literals.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/landingpad_filter_literals.ll"))
+            .unwrap();
     let output = llvm_print::print_module(&module).unwrap();
     assert_eq!(
         llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),

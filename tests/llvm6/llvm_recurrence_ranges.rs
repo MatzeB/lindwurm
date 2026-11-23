@@ -286,7 +286,8 @@ fn modular_quotient_mask_and_extension_bounds_contain_every_eight_bit_result() {
 
 #[test]
 fn guard_refinement_of_a_masked_extension_is_independently_sound() {
-    let module = llvm_parse::parse_module(include_str!("../fixtures/recurrence_ranges.ll")).unwrap();
+    let module =
+        llvm_parse::parse_module(include_str!("../fixtures/recurrence_ranges.ll")).unwrap();
     let f = function(&module, "guarded");
     let header = block(&module, f, "loop");
     let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();

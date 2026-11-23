@@ -110,9 +110,10 @@ fn existing_countdown_shared_exit_and_branching_entry_forms_prepare_correctly() 
 
 #[test]
 fn a_late_unsupported_exit_prevents_all_planned_preheader_and_exit_edits() {
-    let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_unsupported_exit.ll"))
-            .unwrap();
+    let mut module = llvm_parse::parse_module(include_str!(
+        "../fixtures/loop_simplify_unsupported_exit.ll"
+    ))
+    .unwrap();
     let header = block(&module, "loop");
     let before = format!("{module:?}");
     assert_eq!(simplify_loop(&mut module, header).unwrap(), None);
@@ -140,7 +141,8 @@ fn foreign_non_loop_and_irreducible_headers_are_rejected_without_edits() {
 #[test]
 fn parallel_entry_and_latch_occurrences_become_single_header_edges() {
     let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_parallel_edges.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_parallel_edges.ll"))
+            .unwrap();
     let (entry, header, latch) = (
         block(&module, "entry"),
         block(&module, "header"),
@@ -187,7 +189,8 @@ fn prepared_multi_block_loops_feed_lcssa_and_temporary_phi_cleanup() {
 #[test]
 fn shared_landingpad_exits_become_dedicated_without_replacing_exception_results() {
     let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_shared_unwind.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/loop_simplify_shared_unwind.ll"))
+            .unwrap();
     let header = block(&module, "loop");
     let unwind = block(&module, "unwind");
     let function = module.block(header).unwrap().parent;

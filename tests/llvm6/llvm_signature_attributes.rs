@@ -29,7 +29,10 @@ fn signature_constraints_reject_duplicate_misplaced_and_incompatible_attributes(
         assert_eq!(module.verify(), Err(IrError::InvalidAttribute), "{source}");
     }
     stable(
-        &llvm_parse::parse(include_str!("../fixtures/value_graph_signature_attributes.ll")).unwrap(),
+        &llvm_parse::parse(include_str!(
+            "../fixtures/value_graph_signature_attributes.ll"
+        ))
+        .unwrap(),
     );
 }
 
@@ -160,8 +163,10 @@ fn calls_check_returned_uniqueness_across_fixed_and_variadic_operands() {
 
 #[test]
 fn statepoint_vararg_sret_exception_is_checked_when_linking_or_replacing_the_callee() {
-    let mut module =
-        llvm_parse::parse(include_str!("../fixtures/value_graph_signature_attributes.ll")).unwrap();
+    let mut module = llvm_parse::parse(include_str!(
+        "../fixtures/value_graph_signature_attributes.ll"
+    ))
+    .unwrap();
     let statepoint = module
         .named_global(b"llvm.experimental.gc.statepoint.p0")
         .unwrap();

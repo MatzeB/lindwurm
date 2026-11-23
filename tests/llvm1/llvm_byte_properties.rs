@@ -162,7 +162,8 @@ fn indirect_symbol_property_failures_preserve_properties_and_target_links() {
         module.set_indirect_symbol_properties(dispatch, properties),
         Err(IrError::InvalidIndirectSymbol)
     );
-    let other = llvm_parse::parse(include_str!("../fixtures/value_graph_byte_properties.ll")).unwrap();
+    let other =
+        llvm_parse::parse(include_str!("../fixtures/value_graph_byte_properties.ll")).unwrap();
     let foreign = other.indirect_symbols().next().unwrap().0;
     assert_eq!(
         module.set_indirect_symbol_properties(foreign, original_alias),

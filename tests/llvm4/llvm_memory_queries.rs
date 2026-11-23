@@ -304,7 +304,8 @@ fn exceptional_calls_inline_assembly_and_funclet_operations_have_memory_queries(
         assert_eq!(module.instruction_memory_access(id).unwrap(), expected);
     }
     let mut module =
-        llvm_parse::parse_module(include_str!("../fixtures/value_graph_call_terminators.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/value_graph_call_terminators.ll"))
+            .unwrap();
     let callbr = instructions(&module, "callbr_result")[0];
     assert_eq!(
         module.instruction_memory_access(callbr).unwrap(),

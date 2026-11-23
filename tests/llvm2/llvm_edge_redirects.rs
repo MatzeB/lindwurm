@@ -88,7 +88,8 @@ fn redirecting_each_parallel_occurrence_repairs_phis_and_preserves_surviving_slo
 
 #[test]
 fn noops_and_rejected_parallel_values_leave_metadata_use_orders_and_links_unchanged() {
-    let mut module = llvm_parse::parse(include_str!("../fixtures/value_graph_redirect.ll")).unwrap();
+    let mut module =
+        llvm_parse::parse(include_str!("../fixtures/value_graph_redirect.ll")).unwrap();
     let (_, f) = module.functions().next().unwrap();
     let [entry, old, new] = <[_; 3]>::try_from(f.blocks()).unwrap();
     let [tag, x, y] = <[_; 3]>::try_from(f.arguments()).unwrap();
@@ -243,7 +244,10 @@ fn new_blocks_can_receive_the_first_incoming_value_in_a_staged_phi() {
 fn invoke_normal_and_callbr_default_edges_preserve_call_inputs_and_properties() {
     for (source, function_index) in [
         (include_str!("../fixtures/value_graph_landingpad.ll"), 2),
-        (include_str!("../fixtures/value_graph_call_terminators.ll"), 2),
+        (
+            include_str!("../fixtures/value_graph_call_terminators.ll"),
+            2,
+        ),
     ] {
         let mut module = llvm_parse::parse(source).unwrap();
         let (function, f) = module.functions().nth(function_index).unwrap();
@@ -298,7 +302,8 @@ fn invoke_normal_and_callbr_default_edges_preserve_call_inputs_and_properties() 
 
 #[test]
 fn indirect_branch_targets_can_be_redirected_without_changing_the_address_slot() {
-    let mut module = llvm_parse::parse(include_str!("../fixtures/value_graph_indirectbr.ll")).unwrap();
+    let mut module =
+        llvm_parse::parse(include_str!("../fixtures/value_graph_indirectbr.ll")).unwrap();
     let (_, f) = module.functions().next().unwrap();
     let [entry, zero, one] = <[_; 3]>::try_from(f.blocks()).unwrap();
     let id = first(&module, entry);

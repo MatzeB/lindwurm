@@ -133,7 +133,9 @@ fn native_call_identities_preserve_return_memory_control_and_parameter_queries()
 fn native_call_identities_preserve_frame_swift_and_noalias_protocols() {
     exercise(include_str!("../fixtures/preallocated_protocol.ll"));
     exercise(include_str!("../fixtures/swift_error.ll"));
-    exercise(include_str!("../fixtures/noalias_declaration_domination.ll"));
+    exercise(include_str!(
+        "../fixtures/noalias_declaration_domination.ll"
+    ));
     exercise(
         "declare token @llvm.experimental.convergence.entry()\ndefine void @f() convergent { %t = call token @llvm.experimental.convergence.entry()\n ret void }",
     );

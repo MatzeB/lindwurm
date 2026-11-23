@@ -525,7 +525,8 @@ fn nonintegral_pointer_congruence_and_invalid_headers_are_not_guessed() {
 #[test]
 fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
     let mut m =
-        llvm_parse::parse_module(include_str!("../fixtures/lsr_congruent_poison_initial.ll")).unwrap();
+        llvm_parse::parse_module(include_str!("../fixtures/lsr_congruent_poison_initial.ll"))
+            .unwrap();
     let f = function(&m, "poison_lag");
     let h = block(&m, f, "loop");
     let b = m

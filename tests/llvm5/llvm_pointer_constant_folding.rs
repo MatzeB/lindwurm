@@ -209,9 +209,10 @@ fn inverse_address_space_casts_return_the_original_value_without_allocation() {
 
 #[test]
 fn folded_callees_recover_native_return_contracts_and_intrinsic_protocols() {
-    let module =
-        llvm_parse::parse_module(include_str!("../fixtures/pointer_constructor_identities.ll"))
-            .unwrap();
+    let module = llvm_parse::parse_module(include_str!(
+        "../fixtures/pointer_constructor_identities.ll"
+    ))
+    .unwrap();
     let (function, data) = module
         .functions()
         .find(|(_, f)| module.name(f.value).unwrap() == Some("f"))

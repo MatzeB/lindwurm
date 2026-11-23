@@ -4,11 +4,22 @@
 use llparse::driver::{self, Options, Selection};
 
 fn select(path: &str) -> String {
-    let text = std::fs::read_to_string(format!("{}/tests/fixtures/{path}", env!("CARGO_MANIFEST_DIR")))
-        .unwrap();
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
     let mut selection = Selection::default();
     selection.stop_after = Some("x86.isel.x86_select_instructions".to_string());
-    driver::compile(path, &text, &Options { selection, ..Options::default() }).unwrap()
+    driver::compile(
+        path,
+        &text,
+        &Options {
+            selection,
+            ..Options::default()
+        },
+    )
+    .unwrap()
 }
 
 fn golden(input: &str, expected: &str) {
@@ -22,7 +33,10 @@ fn golden(input: &str, expected: &str) {
 
 #[test]
 fn constants_arguments_undef_and_void_returns() {
-    golden("x86_select_scalar_returns.ll", "x86_select_scalar_returns.mi");
+    golden(
+        "x86_select_scalar_returns.ll",
+        "x86_select_scalar_returns.mi",
+    );
 }
 
 #[test]
