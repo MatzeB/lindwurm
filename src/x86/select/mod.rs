@@ -208,11 +208,10 @@ pub fn select_x86_instructions(
                     plan.unplanned
                 )
             };
+            // As Python, whatever the plan left out, the convention selection decides is the C
+            // one for the signature (also for a function of another convention).
             let (result, parameters, _variadic, attributes) =
                 plan.signature.clone().ok_or_else(unplanned)?;
-            if plan.unplanned == "calling convention" {
-                return Err(unplanned());
-            }
             let (byval, sret) = if attributes {
                 memory_arguments::declared_memory_arguments(
                     data.as_ref(),
