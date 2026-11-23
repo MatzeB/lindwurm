@@ -102,11 +102,26 @@ pub fn parse_constant_expr(text: &str) -> Option<ConstantExpr> {
     let (start, opcode) = found?;
     let ty = LlvmType::parse(text[..start].trim())?;
     let rest = &text[start + opcode.len()..];
-    let open = rest.find('(')?;
-    let flags: Vec<String> = rest[..open]
-        .split_whitespace()
-        .map(str::to_string)
-        .collect();
+    // The flags may hold `inrange(start, end)`, whose parenthesis does not open the operands. The
+    // range only matters to analyses of the IR; selection ignores it, as Python's does.
+    let mut open = None;
+    let mut flag_text = String::new();
+    let mut index = 0;
+    while index < rest.len() {
+        if rest[index..].starts_with("inrange(") {
+            index += rest[index..].find(')')? + 1;
+            continue;
+        }
+        let character = rest[index..].chars().next()?;
+        if character == '(' {
+            open = Some(index);
+            break;
+        }
+        flag_text.push(character);
+        index += character.len_utf8();
+    }
+    let open = open?;
+    let flags: Vec<String> = flag_text.split_whitespace().map(str::to_string).collect();
     let inner = rest[open + 1..].trim_end().strip_suffix(')')?;
     let mut parts = split_top_level(inner);
     let mut source_type = None;

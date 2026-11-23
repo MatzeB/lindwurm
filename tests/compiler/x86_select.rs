@@ -53,3 +53,8 @@ fn ptrtoaddr_is_selected_like_ptrtoint() {
 fn a_returned_parameter_does_not_change_the_calling_convention() {
     golden("x86_select_returned.ll", "x86_select_returned.mi");
 }
+
+#[test]
+fn constant_gep_with_inrange_is_selected_like_one_without() {
+    golden("x86_select_inrange_gep.ll", "x86_select_inrange_gep.mi");
+}
