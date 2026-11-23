@@ -74,6 +74,7 @@ fn parse_arguments(
             | "--run-pass"
             | "--early-tail-duplication"
             | "--tail-duplication"
+            | "--disambiguation"
             | "--scheduler"
             | "--print-analysis"
             | "--regalloc-experiment"
@@ -157,6 +158,9 @@ fn parse_arguments(
         analyses.extend(explicit_analyses);
         analyses
     };
+    if explicit_policy.disambiguation.is_some() {
+        options.selection.policy.disambiguation = explicit_policy.disambiguation;
+    }
     if explicit_policy.tail_duplication.is_some() {
         options.selection.policy.tail_duplication = explicit_policy.tail_duplication;
     }

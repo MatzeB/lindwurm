@@ -11,18 +11,21 @@ use crate::mir::state::{join_states, optional_input_state, state_operand, state_
 use crate::mir::{Context, GenericOp, Type};
 use std::collections::HashSet;
 
-const SINK_WORK_LIMIT: i64 = 256;
-
 /// Whether what `target` depends on in the load's block reads the load's value, which moving the
 /// load to `target` would make a cycle; none when the walk runs out of budget. The load's own
 /// state output does not count: moving the load hands its users its input state instead.
-fn reads_load_after(context: &Context, target: ValueId, load: OperationId) -> Option<bool> {
+fn reads_load_after(
+    context: &Context,
+    target: ValueId,
+    load: OperationId,
+    work: i64,
+) -> Option<bool> {
     let output = state_result(context, load);
     let incoming = optional_input_state(context, load);
     let block = context.operation(load).block;
     let mut pending = vec![target];
     let mut seen = HashSet::new();
-    let mut remaining = SINK_WORK_LIMIT;
+    let mut remaining = work;
     while let Some(value) = pending.pop() {
         if Some(value) == incoming || !seen.insert(value) {
             continue;
@@ -88,6 +91,7 @@ fn orders_before(
     target: ValueId,
     load: OperationId,
     selected: &dyn Fn(OperationId) -> bool,
+    work: i64,
 ) -> bool {
     let mut users: HashSet<OperationId> = context
         .value(output)
@@ -101,7 +105,7 @@ fn orders_before(
     let block = context.operation(load).block;
     let mut pending = vec![target];
     let mut seen = HashSet::new();
-    let mut remaining = SINK_WORK_LIMIT;
+    let mut remaining = work;
     while let Some(value) = pending.pop() {
         if value == output || !seen.insert(value) {
             continue;
@@ -148,6 +152,7 @@ pub fn sink_load_state(
     function: &crate::mir::MIFunction,
     data: Option<&crate::llvm_ir::Module>,
     layout: &crate::llvm_ir::DataLayout,
+    policy: &super::memory_disambiguate::DisambiguationPolicy,
     load: OperationId,
     target: ValueId,
     selected: &dyn Fn(OperationId) -> bool,
@@ -157,6 +162,7 @@ pub fn sink_load_state(
         function,
         data,
         layout,
+        policy: *policy,
     };
     if !unordered_load(&view, load) {
         return false;
@@ -200,8 +206,9 @@ pub fn sink_load_state(
     }
     // load_unchanged_at reached the load's input on every path from `target`; an effect after
     // the load that `target` does not wait for would lose its order with the read.
-    if reads_load_after(context, target, load) != Some(false)
-        || !orders_before(context, output, target, load, selected)
+    let work = policy.move_work;
+    if reads_load_after(context, target, load, work) != Some(false)
+        || !orders_before(context, output, target, load, selected, work)
     {
         return false;
     }

@@ -205,6 +205,16 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 }
                 selection.policy.regalloc_experiments.push(name);
             }
+            "--disambiguation" => {
+                let text = value(&mut iter)?;
+                let policy = crate::isel::memory_disambiguate::DisambiguationPolicy::named(&text)
+                    .ok_or_else(|| {
+                    DriverError(format!(
+                        "{name}: '{text}' is not one of all, same-base, objects, none"
+                    ))
+                })?;
+                selection.policy.disambiguation = Some(policy);
+            }
             "--tail-duplication" => {
                 let text = value(&mut iter)?;
                 let limit = text

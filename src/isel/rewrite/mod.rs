@@ -61,6 +61,8 @@ pub struct RewriteContext<'a, X = ()> {
     /// The data layout of the module (its target's, with the data's named types).
     pub layout: crate::llvm_ir::DataLayout,
     names: Option<BlockNames>,
+    /// The proofs and limits of the memory queries (`memory_disambiguate`).
+    pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
 }
 
 impl<'a, X> RewriteContext<'a, X> {
@@ -78,6 +80,7 @@ impl<'a, X> RewriteContext<'a, X> {
             new_pool_entries: Vec::new(),
             layout: crate::llvm_ir::DataLayout::default(),
             names: None,
+            disambiguation: Default::default(),
         }
     }
 

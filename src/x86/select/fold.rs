@@ -84,6 +84,7 @@ impl Selector<'_> {
             self.source,
             self.data,
             &self.layout,
+            &self.policy.disambiguation,
             load,
             target,
             &|operation| state_map.contains_key(&operation),

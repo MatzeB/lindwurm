@@ -23,9 +23,71 @@
 //! operations.
 use super::rewrite::{RewriteContext, matchers};
 
-/// What the queries read: the function's MIR, its declaration's module data and the data layout.
-/// Generic rewrites pass their [`RewriteContext`]; selection a [`MemoryView`].
+/// Which proofs the queries may use and how far their searches go (Python's
+/// `DisambiguationPolicy`).
+///
+/// A target chooses one for its functions (x86: `X86Policy::disambiguation`); the generic
+/// rewrites and instruction selection pass it to every query here and to moving a load
+/// (`mir_state`). Turning a proof off makes the query answer "may alias" where only that proof
+/// would separate two accesses; a work limit makes a search give up, which answers the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisambiguationPolicy {
+    /// Two addresses on one base at a known distance.
+    pub same_base: bool,
+    /// Different underlying objects, by LLVM's BasicAA rules.
+    pub distinct_objects: bool,
+    /// Values `memory_address` may open for one pointer.
+    pub address_work: i64,
+    /// State references one walk over the state graph may visit, duplicate join edges included.
+    pub state_work: i64,
+    /// Incoming edges `pointer_difference` compares for two block arguments.
+    pub argument_edges: usize,
+    /// Values each dependency walk of moving a load may visit.
+    pub move_work: i64,
+}
+
+impl Default for DisambiguationPolicy {
+    fn default() -> Self {
+        Self {
+            same_base: true,
+            distinct_objects: true,
+            address_work: 64,
+            state_work: 64,
+            argument_edges: 32,
+            move_work: 256,
+        }
+    }
+}
+
+impl DisambiguationPolicy {
+    /// The named sets of proofs of `cg_test --disambiguation` (Python's `DISAMBIGUATION_CHOICES`).
+    pub fn named(name: &str) -> Option<Self> {
+        let all = Self::default();
+        Some(match name {
+            "all" => all,
+            "same-base" => Self {
+                distinct_objects: false,
+                ..all
+            },
+            "objects" => Self {
+                same_base: false,
+                ..all
+            },
+            "none" => Self {
+                same_base: false,
+                distinct_objects: false,
+                ..all
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// What the queries read: the function's MIR, its declaration's module data, the data layout and
+/// the disambiguation policy. Generic rewrites pass their [`RewriteContext`]; selection a
+/// [`MemoryView`].
 pub trait MemoryCx {
+    fn policy(&self) -> &DisambiguationPolicy;
     fn context(&self) -> &crate::mir::Context;
     fn function(&self) -> &crate::mir::MIFunction;
     fn data(&self) -> Option<&crate::llvm_ir::Module>;
@@ -42,6 +104,9 @@ pub trait MemoryCx {
 }
 
 impl<X> MemoryCx for RewriteContext<'_, X> {
+    fn policy(&self) -> &DisambiguationPolicy {
+        &self.disambiguation
+    }
     fn context(&self) -> &crate::mir::Context {
         self.context
     }
@@ -62,9 +127,13 @@ pub struct MemoryView<'a> {
     pub function: &'a crate::mir::MIFunction,
     pub data: Option<&'a crate::llvm_ir::Module>,
     pub layout: &'a crate::llvm_ir::DataLayout,
+    pub policy: DisambiguationPolicy,
 }
 
 impl MemoryCx for MemoryView<'_> {
+    fn policy(&self) -> &DisambiguationPolicy {
+        &self.policy
+    }
     fn context(&self) -> &crate::mir::Context {
         self.context
     }
@@ -161,7 +230,7 @@ pub fn memory_address(cx: &impl MemoryCx, pointer: ValueId) -> Option<MemoryAddr
     if cx.layout().index_size_bits(address_space).ok() != Some(u64::from(bits)) {
         return Some(address);
     }
-    let mut budget = 64;
+    let mut budget = cx.policy().address_work;
     while matchers::matches(cx.context(), address.base, &[GenericOp::PtrAdd]) {
         let (base, index) = (cx.input(address.base, 0), cx.input(address.base, 1));
         budget = index_terms(cx, &mut address, index, budget - 1)?;
@@ -397,7 +466,9 @@ pub fn accesses_disjoint(
     second: ValueId,
     second_size: u64,
 ) -> bool {
-    if let Some(distance) = pointer_difference(cx, first, second) {
+    if cx.policy().same_base
+        && let Some(distance) = pointer_difference(cx, first, second)
+    {
         let LlvmType::Pointer { address_space } = cx.value_type(first) else {
             return false;
         };
@@ -407,13 +478,14 @@ pub fn accesses_disjoint(
         return BigInt::from(first_size) <= distance
             && distance <= (BigInt::from(1) << bits) - second_size;
     }
+    if !cx.policy().distinct_objects {
+        return false;
+    }
     match (memory_address(cx, first), memory_address(cx, second)) {
         (Some(a), Some(b)) => distinct_objects(cx, a.base, b.base),
         _ => false,
     }
 }
-
-const STATE_WORK_LIMIT: i64 = 64;
 
 /// Whether an ordinary load would read the same bytes at `after`.
 ///
@@ -449,7 +521,7 @@ fn reaching_stores(
     let mut pending = vec![after];
     let mut seen = HashSet::new();
     let mut stores = Vec::new();
-    let mut remaining = STATE_WORK_LIMIT;
+    let mut remaining = cx.policy().state_work;
     while !pending.is_empty() {
         remaining -= 1;
         if remaining < 0 {
@@ -562,7 +634,7 @@ pub fn pointer_difference(cx: &impl MemoryCx, first: ValueId, second: ValueId) -
         return None;
     };
     if cx.context().value(second_base).owner != ValueProducer::Block(block)
-        || cx.context().block(block).incoming().len() > 32
+        || cx.context().block(block).incoming().len() > cx.policy().argument_edges
     {
         return None;
     }

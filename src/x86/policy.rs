@@ -63,6 +63,9 @@ pub struct X86Policy {
     /// Alignment of the function and of loop headers in bytes by the tuning CPU (Python
     /// `_ALIGNMENT_BY_CPU`); 1 for size.
     pub function_alignment: usize,
+    /// The proofs and work limits of the memory queries: which stores a load may be moved past or
+    /// forwarded across (`isel::memory_disambiguate`).
+    pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
     pub loop_alignment: usize,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
@@ -101,6 +104,8 @@ pub struct PolicyOverrides {
     pub isel_am_protect: Option<bool>,
     /// `--no-flag-reuse`: Some(false) compares against zero with `test` always.
     pub reuse_flags: Option<bool>,
+    /// `--disambiguation`: the memory queries' proofs.
+    pub disambiguation: Option<crate::isel::memory_disambiguate::DisambiguationPolicy>,
     /// `--demand-placement`: copies of computations on the alternative paths that demand them.
     pub demand_placement: bool,
     /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
@@ -141,6 +146,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.reuse_flags {
             policy.reuse_flags = on;
+        }
+        if let Some(disambiguation) = self.disambiguation {
+            policy.disambiguation = disambiguation;
         }
         if let Some(on) = self.cmov_conversion {
             policy.cmov_conversion = on;
@@ -282,6 +290,7 @@ impl X86Policy {
             tail_duplication: 2,
             indirect_tail_duplication: 10,
             function_alignment,
+            disambiguation: Default::default(),
             loop_alignment,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
