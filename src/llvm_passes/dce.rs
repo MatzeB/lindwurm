@@ -5,10 +5,10 @@ use crate::llvm_ir::{
 };
 
 /// The instructions of one function that `live_instructions` reached.
-pub(super) struct LiveInstructions(Marks);
+pub(crate) struct LiveInstructions(Marks);
 
 impl LiveInstructions {
-    pub(super) fn contains(&self, id: &InstructionId) -> bool {
+    pub(crate) fn contains(&self, id: &InstructionId) -> bool {
         self.0.contains(id.creation_index())
     }
 }
