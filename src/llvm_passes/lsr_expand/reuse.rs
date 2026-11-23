@@ -293,7 +293,7 @@ impl ExpansionInputs {
         layout: &DataLayout,
         header: BlockId,
         updates: &[(ValueId, Expression)],
-        live: &HashSet<InstructionId>,
+        live: &crate::llvm_passes::dce::LiveInstructions,
     ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
         let e = InstructionEmitter::new(module, function, layout)?;
         let mut nodes = Nodes::default();
@@ -333,7 +333,7 @@ impl ExpansionInputs {
         layout: &DataLayout,
         header: BlockId,
         updates: &[(ValueId, Expression)],
-        live: &HashSet<InstructionId>,
+        live: &crate::llvm_passes::dce::LiveInstructions,
     ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
         let e = InstructionEmitter::new(module, function, layout)?;
         let mut nodes = Nodes::default();
@@ -402,7 +402,7 @@ impl ExpansionInputs {
         nodes: &mut Nodes,
         e: &InstructionEmitter<'_, '_>,
         integral_only: bool,
-        live: Option<&HashSet<InstructionId>>,
+        live: Option<&crate::llvm_passes::dce::LiveInstructions>,
     ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
         if self.function.is_some_and(|f| f != e.function()) {
             return Err(IrError::CrossFunction.into());

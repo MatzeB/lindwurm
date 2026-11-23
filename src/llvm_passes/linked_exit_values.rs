@@ -150,7 +150,7 @@ fn exit_slots(
     module: &Module,
     counter: Counter,
     exit: BlockId,
-    live: &HashSet<InstructionId>,
+    live: &crate::llvm_passes::dce::LiveInstructions,
 ) -> Result<Option<Vec<OperandId>>, IrError> {
     let mut slots = vec![];
     for (value, other) in [
@@ -283,7 +283,7 @@ fn group(
     header: BlockId,
     exit: BlockId,
     counter: Counter,
-    live: &HashSet<InstructionId>,
+    live: &crate::llvm_passes::dce::LiveInstructions,
     layout: &DataLayout,
 ) -> Result<Vec<Fixup>, ExitValueError> {
     let module = analysis.module();

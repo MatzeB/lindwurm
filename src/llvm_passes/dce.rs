@@ -3,7 +3,34 @@ use crate::llvm_ir::{
     Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
     MetadataNodeData, MetadataValue, Module, ValueId, ValueKind,
 };
-use std::collections::HashSet;
+
+/// The instructions of one function that `live_instructions` reached.
+pub(super) struct LiveInstructions(Marks);
+
+impl LiveInstructions {
+    pub(super) fn contains(&self, id: &InstructionId) -> bool {
+        self.0.contains(id.creation_index())
+    }
+}
+
+/// A set of creation indices. The walk below marks every instruction, value and metadata node
+/// it reaches, in every step of the strength reduction of every loop: hashing the handles made
+/// it the most expensive part of that pass.
+#[derive(Default)]
+struct Marks(Vec<bool>);
+
+impl Marks {
+    fn contains(&self, index: usize) -> bool {
+        self.0.get(index).copied().unwrap_or(false)
+    }
+    /// Whether `index` was not in the set before.
+    fn insert(&mut self, index: usize) -> bool {
+        if index >= self.0.len() {
+            self.0.resize(index + 1, false);
+        }
+        !std::mem::replace(&mut self.0[index], true)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Reference {
@@ -43,10 +70,10 @@ pub fn eliminate_dead_code_in_module(module: &mut Module) -> Result<usize, IrErr
 pub(super) fn live_instructions(
     module: &Module,
     function: FunctionId,
-) -> Result<HashSet<InstructionId>, IrError> {
+) -> Result<LiveInstructions, IrError> {
     let data = module.function(function)?;
     if data.declaration {
-        return Ok(HashSet::new());
+        return Ok(LiveInstructions(Marks::default()));
     }
     let mut work = Vec::new();
     for attachment in data.metadata() {
@@ -59,15 +86,21 @@ pub(super) fn live_instructions(
             }
         }
     }
-    let mut seen = HashSet::new();
-    let mut live = HashSet::new();
+    // All handles are of this module, so the creation index identifies each of its kind. An
+    // instruction is live exactly when it was reached.
+    let (mut live, mut values, mut metadata) =
+        (Marks::default(), Marks::default(), Marks::default());
     while let Some(reference) = work.pop() {
-        if !seen.insert(reference) {
+        let new = match reference {
+            Reference::Instruction(id) => live.insert(id.creation_index()),
+            Reference::Value(id) => values.insert(id.creation_index()),
+            Reference::Metadata(id) => metadata.insert(id.creation_index()),
+        };
+        if !new {
             continue;
         }
         match reference {
             Reference::Instruction(id) => {
-                live.insert(id);
                 let instruction = module.instruction(id)?;
                 for &slot in instruction.operands() {
                     work.push(Reference::Value(
@@ -120,7 +153,7 @@ pub(super) fn live_instructions(
             }
         }
     }
-    Ok(live)
+    Ok(LiveInstructions(live))
 }
 
 fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {

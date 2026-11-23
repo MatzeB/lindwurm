@@ -172,6 +172,13 @@ impl BlockId {
     }
 }
 handle!(InstructionId);
+
+impl InstructionId {
+    /// Instructions are numbered in the order they were created.
+    pub(crate) fn creation_index(self) -> usize {
+        self.slot
+    }
+}
 handle!(ValueId);
 
 impl ValueId {
@@ -182,6 +189,13 @@ impl ValueId {
 }
 handle!(OperandId);
 handle!(MetadataId);
+
+impl MetadataId {
+    /// Metadata nodes are numbered in the order they were created.
+    pub(crate) fn creation_index(self) -> usize {
+        self.slot
+    }
+}
 handle!(NamedMetadataId);
 handle!(AttributeGroupId);
 handle!(IndirectSymbolId);

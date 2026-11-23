@@ -40,7 +40,7 @@ fn operands(module: &Module, id: InstructionId) -> Result<Vec<ValueId>, IrError>
 fn cycles(
     module: &Module,
     header: BlockId,
-    live: &HashSet<InstructionId>,
+    live: &crate::llvm_passes::dce::LiveInstructions,
 ) -> Result<Vec<Cycle>, CongruentIvError> {
     let dominance = module.dominance_info(module.block(header)?.parent)?;
     let Some(tree) = dominance.dominator_tree() else {
