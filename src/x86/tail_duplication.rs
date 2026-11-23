@@ -1,16 +1,17 @@
 //! After-allocation tail duplication (Python `scheduler/tail_duplication.py`, `x86/passes.py`):
-//! `x86_duplicate_return_blocks` (the second one, with registers assigned) and
-//! `x86_duplicate_jump_targets`.
+//! `x86_duplicate_return_blocks` (the second one, with registers assigned),
+//! `x86_duplicate_indirect_branches` and `x86_duplicate_jump_targets`.
 use std::collections::HashMap;
 
-use crate::ir::{BlockId, ValueId};
+use crate::ir::ssa_construction::SSAConstruct;
+use crate::ir::{BlockId, OperandOwner, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{
     DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count,
-    remove_block, self_contained, shape,
+    is_block_address_branch, jump_predecessors, remove_block, self_contained, shape,
 };
 
 pub fn duplicate_return_blocks_allocated(
@@ -116,6 +117,127 @@ pub fn duplicate_jump_targets(
     for target in targets {
         if function.blocks(cx).contains(&target) && cx.block(target).incoming().is_empty() {
             remove_block(cx, target);
+        }
+    }
+    Ok(())
+}
+
+/// Repair definitions used beyond a copied tail, including loop reads.
+///
+/// A predecessor's old reads precede its newly appended definitions. Read those entry versions
+/// while construction is unsealed, then publish every final write before sealing. This
+/// distinguishes an iteration's input from the next iteration's value even when both belong to
+/// the same block.
+fn repair_tail_uses(
+    cx: &mut Context,
+    function: &MIFunction,
+    block: BlockId,
+    copies: &[(BlockId, HashMap<ValueId, ValueId>)],
+) {
+    let mut values: Vec<ValueId> = cx.block(block).arguments().to_vec();
+    for &operation in cx.block(block).operations() {
+        values.extend(cx.operation(operation).results().iter().copied());
+    }
+    let indices: HashMap<ValueId, usize> =
+        values.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+    let mut construct = SSAConstruct::new();
+    for (index, &value) in values.iter().enumerate() {
+        for use_ in cx.value(value).uses().to_vec() {
+            let operand = cx.operand(use_);
+            let user = match operand.owner {
+                OperandOwner::Edge(edge) => cx.edge(edge).source,
+                OperandOwner::Operation(owner) => {
+                    cx.operation(owner).block.expect("an operation in a block")
+                }
+            };
+            if user != block {
+                let ty = cx.value(value).ty.clone();
+                let read = construct.read(cx, user, index, ty);
+                cx.set_operand(use_, Some(read));
+            }
+        }
+    }
+    let mut writes: Vec<(BlockId, usize, ValueId)> = Vec::new();
+    for (predecessor, mapping) in copies {
+        for (index, value) in values.iter().enumerate() {
+            let mut replacement = mapping[value];
+            if let Some(&at) = indices.get(&replacement) {
+                let ty = cx.value(replacement).ty.clone();
+                replacement = construct.read(cx, *predecessor, at, ty);
+            }
+            writes.push((*predecessor, index, replacement));
+        }
+    }
+    for (predecessor, index, value) in writes {
+        construct.write(predecessor, index, value);
+    }
+    if !cx.block(block).incoming().is_empty() {
+        for (index, &value) in values.iter().enumerate() {
+            construct.write(block, index, value);
+        }
+    } else {
+        // The dead original must not contribute undefined incoming versions.
+        for edge in cx.block(block).outgoing().to_vec() {
+            cx.remove_edge(edge);
+        }
+    }
+    for current in function.blocks(cx).to_vec() {
+        construct.seal_predecessors(cx, current);
+    }
+}
+
+/// Unfactor computed-goto tails after allocation, repairing their SSA (Python
+/// `duplicate_indirect_branches`).
+///
+/// Copies retain assigned registers and the shared landing labels. Calls may be copied now that
+/// their preservation and frame work are fixed. Jump tables remain owned by their original
+/// dispatch blocks.
+pub fn duplicate_indirect_branches(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    limit: usize,
+) -> Result<(), String> {
+    if !function
+        .properties
+        .contains(&FunctionProperty::RegistersAssigned)
+    {
+        return Err("x86_duplicate_indirect_branches needs registers_assigned".into());
+    }
+    if limit == 0 {
+        return Ok(());
+    }
+    let mut pending: Vec<BlockId> = function
+        .blocks(cx)
+        .iter()
+        .copied()
+        .filter(|&b| is_block_address_branch(cx, b))
+        .collect();
+    while let Some(block) = pending.pop() {
+        let entry = function.entry(cx).expect("an entry block");
+        if !function.blocks(cx).contains(&block)
+            || block == entry
+            || cx.block(block).properties.landing_pad
+            || cx.block(block).properties.block_address.is_some()
+            || cx.block(block).properties.jump_table.is_some()
+            || instruction_count(cx, block) > limit
+            || !clonable(cx, block)
+        {
+            continue;
+        }
+        let predecessors = jump_predecessors(cx, block, &HashMap::new());
+        if predecessors.is_empty() {
+            continue;
+        }
+        let copies: Vec<(BlockId, HashMap<ValueId, ValueId>)> = predecessors
+            .iter()
+            .map(|(predecessor, values)| (*predecessor, copy_into(cx, block, *predecessor, values)))
+            .collect();
+        repair_tail_uses(cx, function, block, &copies);
+        pending.extend(copies.iter().map(|(predecessor, _)| *predecessor));
+        if cx.block(block).incoming().is_empty()
+            && cx.block(block).properties.block_address.is_none()
+        {
+            remove_block(cx, block);
         }
     }
     Ok(())

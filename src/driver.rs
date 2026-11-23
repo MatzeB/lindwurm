@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 38] = [
+pub const STAGES: [&str; 39] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -41,6 +41,7 @@ pub const STAGES: [&str; 38] = [
     "scheduler.edge_moves.hoist_edge_moves",
     "x86.frame.x86_layout_frame",
     "x86.prologue_epilogue.x86_prologue_epilogue",
+    "x86.passes.x86_duplicate_indirect_branches",
     "x86.late_combine.x86_late_combine",
     "x86.passes.x86_duplicate_return_blocks@2",
     "x86.vzeroupper.x86_insert_vzeroupper",
@@ -845,6 +846,22 @@ fn run_stage(
                 context,
                 &mut functions[function],
                 &policy,
+            )
+            .map_err(DriverError)?;
+        }
+        "x86.passes.x86_duplicate_indirect_branches" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::tail_duplication::duplicate_indirect_branches(
+                context,
+                &mut functions[function],
+                policy.indirect_tail_duplication,
             )
             .map_err(DriverError)?;
         }

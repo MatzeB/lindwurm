@@ -321,6 +321,40 @@ fn keeps_register(cx: &Context, source: ValueId, start: OperationId, end: Operat
     true
 }
 
+/// Drop a whole-register copy back to an unchanged original register.
+///
+/// Tail duplication can expose an edge permutation immediately followed by its inverse. The
+/// intermediate copy may disappear too when no other use needs it. Partial-register writes and
+/// calls are checked by their complete written-register units in [`keeps_register`].
+fn fold_round_trip_copy(cx: &mut Context, operation: OperationId) {
+    if opcode_of(cx, operation) != Some(MOV64rr) || cx.operation(operation).operands().len() != 1 {
+        return;
+    }
+    let Some(previous) = owner_of(cx, operand_value(cx, operation, 0)) else {
+        return;
+    };
+    if opcode_of(cx, previous) != Some(MOV64rr)
+        || cx.operation(previous).operands().len() != 1
+        || cx.operation(previous).block != cx.operation(operation).block
+    {
+        return;
+    }
+    let original = operand_value(cx, previous, 0);
+    let result = cx.operation(operation).results()[0];
+    if assigned_register(cx, result) != assigned_register(cx, original) {
+        return;
+    }
+    if !keeps_register(cx, original, previous, operation) {
+        return;
+    }
+    cx.replace_uses_with(result, Some(original));
+    cx.invalidate_operation(operation);
+    let copied = cx.operation(previous).results()[0];
+    if cx.value(copied).uses().is_empty() {
+        cx.invalidate_operation(previous);
+    }
+}
+
 /// Replace `operation`, an addition, with `minuend - source` in its register.
 fn subtraction(
     cx: &mut Context,
@@ -893,6 +927,13 @@ pub fn x86_late_combine(
     fixup_setcc(cx, function);
     reuse_surviving_comparisons(cx, function);
     let blocks = function.blocks(cx).to_vec();
+    for &block in &blocks {
+        for operation in cx.block(block).operations().to_vec() {
+            if cx.operation_exists(operation) && cx.operation(operation).block == Some(block) {
+                fold_round_trip_copy(cx, operation);
+            }
+        }
+    }
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
             place_multiply_constant(cx, operation);

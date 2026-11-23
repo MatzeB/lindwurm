@@ -6,7 +6,7 @@ use crate::x86::instructions::{ControlFlow, JMP_1};
 
 /// Whether the block ends in a jump to a `blockaddress`: an indirect jump no jump table
 /// dispatches (Python `is_block_address_branch`).
-fn is_block_address_branch(context: &Context, block: BlockId) -> bool {
+pub(crate) fn is_block_address_branch(context: &Context, block: BlockId) -> bool {
     let Some(&terminator) = context.block(block).operations().last() else {
         return false;
     };
@@ -143,7 +143,7 @@ pub(crate) fn self_contained(context: &Context, block: BlockId) -> bool {
 
 /// Predecessors ending in a jump that leads to `block`, directly or through the forwarded
 /// jump-only blocks of `forward`, each with the values it passes for the arguments of `block`.
-fn jump_predecessors(
+pub(crate) fn jump_predecessors(
     context: &Context,
     block: BlockId,
     forward: &HashMap<BlockId, BlockId>,
@@ -235,13 +235,14 @@ pub(crate) fn clonable(context: &Context, block: BlockId) -> bool {
     })
 }
 
-/// Replace the jump ending `predecessor` with a copy of `block`.
+/// Replace the jump ending `predecessor` with a copy of `block`; the copy of each value of
+/// `block`, its arguments those passed for them.
 pub(crate) fn copy_into(
     context: &mut Context,
     block: BlockId,
     predecessor: BlockId,
     values: &[Option<ValueId>],
-) {
+) -> HashMap<ValueId, ValueId> {
     let jump = *context
         .block(predecessor)
         .operations()
@@ -315,6 +316,7 @@ pub(crate) fn copy_into(
             .collect();
         context.add_successor(predecessor, dest, &operands);
     }
+    mapping
 }
 
 pub(crate) fn remove_block(context: &mut Context, block: BlockId) {

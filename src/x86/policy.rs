@@ -57,6 +57,9 @@ pub struct X86Policy {
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
+    /// Unfactor computed-goto dispatches after allocation, when calls and shared landing-register
+    /// assignments are fixed; at most this many instructions with the terminator.
+    pub indirect_tail_duplication: usize,
     /// Alignment of the function and of loop headers in bytes by the tuning CPU (Python
     /// `_ALIGNMENT_BY_CPU`); 1 for size.
     pub function_alignment: usize,
@@ -277,6 +280,7 @@ impl X86Policy {
             cmov_conversion: true,
             early_tail_duplication: 3,
             tail_duplication: 2,
+            indirect_tail_duplication: 10,
             function_alignment,
             loop_alignment,
             frame_pointer_attribute: frame_pointer,
