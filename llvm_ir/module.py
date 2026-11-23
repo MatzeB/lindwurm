@@ -100,6 +100,21 @@ class Module:
         assert name not in self.symbols
         self.symbols[name] = global_
 
+    def name_unnamed_globals(self) -> None:
+        """Name the globals that have none (`@0`) as LLVM's mangler does,
+        `__unnamed_N` in module order from 1, and enter them into `symbols`:
+        code and data refer to globals by name, and what is in `symbols` is
+        the module's data. The printer then prints these names, not numbers."""
+        number = 1
+        for global_ in self.globals:
+            if global_.name:
+                continue
+            while f"__unnamed_{number}" in self.symbols:
+                number += 1
+            global_.name = f"__unnamed_{number}"
+            self.symbols[global_.name] = global_
+            number += 1
+
     def _add_symbol(self, global_: GlobalValue) -> None:
         name = global_.name
         self.symbols[name] = global_

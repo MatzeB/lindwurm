@@ -93,7 +93,6 @@ from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
     function_alignment,
     function_comdat_group,
-    name_unnamed_globals,
     x86_emit_exception_data,
     x86_emit_function,
     x86_symbol_names,
@@ -1420,7 +1419,7 @@ def main(argv: list[str] | None = None) -> None:
             if args.object_format == "auto"
             else ObjectFormat(args.object_format)
         )
-        name_unnamed_globals(llvm_module.globals)
+        llvm_module.name_unnamed_globals()
         symbol_names = x86_symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,

@@ -272,21 +272,6 @@ def _assembly_format(object_format: ObjectFormat) -> _AssemblyFormat:
         ) from None
 
 
-def name_unnamed_globals(globals_: Iterable[GlobalValue]) -> None:
-    """Name the globals that have none (`@0`) as LLVM does, `__unnamed_N`
-    in module order from 1: code and data refer to globals by name."""
-    values = list(globals_)
-    taken = {value.name for value in values}
-    number = 1
-    for value in values:
-        if value.name:
-            continue
-        while f"__unnamed_{number}" in taken:
-            number += 1
-        value.name = f"__unnamed_{number}"
-        number += 1
-
-
 def x86_symbol_names(
     globals_: Iterable[GlobalValue], object_format: ObjectFormat = ObjectFormat.ELF
 ) -> dict[str, str]:

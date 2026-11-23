@@ -21,7 +21,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from x86.emit import name_unnamed_globals, x86_symbol_names
+from x86.emit import x86_symbol_names
 
 TEST_DIR = Path(__file__).parents[1]
 
@@ -81,7 +81,7 @@ def _compile(path: Path, shard: int, shards: int, **options: Any) -> str:
     with path.open(encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None, f"{path} did not parse"
-    name_unnamed_globals(module.globals)
+    module.name_unnamed_globals()
     assembly = StringIO()
     context = CGContext(
         asm_out=assembly, symbol_names=x86_symbol_names(module.globals), **options
