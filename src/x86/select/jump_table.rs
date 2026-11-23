@@ -6,7 +6,7 @@ use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation};
+use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 
 impl Selector<'_> {
     pub(super) fn select_jump_table(&mut self, dispatch: OperationId) -> Result<Selected> {
@@ -21,12 +21,15 @@ impl Selector<'_> {
             .block(source)
             .properties
             .jump_table
-            .clone()
+            .as_ref()
+            .map(|table| table.entries.clone())
             .ok_or("a dispatch without its table")?;
-        // Source and selected graphs stay independently mutable. The table is numbered by the
-        // order of its block once the function is complete (`number_jump_tables`); its block
-        // stands for it until then.
-        self.cx.block_properties_mut(block).jump_table = Some(entries);
+        // Source and selected graphs stay independently mutable. The address names the table by
+        // its key; the number it is written with is found from the block order when printing.
+        self.cx.block_properties_mut(block).jump_table = Some(crate::mir::JumpTable {
+            key: block.index(),
+            entries,
+        });
         let address = ConstantAddress {
             offset: 0,
             relocation: Relocation::RipRel,
@@ -106,44 +109,5 @@ impl Selector<'_> {
             }
         }
         Ok(())
-    }
-
-    /// Number the jump tables in the order of their blocks, and the addresses that refer to them.
-    pub(super) fn number_jump_tables(&mut self) {
-        let blocks = self.function.blocks(self.cx).to_vec();
-        let numbering: std::collections::HashMap<usize, usize> = blocks
-            .iter()
-            .filter(|&&b| self.cx.block(b).properties.jump_table.is_some())
-            .enumerate()
-            .map(|(number, b)| (b.index(), number))
-            .collect();
-        if numbering.is_empty() {
-            return;
-        }
-        for block in blocks {
-            for operation in self.cx.block(block).operations().to_vec() {
-                let Some(properties) = self
-                    .cx
-                    .properties_mut::<crate::mir::OperationProperties>(operation)
-                else {
-                    continue;
-                };
-                for value in &mut properties.machine {
-                    let constant = match value {
-                        PropValue::Mem(address) => address.address.as_mut(),
-                        PropValue::Address(constant) => Some(constant),
-                        _ => None,
-                    };
-                    if let Some(ConstantAddress {
-                        target: AddressTarget::JumpTable(table),
-                        ..
-                    }) = constant
-                        && let Some(&number) = numbering.get(table)
-                    {
-                        *table = number;
-                    }
-                }
-            }
-        }
     }
 }

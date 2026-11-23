@@ -242,6 +242,28 @@ impl Default for OperationProperties {
         Self::new(generic::Plain)
     }
 }
+/// A block's jump table. Python refers to a table by the object itself; here an address names it
+/// by `key`, which stays with the table when blocks are reordered, removed or the table moves to
+/// another block. The number a table prints and is emitted with is its position among the
+/// function's tables in block order (`jump_table_number`), as in Python's `jump_tables()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JumpTable {
+    /// Unique among the tables of the function.
+    pub key: usize,
+    /// For each table position the number of the block's outgoing edge it takes.
+    pub entries: Vec<usize>,
+}
+
+/// The position of the table `key` among the tables of the blocks of `region`, in block order.
+pub fn jump_table_number(context: &Context, region: ir::RegionId, key: usize) -> Option<usize> {
+    context
+        .region(region)
+        .blocks()
+        .iter()
+        .filter_map(|&block| context.block(block).properties.jump_table.as_ref())
+        .position(|table| table.key == key)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockProperties {
     pub alignment: u32,
@@ -251,9 +273,8 @@ pub struct BlockProperties {
     pub no_edge_hoist: bool,
     /// The label an indirect branch lands on this block for.
     pub block_address: Option<String>,
-    /// The jump table the block's dispatch (`g.jump_table`) indexes: for each table position the
-    /// number of the block's outgoing edge it takes.
-    pub jump_table: Option<Vec<usize>>,
+    /// The jump table the block's dispatch (`g.jump_table`) indexes.
+    pub jump_table: Option<JumpTable>,
 }
 impl Default for BlockProperties {
     fn default() -> Self {

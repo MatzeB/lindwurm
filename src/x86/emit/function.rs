@@ -131,7 +131,8 @@ struct Emitter<'a> {
     function_number: usize,
     function_name: &'a str,
     /// The number of jump tables the blocks own.
-    jump_tables: usize,
+    /// The keys of the jump tables, in the order of their blocks.
+    jump_tables: Vec<usize>,
     cfi: Option<CfiRows>,
     lsda: Option<LsdaPlan>,
     call_sites: Vec<CallSite>,
@@ -801,12 +802,13 @@ impl<'a> Emitter<'a> {
                             if address.relocation != Relocation::RipRel {
                                 return Err("a jump table without a RIP-relative reference".into());
                             }
-                            // Selection numbered the tables by the order of their blocks, which
-                            // the numbers keep (the data below is written in that order).
-                            if *table >= self.jump_tables {
+                            // The table's number is its position in block order, the order the
+                            // data below is written in.
+                            let Some(number) = self.jump_tables.iter().position(|key| key == table)
+                            else {
                                 return Err("a reference to a jump table no block owns".into());
-                            }
-                            result = self.jump_table_label(*table);
+                            };
+                            result = self.jump_table_label(number);
                         }
                         AddressTarget::Symbol(symbol) => result = self.symbol_name(symbol),
                         _ => unreachable!(),
@@ -1594,7 +1596,10 @@ pub fn emit_function_text(
         rtlib_use_got: policy.rtlib_use_got,
         function_number: number,
         function_name: name,
-        jump_tables: tables.len(),
+        jump_tables: tables
+            .iter()
+            .map(|&b| cx.block(b).properties.jump_table.as_ref().unwrap().key)
+            .collect(),
         cfi,
         lsda,
         call_sites: Vec::new(),
@@ -1677,7 +1682,14 @@ pub fn emit_function_text(
             let label = emitter.jump_table_label(i);
             emitter.out.push_str(&format!(".p2align\t2\n{label}:\n"));
             let outs = cx.block(dispatch).outgoing();
-            for &slot in cx.block(dispatch).properties.jump_table.as_ref().unwrap() {
+            for &slot in &cx
+                .block(dispatch)
+                .properties
+                .jump_table
+                .as_ref()
+                .unwrap()
+                .entries
+            {
                 let target = emitter.block_label(cx.edge(outs[slot]).dest)?;
                 emitter
                     .out

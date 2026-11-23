@@ -32,7 +32,7 @@ struct FunctionState {
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
     calls: Vec<OperationId>,
-    jump_tables: Vec<(String, Vec<usize>, Token)>,
+    jump_tables: Vec<(String, super::JumpTable, Token)>,
 }
 struct Parser<'a> {
     input: &'a str,
@@ -235,7 +235,14 @@ impl<'a> Parser<'a> {
             while self.eat(',') {
                 entries.push(self.u64()? as usize);
             }
-            s.jump_tables.push((name, entries, token));
+            s.jump_tables.push((
+                name,
+                super::JumpTable {
+                    key: index as usize,
+                    entries,
+                },
+                token,
+            ));
             self.end_line()?;
             self.skip_lines();
         }

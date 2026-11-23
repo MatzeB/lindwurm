@@ -495,7 +495,10 @@ fn jump_table<X>(
         }
     }
     let index = cast(cx, block, index, 64)?;
-    cx.context.block_properties_mut(block).jump_table = Some(slots);
+    cx.context.block_properties_mut(block).jump_table = Some(crate::mir::JumpTable {
+        key: block.index(),
+        entries: slots,
+    });
     make(
         cx,
         block,

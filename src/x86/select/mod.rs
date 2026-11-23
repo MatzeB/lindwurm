@@ -391,7 +391,6 @@ impl<'a> Selector<'a> {
         self.prune_constant_pool();
         self.select_vex()?;
         self.register_frame_slots();
-        self.number_jump_tables();
         self.function.type_infos = self.function_type_infos();
         Ok(self.function)
     }

@@ -188,6 +188,33 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
         }
     }
 }
+/// `value` with the key of the jump table it refers to replaced by the table's number, if it
+/// refers to one that a block of `region` owns.
+fn numbered_jump_table(
+    context: &Context,
+    region: Option<crate::ir::RegionId>,
+    value: &crate::x86::operands::PropValue,
+) -> Option<crate::x86::operands::PropValue> {
+    use crate::x86::operands::{AddressTarget, PropValue};
+    let constant = match value {
+        PropValue::Mem(address) => address.address.as_ref(),
+        PropValue::Address(constant) => Some(constant),
+        _ => None,
+    }?;
+    let AddressTarget::JumpTable(key) = constant.target else {
+        return None;
+    };
+    let number = super::jump_table_number(context, region?, key)?;
+    let mut numbered = value.clone();
+    match &mut numbered {
+        PropValue::Mem(address) => {
+            address.address.as_mut().unwrap().target = AddressTarget::JumpTable(number)
+        }
+        PropValue::Address(constant) => constant.target = AddressTarget::JumpTable(number),
+        _ => unreachable!(),
+    }
+    Some(numbered)
+}
 /// The `[...]` entries of an operation, as Python's generic printer writes them.
 fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
     use generic::{GenericProps, SPECIAL_CALLS};
@@ -195,11 +222,16 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     let Some(generic_op) = GenericOp::from_id(op.name) else {
         if super::x86_instructions::instruction_of(context, op.name).is_some() {
             // A trap with nothing folded prints no entry.
+            // A jump table is written with its number in block order, not its key.
+            let region = op.block.map(|block| context.block(block).parent);
             return p
                 .machine
                 .iter()
                 .filter(|v| !matches!(v, crate::x86::operands::PropValue::TrapSlots(slots) if slots.is_empty()))
-                .map(format_machine_value)
+                .map(|value| match numbered_jump_table(context, region, value) {
+                    Some(numbered) => format_machine_value(&numbered),
+                    None => format_machine_value(value),
+                })
                 .collect();
         }
         // x86 preparation operations: no attributes, or keyed ones in key order.
@@ -574,14 +606,14 @@ pub fn print_function_with_notes(
         .collect();
     if !tables.is_empty() {
         out.push_str("  jump_tables {\n");
-        for (index, (block, entries)) in tables.iter().enumerate() {
+        for (index, (block, table)) in tables.iter().enumerate() {
             write!(
                 out,
                 "    {index}: ^{}",
                 quote_block_name(&context.block(*block).label)
             )
             .unwrap();
-            for slot in *entries {
+            for slot in &table.entries {
                 write!(out, ", {slot}").unwrap();
             }
             out.push('\n');
