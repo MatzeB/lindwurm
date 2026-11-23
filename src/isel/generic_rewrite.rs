@@ -1001,6 +1001,125 @@ pub fn rule_fold_constant_select() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| fold_constant_select(cx, op)).on_operations(&[GenericOp::Select])
 }
 
+/// `value` as an integer of the index width: sign extended, or truncated, where it differs.
+fn relative_index(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, index_bits: u32) -> ValueId {
+    let LlvmType::Integer(bits) = cx.value_type(value) else {
+        panic!("a relative-load index is an integer");
+    };
+    if bits == index_bits {
+        return value;
+    }
+    let op = if bits < index_bits {
+        GenericOp::Sext
+    } else {
+        GenericOp::Trunc
+    };
+    emit(
+        cx,
+        anchor,
+        op,
+        &[value],
+        &LlvmType::Integer(index_bits),
+        0,
+        None,
+    )
+}
+
+/// Expand `llvm.load.relative.iN(base, offset)` before scalar legalization: the signed `i32`
+/// displacement at `base + offset` is relative to `base`, not to its own address. The replacement
+/// load inherits the call's state dependencies.
+fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
+    if cx.context.opcode(call) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let Some(record) = matchers::builtin_record(cx.context, call) else {
+        return false;
+    };
+    let target = record.callee_name.clone();
+    if !target.starts_with("llvm.load.relative.") {
+        return false;
+    }
+    let Some(view) = matchers::call_view(cx.context, call) else {
+        return false;
+    };
+    let Type::Llvm(text) = view.function_type else {
+        return false;
+    };
+    let LlvmType::Function {
+        result, variadic, ..
+    } = LlvmType::from_mir_text(text)
+    else {
+        return false;
+    };
+    let bundles = !view.bundles.is_empty();
+    let arguments = cx.call_arguments(call);
+    let offset_type = arguments.get(1).map(|&offset| cx.value_type(offset));
+    let pointer_type = LlvmType::Pointer { address_space: 0 };
+    let Some(LlvmType::Integer(offset_bits)) = offset_type else {
+        panic!("Invalid relative-load intrinsic {target}");
+    };
+    if arguments.len() != 2
+        || cx.value_type(arguments[0]) != pointer_type
+        || *result != pointer_type
+        || target != format!("llvm.load.relative.i{offset_bits}")
+        || variadic
+        || bundles
+    {
+        panic!("Invalid relative-load intrinsic {target}");
+    }
+    let (base, offset) = (arguments[0], arguments[1]);
+    let index_bits = cx.layout.index_size_bits(0).unwrap_or(64) as u32;
+    let displacement_address = {
+        let offset = relative_index(cx, call, offset, index_bits);
+        emit(
+            cx,
+            call,
+            GenericOp::PtrAdd,
+            &[base, offset],
+            &pointer_type,
+            0,
+            None,
+        )
+    };
+    let state = crate::mir::state::input_state(cx.context, call);
+    let load = cx
+        .build(GenericOp::Load)
+        .before(call)
+        .fresh()
+        .ty(&LlvmType::Integer(32))
+        .operand(displacement_address)
+        .state(state)
+        .fields(Fields::new().align(4))
+        .emit()
+        .expect("a well-formed load");
+    let displacement = relative_index(cx, call, cx.result(load), index_bits);
+    let relative = emit(
+        cx,
+        call,
+        GenericOp::PtrAdd,
+        &[base, displacement],
+        &pointer_type,
+        0,
+        None,
+    );
+    let new_state = crate::mir::state::state_result(cx.context, load);
+    for old in cx.context.operation(call).results().to_vec() {
+        let replacement = if matches!(cx.context.value(old).ty, Type::State) {
+            new_state
+        } else {
+            relative
+        };
+        cx.context.replace_uses_with(old, Some(replacement));
+    }
+    cx.context.invalidate_operation(call);
+    true
+}
+
+pub fn rule_relative_load() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| rewrite_relative_load(cx, op))
+        .on_callee_prefixes(&["llvm.load.relative."])
+}
+
 /// Normalize scalar bswap intrinsics to the generic width-preserving op.
 fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
     if cx.context.opcode(call) != GenericOp::BuiltinCall.id() {

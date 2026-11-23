@@ -23,7 +23,7 @@ use crate::isel::generic_rewrite::{
     rule_fold_masked_extension, rule_fold_negation, rule_fold_shifted_mask_scale, rule_freeze,
     rule_gep, rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply,
     rule_narrow_extended_comparison, rule_narrow_loaded_bits, rule_narrow_masked_shift,
-    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset,
+    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset, rule_relative_load,
     rule_sign_extend_in_register, rule_split_multiply,
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
@@ -1940,6 +1940,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_combine_constant_adds(),
         rule_distribute_multiply(),
         rule_split_multiply(),
+        rule_relative_load(),
         rule_bswap(),
         crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),

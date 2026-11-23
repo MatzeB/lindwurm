@@ -66,3 +66,8 @@ fn vector_float_lanes_may_be_bit_words_or_values() {
         "x86_select_vector_float_lanes.mi",
     );
 }
+
+#[test]
+fn llvm_load_relative_is_expanded_to_a_stateful_load_and_pointer_adds() {
+    golden("x86_select_load_relative.ll", "x86_select_load_relative.mi");
+}
