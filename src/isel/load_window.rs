@@ -7,88 +7,16 @@
 //! unchanged across every intervening explicit state effect. Its byte range is covered by the
 //! original reads; some bytes are reread. The replacement's state joins the original vector
 //! read, retaining subsequent write ordering.
-use super::memory_address::{MemoryAddress, address_difference, disjoint_ranges, memory_address};
+use super::memory_disambiguate::{
+    address_difference, load_unchanged_at, memory_address, store_size, unordered_load,
+};
 use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
-use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
+use crate::ir::OperationId;
 use crate::mir::generic::{Fields, GenericProps};
-use crate::mir::state::{input_state, join_states, optional_input_state, state_result};
+use crate::mir::state::{join_states, optional_input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
-use std::collections::HashSet;
-
-/// A load that may go when its value is unread: neither volatile nor atomic.
-fn unordered_load<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
-    cx.context.opcode(operation) == GenericOp::Load.id()
-        && matches!(
-            matchers::generic(cx.context, operation),
-            GenericProps::Load(load) if !load.volatile && load.ordering.is_none()
-        )
-}
-
-fn store_size<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
-    cx.layout.store_size(&ty.to_llvm()?).ok()
-}
-
-/// All state paths back to `before` have only reads or disjoint stores.
-fn unchanged<X>(
-    cx: &RewriteContext<'_, X>,
-    address: &MemoryAddress,
-    size: u64,
-    before: ValueId,
-    after: ValueId,
-    block: Option<BlockId>,
-) -> bool {
-    let mut pending = vec![after];
-    let mut seen = HashSet::new();
-    while let Some(state) = pending.pop() {
-        if state == before || !seen.insert(state) {
-            continue;
-        }
-        let ValueProducer::Operation(owner) = cx.context.value(state).owner else {
-            return false;
-        };
-        if seen.len() > 64 || cx.context.operation(owner).block != block {
-            return false;
-        }
-        if cx.context.opcode(owner) == GenericOp::StateJoin.id() {
-            for &operand in cx.context.operation(owner).operands() {
-                pending.push(matchers::operand_value(cx.context, operand));
-            }
-            continue;
-        }
-        if unordered_load(cx, owner) {
-            let Some(previous) = optional_input_state(cx.context, owner) else {
-                return false;
-            };
-            pending.push(previous);
-            continue;
-        }
-        if cx.context.opcode(owner) != GenericOp::Store.id() {
-            return false;
-        }
-        let GenericProps::Store(record) = matchers::generic(cx.context, owner) else {
-            return false;
-        };
-        if record.volatile || record.ordering.is_some() {
-            return false;
-        }
-        let inputs = matchers::data_inputs(cx.context, owner);
-        let (value, pointer) = (inputs[0], inputs[1]);
-        let written = memory_address(cx, pointer);
-        let Some(written_size) = store_size(cx, &cx.value_type(value)) else {
-            return false;
-        };
-        let Some(written) = written else {
-            return false;
-        };
-        if !disjoint_ranges(cx, address, size, &written, written_size) {
-            return false;
-        }
-        pending.push(input_state(cx.context, owner));
-    }
-    true
-}
 
 /// Replace an exclusively used shift plus loaded lane-zero insertion.
 pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) -> bool {
@@ -141,10 +69,7 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
     {
         return false;
     }
-    let (Some(before), Some(after)) = (
-        optional_input_state(cx.context, scalar_load),
-        optional_input_state(cx.context, packed_load),
-    ) else {
+    let Some(after) = optional_input_state(cx.context, packed_load) else {
         return false;
     };
     let pointer = matchers::data_inputs(cx.context, scalar_load)[0];
@@ -155,7 +80,7 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
         return false;
     };
     if address_difference(cx, &first, &second) != Some(BigInt::from(size))
-        || !unchanged(cx, &first, size, before, after, block)
+        || !load_unchanged_at(cx, scalar_load, after)
     {
         return false;
     }

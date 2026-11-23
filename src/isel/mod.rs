@@ -24,7 +24,7 @@ pub mod lower_switch;
 pub mod magic_division;
 pub mod masked_memory;
 pub mod memcmp;
-pub mod memory_address;
+pub mod memory_disambiguate;
 pub mod mir_bounds;
 pub mod negation;
 pub mod partial_libcalls;

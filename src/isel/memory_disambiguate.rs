@@ -1,17 +1,27 @@
-//! Bounded byte-address comparisons in unscheduled generic MIR (Python's
-//! `isel/memory_address.py`).
+//! Bounded byte-address and read-preservation queries in unscheduled generic MIR (Python's
+//! `isel/memory_disambiguate.py`).
 //!
 //! An address is one pointer base plus same-width affine integer terms and a modular
 //! displacement. Only PtrAdd, Add/Sub, constant Mul/Shl and constants are opened; other values
 //! remain opaque identity terms. Distinct copies of one global share a base. No object bounds,
 //! noalias attributes or LLVM provenance are inferred. Narrow pointer-index arithmetic stays
 //! opaque.
+//!
+//! `load_unchanged_at` proves that an ordinary load's byte range retains its contents at another
+//! explicit state. Every required path must reach its original input through ordinary reads or
+//! proven-disjoint ordinary stores in one block. Unknown effects, synchronization and the work
+//! budget reject the query. This proves contents only: consumers must separately preserve
+//! outgoing observations and check dependency cycles when contracting or moving memory
+//! operations.
 use super::rewrite::{RewriteContext, matchers};
-use crate::ir::ValueId;
+use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::mir::generic::GenericProps;
+use crate::mir::state::{input_state, optional_input_state};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 
 pub struct MemoryAddress {
     pub base: ValueId,
@@ -136,4 +146,104 @@ pub fn disjoint_ranges<X>(
         BigInt::from(first_size) <= distance
             && distance <= (BigInt::from(1) << first.bits) - second_size
     })
+}
+
+/// A load that may go when its value is unread: neither volatile nor atomic (Python's
+/// `unordered_load`).
+pub fn unordered_load<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
+    cx.context.opcode(operation) == GenericOp::Load.id()
+        && matches!(
+            matchers::generic(cx.context, operation),
+            GenericProps::Load(load) if !load.volatile && load.ordering.is_none()
+        )
+}
+
+/// The bytes a value of the type occupies in memory, where the layout knows.
+pub fn store_size<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
+    cx.layout.store_size(&ty.to_llvm()?).ok()
+}
+
+const STATE_WORK_LIMIT: i64 = 64;
+
+/// Whether an ordinary load would read the same bytes at `after`.
+///
+/// Follow at most a fixed budget of state references, including duplicate join edges. Every
+/// required path must reach the load's original input. This is a side-effect-free query; it
+/// does not authorize rewiring the load's outputs.
+pub fn load_unchanged_at<X>(cx: &RewriteContext<'_, X>, load: OperationId, after: ValueId) -> bool {
+    if !unordered_load(cx, load) {
+        return false;
+    }
+    let Some(before) = optional_input_state(cx.context, load) else {
+        return false;
+    };
+    if before == after {
+        return true;
+    }
+    let Some(address) = memory_address(cx, matchers::data_inputs(cx.context, load)[0]) else {
+        return false;
+    };
+    let Some(size) = store_size(cx, &cx.value_type(cx.result(load))) else {
+        return false;
+    };
+    let block = cx.context.operation(load).block;
+    let mut pending = vec![after];
+    let mut seen = HashSet::new();
+    let mut remaining = STATE_WORK_LIMIT;
+    while !pending.is_empty() {
+        remaining -= 1;
+        if remaining < 0 {
+            return false;
+        }
+        let state = pending.pop().expect("a pending state");
+        if state == before || !seen.insert(state) {
+            continue;
+        }
+        let ValueProducer::Operation(owner) = cx.context.value(state).owner else {
+            return false;
+        };
+        if cx.context.operation(owner).block != block {
+            return false;
+        }
+        if cx.context.opcode(owner) == GenericOp::StateJoin.id() {
+            let operands = cx.context.operation(owner).operands();
+            if (pending.len() + operands.len()) as i64 > remaining {
+                return false;
+            }
+            for &operand in operands {
+                pending.push(matchers::operand_value(cx.context, operand));
+            }
+            continue;
+        }
+        if unordered_load(cx, owner) {
+            let Some(previous) = optional_input_state(cx.context, owner) else {
+                return false;
+            };
+            pending.push(previous);
+            continue;
+        }
+        if cx.context.opcode(owner) != GenericOp::Store.id() {
+            return false;
+        }
+        let GenericProps::Store(record) = matchers::generic(cx.context, owner) else {
+            return false;
+        };
+        if record.volatile || record.ordering.is_some() {
+            return false;
+        }
+        let inputs = matchers::data_inputs(cx.context, owner);
+        let (value, pointer) = (inputs[0], inputs[1]);
+        let written = memory_address(cx, pointer);
+        let Some(written_size) = store_size(cx, &cx.value_type(value)) else {
+            return false;
+        };
+        let Some(written) = written else {
+            return false;
+        };
+        if !disjoint_ranges(cx, &address, size, &written, written_size) {
+            return false;
+        }
+        pending.push(input_state(cx.context, owner));
+    }
+    true
 }
