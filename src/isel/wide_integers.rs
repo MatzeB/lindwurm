@@ -1140,6 +1140,10 @@ pub fn lower_wide_integers<X>(
         }
     }
     remove_unread(cx, &existing);
+    // Limbs nothing reads leave their loads unread: the lanes of a vector cast to a wide integer
+    // that a shift and a truncation take only some of (n-body under full LTO). Unread-load
+    // removal ran before.
+    crate::isel::unread_loads::remove_unread_loads(cx.context, cx.function);
     Ok(true)
 }
 
