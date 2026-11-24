@@ -90,11 +90,86 @@ impl Selector<'_> {
     }
 
     /// `fpext`, `fptrunc`, `sitofp`, `uitofp`, `fptosi` and `fptoui` of scalars.
+    /// `sitofp`/`uitofp` of an `fptosi`/`fptoui` of a float or double, as two packed conversions
+    /// of the low lane in the `sitofp`'s block, or none (Python `_isel_fp_round_trip`).
+    ///
+    /// The value stays in its XMM register instead of going to a GPR and back, which costs
+    /// latency, and the packed forms write the whole register, so they have no false dependency
+    /// either. The other lanes convert whatever the register holds, unread. LLVM's
+    /// `lowerFPToIntToFP()` does the same, without asking whether the integer has other readers,
+    /// which keep their own scalar conversion.
+    fn fp_round_trip(&mut self, instruction: OperationId) -> Result<Option<ValueId>> {
+        use crate::x86::features::{FeatureAVX512, FeatureDQI, FeatureVLX};
+        let integer = matchers::data_inputs(self.cx, instruction)[0];
+        if !matchers::matches(self.cx, integer, &[GenericOp::Fptosi, GenericOp::Fptoui]) {
+            return Ok(None);
+        }
+        let to_integer = matchers::defining_op(self.cx, integer).expect("a conversion");
+        let source = matchers::data_inputs(self.cx, to_integer)[0];
+        let float_bits = |ty: &LlvmType| match ty {
+            LlvmType::Float => Some(32u32),
+            LlvmType::Double => Some(64),
+            _ => None,
+        };
+        let (Some(source_bits), Some(dest_bits)) = (
+            float_bits(&matchers::value_type(self.cx, source)),
+            float_bits(&matchers::value_type(
+                self.cx,
+                matchers::result_value(self.cx, instruction),
+            )),
+        ) else {
+            return Ok(None);
+        };
+        let LlvmType::Integer(bits @ (32 | 64)) = matchers::value_type(self.cx, integer) else {
+            return Ok(None);
+        };
+        let signed_to = self.cx.opcode(to_integer) == GenericOp::Fptosi.id();
+        let signed_from = self.cx.opcode(instruction) == GenericOp::Sitofp.id()
+            || matches!(matchers::generic(self.cx, instruction),
+                crate::mir::GenericProps::Cast(c) if c.flags.0 & 16 != 0);
+        let features = &self.policy.features;
+        if !(features.contains(FeatureAVX512)
+            && features.contains(FeatureDQI)
+            && features.contains(FeatureVLX))
+            && (bits != 32 || !signed_to || !signed_from)
+        {
+            return Ok(None);
+        }
+        let to_op = match (source_bits, bits, signed_to) {
+            (32, 32, true) => CVTTPS2DQrr,
+            (64, 32, true) => CVTTPD2DQrr,
+            (32, 64, true) => VCVTTPS2QQZ128rr,
+            (64, 64, true) => VCVTTPD2QQZ128rr,
+            (32, 32, false) => VCVTTPS2UDQZ128rr,
+            (64, 32, false) => VCVTTPD2UDQZ128rr,
+            (32, 64, false) => VCVTTPS2UQQZ128rr,
+            _ => VCVTTPD2UQQZ128rr,
+        };
+        let from_op = match (dest_bits, bits, signed_from) {
+            (32, 32, true) => CVTDQ2PSrr,
+            (64, 32, true) => CVTDQ2PDrr,
+            (32, 64, true) => VCVTQQ2PSZ128rr,
+            (64, 64, true) => VCVTQQ2PDZ128rr,
+            (32, 32, false) => VCVTUDQ2PSZ128rr,
+            (64, 32, false) => VCVTUDQ2PDZ128rr,
+            (32, 64, false) => VCVTUQQ2PSZ128rr,
+            _ => VCVTUQQ2PDZ128rr,
+        };
+        let block = self.parent(instruction);
+        let lanes = self.register_move(block, to_op, source)?;
+        Ok(Some(self.register_move(block, from_op, lanes)?))
+    }
+
     pub(super) fn select_fp_conversion(
         &mut self,
         instruction: OperationId,
         op: GenericOp,
     ) -> Result<Selected> {
+        if matches!(op, GenericOp::Sitofp | GenericOp::Uitofp)
+            && let Some(result) = self.fp_round_trip(instruction)?
+        {
+            return Ok(Selected::Value(result));
+        }
         let source = matchers::data_inputs(self.cx, instruction)[0];
         let result = matchers::result_value(self.cx, instruction);
         let (source_type, dest_type) = (
