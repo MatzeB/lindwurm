@@ -206,7 +206,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "no-call-exchange",
                     "join-vote",
                     "join-drops-slot",
-                    "join-slot-reach",
+                    "join-slot-whole-chain",
                     "join-memory-home",
                 ]
                 .contains(&name.as_str())

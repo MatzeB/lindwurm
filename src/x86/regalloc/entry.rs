@@ -2037,7 +2037,7 @@ fn slot_needed_after(
     if need == 0.0 {
         return (0.0, 0.0);
     }
-    if ctx.experiments.iter().any(|e| e == "join-slot-reach") {
+    if !ctx.experiments.iter().any(|e| e == "join-slot-whole-chain") {
         chain = reaching_priced_edges(&chain, &demoted, &feeders);
     }
     let mut downstream = 0.0;
