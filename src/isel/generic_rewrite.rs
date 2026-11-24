@@ -43,6 +43,8 @@ pub struct GenericExtra {
     /// The largest access, in bytes, that may combine narrower ones, also where unaligned
     /// (`combined_halves`). Zero: none.
     pub combine_access_bytes: u32,
+    /// Whether a rule removed an insert, whose scalar may be a load nothing reads any more.
+    pub removed_inserts: bool,
 }
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
@@ -1383,6 +1385,103 @@ pub fn rule_bswap() -> RewriteRule<GenericExtra> {
 pub fn rule_load_window() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::load_window::rewrite_load_window(cx, op))
         .on_operations(&[GenericOp::InsertElement, GenericOp::ShuffleVector])
+}
+
+/// A shuffle whose mask reads no lane that an `insertelement` at a constant index sets reads the
+/// insert's vector instead, through a chain of such inserts. The insert stays for its other
+/// readers and goes once it has none, but the shuffle does not read the middle of a chain of
+/// inserts that stays. Both operands the same value change together, so that the shuffle keeps
+/// one source; an operand no lane reads stays as it is.
+fn skip_unread_inserts(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
+    let operands = cx.context.operation(shuffle).operands().to_vec();
+    let value_of = |cx: &RewriteContext<'_, GenericExtra>, position: usize| {
+        matchers::operand_value(cx.context, operands[position])
+    };
+    // An undefined mask is no constant.
+    if !matchers::matches(cx.context, value_of(cx, 2), &[GenericOp::Constant]) {
+        return false;
+    }
+    let (first, second) = (value_of(cx, 0), value_of(cx, 1));
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        ..
+    } = cx.value_type(first)
+    else {
+        return false;
+    };
+    let Some(mask) = matchers::vector_mask(cx.context, cx.result(shuffle)) else {
+        return false;
+    };
+    let lanes = count as usize;
+    let mut reads: [HashSet<usize>; 2] = [HashSet::new(), HashSet::new()];
+    for lane in mask.into_iter().flatten() {
+        reads[lane / lanes].insert(lane % lanes);
+    }
+    let groups: Vec<(Vec<usize>, HashSet<usize>)> = if first == second {
+        vec![(vec![0, 1], reads[0].union(&reads[1]).copied().collect())]
+    } else {
+        let [low, high] = reads;
+        vec![(vec![0], low), (vec![1], high)]
+    };
+    let mut changed = false;
+    for (positions, read) in groups {
+        let value = value_of(cx, positions[0]);
+        if read.is_empty() {
+            continue;
+        }
+        let mut source = value;
+        while matchers::matches(cx.context, source, &[GenericOp::InsertElement]) {
+            let lane = matchers::int_constant(cx.context, cx.input(source, 2))
+                .and_then(|lane| usize::try_from(lane).ok());
+            match lane {
+                Some(lane) if lane < lanes && !read.contains(&lane) => {}
+                _ => break,
+            }
+            source = cx.input(source, 0);
+        }
+        if source == value {
+            continue;
+        }
+        // An insert that stays for other readers keeps a chain of inserts whole: reading its
+        // middle would build the chain in two parts.
+        let kept = cx.context.value(value).uses().iter().any(|&use_| {
+            cx.context.operand(use_).owner != crate::ir::OperandOwner::Operation(shuffle)
+        });
+        if kept && matchers::matches(cx.context, source, &[GenericOp::InsertElement]) {
+            continue;
+        }
+        for position in positions {
+            cx.context.set_operand(operands[position], Some(source));
+        }
+        cx.extra.removed_inserts |= remove_dead_inserts(cx, value);
+        changed = true;
+    }
+    changed
+}
+
+/// Remove the chain of inserts that made `value` as far as nothing reads it any more; return
+/// whether one went.
+fn remove_dead_inserts(cx: Cx<'_, '_>, mut value: ValueId) -> bool {
+    let mut removed = false;
+    while matchers::matches(cx.context, value, &[GenericOp::InsertElement]) {
+        if !cx.context.value(value).uses().is_empty() {
+            break;
+        }
+        let operation = matchers::defining_op(cx.context, value).expect("an insert");
+        value = cx.input(value, 0);
+        cx.context.invalidate_operation(operation);
+        removed = true;
+    }
+    removed
+}
+
+/// Python's `R_SKIP_UNREAD_INSERTS` (combinespec: combine.demanded-elts.shuffle-mask with
+/// combine.demanded-elts.insert). Unlike InstCombine this also skips an insert with other
+/// readers: the shuffle's operand changes, not the insert.
+pub fn rule_skip_unread_inserts() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| skip_unread_inserts(cx, op))
+        .on_operations(&[GenericOp::ShuffleVector])
 }
 
 /// Python's `R_STORED_LOAD`.

@@ -1947,6 +1947,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_bswap(),
         crate::isel::generic_rewrite::rule_integer_slices(),
         crate::isel::generic_rewrite::rule_load_window(),
+        crate::isel::generic_rewrite::rule_skip_unread_inserts(),
         crate::isel::generic_rewrite::rule_stored_load(),
         crate::isel::generic_rewrite::rule_store_value_type(),
         crate::isel::generic_rewrite::rule_combine_halves(),
@@ -2136,6 +2137,10 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     let mut changed = crate::isel::block_arguments::merge_offset_arguments(&mut cx);
     changed |= crate::isel::block_arguments::merge_congruent_arguments(&mut cx);
     changed |= apply_rewrites(&x86_rewrites(&policy), &mut cx, true)?;
+    if cx.extra.removed_inserts {
+        // The scalars of removed inserts, loaded and read by nothing else.
+        crate::isel::unread_loads::remove_unread_loads(cx.context, cx.function);
+    }
     changed |= crate::isel::address_arguments::factor_address_arguments(&mut cx);
     changed |= crate::isel::block_arguments::scale_vector_inductions(&mut cx);
     changed |= crate::isel::byte_combine::combine_byte_accesses(&mut cx, 8);
