@@ -615,8 +615,13 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         } else {
             original.clone()
         };
-        let base = self.convert_inner(base, byte_type.clone(), at)?;
-        at = self.operands(at, &[base, offset])?;
+        let converted = self.convert_inner(base, byte_type.clone(), at)?;
+        // Python's `_binop` hoists once, out of the loops around the place it was asked
+        // for; the block it arrives in may lie in further loops.
+        if converted != base {
+            at = self.operands(at, &[converted, offset])?;
+        }
+        let base = converted;
         let scanned = if self.exact {
             None
         } else {
