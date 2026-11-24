@@ -229,6 +229,7 @@ removed, and by the checks in the last column.
 
 | Pass | Needs | Leaves | Enforced |
 |---|---|---|---|
+| `detach_debug_records` (LLVM IR) | an LLVM function | no debug records or `llvm.dbg.*` calls; the subprogram and their variables kept for the transfer | runs first, so no pass sees records as uses (doc/debug_info.md) |
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
 | `x86_rewrite_libcalls` | generic MIR from the transfer | scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |

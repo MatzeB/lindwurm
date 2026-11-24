@@ -16,6 +16,7 @@ import cg_test
 import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
 from isel.cse import cse_constants
+from isel.debug_records import detach_debug_records
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -246,7 +247,8 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
         f"after {pass_name(legalize_x86_vectors)}",
     ]
     stages = x86_passes.pipeline_stages()
-    mir_stages = stages[1:]
+    # The stages before the transfer work on LLVM IR.
+    mir_stages = stages[2:]
     assert len(checked) == sum(stage.verified for stage in mir_stages)
 
 
@@ -293,6 +295,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     for index, function in enumerate(module.functions):
         cg_function(ctx, function, index)
     phases = [
+        detach_debug_records,
         x86_strength_reduce,
         llvm2mir,
         x86_rewrite_libcalls,

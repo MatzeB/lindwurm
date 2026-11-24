@@ -499,6 +499,34 @@ one dispatch in `llvm2mir`, and the target read folds into
   and shuffles three registers before its first dispatch, where llc does
   one `lea`.
 
+## Debug information: what is left
+
+Milestone 1 (unit, types, subprograms, parameters, globals) is done;
+doc/debug_info.md has the design and the later milestones with the MIR
+changes they need. Left, in order:
+
+- **Line tables** (milestone 2): `!dbg` locations as an operation property
+  kept through every rewrite, `.loc` at each change, `prologue_end`,
+  `epilogue_begin`, `is_stmt`.
+- **Variable locations** (milestone 3): records back as debug operations
+  that are not uses, through selection and allocation; location lists,
+  `DW_AT_frame_base` and `DW_OP_fbreg`, entry values; local variables.
+- **Lexical blocks, inlined subroutines and abstract subprograms**
+  (milestone 4). Until then a type whose scope is a lexical block goes to
+  the enclosing subprogram.
+- **The rest llc writes** (milestone 5): call sites and the callee
+  declarations they name, template parameters, imported entities, labels,
+  `.debug_frame` for functions without unwind tables, `DW_AT_GNU_pubnames`
+  and accelerator tables where llc writes them.
+- **Encodings**: version 5's `DW_FORM_strx1`/`DW_FORM_addrx` with
+  `.debug_str_offsets` and `.debug_addr`, as llc writes them (smaller
+  units, fewer relocations); `DW_FORM_rnglistx`.
+- **Mach-O**: `__DWARF` sections and offsets as differences from section
+  start labels in `X86DebugTarget`.
+- **Rarer types**: `DIStringType`, Fortran arrays with variable bounds
+  (`count: !var`), `DW_TAG_ptr_to_member_type` checks, pointer
+  authentication types, `DW_AT_LLVM_*` attributes.
+
 ## Late combining: flags liveness across blocks
 
 `x86/late_combine.py` turns LEAs whose input and output share a register

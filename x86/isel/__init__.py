@@ -9007,6 +9007,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.attributes = ir_function.attributes
     ctx.function.personality = ir_function.personality
     ctx.function.block_addresses = ir_function.block_addresses
+    ctx.function.debug = ir_function.debug
     if ir_function.has_property(PROFILED):
         ctx.function.add_property(PROFILED)
     ctx.standing = standing_states(graph)

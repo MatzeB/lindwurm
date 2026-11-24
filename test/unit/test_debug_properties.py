@@ -16,13 +16,14 @@ from llvm_parse.parser import parse
 from mir.mioperation import MI_OPERATION, MIOperationName, MIOperationProperties
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
-from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 from x86 import generic_ops as xg
-from x86.print import print_context
 
 
-def test_debug_record_transfer_preserves_kind_and_metadata_operands() -> None:
+def test_debug_records_name_variables_and_transfer_to_no_operation() -> None:
+    """Records must not change code (doc/debug_info.md): the transfer keeps
+    the subprogram and the variables they name on the function, and makes
+    no operation whose operands would count as uses."""
     path = Path(__file__).parents[1] / "llvm_parse" / "debug_records.ll"
     with path.open() as stream:
         module = parse(stream)
@@ -34,38 +35,20 @@ def test_debug_record_transfer_preserves_kind_and_metadata_operands() -> None:
         for i in b.instructions
         if isinstance(i, DbgRecord)
     ]
-    expected = [(r.kind, len(r.operands)) for r in records]
-    assert len(expected) == 6
+    assert len(records) == 6
     function = transfer_to_mir(llvm_function)
-    for _ in range(2):
-        actual = [
-            op for block in function for op in block if op.name is ops.I_DbgRecord
-        ]
-        assert [
-            (op.props(ops.DbgRecordProperties).kind, len(op.operands)) for op in actual
-        ] == expected
-        for operation in actual:
-            assert (
-                operation.props(ops.DbgRecordProperties).kind
-                == operation.props(ops.DbgRecordProperties).kind
-            )
-            assert all(
-                op.value.owner.name is ops.I_MetadataAsValue
-                for op in operation.operands
-            )
-            assert not hasattr(operation.properties, "source")
-            assert not hasattr(operation.properties, "attributes")
-        context = MIVerifyContext()
-        check_function(context, function)
-        assert not context.errors
-        out = StringIO()
-        print_function(print_context(out), function)
-        text = out.getvalue()
-        assert 'g.dbg_record [kind="dbg_value"]' in text
-        (function,) = parse_mir_fragment(StringIO(text))
-        again = StringIO()
-        print_function(print_context(again), function)
-        assert again.getvalue() == text
+    assert not [
+        op
+        for block in function
+        for op in block
+        if op.name in (ops.I_DbgRecord, ops.I_MetadataAsValue)
+    ]
+    assert function.debug is not None
+    assert function.debug.subprogram is module.metadata_nodes[6]
+    assert function.debug.variables == (module.metadata_nodes[1],)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert not context.errors
 
 
 def test_debug_record_builders_require_kind_and_copy_records() -> None:

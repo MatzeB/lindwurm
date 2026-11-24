@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from llvm_ir.constants import Constant
     from llvm_ir.data_layout import DataLayout
     from llvm_ir.function import Function
+    from llvm_ir.metadata import MDNode
 
     from .exceptions import FunctionExceptions, LandingPadActions
     from .jump_table import MIJumpTable
@@ -257,6 +258,16 @@ def set_block_alignment(block: Block, alignment: int) -> None:
     properties.alignment = alignment
 
 
+@dataclass(slots=True, eq=False)
+class FunctionDebug:
+    """What debug information says about a function: its `DISubprogram`
+    and the `DILocalVariable`s its records name, in first-use order. The
+    nodes are in the module's data."""
+
+    subprogram: MDNode
+    variables: tuple[MDNode, ...] = ()
+
+
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
@@ -303,6 +314,10 @@ class MIFunction(Region):
     # indirect branch lands in (MIBlockProperties.block_address), or at the
     # end of the function when no branch can land there any more.
     block_addresses: tuple[str, ...] = field(init=False, default=(), repr=False)
+    # The function's DISubprogram and the variables its debug records name,
+    # which the transfer keeps before the definition is stripped
+    # (doc/debug_info.md); None without debug information.
+    debug: FunctionDebug | None = field(init=False, default=None, repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

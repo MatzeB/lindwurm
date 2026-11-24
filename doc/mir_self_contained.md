@@ -157,9 +157,11 @@ Metadata interpreted by a pass is represented explicitly:
   available. Actual edge probabilities belong to the block's
   `MIBlockProperties`.
 
-Debug record names use `DbgRecordProperties`; their metadata arguments are
-SSA operands. Metadata payloads remain opaque, and their MIR placeholders
-preserve the existing behavior until debug information is emitted.
+Debug records do not become operations: the pipeline's first stage takes
+the function's subprogram and the variables its records name off the LLVM
+function, the transfer puts them on `MIFunction.debug`, and the data block
+holds the debug metadata they and `!llvm.dbg.cu` reach (doc/debug_info.md).
+`g.dbg_record`, with `DbgRecordProperties`, stays an opcode of MIR text.
 
 ## Enforcement and validation
 

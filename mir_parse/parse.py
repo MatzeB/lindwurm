@@ -18,6 +18,7 @@ from ir.ir import (
 )
 from isel import generic_ext_ops, generic_ops
 from isel.generic_symbols import UNQUALIFIED_SYMBOLS
+from llvm_ir.metadata import MDNode
 from mir.exceptions import (
     ClauseKind,
     FunctionExceptions,
@@ -27,6 +28,7 @@ from mir.exceptions import (
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
+    FunctionDebug,
     MIFunction,
     register_stack_object,
     set_block_address,
@@ -59,6 +61,7 @@ from .scan import (
     DOLLAR,
     EOS,
     EQUAL,
+    EXCLAIM,
     GREATER,
     LBRACE,
     LBRACKET,
@@ -625,6 +628,14 @@ class Parser:
                         self, "constant", text
                     )
                 self.end_of_line()
+            elif (
+                type(self.token) is Name
+                and self.token.text == "debug"
+                and not function.blocks
+            ):
+                self.advance()
+                function.debug = self._parse_debug()
+                self.end_of_line()
             elif type(self.token) is Name and self.token.text == "context":
                 raise self.fail(
                     "MIR has no context any more: its facts are function "
@@ -650,6 +661,31 @@ class Parser:
         for resolve in self.deferred:
             resolve()
         return function
+
+    def _parse_debug(self) -> FunctionDebug:
+        """`debug !12 variables [!20, !21]`: the function's subprogram and
+        variables, nodes of the module's data (doc/debug_info.md)."""
+        data = self.module.data if self.module is not None else None
+        if data is None:
+            raise self.fail("'debug' needs the module's data")
+        subprogram = self._metadata_node(data.metadata_nodes)
+        variables: list[MDNode] = []
+        if self.maybe_name("variables"):
+            self.expect(LBRACKET)
+            while not self.maybe(RBRACKET):
+                variables.append(self._metadata_node(data.metadata_nodes))
+                if not self.maybe(COMMA):
+                    self.expect(RBRACKET)
+                    break
+        return FunctionDebug(subprogram, tuple(variables))
+
+    def _metadata_node(self, nodes: Mapping[int, MDNode]) -> MDNode:
+        self.expect(EXCLAIM)
+        number = self.expect_number("a metadata node number")
+        node = nodes.get(number)
+        if node is None:
+            raise self.fail(f"metadata !{number} is not in the module's data")
+        return node
 
     def _parse_jump_tables(self) -> None:
         self.expect(LBRACE)

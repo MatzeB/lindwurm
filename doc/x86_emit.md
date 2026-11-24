@@ -199,3 +199,14 @@ reach. Absolute 64-bit tables and larger code models are not implemented. The
 base MIR table needs no x86 subclass while this is the only encoding; a future
 encoding choice can be carried by a target subclass rather than precomputed
 labels or displacements.
+
+## Debug information
+
+A module with compile units (`!llvm.dbg.cu`) gets DWARF from the
+target-neutral `debuginfo/` package (doc/debug_info.md), through
+`X86DebugTarget` in `x86/debug_info.py`. `x86_emit_function()` writes a
+`.Lfunc_beginN` label, the `.file` directives the line table needs so far
+and one `.loc` at the entry of a function with a subprogram, and records
+its labels and section; the module writer then writes the debug sections
+after the globals. ELF only: on Mach-O the driver writes no debug
+information yet.

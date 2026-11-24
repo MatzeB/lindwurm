@@ -30,7 +30,9 @@ MIR, legalizes and rewrites that; `mir/` is the machine IR, built on the
 generic `ir/`, with its text form in `mir_parse/` and `mir_print/`;
 `ir_transform/` (placement, CSE), `scheduler/`, `regalloc/` and `graph/`
 (CFG analyses) are target-independent; `x86/` is the target (selection,
-combine, allocation hooks, frame, emission); `passes/` runs the stages.
+combine, allocation hooks, frame, emission); `debuginfo/` writes DWARF for
+emission behind a small target protocol and reads it back for tests;
+`passes/` runs the stages.
 
 The pipeline is one list, `_PIPELINE` in `x86/passes.py`, which
 `cg_test.py --list-passes` prints: strength reduction on LLVM IR →
@@ -57,6 +59,8 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   `--profile-jobs` and `--remote-jobs` bound each resource, and their
   defaults suit counting and timing alike (doc/bench.md, "What runs side
   by side")
+- `scripts/dwarf_compare.py`: our DWARF against llc's, and the check that
+  debug info does not change our code (doc/debug_info.md)
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 

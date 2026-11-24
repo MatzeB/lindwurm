@@ -149,5 +149,12 @@ def data_block(
         printer = DataPrinter(data)
     assert printer.module is data
     text = StringIO()
-    printer.print(text, referenced_globals(module, functions, extra))
+    chosen = module.functions if functions is None else list(functions)
+    debug_nodes = [
+        node
+        for function in chosen
+        if function.debug is not None
+        for node in (function.debug.subprogram, *function.debug.variables)
+    ]
+    printer.print(text, referenced_globals(module, functions, extra), debug_nodes)
     return f"data {{\n{text.getvalue()}}}\n" if text.getvalue() else ""

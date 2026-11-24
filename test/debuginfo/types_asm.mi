@@ -1,0 +1,820 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --dwarf-dump
+// The DWARF of types.ll, captured after the transfer, read back from the
+// object GNU as makes of the assembly (--dwarf-dump): the compile unit with
+// one range, the enumeration and types of the unit's lists, a subprogram
+// per function with its parameters, and the globals with their locations,
+// the thread-local one as an offset in its module's block. Each function's
+// block shows the line-table row at its entry.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.flags = type { i8, i32 }
+%struct.__va_list_tag = type { i32, i32, ptr, ptr }
+@matrix = dso_local local_unnamed_addr global [2 x [3 x i32]] [[3 x i32] [i32 1, i32 2, i32 3], [3 x i32] [i32 4, i32 5, i32 6]], align 16, !dbg !0
+@tls_counter = dso_local thread_local local_unnamed_addr global i32 0, align 4, !dbg !13
+@global_flags = dso_local local_unnamed_addr global %struct.flags zeroinitializer, align 4, !dbg !15
+@handlers = dso_local local_unnamed_addr global [4 x ptr] zeroinitializer, align 16, !dbg !23
+declare dso_local i32 @sum(i32 noundef, ...) local_unnamed_addr #0
+declare void @llvm.lifetime.start.p0(ptr captures(none)) #1
+declare void @llvm.va_start.p0(ptr) #2
+declare void @llvm.lifetime.end.p0(ptr captures(none)) #1
+declare void @llvm.va_end.p0(ptr) #2
+declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #3
+declare dso_local i64 @length(ptr nofree noundef readonly captures(address_is_null)) local_unnamed_addr #4
+declare dso_local i32 @use_flags(ptr nofree noundef readonly captures(none), i64, i32 noundef) local_unnamed_addr #5
+declare dso_local void @stop() local_unnamed_addr #6
+declare void @llvm.trap() #7
+declare void @llvm.assume(i1 noundef) #8
+attributes #0 = { nofree norecurse nosync nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #1 = { mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
+attributes #2 = { mustprogress nocallback nofree nosync nounwind willreturn }
+attributes #3 = { mustprogress nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #4 = { nofree norecurse nosync nounwind memory(read, inaccessiblemem: none, target_mem: none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #5 = { mustprogress nofree norecurse nosync nounwind willreturn memory(read, inaccessiblemem: none, target_mem: none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #6 = { cold noreturn nounwind memory(inaccessiblemem: write) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #7 = { cold noreturn nounwind memory(inaccessiblemem: write) }
+attributes #8 = { nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: write) }
+!llvm.dbg.cu = !{!2}
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "matrix", scope: !2, file: !3, line: 13, type: !56, isLocal: false, isDefinition: true)
+!2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !3, producer: "clang version 23.1.0", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug, enums: !4, retainedTypes: !11, globals: !12, splitDebugInlining: false, nameTableKind: None)
+!3 = !DIFile(filename: "types.c", directory: "/src", checksumkind: CSK_MD5, checksum: "074a9ca19bbcdd31bc2c80ce56ced2fc")
+!4 = !{!5}
+!5 = !DICompositeType(tag: DW_TAG_enumeration_type, name: "state", file: !3, line: 11, baseType: !6, size: 32, elements: !7)
+!6 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!7 = !{!8, !9, !10}
+!8 = !DIEnumerator(name: "IDLE", value: -1)
+!9 = !DIEnumerator(name: "RUNNING", value: 1)
+!10 = !DIEnumerator(name: "DONE", value: 2147483647)
+!11 = !{!6}
+!12 = !{!0, !13, !15, !23, !34}
+!13 = !DIGlobalVariableExpression(var: !14, expr: !DIExpression())
+!14 = distinct !DIGlobalVariable(name: "tls_counter", scope: !2, file: !3, line: 12, type: !6, isLocal: false, isDefinition: true)
+!15 = !DIGlobalVariableExpression(var: !16, expr: !DIExpression())
+!16 = distinct !DIGlobalVariable(name: "global_flags", scope: !2, file: !3, line: 14, type: !17, isLocal: false, isDefinition: true)
+!17 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "flags", file: !3, line: 3, size: 64, elements: !18)
+!18 = !{!19, !21, !22}
+!19 = !DIDerivedType(tag: DW_TAG_member, name: "a", scope: !17, file: !3, line: 3, baseType: !20, size: 3, flags: DIFlagBitField, extraData: i64 0)
+!20 = !DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned)
+!21 = !DIDerivedType(tag: DW_TAG_member, name: "b", scope: !17, file: !3, line: 3, baseType: !20, size: 5, offset: 3, flags: DIFlagBitField, extraData: i64 0)
+!22 = !DIDerivedType(tag: DW_TAG_member, name: "c", scope: !17, file: !3, line: 3, baseType: !6, size: 32, offset: 32)
+!23 = !DIGlobalVariableExpression(var: !24, expr: !DIExpression())
+!24 = distinct !DIGlobalVariable(name: "handlers", scope: !2, file: !3, line: 15, type: !25, isLocal: false, isDefinition: true)
+!25 = !DICompositeType(tag: DW_TAG_array_type, baseType: !26, size: 256, elements: !32)
+!26 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !27, size: 64)
+!27 = !DISubroutineType(types: !28)
+!28 = !{!6, !6, !29, null}
+!29 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !30, size: 64)
+!30 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !31)
+!31 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
+!32 = !{!33}
+!33 = !DISubrange(count: 4)
+!34 = !DIGlobalVariableExpression(var: !35, expr: !DIExpression(DW_OP_constu, 0, DW_OP_stack_value))
+!35 = distinct !DIGlobalVariable(name: "last", scope: !2, file: !3, line: 16, type: !36, isLocal: true, isDefinition: true)
+!36 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !37, size: 64)
+!37 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !38)
+!38 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "node", file: !3, line: 4, size: 192, elements: !39)
+!39 = !{!40, !42, !47, !52}
+!40 = !DIDerivedType(tag: DW_TAG_member, name: "next", scope: !38, file: !3, line: 5, baseType: !41, size: 64)
+!41 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !38, size: 64)
+!42 = !DIDerivedType(tag: DW_TAG_member, name: "data", scope: !38, file: !3, line: 6, baseType: !43, size: 64, offset: 64)
+!43 = !DIDerivedType(tag: DW_TAG_restrict_type, baseType: !44)
+!44 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !45, size: 64)
+!45 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !46)
+!46 = !DIDerivedType(tag: DW_TAG_volatile_type, baseType: !6)
+!47 = !DIDerivedType(tag: DW_TAG_member, name: "pos", scope: !38, file: !3, line: 7, baseType: !48, size: 64, offset: 128)
+!48 = distinct !DICompositeType(tag: DW_TAG_structure_type, scope: !38, file: !3, line: 7, size: 64, elements: !49)
+!49 = !{!50, !51}
+!50 = !DIDerivedType(tag: DW_TAG_member, name: "x", scope: !48, file: !3, line: 7, baseType: !6, size: 32)
+!51 = !DIDerivedType(tag: DW_TAG_member, name: "y", scope: !48, file: !3, line: 7, baseType: !6, size: 32, offset: 32)
+!52 = !DIDerivedType(tag: DW_TAG_member, name: "name", scope: !38, file: !3, line: 8, baseType: !53, offset: 192)
+!53 = !DICompositeType(tag: DW_TAG_array_type, baseType: !31, elements: !54)
+!54 = !{!55}
+!55 = !DISubrange(count: -1)
+!56 = !DICompositeType(tag: DW_TAG_array_type, baseType: !6, size: 192, elements: !57)
+!57 = !{!58, !59}
+!58 = !DISubrange(count: 2)
+!59 = !DISubrange(count: 3)
+!73 = distinct !DISubprogram(name: "sum", scope: !3, file: !3, line: 23, type: !74, scopeLine: 23, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !76, keyInstructions: true)
+!74 = !DISubroutineType(types: !75)
+!75 = !{!6, !6, null}
+!76 = !{!77, !78, !92, !93}
+!77 = !DILocalVariable(name: "count", arg: 1, scope: !73, file: !3, line: 23, type: !6)
+!78 = !DILocalVariable(name: "ap", scope: !73, file: !3, line: 24, type: !79)
+!79 = !DIDerivedType(tag: DW_TAG_typedef, name: "va_list", file: !80, line: 12, baseType: !81)
+!80 = !DIFile(filename: "/include/__stdarg_va_list.h", directory: "", checksumkind: CSK_MD5, checksum: "7bd78a282b99fcfe41a9e3c566d14f7d")
+!81 = !DIDerivedType(tag: DW_TAG_typedef, name: "__builtin_va_list", file: !3, baseType: !82)
+!82 = !DICompositeType(tag: DW_TAG_array_type, baseType: !83, size: 192, elements: !90)
+!83 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "__va_list_tag", size: 192, elements: !84)
+!84 = !{!85, !86, !87, !89}
+!85 = !DIDerivedType(tag: DW_TAG_member, name: "gp_offset", scope: !83, file: !3, line: 24, baseType: !20, size: 32)
+!86 = !DIDerivedType(tag: DW_TAG_member, name: "fp_offset", scope: !83, file: !3, line: 24, baseType: !20, size: 32, offset: 32)
+!87 = !DIDerivedType(tag: DW_TAG_member, name: "overflow_arg_area", scope: !83, file: !3, line: 24, baseType: !88, size: 64, offset: 64)
+!88 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!89 = !DIDerivedType(tag: DW_TAG_member, name: "reg_save_area", scope: !83, file: !3, line: 24, baseType: !88, size: 64, offset: 128)
+!90 = !{!91}
+!91 = !DISubrange(count: 1)
+!92 = !DILocalVariable(name: "total", scope: !73, file: !3, line: 26, type: !6)
+!93 = !DILocalVariable(name: "i", scope: !94, file: !3, line: 27, type: !6)
+!94 = distinct !DILexicalBlock(scope: !73, file: !3, line: 27, column: 3)
+!llvm.module.flags = !{!60, !61, !62, !63, !64, !65, !66}
+!60 = !{i32 7, !"Dwarf Version", i32 5}
+!61 = !{i32 2, !"Debug Info Version", i32 3}
+!62 = !{i32 8, !"PIC Level", i32 2}
+!63 = !{i32 7, !"PIE Level", i32 2}
+!64 = !{i32 7, !"uwtable", i32 2}
+!65 = !{i32 7, !"frame-pointer", i32 2}
+!66 = !{i32 7, !"debug-info-assignment-tracking", i1 true}
+}
+g = import generic
+func @sum {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !73 variables [!78, !77, !93, !92]
+  ^entry(%0:state, %1:llvm<i32>):
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[1 x %struct.__va_list_tag]>] %2
+    %4:state = g.builtin_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), attributes=(Attribute(name="nounwind", argument=null, is_string=false)), callee_argument_attributes=((Attribute(name="captures", argument="none", is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %3, %0
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %3, %4
+    %6:llvm<i32> = g.iconst [0]
+    %7:llvm<i1> = g.icmp [pred=$g.sgt] %1, %6
+    %8:llvm<i64> = g.iconst [16]
+    %9:llvm<i64> = g.iconst [8]
+    %10:llvm<i32> = g.iconst [41]
+    %11:llvm<i32> = g.iconst [8]
+    %tls_counter:llvm<ptr> = g.thread_local [@tls_counter]
+    %12:llvm<i32> = g.iconst [-2]
+    g.br [probabilities=(0x50000000, 0x30000000)] %7
+    > ^bb1 %5
+    > ^bb8 %5, %6
+  ^bb1(%13:state):
+    %14:llvm<i32>, %15:state = g.load [align=16] %3, %13
+    %16:llvm<ptr> = g.ptr_add %3, %8
+    %17:llvm<ptr>, %18:state = g.load [align=16] %16, %13
+    %19:llvm<ptr> = g.ptr_add %3, %9
+    %20:llvm<ptr>, %21:state = g.load [align=8] %19, %13
+    %22:state = g.state_join %15:state, %18:state, %21:state
+    %23:llvm<i1> = g.icmp [pred=$g.eq] %1, %2
+    %24:llvm<i32> = g.and %1, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %23
+    > ^bb4 %22, %20, %6, %14
+    > ^bb2 %22
+  ^bb2(%25:state):
+    %lsr.udiv:llvm<i32> = g.lshr %1, %2
+    %lsr.cast:llvm<i30> = g.trunc %lsr.udiv
+    %lsr.cast1:llvm<i32> = g.zext %lsr.cast
+    %lsr.shl:llvm<i32> = g.shl %lsr.cast1, %2
+    g.br
+    > ^bb9 %25, %lsr.shl, %20, %6, %14
+  ^bb3(%26:state):
+    %27:llvm<i1> = g.icmp [pred=$g.eq] %24, %6
+    g.br [probabilities=(0x40000000, 0x40000000)] %27
+    > ^bb8 %26, %91
+    > ^bb4 %26, %86, %91, %87
+  ^bb4(%28:state, %29:llvm<ptr>, %30:llvm<i32>, %31:llvm<i32>):
+    %32:llvm<i1> = g.icmp [pred=$g.ult] %31, %10
+    %33:llvm<i1> = g.trunc %1
+    g.builtin_call [callee_argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), callee_name="llvm.assume", function_type=llvm<"void (i1)">] %33
+    g.br [probabilities=(0x40000000, 0x40000000)] %32
+    > ^bb6 %28
+    > ^bb5 %28
+  ^bb5(%34:state):
+    %35:llvm<ptr> = g.ptr_add %29, %9
+    %36:state = g.store [align=8] %35, %19, %34
+    g.br
+    > ^bb7 %36, %29
+  ^bb6(%37:state):
+    %38:llvm<i32> = g.add [flags=("nuw", "nsw")] %31, %11
+    %39:state = g.store [align=16] %38, %3, %37
+    %40:llvm<i64> = g.zext [flags=("nneg")] %31
+    %41:llvm<ptr> = g.ptr_add %17, %40
+    g.br
+    > ^bb7 %39, %41
+  ^bb7(%42:state, %43:llvm<ptr>):
+    %44:llvm<i32>, %45:state = g.load [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %43, %42
+    %46:llvm<i32> = g.add [flags=("nsw")] %44, %30
+    g.br
+    > ^bb8 %45, %46
+  ^bb8(%47:state, %48:llvm<i32>):
+    %49:state = g.builtin_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.va_end.p0", function_type=llvm<"void (ptr)">] %3, %47
+    %50:llvm<i32>, %51:state = g.load [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %tls_counter, %49
+    %52:llvm<i32> = g.add [flags=("nsw")] %50, %2
+    %53:state = g.store [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %52, %tls_counter, %51
+    %54:state = g.builtin_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), attributes=(Attribute(name="nounwind", argument=null, is_string=false)), callee_argument_attributes=((Attribute(name="captures", argument="none", is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %3, %53
+    %55:llvm<i32> = g.add [flags=("nsw")] %50, %48
+    g.return
+    > ^exit %54, %55
+  ^bb9(%56:state, %lsr.iv:llvm<i32>, %57:llvm<ptr>, %58:llvm<i32>, %59:llvm<i32>):
+    %60:llvm<i1> = g.icmp [pred=$g.ult] %59, %10
+    g.br [probabilities=(0x40000000, 0x40000000)] %60
+    > ^bb10 %56
+    > ^bb11 %56
+  ^bb10(%61:state):
+    %62:llvm<i32> = g.add [flags=("nuw", "nsw")] %59, %11
+    %63:state = g.store [align=16] %62, %3, %61
+    %64:llvm<i64> = g.zext [flags=("nneg")] %59
+    %65:llvm<ptr> = g.ptr_add %17, %64
+    g.br
+    > ^bb12 %63, %57, %62, %65
+  ^bb11(%66:state):
+    %67:llvm<ptr> = g.ptr_add %57, %9
+    %68:state = g.store [align=8] %67, %19, %66
+    g.br
+    > ^bb12 %68, %67, %59, %57
+  ^bb12(%69:state, %70:llvm<ptr>, %71:llvm<i32>, %72:llvm<ptr>):
+    %73:llvm<i32>, %74:state = g.load [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %72, %69
+    %75:llvm<i32> = g.add [flags=("nsw")] %73, %58
+    %76:llvm<i1> = g.icmp [pred=$g.ult] %71, %10
+    g.br [probabilities=(0x40000000, 0x40000000)] %76
+    > ^bb14 %74
+    > ^bb13 %74
+  ^bb13(%77:state):
+    %78:llvm<ptr> = g.ptr_add %70, %9
+    %79:state = g.store [align=8] %78, %19, %77
+    g.br
+    > ^bb15 %79, %78, %71, %70
+  ^bb14(%80:state):
+    %81:llvm<i32> = g.add [flags=("nuw", "nsw")] %71, %11
+    %82:state = g.store [align=16] %81, %3, %80
+    %83:llvm<i64> = g.zext [flags=("nneg")] %71
+    %84:llvm<ptr> = g.ptr_add %17, %83
+    g.br
+    > ^bb15 %82, %70, %81, %84
+  ^bb15(%85:state, %86:llvm<ptr>, %87:llvm<i32>, %88:llvm<ptr>):
+    %89:llvm<i32>, %90:state = g.load [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %88, %85
+    %91:llvm<i32> = g.add [flags=("nsw")] %89, %75
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %12
+    %92:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %6
+    g.br [probabilities=(0x04000000, 0x7c000000)] %92
+    > ^bb3 %90
+    > ^bb9 %90, %lsr.iv.next, %86, %91, %87
+  ^exit(%93:state, %94:llvm<i32>):
+}
+// ```output
+// sum:
+// .Lfunc_begin0:
+// 	.file	0 "/src" "types.c" md5 0x074a9ca19bbcdd31bc2c80ce56ced2fc
+// 	.loc	0 23 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	subq	$208, %rsp
+// 	movq	%rdi, -208(%rbp)
+// 	movq	%rsi, -200(%rbp)
+// 	movq	%rdx, -192(%rbp)
+// 	movq	%rcx, -184(%rbp)
+// 	movq	%r8, -176(%rbp)
+// 	movq	%r9, -168(%rbp)
+// 	movups	%xmm0, -160(%rbp)
+// 	movups	%xmm1, -144(%rbp)
+// 	movups	%xmm2, -128(%rbp)
+// 	movups	%xmm3, -112(%rbp)
+// 	movups	%xmm4, -96(%rbp)
+// 	movups	%xmm5, -80(%rbp)
+// 	movups	%xmm6, -64(%rbp)
+// 	movups	%xmm7, -48(%rbp)
+// 	movl	$8, %eax
+// 	movl	%eax, -32(%rbp)
+// 	movl	$48, %eax
+// 	movl	%eax, -28(%rbp)
+// 	leaq	16(%rbp), %rax
+// 	movq	%rax, -24(%rbp)
+// 	leaq	-208(%rbp), %rax
+// 	movq	%rax, -16(%rbp)
+// 	xorl	%eax, %eax
+// 	testl	%edi, %edi
+// 	jle	.LBB0_15
+// 	movl	-32(%rbp), %eax
+// 	movq	-16(%rbp), %rcx
+// 	movq	-24(%rbp), %rdx
+// 	xorl	%esi, %esi
+// 	cmpl	$1, %edi
+// 	je	.LBB0_11
+// 	movq	%rdi, %rsi
+// 	andl	$2147483646, %esi
+// 	xorl	%r8d, %r8d
+// 	jmp	.LBB0_6
+// 	.p2align	4
+// .LBB0_3:
+// 	leaq	8(%rdx), %r9
+// 	movq	%r9, -24(%rbp)
+// .LBB0_4:
+// 	addl	(%rdx), %r8d
+// 	cmpl	$41, %eax
+// 	jae	.LBB0_8
+// 	movl	%eax, %edx
+// 	addq	%rcx, %rdx
+// 	addl	$8, %eax
+// 	movl	%eax, -32(%rbp)
+// 	movq	%r9, %r10
+// 	movq	%rdx, %r9
+// 	movq	%r10, %rdx
+// 	jmp	.LBB0_9
+// 	.p2align	4
+// .LBB0_6:
+// 	cmpl	$41, %eax
+// 	jae	.LBB0_3
+// 	movl	%eax, %r9d
+// 	addq	%rcx, %r9
+// 	addl	$8, %eax
+// 	movl	%eax, -32(%rbp)
+// 	movq	%rdx, %r10
+// 	movq	%r9, %rdx
+// 	movq	%r10, %r9
+// 	jmp	.LBB0_4
+// 	.p2align	4
+// .LBB0_8:
+// 	leaq	8(%r9), %rdx
+// 	movq	%rdx, -24(%rbp)
+// .LBB0_9:
+// 	addl	(%r9), %r8d
+// 	addl	$4294967294, %esi
+// 	jne	.LBB0_6
+// 	movl	%r8d, %esi
+// 	andl	$1, %edi
+// 	je	.LBB0_16
+// .LBB0_11:
+// 	cmpl	$41, %eax
+// 	jae	.LBB0_13
+// 	movl	%eax, %edx
+// 	addq	%rcx, %rdx
+// 	addl	$8, %eax
+// 	movl	%eax, -32(%rbp)
+// 	jmp	.LBB0_14
+// .LBB0_13:
+// 	leaq	8(%rdx), %rax
+// 	movq	%rax, -24(%rbp)
+// .LBB0_14:
+// 	movl	%esi, %eax
+// 	addl	(%rdx), %eax
+// .LBB0_15:
+// 	movl	%fs:tls_counter@TPOFF, %ecx
+// 	addl	%ecx, %eax
+// 	incl	%ecx
+// 	movl	%ecx, %fs:tls_counter@TPOFF
+// 	addq	$208, %rsp
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// .LBB0_16:
+// 	.cfi_def_cfa %rbp, 16
+// 	movl	%r8d, %eax
+// 	jmp	.LBB0_15
+// 	.cfi_endproc
+// ```
+data {
+!123 = distinct !DISubprogram(name: "length", scope: !3, file: !3, line: 33, type: !124, scopeLine: 33, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !128, keyInstructions: true)
+!124 = !DISubroutineType(types: !125)
+!125 = !{!126, !36}
+!126 = !DIDerivedType(tag: DW_TAG_typedef, name: "size_t", file: !3, line: 2, baseType: !127)
+!127 = !DIBasicType(name: "unsigned long", size: 64, encoding: DW_ATE_unsigned)
+!128 = !{!129, !130}
+!129 = !DILocalVariable(name: "n", arg: 1, scope: !123, file: !3, line: 33, type: !36)
+!130 = !DILocalVariable(name: "k", scope: !123, file: !3, line: 34, type: !126)
+}
+func @length {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !123 variables [!129, !130]
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<i1> = g.icmp [pred=$g.eq] %1, %2
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<ptr> = g.constant [constant="ptr null"]
+    %6:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %3
+    > ^bb4 %0, %4
+    > ^.preheader %0
+  ^.preheader(%7:state):
+    g.br
+    > ^bb2 %7, %4, %1
+  ^bb2(%8:state, %9:llvm<i64>, %10:llvm<ptr>):
+    %11:llvm<ptr>, %12:state = g.load [align=8, tbaa=TBAATag(access=138, chain=(138, 139, 71, 72), path=((138, 0), (139, 0), (71, 0), (72, 0)))] %10, %8
+    %13:llvm<i1> = g.icmp [pred=$g.eq] %11, %5
+    %14:llvm<i64> = g.add %9, %6
+    g.br [probabilities=(0x04000000, 0x7c000000)] %13
+    > ^.loopexit %12
+    > ^bb2 %12, %14, %11
+  ^.loopexit(%15:state):
+    g.br
+    > ^bb4 %15, %14
+  ^bb4(%16:state, %17:llvm<i64>):
+    g.return
+    > ^exit %16, %17
+  ^exit(%18:state, %19:llvm<i64>):
+}
+// ```output
+// length:
+// .Lfunc_begin1:
+// 	.loc	0 33 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	xorl	%eax, %eax
+// 	testq	%rdi, %rdi
+// 	je	.LBB1_3
+// 	.p2align	5
+// .LBB1_1:
+// 	incq	%rax
+// 	movq	(%rdi), %rdi
+// 	testq	%rdi, %rdi
+// 	jne	.LBB1_1
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// .LBB1_3:
+// 	.cfi_def_cfa %rbp, 16
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!146 = distinct !DISubprogram(name: "use_flags", scope: !3, file: !3, line: 42, type: !147, scopeLine: 42, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !157, keyInstructions: true)
+!147 = !DISubroutineType(types: !148)
+!148 = !{!6, !149, !150, !5}
+!149 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !17, size: 64)
+!150 = distinct !DICompositeType(tag: DW_TAG_union_type, name: "value", file: !3, line: 10, size: 64, elements: !151)
+!151 = !{!152, !154, !156}
+!152 = !DIDerivedType(tag: DW_TAG_member, name: "l", scope: !150, file: !3, line: 10, baseType: !153, size: 64)
+!153 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!154 = !DIDerivedType(tag: DW_TAG_member, name: "d", scope: !150, file: !3, line: 10, baseType: !155, size: 64)
+!155 = !DIBasicType(name: "double", size: 64, encoding: DW_ATE_float)
+!156 = !DIDerivedType(tag: DW_TAG_member, name: "p", scope: !150, file: !3, line: 10, baseType: !88, size: 64)
+!157 = !{!158, !159, !160}
+!158 = !DILocalVariable(name: "f", arg: 1, scope: !146, file: !3, line: 42, type: !149)
+!159 = !DILocalVariable(name: "v", arg: 2, scope: !146, file: !3, line: 42, type: !150)
+!160 = !DILocalVariable(name: "s", arg: 3, scope: !146, file: !3, line: 42, type: !5)
+}
+func @use_flags {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !146 variables [!159, !158, !160]
+  ^entry(%0:state, %1:llvm<ptr>, %2:llvm<i64>, %3:llvm<i32>):
+    %4:llvm<i8>, %5:state = g.load [align=4] %1, %0
+    %6:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @matrix, i64 20)"]
+    %7:llvm<i32>, %8:state = g.load [align=4, tbaa=TBAATag(access=70, chain=(70, 71, 72), path=((70, 0), (71, 0), (72, 0)))] %6, %0
+    %9:state = g.state_join %5:state, %8:state
+    %10:llvm<i32> = g.trunc %2
+    %11:llvm<i32> = g.add %3, %10
+    %12:llvm<i32> = g.add %11, %7
+    %13:llvm<i8> = g.iconst [7]
+    %14:llvm<i8> = g.and %4, %13
+    %15:llvm<i8> = g.iconst [3]
+    %16:llvm<i8> = g.lshr %4, %15
+    %17:llvm<i8> = g.add [flags=("nuw", "nsw")] %14, %16
+    %18:llvm<i32> = g.zext [flags=("nneg")] %17
+    %19:llvm<i32> = g.add %12, %18
+    g.return
+    > ^exit %9, %19
+  ^exit(%20:state, %21:llvm<i32>):
+}
+// ```output
+// use_flags:
+// .Lfunc_begin2:
+// 	.loc	0 42 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	addl	%esi, %edx
+// 	addl	matrix+20(%rip), %edx
+// 	movzbl	(%rdi), %edi
+// 	movl	%edi, %eax
+// 	andl	$7, %eax
+// 	shrl	$3, %edi
+// 	addl	%edi, %eax
+// 	addl	%edx, %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!171 = distinct !DISubprogram(name: "stop", scope: !3, file: !3, line: 46, type: !172, scopeLine: 46, flags: DIFlagPrototyped | DIFlagNoReturn | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, keyInstructions: true)
+!172 = !DISubroutineType(types: !173)
+!173 = !{null}
+}
+func @stop {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !171
+  ^entry(%0:state):
+    %1:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+// ```output
+// stop:
+// .Lfunc_begin3:
+// 	.loc	0 46 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	ud2
+// 	.cfi_endproc
+// ```
+// ```postamble
+// unit DWARF 5, 8-byte addresses
+// line table files: "/src/types.c" md5
+// DW_TAG_compile_unit
+//   DW_AT_producer "clang version 23.1.0"
+//   DW_AT_language DW_LANG_C11
+//   DW_AT_name "types.c"
+//   DW_AT_stmt_list <line table>
+//   DW_AT_comp_dir "/src"
+//   DW_AT_low_pc sum
+//   DW_AT_high_pc end of stop
+//   DW_TAG_enumeration_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_name "state"
+//     DW_AT_byte_size 4
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 11
+//     DW_TAG_enumerator
+//       DW_AT_name "IDLE"
+//       DW_AT_const_value -1
+//     DW_TAG_enumerator
+//       DW_AT_name "RUNNING"
+//       DW_AT_const_value 1
+//     DW_TAG_enumerator
+//       DW_AT_name "DONE"
+//       DW_AT_const_value 2147483647
+//   DW_TAG_base_type
+//     DW_AT_name "int"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 4
+//   DW_TAG_subprogram
+//     DW_AT_low_pc sum
+//     DW_AT_high_pc end of sum
+//     DW_AT_name "sum"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 23
+//     DW_AT_prototyped true
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "count"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 23
+//       DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_unspecified_parameters
+//   DW_TAG_subprogram
+//     DW_AT_low_pc length
+//     DW_AT_high_pc end of length
+//     DW_AT_name "length"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 33
+//     DW_AT_prototyped true
+//     DW_AT_type -> DW_TAG_typedef "size_t"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "n"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 33
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_structure_type "node"
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_base_type "unsigned long"
+//     DW_AT_name "size_t"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 2
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned long"
+//     DW_AT_encoding DW_ATE_unsigned
+//     DW_AT_byte_size 8
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_structure_type "node"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_structure_type "node"
+//   DW_TAG_structure_type
+//     DW_AT_name "node"
+//     DW_AT_byte_size 24
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 4
+//     DW_TAG_member
+//       DW_AT_name "next"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_structure_type "node"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 5
+//       DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "data"
+//       DW_AT_type -> DW_TAG_restrict_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_volatile_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 6
+//       DW_AT_data_member_location 8
+//     DW_TAG_member
+//       DW_AT_name "pos"
+//       DW_AT_type -> DW_TAG_structure_type
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 7
+//       DW_AT_data_member_location 16
+//     DW_TAG_structure_type
+//       DW_AT_byte_size 8
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 7
+//       DW_TAG_member
+//         DW_AT_name "x"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/types.c"
+//         DW_AT_decl_line 7
+//         DW_AT_data_member_location 0
+//       DW_TAG_member
+//         DW_AT_name "y"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/types.c"
+//         DW_AT_decl_line 7
+//         DW_AT_data_member_location 4
+//     DW_TAG_member
+//       DW_AT_name "name"
+//       DW_AT_type -> DW_TAG_array_type -> DW_TAG_base_type "char"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 8
+//       DW_AT_data_member_location 24
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_structure_type "node"
+//   DW_TAG_restrict_type
+//     DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_volatile_type -> DW_TAG_base_type "int"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_volatile_type -> DW_TAG_base_type "int"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_volatile_type -> DW_TAG_base_type "int"
+//   DW_TAG_volatile_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//   DW_TAG_array_type
+//     DW_AT_type -> DW_TAG_base_type "char"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//   DW_TAG_base_type
+//     DW_AT_name "char"
+//     DW_AT_encoding DW_ATE_signed_char
+//     DW_AT_byte_size 1
+//   DW_TAG_base_type
+//     DW_AT_name "__ARRAY_SIZE_TYPE__"
+//     DW_AT_byte_size 8
+//     DW_AT_encoding DW_ATE_unsigned
+//   DW_TAG_subprogram
+//     DW_AT_low_pc use_flags
+//     DW_AT_high_pc end of use_flags
+//     DW_AT_name "use_flags"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 42
+//     DW_AT_prototyped true
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "f"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 42
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_structure_type "flags"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "v"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 42
+//       DW_AT_type -> DW_TAG_union_type "value"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "s"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 42
+//       DW_AT_type -> DW_TAG_enumeration_type "state"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_structure_type "flags"
+//   DW_TAG_structure_type
+//     DW_AT_name "flags"
+//     DW_AT_byte_size 8
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 3
+//     DW_TAG_member
+//       DW_AT_name "a"
+//       DW_AT_type -> DW_TAG_base_type "unsigned int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 3
+//       DW_AT_bit_size 3
+//       DW_AT_data_bit_offset 0
+//     DW_TAG_member
+//       DW_AT_name "b"
+//       DW_AT_type -> DW_TAG_base_type "unsigned int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 3
+//       DW_AT_bit_size 5
+//       DW_AT_data_bit_offset 3
+//     DW_TAG_member
+//       DW_AT_name "c"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 3
+//       DW_AT_data_member_location 4
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned int"
+//     DW_AT_encoding DW_ATE_unsigned
+//     DW_AT_byte_size 4
+//   DW_TAG_union_type
+//     DW_AT_name "value"
+//     DW_AT_byte_size 8
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 10
+//     DW_TAG_member
+//       DW_AT_name "l"
+//       DW_AT_type -> DW_TAG_base_type "long"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 10
+//       DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "d"
+//       DW_AT_type -> DW_TAG_base_type "double"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 10
+//       DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "p"
+//       DW_AT_type -> DW_TAG_pointer_type
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 10
+//       DW_AT_data_member_location 0
+//   DW_TAG_base_type
+//     DW_AT_name "long"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 8
+//   DW_TAG_base_type
+//     DW_AT_name "double"
+//     DW_AT_encoding DW_ATE_float
+//     DW_AT_byte_size 8
+//   DW_TAG_pointer_type
+//   DW_TAG_subprogram
+//     DW_AT_low_pc stop
+//     DW_AT_high_pc end of stop
+//     DW_AT_name "stop"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 46
+//     DW_AT_prototyped true
+//     DW_AT_external true
+//     DW_AT_noreturn true
+//   DW_TAG_variable
+//     DW_AT_name "matrix"
+//     DW_AT_type -> DW_TAG_array_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 13
+//     DW_AT_location (DW_OP_addr matrix)
+//   DW_TAG_array_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 2
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 3
+//   DW_TAG_variable
+//     DW_AT_name "tls_counter"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 12
+//     DW_AT_location (DW_OP_const8u tls_counter@dtpoff, DW_OP_GNU_push_tls_address)
+//   DW_TAG_variable
+//     DW_AT_name "global_flags"
+//     DW_AT_type -> DW_TAG_structure_type "flags"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 14
+//     DW_AT_location (DW_OP_addr global_flags)
+//   DW_TAG_variable
+//     DW_AT_name "handlers"
+//     DW_AT_type -> DW_TAG_array_type -> DW_TAG_pointer_type -> DW_TAG_subroutine_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 15
+//     DW_AT_location (DW_OP_addr handlers)
+//   DW_TAG_array_type
+//     DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_subroutine_type -> DW_TAG_base_type "int"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 4
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_subroutine_type -> DW_TAG_base_type "int"
+//   DW_TAG_subroutine_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_prototyped true
+//     DW_TAG_formal_parameter
+//       DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_formal_parameter
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_base_type "char"
+//     DW_TAG_unspecified_parameters
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "char"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "char"
+//   DW_TAG_variable
+//     DW_AT_name "last"
+//     DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_structure_type "node"
+//     DW_AT_decl_file "/src/types.c"
+//     DW_AT_decl_line 16
+//     DW_AT_const_value 0
+// ```

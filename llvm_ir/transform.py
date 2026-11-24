@@ -6,6 +6,8 @@ from llvm_ir.names import format_name
 from .basic_block import BasicBlock, Instruction
 from .constants import BlockAddress, BlockLabel
 from .function import Function
+from .instructions import Call, CallBase, DbgRecord
+from .module import Module
 from .types import typ_label, typ_void
 from .values import Use, User, Value
 
@@ -124,3 +126,48 @@ def strip_definition(function: Function) -> None:
     function._personality_index = None
     function._prefix_index = None
     function._prologue_index = None
+
+
+def strip_debug_info(module: Module) -> None:
+    """Remove the module's debug information: debug records, `llvm.dbg.*`
+    calls, `!dbg` attachments and `!llvm.dbg.cu`. Code generated for the
+    module must not change (doc/debug_info.md, "Debug info must not change
+    code"); the other metadata stays."""
+    module.named_metadata[:] = [
+        named for named in module.named_metadata if named.name != "llvm.dbg.cu"
+    ]
+    for global_value in module.globals:
+        metadata = getattr(global_value, "metadata", None)
+        if metadata:
+            metadata[:] = [(kind, node) for kind, node in metadata if kind != "dbg"]
+        if not isinstance(global_value, Function):
+            continue
+        drop_debug_instructions(global_value)
+        for basic_block in global_value:
+            for instruction in basic_block:
+                if instruction.metadata:
+                    instruction.metadata = [
+                        (kind, node)
+                        for kind, node in instruction.metadata
+                        if kind != "dbg"
+                    ]
+
+
+def is_debug_instruction(instruction: Instruction) -> bool:
+    """A debug record or an `llvm.dbg.*` call: information about the code
+    that must not change it."""
+    if isinstance(instruction, DbgRecord):
+        return True
+    if not isinstance(instruction, Call) or instruction.uses:
+        return False
+    target = instruction.operands[CallBase.OP_target]
+    return isinstance(target, Function) and target.name.startswith("llvm.dbg.")
+
+
+def drop_debug_instructions(function: Function) -> None:
+    """Erase the debug records and `llvm.dbg.*` calls of `function`, whose
+    value arguments count as uses (doc/debug_info.md)."""
+    for basic_block in function:
+        for instruction in list(basic_block):
+            if is_debug_instruction(instruction):
+                erase_instruction(instruction)

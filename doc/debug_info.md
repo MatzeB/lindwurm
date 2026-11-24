@@ -41,44 +41,45 @@ Clang's `-g` describes the program in metadata nodes:
   `#dbg_assign`, `#dbg_label` before an instruction, or the older
   `llvm.dbg.*` intrinsic calls with `metadata` arguments.
 
-## What the backend carries today
+## What the backend carries
 
 - **Parsing and printing.** `llvm_ir/metadata.py` keeps metadata as the
   generic tree the text spells: an `MDSpecializedNode` is its kind
   (`"DISubprogram"`) and a list of labeled fields, whose values are
   `MDFieldString`, `MDInteger`, `MDKeyword` (`DW_TAG_pointer_type`,
   `DIFlagPrototyped | DIFlagArtificial`), `ValueAsMetadata` or nodes.
-  Nothing interprets debug info. Globals, functions and instructions keep
-  their attachments as `(kind, node)` pairs; `DbgRecord` is an instruction
-  of its own whose operands are `MetadataAsValue`s.
-- **Transfer.** `llvm2mir` turns metadata that passes interpret into
-  properties (`!prof`, `!range`, `!tbaa`, ...) and ignores the rest,
-  `!dbg` included. A debug record becomes `g.dbg_record [kind=...]` with
-  one `g.metadata_as_value` operand per argument; the payloads are not
-  kept, but a `ValueAsMetadata` argument becomes a use of its value.
-  `llvm.dbg.*` calls take no state (`_no_code_intrinsic()`), and their
-  metadata arguments are also uses. Dead-code removal drops both before
-  selection.
-- **Stripping.** The driver strips a transferred definition to its
-  declaration (`strip_definition()`), which clears its metadata
-  attachments: the function's `DISubprogram` is lost.
-- **MIR text.** The `data` block holds the module flags and their nodes,
-  and globals without attachments (`DataPrinter`). No other metadata
-  reaches a `.mi` file.
-- **Emission.** `x86_emit_function()` writes no `.file`/`.loc`, no
-  function begin label unless there is an exception table, and the
-  `.Lfunc_endN` label. The module writer (`_emit_module()` in `cg_test.py`)
-  writes globals and declarations; no `.debug_*` section is written.
+  Globals, functions and instructions keep their attachments as `(kind,
+  node)` pairs; `DbgRecord` is an instruction of its own whose operands are
+  `MetadataAsValue`s, each a use of the value it wraps.
+- **Records are taken off the code first.** The pipeline's first stage,
+  `detach_debug_records()` (`isel/debug_records.py`), keeps the function's
+  `DISubprogram` and the `DILocalVariable`s its records and `llvm.dbg.*`
+  calls name, and erases them, before strength reduction. The transfer
+  puts what it kept on `MIFunction.debug` (`FunctionDebug`); called alone,
+  `llvm2mir` reads it from the records itself and skips them. `!dbg`
+  locations on instructions are not read yet.
+- **Stripping** the transferred definition (`strip_definition()`) clears
+  its attachments; `MIFunction.debug` keeps the subprogram.
+- **MIR text.** A function entry `debug !12 variables [!20, !21]` names
+  the nodes; the `data` block holds `!llvm.dbg.cu`, every node it and the
+  functions' entries reach, and the `!dbg` attachments of the globals it
+  prints (`DataPrinter`), so a `.mi` capture keeps what emission needs.
+- **Emission.** `x86_emit_function()` writes a `.Lfunc_beginN` label, the
+  `.file` directives so far and one `.loc` at the entry of a function with
+  a subprogram, and records it with the module's `ModuleDebug`; the module
+  writer (`_emit_module()` in `cg_test.py`) asks it for the debug sections
+  after the globals.
 
-**Debug info changes code today.** Because a record's value arguments are
-uses, a rule that needs a single use sees two: `opt -passes=debugify` on
-`test/x86/conditions/indirectbr_multi.ll` keeps the dispatch's target read
+**Why records are not operations.** Their value arguments count as uses,
+and passes read use counts: before this, `opt -passes=debugify` on
+`test/x86/conditions/indirectbr_multi.ll` kept the dispatch's target read
 in every handler, where without debug info it folds into
-`jmpq *(%r8,%rax,8)`. LLVM keeps records out of the instruction list
+`jmpq *(%r8,%rax,8)`, and strength reduction chose other induction
+variables for `test/inputs/fib.ll`, `heapsort.ll`, `isel_narrow_ops.ll`
+and `test/x86/address/lane_offsets.ll` with the records as users. LLVM keeps records out of the instruction list
 (RemoveDIs) and machine passes count only non-debug uses for the same
-reason. Milestone 1 stops transferring records and `llvm.dbg.*` calls as
-operations; milestone 3 brings them back as debug operations whose
-operands are not uses.
+reason. Milestone 3 brings them back as debug operations whose operands
+are not uses.
 
 ## Design
 
@@ -89,57 +90,61 @@ operands are not uses.
   data block prints `!llvm.dbg.cu`, every node it and the functions'
   subprograms reach, and the `!dbg` attachments of the globals it prints,
   so a `.mi` file holds what emission needs.
-- **Function.** `llvm2mir` records the function's debug facts on
-  `MIFunction.debug` (`FunctionDebug`): the `DISubprogram` and the local
-  variables the function's records name, in first-use order, which
-  `strip_definition()` would otherwise drop with the body. MIR prints it as
-  a function entry, `debug !12 variables [!20, !21]`, its nodes in the
-  data block. Milestones 2 and 3 add locations to operations, not here.
-- **Emission records.** `x86_emit_function()` returns, for a function with
-  a subprogram, a `DebugFunction`: its symbol, begin and end labels and
-  text section. It writes `.file` for the subprogram's file when first
-  needed and one `.loc file scopeLine 0` at the entry, as llc does before
-  the first instruction. The module writer collects these and, after the
-  globals, asks the `debuginfo` package for the debug sections.
+- **Function.** `MIFunction.debug` (`FunctionDebug`): the `DISubprogram`
+  and the local variables the function's records named, in first-use
+  order, which `strip_definition()` would otherwise drop with the body.
+  Selection copies it to its result. Milestones 2 and 3 add locations to
+  operations, not here.
+- **Emission records.** `x86_emit_function()` records, for a function with
+  a subprogram, a `DebugFunction`: the subprogram and variables, its begin
+  and end labels, its text section and its position among the module's
+  functions. It writes `.file` for the subprogram's file when first needed
+  and one `.loc file scopeLine 0` at the entry, as llc does before the
+  first instruction. After the globals, `ModuleDebug.finish()` writes the
+  debug sections.
 
 ### The `debuginfo` package (target-neutral)
 
 | Module | Holds |
 |---|---|
-| `debuginfo/dwarf.py` | DWARF constants: tags, attributes, forms, languages, encodings, operations, by number and name, parsed from the `DW_*` spellings metadata uses |
-| `debuginfo/metadata.py` | Typed views of the DI nodes (`DICompileUnit`, `DIFile`, `DISubprogram`, types, variables, scopes) over `MDSpecializedNode`, read once per node and cached by identity; flag words decoded |
-| `debuginfo/die.py` | The DIE tree: a `Die` has a tag, ordered `(attribute, value)` pairs and children. Values are typed: integer constant, string, flag, reference to a `Die`, address of a symbol, label difference, section offset, expression bytes |
-| `debuginfo/builder.py` | Metadata to DIEs: the compile unit, a DIE per type node (cached, so each is emitted once, in creation order as llc does), scope DIEs (namespaces, composite types) created on demand, subprograms with their parameters, global variables; the file table |
-| `debuginfo/emit.py` | DIEs to sections: forms chosen per value, abbreviations shared between equal (tag, children, attribute, form) lists, DIE offsets computed so `DW_FORM_ref4` is a number, the string table, ranges, written through the target's directive writer |
+| `debuginfo/dwarf.py` | DWARF constants by name and number (`TAG["member"]`, `TAG.name(0x0D)`, `TAG.number("DW_TAG_member")`) |
+| `debuginfo/metadata.py` | `DI(node)`: typed field access on DI nodes (`string`, `integer`, `node`, `words`, `nodes`); the module's units, its DWARF version, a function's subprogram |
+| `debuginfo/die.py` | The DIE tree: a `Die` has a tag, ordered `(attribute, value)` pairs and children. Values say what they are (constant, string, flag, reference, address, length, section offset, expression); the writer picks the form |
+| `debuginfo/builder.py` | `UnitBuilder`, metadata to DIEs after llc's `DwarfUnit`: a DIE per type node made where first needed under its scope's DIE, namespaces and classes on demand, subprograms with their parameters, global variables |
+| `debuginfo/emit.py` | `write_units()`, DIEs to sections: forms, abbreviations shared between equal (tag, children, attribute, form) lists, DIE offsets so that `DW_FORM_ref4` is a number, the string table, range lists |
+| `debuginfo/module.py` | `ModuleDebug`, the module's debug information while it is emitted: the file table and its `.file` directives, the entry rows, the units' code ranges |
 | `debuginfo/target.py` | `DebugTarget`, the protocol a target implements |
-| `debuginfo/reader.py` | ELF relocatable reader and DWARF parser for tests: sections, `RELA` relocations, `.debug_abbrev`, `.debug_info`, `.debug_str`, `.debug_line`'s file table, printed as a normalized tree |
-| `debuginfo/verify.py` | Structural checks on what the reader read |
+| `debuginfo/leb128.py` | LEB128 encodings |
+| `debuginfo/reader.py` | For tests: ELF relocatable objects (compressed sections, `RELA` relocations, symbols), `.debug_abbrev`, `.debug_info` with every form llc writes, the line table's files |
+| `debuginfo/dump.py` | The normalized dump of what the reader read |
+| `debuginfo/verify.py` | Structural checks, and `dump_object()`: an object's dump followed by the errors |
 
 **Target hooks** (`DebugTarget`), all the package needs to know about a
 target and its object format:
 
-- `address_size` (8 for x86-64), and whether `.uleb128`/`.sleb128` are
-  available (they are for GNU as and LLVM's assembler on ELF and Mach-O);
+- `address_size` (8 for x86-64) and `comment`, what starts a comment;
 - `section(name)`: the directive that switches to a debug section
-  (`.section .debug_info,"",@progbits` for ELF, `.section
-  __DWARF,__debug_info,regular,debug` for Mach-O);
-- `private_label(name)`: `.Lname` for ELF, `Lname` for Mach-O;
-- `address(symbol)`: `.quad sym` and `section_offset(label, section)`:
-  `.long label` on ELF, which the assembler relocates; a difference from
-  the section's start label on Mach-O;
-- `symbol(name)`: the assembly spelling of an LLVM symbol, which
-  emission already decides (`symbol_names`);
+  (`.section .debug_info,"",@progbits`, `.debug_str` mergeable);
+- `private_label(name)`: `.Lname` on ELF;
+- `address(expression)`: `.quad sym`; `section_offset(label, section)`:
+  `.long label`, which the assembler relocates on ELF (Mach-O would need a
+  difference from a section start label);
+- `symbol(name)`: the assembly spelling of an LLVM global, as emission
+  decides it (`symbol_names`);
+- `thread_local_offset(symbol)`: `.quad sym@DTPOFF` for a thread-local
+  global's location;
 - later: `dwarf_register(register)` (x86-64: RAX 0, RDX 1, RCX 2, RBX 3,
   RSI 4, RDI 5, RBP 6, RSP 7, R8–R15 8–15, XMM0–15 17–32, ...),
   `frame_base(function)` for `DW_AT_frame_base`, and stack slot offsets.
 
-x86 implements it in `x86/debug_info.py` on top of `_AssemblyFormat`.
-Nothing in `debuginfo/` imports `x86/`.
+x86 implements it as `X86DebugTarget` in `x86/debug_info.py`, for ELF;
+the driver writes no debug information for Mach-O yet. Nothing in
+`debuginfo/` imports `x86/`.
 
 ### DWARF choices
 
 - **Version** from the `"Dwarf Version"` module flag, 4 when missing, as
-  llc. Versions 4 and 5 are written; an older one is written as 4. Version
+  llc. Versions 4 and 5 are written; the driver rejects any other. Version
   5's header is (length, version, unit type, address size, abbrev
   offset), version 4's (length, version, abbrev offset, address size).
 - **Forms.** Strings are `DW_FORM_strp` into `.debug_str`, addresses
@@ -151,19 +156,23 @@ Nothing in `debuginfo/` imports `x86/`.
   `DW_FORM_strx1`/`DW_FORM_addrx` with `.debug_str_offsets` and
   `.debug_addr`, which are smaller but need two more tables; that is an
   encoding difference, not a semantic one, and a later step.
-- **Ranges.** A compile unit whose functions are all in `.text` gets
-  `DW_AT_low_pc` and `DW_AT_high_pc` from a begin label at the first
-  function to an end label written into `.text` after the last one. With
-  functions in other sections (comdat groups, `section` attributes) it gets
+- **Ranges.** A compile unit whose functions follow each other in one
+  section gets `DW_AT_low_pc` at the first one's begin label and
+  `DW_AT_high_pc` up to the last one's end label. Otherwise (comdat
+  groups, or a function without debug info in between) it gets
   `DW_AT_low_pc 0` and `DW_AT_ranges` into `.debug_ranges` (4) or
-  `.debug_rnglists` (5), one range per function, as llc writes.
+  `.debug_rnglists` (5, `DW_RLE_start_end` entries), a function that
+  follows the previous one in its section extending its range, as llc's
+  `addRange()` does.
 - **Line table.** The assembler builds `.debug_line` from `.file` and
   `.loc` directives; `DW_AT_stmt_list` is the label at the start of the
   (otherwise empty) `.debug_line` section, as llc does. Milestone 1 writes
-  the file table (`.file 0` for the unit's file in version 5, then
-  `.file N` for the others, with `md5` when the `DIFile` has a checksum)
-  and one row per function, which `DW_AT_decl_file` indices need: they
-  index this table.
+  the file table and one row per function, which `DW_AT_decl_file` needs:
+  it indexes this table. Version 5 writes `.file 0` for the unit's file,
+  then `.file N "directory" "name"` for the others, with `md5` when the
+  unit's file has a checksum. Version 4 writes `.file N "directory/name"`:
+  GNU as takes a directory and a checksum only in DWARF 5 mode, which
+  `.file 0` turns on (llc's version 4 output is for LLVM's assembler).
 - **CFI.** Frame descriptions stay in `.eh_frame` from the `.cfi_*`
   directives (doc/x86_unwind.md). llc puts a function that needs no unwind
   table into `.debug_frame` when the module has debug info
@@ -200,7 +209,8 @@ Nothing in `debuginfo/` imports `x86/`.
   `DW_AT_prototyped`, `DW_AT_type` for the return type, `DW_AT_external`
   unless local to the unit, `DW_AT_artificial`, `DW_AT_specification` to
   the declaration inside a class (which then carries name, type and
-  parameters itself, as llc does), `DW_AT_object_pointer`. Children:
+  parameters itself, as llc does), `DW_AT_object_pointer` on a definition
+  (llc 23 writes none on declarations). Children:
   `formal_parameter`s for the `arg:` variables of `retainedNodes` and of
   the function's records, by argument number, with name, decl and type,
   and no location yet.
@@ -257,87 +267,117 @@ DIEs with the same attribute values, up to order, forms and offsets.
 
 ### The DWARF dumper
 
-`debuginfo/reader.py` reads the object file the assembler makes from our
-output and prints its DIE trees in a stable text form; `cg_test.py
---dwarf-dump` assembles the output with `as` (the GNU assembler that
-the `.t` tests' `cc` already needs) and writes the dump in place of the
-module's assembly, so a `.mi` test with `--postamble` asserts on the tree
-in its output block like any other.
+`cg_test.py --dwarf-dump` assembles the whole output with `as` (the GNU
+assembler that the `.t` tests' `cc` already needs), reads the object with
+`debuginfo/reader.py` and writes the dump (`debuginfo/dump.py`) and the
+verifier's errors in place of the module's assembly. A `.mi` test whose
+RUN line has the option asserts on the tree in its `// ```postamble`
+block like any other output (`test/debuginfo/types_asm.mi`):
+
+```
+DW_TAG_subprogram
+  DW_AT_low_pc length
+  DW_AT_high_pc end of length
+  DW_AT_name "length"
+  DW_AT_decl_file "/src/types.c"
+  DW_AT_decl_line 33
+  DW_AT_prototyped true
+  DW_AT_type -> DW_TAG_typedef "size_t"
+  DW_AT_external true
+  DW_TAG_formal_parameter
+    DW_AT_name "n"
+    DW_AT_decl_file "/src/types.c"
+    DW_AT_decl_line 33
+    DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_structure_type "node"
+```
 
 Why a reader of our own and not `llvm-dwarfdump`:
 - the test environment has GNU binutils but not necessarily the pinned
   LLVM toolchain, which only the bench shell provides;
-- the printed form is ours to keep stable: offsets are left out,
-  references print as the target's tag and name path (`-> pointer_type ->
-  const_type -> "char"`), addresses as `symbol+offset` from the
-  relocations, `DW_AT_decl_file` as the file name;
-- the same reader is the structural verifier, so both are checked by the
-  same tests.
+- the printed form is ours to keep stable: no offsets, forms or
+  abbreviation numbers; references print as the tag and name path of
+  what they point to; addresses as `symbol+offset` from the relocations,
+  a `high_pc` as `end of f`; `DW_AT_decl_file` as the file's path;
+- the same reader is the verifier's, and the differential check reads
+  llc's objects with it: it handles the forms llc writes (`strx*`,
+  `addrx*`, `implicit_const`, `loclistx`, `rnglistx`, the string offsets
+  and address tables) and GNU as's compressed debug sections.
 
-The reader handles the forms llc uses too (`strx*`, `addrx*`,
-`str_offsets_base`, `implicit_const`, `loclistx`, `rnglistx`), so the
-differential check can read both sides with it. `llvm-dwarfdump --verify`
-is the second opinion in the differential script.
+`test/unit/test_dwarf_reader.py` writes a unit by hand, reads it back in
+both versions and makes the verifier find a dangling reference and a
+file index without a line table.
 
 ### The verifier
 
 `debuginfo/verify.py` checks what the reader read:
-- every unit's length matches its DIEs, and every DIE ends where the next
-  begins; children lists are terminated;
-- every abbreviation used exists, its codes are unique, and the
-  attributes' forms are valid for the version;
-- every `DW_FORM_ref*` lands on the start of a DIE in the same unit,
-  every `DW_AT_type` on a type DIE, `DW_AT_specification` on a
+- every unit's length matches its DIEs, children lists are terminated
+  and not empty, there is one top DIE and it is a unit;
+- forms introduced by version 5 appear only in version 5 units;
+- every `DW_FORM_ref*` lands on a DIE of the same unit, `DW_AT_type` and
+  `DW_AT_containing_type` on a type, `DW_AT_specification` on a
   declaration;
-- string offsets fall inside `.debug_str` on a string start;
-- `DW_AT_decl_file` indices exist in the line table's file table;
-- each subprogram's `[low_pc, high_pc)` lies within its unit's ranges and
-  within its section, and no two subprograms overlap.
-
-`cg_test.py --dwarf-dump` runs it on every dump and prints its errors.
+- `DW_FORM_strp` offsets fall inside `.debug_str` at a string's start;
+- `DW_AT_decl_file` indexes the unit's line table, which must exist;
+- each subprogram's code range lies within its section and its unit's
+  range or range list, and no two subprograms overlap.
 
 ### Differential check against llc
 
-`scripts/dwarf_compare.py` compiles each input with llpc and with `llc -O3
--relocation-model=pic`, assembles both with LLVM's assembler, reads both
-with the reader, normalizes and compares:
-- each tree is reduced to what milestone 1 writes: llc's DIEs and
-  attributes that belong to later milestones (`DW_AT_location` of
-  parameters, `DW_AT_frame_base`, `DW_AT_call_all_calls`, local
-  variables, lexical blocks, inlined subroutines, call sites, abstract
-  subprograms of functions only inlined) are dropped, as are forms and
-  offsets; addresses compare as symbol plus offset only for labels both
-  sides define;
-- siblings compare in order, with a reordering pass only for the
-  unit's children, whose order follows emission order;
-- `llvm-dwarfdump --verify` must pass on our object.
+`scripts/dwarf_compare.py --llvm-bin DIR [--debugify] FILE.ll...` checks,
+for each input:
+1. that our code does not change with debug info (below);
+2. that GNU as and LLVM's assembler take our output, and that our
+   verifier and `llvm-dwarfdump --verify` find no error;
+3. that our DIE tree matches llc's (`-O3 -relocation-model=pic`). Both
+   objects are read with our reader and reduced to what milestone 1
+   writes: llc's DIEs and attributes of later milestones go (parameter
+   locations, frame bases, call sites and the declarations only they name,
+   local variables, lexical blocks, inlined subroutines, abstract
+   subprograms of inlined functions, whose attributes a concrete DIE with
+   `DW_AT_abstract_origin` takes over), as do the units' code ranges,
+   which the subprograms' cover, the table bases, and on both sides the
+   types only removed DIEs used. `DW_OP_addrx` compares as `DW_OP_addr`,
+   an address without a symbol (a private string) as such, and an empty
+   function's end (llc's, where we write a trap) as a function end. The
+   unit's children compare as a set, all others in order, attributes as a
+   set.
 
-Inputs: no test input or suite IR carries debug info today except
+Inputs: no test input or suite IR carried debug info except
 `test/llvm_parse/debug_records.ll`. The script takes:
-- the committed `test/debuginfo/*.ll` (clang 23 `-g` output, LLVM-valid,
-  directory paths replaced by `/src`);
+- the committed `test/debuginfo/*.ll`: clang 23 `-g -O2` output for C
+  (DWARF 5) and C++ (DWARF 4), with `-fdebug-prefix-map` to `/src`;
 - every test input after `opt -passes=debugify` from the pinned LLVM,
   which gives each function a subprogram, each value a record and basic
-  types: it exercises subprograms, ranges, sections and records across the
-  whole corpus;
-- `clang -g -O2 -S -emit-llvm` of the sources of the bench suites
-  (bzip2, zlib, zstd), for real type graphs.
+  types: subprograms, ranges, sections and records across the corpus;
+- `clang -g -O2 -S -emit-llvm` of bench suite sources, for real type
+  graphs (not committed).
 
 ### Debug info must not change code
 
-The same script compiles each debug input and the input with its debug
-info stripped (`strip_debug_info()` in `llvm_ir/transform.py`: records,
-`llvm.dbg.*` calls, `!dbg` attachments and `!llvm.dbg.cu` removed) and
-compares the assembly after removing `.file`, `.loc`, the `.debug_*`
-sections and the labels only they use. Any difference is a bug.
-`test/debuginfo/test_code_invariance.py` does the same in the test suite
-for the committed inputs and a few debugified ones.
+`cg_test.py --strip-debug-info` removes the input's debug information
+(`strip_debug_info()` in `llvm_ir/transform.py`: records, `llvm.dbg.*`
+calls, `!dbg` attachments and `!llvm.dbg.cu`). The assembly with and
+without it must be identical once `.file`, `.loc`, the `.Lfunc_beginN`
+labels and the `.debug_*` sections at the end are left out
+(`code_lines()` in `x86/debug_info.py`); any other difference is a bug.
+The differential script checks this on every input (for `--debugify`
+against opt's output stripped, as opt's printing alone may change what we
+compile), and `test/unit/test_debug_code_invariance.py` on the committed
+inputs, one of them `test/debuginfo/debugify_dispatch.ll`, whose records
+once kept target reads from folding into the jumps.
 
 ## Toolchain notes
 
 - GNU as 2.46 writes a `.file ... md5 0x...` checksum into `.debug_line`
   byte-reversed (LLVM's assembler writes it as given), so the reader
   prints whether a file has a checksum, not its value.
-- Neither assembler writes a line table without `.loc`; a `.debug_line`
-  section label alone gives an empty section, which is why milestone 1
-  writes one row per function.
+- GNU as writes no line table without a `.loc` (LLVM's assembler writes
+  one with the files of the `.file` directives), which is why milestone 1
+  writes one row per function. A module without code, such as one of
+  tables only, gets a file table written out explicitly instead of
+  `.file` directives, with no rows.
+- LLVM's assembler takes two `.file` entries for one path (an absolute
+  name with and without a directory) as one and leaves the second number
+  unassigned, so the file table is keyed by path.
+- GNU as compresses debug sections by default (`SHF_COMPRESSED`, zlib);
+  the reader decompresses them.

@@ -38,7 +38,7 @@ def git_version(root: Path) -> str:
 
 # Include transitive backend dependencies too: analysis feeds allocation/layout,
 # llvm_analysis feeds strength reduction (llvm_transform), and llvm_print,
-# mir_parse and mir_print are imported by cg_test.
+# mir_parse, mir_print and debuginfo are imported by cg_test.
 COMPILER_DIRECTORIES = frozenset(
     (
         "x86",
@@ -58,6 +58,7 @@ COMPILER_DIRECTORIES = frozenset(
         "analysis",
         "graph",
         "ir_transform",
+        "debuginfo",
     )
 )
 

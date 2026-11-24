@@ -1,0 +1,665 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --dwarf-dump
+// The DWARF 4 of cxx_dwarf4.ll, captured after the transfer and read back
+// from the object GNU as makes (--dwarf-dump): member functions declared
+// in their class and defined with DW_AT_specification, the static member's
+// definition, a namespace around the template instances, and a range list
+// for the unit, whose functions are in .text and in comdat sections.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+$_ZN3geo5twiceIiEET_S1_ = comdat any
+$_ZN3geo5twiceIlEET_S1_ = comdat any
+$_ZN3geo6sharedEi = comdat any
+$_ZN3geo5ShapeD0Ev = comdat any
+@_ZN3geo5Shape5countE = dso_local local_unnamed_addr global i32 3, align 4, !dbg !0
+@_ZTVN3geo5ShapeE = dso_local local_unnamed_addr constant { [5 x ptr] } { [5 x ptr] [ptr null, ptr @_ZTIN3geo5ShapeE, ptr @_ZN3geo4BaseD2Ev, ptr @_ZN3geo5ShapeD0Ev, ptr @_ZNK3geo5Shape4kindEv] }, align 8, !dbg !26
+@_ZTIN3geo5ShapeE = dso_local constant { ptr, ptr, ptr } { ptr getelementptr inbounds (ptr, ptr @_ZTVN10__cxxabiv120__si_class_type_infoE, i64 2), ptr @_ZTSN3geo5ShapeE, ptr @_ZTIN3geo4BaseE }, align 8
+@_ZTVN10__cxxabiv120__si_class_type_infoE = external global [0 x ptr]
+@_ZTSN3geo5ShapeE = dso_local constant [13 x i8] c"N3geo5ShapeE\00", align 1
+@_ZTIN3geo4BaseE = external constant ptr
+declare dso_local noundef i32 @_ZNK3geo5Shape4kindEv(ptr nofree nonnull readnone align 8 captures(none)) unnamed_addr #0 align 2
+declare dso_local noundef double @_ZNK3geo5Shape4areaEv(ptr nofree noundef nonnull readonly align 8 captures(none) dereferenceable(24)) local_unnamed_addr #1 align 2
+declare dso_local noundef i32 @_ZN3geo3useEiONS_5ShapeE(i32 noundef, ptr noundef nonnull align 8 dereferenceable(24)) local_unnamed_addr #2
+declare linkonce_odr dso_local noundef i32 @_ZN3geo5twiceIiEET_S1_(i32 noundef) local_unnamed_addr #3 comdat
+declare linkonce_odr dso_local noundef i64 @_ZN3geo5twiceIlEET_S1_(i64 noundef) local_unnamed_addr #3 comdat
+declare linkonce_odr dso_local noundef i32 @_ZN3geo6sharedEi(i32 noundef) local_unnamed_addr #3 comdat
+declare dso_local noundef range(i32 -2147483648, 2147483647) i32 @_ZN3geo11call_hiddenEi(i32 noundef) local_unnamed_addr #0
+declare void @_ZN3geo4BaseD2Ev(ptr noundef nonnull align 8 dead_on_return(12) dereferenceable(12)) unnamed_addr #4
+declare linkonce_odr dso_local void @_ZN3geo5ShapeD0Ev(ptr noundef nonnull align 8 dereferenceable(24)) unnamed_addr #5 comdat align 2
+declare void @_ZdlPvm(ptr noundef, i64 noundef) local_unnamed_addr #6
+attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #1 = { mustprogress nofree norecurse nosync nounwind willreturn memory(read, inaccessiblemem: none, target_mem: none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #2 = { mustprogress uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #3 = { mustprogress noinline nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #4 = { nounwind "frame-pointer"="all" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #5 = { inlinehint mustprogress nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #6 = { nobuiltin nounwind "frame-pointer"="all" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+!llvm.dbg.cu = !{!28}
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "count", linkageName: "_ZN3geo5Shape5countE", scope: !2, file: !3, line: 19, type: !4, isLocal: false, isDefinition: true, declaration: !5)
+!2 = !DINamespace(name: "geo", scope: null)
+!3 = !DIFile(filename: "cxx.cpp", directory: "/src")
+!4 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!5 = !DIDerivedType(tag: DW_TAG_member, name: "count", scope: !6, file: !3, line: 12, baseType: !4, flags: DIFlagPublic | DIFlagStaticMember)
+!6 = distinct !DICompositeType(tag: DW_TAG_class_type, name: "Shape", scope: !2, file: !3, line: 7, size: 192, flags: DIFlagTypePassByReference | DIFlagNonTrivial, elements: !7, vtableHolder: !9)
+!7 = !{!8, !5, !10, !11, !13, !17, !22}
+!8 = !DIDerivedType(tag: DW_TAG_inheritance, scope: !6, baseType: !9, flags: DIFlagPublic, extraData: i32 0)
+!9 = !DICompositeType(tag: DW_TAG_structure_type, name: "Base", scope: !2, file: !3, line: 2, size: 128, flags: DIFlagFwdDecl | DIFlagNonTrivial, identifier: "_ZTSN3geo4BaseE")
+!10 = !DIDerivedType(tag: DW_TAG_member, name: "width", scope: !6, file: !3, line: 14, baseType: !4, size: 32, offset: 96)
+!11 = !DIDerivedType(tag: DW_TAG_member, name: "height", scope: !6, file: !3, line: 15, baseType: !12, size: 64, offset: 128)
+!12 = !DIDerivedType(tag: DW_TAG_reference_type, baseType: !4, size: 64)
+!13 = !DISubprogram(name: "Shape", linkageName: "_ZN3geo5ShapeC4EiRi", scope: !6, file: !3, line: 9, type: !14, scopeLine: 9, flags: DIFlagPublic | DIFlagPrototyped, spFlags: DISPFlagOptimized)
+!14 = !DISubroutineType(types: !15)
+!15 = !{null, !16, !4, !12}
+!16 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!17 = !DISubprogram(name: "kind", linkageName: "_ZNK3geo5Shape4kindEv", scope: !6, file: !3, line: 10, type: !18, scopeLine: 10, containingType: !6, virtualIndex: 2, flags: DIFlagPublic | DIFlagPrototyped, spFlags: DISPFlagVirtual | DISPFlagOptimized)
+!18 = !DISubroutineType(types: !19)
+!19 = !{!4, !20}
+!20 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!21 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !6)
+!22 = !DISubprogram(name: "area", linkageName: "_ZNK3geo5Shape4areaEv", scope: !6, file: !3, line: 11, type: !23, scopeLine: 11, flags: DIFlagPublic | DIFlagPrototyped, spFlags: DISPFlagOptimized)
+!23 = !DISubroutineType(types: !24)
+!24 = !{!25, !20}
+!25 = !DIBasicType(name: "double", size: 64, encoding: DW_ATE_float)
+!26 = !DIGlobalVariableExpression(var: !27, expr: !DIExpression())
+!27 = distinct !DIGlobalVariable(name: "__clang_vtable", linkageName: "_ZTVN3geo5ShapeE", scope: !28, file: !3, type: !31, isLocal: false, isDefinition: true, declaration: !32, align: 64)
+!28 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus_14, file: !3, producer: "clang version 23.1.0", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug, retainedTypes: !29, globals: !30, splitDebugInlining: false, nameTableKind: None)
+!29 = !{!4}
+!30 = !{!0, !26}
+!31 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!32 = !DIDerivedType(tag: DW_TAG_member, name: "__clang_vtable", scope: !6, file: !3, baseType: !31, flags: DIFlagArtificial | DIFlagStaticMember)
+!46 = distinct !DISubprogram(name: "kind", linkageName: "_ZNK3geo5Shape4kindEv", scope: !6, file: !3, line: 17, type: !18, scopeLine: 17, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, declaration: !17, retainedNodes: !47, keyInstructions: true)
+!47 = !{!48}
+!48 = !DILocalVariable(name: "this", arg: 1, scope: !46, type: !49, flags: DIFlagArtificial | DIFlagObjectPointer)
+!49 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64)
+!llvm.module.flags = !{!33, !34, !35, !36, !37, !38, !39}
+!33 = !{i32 7, !"Dwarf Version", i32 4}
+!34 = !{i32 2, !"Debug Info Version", i32 3}
+!35 = !{i32 8, !"PIC Level", i32 2}
+!36 = !{i32 7, !"PIE Level", i32 2}
+!37 = !{i32 7, !"uwtable", i32 2}
+!38 = !{i32 7, !"frame-pointer", i32 2}
+!39 = !{i32 7, !"debug-info-assignment-tracking", i1 true}
+}
+g = import generic
+func @_ZNK3geo5Shape4kindEv {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !46 variables [!48]
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i32> = g.iconst [2]
+    g.return
+    > ^exit %0, %2
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _ZNK3geo5Shape4kindEv:
+// .Lfunc_begin0:
+// 	.file	1 "/src/cxx.cpp"
+// 	.loc	1 17 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	movl	$2, %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!52 = distinct !DISubprogram(name: "area", linkageName: "_ZNK3geo5Shape4areaEv", scope: !6, file: !3, line: 18, type: !23, scopeLine: 18, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, declaration: !22, retainedNodes: !53, keyInstructions: true)
+!53 = !{!54}
+!54 = !DILocalVariable(name: "this", arg: 1, scope: !52, type: !49, flags: DIFlagArtificial | DIFlagObjectPointer)
+}
+func @_ZNK3geo5Shape4areaEv {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !52 variables [!54]
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i64> = g.iconst [12]
+    %3:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %2
+    %4:llvm<i32>, %5:state = g.load [align=4, tbaa=TBAATag(access=43, chain=(43, 44, 45), path=((58, 12), (43, 0), (44, 0), (45, 0)))] %3, %0
+    %6:llvm<i64> = g.iconst [16]
+    %7:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %6
+    %8:llvm<ptr>, %9:state = g.load [align=8, nonnull=true, tbaa=TBAATag(access=60, chain=(60, 61, 44, 45), path=((58, 16), (60, 0), (61, 0), (44, 0), (45, 0)))] %7, %0
+    %10:llvm<i32>, %11:state = g.load [align=4, tbaa=TBAATag(access=43, chain=(43, 44, 45), path=((43, 0), (44, 0), (45, 0)))] %8, %0
+    %12:state = g.state_join %5:state, %9:state, %11:state
+    %13:llvm<double> = g.sitofp %4
+    %14:llvm<double> = g.sitofp %10
+    %15:llvm<double> = g.fmul [flags=("nnan")] %13, %14
+    g.return
+    > ^exit %12, %15
+  ^exit(%16:state, %17:llvm<double>):
+}
+// ```output
+// _ZNK3geo5Shape4areaEv:
+// .Lfunc_begin1:
+// 	.loc	1 18 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	cvtsi2sdl	12(%rdi), %xmm0
+// 	movq	16(%rdi), %rdi
+// 	cvtsi2sdl	(%rdi), %xmm1
+// 	mulsd	%xmm1, %xmm0
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!69 = distinct !DISubprogram(name: "use", linkageName: "_ZN3geo3useEiONS_5ShapeE", scope: !2, file: !3, line: 22, type: !70, scopeLine: 22, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, retainedNodes: !73, keyInstructions: true)
+!70 = !DISubroutineType(types: !71)
+!71 = !{!4, !4, !72}
+!72 = !DIDerivedType(tag: DW_TAG_rvalue_reference_type, baseType: !6, size: 64)
+!73 = !{!74, !75}
+!74 = !DILocalVariable(name: "v", arg: 1, scope: !69, file: !3, line: 22, type: !4)
+!75 = !DILocalVariable(name: "shape", arg: 2, scope: !69, file: !3, line: 22, type: !72)
+}
+func @_ZN3geo3useEiONS_5ShapeE {
+  attributes uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !69 variables [!74, !75]
+  ^entry(%0:state, %1:llvm<i32>, %2:llvm<ptr>):
+    %_ZN3geo5twiceIiEET_S1_:llvm<ptr> = g.global [@_ZN3geo5twiceIiEET_S1_]
+    %3:llvm<i32>, %4:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %_ZN3geo5twiceIiEET_S1_, %1, %0
+    %_ZN3geo5twiceIlEET_S1_:llvm<ptr> = g.global [@_ZN3geo5twiceIlEET_S1_]
+    %5:llvm<i64> = g.sext %1
+    %6:llvm<i64>, %7:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i64 (i64)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %_ZN3geo5twiceIlEET_S1_, %5, %4
+    %_ZN3geo6sharedEi:llvm<ptr> = g.global [@_ZN3geo6sharedEi]
+    %8:llvm<i32>, %9:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %_ZN3geo6sharedEi, %1, %7
+    %10:llvm<ptr>, %11:state = g.load [align=8, tbaa=TBAATag(access=85, chain=(85, 45), path=((85, 0), (45, 0)))] %2, %9
+    %12:llvm<i64> = g.iconst [16]
+    %13:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %10, %12
+    %14:llvm<ptr>, %15:state = g.load [align=8] %13, %9
+    %16:state = g.state_join %11:state, %15:state
+    %17:llvm<i32>, %18:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="align", argument=8, is_string=false), Attribute(name="dereferenceable", argument=24, is_string=false))), function_type=llvm<"i32 (ptr)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %14, %2, %16
+    %19:llvm<i32> = g.trunc %6
+    %20:llvm<i32> = g.add [flags=("nsw")] %3, %19
+    %21:llvm<i32> = g.add [flags=("nsw")] %20, %8
+    %22:llvm<i32> = g.add [flags=("nsw")] %21, %17
+    g.return
+    > ^exit %18, %22
+  ^exit(%23:state, %24:llvm<i32>):
+}
+// ```output
+// _ZN3geo3useEiONS_5ShapeE:
+// .Lfunc_begin2:
+// 	.loc	1 22 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	subq	$24, %rsp
+// 	movq	%rsi, -32(%rbp)
+// 	movq	%rdi, -24(%rbp)
+// 	callq	_ZN3geo5twiceIiEET_S1_
+// 	movq	-24(%rbp), %rcx
+// 	movslq	%ecx, %rdi
+// 	movl	%eax, -16(%rbp)
+// 	callq	_ZN3geo5twiceIlEET_S1_
+// 	movl	%eax, %ebx
+// 	addl	-16(%rbp), %ebx
+// 	movq	-24(%rbp), %rdi
+// 	callq	_ZN3geo6sharedEi
+// 	addl	%eax, %ebx
+// 	movq	-32(%rbp), %rax
+// 	movq	(%rax), %rcx
+// 	movq	%rax, %rdi
+// 	callq	*16(%rcx)
+// 	addl	%ebx, %eax
+// 	addq	$24, %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!88 = distinct !DISubprogram(name: "twice<int>", linkageName: "_ZN3geo5twiceIiEET_S1_", scope: !2, file: !3, line: 20, type: !89, scopeLine: 20, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, templateParams: !93, retainedNodes: !91, keyInstructions: true)
+!89 = !DISubroutineType(types: !90)
+!90 = !{!4, !4}
+!91 = !{!92}
+!92 = !DILocalVariable(name: "x", arg: 1, scope: !88, file: !3, line: 20, type: !4)
+!93 = !{!94}
+!94 = !DITemplateTypeParameter(name: "T", type: !4)
+}
+func @_ZN3geo5twiceIiEET_S1_ {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !88 variables [!92]
+  ^entry(%0:state, %1:llvm<i32>):
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.shl [flags=("nsw")] %1, %2
+    g.return
+    > ^exit %0, %3
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .section	.text._ZN3geo5twiceIiEET_S1_,"axG",@progbits,_ZN3geo5twiceIiEET_S1_,comdat
+// .weak	_ZN3geo5twiceIiEET_S1_
+// _ZN3geo5twiceIiEET_S1_:
+// .Lfunc_begin3:
+// 	.loc	1 20 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	leal	(%rdi,%rdi), %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!98 = distinct !DISubprogram(name: "twice<long>", linkageName: "_ZN3geo5twiceIlEET_S1_", scope: !2, file: !3, line: 20, type: !99, scopeLine: 20, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, templateParams: !104, retainedNodes: !102, keyInstructions: true)
+!99 = !DISubroutineType(types: !100)
+!100 = !{!101, !101}
+!101 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!102 = !{!103}
+!103 = !DILocalVariable(name: "x", arg: 1, scope: !98, file: !3, line: 20, type: !101)
+!104 = !{!105}
+!105 = !DITemplateTypeParameter(name: "T", type: !101)
+}
+func @_ZN3geo5twiceIlEET_S1_ {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !98 variables [!103]
+  ^entry(%0:state, %1:llvm<i64>):
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.shl [flags=("nsw")] %1, %2
+    g.return
+    > ^exit %0, %3
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .section	.text._ZN3geo5twiceIlEET_S1_,"axG",@progbits,_ZN3geo5twiceIlEET_S1_,comdat
+// .weak	_ZN3geo5twiceIlEET_S1_
+// _ZN3geo5twiceIlEET_S1_:
+// .Lfunc_begin4:
+// 	.loc	1 20 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	leaq	(%rdi,%rdi), %rax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!109 = distinct !DISubprogram(name: "shared", linkageName: "_ZN3geo6sharedEi", scope: !2, file: !3, line: 21, type: !89, scopeLine: 21, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, retainedNodes: !110, keyInstructions: true)
+!110 = !{!111}
+!111 = !DILocalVariable(name: "v", arg: 1, scope: !109, file: !3, line: 21, type: !4)
+}
+func @_ZN3geo6sharedEi {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !109 variables [!111]
+  ^entry(%0:state, %1:llvm<i32>):
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.mul [flags=("nsw")] %1, %2
+    g.return
+    > ^exit %0, %3
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .section	.text._ZN3geo6sharedEi,"axG",@progbits,_ZN3geo6sharedEi,comdat
+// .weak	_ZN3geo6sharedEi
+// _ZN3geo6sharedEi:
+// .Lfunc_begin5:
+// 	.loc	1 21 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	leal	(%rdi,%rdi,2), %eax
+// 	leal	(%rdi,%rax,2), %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!115 = distinct !DISubprogram(name: "call_hidden", linkageName: "_ZN3geo11call_hiddenEi", scope: !2, file: !3, line: 26, type: !89, scopeLine: 26, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, retainedNodes: !116, keyInstructions: true)
+!116 = !{!117}
+!117 = !DILocalVariable(name: "v", arg: 1, scope: !115, file: !3, line: 26, type: !4)
+!119 = !DILocalVariable(name: "v", arg: 1, scope: !120, file: !3, line: 24, type: !4)
+!120 = distinct !DISubprogram(name: "hidden", linkageName: "_ZN3geo12_GLOBAL__N_16hiddenEi", scope: !121, file: !3, line: 24, type: !89, scopeLine: 24, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !28, retainedNodes: !122, keyInstructions: true)
+!121 = !DINamespace(scope: !2)
+!122 = !{!119}
+}
+func @_ZN3geo11call_hiddenEi {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !115 variables [!117, !119]
+  ^entry(%0:state, %1:llvm<i32>):
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.add [flags=("nsw")] %1, %2
+    g.return
+    > ^exit %0, %3
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// _ZN3geo11call_hiddenEi:
+// .Lfunc_begin6:
+// 	.loc	1 26 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	leal	-1(%rdi), %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!127 = distinct !DISubprogram(name: "~Shape", linkageName: "_ZN3geo5ShapeD0Ev", scope: !6, file: !3, line: 7, type: !128, scopeLine: 7, flags: DIFlagArtificial | DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !28, declaration: !130, retainedNodes: !131, keyInstructions: true)
+!128 = !DISubroutineType(types: !129)
+!129 = !{null, !16}
+!130 = !DISubprogram(name: "~Shape", linkageName: "_ZN3geo5ShapeD4Ev", scope: !6, type: !128, containingType: !6, virtualIndex: 0, flags: DIFlagPublic | DIFlagArtificial | DIFlagPrototyped, spFlags: DISPFlagVirtual | DISPFlagOptimized)
+!131 = !{!132}
+!132 = !DILocalVariable(name: "this", arg: 1, scope: !127, type: !133, flags: DIFlagArtificial | DIFlagObjectPointer)
+!133 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64)
+}
+func @_ZN3geo5ShapeD0Ev {
+  attributes nounwind uwtable "frame-pointer"="all" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !127 variables [!132]
+  ^entry(%0:state, %1:llvm<ptr>):
+    %_ZN3geo4BaseD2Ev:llvm<ptr> = g.global [@_ZN3geo4BaseD2Ev]
+    %2:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="align", argument=8, is_string=false), Attribute(name="dead_on_return", argument="24", is_string=false), Attribute(name="dereferenceable", argument=24, is_string=false))), attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %_ZN3geo4BaseD2Ev, %1, %0
+    %_ZdlPvm:llvm<ptr> = g.global [@_ZdlPvm]
+    %3:llvm<i64> = g.iconst [24]
+    %4:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), attributes=(Attribute(name="builtin", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void (ptr, i64)">, tail_kind=$g.tail_call.tail] %_ZdlPvm, %1, %3, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// .section	.text._ZN3geo5ShapeD0Ev,"axG",@progbits,_ZN3geo5ShapeD0Ev,comdat
+// .weak	_ZN3geo5ShapeD0Ev
+// _ZN3geo5ShapeD0Ev:
+// .Lfunc_begin7:
+// 	.loc	1 7 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	subq	$16, %rsp
+// 	movq	%rdi, -16(%rbp)
+// 	callq	_ZN3geo4BaseD2Ev@PLT
+// 	movl	$24, %esi
+// 	movq	-16(%rbp), %rdi
+// 	addq	$16, %rsp
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	jmp	_ZdlPvm@PLT
+// 	.cfi_endproc
+// ```
+// ```postamble
+// unit DWARF 4, 8-byte addresses
+// line table files: "/src/cxx.cpp"
+// DW_TAG_compile_unit
+//   DW_AT_producer "clang version 23.1.0"
+//   DW_AT_language DW_LANG_C_plus_plus_14
+//   DW_AT_name "cxx.cpp"
+//   DW_AT_stmt_list <line table>
+//   DW_AT_comp_dir "/src"
+//   DW_AT_low_pc 0x0
+//   DW_AT_ranges [_ZNK3geo5Shape4kindEv to end of _ZN3geo3useEiONS_5ShapeE, _ZN3geo5twiceIiEET_S1_ to end of _ZN3geo5twiceIiEET_S1_, _ZN3geo5twiceIlEET_S1_ to end of _ZN3geo5twiceIlEET_S1_, _ZN3geo6sharedEi to end of _ZN3geo6sharedEi, _ZN3geo11call_hiddenEi to end of _ZN3geo11call_hiddenEi, _ZN3geo5ShapeD0Ev to end of _ZN3geo5ShapeD0Ev]
+//   DW_TAG_base_type
+//     DW_AT_name "int"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 4
+//   DW_TAG_namespace
+//     DW_AT_name "geo"
+//     DW_TAG_class_type
+//       DW_AT_containing_type -> DW_TAG_structure_type "Base"
+//       DW_AT_calling_convention DW_CC_pass_by_reference
+//       DW_AT_name "Shape"
+//       DW_AT_byte_size 24
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 7
+//       DW_TAG_inheritance
+//         DW_AT_type -> DW_TAG_structure_type "Base"
+//         DW_AT_data_member_location 0
+//         DW_AT_accessibility DW_ACCESS_public
+//       DW_TAG_member
+//         DW_AT_name "count"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 12
+//         DW_AT_external true
+//         DW_AT_declaration true
+//         DW_AT_accessibility DW_ACCESS_public
+//       DW_TAG_member
+//         DW_AT_name "width"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 14
+//         DW_AT_data_member_location 12
+//       DW_TAG_member
+//         DW_AT_name "height"
+//         DW_AT_type -> DW_TAG_reference_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 15
+//         DW_AT_data_member_location 16
+//       DW_TAG_subprogram
+//         DW_AT_linkage_name "_ZN3geo5ShapeC4EiRi"
+//         DW_AT_name "Shape"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 9
+//         DW_AT_declaration true
+//         DW_AT_external true
+//         DW_AT_accessibility DW_ACCESS_public
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_class_type "Shape"
+//           DW_AT_artificial true
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_base_type "int"
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_reference_type -> DW_TAG_base_type "int"
+//       DW_TAG_subprogram
+//         DW_AT_linkage_name "_ZNK3geo5Shape4kindEv"
+//         DW_AT_name "kind"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 10
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_virtuality DW_VIRTUALITY_virtual
+//         DW_AT_vtable_elem_location (DW_OP_constu 2)
+//         DW_AT_containing_type -> DW_TAG_class_type "Shape"
+//         DW_AT_declaration true
+//         DW_AT_external true
+//         DW_AT_accessibility DW_ACCESS_public
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//           DW_AT_artificial true
+//       DW_TAG_subprogram
+//         DW_AT_linkage_name "_ZNK3geo5Shape4areaEv"
+//         DW_AT_name "area"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 11
+//         DW_AT_type -> DW_TAG_base_type "double"
+//         DW_AT_declaration true
+//         DW_AT_external true
+//         DW_AT_accessibility DW_ACCESS_public
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//           DW_AT_artificial true
+//       DW_TAG_subprogram
+//         DW_AT_linkage_name "_ZN3geo5ShapeD4Ev"
+//         DW_AT_name "~Shape"
+//         DW_AT_virtuality DW_VIRTUALITY_virtual
+//         DW_AT_vtable_elem_location (DW_OP_constu 0)
+//         DW_AT_containing_type -> DW_TAG_class_type "Shape"
+//         DW_AT_declaration true
+//         DW_AT_artificial true
+//         DW_AT_external true
+//         DW_AT_accessibility DW_ACCESS_public
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_class_type "Shape"
+//           DW_AT_artificial true
+//       DW_TAG_member
+//         DW_AT_name "__clang_vtable"
+//         DW_AT_type -> DW_TAG_pointer_type
+//         DW_AT_external true
+//         DW_AT_declaration true
+//         DW_AT_artificial true
+//     DW_TAG_structure_type
+//       DW_AT_name "Base"
+//       DW_AT_declaration true
+//     DW_TAG_subprogram
+//       DW_AT_low_pc _ZN3geo3useEiONS_5ShapeE
+//       DW_AT_high_pc end of _ZN3geo3useEiONS_5ShapeE
+//       DW_AT_linkage_name "_ZN3geo3useEiONS_5ShapeE"
+//       DW_AT_name "use"
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 22
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_name "v"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 22
+//         DW_AT_type -> DW_TAG_base_type "int"
+//       DW_TAG_formal_parameter
+//         DW_AT_name "shape"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 22
+//         DW_AT_type -> DW_TAG_rvalue_reference_type -> DW_TAG_class_type "Shape"
+//     DW_TAG_subprogram
+//       DW_AT_low_pc _ZN3geo5twiceIiEET_S1_
+//       DW_AT_high_pc end of _ZN3geo5twiceIiEET_S1_
+//       DW_AT_linkage_name "_ZN3geo5twiceIiEET_S1_"
+//       DW_AT_name "twice<int>"
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 20
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_name "x"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 20
+//         DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_subprogram
+//       DW_AT_low_pc _ZN3geo5twiceIlEET_S1_
+//       DW_AT_high_pc end of _ZN3geo5twiceIlEET_S1_
+//       DW_AT_linkage_name "_ZN3geo5twiceIlEET_S1_"
+//       DW_AT_name "twice<long>"
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 20
+//       DW_AT_type -> DW_TAG_base_type "long"
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_name "x"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 20
+//         DW_AT_type -> DW_TAG_base_type "long"
+//     DW_TAG_subprogram
+//       DW_AT_low_pc _ZN3geo6sharedEi
+//       DW_AT_high_pc end of _ZN3geo6sharedEi
+//       DW_AT_linkage_name "_ZN3geo6sharedEi"
+//       DW_AT_name "shared"
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 21
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_name "v"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 21
+//         DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_subprogram
+//       DW_AT_low_pc _ZN3geo11call_hiddenEi
+//       DW_AT_high_pc end of _ZN3geo11call_hiddenEi
+//       DW_AT_linkage_name "_ZN3geo11call_hiddenEi"
+//       DW_AT_name "call_hidden"
+//       DW_AT_decl_file "/src/cxx.cpp"
+//       DW_AT_decl_line 26
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_name "v"
+//         DW_AT_decl_file "/src/cxx.cpp"
+//         DW_AT_decl_line 26
+//         DW_AT_type -> DW_TAG_base_type "int"
+//     DW_TAG_variable
+//       DW_AT_specification -> DW_TAG_member "count"
+//       DW_AT_location (DW_OP_addr _ZN3geo5Shape5countE)
+//       DW_AT_linkage_name "_ZN3geo5Shape5countE"
+//   DW_TAG_reference_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_base_type
+//     DW_AT_name "double"
+//     DW_AT_encoding DW_ATE_float
+//     DW_AT_byte_size 8
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _ZNK3geo5Shape4kindEv
+//     DW_AT_high_pc end of _ZNK3geo5Shape4kindEv
+//     DW_AT_object_pointer -> DW_TAG_formal_parameter "this"
+//     DW_AT_decl_line 17
+//     DW_AT_specification -> DW_TAG_subprogram "kind"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "this"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//       DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _ZNK3geo5Shape4areaEv
+//     DW_AT_high_pc end of _ZNK3geo5Shape4areaEv
+//     DW_AT_object_pointer -> DW_TAG_formal_parameter "this"
+//     DW_AT_decl_line 18
+//     DW_AT_specification -> DW_TAG_subprogram "area"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "this"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Shape"
+//       DW_AT_artificial true
+//   DW_TAG_rvalue_reference_type
+//     DW_AT_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_base_type
+//     DW_AT_name "long"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 8
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _ZN3geo5ShapeD0Ev
+//     DW_AT_high_pc end of _ZN3geo5ShapeD0Ev
+//     DW_AT_object_pointer -> DW_TAG_formal_parameter "this"
+//     DW_AT_decl_file "/src/cxx.cpp"
+//     DW_AT_decl_line 7
+//     DW_AT_linkage_name "_ZN3geo5ShapeD0Ev"
+//     DW_AT_specification -> DW_TAG_subprogram "~Shape"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "this"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_class_type "Shape"
+//       DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_class_type "Shape"
+//   DW_TAG_variable
+//     DW_AT_specification -> DW_TAG_member "__clang_vtable"
+//     DW_AT_alignment 8
+//     DW_AT_location (DW_OP_addr _ZTVN3geo5ShapeE)
+//     DW_AT_linkage_name "_ZTVN3geo5ShapeE"
+//   DW_TAG_pointer_type
+// ```

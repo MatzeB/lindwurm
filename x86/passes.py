@@ -18,6 +18,7 @@ from ir.ir import Operation
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
+from isel.debug_records import detach_debug_records
 from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
@@ -30,7 +31,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.transform import strip_definition
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.critical_edges import split_critical_edges, split_edge
-from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from passes.pipeline import Stage, merged, number_stages
@@ -332,6 +333,10 @@ class StageContext:
     footer: bool = True
     # Whether the emission stage wrote the function's assembly.
     emitted: bool = False
+    # What the debug records said, which the first stage takes off the
+    # LLVM function and the transfer puts on the MIR function.
+    debug: FunctionDebug | None = None
+    detached_debug: bool = False
 
     def llvm(self) -> LLVMFunction:
         assert self.source is not None, "MIR input has no LLVM function"
@@ -361,10 +366,23 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
         no_code_intrinsic_state=state.options.no_code_intrinsic_state,
         parallel_read_calls=state.options.parallel_read_calls,
     )
+    if state.detached_debug:
+        state.mir().debug = state.debug
     if state.options.strip_definitions:
         # What follows reads MIR: whatever still reaches the LLVM function
         # finds a declaration (doc/mir_self_contained.md).
         strip_definition(state.llvm())
+
+
+def _detach_debug(ctx: PassRunContext, state: StageContext) -> None:
+    run_named_pass(
+        ctx, detach_debug_records, state.llvm(), partial(_store_debug, state)
+    )
+
+
+def _store_debug(state: StageContext) -> None:
+    state.debug = detach_debug_records(state.llvm())
+    state.detached_debug = True
 
 
 def _select(ctx: PassRunContext, state: StageContext) -> None:
@@ -402,6 +420,7 @@ def pipeline_stages() -> tuple[Stage[StageContext], ...]:
 
 _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
     (
+        Stage(detach_debug_records, StageContext.llvm, execute=_detach_debug),
         Stage(
             x86_strength_reduce,
             StageContext.llvm,

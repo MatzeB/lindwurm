@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TextIO, TypeVar, cast
 
+from debuginfo.builder import DebugFunction
+from debuginfo.module import ModuleDebug
 from ir.ir import (
     Block,
     BlockEdge,
@@ -1189,6 +1191,7 @@ def x86_emit_function(
     comdat: str | None = None,
     footer: bool = True,
     fp80_stack_regions: bool = True,
+    debug: ModuleDebug | None = None,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     A function in the section group `comdat` (`function_comdat_group()`)
@@ -1201,6 +1204,9 @@ def x86_emit_function(
     pads an exception table, whose indirections `module_exceptions` collects
     for the module writer (write_module_exception_data()); without one they
     follow the function.
+    With `debug`, the module's debug information, a function with a
+    subprogram (`MIFunction.debug`) gets its entry's line-table row and is
+    recorded for the debug sections (doc/debug_info.md).
     By default, include the object-format footer so standalone ELF assembly
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
@@ -1233,8 +1239,15 @@ def x86_emit_function(
     )
     lsda = lsda_plan(function) if unwind_table else None
     function_begin = format.private_label(f"func_begin{function_number}")
-    if lsda is not None:
+    subprogram = (
+        function.debug.subprogram
+        if debug is not None and function.debug is not None
+        else None
+    )
+    if lsda is not None or subprogram is not None:
         out.write(f"{function_begin}:\n")
+    if debug is not None and subprogram is not None:
+        debug.begin_function(out, subprogram)
     if unwind_table:
         out.write("\t.cfi_startproc\n")
     if lsda is not None:
@@ -1316,6 +1329,17 @@ def x86_emit_function(
     if lsda is not None and ctx.gap_has_call:
         ctx.call_sites.append(CallSite(ctx.gap_start, end_label, None, 0))
     out.write(format.function_size.format(name=emitted_name, end_label=end_label))
+    if debug is not None and function.debug is not None and subprogram is not None:
+        debug.add_function(
+            DebugFunction(
+                subprogram,
+                function.debug.variables,
+                function_begin,
+                end_label,
+                text_section,
+                function_number,
+            )
+        )
     if unwind_table:
         out.write("\t.cfi_endproc\n")
     if lsda is not None:

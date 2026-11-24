@@ -45,6 +45,7 @@ from ir.ssa_construction import (
     ssa_write,
 )
 from isel.calls import build_call_properties, call_kind, callee_properties
+from isel.debug_records import function_debug
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.infinite_loops import end_infinite_loops
@@ -90,7 +91,7 @@ from llvm_ir.instructions import (
 from llvm_ir.instructions import LandingPadClause as LLVMLandingPadClause
 from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
-from llvm_ir.transform import block_labels
+from llvm_ir.transform import block_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
@@ -1129,6 +1130,7 @@ def llvm2mir(
                 )
             )
             or (no_code_intrinsic_state and _no_code_intrinsic(instruction))
+            or is_debug_instruction(instruction)
             or _threadlocal_address(instruction)
         ),
         parallel_read=lambda instruction: (
@@ -1147,6 +1149,7 @@ def llvm2mir(
         )
         if kept_attribute is None or kept_attribute(attribute.name)
     )
+    function.debug = function_debug(llvm_function)
     personality = llvm_function.personality
     assert personality is None or isinstance(personality, Constant)
     function.personality = personality
@@ -1207,7 +1210,9 @@ def llvm2mir(
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         for instruction in source:
-            if isinstance(instruction, (Phi, LandingPad)):
+            if isinstance(instruction, (Phi, LandingPad)) or is_debug_instruction(
+                instruction
+            ):
                 continue
             if _threadlocal_address(instruction):
                 assert isinstance(instruction, CallBase)

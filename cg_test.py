@@ -11,8 +11,11 @@ import argparse
 import importlib
 import re
 import shlex
+import shutil
+import subprocess
 import sys
-from collections.abc import Collection, Iterator
+import tempfile
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -32,6 +35,8 @@ from analysis.function_cost import (
     print_cost_comparison,
 )
 from analysis.register_pressure import RegisterPressure, print_register_pressure
+from debuginfo.module import ModuleDebug, UnsupportedDebugInfoError
+from debuginfo.verify import dump_object
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
@@ -47,6 +52,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.transform import strip_debug_info
 from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
@@ -90,6 +96,7 @@ from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
+from x86.debug_info import X86DebugTarget
 from x86.emit import (
     function_alignment,
     function_comdat_group,
@@ -178,6 +185,8 @@ class CGContext(X86PipelineOptions):
     print_analyses: tuple[str, ...] = ()
     # What the module's exception tables refer to, written at its end.
     module_exceptions: ModuleExceptions | None = None
+    # The module's debug information, whose sections follow its globals.
+    debug: ModuleDebug | None = field(default=None, repr=False)
     start_before: str | None = None
     start_after: str | None = None
     check_regalloc: bool = False
@@ -527,6 +536,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         comdat=function_comdat_group(declaration),
         footer=state.footer,
         fp80_stack_regions=ctx.fp80_stack_regions,
+        debug=ctx.debug,
     )
     if constant_pool:
         x86_emit_globals(
@@ -820,6 +830,10 @@ def _header_options(text: str) -> list[str]:
     return options
 
 
+def _debug_symbol(symbol_names: Mapping[str, str], name: str) -> str:
+    return symbol_names.get(name, name)
+
+
 def _emit_module(
     ctx: CGContext,
     module: Module,
@@ -845,6 +859,8 @@ def _emit_module(
         data_layout=module.data_layout,
         declarations=[f for f in module.functions if f.name not in defined],
     )
+    if ctx.debug is not None:
+        ctx.debug.finish(ctx.asm_out)
 
 
 def _check_output_blocks(
@@ -895,6 +911,30 @@ def _check_output_blocks(
     sys.exit(1)
 
 
+def _with_dwarf_dump(output: str, marks: list[tuple[str | None, int]]) -> str:
+    """`output` with the module's part replaced by the dump of the DWARF in
+    the object that `as` makes of all of it."""
+    starts = [offset for name, offset in marks if name is None]
+    start = starts[-1] if starts else len(output)
+    assembler = shutil.which("as")
+    if assembler is None:
+        sys.exit("--dwarf-dump needs the GNU assembler `as` on PATH")
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "out.s"
+        target = Path(directory) / "out.o"
+        source.write_text(output, encoding="utf-8")
+        result = subprocess.run(
+            [assembler, "--64", "-o", str(target), str(source)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            sys.exit(f"--dwarf-dump: as failed:\n{result.stderr}")
+        dump = dump_object(target.read_bytes())
+    return output[:start] + dump
+
+
 def _write_output(
     ctx: CGContext, args: argparse.Namespace, path: Path, text: str, asm_lines: str
 ) -> None:
@@ -905,6 +945,8 @@ def _write_output(
     if not isinstance(ctx.asm_out, StringIO):
         return
     output, marks = ctx.asm_out.getvalue(), ctx.output_marks
+    if args.dwarf_dump:
+        output = _with_dwarf_dump(output, marks)
     if asm_lines == "body":
         output, marks = asm_body(output, marks)
     if args.check or args.update:
@@ -992,6 +1034,19 @@ def main(argv: list[str] | None = None) -> None:
         help="which assembly lines to write: full (the default for LLVM "
         "input), or body (for MIR input), leaving out .text, .globl, "
         ".p2align, .type, .size and .Lfunc_end lines",
+    )
+    parser.add_argument(
+        "--strip-debug-info",
+        action="store_true",
+        help="remove the LLVM input's debug information before compiling: the "
+        "code must come out the same (doc/debug_info.md)",
+    )
+    parser.add_argument(
+        "--dwarf-dump",
+        action="store_true",
+        help="assemble the output with `as` and write the module's DWARF as "
+        "a normalized DIE tree, with the verifier's errors, in place of the "
+        "module's assembly (doc/debug_info.md)",
     )
     parser.add_argument(
         "--capture-data",
@@ -1382,6 +1437,8 @@ def main(argv: list[str] | None = None) -> None:
             if len(errors) > 1:
                 sys.stderr.write(f"{len(errors)} errors, the first: {errors[0]}\n")
             sys.exit(1)
+        if args.strip_debug_info:
+            strip_debug_info(llvm_module)
     if args.run_pass is not None and (args.start_before or args.start_after):
         parser.error("--run-pass cannot be combined with --start-before/--start-after")
     if mir_module is None and (args.start_before or args.start_after):
@@ -1405,7 +1462,7 @@ def main(argv: list[str] | None = None) -> None:
     asm_lines = args.asm or ("body" if mir_module is not None else "full")
     # Output blocks are compared, and the lines that frame each function's
     # assembly left out, once all of it is there.
-    if args.check or args.update or asm_lines == "body":
+    if args.check or args.update or asm_lines == "body" or args.dwarf_dump:
         asm_out = StringIO()
     elif args.output == "-":
         asm_out = sys.stdout
@@ -1499,6 +1556,13 @@ def main(argv: list[str] | None = None) -> None:
             ),
             check_regalloc=args.check_regalloc,
         )
+        if object_format is ObjectFormat.ELF:
+            try:
+                cg_context.debug = ModuleDebug.create(
+                    llvm_module, X86DebugTarget(partial(_debug_symbol, symbol_names))
+                )
+            except UnsupportedDebugInfoError as error:
+                parser.error(str(error))
         if mir_module is not None:
             # Selection replaces a function in the module with its result.
             for number, function in enumerate(list(mir_module.functions)):

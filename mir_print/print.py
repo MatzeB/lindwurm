@@ -329,6 +329,14 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     if function.exceptions is not None:
         infos = ", ".join(map(_type_info, function.exceptions.type_infos))
         out.write(f"  type_infos [{infos}]\n")
+    if function.debug is not None and function.debug.subprogram.number is not None:
+        variables = ", ".join(
+            f"!{node.number}"
+            for node in function.debug.variables
+            if node.number is not None
+        )
+        out.write(f"  debug !{function.debug.subprogram.number}")
+        out.write(f" variables [{variables}]\n" if variables else "\n")
     if function.block_addresses:
         labels = ", ".join(map(quote_string, function.block_addresses))
         out.write(f"  block_addresses [{labels}]\n")

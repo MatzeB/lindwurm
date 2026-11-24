@@ -72,6 +72,8 @@ AT = Token("@")
 PERCENT = Token("%")
 DOLLAR = Token("$")
 CARET = Token("^")
+# `!12`, a metadata node of the module's data.
+EXCLAIM = Token("!")
 NEWLINE = Token("end of line")
 EOS = Token("end of input")
 ERROR = Token("error")
@@ -93,6 +95,7 @@ SINGLE_CHAR_TOKENS = {
     "%": PERCENT,
     "$": DOLLAR,
     "^": CARET,
+    "!": EXCLAIM,
 }
 
 # Newlines are significant here, so they are not in this set.

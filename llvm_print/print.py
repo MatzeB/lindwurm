@@ -1415,10 +1415,15 @@ def print_metadata_node(out: _PrintContext, node: MDNode) -> None:
 
 
 def print_global_object_metadata(
-    out: _PrintContext, global_object: GlobalObject
+    out: _PrintContext,
+    global_object: GlobalObject,
+    kinds: Collection[str] | None = None,
 ) -> None:
+    """The attachments of `global_object`, those of `kinds` if given."""
     for kind, node in global_object.metadata:
         assert isinstance(node, MDNode)
+        if kinds is not None and kind not in kinds:
+            continue
         out.write(f", !{format_metadata_name(kind)} ")
         print_metadata_node_or_reference(out, node)
 
@@ -1438,8 +1443,13 @@ def format_metadata_name(name: str) -> str:
 
 
 def print_global_variable(
-    out: _PrintContext, variable: GlobalVariable, *, attachments: bool = True
+    out: _PrintContext,
+    variable: GlobalVariable,
+    *,
+    attachments: bool | Collection[str] = True,
 ) -> None:
+    """Print `variable`, with its metadata attachments, none, or those of
+    the kinds `attachments` names."""
     global_type = "constant" if variable.constant else "global"
     print_global_name(out, variable)
     out.write(" = ")
@@ -1486,8 +1496,10 @@ def print_global_variable(
     alignment = variable.alignment
     if variable.alignment:
         out.write(f", align {alignment}")
-    if attachments:
+    if attachments is True:
         print_global_object_metadata(out, variable)
+    elif attachments:
+        print_global_object_metadata(out, variable, attachments)
     for group in variable.attribute_groups:
         _print_group_reference(out, group)
     if variable.attributes:
@@ -1619,6 +1631,25 @@ def data_closure(roots: Iterable[GlobalValue]) -> set[GlobalValue]:
     return result
 
 
+def _reached_nodes(roots: Iterable[Metadata | None]) -> list[MDNode]:
+    """The numbered nodes that `roots` reach, by number."""
+    nodes: dict[MDNode, None] = {}
+    seen: set[Metadata] = set()
+    worklist = list(roots)
+    while worklist:
+        metadata = worklist.pop()
+        if not isinstance(metadata, MDNode) or metadata in seen:
+            continue
+        seen.add(metadata)
+        if metadata.number is not None:
+            nodes[metadata] = None
+        if isinstance(metadata, MDTuple):
+            worklist.extend(metadata.operands)
+        elif isinstance(metadata, MDSpecializedNode):
+            worklist.extend(field for _, field in metadata.fields)
+    return sorted(nodes, key=lambda node: node.number or 0)
+
+
 def _module_flag_nodes(module: Module) -> list[MDNode]:
     """The numbered nodes that `!llvm.module.flags` reaches."""
     nodes: dict[MDNode, None] = {}
@@ -1662,8 +1693,17 @@ class DataPrinter:
     printed_groups: set[object] = field(init=False, default_factory=set)
     started: bool = field(init=False, default=False)
     global_numbers: dict[GlobalValue, int] = field(init=False, default_factory=dict)
+    printed_nodes: set[MDNode] = field(init=False, default_factory=set)
 
-    def print(self, out: TextIO, globals_: Collection[GlobalValue]) -> None:
+    def print(
+        self,
+        out: TextIO,
+        globals_: Collection[GlobalValue],
+        metadata: Collection[MDNode] = (),
+    ) -> None:
+        """Print the part for `globals_`, with the debug metadata they,
+        `metadata` (the functions' debug nodes) and `!llvm.dbg.cu` reach
+        that no earlier part printed (doc/debug_info.md)."""
         module = self.module
         ctx = _PrintContext(out)
         ctx.address_spaces = default_address_spaces(module.data_layout)
@@ -1711,7 +1751,7 @@ class DataPrinter:
                 print_function(ctx, global_value, symbol_only=True)
                 groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, GlobalVariable):
-                print_global_variable(ctx, global_value, attachments=False)
+                print_global_variable(ctx, global_value, attachments=("dbg",))
                 groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
                 print_alias_or_ifunc(ctx, global_value, attachments=False)
@@ -1720,6 +1760,31 @@ class DataPrinter:
             if key in groups and key not in self.printed_groups and group.attributes:
                 self.printed_groups.add(key)
                 print_attribute_group(ctx, group)
+        roots: list[Metadata | None] = list(metadata)
+        roots.extend(
+            node
+            for global_value in selected
+            if isinstance(global_value, GlobalVariable)
+            for kind, node in global_value.metadata
+            if kind == "dbg"
+        )
+        if first:
+            for named in module.named_metadata:
+                if named.name == "llvm.dbg.cu":
+                    roots.extend(named.operands)
+                    out.write(f"!{format_metadata_name(named.name)} = !{{")
+                    for index, node in enumerate(named.operands):
+                        if index:
+                            out.write(", ")
+                        print_metadata_node_or_reference(ctx, node)
+                    out.write("}\n")
+        for node in _reached_nodes(roots):
+            if node in self.printed_nodes:
+                continue
+            self.printed_nodes.add(node)
+            out.write(f"!{node.number} = ")
+            print_metadata_node(ctx, node)
+            out.write("\n")
         if not first:
             return
         for named in module.named_metadata:
@@ -1732,6 +1797,9 @@ class DataPrinter:
                 print_metadata_node_or_reference(ctx, node)
             out.write("}\n")
         for node in _module_flag_nodes(module):
+            if node in self.printed_nodes:
+                continue
+            self.printed_nodes.add(node)
             out.write(f"!{node.number} = ")
             print_metadata_node(ctx, node)
             out.write("\n")

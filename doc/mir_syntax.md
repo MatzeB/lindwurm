@@ -99,6 +99,12 @@ the graph, or the module's data (doc/mir_self_contained.md). What an
 argument is known to be, such as `noundef`, is an attribute of its
 parameter in the function's declaration in the data, as in LLVM.
 
+`debug !12 variables [!20, !21]` names the function's `DISubprogram` and
+the `DILocalVariable`s its debug records named, nodes of the module's
+data, which then also holds `!llvm.dbg.cu`, every node it and the
+functions' entries reach, and the `!dbg` attachments of its globals
+(doc/debug_info.md). `!` is a token of its own for these references.
+
 `block_addresses ["9", "loop"]` lists the labels of the function's blocks
 that a `blockaddress` names, and `block_address="9"` after a block's
 arguments marks the block an indirect branch lands in for one of them
