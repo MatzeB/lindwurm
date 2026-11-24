@@ -77,3 +77,18 @@ kept in the code and can be switched on once Python has it.
   `src/llvm_passes/linked_pipeline.rs`, removed for parity): in Ooura's `bitrv2` the outer loop
   keeps two counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its
   increment would do. The function `replace_congruent_ivs` is still there and tested.
+
+## Breaking false dependencies ignores the operand's register class
+
+`x86/false_dependencies.py` gives the undefined first source of a conversion a register that can
+fall outside that operand's class: with AVX-512, where the allocator put the result in `xmm16`,
+the VEX `VCVTSI642SSrm` gets `xmm31` for its `fr32` (xmm0–15) source (corpus file `1c37f379`,
+`_book_unquantize`, at pin 5270fe15):
+
+    %1812:x.vr128x[x.xmm16] = x.VCVTSI642SSrm [-32(#2,#3,8)] %1743:state, %1810:x.xmm31, ...
+
+The assembler takes `vcvtsi2ssq -32(...), %xmm31, %xmm16` with an EVEX encoding, so the output
+works, but the MIR fails the verifier; Python's full run does not verify after this pass, only
+`--stop-after` does. Rust copies the MIR and fails only in debug builds (`LLPARSE_VERIFY=0` passes).
+
+- [ ] Have the pass pick a register of the operand's class, or select the EVEX form.
