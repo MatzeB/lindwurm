@@ -293,7 +293,7 @@ fn select_and_materialize(
         candidates.set_chain_registers(&mut analysis, &registers)?;
     }
     candidates.collect_invariant_fixups_excluding(&mut analysis, policy, &reserved)?;
-    while candidates.generate_next(&mut analysis, policy)?.is_some() {}
+    candidates.generate_all(&mut analysis, policy)?;
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
         return Ok(Materialization::Done(LsrSolutionReport {
             outcome: SolutionOutcome::NoSolution,

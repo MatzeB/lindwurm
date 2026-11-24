@@ -391,7 +391,61 @@ impl CandidatePlan {
             self.next_stage += 1;
             return Ok(Some(stage));
         }
-        for (index, use_) in self.uses.iter_mut().enumerate() {
+        for index in 0..self.uses.len() {
+            self.generate_stage_for_use(analysis, policy, stage, index)?;
+        }
+        self.next_stage += 1;
+        Ok(Some(stage))
+    }
+    /// Generate all formulas in Python's order (`_generate_all_reuse_formulae`, as LLVM): use
+    /// by use the reassociations and combinations, then use by use the offsets and scales, then
+    /// the truncations, then the offsets across uses. The formulas of a use are those of
+    /// [`Self::generate_next`] called to the end; the order the registers are first seen in,
+    /// which narrowing breaks ties by, is this one. Call it on a plan nothing was generated for.
+    pub fn generate_all(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        policy: &impl StrengthReductionPolicy,
+    ) -> Result<(), GenerationError> {
+        Registers::new(analysis, self.header)?;
+        for use_ in &self.uses {
+            Registers::new(analysis, self.header)?.check(&use_.group.expression)?;
+        }
+        assert_eq!(self.next_stage, 0, "generation has begun stage by stage");
+        const GROUPS: [&[GenerationStage]; 3] = [
+            &[GenerationStage::Reassociate, GenerationStage::Combine],
+            &[
+                GenerationStage::SymbolicOffset,
+                GenerationStage::ConstantOffset,
+                GenerationStage::CompareScale,
+                GenerationStage::Scale,
+            ],
+            &[GenerationStage::Widen],
+        ];
+        for group in GROUPS {
+            for index in 0..self.uses.len() {
+                for &stage in group {
+                    if stage == GenerationStage::CompareScale && !self.options.compare_scales {
+                        continue;
+                    }
+                    self.generate_stage_for_use(analysis, policy, stage, index)?;
+                }
+            }
+        }
+        self.cross_use_offsets(analysis, policy)?;
+        self.next_stage = GenerationStage::ORDER.len();
+        Ok(())
+    }
+    /// One local stage for the use `index`, from the formulas it has now.
+    fn generate_stage_for_use(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        policy: &impl StrengthReductionPolicy,
+        stage: GenerationStage,
+        index: usize,
+    ) -> Result<(), GenerationError> {
+        {
+            let use_ = &mut self.uses[index];
             let shared: HashSet<_> = if stage == GenerationStage::Widen {
                 self.register_uses
                     .registers()
@@ -432,8 +486,7 @@ impl CandidatePlan {
                 }
             }
         }
-        self.next_stage += 1;
-        Ok(Some(stage))
+        Ok(())
     }
 }
 struct Generator<'a, 'm, P> {
