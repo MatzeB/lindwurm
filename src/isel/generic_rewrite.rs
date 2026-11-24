@@ -3337,3 +3337,133 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_narrow_masked_shift() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| narrow_masked_shift(cx, op)).on_operations(&[GenericOp::And])
 }
+
+/// Read a low word, reusing an existing word before its zero extension.
+fn free_width_value(
+    cx: Cx<'_, '_>,
+    operation: OperationId,
+    value: ValueId,
+    ty: &LlvmType,
+) -> ValueId {
+    if matchers::matches(cx.context, value, &[GenericOp::Zext]) {
+        let source = cx.input(value, 0);
+        if cx.value_type(source) == *ty {
+            return source;
+        }
+    }
+    emit(cx, operation, GenericOp::Trunc, &[value], ty, 0, None)
+}
+
+/// Use the target's free word width for bitwise integer operations.
+///
+/// Discarded bits must be known zero or unobserved by every user. Right shifts additionally need
+/// zero source high bits or a demand that never reaches those bits. All shift counts must remain
+/// in range. New operations drop overflow/exact/disjoint flags.
+fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    use super::known_bits::known_bits;
+    let bits = cx.extra.free_narrow_bits;
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Integer(width) = ty else {
+        return false;
+    };
+    if bits == 0 || width <= bits {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (first, second) = (inputs[0], inputs[1]);
+    let result = cx.result(operation);
+    let demanded = super::demanded_bits::demanded_low_bits(
+        cx.context,
+        result,
+        super::demanded_bits::DEMAND_DEPTH,
+    );
+    let opcode = cx.context.opcode(operation);
+    let name = [
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Xor,
+        GenericOp::Shl,
+        GenericOp::Lshr,
+    ]
+    .into_iter()
+    .find(|op| op.id() == opcode)
+    .expect("a bitwise operation");
+    let fits = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId| {
+        known_bits(cx.context, Some(cx.function), value, 0)
+            .is_some_and(|known| known.count_max_active_bits() <= bits)
+    };
+    if matches!(name, GenericOp::Shl | GenericOp::Lshr) {
+        let Some(count) = matchers::int_constant(cx.context, second)
+            .and_then(|count| u32::try_from(count).ok())
+            .filter(|&count| count < bits)
+        else {
+            return false;
+        };
+        if name == GenericOp::Lshr && demanded + count > bits && !fits(cx, first) {
+            return false;
+        }
+    }
+    if demanded > bits && !fits(cx, result) {
+        return false;
+    }
+    let narrow = LlvmType::Integer(bits);
+    let left = free_width_value(cx, operation, first, &narrow);
+    let right = if first == second {
+        left
+    } else {
+        free_width_value(cx, operation, second, &narrow)
+    };
+    let all_ones = (BigInt::from(1) << bits) - 1;
+    let is_mask = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId| {
+        matchers::int_constant(cx.context, value) == Some(&all_ones)
+    };
+    let value = if name == GenericOp::And && is_mask(cx, second) {
+        left
+    } else if name == GenericOp::And && is_mask(cx, first) {
+        right
+    } else {
+        emit(cx, operation, name, &[left, right], &narrow, 0, None)
+    };
+    let extended = emit(cx, operation, GenericOp::Zext, &[value], &ty, 0, None);
+    replace(cx, operation, extended);
+    // Cast wrappers left unread here must not give the new shifts apparent extra users: the
+    // selector folds a one-use pair into a rotate/funnel.
+    let mut operands = vec![first];
+    if second != first {
+        operands.push(second);
+    }
+    for operand in operands {
+        if cx.context.value(operand).uses().is_empty()
+            && matchers::matches(cx.context, operand, &[GenericOp::Zext])
+        {
+            let definition = matchers::defining_op(cx.context, operand).expect("a zext");
+            cx.context.invalidate_operation(definition);
+        }
+    }
+    true
+}
+
+/// Python's `R_NARROW_BITWISE` (combinespec: combine.bitwise.free-width; backend,
+/// target-dependent). A target opts in via `free_narrow_bits`.
+pub fn rule_narrow_bitwise() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_bitwise(cx, op)).on_operations(&[
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Xor,
+        GenericOp::Shl,
+        GenericOp::Lshr,
+    ])
+}
+
+/// Python's `FREE_WIDTH_REWRITES`. Run after whole-word load/store and vector-slice recognition:
+/// demoting a byte-extraction shift first would hide its common word from those matchers.
+pub fn free_width_rules() -> Vec<RewriteRule<GenericExtra>> {
+    vec![
+        rule_narrow_bitwise(),
+        rule_fold_constant_cast(),
+        rule_fold_extension_chain(),
+        rule_fold_masked_extension(),
+        rule_narrow_extended_comparison(),
+        rule_narrow_loaded_bits(),
+    ]
+}

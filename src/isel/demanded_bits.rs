@@ -1,8 +1,8 @@
 //! Which low bits of an integer value its users can tell apart (Python's `isel/demanded_bits.py`).
 //!
 //! [`demanded_low_bits`] follows a value's users through arithmetic and logic whose low result
-//! bits depend on the low operand bits alone, up to a mask, a truncation or a left shift by a
-//! constant that drops the rest; a narrow form of LLVM's SimplifyDemandedBits.
+//! bits depend on the low operand bits alone, up to a mask, a truncation or a constant shift that
+//! bounds the input bits; a narrow form of LLVM's SimplifyDemandedBits.
 use super::rewrite::matchers;
 use crate::ir::{OperandOwner, ValueId};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
@@ -69,7 +69,7 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
                 }
                 read
             }
-            GenericOp::Shl if context.operation(user).operands()[0] == use_ => {
+            GenericOp::Shl | GenericOp::Lshr if context.operation(user).operands()[0] == use_ => {
                 let count = constant(context, matchers::data_inputs(context, user)[1]);
                 let Some(count) = count
                     .and_then(|c| u32::try_from(c).ok())
@@ -77,8 +77,12 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
                 else {
                     return width;
                 };
-                demanded_low_bits(context, result.expect("a result"), depth - 1)
-                    .saturating_sub(count)
+                let output = demanded_low_bits(context, result.expect("a result"), depth - 1);
+                if name == GenericOp::Shl {
+                    output.saturating_sub(count)
+                } else {
+                    width.min(output + count)
+                }
             }
             _ => return width,
         };

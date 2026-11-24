@@ -2143,5 +2143,18 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8, 16);
     // Two fields copied as one XMM register of 8 or 16 bytes.
     changed |= crate::isel::store_merging::merge_field_copies(&mut cx, 16);
+    // Preserve complete word idioms before choosing their free-width parts.
+    let layout = cx.layout.clone();
+    let extra = GenericExtra {
+        free_narrow_bits: 32,
+        ..GenericExtra::default()
+    };
+    let mut cx =
+        RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
+    changed |= apply_rewrites(
+        &rewrites_of(crate::isel::generic_rewrite::free_width_rules()),
+        &mut cx,
+        true,
+    )?;
     Ok(changed)
 }
