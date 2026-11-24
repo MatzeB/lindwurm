@@ -90,29 +90,12 @@ pub fn constant(
     cx.constant_before(anchor, Const::Int(ty.clone(), value.into()))
 }
 
-/// Replace the operation by `result`, which takes over the operation's name when it is one of the
-/// rule's own.
+/// Replace the operation by `result`, which takes over the operation's name unless it has one
+/// of its own (Python `replace_pure`).
 pub fn replace(cx: Cx<'_, '_>, operation: OperationId, result: ValueId) {
     let old = cx.result(operation);
     cx.context.replace_uses_with(old, Some(result));
-    let (name, numbered) = {
-        let value = cx.context.value(old);
-        (value.name.clone(), value.numbered)
-    };
-    let made = matches!(
-        cx.context.value(result).owner,
-        crate::ir::ValueProducer::Operation(op) if cx.extra.made.contains(&op)
-    );
-    if let Some(name) = name
-        && cx.context.value(result).name.is_none()
-        && made
-    {
-        if numbered {
-            cx.context.set_numbered_value_name(result, name);
-        } else {
-            cx.context.set_value_name(result, name);
-        }
-    }
+    crate::isel::rewrite::builder::inherit_value_name(cx.context, old, result);
     cx.context.invalidate_operation(operation);
 }
 

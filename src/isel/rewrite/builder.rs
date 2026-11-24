@@ -505,7 +505,30 @@ pub fn as_value(context: &mut Context, block: BlockId, arg: &Arg) -> ValueId {
     context.add_result(operation, Type::Llvm(ty.mir_text()))
 }
 
-/// Replace one data result and bypass any state on the old operation.
+/// Hand the name of `old`, which `new` replaces, to `new` unless that has a name of its own
+/// (Python `inherit_value_name`). A number is not a name: definitions are numbered anew whenever
+/// the function is printed.
+pub fn inherit_value_name(context: &mut Context, old: ValueId, new: ValueId) {
+    let (name, numbered) = {
+        let value = context.value(old);
+        (value.name.clone(), value.numbered)
+    };
+    let Some(name) = name else {
+        return;
+    };
+    if numbered {
+        return;
+    }
+    let value = context.value(new);
+    if value.name.is_some() && !value.numbered {
+        return;
+    }
+    context.set_value_name(new, name);
+}
+
+/// Replace one data result and bypass any state on the old operation. The replacement takes the
+/// name of the value it replaces unless it has one of its own, so that a dump still tells what
+/// a value was.
 pub fn replace_pure(context: &mut Context, operation: OperationId, replacement: &Arg) {
     let result = match replacement {
         Arg::Value(v) => *v,
@@ -518,6 +541,7 @@ pub fn replace_pure(context: &mut Context, operation: OperationId, replacement: 
             context.replace_uses_with(old, state);
         } else {
             context.replace_uses_with(old, Some(result));
+            inherit_value_name(context, old, result);
         }
     }
     context.invalidate_operation(operation);
