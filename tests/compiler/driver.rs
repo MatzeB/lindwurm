@@ -458,3 +458,20 @@ exit:\n\
         "{ir}"
     );
 }
+
+#[test]
+fn a_vector_extension_goes_up_to_the_load_it_reads_from_memory() {
+    // `pmovzxwd` reads its lanes from memory although a store lies between the load and the
+    // extension: the extension is pure and moves up to the load (Python's `_extend_load`
+    // matches the load with `hoist_consumer`).
+    let llvm = "define <4 x i32> @widen(ptr %p, ptr %q) #0 {\n\
+  %v = load <4 x i16>, ptr %p, align 2\n\
+  store i32 7, ptr %q, align 4\n\
+  %z = zext <4 x i16> %v to <4 x i32>\n\
+  ret <4 x i32> %z\n\
+}\n\
+attributes #0 = { \"target-features\"=\"+sse4.1\" }\n";
+    let asm = assembly_of(llvm, "widen");
+    assert!(asm.contains("pmovzxwd\t(%rdi), %xmm0"), "{asm}");
+    assert!(!asm.contains("movsd"), "{asm}");
+}

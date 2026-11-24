@@ -3405,8 +3405,12 @@ impl Selector<'_> {
         if count as u32 * width < register_bits / target_width * width {
             return Ok(None);
         }
-        let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())?
-        else {
+        // The extension is pure: it may go up to the load.
+        let fold = Fold {
+            hoist_consumer: Some(operation),
+            ..Fold::default()
+        };
+        let Some((load, address)) = self.match_load_address_operand(source, &fold)? else {
             return Ok(None);
         };
         let opcode = self.form(Opcode::by_name(name).ok_or("a pmovx form")?)?;
