@@ -563,6 +563,13 @@ pub fn free_register(
     }
 }
 
+/// The operands that read their value for the last time in `block`.
+///
+/// Of several operands of one operation reading the same value, the rightmost is marked, unless
+/// one of them is tied to a result that is not early clobber: then that one is, so the result may
+/// take the value's register over, as `x * x + c` does with its multiplicand. The operation reads
+/// all its operands before writing the result, so the others still see the value
+/// (`resolve_operands`).
 pub fn compute_last_uses(
     cx: &Context,
     block: BlockId,
@@ -571,16 +578,53 @@ pub fn compute_last_uses(
     let mut seen: ValueSet = live_outs.iter().copied().collect();
     let mut last_uses = OrderedSet::new();
     for &operation in cx.block(block).operations().iter().rev() {
-        // Mark rightmost operand as kill in case multiple ops use same value.
+        let mut dying: Vec<(ValueId, OperandId)> = Vec::new();
+        let mut repeated = false;
         for &operand in cx.operation(operation).operands().iter().rev() {
             let value = value_of_operand(cx, operand);
-            if !seen.contains(&value) {
+            if dying.iter().any(|&(v, _)| v == value) {
+                repeated = true;
+            } else if !seen.contains(&value) {
                 seen.insert(value);
-                last_uses.insert(operand);
+                dying.push((value, operand));
             }
+        }
+        if repeated {
+            prefer_tied_last_uses(cx, operation, &mut dying);
+        }
+        for (_, operand) in dying {
+            last_uses.insert(operand);
         }
     }
     last_uses
+}
+
+/// Move each marker in `dying` to a tied operand reading the same value.
+fn prefer_tied_last_uses(cx: &Context, operation: OperationId, dying: &mut [(ValueId, OperandId)]) {
+    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+        return;
+    };
+    let operands = cx.operation(operation).operands();
+    let results = cx.operation(operation).results();
+    for (index, constraint) in properties.operand_constraints.iter().enumerate() {
+        if !matches!(constraint, Some(Type::Class(_))) {
+            continue;
+        }
+        let Some(tied_to) = tied_result_of(cx, operation, index) else {
+            continue;
+        };
+        let operand = operands[index];
+        let value = value_of_operand(cx, operand);
+        let Some(entry) = dying.iter_mut().find(|(v, _)| *v == value) else {
+            continue;
+        };
+        if entry.1 == operand {
+            continue;
+        }
+        if matches!(&cx.value(results[tied_to]).ty, Type::Class(c) if !c.early_clobber) {
+            entry.1 = operand;
+        }
+    }
 }
 
 pub fn desired_register(
@@ -768,7 +812,9 @@ pub fn tie_coalesces(
     let Some(current_register) = current_register else {
         return false;
     };
-    if clobbered(tied_avoid_units, current_register) {
+    if clobbered(tied_avoid_units, current_register)
+        && survivor_exists(tied_avoid_units, tied_constraint.class)
+    {
         return false;
     }
     if !tied_constraint.class.contains(current_register) {
@@ -944,6 +990,17 @@ pub fn free_beside_arguments(
     } else {
         Some(register)
     }
+}
+
+/// Whether some register of the class is outside `avoid_units`.
+///
+/// A result living across a call that clobbers every register of its class, as SysV does all XMM
+/// registers, is spilled whichever it takes: copying it out of a clobbered register into another
+/// gains nothing.
+fn survivor_exists(avoid_units: &RegisterUnits, register_class: RegisterClass) -> bool {
+    register_class
+        .members()
+        .any(|register| !clobbered(avoid_units, register))
 }
 
 pub fn clobbered(clobbered_units: &RegisterUnits, register: Register) -> bool {

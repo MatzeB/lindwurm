@@ -610,10 +610,39 @@ pub fn resolve_operands(
     keep_dying: bool,
 ) -> Vec<(ValueId, Register)> {
     let mut dying: Vec<(ValueId, Register)> = Vec::new();
+    // Values whose register a tied operand at its last use passed to the result, by origin:
+    // another operand reading the same value reads that register before the operation writes it.
+    let mut handed_over: std::collections::HashMap<ValueId, ValueId> =
+        std::collections::HashMap::new();
     for index in 0..num_constraints {
         let operand = operands[index];
         let constraint = &constraints[index];
         let operand_value = value_of_operand(env.cx, operand);
+        if !handed_over.is_empty()
+            && let Some(Type::Class(class)) = constraint
+            && let Some(&holder) = handed_over.get(&origin(&env.ctx, operand_value))
+            && tied_result_of(env.cx, operation, index).is_none()
+        {
+            env.cx.set_operand(operand, Some(holder));
+            let register = assigned_register(env.cx, holder).expect("a register");
+            if !class.class.contains(register) {
+                // A copy in front of the operation, which still reads the register before the
+                // result overwrites it.
+                dying.push(copy_into_class(
+                    env,
+                    state,
+                    operation,
+                    operands,
+                    operand,
+                    holder,
+                    register,
+                    class.class,
+                    pinned,
+                    last_uses,
+                ));
+            }
+            continue;
+        }
         if is_arbitrary(env.cx, operand_value) {
             if let Some(Type::Class(_)) = constraint
                 && let Some(tied_to) = tied_result_of(env.cx, operation, index)
@@ -718,6 +747,7 @@ pub fn resolve_operands(
             }
             if last_uses.contains(&operand) {
                 free_register(&env.ctx, state, current_value, register);
+                handed_over.insert(origin(&env.ctx, operand_value), current_value);
             }
             // Immediate allocate register to tied result.
             assign_register(env, state, tied_result, register);
