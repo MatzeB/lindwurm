@@ -30,10 +30,9 @@ func @indirect {
 }
 func @pass_returned {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-    %10:state = g.frame_setup %0:state
-    %11:x.gr64_tc = x.MOV64rr %1:x.gr64
-    %12:x.gr64<sub_32bit> = x.MOV32ri [1]
-    %13:state, %14:x.rax = x.TAILJMPr64 %0:state, %11:x.gr64_tc, %2:x.rdi, %12:x.rsi, %10:state
-    > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
-  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+    %10:x.gr64_tc = x.MOV64rr %1:x.gr64
+    %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %12:state, %13:x.rax = x.TAILJMPr64 %0:state, %10:x.gr64_tc, %2:x.rdi, %11:x.rsi
+    > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 }

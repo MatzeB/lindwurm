@@ -21,12 +21,10 @@ func @second {
     > ^exit %10, %2, %3, %4, %5, %6, %7, %8, %9
   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 }
-g = import generic
 func @caller {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-    %9:state = g.frame_setup %0:state
-    %10:x.gr64<sub_32bit> = x.MOV32ri [5]
-    %11:state, %12:x.rax = x.TAILJMPd64 [@external@PLT] %0:state, %1:x.rdi, %10:x.rsi, %9:state
-    > ^exit %11, %12, %2, %3, %4, %5, %6, %7, %8
-  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+    %9:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %10:state, %11:x.rax = x.TAILJMPd64 [@external@PLT] %0:state, %1:x.rdi, %9:x.rsi
+    > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 }
