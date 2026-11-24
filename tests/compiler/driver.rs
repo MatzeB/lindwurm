@@ -356,3 +356,41 @@ fn names_count_the_values_deleted_since() {
     assert!(ir.contains("%lsr.add5 = add i32 %lsr.shl3, 1"), "{ir}");
     assert!(ir.contains("%lsr.add8 = add i32 %lsr.mul1, 21"), "{ir}");
 }
+
+#[test]
+fn phis_of_an_enclosing_loop_are_not_merged() {
+    // `%k` is `%i` plus one in the outer loop. Python reduces the inner loop and leaves the
+    // outer header alone: both phis and both increments stay.
+    let llvm = "define void @outer(ptr %p, ptr %q, i64 %n, i64 %m) {\n\
+entry:\n\
+  br label %head\n\
+head:\n\
+  %i = phi i64 [ 0, %entry ], [ %i.next, %latch ]\n\
+  %k = phi i64 [ 1, %entry ], [ %k.next, %latch ]\n\
+  %a = getelementptr i32, ptr %q, i64 %k\n\
+  %x = load i32, ptr %a, align 4\n\
+  br label %inner\n\
+inner:\n\
+  %j = phi i64 [ 0, %head ], [ %j.next, %inner ]\n\
+  %b = getelementptr i32, ptr %p, i64 %j\n\
+  store i32 %x, ptr %b, align 4\n\
+  %j.next = add nuw nsw i64 %j, 1\n\
+  %c = icmp eq i64 %j.next, %m\n\
+  br i1 %c, label %latch, label %inner\n\
+latch:\n\
+  %s = getelementptr i32, ptr %q, i64 %i\n\
+  store i32 %x, ptr %s, align 4\n\
+  %k.next = add i64 %k, 1\n\
+  %d = icmp eq i64 %k.next, %n\n\
+  %i.next = add i64 %i, 1\n\
+  br i1 %d, label %exit, label %head\n\
+exit:\n\
+  ret void\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    assert!(
+        ir.contains("%k = phi i64 [ 1, %entry ], [ %k.next, %latch ]"),
+        "{ir}"
+    );
+    assert!(ir.contains("%i.next = add i64 %i, 1\n  br i1 %d"), "{ir}");
+}

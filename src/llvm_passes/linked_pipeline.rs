@@ -156,7 +156,7 @@ fn run_lsr_pipeline_in(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
-    let mut report = run_stages::<StrengthReduceError>(
+    let report = run_stages::<StrengthReduceError>(
         module,
         function,
         layout,
@@ -234,41 +234,8 @@ fn run_lsr_pipeline_in(
             Ok(())
         },
     )?;
-    let affected: HashSet<_> = report
-        .loops
-        .iter()
-        .filter(|entry| {
-            entry
-                .formula_solution
-                .as_ref()
-                .is_some_and(|s| s.outcome == SolutionOutcome::Applied)
-        })
-        .map(|entry| entry.header)
-        .collect();
-    let mut enclosing: Vec<_> = module
-        .loop_info(function)?
-        .loops()
-        .iter()
-        .filter(|loop_| {
-            affected
-                .iter()
-                .any(|&h| h != loop_.header() && loop_.contains(h))
-        })
-        .map(|loop_| (loop_.depth(), loop_.header()))
-        .collect();
-    // Canonicalize ancestors before their children, so inner initial values
-    // see the surviving outer PHIs. The header list owns no analysis borrow.
-    enclosing.sort_by_key(|&(depth, _)| depth);
-    for (_, header) in enclosing {
-        let cleanup = replace_congruent_ivs(module, header, layout)?;
-        if cleanup.changed() {
-            report.enclosing_congruent_ivs.push((header, cleanup));
-        }
-    }
-    if !report.enclosing_congruent_ivs.is_empty() {
-        report.enclosing_removed_instructions =
-            super::dce::eliminate_dead_lsr_code(module, function)?;
-    }
+    // Python reduces the innermost loops and leaves the headers of the loops around them
+    // alone: no congruent phis are merged there (`enclosing_congruent_ivs` stays empty).
     crate::llvm_passes::verify_between_passes(module)?;
     Ok(report)
 }
