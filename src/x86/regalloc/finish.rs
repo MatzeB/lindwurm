@@ -1589,12 +1589,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             .collect()
     });
     prepare_loop_costs(env.cx, &mut env.ctx, peaks.as_ref());
-    if env
-        .ctx
-        .experiments
-        .iter()
-        .any(|e| e == "call-exchange" || e == "call-exchange-bytes" || e == "call-exchange-local")
-    {
+    if !env.ctx.experiments.iter().any(|e| e == "no-call-exchange") {
         super::call_exchange::call_reloads(env);
     }
     let (cx, function) = (&*env.cx, &*env.function);

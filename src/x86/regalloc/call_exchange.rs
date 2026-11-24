@@ -39,7 +39,7 @@ pub fn exchange_entry_value(
         (1.0, 1.0, 1.0)
     };
     let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
-    let local = has("call-exchange-local") && !has("call-exchange") && !by_bytes;
+    let local = !has("call-exchange") && !by_bytes;
     let benefit = access
         * (spill_store_cost(env.cx, &env.ctx, state, original)
             + later_call_reloads(&env.ctx, state, original, before, local));

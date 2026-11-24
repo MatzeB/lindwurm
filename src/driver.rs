@@ -203,8 +203,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "legacy-evict",
                     "call-exchange",
                     "call-exchange-bytes",
-                    "call-exchange-local",
-                    "call-free-join",
+                    "no-call-exchange",
+                    "join-vote",
                 ]
                 .contains(&name.as_str())
                 {

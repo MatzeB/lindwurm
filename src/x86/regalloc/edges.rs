@@ -870,7 +870,7 @@ pub fn join_model_edge(
     next_uses: &super::flow::FlowCursor,
 ) -> EdgeId {
     let voted = voted_model_edge(cx, ctx, block, live_ins);
-    if ctx.experiments.iter().any(|e| e == "call-free-join") {
+    if !ctx.experiments.iter().any(|e| e == "join-vote") {
         let edges: Vec<EdgeId> = cx
             .block(block)
             .incoming()
@@ -926,7 +926,7 @@ fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> 
     reaching.contains(&block)
 }
 
-/// Under call-free-join, the edge whose location bundle `block`, a join outside loops from
+/// Unless join-vote, the edge whose location bundle `block`, a join outside loops from
 /// which neither a call nor a loop is reachable, had better take: the one that costs the least
 /// reconciliation, None to keep the vote's.
 ///
