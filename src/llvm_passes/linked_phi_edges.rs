@@ -27,11 +27,21 @@ pub fn prepare_lsr_phi_edges(
     slots: &[OperandId],
 ) -> Result<Vec<BlockId>, IrError> {
     crate::llvm_passes::verify_between_passes(module)?;
-    let pending = phi_edges_to_prepare(module, function, slots)?;
+    // A merge of parallel edges rebuilds the entries of the target's PHIs, and their slots with
+    // them: each pending edge is held as its PHI and source block, and its slot found again.
+    let pending = phi_edges_to_prepare(module, function, slots)?
+        .into_iter()
+        .map(|slot| {
+            let OperandOwner::Instruction(phi) = module.operand(slot)?.owner else {
+                return Err(IrError::InvalidPhi);
+            };
+            Ok((phi, module.phi_incoming_edge(slot)?.source))
+        })
+        .collect::<Result<Vec<_>, IrError>>()?;
     let mut added = Vec::new();
-    for slot in pending {
+    for (phi, source) in pending {
         // The first entry from the source is the one that stays, in its place.
-        let slot = first_incoming_from_same_source(module, slot)?;
+        let slot = first_incoming_from(module, phi, source)?;
         let edge = module.phi_incoming_edge(slot)?;
         let target = edge.destination;
         let name = |block| -> Result<String, IrError> {
@@ -64,13 +74,13 @@ pub fn prepare_lsr_phi_edges(
     Ok(added)
 }
 
-/// The value slot of the first entry of `slot`'s PHI that comes from the block `slot`'s entry
-/// comes from.
-fn first_incoming_from_same_source(module: &Module, slot: OperandId) -> Result<OperandId, IrError> {
-    let OperandOwner::Instruction(phi) = module.operand(slot)?.owner else {
-        return Err(IrError::InvalidPhi);
-    };
-    let source = module.block(module.phi_incoming_edge(slot)?.source)?.value;
+/// The value slot of the first entry of `phi` that comes from `source`.
+fn first_incoming_from(
+    module: &Module,
+    phi: crate::llvm_ir::InstructionId,
+    source: BlockId,
+) -> Result<OperandId, IrError> {
+    let source = module.block(source)?.value;
     for pair in module
         .instruction(phi)?
         .phi_incomings()
