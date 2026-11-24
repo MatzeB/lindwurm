@@ -29,14 +29,27 @@ impl Selector<'_> {
     /// Let the last operand of `operation`, of class `x.vr256`, read an XMM value as the YMM
     /// register around it, where the instruction never reads the upper half.
     pub(super) fn read_around(&mut self, operation: OperationId) {
+        let last = self
+            .cx
+            .operation(operation)
+            .properties::<OperationProperties>()
+            .expect("MIR properties")
+            .operand_constraints
+            .len()
+            - 1;
+        self.read_around_operand(operation, last);
+    }
+
+    /// Let operand `index` of `operation`, of class `x.vr256`, read an XMM value as the YMM
+    /// register around it.
+    pub(super) fn read_around_operand(&mut self, operation: OperationId, index: usize) {
         let properties = self
             .cx
             .properties_mut::<OperationProperties>(operation)
             .expect("MIR properties");
         let mut constraint = ClassConstraint::new(CLS_VR128);
         constraint.outer = Some(CLS_VR256);
-        let last = properties.operand_constraints.len() - 1;
-        properties.operand_constraints[last] = Some(Type::Class(constraint));
+        properties.operand_constraints[index] = Some(Type::Class(constraint));
     }
 
     /// `opcode` of `operands`, selected already or not, with `immediate` as the operand after
@@ -441,6 +454,34 @@ impl Selector<'_> {
             && let Some(lane) = lane_splat(mask, width, lanes as u64)
         {
             return Ok(Selected::Value(self.lane_splat_value(block, a, lane, &ty)?));
+        }
+        let widened = if b == a || self.undefined_vector(b, 4).is_some() {
+            self.widened(a)
+        } else {
+            None
+        };
+        if result_bits == 256
+            && let Some((narrow_value, _)) = widened
+        {
+            // A lane of the lower half of a widened vector in all lanes, as a splat of that
+            // 128-bit vector.
+            let narrow = matchers::value_type(self.cx, narrow_value);
+            let (narrow_lanes, _) = vector_shape(&narrow).ok_or("not a vector")?;
+            let reads: Vec<Option<usize>> = mask
+                .iter()
+                .map(|lane| match lane {
+                    Some(l) if !(*l >= lanes && b != a) => Some(l % lanes),
+                    _ => None,
+                })
+                .collect();
+            if let Some(lane) = lane_splat(&reads, width, narrow_lanes) {
+                return Ok(Selected::Value(self.lane_splat_value(
+                    block,
+                    narrow_value,
+                    lane,
+                    &narrow,
+                )?));
+            }
         }
         if source_bits == 256 && result_bits == 256 {
             // Lanes of an undefined input are undefined.

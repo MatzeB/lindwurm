@@ -2361,6 +2361,16 @@ impl Selector<'_> {
             current = next;
         }
         let undefined = matchers::is_undef_or_poison(self.cx, source);
+        let widened = if undefined {
+            None
+        } else {
+            self.widened(source)
+        };
+        if let Some(widened) = widened
+            && scalars.iter().any(|(i, _)| *i >= lanes)
+        {
+            return self.insert_widened(block, widened, &scalars, ty);
+        }
         let mut result: Option<ValueId> = if undefined {
             Some(self.constant_bits(0, 0, 256)?)
         } else {
@@ -2417,6 +2427,119 @@ impl Selector<'_> {
             result = Some(put.result("dst"));
         }
         result.ok_or_else(|| "an insert chain without lanes".to_string())
+    }
+
+    /// For a shuffle that widens a 128-bit vector to 256 bits, its lanes in place and the upper
+    /// half undefined, that vector and the undefined one the upper half reads: what a split of a
+    /// wider vector makes of a 128-bit piece (Python `_widened`).
+    pub(super) fn widened(&self, value: ValueId) -> Option<(ValueId, ValueId)> {
+        if !matchers::matches(self.cx, value, &[GenericOp::ShuffleVector]) {
+            return None;
+        }
+        let shuffle = matchers::defining_op(self.cx, value)?;
+        let operands = self.cx.operation(shuffle).operands();
+        let source = matchers::operand_value(self.cx, operands[0]);
+        let other = matchers::operand_value(self.cx, operands[1]);
+        let ty = matchers::value_type(self.cx, source);
+        let (lanes, _) = vector_shape(&ty)?;
+        if vector_bits(&ty).ok()? != 128
+            || vector_bits(&matchers::value_type(self.cx, value)).ok()? != 256
+        {
+            return None;
+        }
+        let undefined = self.undefined_vector(other, 4)?;
+        let mask = matchers::vector_mask(self.cx, value)?;
+        let lanes = lanes as usize;
+        if mask
+            .iter()
+            .enumerate()
+            .any(|(i, lane)| lane.is_some_and(|l| l != i && l < lanes))
+        {
+            return None;
+        }
+        if mask[lanes..]
+            .iter()
+            .any(|lane| lane.is_some_and(|l| l < lanes))
+        {
+            return None;
+        }
+        Some((source, undefined))
+    }
+
+    /// An undef or poison vector that `value` is, or a shuffle of only such vectors is, as
+    /// splitting leaves of an undefined piece; none where some lane may be defined (Python
+    /// `_undefined`).
+    pub(super) fn undefined_vector(&self, value: ValueId, depth: u32) -> Option<ValueId> {
+        if matchers::is_undef_or_poison(self.cx, value) {
+            return Some(value);
+        }
+        if depth == 0 || !matchers::matches(self.cx, value, &[GenericOp::ShuffleVector]) {
+            return None;
+        }
+        let mask = matchers::vector_mask(self.cx, value)?;
+        let shuffle = matchers::defining_op(self.cx, value)?;
+        let operands: Vec<ValueId> = self
+            .cx
+            .operation(shuffle)
+            .operands()
+            .iter()
+            .map(|&o| matchers::operand_value(self.cx, o))
+            .collect();
+        let (lanes, _) = vector_shape(&matchers::value_type(self.cx, operands[0]))?;
+        let mut leaf = None;
+        for lane in mask.into_iter().flatten() {
+            leaf = Some(self.undefined_vector(operands[lane / lanes as usize], depth - 1)?);
+        }
+        match leaf {
+            Some(leaf) => Some(leaf),
+            None => self.undefined_vector(operands[0], depth - 1),
+        }
+    }
+
+    /// Inserts into a widened 128-bit vector with lanes to set in the upper half: the upper half
+    /// built from nothing, `vmovq` for its lane 0, and put above the lower one, read as the YMM
+    /// register around it (`vinserti128 $1`). Neither the widening nor its undefined upper half
+    /// needs an instruction (Python `_insert_widened`).
+    fn insert_widened(
+        &mut self,
+        block: crate::ir::BlockId,
+        widened: (ValueId, ValueId),
+        scalars: &[(u64, ValueId)],
+        ty: &LlvmType,
+    ) -> Result<ValueId> {
+        let (count, element) = vector_shape(ty).ok_or("not a vector")?;
+        let lanes = count / 2;
+        let half_type = LlvmType::Vector {
+            count: lanes,
+            scalable: false,
+            element: Box::new(element.clone()),
+        };
+        let mut halves = [widened.0, widened.1];
+        let mut sorted: Vec<(u64, ValueId)> = scalars.to_vec();
+        sorted.sort_unstable_by_key(|(i, _)| *i);
+        let outer = self.ymm;
+        self.ymm = false;
+        let built = (|| -> Result<()> {
+            for (i, scalar) in sorted {
+                let upper = usize::from(i >= lanes);
+                halves[upper] =
+                    self.insert_lane(block, halves[upper], scalar, &half_type, i % lanes)?;
+            }
+            Ok(())
+        })();
+        self.ymm = outer;
+        built?;
+        let (low, high) = (self.vector_input(halves[0]), self.vector_input(halves[1]));
+        let put = self.build(
+            MachineBuilder::new(VINSERTI128rri, block)
+                .reg("src1", low)
+                .reg("src2", high)
+                .imm("src3", 1),
+        )?;
+        let operation = put.op;
+        // The first operand reads the 128-bit vector as the YMM register around it.
+        self.read_around_operand(operation, 0);
+        Ok(put.result("dst"))
     }
 
     /// Whether `blend_lane_zero` inserts lane 0 of `ty` into `source`.
