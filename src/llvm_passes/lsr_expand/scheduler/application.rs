@@ -59,8 +59,6 @@ struct SelectedGroup {
     kind: UseKind,
     formula: Formula,
     fold_address: bool,
-    retain_sources: bool,
-    source_counter: Option<ValueId>,
     fixups: Vec<PreparedFixup>,
 }
 /// A caller-selected solution, checked while its recurrence analysis is live.
@@ -316,78 +314,12 @@ impl ApplicationPlan {
                     scale: formula.scale(),
                 },
             )?;
-            // A register used only to re-express one cheap source counter
-            // adds no sharing or arithmetic reduction. Preserve each own-slot
-            // source if the complete formula, including offsets and phase,
-            // equals its description. Never retain arbitrary expensive roots.
-            // Python expands every fixup; only an exact header counter is
-            // reused (see `formula_register`), so no use keeps its source here.
-            let mut retain_sources = false
-                && group.kind != UseKind::IcmpZero
-                && formula.base_global.is_none()
-                && formula.scaled.is_none()
-                && formula.base_regs.len() == 1
-                && !fixups.is_empty();
-            if retain_sources {
-                let register = &formula.base_regs[0];
-                for fixup in &fixups {
-                    let mut full = register.clone();
-                    let offset =
-                        BigInt::from(formula.base_offset.wrapping_add(fixup.source.offset))
-                            + BigInt::from(formula.unfolded_offset);
-                    let constant = analysis
-                        .expressions_mut()
-                        .constant(full.start.bits(), offset)?;
-                    full.start = analysis.expressions_mut().add(&full.start, &constant, 1)?;
-                    retain_sources &= fixup.computation_type == fixup.operand_type
-                        && fixup.original_register.as_ref() == Some(&full);
-                }
-            }
-            let mut source_counter = None;
-            if retain_sources {
-                for fixup in &fixups {
-                    let ValueKind::Instruction(id) = module.value(fixup.source.operand)?.kind
-                    else {
-                        return Err(IrError::BrokenLink.into());
-                    };
-                    let instruction = module.instruction(id)?;
-                    let counter = if instruction.opcode == Opcode::Phi {
-                        fixup.source.operand
-                    } else {
-                        module
-                            .operand(instruction.operands()[0])?
-                            .value
-                            .ok_or(IrError::BrokenLink)?
-                    };
-                    retain_sources &= source_counter.is_none_or(|source| source == counter);
-                    source_counter = Some(counter);
-                }
-            }
             prepared.push(SelectedGroup {
                 kind: group.kind,
                 formula: formula.clone(),
                 fold_address,
-                retain_sources,
-                source_counter,
                 fixups,
             });
-        }
-        // Selected uses can share the same register in different phases. Keep
-        // them only when every such use is already a cheap read of the same
-        // physical counter. A second source counter or an expensive consumer
-        // must still receive the selected shared representation.
-        let retained: Vec<_> = prepared
-            .iter()
-            .map(|group| {
-                group.retain_sources
-                    && prepared.iter().all(|other| {
-                        !other.formula.references(&group.formula.base_regs[0])
-                            || other.retain_sources && other.source_counter == group.source_counter
-                    })
-            })
-            .collect();
-        for (group, retain) in prepared.iter_mut().zip(retained) {
-            group.retain_sources = retain;
         }
         Ok(Self {
             function: analysis.function(),
@@ -621,11 +553,6 @@ impl ExpressionExpander<'_, '_, '_> {
                 .map(|position| HashMap::from([(header, position)]))
                 .unwrap_or_default(),
         };
-        if group.retain_sources
-            && !self.has_emitted_register(&formula.base_regs[0], header, &options)?
-        {
-            return Ok((fixup.source.operand, None));
-        }
         let option = self
             .options
             .iter()
