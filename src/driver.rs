@@ -353,7 +353,12 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                             .is_ok_and(|i| i.opcode == crate::llvm_ir::Opcode::IndirectBr)
                     })
             });
-            if !indirect && llvm.loop_info(function).ctx()?.loops().is_empty() {
+            // Python asks `function_loops`, to which an irreducible cycle is a loop too.
+            let loop_free = {
+                let _loops = crate::llvm_ir::CycleLoops::enable();
+                llvm.loop_info(function).ctx()?.loops().is_empty()
+            };
+            if !indirect && loop_free {
                 continue;
             }
             let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;

@@ -116,7 +116,7 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use function_profiles::FunctionEntryProfile;
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
-pub use loop_queries::{Loop, LoopInfo};
+pub use loop_queries::{CycleLoops, Loop, LoopInfo};
 pub use metadata_classes::MetadataClass;
 pub use metadata_uses::{MetadataUse, MetadataUseOwner};
 pub use module_flags::{

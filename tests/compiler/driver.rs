@@ -424,3 +424,37 @@ fn a_loop_with_too_many_counter_uses_is_left_alone() {
     assert!(strength_reduced(&many(199)).contains("scevgep"));
     assert!(!strength_reduced(&many(200)).contains("scevgep"));
 }
+
+#[test]
+fn an_irreducible_cycle_is_a_loop_to_strength_reduction() {
+    // `head` and `middle` form a cycle entered at both: no natural loop, but a loop of
+    // Python's `function_loops` (at the pinned revision), with `head` its header, the first
+    // of the two a walk from the entry reaches. The GEPs are lowered and the header gets a
+    // preheader.
+    let llvm = "define i32 @resume(ptr %p, i32 %state, i64 %n) {\n\
+entry:\n\
+  %c = icmp eq i32 %state, 0\n\
+  br i1 %c, label %head, label %middle\n\
+head:\n\
+  %i = phi i64 [ 0, %entry ], [ %i.next, %middle ]\n\
+  %a = getelementptr inbounds i32, ptr %p, i64 %i\n\
+  store i32 0, ptr %a, align 4\n\
+  br label %middle\n\
+middle:\n\
+  %j = phi i64 [ %i, %head ], [ 7, %entry ]\n\
+  %q = getelementptr inbounds i32, ptr %p, i64 %j\n\
+  %v = load i32, ptr %q, align 4\n\
+  %i.next = add nuw nsw i64 %j, 1\n\
+  %d = icmp slt i64 %i.next, %n\n\
+  br i1 %d, label %head, label %exit\n\
+exit:\n\
+  ret i32 %v\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    assert!(ir.contains("label %head.preheader, label %middle"), "{ir}");
+    assert!(ir.contains("%gep.prep.0 = mul nsw i64 %i, 4"), "{ir}");
+    assert!(
+        ir.contains("%i = phi i64 [ %i.next, %middle ], [ 0, %head.preheader ]"),
+        "{ir}"
+    );
+}

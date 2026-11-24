@@ -20,6 +20,8 @@ pub(super) struct CfgData {
     predecessors: HashMap<BlockId, Vec<BlockId>>,
     tree: OnceLock<Option<DominatorTree<BlockId>>>,
     pub(super) loops: OnceLock<Arc<LoopData>>,
+    /// The loops as Python's `function_loops` finds them ([`CycleLoops`]).
+    pub(super) cycle_loops: OnceLock<Arc<LoopData>>,
 }
 
 impl CfgData {
@@ -210,6 +212,7 @@ impl Module {
             predecessors,
             tree: OnceLock::new(),
             loops: OnceLock::new(),
+            cycle_loops: OnceLock::new(),
         });
         // A function without blocks has nothing worth keeping.
         if !data.signature.is_empty() {

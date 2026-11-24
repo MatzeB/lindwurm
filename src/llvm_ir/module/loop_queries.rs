@@ -169,6 +169,29 @@ impl LoopInfo<'_> {
     }
 }
 
+thread_local! {
+    static CYCLE_LOOPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this guard lives, [`Module::loop_info`] finds loops as Python's `function_loops`
+/// does (`graph.loops.compute_loopinfo`): every cyclic strongly connected component is a loop,
+/// its header the first of its blocks a depth-first walk from the entry reaches, and removing
+/// the header gives the loops in it. On a reducible graph these are the natural loops; an
+/// irreducible cycle is a loop too, whose header need not dominate its blocks. Strength
+/// reduction works on these, as Python's does at the pinned revision; everything else keeps
+/// the natural loops.
+pub struct CycleLoops(bool);
+impl CycleLoops {
+    pub fn enable() -> Self {
+        Self(CYCLE_LOOPS.with(|cell| cell.replace(true)))
+    }
+}
+impl Drop for CycleLoops {
+    fn drop(&mut self) {
+        CYCLE_LOOPS.with(|cell| cell.set(self.0));
+    }
+}
+
 impl Module {
     /// Analyze linked CFG targets and final-position terminators, permitting
     /// staged ordinary body operands.
@@ -182,7 +205,13 @@ impl Module {
             return Err(IrError::InvalidEntryBlock);
         }
         let dominance = cfg.dominance_info()?;
-        if let Some(data) = cfg.data.loops.get() {
+        let cycles = CYCLE_LOOPS.with(std::cell::Cell::get);
+        let cell = if cycles {
+            &cfg.data.cycle_loops
+        } else {
+            &cfg.data.loops
+        };
+        if let Some(data) = cell.get() {
             return Ok(LoopInfo {
                 data: Arc::clone(data),
                 cfg,
@@ -196,6 +225,15 @@ impl Module {
             .enumerate()
             .map(|(i, &b)| (b, i))
             .collect();
+        if cycles {
+            let data = Arc::new(self.cycle_loop_data(&cfg, &positions)?);
+            let _ = cell.set(Arc::clone(&data));
+            return Ok(LoopInfo {
+                cfg,
+                dominance,
+                data,
+            });
+        }
         if let Some(tree) = dominance.dominator_tree() {
             let mut backedges: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
             for &source in cfg.blocks() {
@@ -224,56 +262,7 @@ impl Module {
                         }
                     }
                 }
-                let mut blocks: Vec<_> = members.iter().copied().collect();
-                blocks.sort_by_key(|b| positions[b]);
-                let outside: Vec<_> = cfg
-                    .predecessors(header)?
-                    .iter()
-                    .copied()
-                    .filter(|b| !members.contains(b))
-                    .collect();
-                let predecessor = outside
-                    .first()
-                    .copied()
-                    .filter(|first| outside.iter().all(|b| b == first));
-                let preheader = if let Some(pred) = predecessor {
-                    let terminator = *self.block(pred)?.instructions().last().unwrap();
-                    (cfg.successors(pred)? == [header]
-                        && matches!(
-                            self.instruction(terminator)?.opcode,
-                            Opcode::Br | Opcode::Switch | Opcode::IndirectBr
-                        ))
-                    .then_some(pred)
-                } else {
-                    None
-                };
-                let mut exits = Vec::new();
-                let mut seen = HashSet::new();
-                for &block in &blocks {
-                    for &target in cfg.successors(block)? {
-                        if !members.contains(&target) && seen.insert(target) {
-                            exits.push(target);
-                        }
-                    }
-                }
-                let dedicated_exits = exits.iter().all(|exit| {
-                    cfg.predecessors(*exit)
-                        .unwrap()
-                        .iter()
-                        .all(|pred| members.contains(pred))
-                });
-                loops.push(Loop {
-                    header,
-                    blocks,
-                    members,
-                    parent: None,
-                    depth: 1,
-                    backedges: tails,
-                    outside,
-                    preheader,
-                    exits,
-                    dedicated_exits,
-                });
+                loops.push(self.loop_of(&cfg, &positions, header, members, tails)?);
             }
         }
         let headers: HashMap<_, _> = loops
@@ -299,11 +288,137 @@ impl Module {
             headers,
             innermost,
         });
-        let _ = cfg.data.loops.set(Arc::clone(&data));
+        let _ = cell.set(Arc::clone(&data));
         Ok(LoopInfo {
             cfg,
             dominance,
             data,
+        })
+    }
+
+    /// A loop of `header` and `members` with the edges into its header from inside (`tails`),
+    /// before its place in the forest is known.
+    fn loop_of(
+        &self,
+        cfg: &ControlFlowGraph<'_>,
+        positions: &HashMap<BlockId, usize>,
+        header: BlockId,
+        members: HashSet<BlockId>,
+        tails: Vec<BlockId>,
+    ) -> Result<Loop, IrError> {
+        let mut blocks: Vec<_> = members.iter().copied().collect();
+        blocks.sort_by_key(|b| positions[b]);
+        let outside: Vec<_> = cfg
+            .predecessors(header)?
+            .iter()
+            .copied()
+            .filter(|b| !members.contains(b))
+            .collect();
+        let predecessor = outside
+            .first()
+            .copied()
+            .filter(|first| outside.iter().all(|b| b == first));
+        let preheader = if let Some(pred) = predecessor {
+            let terminator = *self.block(pred)?.instructions().last().unwrap();
+            (cfg.successors(pred)? == [header]
+                && matches!(
+                    self.instruction(terminator)?.opcode,
+                    Opcode::Br | Opcode::Switch | Opcode::IndirectBr
+                ))
+            .then_some(pred)
+        } else {
+            None
+        };
+        let mut exits = Vec::new();
+        let mut seen = HashSet::new();
+        for &block in &blocks {
+            for &target in cfg.successors(block)? {
+                if !members.contains(&target) && seen.insert(target) {
+                    exits.push(target);
+                }
+            }
+        }
+        let dedicated_exits = exits.iter().all(|exit| {
+            cfg.predecessors(*exit)
+                .unwrap()
+                .iter()
+                .all(|pred| members.contains(pred))
+        });
+        Ok(Loop {
+            header,
+            blocks,
+            members,
+            parent: None,
+            depth: 1,
+            backedges: tails,
+            outside,
+            preheader,
+            exits,
+            dedicated_exits,
+        })
+    }
+
+    /// The loops of Python's `function_loops`, in its order: by the blocks that first reach
+    /// them, a block's innermost loop before the loops around it.
+    fn cycle_loop_data(
+        &self,
+        cfg: &ControlFlowGraph<'_>,
+        positions: &HashMap<BlockId, usize>,
+    ) -> Result<LoopData, IrError> {
+        let mut loops: Vec<Loop> = Vec::new();
+        let mut headers = HashMap::new();
+        let mut innermost = HashMap::new();
+        let Some(entry) = cfg.entry() else {
+            return Ok(LoopData {
+                loops,
+                headers,
+                innermost,
+            });
+        };
+        let info = crate::graph::loops::compute_loopinfo(
+            entry,
+            |block| cfg.predecessors(block).unwrap().to_vec(),
+            |block| cfg.successors(block).unwrap().to_vec(),
+        );
+        let mut seen = HashSet::new();
+        for &block in cfg.blocks() {
+            let Some(&first) = info.node_to_loop.get(&block) else {
+                continue;
+            };
+            if info.loops[first.0].depth > 0 {
+                innermost.insert(block, info.header(first));
+            }
+            let mut current = Some(first);
+            while let Some(id) = current {
+                let data = &info.loops[id.0];
+                if data.depth == 0 {
+                    break;
+                }
+                if seen.insert(id) {
+                    let header = info.header(id);
+                    let members: HashSet<BlockId> = info.nodes_in(id).into_iter().collect();
+                    let tails: Vec<BlockId> = cfg
+                        .predecessors(header)?
+                        .iter()
+                        .copied()
+                        .filter(|pred| members.contains(pred))
+                        .collect();
+                    let mut loop_ = self.loop_of(cfg, positions, header, members, tails)?;
+                    loop_.depth = data.depth;
+                    loop_.parent = data
+                        .parent
+                        .filter(|parent| info.loops[parent.0].depth > 0)
+                        .map(|parent| info.header(parent));
+                    headers.insert(header, loops.len());
+                    loops.push(loop_);
+                }
+                current = data.parent;
+            }
+        }
+        Ok(LoopData {
+            loops,
+            headers,
+            innermost,
         })
     }
 }

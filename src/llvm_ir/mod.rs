@@ -86,6 +86,7 @@ pub use module::AlignmentQueryError;
 pub use module::BlockAddressTargets;
 pub use module::BlockClone;
 pub use module::BranchWeightProfile;
+pub use module::CycleLoops;
 pub use module::FunctionEntryProfile;
 pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;

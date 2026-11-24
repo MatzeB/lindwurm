@@ -232,6 +232,9 @@ pub fn x86_strength_reduce_with_layout(
     function: FunctionId,
     layout: &DataLayout,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
+    // Python's strength reduction takes its loops from `function_loops`, irreducible cycles
+    // included.
+    let _loops = crate::llvm_ir::CycleLoops::enable();
     // As in Python, narrow index arithmetic must not carry into the upper
     // pointer bits: leave such functions to the layout-aware MIR GEP rewrite.
     for space in [0, 256, 257, 258] {

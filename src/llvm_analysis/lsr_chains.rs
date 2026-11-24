@@ -74,13 +74,15 @@ pub fn collect_chain_uses(
         .dominance_info()
         .dominator_tree()
         .ok_or(IrError::BrokenLink)?;
-    let mut path = vec![latch];
-    while *path.last().unwrap() != header {
-        let parent = tree
-            .immediate_dominator(*path.last().unwrap())
-            .ok_or(IrError::BrokenLink)?;
-        path.push(parent);
+    // Python walks the dominators of the latch up to the header; where the header does not
+    // dominate the latch (an irreducible cycle), up to the entry, and then adds the header.
+    let mut path = Vec::new();
+    let mut block = Some(latch);
+    while let Some(current) = block.filter(|&current| current != header) {
+        path.push(current);
+        block = tree.immediate_dominator(current);
     }
+    path.push(header);
     path.reverse();
     let mut uses = Vec::new();
     let mut body_users = Vec::new();
