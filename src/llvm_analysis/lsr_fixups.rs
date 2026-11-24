@@ -83,6 +83,7 @@ pub fn group_fixups(
                     &mut groups[existing],
                     operand.access.as_ref(),
                     offset,
+                    true,
                 )?
             {
                 index = None;
@@ -118,12 +119,15 @@ pub fn group_fixups(
     }
     Ok(FixupGroups { header, groups })
 }
-fn reconcile(
+/// Python's `_reconcile_new_offset`: widen the group's offsets to take in `offset`,
+/// where the target folds the whole span.
+pub(super) fn reconcile(
     policy: &impl StrengthReductionPolicy,
     module: &crate::llvm_ir::Module,
     group: &mut FixupGroup,
     access: Option<&Type>,
     offset: i64,
+    has_base_reg: bool,
 ) -> Result<bool, RecurrenceError> {
     let new_access = if group.kind == UseKind::Address && group.access.as_ref() != access {
         None
@@ -148,7 +152,7 @@ fn reconcile(
             new_access.as_ref(),
             None,
             span,
-            true,
+            has_base_reg,
         )?
     {
         return Ok(false);

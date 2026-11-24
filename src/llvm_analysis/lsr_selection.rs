@@ -97,6 +97,41 @@ struct Use {
     formulas: Vec<RatedFormula>,
     /// Index of each remaining formula in the candidate plan's list.
     original: Vec<usize>,
+    /// The use of the candidate plan whose formulas these are.
+    source: usize,
+    /// The use's fixups and offsets where narrowing merged another use into it;
+    /// otherwise those of the plan's use.
+    group: Option<FixupGroup>,
+}
+impl Use {
+    fn group<'a>(&'a self, plan: &'a CandidatePlan) -> &'a FixupGroup {
+        self.group
+            .as_ref()
+            .unwrap_or(&plan.uses()[self.source].group)
+    }
+    fn formula<'a>(&self, plan: &'a CandidatePlan, position: usize) -> &'a Formula {
+        &plan.uses()[self.source].formulas()[self.original[position]]
+    }
+    /// Python's `has_formula_with_same_regs`: its uniquifier keeps every formula the use
+    /// ever had, also those filtered out since.
+    fn has_formula_with_same_regs(&self, plan: &CandidatePlan, formula: &Formula) -> bool {
+        let key = formula.register_counts();
+        plan.uses()[self.source]
+            .formulas()
+            .iter()
+            .any(|other| other.register_counts() == key)
+    }
+    fn swap_remove(&mut self, position: usize) {
+        self.formulas.swap_remove(position);
+        self.original.swap_remove(position);
+    }
+    fn recompute_registers(&mut self) {
+        self.registers = self
+            .formulas
+            .iter()
+            .flat_map(|formula| formula.registers.iter().copied())
+            .collect();
+    }
 }
 struct Problem {
     uses: Vec<Use>,
@@ -127,6 +162,99 @@ fn plus(a: Cost, b: Cost) -> Cost {
         setup_cost: a.setup_cost.saturating_add(b.setup_cost),
         scale_cost: a.scale_cost.saturating_add(b.scale_cost),
     }
+}
+/// What rating a formula costs on its own, without its registers: Python's
+/// `Cost.RateFormula` for the use's fixups and offsets.
+fn local_cost(
+    analysis: &mut LoopRecurrences<'_>,
+    policy: &impl StrengthReductionPolicy,
+    group: &FixupGroup,
+    formula: &Formula,
+) -> Result<Cost, SelectionError> {
+    let mode = AddressMode {
+        base_global: formula.base_global,
+        offset: formula.base_offset,
+        has_base_reg: formula.has_base_reg(),
+        scale: formula.scale(),
+    };
+    let folded = am_completely_folded_range(
+        policy,
+        analysis.module(),
+        group.min_offset..=group.max_offset,
+        group.kind,
+        group.access.as_ref(),
+        mode,
+    )?;
+    let parts = formula.num_regs();
+    let mut base_adds = if parts > 1 {
+        parts - (1 + usize::from(formula.scaled.is_some() && folded))
+    } else {
+        0
+    } + usize::from(formula.unfolded_offset != 0);
+    let mut imm_cost = 0;
+    for fixup in &group.fixups {
+        let offset = fixup.offset.wrapping_add(formula.base_offset);
+        if formula.base_global.is_some() {
+            imm_cost += 64;
+        } else if offset != 0 {
+            imm_cost += i64::from(
+                (if offset >= 0 { offset } else { !offset })
+                    .checked_ilog2()
+                    .map_or(0, |bits| bits + 1)
+                    + 1,
+            );
+        }
+        if group.kind == UseKind::Address
+            && offset != 0
+            && !am_completely_folded(
+                policy,
+                analysis.module(),
+                UseKind::Address,
+                group.access.as_ref(),
+                AddressMode { offset, ..mode },
+            )?
+        {
+            base_adds += 1;
+        }
+    }
+    let scale_cost = if formula.scale() == 0 {
+        0
+    } else if !folded {
+        i64::from(formula.scale() != 1)
+    } else if group.kind != UseKind::Address {
+        0
+    } else {
+        let mut cost = 0;
+        for offset in [group.min_offset, group.max_offset] {
+            cost = cost.max(
+                policy
+                    .scaling_factor_cost(
+                        analysis.module(),
+                        group.access.as_ref(),
+                        AddressMode {
+                            offset: formula.base_offset.wrapping_add(offset),
+                            ..mode
+                        },
+                    )?
+                    .map_or(0, i64::from),
+            );
+        }
+        cost
+    };
+    let base_adds = i64::try_from(base_adds).unwrap_or(i64::MAX);
+    let mut insns = 0;
+    if group.kind == UseKind::IcmpZero {
+        insns += i64::from(!formula.has_zero_end() && !policy.can_macro_fuse_compare());
+    } else {
+        insns += base_adds;
+    }
+    Ok(Cost {
+        insns,
+        num_base_adds: base_adds,
+        imm_cost,
+        scale_cost,
+        ..Default::default()
+    })
 }
 /// Python's `Cost.RateFormula`, split into what depends on the formula alone
 /// and what depends on the registers a solution already holds. The latter are
@@ -180,84 +308,7 @@ fn problem(
                 list.push(id);
                 inventory.insert(id);
             }
-            let group = &use_.group;
-            let mode = AddressMode {
-                base_global: formula.base_global,
-                offset: formula.base_offset,
-                has_base_reg: formula.has_base_reg(),
-                scale: formula.scale(),
-            };
-            let folded = am_completely_folded_range(
-                policy,
-                analysis.module(),
-                group.min_offset..=group.max_offset,
-                group.kind,
-                group.access.as_ref(),
-                mode,
-            )?;
-            let parts = formula.num_regs();
-            let mut base_adds = if parts > 1 {
-                parts - (1 + usize::from(formula.scaled.is_some() && folded))
-            } else {
-                0
-            } + usize::from(formula.unfolded_offset != 0);
-            let mut imm_cost = 0;
-            for fixup in &group.fixups {
-                let offset = fixup.offset.wrapping_add(formula.base_offset);
-                if formula.base_global.is_some() {
-                    imm_cost += 64;
-                } else if offset != 0 {
-                    imm_cost += i64::from(
-                        (if offset >= 0 { offset } else { !offset })
-                            .checked_ilog2()
-                            .map_or(0, |bits| bits + 1)
-                            + 1,
-                    );
-                }
-                if group.kind == UseKind::Address
-                    && offset != 0
-                    && !am_completely_folded(
-                        policy,
-                        analysis.module(),
-                        UseKind::Address,
-                        group.access.as_ref(),
-                        AddressMode { offset, ..mode },
-                    )?
-                {
-                    base_adds += 1;
-                }
-            }
-            let scale_cost = if formula.scale() == 0 {
-                0
-            } else if !folded {
-                i64::from(formula.scale() != 1)
-            } else if group.kind != UseKind::Address {
-                0
-            } else {
-                let mut cost = 0;
-                for offset in [group.min_offset, group.max_offset] {
-                    cost = cost.max(
-                        policy
-                            .scaling_factor_cost(
-                                analysis.module(),
-                                group.access.as_ref(),
-                                AddressMode {
-                                    offset: formula.base_offset.wrapping_add(offset),
-                                    ..mode
-                                },
-                            )?
-                            .map_or(0, i64::from),
-                    );
-                }
-                cost
-            };
-            let base_adds = i64::try_from(base_adds).unwrap_or(i64::MAX);
-            let mut insns = 0;
-            if group.kind == UseKind::IcmpZero {
-                insns += i64::from(!formula.has_zero_end() && !policy.can_macro_fuse_compare());
-            } else {
-                insns += base_adds;
-            }
+            let local = local_cost(analysis, policy, &use_.group, formula)?;
             formulas.push(RatedFormula {
                 scaled: formula
                     .scaled
@@ -265,13 +316,7 @@ fn problem(
                     .map(|scaled| (list[0], scaled.scale.get())),
                 base_regs: formula.base_regs.len(),
                 registers: list,
-                local: Cost {
-                    insns,
-                    num_base_adds: base_adds,
-                    imm_cost,
-                    scale_cost,
-                    ..Default::default()
-                },
+                local,
             });
         }
         if formulas.is_empty() {
@@ -282,6 +327,8 @@ fn problem(
             registers: inventory,
             formulas,
             original,
+            source: uses.len(),
+            group: None,
         });
     }
     let mut problem = Problem {
@@ -310,10 +357,10 @@ fn complexity(problem: &Problem) -> u64 {
     power
 }
 /// `NarrowSearchSpace` for a search space of `COMPLEXITY_LIMIT` or more
-/// combinations: filter again, keep one formula per scaled register, and pick
-/// winner registers until the space is small enough. Not ported: the steps
-/// that merge uses (supersets, collapsing unrolled code, merging uses outside
-/// the loop).
+/// combinations: drop formulas another one covers, collapse the uses of
+/// unrolled code, filter again, keep one formula per scaled register, merge
+/// uses outside the loop, and pick winner registers until the space is small
+/// enough. Each step runs only while the space is still that large.
 fn narrow_search_space(
     analysis: &mut LoopRecurrences<'_>,
     plan: &CandidatePlan,
@@ -324,8 +371,19 @@ fn narrow_search_space(
     if complexity(problem) < COMPLEXITY_LIMIT {
         return Ok(());
     }
-    filter_out_undesirable_dedicated_registers(problem, |a, b| policy.cost_less(a, b));
-    narrow_by_filter_same_scaled_reg(problem, |a, b| policy.cost_less(a, b));
+    narrow_by_detecting_supersets(analysis, plan, problem)?;
+    if complexity(problem) >= COMPLEXITY_LIMIT {
+        narrow_by_collapsing_unrolled_code(analysis, plan, policy, problem)?;
+    }
+    if complexity(problem) >= COMPLEXITY_LIMIT {
+        filter_out_undesirable_dedicated_registers(problem, |a, b| policy.cost_less(a, b));
+    }
+    if complexity(problem) >= COMPLEXITY_LIMIT {
+        narrow_by_filter_same_scaled_reg(problem, |a, b| policy.cost_less(a, b));
+    }
+    if complexity(problem) >= COMPLEXITY_LIMIT {
+        narrow_by_merging_uses_outside_loop(analysis, plan, policy, problem)?;
+    }
     let by_id: HashMap<usize, &Register> =
         ids.iter().map(|(register, &id)| (id, register)).collect();
     let order: Vec<usize> = plan
@@ -362,13 +420,13 @@ fn narrow_search_space(
                     .iter()
                     .position(|use_| use_.registers.contains(&id));
                 if let Some(first) = first
-                    && plan.uses()[first].group.kind == UseKind::Address
+                    && problem.uses[first].group(plan).kind == UseKind::Address
                     && simpler_base_for_target(
                         analysis,
                         policy,
                         by_id[&current],
                         by_id[&id],
-                        plan.uses()[first].group.access.as_ref(),
+                        problem.uses[first].group(plan).access.as_ref(),
                     )?
                 {
                     best = Some((id, here));
@@ -396,6 +454,258 @@ fn narrow_search_space(
                 .flat_map(|formula| formula.registers.iter().copied())
                 .collect();
         }
+    }
+    Ok(())
+}
+/// The formulas of a use changed their fixups or offsets: rate them again.
+fn rerate(
+    analysis: &mut LoopRecurrences<'_>,
+    plan: &CandidatePlan,
+    policy: &impl StrengthReductionPolicy,
+    use_: &mut Use,
+) -> Result<(), SelectionError> {
+    for position in 0..use_.formulas.len() {
+        let local = local_cost(
+            analysis,
+            policy,
+            use_.group(plan),
+            use_.formula(plan, position),
+        )?;
+        use_.formulas[position].local = local;
+    }
+    Ok(())
+}
+/// Python's `_delete_use`: the last use takes the place.
+fn delete_use(problem: &mut Problem, index: usize) {
+    problem.uses.swap_remove(index);
+}
+/// `NarrowSearchSpaceByDetectingSupersets`: a formula with a base register that is a
+/// constant or a global goes where the use has one with that register folded into the
+/// offset or the symbol.
+fn narrow_by_detecting_supersets(
+    analysis: &mut LoopRecurrences<'_>,
+    plan: &CandidatePlan,
+    problem: &mut Problem,
+) -> Result<(), SelectionError> {
+    for use_ in &mut problem.uses {
+        let mut changed = false;
+        let mut position = 0;
+        while position < use_.formulas.len() {
+            let formula = use_.formula(plan, position);
+            let mut deleted = false;
+            for (index, register) in formula.base_regs.iter().enumerate() {
+                let mut new = formula.clone();
+                if register.base.is_none()
+                    && register.has_zero_step()
+                    && register.start.terms().is_empty()
+                {
+                    let constant = register.start.constant().to_bigint();
+                    let low: num_bigint::BigInt =
+                        constant & ((num_bigint::BigInt::from(1) << 64) - 1);
+                    let constant = num_traits::ToPrimitive::to_u64(&low).unwrap() as i64;
+                    new.base_offset = new.base_offset.wrapping_add(constant);
+                } else if formula.base_global.is_none()
+                    && let Some(value) =
+                        Registers::new(analysis, plan.header())?.unknown_value(register)?
+                    && matches!(
+                        analysis.module().value(value)?.kind,
+                        crate::llvm_ir::ValueKind::Global(_)
+                            | crate::llvm_ir::ValueKind::Function(_)
+                            | crate::llvm_ir::ValueKind::IndirectSymbol(_)
+                    )
+                {
+                    new.base_global = Some(value);
+                } else {
+                    continue;
+                }
+                new.base_regs.remove(index);
+                if use_.has_formula_with_same_regs(plan, &new) {
+                    use_.swap_remove(position);
+                    deleted = true;
+                    changed = true;
+                    break;
+                }
+            }
+            if !deleted {
+                position += 1;
+            }
+        }
+        if changed {
+            use_.recompute_registers();
+        }
+    }
+    Ok(())
+}
+/// Python's `_find_use_with_similar_formula`: another use of the same kind and access
+/// that has `original`'s registers, with a formula like it at offset zero.
+fn find_use_with_similar_formula(
+    plan: &CandidatePlan,
+    problem: &Problem,
+    original: &Formula,
+    original_use: usize,
+) -> Option<usize> {
+    let own = problem.uses[original_use].group(plan);
+    for (index, use_) in problem.uses.iter().enumerate() {
+        let group = use_.group(plan);
+        if index == original_use
+            || group.kind == UseKind::IcmpZero
+            || group.kind != own.kind
+            || group.access != own.access
+            || !use_.has_formula_with_same_regs(plan, original)
+        {
+            continue;
+        }
+        for position in 0..use_.formulas.len() {
+            let formula = use_.formula(plan, position);
+            if formula.base_regs == original.base_regs
+                && formula.scaled.as_ref().map(|s| &s.register)
+                    == original.scaled.as_ref().map(|s| &s.register)
+                && formula.base_global == original.base_global
+                && formula.scale() == original.scale()
+                && formula.unfolded_offset == original.unfolded_offset
+            {
+                if formula.base_offset == 0 {
+                    return Some(index);
+                }
+                break;
+            }
+        }
+    }
+    None
+}
+/// `NarrowSearchSpaceByCollapsingUnrolledCode`: a use whose formula is that of another
+/// use plus a constant becomes fixups of that use at the constant's offset, as the
+/// accesses of an unrolled loop body are.
+fn narrow_by_collapsing_unrolled_code(
+    analysis: &mut LoopRecurrences<'_>,
+    plan: &CandidatePlan,
+    policy: &impl StrengthReductionPolicy,
+    problem: &mut Problem,
+) -> Result<(), SelectionError> {
+    let mut index = 0;
+    while index < problem.uses.len() {
+        let mut deleted = false;
+        for position in 0..problem.uses[index].formulas.len() {
+            let formula = problem.uses[index].formula(plan, position);
+            if formula.base_offset == 0 || !matches!(formula.scale(), 0 | 1) {
+                continue;
+            }
+            let Some(target) = find_use_with_similar_formula(plan, problem, formula, index) else {
+                continue;
+            };
+            let own = problem.uses[index].group(plan).clone();
+            let mut group = problem.uses[target].group(plan).clone();
+            if group.kind != own.kind
+                || !super::lsr_fixups::reconcile(
+                    policy,
+                    analysis.module(),
+                    &mut group,
+                    own.access.as_ref(),
+                    formula.base_offset,
+                    false,
+                )?
+            {
+                continue;
+            }
+            group.all_fixups_outside_loop &= own.all_fixups_outside_loop;
+            for fixup in &own.fixups {
+                let mut fixup = fixup.clone();
+                fixup.offset = fixup.offset.wrapping_add(formula.base_offset);
+                group.min_offset = group.min_offset.min(fixup.offset);
+                group.max_offset = group.max_offset.max(fixup.offset);
+                group.fixups.push(fixup);
+            }
+            let use_ = &mut problem.uses[target];
+            let mut changed = false;
+            let mut kept = 0;
+            while kept < use_.formulas.len() {
+                if use_
+                    .formula(plan, kept)
+                    .legal_for(analysis, plan.header(), &group, policy)?
+                {
+                    kept += 1;
+                } else {
+                    use_.swap_remove(kept);
+                    changed = true;
+                }
+            }
+            if changed {
+                use_.recompute_registers();
+            }
+            use_.group = Some(group);
+            rerate(analysis, plan, policy, use_)?;
+            delete_use(problem, index);
+            deleted = true;
+            break;
+        }
+        if !deleted {
+            index += 1;
+        }
+    }
+    Ok(())
+}
+/// `NarrowSearchSpaceByMergingUsesOutsideLoop`: a use with every fixup outside the loop
+/// joins a use inside it that starts from the same formula, where that use's formulas
+/// stay legal for its offsets.
+fn narrow_by_merging_uses_outside_loop(
+    analysis: &mut LoopRecurrences<'_>,
+    plan: &CandidatePlan,
+    policy: &impl StrengthReductionPolicy,
+    problem: &mut Problem,
+) -> Result<(), SelectionError> {
+    let mut index = 0;
+    while index < problem.uses.len() {
+        let own = problem.uses[index].group(plan).clone();
+        if !own.all_fixups_outside_loop
+            || problem.uses[index].formulas.is_empty()
+            || own.kind == UseKind::IcmpZero
+        {
+            index += 1;
+            continue;
+        }
+        let this = problem.uses[index].formula(plan, 0);
+        let mut merge = None;
+        'others: for (other, use_) in problem.uses.iter().enumerate() {
+            let group = use_.group(plan);
+            if group.all_fixups_outside_loop
+                || group.kind == UseKind::IcmpZero
+                || use_.formulas.is_empty()
+            {
+                continue;
+            }
+            // The other use's formulas over this use's offsets.
+            let mut probe = group.clone();
+            probe.min_offset = own.min_offset;
+            probe.max_offset = own.max_offset;
+            for position in 0..use_.formulas.len() {
+                if !use_.formula(plan, position).legal_for(
+                    analysis,
+                    plan.header(),
+                    &probe,
+                    policy,
+                )? {
+                    continue 'others;
+                }
+            }
+            if use_.formula(plan, 0) == this {
+                merge = Some(other);
+                break;
+            }
+        }
+        let Some(merge) = merge else {
+            index += 1;
+            continue;
+        };
+        let mut group = problem.uses[merge].group(plan).clone();
+        for fixup in &own.fixups {
+            group.min_offset = group.min_offset.min(fixup.offset);
+            group.max_offset = group.max_offset.max(fixup.offset);
+            group.fixups.push(fixup.clone());
+        }
+        let use_ = &mut problem.uses[merge];
+        use_.group = Some(group);
+        rerate(analysis, plan, policy, use_)?;
+        delete_use(problem, index);
     }
     Ok(())
 }
@@ -843,9 +1153,10 @@ pub fn select_formulas(
                     .iter()
                     .enumerate()
                     .map(|(i, &index)| {
+                        let use_ = &problem.uses[i];
                         (
-                            plan.uses()[i].group.clone(),
-                            plan.uses()[i].formulas()[index].clone(),
+                            use_.group(plan).clone(),
+                            plan.uses()[use_.source].formulas()[index].clone(),
                         )
                     })
                     .collect(),
@@ -864,6 +1175,8 @@ mod tests {
     use crate::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
     fn use_(choices: &[&[usize]]) -> Use {
         Use {
+            source: 0,
+            group: None,
             original: (0..choices.len()).collect(),
             registers: choices.iter().flat_map(|r| r.iter().copied()).collect(),
             formulas: choices
@@ -942,6 +1255,8 @@ mod tests {
                         })
                         .collect();
                     uses.push(Use {
+                        source: 0,
+                        group: None,
                         original: (0..formulas.len()).collect(),
                         registers: formulas
                             .iter()
