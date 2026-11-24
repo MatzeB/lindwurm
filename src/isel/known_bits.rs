@@ -5,56 +5,68 @@
 //! known zero and known one. It understands constants, the bitwise operations, extensions,
 //! truncation, shifts, `add`, `sub`, selects and PHIs; anything else is unknown.
 //! [`num_sign_bits`] counts the top bits known to equal the sign bit. Like LLVM both stop at
-//! depth 6. (Integers wider than 128 bits are not understood.)
+//! depth 6. Integers of any width are understood, as in Python (vector constants with lanes wider
+//! than 128 bits read as unknown).
 use super::rewrite::matchers::{self, IntLane};
 use crate::ir::{ValueId, ValueProducer};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
+use num_bigint::{BigUint, Sign};
 
 pub const MAX_DEPTH: usize = 6;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnownBits {
     pub bits: u32,
-    pub zero: u128,
-    pub one: u128,
+    pub zero: BigUint,
+    pub one: BigUint,
+}
+
+/// `2^bits - 1`.
+fn ones(bits: u32) -> BigUint {
+    (BigUint::from(1u8) << bits) - 1u8
+}
+
+/// `!x & mask`.
+fn not(x: &BigUint, mask: &BigUint) -> BigUint {
+    mask ^ (x & mask)
+}
+
+fn is_zero(x: &BigUint) -> bool {
+    x.bits() == 0
 }
 
 impl KnownBits {
     pub fn unknown(bits: u32) -> Self {
         Self {
             bits,
-            zero: 0,
-            one: 0,
+            zero: BigUint::default(),
+            one: BigUint::default(),
         }
     }
-    pub fn mask(&self) -> u128 {
-        if self.bits >= 128 {
-            u128::MAX
-        } else {
-            (1u128 << self.bits) - 1
-        }
+    pub fn mask(&self) -> BigUint {
+        ones(self.bits)
     }
     pub fn is_constant(&self) -> bool {
-        self.zero | self.one == self.mask()
+        (&self.zero | &self.one) == self.mask()
     }
     /// The smallest unsigned value.
-    pub fn minimum(&self) -> u128 {
-        self.one
+    pub fn minimum(&self) -> BigUint {
+        self.one.clone()
     }
     /// The largest unsigned value.
-    pub fn maximum(&self) -> u128 {
-        self.mask() & !self.zero
+    pub fn maximum(&self) -> BigUint {
+        not(&self.zero, &self.mask())
     }
-    /// What holds for both: the facts they share.
     /// The bits the value needs at most: its width less its known leading zeros.
     pub fn count_max_active_bits(&self) -> u32 {
-        128 - self.maximum().leading_zeros()
+        self.maximum().bits() as u32
     }
+    /// What holds for both: the facts they share.
     pub fn intersect(&self, other: &Self) -> Self {
         Self {
             bits: self.bits,
-            zero: self.zero & other.zero,
-            one: self.one & other.one,
+            zero: &self.zero & &other.zero,
+            one: &self.one & &other.one,
         }
     }
 }
@@ -64,36 +76,59 @@ fn bits_of(context: &Context, value: ValueId) -> Option<u32> {
         return None;
     }
     match matchers::value_type(context, value) {
-        LlvmType::Integer(bits) if bits <= 128 => Some(bits),
+        LlvmType::Integer(bits) => Some(bits),
         LlvmType::Vector {
             element,
             scalable: false,
             ..
         } => match *element {
-            LlvmType::Integer(bits) if bits <= 128 => Some(bits),
+            LlvmType::Integer(bits) => Some(bits),
             _ => None,
         },
         _ => None,
     }
 }
 
-fn constant(context: &Context, value: ValueId, bits: u32) -> KnownBits {
-    let Some(lanes) = matchers::int_lanes(context, value) else {
-        return KnownBits::unknown(bits);
+/// The lanes of an integer constant, each modulo 2^bits.
+fn lanes(context: &Context, value: ValueId, bits: u32) -> Option<Vec<Option<BigUint>>> {
+    let undef = |lane: IntLane| match lane {
+        IntLane::Value(v) => Some(Some(BigUint::from(v))),
+        IntLane::Undef => Some(None),
+        IntLane::Poison => None,
     };
-    let mask = KnownBits::unknown(bits).mask();
-    let (mut zero, mut one) = (mask, mask);
-    for lane in lanes {
-        match lane {
-            IntLane::Poison => {}
-            IntLane::Undef => return KnownBits::unknown(bits),
-            IntLane::Value(v) => {
-                zero &= !v & mask;
-                one &= v;
-            }
-        }
+    if bits <= 128 {
+        // `None` lanes are undef; poison lanes are left out.
+        return matchers::int_lanes(context, value)
+            .map(|lanes| lanes.into_iter().filter_map(undef).collect());
     }
-    if zero & one != 0 {
+    if !matches!(matchers::value_type(context, value), LlvmType::Integer(_)) {
+        return None;
+    }
+    let constant = matchers::int_constant(context, value)?;
+    let modulus = BigUint::from(1u8) << bits;
+    let (sign, magnitude) = constant.clone().into_parts();
+    let magnitude = magnitude % &modulus;
+    let reduced = if sign == Sign::Minus && !is_zero(&magnitude) {
+        modulus - magnitude
+    } else {
+        magnitude
+    };
+    Some(vec![Some(reduced)])
+}
+
+fn constant(lanes: Vec<Option<BigUint>>, bits: u32) -> KnownBits {
+    let mask = ones(bits);
+    let (mut zero, mut one) = (mask.clone(), mask.clone());
+    let mut any = false;
+    for lane in lanes {
+        let Some(v) = lane else {
+            return KnownBits::unknown(bits);
+        };
+        any = true;
+        zero &= not(&v, &mask);
+        one &= &v;
+    }
+    if !any {
         // Only poison lanes: nothing is known.
         return KnownBits::unknown(bits);
     }
@@ -101,52 +136,46 @@ fn constant(context: &Context, value: ValueId, bits: u32) -> KnownBits {
 }
 
 /// LLVM's computeForAddCarry with a known carry in.
-fn add_carry(left: KnownBits, right: KnownBits, carry: u128) -> KnownBits {
+fn add_carry(left: &KnownBits, right: &KnownBits, carry: u8) -> KnownBits {
     let mask = left.mask();
-    let possible_zero = left
-        .maximum()
-        .wrapping_add(right.maximum())
-        .wrapping_add(carry)
-        & mask;
-    let possible_one = left
-        .minimum()
-        .wrapping_add(right.minimum())
-        .wrapping_add(carry)
-        & mask;
-    let carry_zero = !(possible_zero ^ left.zero ^ right.zero) & mask;
-    let carry_one = (possible_one ^ left.one ^ right.one) & mask;
-    let known = (left.zero | left.one) & (right.zero | right.one) & (carry_zero | carry_one);
+    let possible_zero = (left.maximum() + right.maximum() + carry) & &mask;
+    let possible_one = (left.minimum() + right.minimum() + carry) & &mask;
+    let carry_zero = not(&(&possible_zero ^ &left.zero ^ &right.zero), &mask);
+    let carry_one = (&possible_one ^ &left.one ^ &right.one) & &mask;
+    let known = (&left.zero | &left.one) & (&right.zero | &right.one) & (carry_zero | carry_one);
     KnownBits {
         bits: left.bits,
-        zero: !possible_zero & known & mask,
+        zero: not(&possible_zero, &mask) & &known,
         one: possible_one & known,
     }
 }
 
 /// KnownBits::shl, lshr and ashr: the facts shared by every shift amount the amount's known bits
 /// allow; all zero if none is valid.
-pub fn shift_known(name: GenericOp, value: KnownBits, amount: KnownBits) -> KnownBits {
+pub fn shift_known(name: GenericOp, value: &KnownBits, amount: &KnownBits) -> KnownBits {
     let (bits, mask) = (value.bits, value.mask());
     let mut result: Option<KnownBits> = None;
-    let limit = (u128::from(bits)).min(amount.maximum().saturating_add(1));
+    let limit = BigUint::from(bits).min(amount.maximum() + 1u8);
+    let limit = u32::try_from(&limit).expect("below the width");
     for shift in 0..limit {
-        if shift & amount.zero != 0 || (shift & amount.one) != amount.one {
+        let wide = BigUint::from(shift);
+        if !is_zero(&(&wide & &amount.zero)) || (&wide & &amount.one) != amount.one {
             continue;
         }
         let known = if name == GenericOp::Shl {
-            let low = (1u128 << shift) - 1;
+            let low = ones(shift);
             KnownBits {
                 bits,
-                zero: ((value.zero << shift) | low) & mask,
-                one: (value.one << shift) & mask,
+                zero: ((&value.zero << shift) | low) & &mask,
+                one: (&value.one << shift) & &mask,
             }
         } else {
-            let high = mask & !(mask >> shift);
-            let (mut zero, mut one) = (value.zero >> shift, value.one >> shift);
-            let sign = 1u128 << (bits - 1);
-            if name == GenericOp::Lshr || value.zero & sign != 0 {
+            let high = &mask ^ (&mask >> shift);
+            let (mut zero, mut one) = (&value.zero >> shift, &value.one >> shift);
+            let sign = u64::from(bits - 1);
+            if name == GenericOp::Lshr || value.zero.bit(sign) {
                 zero |= high;
-            } else if value.one & sign != 0 {
+            } else if value.one.bit(sign) {
                 one |= high;
             }
             KnownBits { bits, zero, one }
@@ -160,7 +189,7 @@ pub fn shift_known(name: GenericOp, value: KnownBits, amount: KnownBits) -> Know
     result.unwrap_or(KnownBits {
         bits,
         zero: mask,
-        one: 0,
+        one: BigUint::default(),
     })
 }
 
@@ -219,14 +248,16 @@ pub fn known_bits(
     depth: usize,
 ) -> Option<KnownBits> {
     let bits = bits_of(context, value)?;
-    if matchers::int_lanes(context, value).is_some() {
-        return Some(constant(context, value, bits));
+    if let Some(lanes) = lanes(context, value, bits) {
+        return Some(constant(lanes, bits));
     }
     let unknown = KnownBits::unknown(bits);
     if depth >= MAX_DEPTH {
         return Some(unknown);
     }
-    let recurse = |v: ValueId, d: usize| known_bits(context, function, v, d).unwrap_or(unknown);
+    let recurse = |v: ValueId, d: usize| {
+        known_bits(context, function, v, d).unwrap_or_else(|| unknown.clone())
+    };
     if phi_block(context, function, value).is_some() {
         // As LLVM, the incoming values get the last level of the budget. A following PHI must
         // consume it too, including mutual PHI cycles.
@@ -241,7 +272,7 @@ pub fn known_bits(
                 Some(r) => r.intersect(&known),
             });
         }
-        return Some(result.unwrap_or(unknown));
+        return Some(result.unwrap_or_else(|| unknown.clone()));
     }
     let ValueProducer::Operation(operation) = context.value(value).owner else {
         return Some(unknown);
@@ -263,18 +294,18 @@ pub fn known_bits(
             match name {
                 And => KnownBits {
                     bits,
-                    zero: l.zero | r.zero,
-                    one: l.one & r.one,
+                    zero: &l.zero | &r.zero,
+                    one: &l.one & &r.one,
                 },
                 Or => KnownBits {
                     bits,
-                    zero: l.zero & r.zero,
-                    one: l.one | r.one,
+                    zero: &l.zero & &r.zero,
+                    one: &l.one | &r.one,
                 },
                 _ => KnownBits {
                     bits,
-                    zero: (l.zero & r.zero) | (l.one & r.one),
-                    one: (l.zero & r.one) | (l.one & r.zero),
+                    zero: (&l.zero & &r.zero) | (&l.one & &r.one),
+                    one: (&l.zero & &r.one) | (&l.one & &r.zero),
                 },
             }
         }
@@ -284,15 +315,15 @@ pub fn known_bits(
                 recurse(operand(1), depth + 1),
             );
             if name == Add {
-                add_carry(l, r, 0)
+                add_carry(&l, &r, 0)
             } else {
                 // LHS - RHS is LHS + ~RHS + 1.
                 add_carry(
-                    l,
-                    KnownBits {
+                    &l,
+                    &KnownBits {
                         bits,
-                        zero: r.one,
-                        one: r.zero,
+                        zero: r.one.clone(),
+                        one: r.zero.clone(),
                     },
                     1,
                 )
@@ -306,19 +337,19 @@ pub fn known_bits(
             if name == Trunc {
                 return Some(KnownBits {
                     bits,
-                    zero: inner.zero & mask,
-                    one: inner.one & mask,
+                    zero: &inner.zero & &mask,
+                    one: &inner.one & &mask,
                 });
             }
-            let high = mask & !inner.mask();
-            let sign = 1u128 << (inner.bits - 1);
-            if name == Zext || inner.zero & sign != 0 {
+            let high = not(&inner.mask(), &mask);
+            let sign = u64::from(inner.bits - 1);
+            if name == Zext || inner.zero.bit(sign) {
                 KnownBits {
                     bits,
                     zero: inner.zero | high,
                     one: inner.one,
                 }
-            } else if inner.one & sign != 0 {
+            } else if inner.one.bit(sign) {
                 KnownBits {
                     bits,
                     zero: inner.zero,
@@ -334,31 +365,26 @@ pub fn known_bits(
         }
         _ => shift_known(
             name,
-            recurse(operand(0), depth + 1),
-            recurse(operand(1), depth + 1),
+            &recurse(operand(0), depth + 1),
+            &recurse(operand(1), depth + 1),
         ),
     })
 }
 
-fn constant_sign_bits(context: &Context, value: ValueId, bits: u32) -> Option<u32> {
-    let lanes = matchers::int_lanes(context, value)?;
+fn constant_sign_bits(lanes: Vec<Option<BigUint>>, bits: u32) -> u32 {
     let mut result = bits;
     for lane in lanes {
-        match lane {
-            IntLane::Poison => {}
-            IntLane::Undef => return Some(1),
-            IntLane::Value(v) => {
-                let sign = v >> (bits - 1);
-                let flipped = if sign != 0 {
-                    v ^ KnownBits::unknown(bits).mask()
-                } else {
-                    v
-                };
-                result = result.min(bits - (128 - flipped.leading_zeros()));
-            }
-        }
+        let Some(v) = lane else {
+            return 1;
+        };
+        let flipped = if v.bit(u64::from(bits - 1)) {
+            v ^ ones(bits)
+        } else {
+            v
+        };
+        result = result.min(bits - flipped.bits() as u32);
     }
-    Some(result)
+    result
 }
 
 /// How many top bits are known to be copies of the sign bit, at least 1 (LLVM's
@@ -372,8 +398,8 @@ pub fn num_sign_bits(
     let Some(bits) = bits_of(context, value) else {
         return 1;
     };
-    if matchers::int_lanes(context, value).is_some() {
-        return constant_sign_bits(context, value, bits).unwrap_or(1).max(1);
+    if let Some(lanes) = lanes(context, value, bits) {
+        return constant_sign_bits(lanes, bits).max(1);
     }
     let first = if depth < MAX_DEPTH {
         operation_sign_bits(context, function, value, bits, depth)
@@ -382,12 +408,12 @@ pub fn num_sign_bits(
     };
     let mut from_known = 1;
     if let Some(known) = known_bits(context, function, value, depth) {
-        let sign = 1u128 << (bits - 1);
+        let sign = u64::from(bits - 1);
         let mask = known.mask();
-        if known.zero & sign != 0 {
-            from_known = bits - (128 - ((!known.zero) & mask).leading_zeros());
-        } else if known.one & sign != 0 {
-            from_known = bits - (128 - ((!known.one) & mask).leading_zeros());
+        if known.zero.bit(sign) {
+            from_known = bits - not(&known.zero, &mask).bits() as u32;
+        } else if known.one.bit(sign) {
+            from_known = bits - not(&known.one, &mask).bits() as u32;
         }
     }
     first.max(from_known).max(1)
@@ -442,15 +468,14 @@ fn operation_sign_bits(
             if !amount_known.is_constant() {
                 return 1;
             }
-            let amount = amount_known.one;
-            if amount >= u128::from(bits) {
+            let Some(amount) = u32::try_from(&amount_known.one).ok().filter(|&a| a < bits) else {
                 return 1;
-            }
+            };
             let inner = signs(operand(0));
             if name == Ashr {
-                bits.min(inner + amount as u32)
-            } else if (amount as u32) < inner {
-                inner - amount as u32
+                bits.min(inner + amount)
+            } else if amount < inner {
+                inner - amount
             } else {
                 1
             }
