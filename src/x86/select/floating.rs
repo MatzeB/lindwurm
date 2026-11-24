@@ -215,6 +215,12 @@ impl Selector<'_> {
         self.refuse_fp80(operation)?;
         let operand = matchers::data_inputs(self.cx, operation)[0];
         let result = matchers::result_value(self.cx, operation);
+        if matchers::matches(self.cx, operand, &[GenericOp::Arbitrary]) {
+            // freeze(undef): the freeze's readers all read the one instance made for the undef,
+            // which only the freeze reads; it stays uncommitted where they are one read in its
+            // block.
+            return Ok(Selected::Forward(operand));
+        }
         if matchers::is_undef_or_poison(self.cx, operand) {
             let entry = self.entry;
             if matches!(

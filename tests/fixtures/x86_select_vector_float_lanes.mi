@@ -14,7 +14,7 @@ func @f {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = x.MOVUPSmr [(#2)] %15:state, %13:x.vr128, %3:x.gr64
     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.f.v128.40000000000000003ff8000000000000@RIPREL] %14:state
-    %14:state = g.arbitrary [state]
+    %14:state = g.arbitrary_state
     %15:state = x.MOVUPSmr [(#2)] %18:state, %17:x.vr128, %2:x.gr64
     %16:state, %17:x.vr128 = x.MOVUPSrm [@const.f.v128.bf8000003fc00000400000003f800000@RIPREL] %14:state
     %18:state = x.MOVUPSmr [(#2)] %0:state, %20:x.vr128, %1:x.gr64

@@ -14,7 +14,7 @@ use super::lsda::{
     CallSite, LsdaPlan, ModuleExceptions, is_invoke, lsda_plan, personality_reference, write_lsda,
 };
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
-use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, Module, OperationProperties, Type};
@@ -166,11 +166,10 @@ fn field<'a>(
         .ok_or_else(|| format!("{} lacks its property {name}", opcode.name()))
 }
 
+/// An uncommitted `arbitrary` (or the `arbitrary_state`): its read names whatever register the
+/// operand allows. A committed one has a register of its own.
 fn is_arbitrary(cx: &Context, value: ValueId) -> bool {
-    match cx.value(value).owner {
-        ValueProducer::Operation(owner) => cx.operation(owner).name == GenericOp::Arbitrary.id(),
-        ValueProducer::Block(_) => false,
-    }
+    crate::mir::state::is_arbitrary(cx, value)
 }
 
 /// The register and subregister a value was assigned.
@@ -894,6 +893,7 @@ impl<'a> Emitter<'a> {
         if machine.is_none() && flow.is_none() {
             // ARBITRARY and the markers emit no code; anything else generic was never lowered.
             if cx.operation(operation).name == GenericOp::Arbitrary.id()
+                || cx.operation(operation).name == GenericOp::ArbitraryState.id()
                 || cx.has_trait(operation, &Trait::NoCode)
             {
                 return Ok(());

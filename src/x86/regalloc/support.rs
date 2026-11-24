@@ -71,37 +71,132 @@ pub fn frame_setup(cx: &mut Context, function: &MIFunction) -> ValueId {
     result
 }
 
-/// The function's `arbitrary` value of `register_class` (bits nobody may rely on), made at the
-/// start of the entry block if it has none yet (Python `mir/arbitrary.py` `arbitrary_value`).
-pub fn arbitrary_value(
+/// A fresh `arbitrary` of `register_class` in `block`, for one read there: in front of `before`
+/// where given (in scheduled MIR, the reader), else at the block's start (Python
+/// `new_arbitrary`).
+pub fn new_arbitrary(
     cx: &mut Context,
-    function: &MIFunction,
+    block: crate::ir::BlockId,
     register_class: RegisterClass,
+    before: Option<OperationId>,
 ) -> ValueId {
-    let entry = function.entry(cx).expect("an entry block");
-    for &op in cx.block(entry).operations() {
-        if cx.opcode(op) != GenericOp::Arbitrary.id() {
-            continue;
-        }
-        let properties = cx
-            .operation(op)
-            .properties::<OperationProperties>()
-            .expect("MIR properties");
-        if matches!(&properties.generic, GenericProps::Arbitrary(a) if a.register_class == Some(register_class))
-        {
-            return cx.operation(op).results()[0];
-        }
-    }
     let op = cx.add_operation(
-        entry,
+        block,
         GenericOp::Arbitrary.id(),
         OperationProperties::new(GenericProps::Arbitrary(Arbitrary {
             register_class: Some(register_class),
         })),
     );
     let value = cx.add_result(op, Type::Class(ClassConstraint::new(register_class)));
-    cx.move_operation(op, entry, 0);
+    place_before(cx, op, block, before);
     value
+}
+
+fn place_before(
+    cx: &mut Context,
+    op: OperationId,
+    block: crate::ir::BlockId,
+    before: Option<OperationId>,
+) {
+    let position = match before {
+        None => 0,
+        Some(before) => cx
+            .block(block)
+            .operations()
+            .iter()
+            .position(|&o| o == before)
+            .expect("the reader in the block"),
+    };
+    cx.move_operation(op, block, position);
+}
+
+/// A fresh instance like the `arbitrary` `value`, in `block` (in front of `before` where given)
+/// (Python `copy_arbitrary`).
+pub fn copy_arbitrary(
+    cx: &mut Context,
+    value: ValueId,
+    block: crate::ir::BlockId,
+    before: Option<OperationId>,
+) -> ValueId {
+    let owner = crate::x86::access::owner_of(cx, value).expect("an arbitrary");
+    let properties = cx
+        .operation(owner)
+        .properties::<OperationProperties>()
+        .expect("MIR properties")
+        .clone();
+    let ty = cx.value(value).ty.clone();
+    let op = cx.add_operation(block, GenericOp::Arbitrary.id(), properties);
+    let result = cx.add_result(op, ty);
+    place_before(cx, op, block, before);
+    result
+}
+
+/// After register allocation, give each read of an `arbitrary` without a register that is not
+/// alone in that instance's block a fresh instance of its own, in front of the reader (Python
+/// `localize_unallocated_arbitrary`).
+///
+/// Allocation gives a committed instance a register, so one without was uncommitted then: its
+/// reads take any bits. A later pass that moved such a read to another block, or copied it, left
+/// it reading an instance that is no longer uncommitted, but that the allocator never gave a
+/// register.
+pub fn localize_unallocated_arbitrary(cx: &mut Context, function: &MIFunction) {
+    for block in function.blocks(cx).to_vec() {
+        for operation in cx.block(block).operations().to_vec() {
+            if !cx.operation_exists(operation)
+                || cx.opcode(operation) != GenericOp::Arbitrary.id()
+                || cx.operation(operation).results().is_empty()
+            {
+                continue;
+            }
+            let value = cx.operation(operation).results()[0];
+            if !matches!(&cx.value(value).ty, Type::Class(class) if class.assigned.is_none())
+                || crate::mir::state::is_uncommitted(cx, value)
+            {
+                continue;
+            }
+            for use_ in cx.value(value).uses().to_vec() {
+                let (reader, before) = match cx.operand(use_).owner {
+                    crate::ir::OperandOwner::Operation(owner) => (
+                        cx.operation(owner).block.expect("a placed reader"),
+                        Some(owner),
+                    ),
+                    crate::ir::OperandOwner::Edge(edge) => {
+                        let source = cx.edge(edge).source;
+                        (source, cx.block(source).terminator())
+                    }
+                };
+                let copy = copy_arbitrary(cx, value, reader, before);
+                cx.set_operand(use_, Some(copy));
+            }
+            cx.invalidate_operation(operation);
+        }
+    }
+}
+
+/// After the edges out of `block` took over edges out of `old_source`, as splitting an edge does,
+/// move each `arbitrary` that only such an edge reads and that stayed in `old_source` into
+/// `block`: it stays uncommitted (Python `carry_edge_arbitrary`).
+pub fn carry_edge_arbitrary(
+    cx: &mut Context,
+    old_source: crate::ir::BlockId,
+    block: crate::ir::BlockId,
+) {
+    for edge in cx.block(block).outgoing().to_vec() {
+        for operand in cx.edge(edge).operands().to_vec() {
+            let Some(value) = cx.operand(operand).value else {
+                continue;
+            };
+            let crate::ir::ValueProducer::Operation(owner) = cx.value(value).owner else {
+                continue;
+            };
+            if cx.opcode(owner) == GenericOp::Arbitrary.id()
+                && cx.operation(owner).block == Some(old_source)
+                && cx.value(value).uses().len() == 1
+            {
+                cx.move_operation(owner, block, 0);
+            }
+        }
+    }
 }
 
 // ---- from support

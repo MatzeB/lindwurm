@@ -250,7 +250,7 @@ impl Selector<'_> {
         let selector = self.cx.add_argument(pad, register("rdx"));
         let edge = self.cx.add_successor(block, pad, &[state]);
         for _ in 0..2 {
-            let undef = self.undef_value(CLS_GR64);
+            let undef = self.undef_value(CLS_GR64, block);
             self.cx.add_operand(OperandOwner::Edge(edge), Some(undef));
         }
         self.landing_block_arguments(unwind)?;

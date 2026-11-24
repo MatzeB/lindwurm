@@ -54,7 +54,7 @@ g = import generic
 func @floor_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -63,7 +63,7 @@ func @floor_f64 {
 func @floor_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.floor.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -72,7 +72,7 @@ func @floor_f32 {
 func @ceil_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.ceil.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -81,7 +81,7 @@ func @ceil_f64 {
 func @ceil_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.ceil.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -90,7 +90,7 @@ func @ceil_f32 {
 func @trunc_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.trunc.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -99,7 +99,7 @@ func @trunc_f64 {
 func @trunc_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.trunc.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -108,7 +108,7 @@ func @trunc_f32 {
 func @rint_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.rint.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -117,7 +117,7 @@ func @rint_f64 {
 func @rint_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.rint.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -126,7 +126,7 @@ func @rint_f32 {
 func @nearbyint_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.nearbyint.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -135,7 +135,7 @@ func @nearbyint_f64 {
 func @nearbyint_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -144,7 +144,7 @@ func @nearbyint_f32 {
 func @roundeven_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.roundeven.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -153,7 +153,7 @@ func @roundeven_f64 {
 func @roundeven_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.roundeven.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -162,7 +162,7 @@ func @roundeven_f32 {
 func @round_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.round.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -171,7 +171,7 @@ func @round_f64 {
 func @round_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.round.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -180,7 +180,7 @@ func @round_f32 {
 func @floor_f64_avx {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -189,7 +189,7 @@ func @floor_f64_avx {
 func @nearbyint_f32_avx {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -201,7 +201,7 @@ func @floor_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -228,7 +228,7 @@ func @nearbyint_v4f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [2]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -255,7 +255,7 @@ func @trunc_v4f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [3]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -282,7 +282,7 @@ func @roundeven_v8f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [8]
     %3:llvm<i64> = g.iconst [2]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -309,7 +309,7 @@ func @ceil_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -336,7 +336,7 @@ func @rint_v4f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [2]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -363,7 +363,7 @@ func @round_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -390,7 +390,7 @@ func @round_v8f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [8]
     %3:llvm<i64> = g.iconst [2]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):

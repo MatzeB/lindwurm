@@ -32,6 +32,7 @@ pub fn duplicate_return_blocks_allocated(
         forward: forwarding_blocks(cx, function),
     };
     duplicate_return_blocks_with(cx, function, limit, &options);
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 
@@ -119,6 +120,7 @@ pub fn duplicate_jump_targets(
             remove_block(cx, target);
         }
     }
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 
@@ -240,5 +242,6 @@ pub fn duplicate_indirect_branches(
             remove_block(cx, block);
         }
     }
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }

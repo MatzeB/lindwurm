@@ -59,7 +59,8 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
-    /// Bits nobody may rely on: the one `arbitrary` value of the register class of the type.
+    /// Bits nobody chose: a fresh `arbitrary` of the register class of the type, in the block of
+    /// the read (each read has its own undef, `split_undefined_reads`).
     pub(super) fn select_undef(&mut self, operation: OperationId) -> Result<Selected> {
         let result = self.cx.operation(operation).results()[0];
         let ty = self.cx.value(result).ty.clone();
@@ -72,6 +73,7 @@ impl Selector<'_> {
             return Ok(Selected::Value(self.bits128(0)?));
         }
         let class = self.register_class_for(&ty)?;
-        Ok(Selected::Value(self.undef_value(class)))
+        let block = self.parent(operation);
+        Ok(Selected::Value(self.undef_value(class, block)))
     }
 }

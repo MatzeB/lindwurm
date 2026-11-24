@@ -1000,8 +1000,10 @@ pub fn allocate_operation(
     let num_constraints = constraints.len();
     assert!(num_constraints <= operands.len());
 
-    if env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id() {
-        // Never live, so it gets no register.
+    if env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id()
+        && crate::mir::state::is_arbitrary(env.cx, env.cx.operation(operation).results()[0])
+    {
+        // Uncommitted: never live, so it gets no register.
         return;
     }
 

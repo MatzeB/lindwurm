@@ -56,7 +56,7 @@ func @stg {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = x.MOV32mr [(#2)] %0:state, %1:x.gr64<sub_32bit>, %11:x.gr64
     %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %12:state
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     x.RET64
     > ^exit %9, %2, %3, %4, %5, %6, %7, %8
   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -65,7 +65,7 @@ func @stext {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = x.MOV32mr [(#2)] %0:state, %1:x.gr64<sub_32bit>, %11:x.gr64
     %10:state, %11:x.gr64 = x.MOV64rm [@ext@GOTPCREL] %12:state
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     x.RET64
     > ^exit %9, %2, %3, %4, %5, %6, %7, %8
   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):

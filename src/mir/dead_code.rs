@@ -24,7 +24,7 @@ pub fn has_effect(c: &Context, o: OperationId) -> bool {
             let ignored = match c.value(v).owner {
                 ValueProducer::Operation(o) => matches!(
                     GenericOp::from_id(c.operation(o).name),
-                    Some(GenericOp::Arbitrary | GenericOp::FrameSetup)
+                    Some(GenericOp::ArbitraryState | GenericOp::Arbitrary | GenericOp::FrameSetup)
                 ),
                 _ => false,
             };

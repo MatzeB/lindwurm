@@ -27,6 +27,7 @@ impl GenericTrait {
             Self::Keep => Trait::Keep,
             Self::Unscheduled => Trait::Unscheduled,
             Self::NoCode => Trait::NoCode,
+            Self::Distinct => Trait::Distinct,
             Self::JumpTableDispatch => Trait::Custom("jump_table_dispatch".into()),
             Self::BlockAddressBranch => Trait::Custom("block_address_branch".into()),
             Self::MiOperation => Trait::Custom("MI_OPERATION".into()),

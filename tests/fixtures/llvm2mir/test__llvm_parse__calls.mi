@@ -102,7 +102,7 @@ func @undeclared_intrinsics {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>, %p:llvm<ptr>):
     %1:llvm<i64> = g.iconst [2]
     %2:llvm<i32> = g.iconst [1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %small:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.umax.i32", function_type=llvm<"i32 (i32, i32)">] %a, %2, %3
     %large:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.umax.i64", function_type=llvm<"i64 (i64, i64)">] %b, %1, %3
     %6:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %p, %0

@@ -58,11 +58,22 @@ pub(crate) fn is_frame_ready(cx: &Context, value: ValueId) -> bool {
 }
 
 /// Whether `operation` has to stay in the block it is in: whatever takes part in the state chain,
-/// has an effect, reads an unspillable register, or has no position to move.
-fn is_pinned(cx: &Context, operation: OperationId, registers: &Registers) -> bool {
-    if opcode_of(cx, operation).is_none()
+/// has an effect, reads an unspillable register, or has no position to move, as an uncommitted
+/// `arbitrary` that `place_operations` parked in the start block for the time being (`parked`).
+fn is_pinned(
+    cx: &Context,
+    operation: OperationId,
+    registers: &Registers,
+    parked: &HashSet<OperationId>,
+) -> bool {
+    // A committed `arbitrary` moves like an instruction (an MIR operation, Python's
+    // is_mi_operation); other generic operations stay.
+    let mir_operation =
+        opcode_of(cx, operation).is_some() || cx.opcode(operation) == GenericOp::Arbitrary.id();
+    if !mir_operation
         || cx.has_trait(operation, &Trait::Terminator)
         || cx.has_trait(operation, &Trait::Unscheduled)
+        || parked.contains(&operation)
     {
         return true;
     }
@@ -139,6 +150,7 @@ fn hoist(
     function: &MIFunction,
     tree: &DominatorTree<BlockId>,
     registers: &Registers,
+    parked: &HashSet<OperationId>,
 ) {
     let entry = function.entry(cx).expect("an entry block");
     let mut visited: HashSet<OperationId> = HashSet::new();
@@ -162,7 +174,7 @@ fn hoist(
                 let operation = *operation;
                 stack.pop();
                 let block = cx.operation(operation).block.expect("a placed operation");
-                if !tree.is_reachable(block) || is_pinned(cx, operation, registers) {
+                if !tree.is_reachable(block) || is_pinned(cx, operation, registers, parked) {
                     continue;
                 }
                 let mut early = entry;
@@ -299,7 +311,10 @@ fn replace_operation_with(cx: &mut Context, operation: OperationId, replacement:
 
 /// Operations with the same opcode, operand values and properties are the same.
 fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
-    if cx.has_trait(operation, &Trait::Terminator) || cx.has_trait(operation, &Trait::Keep) {
+    if cx.has_trait(operation, &Trait::Terminator)
+        || cx.has_trait(operation, &Trait::Keep)
+        || cx.has_trait(operation, &Trait::Distinct)
+    {
         return None;
     }
     let op = cx.operation(operation);
@@ -570,6 +585,7 @@ struct PlacementCse<'a> {
     tree: &'a DominatorTree<BlockId>,
     frequencies: &'a BlockFrequencyInfo<BlockId>,
     registers: &'a Registers,
+    parked: &'a HashSet<OperationId>,
     reconsider: Option<fn(&Context, OperationId) -> bool>,
     blocks: HashMap<OperationId, Option<BlockId>>,
     lates: HashMap<OperationId, (BlockId, bool)>,
@@ -609,7 +625,7 @@ impl PlacementCse<'_> {
             let block = cx.operation(operation).block.expect("a placed operation");
             if !self.tree.is_reachable(block) {
                 self.blocks.insert(operation, None);
-            } else if is_pinned(cx, operation, self.registers) {
+            } else if is_pinned(cx, operation, self.registers, self.parked) {
                 self.blocks.insert(operation, Some(block));
             } else if !ready {
                 stack.push((operation, true));
@@ -678,31 +694,32 @@ impl CsePolicy for PlacementCse<'_> {
             .flatten()
             .map(|&b| self.frequencies.frequency(b))
             .sum();
-        let merged_block =
-            if is_pinned(cx, existing, self.registers) || is_pinned(cx, new, self.registers) {
-                cx.operation(existing).block
+        let merged_block = if is_pinned(cx, existing, self.registers, self.parked)
+            || is_pinned(cx, new, self.registers, self.parked)
+        {
+            cx.operation(existing).block
+        } else {
+            let demands: Vec<(BlockId, bool)> = [existing, new]
+                .iter()
+                .filter_map(|o| self.lates.get(o).copied())
+                .collect();
+            if demands.is_empty() {
+                None
             } else {
-                let demands: Vec<(BlockId, bool)> = [existing, new]
-                    .iter()
-                    .filter_map(|o| self.lates.get(o).copied())
-                    .collect();
-                if demands.is_empty() {
-                    None
-                } else {
-                    let mut late = demands[0].0;
-                    for &(block, _) in &demands[1..] {
-                        late = self.tree.nearest_common_dominator(late, block);
-                    }
-                    let existing_block = cx.operation(existing).block.expect("placed");
-                    Some(sink_below(
-                        existing_block,
-                        late,
-                        demands.iter().any(|d| d.1),
-                        self.tree,
-                        self.frequencies,
-                    ))
+                let mut late = demands[0].0;
+                for &(block, _) in &demands[1..] {
+                    late = self.tree.nearest_common_dominator(late, block);
                 }
-            };
+                let existing_block = cx.operation(existing).block.expect("placed");
+                Some(sink_below(
+                    existing_block,
+                    late,
+                    demands.iter().any(|d| d.1),
+                    self.tree,
+                    self.frequencies,
+                ))
+            }
+        };
         let merged = merged_block.map_or(0.0, |b| self.frequencies.frequency(b));
         // Equality is profitable for size. A small relative tolerance avoids rejecting it
         // because branch probabilities were rounded differently.
@@ -746,6 +763,7 @@ const SPLIT_SEARCH_BUDGET: i64 = 1_000_000;
 fn is_constant(cx: &Context, operation: OperationId) -> bool {
     cx.operation(operation).operands().is_empty()
         && !cx.has_trait(operation, &Trait::Keep)
+        && !cx.has_trait(operation, &Trait::Distinct)
         && !cx.has_trait(operation, &Trait::Clobbers)
         && cx
             .operation(operation)
@@ -1051,6 +1069,7 @@ fn sink(
     registers: &Registers,
     demand_index: Option<&DemandPlacementIndex<BlockId>>,
     budget: &mut PlacementBudget,
+    parked: &HashSet<OperationId>,
 ) {
     let mut visited: HashSet<OperationId> = HashSet::new();
     let mut split_budget = SPLIT_SEARCH_BUDGET;
@@ -1081,7 +1100,7 @@ fn sink(
                 let Some(block) = cx.operation(operation).block else {
                     continue;
                 };
-                if !tree.is_reachable(block) || is_pinned(cx, operation, registers) {
+                if !tree.is_reachable(block) || is_pinned(cx, operation, registers, parked) {
                     continue;
                 }
                 if cx
@@ -1172,6 +1191,47 @@ fn is_sign_extension(cx: &Context, operation: OperationId) -> bool {
 }
 
 /// Put every operation that is free to move into the block that suits it.
+/// Move each uncommitted `arbitrary` with a reader to the start block, and pin it there: its reader
+/// may then move as if it read nothing, as it does (Python `_park_uncommitted`).
+fn park_uncommitted(cx: &mut Context, function: &MIFunction) -> Vec<OperationId> {
+    let entry = function.entry(cx).expect("an entry block");
+    let mut parked = Vec::new();
+    for &block in function.blocks(cx) {
+        for &operation in cx.block(block).operations() {
+            if cx.opcode(operation) != GenericOp::Arbitrary.id() {
+                continue;
+            }
+            let Some(&result) = cx.operation(operation).results().first() else {
+                continue;
+            };
+            if cx.value(result).uses().len() == 1 && is_arbitrary(cx, result) {
+                parked.push(operation);
+            }
+        }
+    }
+    for &operation in &parked {
+        cx.move_operation(operation, entry, 0);
+    }
+    parked
+}
+
+/// Move each parked `arbitrary` into the block of its reader, wherever placement put that, so that
+/// it stays uncommitted; one whose reader went goes as well. One that demand placement's copies of
+/// its reader all read stays in the start block, committed: the copies stand for one value (Python
+/// `_unpark`).
+fn unpark(cx: &mut Context, parked: &[OperationId]) {
+    for &operation in parked {
+        let result = cx.operation(operation).results()[0];
+        let uses = cx.value(result).uses().to_vec();
+        if uses.is_empty() {
+            cx.invalidate_operation(operation);
+        } else if uses.len() == 1 {
+            let block = use_block(cx, uses[0]);
+            move_to(cx, operation, block);
+        }
+    }
+}
+
 pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placement: bool) {
     let registers = [R_EFLAGS];
     let entry = function.entry(cx).expect("an entry block");
@@ -1180,8 +1240,10 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placemen
         .iter()
         .map(|&b| (b, cx.block(b).operations().to_vec()))
         .collect();
+    let parked_order = park_uncommitted(cx, function);
+    let parked: HashSet<OperationId> = parked_order.iter().copied().collect();
     let tree = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
-    hoist(cx, function, &tree, &registers);
+    hoist(cx, function, &tree, &registers, &parked);
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
@@ -1190,6 +1252,7 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placemen
         tree: &tree,
         frequencies: &frequencies,
         registers: &registers,
+        parked: &parked,
         reconsider: Some(is_sign_extension),
         blocks: HashMap::new(),
         lates: HashMap::new(),
@@ -1206,7 +1269,9 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placemen
         &registers,
         index.as_ref(),
         &mut PlacementBudget::default(),
+        &parked,
     );
+    unpark(cx, &parked_order);
     for (block, operations) in original {
         restore_order(cx, block, &operations);
     }

@@ -60,8 +60,50 @@ pub fn optional_state_result(context: &Context, op: OperationId) -> Option<Value
         .find(|&r| context.value(r).ty == Type::State)
 }
 
-/// Whether the value is the result of an `arbitrary` operation.
+/// The block a use reads in: an operation's, or an edge's source.
+fn reader_block(context: &Context, use_: crate::ir::OperandId) -> Option<BlockId> {
+    match context.operand(use_).owner {
+        crate::ir::OperandOwner::Operation(owner) => context.operation(owner).block,
+        crate::ir::OperandOwner::Edge(edge) => Some(context.edge(edge).source),
+    }
+}
+
+/// Whether the `arbitrary` `value` has at most one reader, in its own block (Python
+/// `is_uncommitted`).
+pub fn is_uncommitted(context: &Context, value: ValueId) -> bool {
+    let uses = context.value(value).uses();
+    match uses {
+        [] => true,
+        [only] => {
+            let ValueProducer::Operation(owner) = context.value(value).owner else {
+                return false;
+            };
+            reader_block(context, *only) == context.operation(owner).block
+        }
+        _ => false,
+    }
+}
+
+/// Whether reading `value` needs nothing of it: an uncommitted `arbitrary`, never live, or the
+/// `arbitrary_state`, which orders nothing (Python `is_arbitrary`).
+///
+/// An `arbitrary` is an instance of `freeze(undef)`, all of whose readers see the same bits. One
+/// with at most one reader, in its own block, is uncommitted: never live, without a register,
+/// its read takes any bits. Any other is committed, an ordinary definition with a register but
+/// no instruction.
 pub fn is_arbitrary(context: &Context, value: ValueId) -> bool {
+    match context.value(value).owner {
+        ValueProducer::Operation(op) => {
+            let opcode = context.opcode(op);
+            opcode == GenericOp::ArbitraryState.id()
+                || (opcode == GenericOp::Arbitrary.id() && is_uncommitted(context, value))
+        }
+        ValueProducer::Block(_) => false,
+    }
+}
+
+/// Whether `value` is an `arbitrary`, committed or not (Python `is_arbitrary_instance`).
+pub fn is_arbitrary_instance(context: &Context, value: ValueId) -> bool {
     match context.value(value).owner {
         ValueProducer::Operation(op) => context.opcode(op) == GenericOp::Arbitrary.id(),
         ValueProducer::Block(_) => false,
@@ -117,24 +159,18 @@ pub fn join_states(
     context.add_result(operation, Type::State)
 }
 
-/// The function's `arbitrary` value of the state type, made at the start of its entry block if
-/// it has none yet: an operation that reads it is ordered after nothing.
+/// The function's `arbitrary_state`, made at the start of its entry block if it has none yet: an
+/// operation that reads it is ordered after nothing.
 pub fn arbitrary_state(context: &mut Context, entry: BlockId) -> ValueId {
     for &op in context.block(entry).operations() {
-        if context.opcode(op) == GenericOp::Arbitrary.id()
-            && let Some(&first) = context.operation(op).results().first()
-            && context.value(first).ty == Type::State
-        {
-            return first;
+        if context.opcode(op) == GenericOp::ArbitraryState.id() {
+            return context.operation(op).results()[0];
         }
     }
-    let props =
-        GenericProps::from_attributes(super::generic::PropsKind::Arbitrary, Default::default())
-            .expect("arbitrary properties");
     let op = context.add_operation(
         entry,
-        GenericOp::Arbitrary.id(),
-        OperationProperties::new(props),
+        GenericOp::ArbitraryState.id(),
+        OperationProperties::new(GenericProps::Plain(Plain)),
     );
     context.move_operation(op, entry, 0);
     context.add_result(op, Type::State)

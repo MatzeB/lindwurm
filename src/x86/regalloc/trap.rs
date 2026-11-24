@@ -28,7 +28,7 @@ use crate::x86::instructions::TRAP_KEEP;
 use crate::x86::registers::CLS_GR64;
 
 use super::hooks::{Folded, SlotId};
-use super::support::arbitrary_value;
+use super::support::new_arbitrary;
 use crate::x86::operands::PropValue;
 
 /// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
@@ -68,7 +68,7 @@ pub fn fold_trap(
             .clone()
             .expect("a constrained operand");
         let value = if position == index {
-            arbitrary_value(cx, function, CLS_GR64)
+            new_arbitrary(cx, block, CLS_GR64, Some(operation))
         } else {
             operand_value(cx, operation, position)
         };

@@ -321,6 +321,7 @@ fn nonconstant_operations(context: &Context, block: BlockId) -> Vec<OperationId>
                 Undef,
                 Poison,
                 Arbitrary,
+                ArbitraryState,
             ]
             .iter()
             .any(|o| o.id() == opcode)

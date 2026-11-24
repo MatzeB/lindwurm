@@ -17,7 +17,7 @@ func @split_splat {
     %10:x.vr128 = x.VPADDQrr %11:x.vr128, %13:x.vr128
     %11:x.vr128 = x.VPINSRQrri [1] %15:x.vr128, %16:x.gr64
     %12:state, %13:x.vr128 = x.VMOVUPSrm [@const.split_splat.v128.00000000800000000000000080000000@RIPREL] %14:state
-    %14:state = g.arbitrary [state]
+    %14:state = g.arbitrary_state
     %15:x.vr128 = x.VMOV64toPQIrr %17:x.gr64
     %16:x.gr64 = x.VCVTTSD2SI64rr %18:x.vr128
     %17:x.gr64 = x.VCVTTSD2SI64rr %19:x.vr128
@@ -36,7 +36,7 @@ func @bits {
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.vr128 = x.VMULPSrr %1:x.vr128, %11:x.vr128
     %10:state, %11:x.vr128 = x.VMOVUPSrm [@const.bits.v128.bf8000003fc00000400000003f800000@RIPREL] %12:state
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     x.RET64
     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):

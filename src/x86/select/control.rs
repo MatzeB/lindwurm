@@ -200,7 +200,7 @@ impl Selector<'_> {
             };
             let mut chain_started = false;
             for ((offset, member), value) in members.into_iter().zip(returned.iter().copied()) {
-                if self.arbitrary.values().any(|&a| a == value) {
+                if crate::mir::state::is_arbitrary_instance(self.cx, value) {
                     continue; // Poison members are left alone.
                 }
                 let address = crate::x86::builder::Address {

@@ -82,6 +82,7 @@ def generate(python_root: Path) -> dict:
     # Generic operations that the MIR layer itself defines, after those of generic_ops.
     helpers = [
         ("ARBITRARY", arbitrary.ARBITRARY),
+        ("ARBITRARY_STATE", arbitrary.ARBITRARY_STATE),
         ("STATE_JOIN", state_join.STATE_JOIN),
         ("LOOP_INFINITE", infinite_loops.LOOP_INFINITE),
         ("FRAME_SETUP", mistack.FRAME_SETUP),
@@ -199,6 +200,7 @@ TRAITS = {
     "KEEP": "Keep",
     "unscheduled": "Unscheduled",
     "no_code": "NoCode",
+    "distinct": "Distinct",
     "jump_table_dispatch": "JumpTableDispatch",
     "block_address_branch": "BlockAddressBranch",
     "MI_OPERATION": "MiOperation",

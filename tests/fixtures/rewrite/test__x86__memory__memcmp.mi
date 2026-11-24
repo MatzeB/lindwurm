@@ -262,7 +262,7 @@ declare i16 @llvm.bswap.i16(i16)
 func @memcmp_2 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i64> = g.iconst [2]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
@@ -286,7 +286,7 @@ declare i32 @llvm.ucmp.i32.i32(i32, i32)
 func @memcmp_4 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i64> = g.iconst [4]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
@@ -305,7 +305,7 @@ func @memcmp_4 {
 func @memcmp_3 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
@@ -350,7 +350,7 @@ declare i64 @llvm.bswap.i64(i64)
 func @memcmp_12 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %3:llvm<i64>, %4:state = g.load [align=1] %a, %0
@@ -398,7 +398,7 @@ func @memcmp_12 {
 func @memcmp_7 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i64> = g.iconst [7]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
@@ -444,7 +444,7 @@ func @memcmp_7 {
 func @memcmp_lt_8 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i32> = g.iconst [0]
     %3:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]
@@ -463,7 +463,7 @@ func @memcmp_lt_8 {
 func @memcmp_ge_4 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i32> = g.iconst [-1]
     %3:llvm<i64> = g.iconst [4]
     %memcmp:llvm<ptr> = g.global [@memcmp]
@@ -482,7 +482,7 @@ func @memcmp_ge_4 {
 func @memcmp_sign_8 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i32> = g.iconst [31]
     %3:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]

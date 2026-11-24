@@ -430,10 +430,8 @@ fn pooled_load(
     );
     let arbitrary = cx.context.add_operation(
         block,
-        GenericOp::Arbitrary.id(),
-        OperationProperties::new(GenericProps::Arbitrary(crate::mir::generic::Arbitrary {
-            register_class: None,
-        })),
+        GenericOp::ArbitraryState.id(),
+        OperationProperties::new(GenericProps::Plain(crate::mir::generic::Plain)),
     );
     cx.context.move_operation(arbitrary, block, index + 1);
     let state = cx.context.add_result(arbitrary, Type::State);

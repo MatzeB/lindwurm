@@ -11,7 +11,7 @@ func @lane {
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:x.gr64 = x.LEA64r [2048(#0)] %10:x.gr64
     %9:state, %10:x.gr64 = x.MOV64rm [@table@GOTPCREL] %11:state
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     x.RET64
     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -24,7 +24,7 @@ func @store_lanes {
     %12:x.gr64 = x.LEA64r [16(#0)] %15:x.gr64
     %13:x.vr128 = x.MOV64toPQIrr %17:x.gr64
     %14:state, %15:x.gr64 = x.MOV64rm [@table@GOTPCREL] %16:state
-    %16:state = g.arbitrary [state]
+    %16:state = g.arbitrary_state
     %17:x.gr64 = x.LEA64r [8(#0)] %19:x.gr64
     %18:state, %19:x.gr64 = x.MOV64rm [@table@GOTPCREL] %16:state
     x.RET64

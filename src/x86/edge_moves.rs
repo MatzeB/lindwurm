@@ -157,7 +157,13 @@ fn movable(cx: &Context, block: BlockId) -> bool {
             }
         }
         for &result in cx.operation(operation).results() {
-            if matches!(cx.value(result).ty, Type::State) || assigned_register(cx, result).is_none()
+            if matches!(cx.value(result).ty, Type::State) {
+                return false;
+            }
+            // An uncommitted `arbitrary` has no register; it moves with its reader, which is in
+            // this block.
+            if assigned_register(cx, result).is_none()
+                && !crate::mir::state::is_arbitrary(cx, result)
             {
                 return false;
             }
@@ -380,6 +386,7 @@ fn merge_duplicates(cx: &mut Context, moves: &[OperationId], blocks: &[BlockId])
         for operation in snapshot {
             let twin = moves.iter().copied().find(|&mv| {
                 cx.operation(mv).name == cx.operation(operation).name
+                    && !cx.has_trait(mv, &Trait::Distinct)
                     && cx.operation(mv).properties::<OperationProperties>()
                         == cx.operation(operation).properties::<OperationProperties>()
                     && cx.operation(mv).results().len() == 1
@@ -446,5 +453,7 @@ pub fn hoist_edge_moves(
             transfers.insert(block, register_transfer(cx, block));
         }
     }
+    // A hoisted `arbitrary` that the edge it stays on reads needs one there.
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }

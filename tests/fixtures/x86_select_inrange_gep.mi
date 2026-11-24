@@ -12,7 +12,7 @@ func @store_vtable {
     %9:state = x.MOV64mr [(#2)] %0:state, %10:x.gr64, %1:x.gr64
     %10:x.gr64 = x.LEA64r [16(#0)] %12:x.gr64
     %11:state, %12:x.gr64 = x.MOV64rm [@vt@GOTPCREL] %13:state
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     x.RET64
     > ^exit %9, %2, %3, %4, %5, %6, %7, %8
   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -21,7 +21,7 @@ func @typed {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = x.LEA64r [8(#0)] %11:x.gr64
     %10:state, %11:x.gr64 = x.MOV64rm [@vt@GOTPCREL] %12:state
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     %13:state = x.MOV64mr [(#2)] %0:state, %14:x.gr64, %1:x.gr64
     %14:x.gr64 = x.LEA64r [16(#0)] %16:x.gr64
     %15:state, %16:x.gr64 = x.MOV64rm [@vt@GOTPCREL] %12:state

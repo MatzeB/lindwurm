@@ -416,6 +416,7 @@ pub fn is_rematerializable(cx: &Context, value: ValueId) -> bool {
     };
     matches!(cx.value(value).ty, Type::Class(_))
         && !cx.has_trait(operation, &Trait::Clobbers)
+        && !cx.has_trait(operation, &Trait::Distinct)
         && cx.operation(operation).results().iter().all(|&result| {
             result == value
                 || (cx.value(result).uses().is_empty()

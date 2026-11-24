@@ -19,7 +19,10 @@ pub fn previous_effects(
         let mut previous = None;
         for &operation in cx.block(block).operations() {
             let opcode = GenericOp::from_id(cx.opcode(operation));
-            if matches!(opcode, Some(GenericOp::Arbitrary | GenericOp::StateJoin)) {
+            if matches!(
+                opcode,
+                Some(GenericOp::Arbitrary | GenericOp::ArbitraryState | GenericOp::StateJoin)
+            ) {
                 continue;
             }
             result.insert(operation, previous);

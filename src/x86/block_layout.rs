@@ -242,6 +242,19 @@ fn local_use(cx: &Context, operand: crate::ir::OperandId, block: BlockId) -> boo
     }
 }
 
+/// An uncommitted `arbitrary` that only the edge out of `block` reads: the edges that bypass
+/// `block` read bits of their own instead (Python `_edge_arbitrary`).
+fn edge_arbitrary(cx: &Context, operation: OperationId, block: BlockId) -> bool {
+    if cx.opcode(operation) != crate::mir::GenericOp::Arbitrary.id() {
+        return false;
+    }
+    let result = cx.operation(operation).results()[0];
+    crate::mir::state::is_arbitrary(cx, result)
+        && cx.value(result).uses().iter().all(|&u| {
+            matches!(cx.operand(u).owner, OperandOwner::Edge(edge) if cx.edge(edge).source == block)
+        })
+}
+
 /// What an edge that bypasses the jump-only `block` passes for `value`, which the edge out of
 /// `block` passes: the state read by the operations that `forwarding_blocks` let stay in it, not
 /// their results.
@@ -249,6 +262,11 @@ pub(crate) fn forwarded_value(cx: &Context, mut value: ValueId, block: BlockId) 
     while let ValueProducer::Operation(operation) = cx.value(value).owner {
         if cx.operation(operation).block != Some(block) {
             break;
+        }
+        if cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id() {
+            // The bypassing edge reads it; localize_unallocated_arbitrary gives that read an
+            // instance of its own.
+            return value;
         }
         value = passed_state(cx, operation).expect("a passed state");
     }
@@ -282,7 +300,7 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
         if !cx.operation(terminator).results().is_empty()
             || !operations[..operations.len() - 1]
                 .iter()
-                .all(|&o| passed_state(cx, o).is_some())
+                .all(|&o| passed_state(cx, o).is_some() || edge_arbitrary(cx, o, block))
         {
             continue;
         }
@@ -1416,6 +1434,8 @@ pub fn layout_blocks(
         .collect();
     let placed = compact_loops(cx, &a, placed, &recursive);
     rewrite_forwarded_edges(cx, function, &a.forward);
+    // Each edge that took over a forwarded block's edge reads `arbitrary` bits of its own.
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     let retained: HashSet<BlockId> = placed.iter().copied().chain([exit_block]).collect();
     let removed: Vec<BlockId> = function
         .blocks(cx)

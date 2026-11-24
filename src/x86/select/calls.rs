@@ -713,14 +713,16 @@ impl Selector<'_> {
         self.map_state(call, state);
         let mut value = None;
         if let Some(parts) = loaded_parts {
-            let limbs = self.from_abi_parts(&result, parts)?;
+            let block = self.parent(call);
+            let limbs = self.from_abi_parts(&result, parts, block)?;
             self.aggregate_parts
                 .insert(matchers::result_value(self.cx, call), limbs);
         } else if result_parts.is_some() {
             let returned: Vec<ValueId> = (0..convention.return_values.len())
                 .map(|i| built.result(&format!("return{i}")))
                 .collect();
-            let limbs = self.from_abi_parts(&result, returned)?;
+            let block = self.parent(call);
+            let limbs = self.from_abi_parts(&result, returned, block)?;
             self.aggregate_parts
                 .insert(matchers::result_value(self.cx, call), limbs);
         } else if !matches!(*result, LlvmType::Void) {

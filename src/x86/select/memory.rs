@@ -739,10 +739,25 @@ impl Selector<'_> {
 
     /// `undef` and `poison` are zero; an integer constant is itself (`_match_immediate_simple`).
     pub fn immediate_simple(&self, value: ValueId) -> Option<i128> {
-        if matchers::is_undef_or_poison(self.cx, value) {
+        // Any value does for undef and poison, and for a freeze of one with its only reader in
+        // its block: that read alone sees its bits.
+        if matchers::is_undef_or_poison(self.cx, value) || self.frozen_undefined_once(value) {
             return Some(0);
         }
         matchers::int_constant(self.cx, value).map(|c| c.to_i128().unwrap_or(0))
+    }
+
+    /// A freeze of undef or poison with one reader, in its block: that read alone sees its bits,
+    /// so they may be an immediate's (Python `_frozen_undefined_once`).
+    fn frozen_undefined_once(&self, value: ValueId) -> bool {
+        if !matchers::matches(self.cx, value, &[GenericOp::Freeze]) {
+            return false;
+        }
+        let owner = matchers::defining_op(self.cx, value).expect("a freeze");
+        let uses = self.cx.value(value).uses();
+        matchers::is_undef_or_poison(self.cx, matchers::data_inputs(self.cx, owner)[0])
+            && uses.len() == 1
+            && reader_block(self.cx, uses[0]) == self.cx.operation(owner).block
     }
 
     // The frame slots.
@@ -768,4 +783,15 @@ impl Selector<'_> {
 #[allow(dead_code)]
 fn unused(_: ClassConstraint, _: ValueProducer, _: &dyn Fn() -> Result<()>) {
     let _ = (new_mi_operation, num_bigint::BigInt::zero);
+}
+
+/// The block a use reads in: an operation's, or an edge's source.
+pub(super) fn reader_block(
+    cx: &crate::mir::Context,
+    use_: crate::ir::OperandId,
+) -> Option<crate::ir::BlockId> {
+    match cx.operand(use_).owner {
+        OperandOwner::Operation(owner) => cx.operation(owner).block,
+        OperandOwner::Edge(edge) => Some(cx.edge(edge).source),
+    }
 }

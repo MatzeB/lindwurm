@@ -138,7 +138,7 @@ impl Selector<'_> {
         if matches!(kind, "add" | "sub" | "and" | "or" | "xor") && !read {
             state = self.locked(rmw, kind, bits, pointer, value, input_state)?;
             // Nothing reads it; any register does.
-            old = self.undef_value(CLS_GR64);
+            old = self.undef_value(CLS_GR64, block);
         } else {
             let (op, tied_flags);
             if kind == "xchg" {

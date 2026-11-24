@@ -68,6 +68,7 @@ func @main scheduled {
     // liveness: in
     // liveness: out %19 %27 %1 %2 %3 %4 %5 %6 %7
     %8:state = g.arbitrary [state]
+    // pressure: GPR=6 XMM=0
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.gr64 = x.MOV64rm [@buffer@GOTPCREL] %8:state
     // pressure: GPR=7 XMM=0

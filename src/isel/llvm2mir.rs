@@ -887,11 +887,8 @@ pub fn llvm2mir(
     if !transfer.plan.independent.is_empty() {
         let arbitrary = transfer.context.add_operation(
             entry,
-            GenericOp::Arbitrary.id(),
-            OperationProperties::new(
-                GenericProps::from_attributes(PropsKind::Arbitrary, BTreeMap::new())
-                    .map_err(Error::Unsupported)?,
-            ),
+            GenericOp::ArbitraryState.id(),
+            OperationProperties::new(GenericProps::Plain(Plain)),
         );
         transfer.arbitrary_state = Some(transfer.context.add_result(arbitrary, Type::State));
     }

@@ -96,11 +96,12 @@ pub enum GenericOp {
     ThreadLocal,
     MetadataAsValue,
     Arbitrary,
+    ArbitraryState,
     StateJoin,
     LoopInfinite,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 93;
+pub const GENERIC_OP_COUNT: usize = 94;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +140,7 @@ pub enum GenericTrait {
     Keep,
     Unscheduled,
     NoCode,
+    Distinct,
     JumpTableDispatch,
     BlockAddressBranch,
     MiOperation,
@@ -1093,11 +1095,25 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         op: GenericOp::Arbitrary,
         spelling: "arbitrary",
         traits: &[
+            GenericTrait::MiOperation,
+            GenericTrait::Distinct,
+            GenericTrait::NoCode,
+        ],
+        props: PropsKind::Arbitrary,
+        control_flow: ControlFlow::None,
+        allowed_flags: 0,
+        predicates: PredicateSet::None,
+        state_slots: &[],
+    },
+    GenericInfo {
+        op: GenericOp::ArbitraryState,
+        spelling: "arbitrary_state",
+        traits: &[
             GenericTrait::Keep,
             GenericTrait::MiOperation,
             GenericTrait::Unscheduled,
         ],
-        props: PropsKind::Arbitrary,
+        props: PropsKind::Plain,
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,

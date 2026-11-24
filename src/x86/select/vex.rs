@@ -381,7 +381,6 @@ impl Selector<'_> {
         if !self.policy.features.contains(FeatureAVX) {
             return Ok(());
         }
-        let mut upper = None;
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
                 let Some(opcode) = super::memory_opcode(self.cx, operation) else {
@@ -391,14 +390,14 @@ impl Selector<'_> {
                 if let Some(vex) = lookup(VEX_SAME_INPUTS, name) {
                     self.retarget(operation, vex)?;
                 } else if let Some(vex) = lookup(VEX_INT_CONVERSIONS, name) {
-                    let value = match upper {
-                        Some(value) => value,
-                        None => {
-                            let value = self.undef_value(CLS_VR128);
-                            upper = Some(value);
-                            value
-                        }
-                    };
+                    // Each conversion reads upper lanes of its own: an uncommitted `arbitrary`
+                    // right in front of it.
+                    let value = crate::x86::regalloc::support::new_arbitrary(
+                        self.cx,
+                        block,
+                        CLS_VR128,
+                        Some(operation),
+                    );
                     self.vex_unary(operation, vex, value)?;
                 } else if let Some(vex) = lookup(VEX_FP_UNARY, name) {
                     let source = self

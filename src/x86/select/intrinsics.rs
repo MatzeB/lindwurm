@@ -109,7 +109,7 @@ impl Selector<'_> {
                 .reg("src", input),
         )?;
         let fallback = match fallback {
-            None => self.undef_value(CLS_GR64),
+            None => self.undef_value(CLS_GR64, block),
             Some(value) => self.int_constant(&num_bigint::BigInt::from(value), 32)?,
         };
         self.cx.set_operand(built.empty[0], Some(fallback));
@@ -598,7 +598,10 @@ impl Selector<'_> {
                 )?
                 .result("dst")
             }
-            _ if name.starts_with("llvm.invariant.start.") => self.undef_value(CLS_GR64),
+            _ if name.starts_with("llvm.invariant.start.") => {
+                let block = self.parent(call);
+                self.undef_value(CLS_GR64, block)
+            }
             _ => return Err(format!("intrinsic {name} is not selected yet")),
         };
         self.map_value(result, value);

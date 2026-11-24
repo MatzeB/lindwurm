@@ -76,6 +76,10 @@ pub enum Trait {
     Keep,
     Unscheduled,
     NoCode,
+    /// Two such operations with the same operands and properties may produce different results,
+    /// and so may two executions of one: CSE does not merge them, and nothing copies or
+    /// rematerializes them (`ARBITRARY`).
+    Distinct,
     Rematerializable,
     AsCheapAsMove,
     Clobbers,
@@ -110,11 +114,12 @@ impl OperationName {
 impl Trait {
     /// Bit of a built-in trait in an opcode's trait mask; custom traits get theirs from the
     /// registry, after these.
-    const BUILTIN: [Trait; 7] = [
+    const BUILTIN: [Trait; 8] = [
         Trait::Terminator,
         Trait::Keep,
         Trait::Unscheduled,
         Trait::NoCode,
+        Trait::Distinct,
         Trait::Rematerializable,
         Trait::AsCheapAsMove,
         Trait::Clobbers,

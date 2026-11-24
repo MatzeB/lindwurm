@@ -157,7 +157,8 @@ pub struct Selector<'a> {
     worklist: VecDeque<Work>,
     low_priority: VecDeque<Work>,
     /// The one `arbitrary` value of each register class, and under `None` of the state type.
-    arbitrary: HashMap<Option<RegisterClass>, ValueId>,
+    /// The function's `arbitrary_state`, once selection needs it.
+    arbitrary_state: Option<ValueId>,
     state_joins: HashMap<ValueId, ValueId>,
 }
 
@@ -175,6 +176,43 @@ fn fixed(name: &str) -> Type {
         register: register(name),
         subregister: None,
     })
+}
+
+/// Give each read of an undef or poison its own definition, in the reader's block (Python
+/// `_split_undefined_reads`). Generic undef may differ at each read, so this changes nothing;
+/// selection then makes one `arbitrary` instance per read there, uncommitted and never live.
+fn split_undefined_reads(cx: &mut Context, function: &MIFunction) {
+    let undefined = [GenericOp::Arbitrary, GenericOp::Undef, GenericOp::Poison].map(|o| o.id());
+    for block in function.blocks(cx).to_vec() {
+        for operation in cx.block(block).operations().to_vec() {
+            if !cx.operation_exists(operation)
+                || !undefined.contains(&cx.opcode(operation))
+                || cx.operation(operation).results().len() != 1
+            {
+                continue;
+            }
+            let result = cx.operation(operation).results()[0];
+            let uses = cx.value(result).uses().to_vec();
+            if uses.len() == 1 && memory::reader_block(cx, uses[0]) == Some(block) {
+                continue;
+            }
+            let name = cx.operation(operation).name;
+            let properties = cx
+                .operation(operation)
+                .properties::<OperationProperties>()
+                .expect("MIR properties")
+                .clone();
+            let ty = cx.value(result).ty.clone();
+            for use_ in uses {
+                let reader = memory::reader_block(cx, use_).expect("a placed reader");
+                let copy = cx.add_operation(reader, name, properties.clone());
+                let copied = cx.add_result(copy, ty.clone());
+                cx.move_operation(copy, reader, 0);
+                cx.set_operand(use_, Some(copied));
+            }
+            cx.invalidate_operation(operation);
+        }
+    }
 }
 
 /// Select the instructions of function `index` of the module.
@@ -241,6 +279,7 @@ pub fn select_x86_instructions(
             .map_err(|reason| format!("{} [{reason}]", unplanned()))?
         }
     };
+    split_undefined_reads(context, source);
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.sret_index = sret_index;
     selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
@@ -368,7 +407,7 @@ impl<'a> Selector<'a> {
             state_map: HashMap::new(),
             worklist: VecDeque::new(),
             low_priority: VecDeque::new(),
-            arbitrary: HashMap::new(),
+            arbitrary_state: None,
             state_joins: HashMap::new(),
         }
     }
@@ -566,7 +605,7 @@ impl<'a> Selector<'a> {
             }
             ValueProducer::Operation(operation) => {
                 let opcode = self.cx.opcode(operation);
-                if opcode == GenericOp::Arbitrary.id() {
+                if opcode == GenericOp::ArbitraryState.id() {
                     return Ok(Selected::Value(self.arbitrary_state()));
                 }
                 if opcode != GenericOp::StateJoin.id() {
@@ -623,39 +662,38 @@ impl<'a> Selector<'a> {
         }
     }
 
-    /// A state value nothing is ordered after: the function's one `arbitrary` state.
+    /// A state value nothing is ordered after: the function's one `arbitrary_state`. What reads
+    /// memory that never changes, the constant pool, takes it, and is then free to move and to
+    /// be recreated.
     pub fn arbitrary_state(&mut self) -> ValueId {
-        if let Some(&value) = self.arbitrary.get(&None) {
+        if let Some(value) = self.arbitrary_state {
             return value;
         }
-        let operation = self.arbitrary_operation(None);
-        let value = self.cx.add_result(operation, Type::State);
-        self.arbitrary.insert(None, value);
-        value
-    }
-
-    /// The function's one `arbitrary` value of `class`: bits nobody may rely on (undef, poison).
-    pub fn undef_value(&mut self, class: RegisterClass) -> ValueId {
-        if let Some(&value) = self.arbitrary.get(&Some(class)) {
-            return value;
-        }
-        let operation = self.arbitrary_operation(Some(class));
-        let value = self
-            .cx
-            .add_result(operation, Type::Class(ClassConstraint::new(class)));
-        self.arbitrary.insert(Some(class), value);
-        value
-    }
-
-    fn arbitrary_operation(&mut self, class: Option<RegisterClass>) -> OperationId {
-        new_mi_operation(
+        let operation = new_mi_operation(
             self.cx,
             self.entry,
+            GenericOp::ArbitraryState,
+            OperationProperties::new(GenericProps::Plain(crate::mir::generic::Plain)),
+        );
+        let value = self.cx.add_result(operation, Type::State);
+        self.arbitrary_state = Some(value);
+        value
+    }
+
+    /// Bits nobody chose, of `class`, for reads in `block` (Python `isel_undef_value`): a fresh
+    /// `arbitrary` there. It stays uncommitted, never live, while one read in `block` is all it
+    /// has.
+    pub fn undef_value(&mut self, class: RegisterClass, block: BlockId) -> ValueId {
+        let operation = new_mi_operation(
+            self.cx,
+            block,
             GenericOp::Arbitrary,
             OperationProperties::new(GenericProps::Arbitrary(Arbitrary {
-                register_class: class,
+                register_class: Some(class),
             })),
-        )
+        );
+        self.cx
+            .add_result(operation, Type::Class(ClassConstraint::new(class)))
     }
 
     // Blocks.
@@ -986,7 +1024,8 @@ impl<'a> Selector<'a> {
                         }
                     }
                 }
-                let limbs = self.from_abi_parts(&ty, parts)?;
+                let entry = self.entry;
+                let limbs = self.from_abi_parts(&ty, parts, entry)?;
                 self.aggregate_parts.insert(argument, limbs);
                 continue;
             }

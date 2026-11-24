@@ -10,7 +10,7 @@ use crate::x86::registers::{CLS_GR64, CLS_VR128};
 
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
-    fn undef_part(&mut self, member: &LlvmType) -> ValueId {
+    fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
         let class = if matches!(
             member,
             LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }
@@ -19,19 +19,24 @@ impl Selector<'_> {
         } else {
             CLS_GR64
         };
-        self.undef_value(class)
+        self.undef_value(class, block)
     }
 
     /// The limbs of a value that arrived as its `abi_parts()`: the limbs its promoted width adds
     /// beyond its store size are undefined, as the bits above any width are.
-    pub fn from_abi_parts(&mut self, ty: &LlvmType, parts: Vec<ValueId>) -> Result<Vec<ValueId>> {
+    pub fn from_abi_parts(
+        &mut self,
+        ty: &LlvmType,
+        parts: Vec<ValueId>,
+        block: crate::ir::BlockId,
+    ) -> Result<Vec<ValueId>> {
         let members = scalar_parts(ty).ok_or("not a value of parts")?;
         if parts.len() > members.len() {
             return Err("more parts than members".into());
         }
         let mut result = parts;
         for member in &members[result.len()..] {
-            let undefined = self.undef_part(member);
+            let undefined = self.undef_part(member, block);
             result.push(undefined);
         }
         Ok(result)
@@ -62,9 +67,11 @@ impl Selector<'_> {
                 .cloned()
                 .ok_or_else(|| "a block argument was given no parts".to_string());
         } else if matchers::is_undef_or_poison(self.cx, source_value) {
+            let owner = matchers::defining_op(self.cx, source_value).expect("an undef");
+            let block = self.parent(owner);
             let mut undefined = Vec::new();
             for member in &members {
-                undefined.push(self.undef_part(member));
+                undefined.push(self.undef_part(member, block));
             }
             parts = undefined;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::JoinIntegers]) {

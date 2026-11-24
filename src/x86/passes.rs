@@ -42,6 +42,7 @@ fn split_edge(context: &mut Context, function: &MIFunction, edge: crate::ir::Edg
     let moves_address = context.block(target).properties.block_address.is_some()
         && is_block_address_branch(context, source);
     let block = context.split_edge(edge, label, BlockProperties::default());
+    crate::x86::regalloc::support::carry_edge_arbitrary(context, source, block);
     if moves_address {
         let address = context.block_properties_mut(target).block_address.take();
         context.block_properties_mut(block).block_address = address;

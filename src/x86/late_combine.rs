@@ -23,7 +23,7 @@ use crate::x86::policy::X86Policy;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::x86::regalloc::alloc::assigned_register;
 use crate::x86::regalloc::hooks::operand_bits;
-use crate::x86::regalloc::support::{arbitrary_value, operand_constraints};
+use crate::x86::regalloc::support::{new_arbitrary, operand_constraints};
 use crate::x86::registers::*;
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::setcc::fixup_setcc;
@@ -573,11 +573,11 @@ fn replace_adjustment(
 
 /// Allocate the slot with a push of bits nobody reads; emission names the first register of the
 /// class, `pushq %rax`, as LLVM does.
-fn push_slot(cx: &mut Context, function: &MIFunction, sub: OperationId) {
+fn push_slot(cx: &mut Context, sub: OperationId) {
     let block = block_of(cx, sub);
     let state = operand_value(cx, sub, 1);
     let sp = operand_value(cx, sub, 0);
-    let arbitrary = arbitrary_value(cx, function, CLS_GR64);
+    let arbitrary = new_arbitrary(cx, block, CLS_GR64, Some(sub));
     let push = built(
         MachineBuilder::new(PUSH64r, block)
             .before(sub)
@@ -970,7 +970,7 @@ pub fn x86_late_combine(
             let adjustment = slot_adjustment(cx, operation);
             if adjustment != 0 {
                 if adjustment < 0 {
-                    push_slot(cx, function, operation);
+                    push_slot(cx, operation);
                     continue;
                 }
                 let liveness =

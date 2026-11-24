@@ -240,7 +240,7 @@ impl Selector<'_> {
                     let builder = self.with_address(builder, "src", &address, false)?;
                     let built = self.build(builder)?;
                     if avx {
-                        let undefined = self.undef_value(CLS_VR128);
+                        let undefined = self.undef_value(CLS_VR128, block);
                         self.cx.set_operand(built.empty[0], Some(undefined));
                     }
                     self.map_state(

@@ -840,11 +840,24 @@
    "name": "arbitrary",
    "namespace": "generic",
    "traits": [
+    "MI_OPERATION",
+    "distinct",
+    "no_code"
+   ],
+   "properties_type": "ArbitraryProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "ARBITRARY_STATE",
+   "name": "arbitrary_state",
+   "namespace": "generic",
+   "traits": [
     "KEEP",
     "MI_OPERATION",
     "unscheduled"
    ],
-   "properties_type": "ArbitraryProperties",
+   "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
    "operands_results": []
   },
@@ -3033,7 +3046,7 @@
  "sources": {
   "isel/generic_ops.py": "2e4d669104de35b71d675cadf11bb732f0715bb31db7120060a12249d9a6d27a",
   "isel/generic_symbols.py": "68c9cdae871ba7a280ed35ee3a50f1190d56020d06f0c3b210ee111ceeede38f",
-  "mir/arbitrary.py": "5bbac45328e4fc13c46bef70de0d24d43410a80adedcbf1fdc6e8640304238b7",
+  "mir/arbitrary.py": "dce8794d892e5e1960f966e589e21d268ad9907dcc936b23142ef4ed5af23cbb",
   "mir/state_join.py": "c7fbdfec2e8b61272ff01948a6090c833a23ab024130203e113c261e1d45b49c",
   "mir/infinite_loops.py": "53c3acd65b28e9f7a26dc4670c4bf217f596020a538ec53a2f0cfe26c5d9f844",
   "mir/mistack.py": "014b9e037a2e07f5087b2b01b4a4f167a1bee3e4590bef4af7d486b3a0ebb99d"
