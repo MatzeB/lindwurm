@@ -571,13 +571,121 @@ pub fn lost_before_use(
     if clobbered(&ahead.local_before_use, register) {
         return true;
     }
-    if 4.0 * ahead.use_weight >= weight(ctx, block) {
+    let rare = 4.0 * ahead.use_weight < weight(ctx, block);
+    if !rare
+        && !(ctx.experiments.iter().any(|e| e == "join-memory-home")
+            && memory_home_cheaper(cx, ctx, block, loop_id, value, ahead))
+    {
         return false;
     }
     if header_keeps(cx, ctx, block, loop_id, value, register) {
         return false;
     }
-    clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
+    !rare || clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
+}
+
+/// Whether argument `value` of join `block` had better stay in memory: no instruction of the
+/// innermost loop around the join reads it, its bits reach a header argument demoted into the
+/// same slot, and the restores a register costs on the edges that bring it in memory outweigh
+/// the stores on the edges that bring it only in a register and a restore on each way out of
+/// the loop that needs it.
+///
+/// A resumption label inside a loop, such as bzip2's `case 41:`, is such a join: the switch
+/// brings the decoder's variables in registers, rarely, and the loop brings them in their slots
+/// on every round. Pricing by the hottest use anywhere ahead cannot tell: the return block that
+/// saves them all runs on every call, whichever path got there.
+fn memory_home_cheaper(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    loop_id: LoopId,
+    value: ValueId,
+    ahead: &super::flow::Summary,
+) -> bool {
+    if cx.value(value).owner != crate::ir::ValueProducer::Block(block)
+        || ahead.distance() < LOOP_EXIT_PENALTY
+    {
+        return false;
+    }
+    let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let leader = leader_of(value);
+    if !ctx.spill_groups.contains_key(&leader) {
+        return false;
+    }
+    if slot_needed_after(cx, ctx, block, value, leader).0 == 0.0 {
+        return false;
+    }
+    let (mut restores, mut stores) = (0.0, 0.0);
+    let number = cx.value(value).number;
+    for &edge in cx.block(block).incoming() {
+        let Some(incoming_state) = ctx.exit_states.get(&cx.edge(edge).source) else {
+            return false;
+        };
+        let incoming = origin(ctx, value_of_operand(cx, cx.edge(edge).operands()[number]));
+        if is_arbitrary(cx, incoming) {
+            continue;
+        }
+        let weight = edge_weight(cx, ctx, edge);
+        if !incoming_state.register.contains_key(&incoming) {
+            restores += weight;
+        }
+        if !incoming_state.in_memory.contains(&incoming) || leader_of(incoming) != leader {
+            stores += store_weight(cx, edge, weight);
+        }
+    }
+    if restores <= stores {
+        return false;
+    }
+    restores > stores + loop_exit_restores(cx, ctx, loop_id, leader)
+}
+
+/// How often the edges out of `loop_id` run on which a value of the slot of `leader` is still
+/// needed: an upper bound on the restores that keeping it in memory costs behind the loop. Each
+/// way out counts once, however many paths reach the block it leads to.
+fn loop_exit_restores(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    loop_id: LoopId,
+    leader: ValueId,
+) -> f64 {
+    let group = &ctx.spill_groups[&leader];
+    let members = &ctx.loop_members[&loop_id];
+    let mut total = 0.0;
+    // Python walks the member set in its hash order; the sum is of edge weights either way.
+    let header = ctx.flow.as_ref().expect("lookahead").loops.header(loop_id);
+    let ordered: Vec<BlockId> = cx
+        .region(cx.block(header).parent)
+        .blocks()
+        .iter()
+        .copied()
+        .filter(|member| members.contains(member))
+        .collect();
+    for member in ordered {
+        for &edge in cx.block(member).outgoing() {
+            let dest = cx.edge(edge).dest;
+            if members.contains(&dest) {
+                continue;
+            }
+            if group
+                .iter()
+                .any(|&v| ctx.liveness[&dest].live_in.contains(v))
+                || cx.edge(edge).operands().iter().any(|&operand| {
+                    cx.operand(operand)
+                        .value
+                        .is_some_and(|v| group.contains(&origin(ctx, v)))
+                })
+                || ctx
+                    .pending_transfers
+                    .get(&edge)
+                    .into_iter()
+                    .flatten()
+                    .any(|transfer| group.contains(&transfer.target))
+            {
+                total += edge_weight(cx, ctx, edge);
+            }
+        }
+    }
+    total
 }
 
 /// Whether a block of `loop_id`, nested loops included, calls.
