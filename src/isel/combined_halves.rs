@@ -45,6 +45,9 @@ type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
 const LOGIC: [GenericOp; 3] = [GenericOp::And, GenericOp::Or, GenericOp::Xor];
 /// Operations of both halves together.
 const MAX_NODES: usize = 32;
+/// Pairs a match may try, counting those it gives up: trying both orders of a commuted
+/// operation's operands could otherwise grow exponentially.
+const MAX_PAIRS: usize = 128;
 /// State operations between two loads at different states.
 const MAX_CHAIN: usize = 16;
 
@@ -72,6 +75,7 @@ struct Match {
     /// The narrow operations that the word's tree replaces, users first.
     nodes: Vec<OperationId>,
     loads: Vec<WordLoad>,
+    pairs: usize,
 }
 
 impl Match {
@@ -131,6 +135,10 @@ fn match_pair<X>(
     low: ValueId,
     high: ValueId,
 ) -> Option<Plan> {
+    found.pairs += 1;
+    if found.pairs > MAX_PAIRS {
+        return None;
+    }
     let low_constant = matchers::int_constant(cx.context, low);
     let high_constant = matchers::int_constant(cx.context, high);
     if let (Some(low_constant), Some(high_constant)) = (low_constant, high_constant) {
@@ -308,6 +316,7 @@ fn match_word<X>(
         bits,
         nodes: Vec::new(),
         loads: Vec::new(),
+        pairs: 0,
     };
     let plan = match_pair(cx, &mut found, low, high)?;
     // Without a pair of loads there is no access to combine; other rules see the arithmetic as
