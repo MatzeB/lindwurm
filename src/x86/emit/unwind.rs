@@ -569,9 +569,13 @@ fn row(
     call: bool,
     current: &Row,
     function: &MIFunction,
+    frame_pointer: bool,
 ) -> Result<Row, String> {
     let frame = state.frame;
-    let (register, offset) = if let Some(rsp) = frame.rsp {
+    // While the frame pointer is established, the CFA is described relative to RBP.
+    let (register, offset) = if let Some(rbp) = frame.rbp.filter(|_| frame_pointer) {
+        (R_RBP, -rbp)
+    } else if let Some(rsp) = frame.rsp {
         (R_RSP, -rsp)
     } else if let Some(rbp) = frame.rbp {
         (R_RBP, -rbp)
@@ -678,6 +682,12 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
         return Ok(rows);
     };
     let at_entry = states_at_entry(cx, entry);
+    let frame_pointer = crate::x86::policy::X86Policy::from_attributes(
+        function.attributes.as_deref(),
+    )
+    .is_ok_and(|policy| {
+        policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
+    });
     let mut emitted = initial_row();
     for &block in blocks[..blocks.len() - 1]
         .iter()
@@ -699,6 +709,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
                 call,
                 &emitted,
                 function,
+                frame_pointer,
             )?;
             if new != emitted {
                 let changes = directives(&emitted, &new);

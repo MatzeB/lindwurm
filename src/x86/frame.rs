@@ -22,7 +22,7 @@ use crate::x86::instructions::{
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::{assigned_register, bounded_weight, frame_setup};
-use crate::x86::registers::R_EFLAGS;
+use crate::x86::registers::{R_EFLAGS, R_RBP};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_coloring::{
     Coloring, LifetimeEvent, color_lifetime_regions, color_stack_objects,
@@ -274,23 +274,25 @@ fn pushes(
     policy: &X86Policy,
     references: &[StackReference],
 ) -> Vec<CalleeSave> {
-    if policy.decide_frame_pointer(cx, function) == FramePointerKind::All
-        || function
-            .properties
-            .contains(&FunctionProperty::DynamicStack)
-    {
-        return Vec::new();
-    }
+    let frame_pointer = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
     let slots = spill_slots(cx, function, references);
-    let saves = callee_saves(cx, function, &slots);
+    let saves: Vec<CalleeSave> = callee_saves(cx, function, &slots)
+        .into_iter()
+        .filter(|save| !(frame_pointer && save.register == R_RBP))
+        .collect();
     if saves.is_empty() {
         return Vec::new();
     }
     let setup_state = frame_setup(cx, function);
     let setup = crate::x86::access::owner_of(cx, setup_state).expect("an operation result");
-    let at = save_point(cx, function, setup, &saves)
-        .or_else(|| function.entry(cx))
-        .expect("an entry block");
+    // Frame-pointer functions establish their record at entry, including dynamic-stack functions.
+    // Do not price their pushes at a colder save point.
+    let at = if frame_pointer {
+        function.entry(cx)
+    } else {
+        save_point(cx, function, setup, &saves).or_else(|| function.entry(cx))
+    }
+    .expect("an entry block");
     let frequencies = block_frequencies(cx, function);
     let setup_weight = bounded_weight(&frequencies, at);
     saves
@@ -584,8 +586,8 @@ pub fn x86_layout_frame(
         }
     }
 
-    // Pushed registers sit directly below the return address, and so does the frame record,
-    // regardless of padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
+    // The frame record is the first push; other pushed registers follow it. Its location does not
+    // depend on padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
     size += PUSH_SIZE * pushes.len() as i64;
     if from_top {
         size += 8;
@@ -602,7 +604,10 @@ pub fn x86_layout_frame(
 
     for (index, push) in pushes.iter().enumerate() {
         function.stack_objects[push.slot].pushed = Some(push.register);
-        offsets.insert(push.slot, frame_size - PUSH_SIZE * (index as i64 + 1));
+        offsets.insert(
+            push.slot,
+            frame_size - PUSH_SIZE * (index as i64 + 1 + i64::from(from_top)),
+        );
     }
     for &slot in &stack_objects {
         let object = &mut function.stack_objects[slot];

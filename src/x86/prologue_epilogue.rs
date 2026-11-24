@@ -30,8 +30,8 @@ use crate::x86::callee_saves::{
 use crate::x86::extension::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
-    ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rm, Opcode, OperandSpec, POP64r, PUSH64r,
-    PropKind, SUB64ri32,
+    ADD64ri32, ControlFlow, LEA64r, MOV64rr, Opcode, OperandSpec, POP64r, PUSH64r, PropKind,
+    SUB64ri32,
 };
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
@@ -287,14 +287,15 @@ fn tear_down(
     (sp, state, restored)
 }
 
+/// Push the caller's RBP, then make RBP point to the record, before any other pushes or local
+/// allocation. Returns RSP, RBP and the state.
 fn setup_frame_pointer(
     cx: &mut Context,
     function: &MIFunction,
     before: OperationId,
     sp: ValueId,
     state: ValueId,
-    frame_size: i64,
-) -> (ValueId, ValueId) {
+) -> (ValueId, ValueId, ValueId) {
     let entry = function.entry(cx).expect("an entry block");
     let existing = cx
         .block(entry)
@@ -304,20 +305,12 @@ fn setup_frame_pointer(
         .find(|&a| assigned_register(cx, a) == Some(R_RBP));
     let caller_rbp = existing.unwrap_or_else(|| cx.add_argument(entry, fixed(R_RBP)));
     let old_uses: Vec<OperandId> = cx.value(caller_rbp).uses().to_vec();
+    let (_, sp, state) = push(cx, before, caller_rbp, sp, state);
     let block = block_of(cx, before);
-    let save = built(
-        MachineBuilder::new(MOV64mr, block)
-            .before(before)
-            .state(state)
-            .reg("src", caller_rbp)
-            .address("dst", plain_address(frame_size - 8, sp))
-            .build(cx),
-    );
-    let state = save.state().expect("a state result");
     let setup = built(
-        MachineBuilder::new(LEA64r, block)
+        MachineBuilder::new(MOV64rr, block)
             .before(before)
-            .address("src", plain_address(frame_size - 8, sp))
+            .reg("src", sp)
             .extra_operand(Type::State, state)
             .extra_result("state", Type::State)
             .build(cx),
@@ -328,39 +321,21 @@ fn setup_frame_pointer(
     for use_ in old_uses {
         cx.set_operand(use_, Some(frame_pointer));
     }
-    (frame_pointer, state)
+    (sp, frame_pointer, state)
 }
 
-fn restore_frame_pointer(
-    cx: &mut Context,
-    before: OperationId,
-    frame_pointer: ValueId,
-    state: ValueId,
-) -> (ValueId, ValueId) {
-    let block = block_of(cx, before);
-    let restore = built(
-        MachineBuilder::new(MOV64rm, block)
-            .before(before)
-            .state(state)
-            .address("src", plain_address(0, frame_pointer))
-            .build(cx),
-    );
-    let caller_rbp = restore.result("dst");
-    assign(cx, caller_rbp, R_RBP);
-    (caller_rbp, restore.state().expect("a state result"))
-}
-
+/// Discard dynamic allocations and locals, stopping below the pushes.
 fn stack_pointer_from_frame_pointer(
     cx: &mut Context,
     before: OperationId,
     frame_pointer: ValueId,
-    frame_size: i64,
+    pushed_size: i64,
 ) -> ValueId {
     let block = block_of(cx, before);
     let lea = built(
         MachineBuilder::new(LEA64r, block)
             .before(before)
-            .address("src", plain_address(-(frame_size - 8), frame_pointer))
+            .address("src", plain_address(-pushed_size, frame_pointer))
             .build(cx),
     );
     let sp = lea.result("dst");
@@ -495,12 +470,13 @@ fn insert_epilogues(
         let state_output: Option<OperandId> = edge_operands(cx)
             .into_iter()
             .find(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
-        let mut incoming_state = match (state_input, state_output) {
+        let incoming_state = match (state_input, state_output) {
             (Some(input), _) => value_of_operand(cx, input),
             (None, Some(output)) => value_of_operand(cx, output),
             (None, None) => state,
         };
         let mut restored_rbp = None;
+        let mut teardown_size = frame_size;
         if let Some(rbp_argument) = rbp_argument {
             let frame_pointer = frame_pointer.expect("a frame pointer");
             let rbp_index = cx.value(rbp_argument).number;
@@ -512,27 +488,35 @@ fn insert_epilogues(
                 .properties
                 .contains(&FunctionProperty::DynamicStack)
             {
-                // Dynamic allocas moved RSP; the frame pointer knows where the body's RSP was.
+                // Skip dynamic allocations and fixed locals in one step, leaving RSP just below
+                // the callee-save pushes.
+                teardown_size = PUSH_SIZE * pushes.len() as i64;
                 incoming_rsp =
-                    stack_pointer_from_frame_pointer(cx, terminator, incoming_rbp, frame_size);
-            }
-            let (restored, new_state) =
-                restore_frame_pointer(cx, terminator, incoming_rbp, incoming_state);
-            incoming_state = new_state;
-            restored_rbp = Some(restored);
-            if let Some(&operand) = edge_operands(cx).get(rbp_index) {
-                cx.set_operand(operand, Some(restored));
+                    stack_pointer_from_frame_pointer(cx, terminator, incoming_rbp, teardown_size);
+            } else {
+                teardown_size -= PUSH_SIZE;
             }
         }
-        let (restored_rsp, restored_state, popped) = tear_down(
+        let (mut restored_rsp, mut restored_state, popped) = tear_down(
             cx,
             terminator,
             incoming_rsp,
             incoming_state,
             pushes,
-            frame_size,
+            teardown_size,
             false,
         );
+        if let Some(rbp_argument) = rbp_argument {
+            // The frame record is popped last.
+            let (_, restored, new_rsp, new_state) =
+                pop(cx, terminator, R_RBP, restored_rsp, restored_state);
+            restored_rsp = new_rsp;
+            restored_state = new_state;
+            restored_rbp = Some(restored);
+            if let Some(&operand) = edge_operands(cx).get(cx.value(rbp_argument).number) {
+                cx.set_operand(operand, Some(restored));
+            }
+        }
         for (register, value) in popped {
             if let Some(&index) = exit_indices.get(&Some(register))
                 && let Some(&operand) = edge_operands(cx).get(index)
@@ -961,9 +945,6 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
         return Err("Nonempty frame requires FrameSetup".into());
     }
     let mut pushes = pushes_of(cx, function)?;
-    if !pushes.is_empty() && use_frame_pointer {
-        return Err("pushes with a frame pointer".into());
-    }
     let entry = function.entry(cx).ok_or("a function without blocks")?;
     let frame_size = function.frame_size as i64;
     let mut body_rsp: Option<ValueId> = None;
@@ -1009,6 +990,17 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 .find(|&op| !cx.has_trait(op, &Trait::Unscheduled))
                 .ok_or("an entry without scheduled instructions")?;
             let old_uses: Vec<OperandId> = cx.value(rsp).uses().to_vec();
+            let (mut rsp, mut state) = (rsp, state);
+            let mut body_rbp = None;
+            let mut allocation_size = frame_size;
+            if use_frame_pointer {
+                let (new_rsp, frame_pointer, new_state) =
+                    setup_frame_pointer(cx, function, before, rsp, state);
+                rsp = new_rsp;
+                body_rbp = Some(frame_pointer);
+                state = new_state;
+                allocation_size -= PUSH_SIZE;
+            }
             let (rsp, state) = set_up(
                 cx,
                 function,
@@ -1016,20 +1008,12 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 rsp,
                 state,
                 &saved,
-                frame_size,
+                allocation_size,
                 &mut pushes,
                 false,
             );
             for use_ in old_uses {
                 cx.set_operand(use_, Some(rsp));
-            }
-            let mut state = state;
-            let mut body_rbp = None;
-            if use_frame_pointer {
-                let (frame_pointer, new_state) =
-                    setup_frame_pointer(cx, function, before, rsp, state, frame_size);
-                body_rbp = Some(frame_pointer);
-                state = new_state;
             }
             let setup_result = cx.operation(setup).results()[0];
             cx.replace_uses_with(setup_result, Some(state));
