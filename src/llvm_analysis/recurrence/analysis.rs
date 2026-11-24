@@ -47,6 +47,13 @@ pub struct LoopRecurrences<'m> {
     /// What the warm-up of a description described without the result being kept.
     warmed_unkept: HashSet<Read>,
 }
+/// What a value's poison depends on: an opaque term, or the stride of an
+/// enclosing loop's recurrence (its start contributes its own inputs).
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum PoisonInput {
+    Term(TermId),
+    Recurrence(BlockId, Linear),
+}
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
         module: &'m Module,
@@ -1248,6 +1255,9 @@ impl<'m> LoopRecurrences<'m> {
         // Preserve this temporal distinction rather than exposing an unsafe
         // affine replacement. Recurrences remain atomic: their future stride
         // dependencies do not imply poison in their current initial value.
+        // Recurrences of one loop with the same stride are poison together
+        // where their starts are: a constant offset between them, as between
+        // an element and its predecessor, keeps the description (as Python).
         let initial = self.strict_poison_inputs(&start.start)?;
         let following = self.strict_poison_inputs(&update.start)?;
         if !initial.is_subset(&following) {
@@ -1258,7 +1268,10 @@ impl<'m> LoopRecurrences<'m> {
             ..start.clone()
         }))
     }
-    fn strict_poison_inputs(&self, value: &Linear) -> Result<HashSet<TermId>, RecurrenceError> {
+    fn strict_poison_inputs(
+        &self,
+        value: &Linear,
+    ) -> Result<HashSet<PoisonInput>, RecurrenceError> {
         let mut pending: Vec<_> = value.terms.iter().map(|(term, _)| *term).collect();
         let mut seen = HashSet::new();
         let mut inputs = HashSet::new();
@@ -1284,11 +1297,16 @@ impl<'m> LoopRecurrences<'m> {
                         _ => false,
                     };
                     if !non_poison {
-                        inputs.insert(term);
+                        inputs.insert(PoisonInput::Term(term));
                     }
                 }
-                Term::Recurrence { .. } => {
-                    inputs.insert(term);
+                Term::Recurrence {
+                    header,
+                    start,
+                    step,
+                } => {
+                    inputs.insert(PoisonInput::Recurrence(*header, step.clone()));
+                    pending.extend(start.terms.iter().map(|(term, _)| *term));
                 }
                 Term::Extended { value, .. }
                 | Term::Quotient {

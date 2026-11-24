@@ -138,3 +138,22 @@ join:\n  %r = phi i32 [ %t, %early ], [ 0, %full ]\n  %s = add i32 %r, %c\n  ret
     let asm = assembly_of(llvm, "f");
     assert!(asm.contains("cmpq\t%rbp, %r12\n\tjne"), "{asm}");
 }
+
+#[test]
+fn phi_lagging_an_outer_recurrence_by_a_constant_is_a_recurrence() {
+    // `%d` reads `%p` one iteration late and starts at `%cur`, the outer loop's `%prev`
+    // plus 8: both are recurrences of the outer loop with the same stride, so `%d` is
+    // `{%cur,+,-8}` and the inner loop's addresses share one pointer (as in Python).
+    let llvm = "define void @sort(ptr %base, i64 %n) {\n\
+entry:\n  br label %outer\n\
+outer:\n  %j = phi i64 [ 8, %entry ], [ %jn, %latch ]\n  %prev = phi ptr [ %base, %entry ], [ %cur, %latch ]\n  %cur = getelementptr i8, ptr %base, i64 %j\n  %v = load double, ptr %cur, align 8\n  %pv = load double, ptr %prev, align 8\n  %lt = fcmp olt double %v, %pv\n  br i1 %lt, label %inner, label %latch\n\
+inner:\n  %val = phi double [ %l, %inner ], [ %pv, %outer ]\n  %p = phi ptr [ %pn, %inner ], [ %prev, %outer ]\n  %d = phi ptr [ %p, %inner ], [ %cur, %outer ]\n  store double %val, ptr %d, align 8\n  %pn = getelementptr i8, ptr %p, i64 -8\n  %l = load double, ptr %pn, align 8\n  %c = fcmp olt double %v, %l\n  br i1 %c, label %inner, label %exit\n\
+exit:\n  br label %latch\n\
+latch:\n  %dst = phi ptr [ %cur, %outer ], [ %p, %exit ]\n  store double %v, ptr %dst, align 8\n  %jn = add nuw nsw i64 %j, 8\n  %done = icmp eq i64 %jn, %n\n  br i1 %done, label %ret, label %outer\n\
+ret:\n  ret void\n}\n";
+    let asm = assembly_of(llvm, "sort");
+    assert!(
+        asm.contains("movsd\t%xmm0, (%r8)\n\tmovsd\t-16(%r8), %xmm0"),
+        "{asm}"
+    );
+}
