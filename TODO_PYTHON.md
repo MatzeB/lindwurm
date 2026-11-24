@@ -39,3 +39,22 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
 - [ ] `test/llvm_parse/debug_records.ll` line 16: `uselistorder i32 %x, { 2, 0, 1 }` where `%x` has two
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
+
+## Strength reduction: where Rust could do better than Python
+
+Rust follows Python in both places today, so that the output is the same; the better behavior is
+kept in the code and can be switched on once Python has it.
+
+- [ ] LCSSA for values read behind several exits. Python's `form_lcssa`
+  (`llvm_transform/loop_simplify.py`) declines when no single dedicated exit dominates a use, e.g. a
+  value read behind the join of two exits (the `getc` result in `dfg_lex` of SPASS `dfgscanner.c`),
+  and strength reduction then skips the loop. Rust's `form_lcssa` (`src/llvm_passes/linked_lcssa.rs`)
+  closes such values with one phi per exit plus SSA reconstruction, as LLVM's LCSSA does; the LSR
+  pipeline uses the restricted `form_direct_lcssa` only to match Python.
+- [ ] Shifted phis and poison. `Recurrences._shifted` (`llvm_analysis/recurrence.py`) describes a phi
+  that reads `{s + x,+,x}` one iteration late as `{s,+,x}` without looking at poison. Where the phi's
+  own start has poison inputs the later values do not have, the phi recovers from poison after the
+  first iteration and the affine description does not (it may be rewritten to arithmetic on the
+  poison value). Rust's `shifted_phi` (`src/llvm_analysis/recurrence/analysis.rs`,
+  `strict_poison_inputs`) declines unless the start's poison inputs are among those of the update's
+  start; tests in `tests/fixtures/recurrence_poison_lag.ll`.
