@@ -67,6 +67,9 @@ pub struct X86Policy {
     /// forwarded across (`isel::memory_disambiguate`).
     pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
     pub loop_alignment: usize,
+    /// The alignment of an innermost loop of a few instructions, so that it does not straddle a
+    /// 64-byte line; 1: as others.
+    pub small_loop_alignment: usize,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
@@ -262,10 +265,11 @@ impl X86Policy {
         // Python's `_ALIGNMENT_BY_CPU` (empty: LLVM's x86 backend has no alignment tuning) and
         // `_DEFAULT_ALIGNMENT`; nothing is aligned when optimizing for size.
         let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));
-        let (function_alignment, loop_alignment) = if optsize {
-            (1, 1)
+        let small_loop_alignment = if loop_alignment > 1 { 32 } else { 1 };
+        let (function_alignment, loop_alignment, small_loop_alignment) = if optsize {
+            (1, 1, 1)
         } else {
-            (function_alignment, loop_alignment)
+            (function_alignment, loop_alignment, small_loop_alignment)
         };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
@@ -292,6 +296,7 @@ impl X86Policy {
             function_alignment,
             disambiguation: Default::default(),
             loop_alignment,
+            small_loop_alignment,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })

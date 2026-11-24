@@ -482,7 +482,17 @@ fn preserves_join_order(
 /// even when its entry fall-through is hot; comparing only with the target hides that cost. The
 /// header of an innermost loop running `PADDED_ITERATIONS` times per fall-through or more is
 /// aligned all the same.
-fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignment: usize) {
+// An innermost loop of at most this many instructions, about four bytes each, fits in 32 bytes:
+// aligned to 32 rather than 16, it never straddles a 64-byte line (`small_loop_alignment`).
+const SMALL_LOOP_INSTRUCTIONS: usize = 8;
+
+fn align_loop_blocks(
+    cx: &mut Context,
+    placed: &[BlockId],
+    a: &Analysis,
+    alignment: usize,
+    small_loop_alignment: usize,
+) {
     for &block in placed {
         if cx.block(block).properties.alignment != 1 {
             cx.block_properties_mut(block).alignment = 1;
@@ -493,6 +503,8 @@ fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignme
     }
     let entry_frequency = a.bounded_weight(placed[0]);
     let mut aligned = Vec::new();
+    // The blocks whose padding runs at most once per function entry.
+    let mut jumped_to: HashSet<BlockId> = HashSet::new();
     for pair in placed.windows(2) {
         let (previous, block) = (pair[0], pair[1]);
         let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
@@ -526,16 +538,78 @@ fn align_loop_blocks(cx: &mut Context, placed: &[BlockId], a: &Analysis, alignme
         } else {
             limit
         };
-        if fallthrough <= limit
-            || (a.innermost(loop_id)
-                && header == block
-                && fallthrough * PADDED_ITERATIONS <= frequency)
+        if fallthrough <= limit {
+            aligned.push(block);
+            jumped_to.insert(block);
+        } else if a.innermost(loop_id)
+            && header == block
+            && fallthrough * PADDED_ITERATIONS <= frequency
         {
             aligned.push(block);
         }
     }
     for block in aligned {
         cx.block_properties_mut(block).alignment = alignment as u32;
+    }
+    if small_loop_alignment > alignment {
+        align_small_loops(cx, placed, a, &jumped_to, small_loop_alignment);
+    }
+}
+
+/// Give the first block of each small innermost loop whose blocks come in a row
+/// `small_loop_alignment`, where it is aligned and its padding runs at most once per function
+/// entry (`jumped_to`): a loop that fits in that many bytes then stays within one fetch line of
+/// twice that. A loop fallen into on every outer iteration keeps the smaller padding, which runs
+/// each time, and so does a loop that calls: the call leaves the line anyway.
+fn align_small_loops(
+    cx: &mut Context,
+    placed: &[BlockId],
+    a: &Analysis,
+    jumped_to: &HashSet<BlockId>,
+    small_loop_alignment: usize,
+) {
+    let position: HashMap<BlockId, usize> =
+        placed.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    for &block in placed {
+        if !jumped_to.contains(&block) {
+            continue;
+        }
+        let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
+            continue;
+        };
+        if a.depth(loop_id) == 0 || !a.innermost(loop_id) {
+            continue;
+        }
+        // Blocks that forwarding took out emit nothing.
+        let members: Vec<BlockId> = a.loops.loops[loop_id.0]
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                crate::graph::loops::Member::Node(b) if position.contains_key(b) => Some(*b),
+                _ => None,
+            })
+            .collect();
+        let mut indices: Vec<usize> = members.iter().map(|b| position[b]).collect();
+        indices.sort_unstable();
+        if indices[0] != position[&block]
+            || indices[indices.len() - 1] - indices[0] != indices.len() - 1
+        {
+            continue;
+        }
+        let operations = || {
+            members
+                .iter()
+                .flat_map(|&m| cx.block(m).operations().iter().copied())
+        };
+        let instructions = operations()
+            .filter(|&o| passed_state(cx, o).is_none())
+            .count();
+        let calls = operations().any(|o| {
+            opcode_of(cx, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+        });
+        if instructions <= SMALL_LOOP_INSTRUCTIONS && !calls {
+            cx.block_properties_mut(block).alignment = small_loop_alignment as u32;
+        }
     }
 }
 
@@ -1447,7 +1521,13 @@ pub fn layout_blocks(
     let mut final_order = placed.clone();
     final_order.push(exit_block);
     cx.reorder_blocks(function.body, final_order);
-    align_loop_blocks(cx, &placed, &a, policy.loop_alignment);
+    align_loop_blocks(
+        cx,
+        &placed,
+        &a,
+        policy.loop_alignment,
+        policy.small_loop_alignment,
+    );
     function.properties.insert(FunctionProperty::BlocksLayouted);
     Ok(())
 }
