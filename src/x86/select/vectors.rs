@@ -623,7 +623,7 @@ impl Selector<'_> {
         })
     }
 
-    /// A shuffle of 128 bits that keeps every lane in place, as LLVM's `lowerShuffleAsBlend()`,
+    /// A shuffle of at most 128 bits that keeps every lane in place, as LLVM's `lowerShuffleAsBlend()`,
     /// at the widest lanes its mask moves together, undefined lanes going either way: `vpblendd`
     /// of dwords and qwords with AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of
     /// others with SSE4.1, and on SSE2 the lanes of `b` under a mask and those of `a` outside it,
@@ -1148,7 +1148,7 @@ impl Selector<'_> {
                 return Ok(self.selected_or_forward(moved));
             }
         }
-        if result_bits == 128
+        if result_bits <= 128
             && mask.len() == count
             && mask
                 .iter()
@@ -1242,7 +1242,7 @@ impl Selector<'_> {
             }
         }
         let lanes = mask.len();
-        let in_place = result_bits == 128
+        let in_place = result_bits <= 128
             && lanes == count
             && mask
                 .iter()
