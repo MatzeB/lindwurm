@@ -4,7 +4,6 @@ mod llvm_debug_argument_lists;
 mod llvm_debug_expressions;
 mod llvm_debug_metadata;
 mod llvm_declaration_erasure;
-mod llvm_direct_countdown;
 mod llvm_dominance_frontiers;
 mod llvm_dominance_queries;
 mod llvm_edge_redirects;

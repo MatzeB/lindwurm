@@ -1,7 +1,6 @@
 //! Transformation passes over module-owned LLVM values and operand handles.
 mod dce;
 mod linked_congruent_ivs;
-mod linked_countdown;
 mod linked_exit_conditions;
 mod linked_exit_values;
 mod linked_gep;
@@ -16,7 +15,6 @@ mod linked_maximum_bounds;
 mod linked_phi_cleanup;
 mod linked_phi_edges;
 mod linked_recurrence;
-mod linked_scaled_address;
 mod linked_shadow_iv;
 mod linked_unreachable_uses;
 mod loop_analysis;
@@ -70,7 +68,6 @@ impl Drop for FunctionScope {
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_congruent_ivs::{CongruentIvError, CongruentIvReport, replace_congruent_ivs};
-pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};
 pub use linked_exit_conditions::{
     ExitConditionPreparation, ExitPreparationError, prepare_lsr_exit_conditions,
 };
@@ -89,7 +86,6 @@ pub use linked_maximum_bounds::{MaximumBoundRewrite, simplify_lsr_maximum_bounds
 pub use linked_phi_cleanup::remove_trivial_phis;
 pub use linked_phi_edges::prepare_lsr_phi_edges;
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
-pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_address_loop};
 pub use linked_shadow_iv::{
     ShadowInduction, ShadowInductionError, reduce_shadow_induction_in_loop,
 };

@@ -2736,61 +2736,9 @@ not no-wrap facts or termination, and must be recomputed after loop edits.
 Unreachable/irreducible cycles, multiple latches, non-dedicated preheaders and
 updates outside the latch are excluded from this simple analysis.
 
-`llvm_passes::reduce_simple_countdown(module, function)` uses that analysis to
-rewrite count-up/distance loops with a shared header/latch or a separate latch
-directly in the graph. It discovers blocks through recurrence and terminator
-links, so non-entry block layout does not affect matching. It
-changes PHI inputs, the update and comparison, redirects distance uses, and
-erases the redundant subtraction. Surviving handles, names, calls, blocks and
-branches remain intact. Existing preheaders, computations before the loop,
-effectful side paths and arbitrary exit code are preserved. Every eligible
-recurrence in the function is considered, including multiple independent
-loops; matching does not depend on total block count or the function entry.
-The pass checks each complete pattern before splitting a branching/switch
-predecessor's loop-entry edge, repairs the PHI through `split_edge`, and places
-the new unnamed preheader immediately before the header. Prepared loops reuse
-their existing preheaders. The limit is identified from the subtraction
-operand, so additional function arguments do not depend on names or positions.
-The public recurrence query continues to require a dedicated preheader; the
-countdown planner uses an internal mode to recognize the outside predecessor
-before splitting. Nonmatching loops remain unchanged; the result reports
-whether any loop was reduced. A function-wide no-op preserves the graph.
-Extra induction uses, arithmetic flags and metadata on changed instructions
-currently prevent the rewrite. Both pass boundaries verify the module. The
-`simple_countdown` example exercises this subpass and accepts an optional
-`--function NAME` selection. Differential checks can pass
-`--ignore-local-names` to `scripts/compare_x86_strength_reduce.py` to compare
-numbered values/blocks rather than the two passes' debug naming choices.
-The primary x86_strength_reduce entry point uses the native stage pipeline.
-Its report preserves unsupported/prepared-only outcomes rather than implying
-full Python formula/cost solver coverage. The historical pattern-based Rust
-passes have been removed; the general Python solver remains unported.
-
-`llvm_passes::reduce_scaled_address_loop(module, function)` follows affine
-induction def-use links to power-of-two multiplies feeding prepared scalar byte
-GEPs and memory addresses. Starts, strides, latch layout and exit predicates do
-not select the pattern. Truncation, sign/zero extension and integer bitcasts
-can connect the PHI to the actual index. Scales 2/4/8 become shifts by 1/2/3;
-constant bits are read unsigned at the index width, and the shift must fit that
-width. Memory access types and widths do not constrain byte-offset equivalence.
-
-All instruction, result and operand identities survive. GEPs, memory operations,
-updates and their properties/attachments remain intact. Multiply no-wrap facts
-are dropped as a poison refinement, using the standard metadata rewrite policy.
-Multiple address scales are planned and deduplicated before edits. Recognized
-latch equality comparisons are commuted once to match the Python convention,
-independently of address matching; other predicates stay unchanged. Calls,
-extra induction/address users, separate latches and arbitrary exit code survive.
-Scoped calls process only the selected innermost loop region, preserving nested
-regions for their own calls. Dedicated preheaders remain required by recurrence
-analysis. Function-wide execution considers all eligible recurrences; unmatched
-or unprepared scales remain unchanged and a repeat is a no-op.
-The `scaled_address_reduction` example composes GEP preparation and this subpass.
-With `--function NAME --prepare-header HEADER`, it first prepares that loop and
-constructs LCSSA, then lowers GEPs, reduces scaled addresses and cleans up only
-the returned temporary exit PHIs. The comparison driver accepts repeated
-`--rust-arg` options to forward these binary arguments. This sequence covers the
-migrated subpasses, not the complete x86 strength-reduction formula solver.
+`llvm_passes::x86_strength_reduce` is the port of Python's strength reduction
+(its driver is `src/llvm_passes/strength_reduction.rs`). The pattern-based passes that came
+before it (a count-down rewrite and a scaled-address rewrite) are gone.
 
 `llvm_passes::form_lcssa(module, header)` constructs loop-closed SSA for the
 selected reachable natural loop. It returns all added boundary/reconstruction
