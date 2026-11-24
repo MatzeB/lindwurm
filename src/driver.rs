@@ -205,6 +205,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "call-exchange-bytes",
                     "no-call-exchange",
                     "join-vote",
+                    "join-drops-slot",
                 ]
                 .contains(&name.as_str())
                 {

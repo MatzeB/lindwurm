@@ -12,7 +12,7 @@ use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
 use crate::graph::loops::{LoopId, Member};
-use crate::ir::{BlockId, ValueId};
+use crate::ir::{BlockId, EdgeId, OperandOwner, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_block, value_block, value_of_operand};
@@ -257,6 +257,19 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 state.in_memory.insert(argument);
                 env.ctx.filled_on_entry.insert(argument);
             }
+        }
+        if carried.is_none()
+            && !loop_entry
+            && !state.in_memory.contains(&argument)
+            && matches!(env.cx.value(argument).ty, Type::Class(_))
+            && join_keeps_slot(env.cx, &env.ctx, block, argument)
+        {
+            // The edges that bring the argument in its slot outweigh those that store it there,
+            // and its bits reach that slot downstream anyway: keeping the copy saves the store
+            // where it is due.
+            stack_object(env, argument);
+            state.in_memory.insert(argument);
+            env.ctx.filled_on_entry.insert(argument);
         }
         let argument_type = env.cx.value(argument).ty.clone();
         if let Type::Register(fixed) = &argument_type {
@@ -1792,4 +1805,162 @@ pub fn check_demoted_arguments(cx: &Context, ctx: &RegAllocContext) {
             "demoted block argument is still used"
         );
     }
+}
+
+/// Whether a join argument should keep the stack copy that some of its edges bring: the edges
+/// whose value is not in the slot then store it, and so do those of the joins it feeds in the
+/// same slot, and that is cheaper than the store due where its bits flow into a slot downstream
+/// (`slot_needed_after`).
+///
+/// An interpreter's dispatch join takes the operand pointer of the last round from its slot on
+/// most edges and a new one on the edge that computes it; the back edge passes it on to the
+/// header argument, demoted into the same slot. Without the copy the back edge stores it on
+/// every round, and every case that evicts it stores it again. A store on an edge out of a block
+/// that only jumps costs that jump too (Python `_join_keeps_slot`).
+fn join_keeps_slot(cx: &Context, ctx: &RegAllocContext, block: BlockId, argument: ValueId) -> bool {
+    if ctx.experiments.iter().any(|e| e == "join-drops-slot") {
+        return false;
+    }
+    let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let leader = leader_of(argument);
+    if !ctx.spill_groups.contains_key(&leader) {
+        return false;
+    }
+    let (mut filled, mut unfilled) = (0.0, 0.0);
+    let number = cx.value(argument).number;
+    for &edge in cx.block(block).incoming() {
+        let source = cx.edge(edge).source;
+        if !ctx.allocated_blocks.contains(&source) {
+            return false;
+        }
+        let incoming = origin(ctx, value_of_operand(cx, cx.edge(edge).operands()[number]));
+        if is_arbitrary(cx, incoming) {
+            continue;
+        }
+        let weight = edge_weight(cx, ctx, edge);
+        if ctx.exit_states[&source].in_memory.contains(&incoming) && leader_of(incoming) == leader {
+            filled += weight;
+        } else {
+            unfilled += store_weight(cx, edge, weight);
+        }
+    }
+    if filled == 0.0 {
+        return false;
+    }
+    let (need, downstream) = slot_needed_after(cx, ctx, block, argument, leader);
+    unfilled + downstream < need
+}
+
+/// What a store on `edge` costs, by frequency. A block with only its jump, as critical edge
+/// splitting leaves them, goes in layout while empty; a store keeps it, and it jumps unless it
+/// falls through, in place of another block.
+fn store_weight(cx: &Context, edge: EdgeId, weight: f64) -> f64 {
+    if cx.block(cx.edge(edge).source).operations().len() == 1 {
+        2.0 * weight
+    } else {
+        weight
+    }
+}
+
+/// How often the bits of `argument` are stored into its slot on the back edges of the loops
+/// around `block`: the edges that pass it, or a join argument it feeds in the same slot, to a
+/// header argument demoted into that slot. A store on an edge into a loop runs once per entry,
+/// no more often than those into the join.
+///
+/// Second, what the joins it feeds on the way cost if they keep the copy too, as they must for
+/// the back edge to find it in the slot: their edges that bring another value store it. A chain
+/// of conditional updates, one join after the other, pays that at every join for one store saved.
+fn slot_needed_after(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    leader: ValueId,
+) -> (f64, f64) {
+    let Some(flow) = ctx.flow.as_ref() else {
+        return (0.0, 0.0);
+    };
+    let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let mut demoted: HashMap<ValueId, Vec<EdgeId>> = HashMap::new();
+    for (&edge, transfers) in ctx.pending_transfers.iter() {
+        let (source, dest) = (cx.edge(edge).source, cx.edge(edge).dest);
+        let Some(&loop_id) = flow.loops.node_to_loop.get(&dest) else {
+            continue;
+        };
+        if flow.loops.loops[loop_id.0].depth == 0
+            || flow.loops.header(loop_id) != dest
+            || !ctx.loop_members[&loop_id].contains(&block)
+            || !ctx.loop_members[&loop_id].contains(&source)
+        {
+            continue;
+        }
+        for transfer in transfers {
+            if leader_of(transfer.target) == leader {
+                demoted.entry(transfer.source).or_default().push(edge);
+            }
+        }
+    }
+    if demoted.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut need = 0.0;
+    let mut chain: Vec<ValueId> = vec![argument];
+    let mut work = vec![argument];
+    while let Some(value) = work.pop() {
+        for &edge in demoted.get(&value).into_iter().flatten() {
+            need += edge_weight(cx, ctx, edge);
+        }
+        for &use_ in cx.value(value).uses() {
+            let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
+                continue;
+            };
+            let target = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
+            if !chain.contains(&target) && leader_of(target) == leader {
+                chain.push(target);
+                work.push(target);
+            }
+        }
+    }
+    if need == 0.0 {
+        return (0.0, 0.0);
+    }
+    let mut downstream = 0.0;
+    for &target in &chain {
+        if target != argument {
+            downstream += chain_join_cost(cx, ctx, target, &chain, leader);
+        }
+    }
+    (need, downstream)
+}
+
+/// What the argument `target` of a join downstream stores on its edges when it keeps the stack
+/// copy too: those that bring neither a value of the chain nor one already in the slot.
+fn chain_join_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    target: ValueId,
+    chain: &[ValueId],
+    leader: ValueId,
+) -> f64 {
+    let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let join = value_block(cx, target);
+    let number = cx.value(target).number;
+    let mut cost = 0.0;
+    for &edge in cx.block(join).incoming() {
+        let source = cx.edge(edge).source;
+        let incoming = origin(ctx, value_of_operand(cx, cx.edge(edge).operands()[number]));
+        if is_arbitrary(cx, incoming) || chain.contains(&incoming) {
+            continue;
+        }
+        if leader_of(incoming) == leader
+            && (ctx.demoted_arguments.contains(&incoming)
+                || ctx.filled_on_entry.contains(&incoming)
+                || (ctx.allocated_blocks.contains(&source)
+                    && ctx.exit_states[&source].in_memory.contains(&incoming)))
+        {
+            continue;
+        }
+        cost += store_weight(cx, edge, edge_weight(cx, ctx, edge));
+    }
+    cost
 }
