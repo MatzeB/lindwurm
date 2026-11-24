@@ -680,15 +680,49 @@ fn is_vector_zero(opcode: Opcode) -> bool {
     [V_SET0, AVX_SET0, AVX512_128_SET0, AVX512_256_SET0].contains(&opcode)
 }
 
-/// A dominating zero whose assigned register is still zero here.
+/// What a constant materialization leaves in its register: a kind and the bits, equal for
+/// instructions that leave the same contents in registers of the same view, none for anything
+/// else. MOV32r0, which late combining makes of `movl $0`, holds what that held.
+fn constant_contents(cx: &Context, operation: OperationId) -> Option<(Opcode, u64)> {
+    let opcode = opcode_of(cx, operation)?;
+    if is_vector_zero(opcode) {
+        return Some((opcode, 0));
+    }
+    if opcode == MOV32r0 {
+        return Some((MOV32ri, 0));
+    }
+    if opcode == MOV32ri {
+        return int_property(cx, operation, "src").map(|s| (MOV32ri, (s as u64) & 0xFFFF_FFFF));
+    }
+    if opcode == MOV64ri32 || opcode == MOV64ri {
+        return int_property(cx, operation, "src").map(|s| (opcode, s as u64));
+    }
+    None
+}
+
+fn same_view(cx: &Context, a: ValueId, b: ValueId) -> bool {
+    match (&cx.value(a).ty, &cx.value(b).ty) {
+        (Type::Class(a), Type::Class(b)) => a.class == b.class && a.subregister == b.subregister,
+        _ => false,
+    }
+}
+
+/// A dominating materialization of the same constant whose assigned register still holds it
+/// here.
 ///
 /// Block arguments are writes on edges, including copies implicit in the edge transfer. Stop
 /// there rather than inferring their incoming values. A unique-predecessor walk cannot cross a
 /// join or a loop's entry.
-fn previous_vector_zero(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
-    let register =
-        assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
-    let opcode = opcode_of(cx, operation);
+fn previous_constant(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
+    let contents = constant_contents(cx, operation)?;
+    let results = cx.operation(operation).results();
+    if results[1..].iter().any(|&r| !cx.value(r).uses().is_empty()) {
+        // A flags result someone reads must stay.
+        return None;
+    }
+    let result = results[0];
+    let register = assigned_register(cx, result).expect("an assigned register");
+    let vector = opcode_of(cx, operation).is_some_and(is_vector_zero);
     let mut block = block_of(cx, operation);
     let mut end = position(cx, operation);
     let mut seen: Vec<BlockId> = Vec::new();
@@ -697,10 +731,12 @@ fn previous_vector_zero(cx: &Context, operation: OperationId, entry: BlockId) ->
         seen.push(block);
         let operations = cx.block(block).operations();
         for &previous in operations[end.saturating_sub(budget)..end].iter().rev() {
-            if opcode_of(cx, previous) == opcode
-                && assigned_register(cx, cx.operation(previous).results()[0]) == Some(register)
+            if let Some(&first) = cx.operation(previous).results().first()
+                && assigned_register(cx, first) == Some(register)
+                && constant_contents(cx, previous) == Some(contents)
+                && (vector || same_view(cx, first, result))
             {
-                return Some(cx.operation(previous).results()[0]);
+                return Some(first);
             }
             if written_units(cx, previous).intersects(&register.units()) {
                 return None;
@@ -959,8 +995,8 @@ pub fn x86_late_combine(
                 continue; // A negation fold_negation() removed.
             }
             let mut operation = copy_lea(cx, original);
-            if opcode_of(cx, operation).is_some_and(is_vector_zero) {
-                if let Some(previous) = previous_vector_zero(cx, operation, entry) {
+            if constant_contents(cx, operation).is_some() {
+                if let Some(previous) = previous_constant(cx, operation, entry) {
                     let result = cx.operation(operation).results()[0];
                     cx.replace_uses_with(result, Some(previous));
                     cx.invalidate_operation(operation);
