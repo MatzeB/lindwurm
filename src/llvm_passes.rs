@@ -6,6 +6,7 @@ mod linked_exit_conditions;
 mod linked_exit_values;
 mod linked_gep;
 mod python_names;
+pub mod strength_reduction;
 pub use python_names::{snapshot_values, uniquify_new_names};
 mod linked_increment_placement;
 mod linked_lcssa;
@@ -14,7 +15,6 @@ mod linked_lsr_solution;
 mod linked_maximum_bounds;
 mod linked_phi_cleanup;
 mod linked_phi_edges;
-mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
 mod linked_shadow_iv;
@@ -88,9 +88,6 @@ pub use linked_lsr_solution::{
 pub use linked_maximum_bounds::{MaximumBoundRewrite, simplify_lsr_maximum_bounds};
 pub use linked_phi_cleanup::remove_trivial_phis;
 pub use linked_phi_edges::prepare_lsr_phi_edges;
-pub use linked_pipeline::{
-    LoopStageOutcome, LoopStageReport, LsrPipelineReport, run_lsr_pipeline, run_lsr_stages,
-};
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
 pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_address_loop};
 pub use linked_shadow_iv::{
@@ -216,11 +213,11 @@ impl std::error::Error for StrengthReduceError {
 /// Run the native pipeline, including general formula selection/application,
 /// with the module layout or the x86 default. Costs are provisional. Reports
 /// every considered innermost loop, including unsupported preparation and
-/// selection limits. See [`run_lsr_pipeline`] for stage/error boundaries.
+/// selection limits. See [`strength_reduction::strength_reduce`].
 pub fn x86_strength_reduce(
     module: &mut Module,
     function: FunctionId,
-) -> Result<LsrPipelineReport, StrengthReduceError> {
+) -> Result<bool, StrengthReduceError> {
     module
         .function(function)
         .map_err(|e| StrengthReduceError::Pipeline(e.into()))?;
@@ -233,7 +230,7 @@ pub fn x86_strength_reduce_with_layout(
     module: &mut Module,
     function: FunctionId,
     layout: &DataLayout,
-) -> Result<LsrPipelineReport, StrengthReduceError> {
+) -> Result<bool, StrengthReduceError> {
     // Python's strength reduction takes its loops from `function_loops`, irreducible cycles
     // included.
     let _loops = crate::llvm_ir::CycleLoops::enable();
@@ -241,10 +238,10 @@ pub fn x86_strength_reduce_with_layout(
     // pointer bits: leave such functions to the layout-aware MIR GEP rewrite.
     for space in [0, 256, 257, 258] {
         if layout.index_size_bits(space).is_ok_and(|bits| bits != 64) {
-            return Ok(LsrPipelineReport::default());
+            return Ok(false);
         }
     }
-    run_lsr_pipeline(
+    strength_reduction::strength_reduce(
         module,
         function,
         layout,

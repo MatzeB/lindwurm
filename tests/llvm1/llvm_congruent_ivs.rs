@@ -560,105 +560,6 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
 }
 
 #[test]
-#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
-fn the_pipeline_cleans_affected_ancestors_without_changing_nested_results() {
-    use llparse::llvm_analysis::{
-        lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
-    };
-    const SOURCE: &str = include_str!("../fixtures/lsr_enclosing_cleanup.ll");
-    for max_states in [0, 100_000] {
-        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
-        for (name, expected_headers) in [
-            ("nested", vec!["outer"]),
-            ("nested_three", vec!["parent", "outer"]),
-        ] {
-            let f = function(&m, name);
-            let report = llvm_passes::run_lsr_pipeline(
-                &mut m,
-                f,
-                llvm_passes::x86_default_data_layout(),
-                &X86StrengthReductionPolicy::default(),
-                SelectionOptions { max_states },
-            )
-            .unwrap();
-            assert_eq!(report.loops.len(), 1);
-            assert!(report.changed());
-            if max_states != 0 {
-                let headers: Vec<_> = report
-                    .enclosing_congruent_ivs
-                    .iter()
-                    .map(|(h, cleanup)| {
-                        assert!(cleanup.merged_phis > 0);
-                        m.name(m.block(*h).unwrap().value).unwrap().unwrap()
-                    })
-                    .collect();
-                assert_eq!(headers, expected_headers, "{report:?}");
-                assert!(report.enclosing_removed_instructions > 0);
-                if name == "nested" {
-                    let outer = block(&m, f, "outer");
-                    let phis = m
-                        .block(outer)
-                        .unwrap()
-                        .instructions()
-                        .iter()
-                        .filter(|&&i| {
-                            m.instruction(i).unwrap().opcode == llparse::llvm_ir::Opcode::Phi
-                        })
-                        .count();
-                    assert!(phis <= 3, "redundant parent counter: {phis}");
-                }
-            }
-        }
-        m.verify().unwrap();
-        let mut text = llparse::llvm_print::print_module(&m).unwrap();
-        text.push_str(
-            &SOURCE
-                .replace("@nested(", "@original_nested(")
-                .replace("@nested_three(", "@original_nested_three("),
-        );
-        text.push_str("\ndefine i32 @main() {\nentry:\n");
-        let mut index = 0;
-        let mut append = |name: &str, arguments: &str, expected: u64| {
-            text.push_str(&format!(" %a{index}=call i64 @{name}({arguments})\n %b{index}=call i64 @original_{name}({arguments})\n %same{index}=icmp eq i64 %a{index},%b{index}\n %expected{index}=icmp eq i64 %a{index},{expected}\n %ok{index}=and i1 %same{index},%expected{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()}else{format!("%all{}",index-1)}));
-            index += 1;
-        };
-        for n in [0u64, 1, 2, 3, 7] {
-            for k in [0u64, 1, 2, 4, 9] {
-                let expected = (0..n.max(1))
-                    .map(|i| i * i + (0..k.max(1)).map(|j| i + j).sum::<u64>())
-                    .sum();
-                append("nested", &format!("i64 {n},i64 {k}"), expected);
-            }
-        }
-        for n in [0u64, 1, 2, 3] {
-            for rows in [0u64, 1, 2, 4] {
-                for k in [0u64, 1, 2, 5] {
-                    let expected = (0..n.max(1))
-                        .map(|p| {
-                            p * p
-                                + (0..rows.max(1))
-                                    .map(|i| i * i + (0..k.max(1)).map(|j| p + i + j).sum::<u64>())
-                                    .sum::<u64>()
-                        })
-                        .sum();
-                    append(
-                        "nested_three",
-                        &format!("i64 {n},i64 {rows},i64 {k}"),
-                        expected,
-                    );
-                }
-            }
-        }
-        assert_eq!(index, 89);
-        text.push_str(&format!(
-            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
-            index - 1
-        ));
-        llvm_check(&text, true);
-    }
-}
-
-#[test]
 fn a_no_use_inner_loop_does_not_trigger_unrelated_parent_cleanup() {
     let source = "define i64 @f(i64 %n, i1 %leave) {
 entry:
@@ -681,9 +582,7 @@ exit:
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
     let before = llparse::llvm_print::print_module(&m).unwrap();
-    let report = llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
-    assert!(report.enclosing_congruent_ivs.is_empty());
-    assert_eq!(report.enclosing_removed_instructions, 0);
+    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
     assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
 }
 
@@ -788,7 +687,7 @@ fn the_pipeline_shares_a_shifted_start_with_the_original_promised_counter() {
     for budget in [100_000, 0] {
         let mut m = llvm_parse::parse_module(INPUT).unwrap();
         let f = function(&m, "compare_words");
-        llvm_passes::run_lsr_pipeline(
+        llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -893,94 +792,6 @@ fn increment_phase_sharing_rejects_stronger_promises_and_canceled_dependencies()
         assert!(!report.changed(),"{guarded}: {report:?}");
         assert_eq!(llparse::llvm_print::print_module(&m).unwrap(),before);
         llvm_check(&before,false);
-    }
-}
-
-#[test]
-#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
-fn lookahead_addresses_and_callback_traces_share_the_original_increment_phase() {
-    use llparse::llvm_analysis::{
-        lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
-    };
-    const INPUT: &str = include_str!("../fixtures/lsr_phase_lookahead.ll");
-    for max_states in [0, 100_000] {
-        let mut m = llvm_parse::parse_module(INPUT).unwrap();
-        let f = function(&m, "walk");
-        let report = llvm_passes::run_lsr_pipeline(
-            &mut m,
-            f,
-            llvm_passes::x86_default_data_layout(),
-            &X86StrengthReductionPolicy::default(),
-            SelectionOptions { max_states },
-        )
-        .unwrap();
-        let phis = m
-            .function(f)
-            .unwrap()
-            .blocks()
-            .iter()
-            .flat_map(|&b| m.block(b).unwrap().instructions())
-            .filter(|&&id| m.instruction(id).unwrap().opcode == llparse::llvm_ir::Opcode::Phi)
-            .count();
-        if max_states != 0 {
-            assert_eq!(phis, 1, "{report:?}");
-            assert!(report.loops.iter().any(|r| {
-                r.congruent_ivs
-                    .as_ref()
-                    .is_some_and(|r| r.merged_increments > 0)
-            }));
-        }
-        let declaration = "declare void @consume(i64)\n";
-        let mut text = llparse::llvm_print::print_module(&m)
-            .unwrap()
-            .replace(declaration, "");
-        text.push_str(
-            &INPUT
-                .replace(declaration, "")
-                .replace("@walk(", "@original_walk("),
-        );
-        text.push_str("@trace=global i64 0\n@call_count=global i64 0\ndefine void @consume(i64 %value){\n %count=load i64,ptr @call_count\n %count_next=add i64 %count,1\n store i64 %count_next,ptr @call_count\n %old=load i64,ptr @trace\n %scaled=mul i64 %old,131\n %new=add i64 %scaled,%value\n store i64 %new,ptr @trace\n ret void\n}\n");
-        let mut cases = Vec::new();
-        for count in [i64::MIN, -1, 0, 1, 2, 3, 7, 16, 31, 64] {
-            for stop in [0usize, 1, 2, 3, 7, 31, 63] {
-                let mut values: Vec<u64> = (0..64).map(|i| i * 17 + 3).collect();
-                values[stop] = 0;
-                let mut trace = 0u64;
-                let mut call_count = 0u64;
-                let mut result = 1;
-                if count > 1 {
-                    let mut i = 1;
-                    loop {
-                        trace = trace.wrapping_mul(131).wrapping_add(values[i]);
-                        call_count += 1;
-                        result = i + 1;
-                        if result >= count as usize || values[result] == 0 {
-                            break;
-                        }
-                        i = result;
-                    }
-                }
-                let index = cases.len();
-                let constants = values
-                    .iter()
-                    .map(|n| format!("i64 {n}"))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                text.push_str(&format!(
-                    "@table{index}=global [64 x i64] [{constants}],align 8\n"
-                ));
-                cases.push((count, result, trace, call_count));
-            }
-        }
-        text.push_str("define i32 @main(){\nentry:\n");
-        for (index, (count, expected, trace, calls)) in cases.iter().enumerate() {
-            text.push_str(&format!(" store i64 0,ptr @trace\n store i64 0,ptr @call_count\n %old{index}=call i64 @original_walk(ptr @table{index},i64 {count})\n %oldtrace{index}=load i64,ptr @trace\n %oldcount{index}=load i64,ptr @call_count\n store i64 0,ptr @trace\n store i64 0,ptr @call_count\n %new{index}=call i64 @walk(ptr @table{index},i64 {count})\n %newtrace{index}=load i64,ptr @trace\n %newcount{index}=load i64,ptr @call_count\n %counts{index}=icmp eq i64 %oldcount{index},%newcount{index}\n %count_expected{index}=icmp eq i64 %newcount{index},{calls}\n %lengths{index}=and i1 %counts{index},%count_expected{index}\n %same{index}=icmp eq i64 %old{index},%new{index}\n %expected{index}=icmp eq i64 %new{index},{expected}\n %traces{index}=icmp eq i64 %oldtrace{index},%newtrace{index}\n %trace_expected{index}=icmp eq i64 %newtrace{index},{trace}\n %returns{index}=and i1 %same{index},%expected{index}\n %calls{index}=and i1 %traces{index},%trace_expected{index}\n %events{index}=and i1 %calls{index},%lengths{index}\n %ok{index}=and i1 %returns{index},%events{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()} else {format!("%all{}",index-1)}));
-        }
-        text.push_str(&format!(
-            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
-            cases.len() - 1
-        ));
-        llvm_check(&text, true);
     }
 }
 

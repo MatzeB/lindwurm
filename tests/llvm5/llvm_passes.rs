@@ -1,10 +1,9 @@
 use llparse::llvm_ir::{
-    DataLayout, FunctionId, InstructionId, IntegerConstantFold, IntegerFlags, Module, Opcode, Type,
-    ValueId, ValueKind,
+    DataLayout, FunctionId, InstructionId, IntegerConstantFold, Module, Type, ValueId, ValueKind,
 };
 use llparse::llvm_passes::{
-    LoopStageOutcome, analyze_affine_recurrences, form_lcssa, lower_scalar_geps, run_lsr_stages,
-    simplify_loop, x86_default_data_layout,
+    analyze_affine_recurrences, form_lcssa, lower_scalar_geps, simplify_loop,
+    x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -64,13 +63,6 @@ fn normalized(mut module: Module) -> String {
     }
     stable(&module)
 }
-// These fixtures exercise the counter/address pattern subpipeline. The default
-// general driver has separate entry-point and execution coverage.
-fn reduce_patterns(module: &mut Module) -> llparse::llvm_passes::LsrPipelineReport {
-    let f = function(module);
-    let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
-    run_lsr_stages(module, f, &layout).unwrap()
-}
 fn lower(module: &mut Module) -> bool {
     let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
     let f = function(module);
@@ -81,96 +73,6 @@ fn golden(module: Module, expected: &str) {
         normalized(module),
         normalized(llvm_parse::parse(expected).unwrap())
     );
-}
-fn countdown(source: &str, expected: &str) {
-    let mut module = llvm_parse::parse(source).unwrap();
-    let report = reduce_patterns(&mut module);
-    assert!(report.changed());
-    assert!(report.loops.iter().any(|l| l.countdown_reduced));
-    assert!(!reduce_patterns(&mut module).changed());
-    golden(module, expected);
-}
-
-#[test]
-fn loop_free_first_stage_matches_python_no_change() {
-    let source = "define i32 @choose(i1 %c, i32 %x) {\nentry:\n  br i1 %c, label %yes, label %no\nyes:\n  br label %exit\nno:\n  br label %exit\nexit:\n  %r = phi i32 [%x, %yes], [0, %no]\n  ret i32 %r\n}\n";
-    let mut module = llvm_parse::parse(source).unwrap();
-    let before = stable(&module);
-    let report = reduce_patterns(&mut module);
-    assert!(!report.changed());
-    assert!(report.loops.is_empty());
-    assert_eq!(stable(&module), before);
-}
-
-#[test]
-fn reachable_loop_is_reported_instead_of_silently_skipped() {
-    let source = "define void @f() {\nentry:\n  br label %loop\nloop:\n  br label %loop\n}\n";
-    let mut module = llvm_parse::parse(source).unwrap();
-    let before = stable(&module);
-    let report = reduce_patterns(&mut module);
-    assert!(!report.changed());
-    assert_eq!(report.loops.len(), 1);
-    assert_eq!(report.loops[0].outcome, LoopStageOutcome::PreparedOnly);
-    assert_eq!(stable(&module), before);
-}
-
-#[test]
-fn unreachable_cycle_does_not_block_first_stage() {
-    let source = "define void @f() {\nentry:\n  ret void\ndead:\n  br label %dead\n}\n";
-    let mut module = llvm_parse::parse(source).unwrap();
-    let before = stable(&module);
-    let report = reduce_patterns(&mut module);
-    assert!(!report.changed());
-    assert!(report.loops.is_empty());
-    assert_eq!(stable(&module), before);
-}
-
-#[test]
-fn simple_count_up_loop_becomes_countdown() {
-    countdown(
-        include_str!("../fixtures/strength_reduce_countdown.ll"),
-        include_str!("../fixtures/python_passes/countdown.ll"),
-    );
-}
-
-#[test]
-fn two_block_count_up_loop_becomes_countdown() {
-    countdown(
-        include_str!("../fixtures/strength_reduce_two_block_countdown.ll"),
-        include_str!("../fixtures/python_passes/two_block_countdown.ll"),
-    );
-}
-
-#[test]
-fn branching_entry_countdown_splits_preheader_then_rewrites() {
-    countdown(
-        include_str!("../fixtures/strength_reduce_branching_countdown.ll"),
-        include_str!("../fixtures/python_passes/branching_countdown.ll"),
-    );
-}
-
-#[test]
-fn countdown_rewrites_each_distance_user() {
-    countdown(
-        include_str!("../fixtures/strength_reduce_two_calls.ll"),
-        include_str!("../fixtures/python_passes/two_calls.ll"),
-    );
-}
-
-#[test]
-fn countdown_supports_narrow_integer_widths() {
-    for (source, expected) in [
-        (
-            include_str!("../fixtures/strength_reduce_countdown_i16.ll"),
-            include_str!("../fixtures/python_passes/countdown_i16.ll"),
-        ),
-        (
-            include_str!("../fixtures/strength_reduce_countdown_i32.ll"),
-            include_str!("../fixtures/python_passes/countdown_i32.ll"),
-        ),
-    ] {
-        countdown(source, expected);
-    }
 }
 
 #[test]
@@ -296,27 +198,6 @@ fn zero_offset_gep_can_alias_a_global() {
 }
 
 #[test]
-fn self_loop_with_shared_exit_gets_dedicated_exit() {
-    let source = include_str!("../fixtures/strength_reduce_exit_split.ll");
-    let mut module = llvm_parse::parse(source).unwrap();
-    let body = block(&module, "body");
-    let exit = block(&module, "exit");
-    let f = function(&module);
-    let report = reduce_patterns(&mut module);
-    assert!(report.changed());
-    assert!(!reduce_patterns(&mut module).changed());
-    let info = module.loop_info(f).unwrap();
-    let natural = info.loops().iter().find(|l| l.header() == body).unwrap();
-    assert!(natural.has_dedicated_exits());
-    assert_eq!(natural.exit_blocks().len(), 1);
-    let bridge = natural.exit_blocks()[0];
-    assert_ne!(bridge, exit);
-    assert_eq!(module.successors(bridge).unwrap(), [exit]);
-    assert!(module.successors(body).unwrap().contains(&bridge));
-    stable(&module);
-}
-
-#[test]
 fn branching_entry_gets_a_dedicated_loop_preheader() {
     let source = include_str!("../fixtures/strength_reduce_preheader.ll");
     let mut module = llvm_parse::parse(source).unwrap();
@@ -401,77 +282,4 @@ fn recognizes_integer_affine_recurrences() {
         else { assert_eq!(fact.start,module.function(f).unwrap().arguments()[0]); }
         stable(&module);
     }
-}
-
-#[test]
-fn scaled_store_address_uses_a_shift() {
-    let source = include_str!("../fixtures/strength_reduce_scaled_address.ll");
-    let mut module = llvm_parse::parse(source).unwrap();
-    let report = reduce_patterns(&mut module);
-    assert!(report.loops.iter().any(|l| l.scaled_address_reduced));
-    let instructions: Vec<_> = module
-        .function(function(&module))
-        .unwrap()
-        .blocks()
-        .iter()
-        .flat_map(|&b| module.block(b).unwrap().instructions())
-        .copied()
-        .collect();
-    let shifts: Vec<_> = instructions
-        .iter()
-        .copied()
-        .filter(|&i| module.instruction(i).unwrap().opcode == Opcode::Shl)
-        .collect();
-    assert_eq!(shifts.len(), 1);
-    let shift = module.instruction(shifts[0]).unwrap();
-    assert_eq!(
-        module.operand(shift.operands()[0]).unwrap().value,
-        Some(value(&module, "i"))
-    );
-    let amount = module.operand(shift.operands()[1]).unwrap().value.unwrap();
-    assert!(
-        matches!(module.fold_integer_constant(amount).unwrap(),IntegerConstantFold::Value(n) if n.to_bigint()==2.into())
-    );
-    stable(&module);
-}
-
-#[test]
-fn scaled_load_address_uses_a_shift_without_add_flags() {
-    let source = include_str!("../fixtures/strength_reduce_scaled_address.ll")
-        .replace("store i32 0, ptr %a", "%x = load i32, ptr %a")
-        .replace("add nuw nsw", "add");
-    let mut module = llvm_parse::parse(&source).unwrap();
-    let report = reduce_patterns(&mut module);
-    assert!(report.loops.iter().any(|l| l.scaled_address_reduced));
-    let instructions: Vec<_> = module
-        .function(function(&module))
-        .unwrap()
-        .blocks()
-        .iter()
-        .flat_map(|&b| module.block(b).unwrap().instructions())
-        .copied()
-        .collect();
-    let shifts: Vec<_> = instructions
-        .iter()
-        .copied()
-        .filter(|&i| module.instruction(i).unwrap().opcode == Opcode::Shl)
-        .collect();
-    assert_eq!(shifts.len(), 1);
-    let shift = module.instruction(shifts[0]).unwrap();
-    assert_eq!(
-        module.operand(shift.operands()[0]).unwrap().value,
-        Some(value(&module, "i"))
-    );
-    let amount = module.operand(shift.operands()[1]).unwrap().value.unwrap();
-    assert!(
-        matches!(module.fold_integer_constant(amount).unwrap(),IntegerConstantFold::Value(n) if n.to_bigint()==2.into())
-    );
-    assert_eq!(
-        module
-            .instruction(instruction(&module, "i.next"))
-            .unwrap()
-            .integer_flags(),
-        Some(IntegerFlags::default())
-    );
-    stable(&module);
 }

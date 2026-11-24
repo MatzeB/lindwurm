@@ -1,0 +1,193 @@
+//! Loop strength reduction, in the shape of Python's `llvm_transform/strength_reduction.py`:
+//! [`strength_reduce`] takes the innermost loops of a function one by one, [`prepare`] gives a
+//! loop LoopSimplify form, LCSSA phis and its analysis, [`Instance::plan`] decides and
+//! [`Instance::implement`] carries the decision out.
+//!
+//! The steps are still those of the staged implementation (`linked_*`); they move into the
+//! instance one by one. Where Python's `plan()` ends and `implement()` begins the stages do not
+//! divide yet: choosing the formulas and rewriting the fixups is one step, done by
+//! `implement`, and a loop without a solution is left there as Python leaves one without a
+//! plan.
+use std::collections::HashSet;
+
+use super::linked_lsr_solution::materialize_lsr_solution_in_loop;
+use super::{
+    CongruentIvReport, ExitConditionPreparation, ExitValueReport, SolutionOutcome,
+    StrengthReduceError, form_direct_lcssa, lower_scalar_geps, place_lsr_increments,
+    prepare_lsr_exit_conditions, reduce_shadow_induction_in_loop, remove_trivial_phis,
+    replace_congruent_ivs, rewrite_lsr_exit_values, simplify_loop,
+};
+use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
+use crate::llvm_ir::{BlockId, DataLayout, FunctionId, InstructionId, IrError, Module};
+
+/// Python's `_Instance`: the strength reduction of one loop.
+pub struct Instance<'a, P> {
+    header: BlockId,
+    function: FunctionId,
+    layout: &'a DataLayout,
+    policy: &'a P,
+    options: SelectionOptions,
+    /// The LCSSA phis made for the loop, removed again where they stayed trivial.
+    lcssa_phis: Vec<InstructionId>,
+    /// The loop's recurrence analysis lives as long as the instance (Python's `manager`).
+    _analysis: super::loop_analysis::Scope,
+}
+
+/// What `plan` decided before the formulas are chosen.
+pub struct Plan {
+    exit: ExitConditionPreparation,
+}
+
+/// LoopSimplify form, LCSSA phis and the analyses for the loop of `header` (Python's
+/// `_prepare`); none where the loop cannot be given that form.
+pub fn prepare<'a, P: StrengthReductionPolicy>(
+    module: &mut Module,
+    header: BlockId,
+    layout: &'a DataLayout,
+    policy: &'a P,
+    options: SelectionOptions,
+) -> Result<Option<Instance<'a, P>>, StrengthReduceError> {
+    let function = module.block(header)?.parent;
+    if simplify_loop(module, header)?.is_none() {
+        return Ok(None);
+    }
+    // Later names are built from these (`{source}.{target}_crit_edge`).
+    super::python_names::name_new_values(module)?;
+    let Some(lcssa_phis) = form_direct_lcssa(module, header)? else {
+        return Ok(None);
+    };
+    super::python_names::name_new_values(module)?;
+    Ok(Some(Instance {
+        header,
+        function,
+        layout,
+        policy,
+        options,
+        lcssa_phis,
+        _analysis: super::loop_analysis::Scope::enter(),
+    }))
+}
+
+impl<P: StrengthReductionPolicy> Instance<'_, P> {
+    /// Python's `plan()` up to the choice of formulas: none for a loop with too many counter
+    /// uses, which is left as it is; otherwise the shadow induction variable and the exit test
+    /// are settled.
+    pub fn plan(&mut self, module: &mut Module) -> Result<Option<Plan>, StrengthReduceError> {
+        // Python's `plan` gives up on a loop with too many counter uses before it changes
+        // anything, the shadow induction variable and the exit test included.
+        if super::linked_unreachable_uses::reachable_counter_use_count(
+            module,
+            self.header,
+            self.layout,
+        )
+        .map_err(crate::llvm_passes::LsrSolutionError::from)?
+            > super::linked_unreachable_uses::MAX_IV_USERS
+        {
+            return Ok(None);
+        }
+        reduce_shadow_induction_in_loop(module, self.header, self.layout, self.policy)?;
+        super::python_names::name_new_values(module)?;
+        let exit = prepare_lsr_exit_conditions(module, self.header, self.layout, self.policy)?;
+        super::python_names::name_new_values(module)?;
+        Ok(Some(Plan { exit }))
+    }
+
+    /// Choose the formulas and carry them out (the rest of Python's `plan()` and its
+    /// `implement()`): rewrite the fixups and chains, then the cleanup of the loop.
+    pub fn implement(self, module: &mut Module, plan: Plan) -> Result<(), StrengthReduceError> {
+        let formula = materialize_lsr_solution_in_loop(
+            module,
+            self.header,
+            self.layout,
+            self.policy,
+            self.options,
+            Some(&plan.exit),
+        )?;
+        super::python_names::name_new_values(module)?;
+        // Python implements a plan or nothing: without a solution the congruent phis and the
+        // exit values stay as they are.
+        let mut changed =
+            formula.outcome == SolutionOutcome::Applied || formula.poisoned_unreachable_slots != 0;
+        if formula.outcome == SolutionOutcome::Applied {
+            let congruent = replace_congruent_ivs(module, self.header, self.layout)?;
+            super::python_names::name_new_values(module)?;
+            let exit_values = rewrite_lsr_exit_values(module, self.header, self.layout)?;
+            changed |=
+                CongruentIvReport::changed(&congruent) || ExitValueReport::changed(&exit_values);
+        }
+        super::python_names::name_new_values(module)?;
+        remove_trivial_phis(module, &self.lcssa_phis)?;
+        if changed {
+            super::dce::eliminate_dead_lsr_code(module, self.function)?;
+            if !formula.joined_increments.is_empty() {
+                super::linked_congruent_ivs::sink_joined_increments(
+                    module,
+                    &formula.joined_increments,
+                )?;
+            }
+        }
+        // Retired arithmetic users must be gone before they can stop blocking motion: the
+        // surviving updates are placed only after the cleanup above.
+        if let Some(position) = plan.exit.increment_position() {
+            place_lsr_increments(module, self.header, position)?;
+        }
+        Ok(())
+    }
+
+    /// What Python does for a loop without a plan: the LCSSA phis that stayed trivial go.
+    pub fn abandon(self, module: &mut Module) -> Result<(), StrengthReduceError> {
+        super::python_names::name_new_values(module)?;
+        remove_trivial_phis(module, &self.lcssa_phis)?;
+        Ok(())
+    }
+}
+
+/// The headers of the innermost loops of `function`, in the order of its loops.
+fn innermost_headers(module: &Module, function: FunctionId) -> Result<Vec<BlockId>, IrError> {
+    let info = module.loop_info(function)?;
+    let parents: HashSet<_> = info.loops().iter().filter_map(|l| l.parent()).collect();
+    Ok(info
+        .loops()
+        .iter()
+        .filter(|l| !parents.contains(&l.header()))
+        .map(|l| l.header())
+        .collect())
+}
+
+/// Strength-reduce the innermost loops of `function` (Python's `strength_reduce`); whether a
+/// loop was prepared or the GEPs were lowered.
+pub fn strength_reduce(
+    module: &mut Module,
+    function: FunctionId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    options: SelectionOptions,
+) -> Result<bool, StrengthReduceError> {
+    // The steps change only `function`; the driver verifies the whole module after the stage.
+    let _scope = crate::llvm_passes::FunctionScope::new(function);
+    module.function(function)?;
+    crate::llvm_passes::verify_between_passes(module)?;
+    let _original = super::lsr_expand::OriginalBlocks::mark(module, function)?;
+    // The loops of Python's `function_loops`: an irreducible cycle is one too.
+    let _loops = crate::llvm_ir::CycleLoops::enable();
+    let headers = innermost_headers(module, function)?;
+    if headers.is_empty() {
+        // A function without loops needs no preparation, not even of its GEPs.
+        return Ok(false);
+    }
+    let mut changed = lower_scalar_geps(module, function, layout)?;
+    // Python makes its `Namer` after the GEPs are lowered.
+    let _naming = super::python_names::Naming::start(module, function)?;
+    for header in headers {
+        let Some(mut instance) = prepare(module, header, layout, policy, options)? else {
+            continue;
+        };
+        changed = true;
+        match instance.plan(module)? {
+            Some(plan) => instance.implement(module, plan)?,
+            None => instance.abandon(module)?,
+        }
+    }
+    crate::llvm_passes::verify_between_passes(module)?;
+    Ok(changed)
+}

@@ -454,13 +454,7 @@ fn default_pipeline_eliminates_the_unused_counter_after_lcssa_and_formula_applic
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
     let j = instruction(&m, f, "j");
-    let report = llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
-    assert!(
-        report
-            .loops
-            .iter()
-            .any(|loop_| loop_.exit_values.as_ref().is_some_and(|r| r.changed()))
-    );
+    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
     assert!(m.instruction(j).is_err());
     let mut text = llvm_print::print_module(&m).unwrap();
     text.push_str(&source.replace("@f(", "@original_f("));

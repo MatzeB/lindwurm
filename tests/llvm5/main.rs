@@ -3,7 +3,6 @@ mod llvm_named_metadata;
 mod llvm_names;
 mod llvm_native_constant_print;
 mod llvm_native_entrypoints;
-mod llvm_native_pipeline;
 mod llvm_noalias_declarations;
 mod llvm_noalias_dominance;
 mod llvm_normal_predecessors;

@@ -327,9 +327,7 @@ fn nonzero_start_and_nonunit_step_with_escaped_values_match_python() {
     let f = function(&module);
     let report = llparse::llvm_passes::x86_strength_reduce(&mut module, f).unwrap();
     // The general formula solution makes the address counter, as in Python.
-    assert!(report.changed());
-    assert_eq!(report.loops[0].temporary_phis, 1);
-    assert_eq!(report.loops[0].removed_phis, 1);
+    assert!(report);
     let text = llvm_print::print_module(&module).unwrap();
     module.verify().unwrap();
     let expected =

@@ -747,7 +747,7 @@ fn delayed_phis_do_not_keep_an_extra_source_counter_cycle_alive() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "delayed");
-        llvm_passes::run_lsr_pipeline(
+        llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -822,7 +822,7 @@ fn inner_reduction_expands_an_enclosing_counter_with_a_conditional_entry() {
                     .is_none()
             );
             let blocks = m.function(f).unwrap().blocks().to_vec();
-            llvm_passes::run_lsr_pipeline(
+            llvm_passes::strength_reduction::strength_reduce(
                 &mut m,
                 f,
                 llvm_passes::x86_default_data_layout(),
@@ -861,7 +861,7 @@ fn adjacent_inner_products_share_one_emitted_enclosing_counter() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "nested");
-        llvm_passes::run_lsr_pipeline(
+        llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -915,7 +915,7 @@ fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "scaled_store");
-        let report = llvm_passes::run_lsr_pipeline(
+        let report = llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -1009,7 +1009,7 @@ fn a_private_phase_change_does_not_duplicate_an_existing_cheap_counter() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let f = function(&m, "tail");
-        llvm_passes::run_lsr_pipeline(
+        llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -1174,7 +1174,7 @@ exit:
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let f = function(&m, "scan");
-        llvm_passes::run_lsr_pipeline(
+        llvm_passes::strength_reduction::strength_reduce(
             &mut m,
             f,
             llvm_passes::x86_default_data_layout(),
@@ -1227,7 +1227,7 @@ fn a_guarded_stable_outer_counter_does_not_need_a_second_offset_counter() {
             let f = function(&m, "nested");
             let depth = value(&m, f, "depth");
             let next_depth = instruction(&m, value(&m, f, "next_depth"));
-            llvm_passes::run_lsr_pipeline(
+            llvm_passes::strength_reduction::strength_reduce(
                 &mut m,
                 f,
                 llvm_passes::x86_default_data_layout(),

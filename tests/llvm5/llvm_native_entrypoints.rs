@@ -1,8 +1,7 @@
-use llparse::llvm_ir::{DataLayout, FunctionId, IrError, Module, Type};
+use llparse::llvm_ir::{FunctionId, IrError, Module};
 use llparse::llvm_passes::{
-    GepPreparationError, LoopStageOutcome, StrengthReduceError, prepare_scalar_geps_with_layout,
-    run_lsr_pipeline, x86_default_data_layout, x86_strength_reduce,
-    x86_strength_reduce_with_layout,
+    GepPreparationError, StrengthReduceError, prepare_scalar_geps_with_layout,
+    x86_default_data_layout, x86_strength_reduce, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -17,86 +16,6 @@ fn stable(module: &Module) -> String {
         text
     );
     text
-}
-
-#[test]
-fn primary_strength_reduction_accepts_only_native_handles_and_reports_reductions() {
-    let mut module =
-        llvm_parse::parse(include_str!("../fixtures/strength_reduce_countdown.ll")).unwrap();
-    let f = function(&module);
-    let blocks = module.function(f).unwrap().blocks().to_vec();
-    let arguments = module.function(f).unwrap().arguments().to_vec();
-    let result = x86_strength_reduce(&mut module, f).unwrap();
-    assert!(result.changed());
-    assert_eq!(result.loops.len(), 1);
-    assert_eq!(result.loops[0].outcome, LoopStageOutcome::Reduced);
-    assert!(result.loops[0].formula_solution.is_some());
-    assert_eq!(module.function(f).unwrap().blocks(), blocks);
-    assert_eq!(module.function(f).unwrap().arguments(), arguments);
-    let output = stable(&module);
-    assert!(!x86_strength_reduce(&mut module, f).unwrap().changed());
-    assert_eq!(stable(&module), output);
-}
-
-#[test]
-fn default_driver_respects_explicit_module_layout_and_matches_explicit_pipeline() {
-    for prefix in ["", "target datalayout = \"e-p:32:32\"\n"] {
-        let source = format!(
-            "{prefix}{}",
-            include_str!("../fixtures/strength_reduce_scaled_address.ll")
-        );
-        let mut implicit = llvm_parse::parse(&source).unwrap();
-        let f = function(&implicit);
-        let layout = DataLayout::for_module_with_default(&implicit, x86_default_data_layout());
-        let mut explicit = llvm_parse::parse(&source).unwrap();
-        let ef = function(&explicit);
-        let expected = run_lsr_pipeline(
-            &mut explicit,
-            ef,
-            &layout,
-            &llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
-            llparse::llvm_analysis::lsr_selection::SelectionOptions::default(),
-        )
-        .unwrap();
-        let before = stable(&implicit);
-        let result = x86_strength_reduce(&mut implicit, f).unwrap();
-        if prefix.is_empty() {
-            assert_eq!(result.changed(), expected.changed());
-            assert_eq!(stable(&implicit), stable(&explicit));
-        } else {
-            // As in Python, the primary driver leaves narrow-index layouts
-            // for the layout-aware MIR GEP rewrite.
-            assert!(!result.changed());
-            assert_eq!(stable(&implicit), before);
-        }
-        if !prefix.is_empty() {
-            let mut checked = 0;
-            for &block in explicit.function(ef).unwrap().blocks() {
-                for &id in explicit.block(block).unwrap().instructions() {
-                    if let Some(gep) = explicit.instruction(id).unwrap().gep_operands() {
-                        for &slot in gep.indices {
-                            let value = explicit.operand(slot).unwrap().value.unwrap();
-                            assert_eq!(explicit.value(value).unwrap().ty, Type::Integer(32));
-                            checked += 1;
-                        }
-                    }
-                }
-            }
-            assert!(checked > 0);
-        }
-    }
-}
-
-#[test]
-fn prepared_only_loops_are_visible_in_the_primary_api_report() {
-    let source = "define void @f() {\nentry:\n br label %loop\nloop:\n br label %loop\n}\n";
-    let mut module = llvm_parse::parse(source).unwrap();
-    let f = function(&module);
-    let before = stable(&module);
-    let result = x86_strength_reduce(&mut module, f).unwrap();
-    assert!(!result.changed());
-    assert_eq!(result.loops[0].outcome, LoopStageOutcome::PreparedOnly);
-    assert_eq!(stable(&module), before);
 }
 
 #[test]

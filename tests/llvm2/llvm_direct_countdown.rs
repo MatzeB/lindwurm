@@ -111,7 +111,7 @@ fn branching_entry_without_a_distance_matches_python_and_preserves_body_handles(
     let f = function(&module);
     let report = x86_strength_reduce(&mut module, f).unwrap();
     // The general formula solution makes the countdown, as in Python.
-    assert!(report.changed());
+    assert!(report);
 }
 
 // A small graph interpreter, independent of recurrence analysis or rewrite
