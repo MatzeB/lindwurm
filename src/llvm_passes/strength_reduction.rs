@@ -4,13 +4,10 @@
 //! [`Instance::implement`] carries the decision out.
 //!
 //! The steps are still those of the staged implementation (`linked_*`); they move into the
-//! instance one by one. Where Python's `plan()` ends and `implement()` begins the stages do not
-//! divide yet: choosing the formulas and rewriting the fixups is one step, done by
-//! `implement`, and a loop without a solution is left there as Python leaves one without a
-//! plan.
+//! instance one by one. A loop for which no formulas are found has a plan here, where Python
+//! has none: `implement` then only cleans up, as Python does for a loop without a plan.
 use std::collections::HashSet;
 
-use super::linked_lsr_solution::materialize_lsr_solution_in_loop;
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,
     form_direct_lcssa, lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
@@ -34,16 +31,15 @@ pub struct Instance<'a, P> {
     _analysis: super::loop_analysis::Scope,
 }
 
-/// What `plan` decided before the formulas are chosen.
+/// What `plan` decided.
 pub struct Plan {
     exit: ExitConditionPreparation,
-    /// The counter uses as first collected, each a user and its operand: the order Python
-    /// keeps them in through the rest of the plan.
-    use_order: Vec<(InstructionId, ValueId)>,
     /// What nothing read before the plan changed anything. Python deletes the values its
     /// rewrite made dead (`_delete_dead` of its `dead` list, `_delete_dead_phis` of the
     /// header) and no others: code that was dead already stays.
     unused: Vec<InstructionId>,
+    /// The formula chosen for each use, and the chains.
+    solution: super::linked_lsr_solution::Solution,
 }
 
 /// LoopSimplify form, LCSSA phis and the analyses for the loop of `header` (Python's
@@ -77,9 +73,9 @@ pub fn prepare<'a, P: StrengthReductionPolicy>(
 }
 
 impl<P: StrengthReductionPolicy> Instance<'_, P> {
-    /// Python's `plan()` up to the choice of formulas: none for a loop with too many counter
-    /// uses, which is left as it is; otherwise the shadow induction variable and the exit test
-    /// are settled.
+    /// Python's `plan()`: none for a loop with too many counter uses, which is left as it is;
+    /// otherwise the shadow induction variable and the exit test are settled, the uses
+    /// collected and a formula chosen for each.
     pub fn plan(&mut self, module: &mut Module) -> Result<Option<Plan>, StrengthReduceError> {
         // Python's `plan` gives up on a loop with too many counter uses before it changes
         // anything, the shadow induction variable and the exit test included.
@@ -93,7 +89,9 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         {
             return Ok(None);
         }
-        let use_order = {
+        // The counter uses as first collected, each a user and its operand: the order Python
+        // keeps them in through the rest of the plan.
+        let use_order: Vec<(InstructionId, ValueId)> = {
             let mut analysis = super::loop_analysis::open(module, self.function, self.layout)
                 .map_err(crate::llvm_passes::LsrSolutionError::from)?;
             crate::llvm_analysis::iv_users::collect_counter_uses(&mut analysis, self.header)
@@ -121,24 +119,32 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         super::python_names::name_new_values(module)?;
         let exit = prepare_lsr_exit_conditions(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
-        Ok(Some(Plan {
-            exit,
-            use_order,
-            unused,
-        }))
-    }
-
-    /// Choose the formulas and carry them out (the rest of Python's `plan()` and its
-    /// `implement()`): rewrite the fixups and chains, then the cleanup of the loop.
-    pub fn implement(self, module: &mut Module, plan: Plan) -> Result<(), StrengthReduceError> {
-        let formula = materialize_lsr_solution_in_loop(
+        let solution = super::linked_lsr_solution::plan_lsr_solution(
             module,
             self.header,
             self.layout,
             self.policy,
             self.options,
+            Some(&exit),
+            &use_order,
+        )?;
+        Ok(Some(Plan {
+            exit,
+            unused,
+            solution,
+        }))
+    }
+
+    /// Python's `implement()`: rewrite the fixups and chains with the chosen formulas, then
+    /// the cleanup of the loop.
+    pub fn implement(self, module: &mut Module, plan: Plan) -> Result<(), StrengthReduceError> {
+        let formula = super::linked_lsr_solution::implement_lsr_solution(
+            module,
+            self.header,
+            self.layout,
+            self.policy,
             Some(&plan.exit),
-            &plan.use_order,
+            plan.solution,
         )?;
         super::python_names::name_new_values(module)?;
         // Python's order from here: what the rewrite left unused goes, the joined increments

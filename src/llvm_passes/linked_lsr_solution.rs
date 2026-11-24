@@ -118,9 +118,40 @@ pub fn apply_lsr_solution_in_loop(
     Ok(report)
 }
 
-/// Materialize without DCE so the pipeline can first dispose of its temporary
-/// LCSSA handles. Application itself never deletes existing instructions.
+/// The plan and its rewrite in one step, for the standalone entry point.
 pub(super) fn materialize_lsr_solution_in_loop(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    options: SelectionOptions,
+    exit: Option<&super::ExitConditionPreparation>,
+    use_order: &[(InstructionId, ValueId)],
+) -> Result<LsrSolutionReport, LsrSolutionError> {
+    let solution = plan_lsr_solution(module, header, layout, policy, options, exit, use_order)?;
+    implement_lsr_solution(module, header, layout, policy, exit, solution)
+}
+
+/// What the plan of a loop decided (the second half of Python's `plan()`): the formula of
+/// each use and the chains, or that there is nothing to rewrite.
+pub(super) struct Solution {
+    report: LsrSolutionReport,
+    /// The debug dump of the plan, printed when the loop is rewritten.
+    dump: String,
+    rewrite: Option<Rewrite>,
+}
+struct Rewrite {
+    selected: Vec<(
+        crate::llvm_analysis::lsr_fixups::FixupGroup,
+        crate::llvm_analysis::lsr_formula::Formula,
+    )>,
+    /// The operand slots the chains rewrite.
+    reserved: Vec<crate::llvm_ir::OperandId>,
+    chains: Option<ChainExpansionPlan>,
+}
+/// Collect the uses, generate the formulas and choose among them. The unreachable counter
+/// uses are replaced with poison first; nothing else changes.
+pub(super) fn plan_lsr_solution(
     module: &mut Module,
     header: BlockId,
     layout: &DataLayout,
@@ -130,7 +161,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
     // The counter uses in the order Python has them: as collected before the exit test was
     // settled, each a user and its operand. Empty for the order of a collection made now.
     use_order: &[(InstructionId, ValueId)],
-) -> Result<LsrSolutionReport, LsrSolutionError> {
+) -> Result<Solution, LsrSolutionError> {
     let poisoned_unreachable_slots =
         super::poison_unreachable_counter_uses(module, header, layout)?;
     let mut context = PlanningContext {
@@ -139,15 +170,15 @@ pub(super) fn materialize_lsr_solution_in_loop(
     };
     let mut declined_chains = 0;
     loop {
-        match select_and_materialize(module, header, layout, policy, options, exit, &context)? {
-            Materialization::WithoutChains(count) => {
+        match select(module, header, layout, policy, options, exit, &context)? {
+            Selected::WithoutChains(count) => {
                 context.allow_chains = false;
                 declined_chains += count;
             }
-            Materialization::Done(mut report) => {
-                report.declined_chains = declined_chains;
-                report.poisoned_unreachable_slots = poisoned_unreachable_slots;
-                return Ok(report);
+            Selected::Done(mut solution) => {
+                solution.report.declined_chains = declined_chains;
+                solution.report.poisoned_unreachable_slots = poisoned_unreachable_slots;
+                return Ok(solution);
             }
         }
     }
@@ -160,20 +191,20 @@ struct PlanningContext {
     use_order: Vec<(InstructionId, ValueId)>,
 }
 
-enum Materialization {
+enum Selected {
     WithoutChains(usize),
-    Done(LsrSolutionReport),
+    Done(Solution),
 }
 
-fn select_and_materialize(
-    module: &mut Module,
+fn select(
+    module: &Module,
     header: BlockId,
     layout: &DataLayout,
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
     context: &PlanningContext,
-) -> Result<Materialization, LsrSolutionError> {
+) -> Result<Selected, LsrSolutionError> {
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = super::loop_analysis::open(module, function, layout)?;
@@ -232,7 +263,7 @@ fn select_and_materialize(
             // A symbolic increment across widths has no proven extension yet.
             // Retain the ordinary solution instead of suppressing its fixups.
             Err(ChainExpansionError::InvalidChain) => {
-                return Ok(Materialization::WithoutChains(chain_count));
+                return Ok(Selected::WithoutChains(chain_count));
             }
             Err(error) => return Err(error.into()),
         },
@@ -271,8 +302,7 @@ fn select_and_materialize(
     }
     candidates.generate_all(&mut analysis, policy)?;
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
-        print!("{dump}");
-        return Ok(Materialization::Done(LsrSolutionReport {
+        let report = LsrSolutionReport {
             outcome: SolutionOutcome::NoSolution,
             selection_status: SelectionStatus::Complete,
             examined: None,
@@ -286,9 +316,14 @@ fn select_and_materialize(
             removed_instructions: 0,
             prepared_edges: vec![],
             joined_increments: vec![],
+        };
+        return Ok(Selected::Done(Solution {
+            report,
+            dump,
+            rewrite: None,
         }));
     };
-    let mut report = LsrSolutionReport {
+    let report = LsrSolutionReport {
         outcome: if selection.selected().is_empty() && chain_count == 0 {
             SolutionOutcome::NoUses
         } else {
@@ -308,8 +343,11 @@ fn select_and_materialize(
         joined_increments: vec![],
     };
     if selection.selected().is_empty() && chain_count == 0 {
-        print!("{dump}");
-        return Ok(Materialization::Done(report));
+        return Ok(Selected::Done(Solution {
+            report,
+            dump,
+            rewrite: None,
+        }));
     }
     if super::lsr_debug::enabled() && !selection.selected().is_empty() {
         let name = module
@@ -326,10 +364,44 @@ fn select_and_materialize(
             selection.selected(),
         );
     }
-    // The plan stands: what follows is Python's rewrite. A phi fixup whose value comes over a
-    // critical edge has that edge split (`_rewrite_phi`, `_split_edge`); the analysis is put
-    // down while the blocks change and taken up again, as Python's manager lives on.
-    let mut selected = selection.selected().to_vec();
+    Ok(Selected::Done(Solution {
+        report,
+        dump,
+        rewrite: Some(Rewrite {
+            selected: selection.selected().to_vec(),
+            reserved,
+            chains: chain_plan,
+        }),
+    }))
+}
+
+/// Python's rewrite of the fixups and chains (the first half of `implement()`): expand each
+/// fixup's formula and set its operands, then the chains.
+pub(super) fn implement_lsr_solution(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    exit: Option<&super::ExitConditionPreparation>,
+    solution: Solution,
+) -> Result<LsrSolutionReport, LsrSolutionError> {
+    let Solution {
+        mut report,
+        dump,
+        rewrite,
+    } = solution;
+    let Some(Rewrite {
+        mut selected,
+        reserved,
+        chains: chain_plan,
+    }) = rewrite
+    else {
+        print!("{dump}");
+        return Ok(report);
+    };
+    let function = module.block(header)?.parent;
+    // A phi fixup whose value comes over a critical edge has that edge split
+    // (`_rewrite_phi`, `_split_edge`).
     let mut slots: Vec<_> = selected
         .iter()
         .flat_map(|(group, _)| {
@@ -342,7 +414,6 @@ fn select_and_materialize(
     slots.extend(reserved);
     let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;
     if !pending.is_empty() {
-        drop(analysis);
         report.prepared_edges = super::prepare_lsr_phi_edges(module, function, &pending)?;
         // A merge of parallel edges makes the entries of the target's phis anew: a fixup of
         // a phi finds its entries again by the value they hold.
@@ -362,8 +433,8 @@ fn select_and_materialize(
                 fixup.slots = found;
             }
         }
-        analysis = super::loop_analysis::open(module, function, layout)?;
     }
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let plan = if let Some(position) = exit.and_then(|e| e.increment_position()) {
         ApplicationPlan::prepare_with_increment_position(
             &mut analysis,
@@ -391,5 +462,5 @@ fn select_and_materialize(
     // all use the one manager of the loop.
     drop(inputs);
     super::linked_congruent_ivs::share_chain_tails(module, header, layout, &applied.chain_tails)?;
-    Ok(Materialization::Done(report))
+    Ok(report)
 }
