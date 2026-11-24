@@ -514,6 +514,64 @@ impl Selector<'_> {
         None
     }
 
+    /// The encoding of a floating-point constant, or of a whole load of a constant-pool entry,
+    /// which scalar legalization made of a nonzero one (Python `_known_float_bits`).
+    fn known_float_bits(&self, value: ValueId) -> Option<u128> {
+        let ty = matchers::value_type(self.cx, value);
+        if let Some(text) = matchers::float_constant(self.cx, value) {
+            return crate::llvm_text::floating::parse_value_literal(&ty.to_llvm()?, text);
+        }
+        if !matchers::matches(self.cx, value, &[GenericOp::Load]) {
+            return None;
+        }
+        let load = matchers::defining_op(self.cx, value)?;
+        match matchers::generic(self.cx, load) {
+            crate::mir::GenericProps::Load(access)
+                if !access.volatile && access.ordering.is_none() => {}
+            _ => return None,
+        }
+        let name = matchers::global_symbol(self.cx, matchers::data_inputs(self.cx, load)[0])?;
+        if !name.starts_with(&format!("const.{}.", self.source.name)) {
+            return None;
+        }
+        let type_text = match ty {
+            LlvmType::Float => "float",
+            LlvmType::Double => "double",
+            _ => return None,
+        };
+        let pool = self.source.constant_pool.as_deref()?;
+        let prefix = format!("@{name} = ");
+        let line = pool
+            .lines()
+            .find_map(|line| line.trim_start().strip_prefix(&prefix))?;
+        let rest = line
+            .split_whitespace()
+            .skip_while(|word| *word != "constant")
+            .skip(1)
+            .collect::<Vec<_>>();
+        if rest.first() != Some(&type_text) {
+            return None;
+        }
+        let literal = rest.get(1)?.trim_end_matches(',');
+        crate::llvm_text::floating::parse_value_literal(&ty.to_llvm()?, literal)
+    }
+
+    /// The bits of a float in a general register: an immediate for a known constant, which needs
+    /// no memory and which allocation rematerializes where a register moved from XMM would be
+    /// spilled; else the move `opcode` (Python `_float_in_gpr`).
+    fn float_in_gpr(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: crate::x86::instructions::Opcode,
+        value: ValueId,
+        bits: u32,
+    ) -> Result<ValueId> {
+        if let Some(known) = self.known_float_bits(value) {
+            return self.int_constant(&num_bigint::BigInt::from(known), bits);
+        }
+        self.register_move(block, opcode, value)
+    }
+
     /// The plain load that `value` is, or a freeze of, read only there (Python `_half_load`).
     fn half_load(&self, value: ValueId) -> Option<OperationId> {
         let mut value = value;
@@ -1456,8 +1514,9 @@ impl Selector<'_> {
             } else {
                 MOVPQIto64rr
             };
-            false_bits = Some(self.register_move(block, to_int, false_value)?);
-            true_bits = Some(self.register_move(block, to_int, true_value)?);
+            // Each arm's bits; a constant's as an immediate.
+            false_bits = Some(self.float_in_gpr(block, to_int, false_value, bits)?);
+            true_bits = Some(self.float_in_gpr(block, to_int, true_value, bits)?);
         }
         let selected = if ccode.needs_parity() {
             // Move on the other flags, then once more for an unordered pair: to the false value

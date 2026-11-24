@@ -1428,6 +1428,29 @@ pub fn rule_load_vector_as_integer() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::Bitcast])
 }
 
+/// Python's `R_SELECT_FLOAT_CONSTANT_BITS`. A target's choice, for a target that selects
+/// floating-point values on an integer condition in integer registers (x86's CMOV): two constant
+/// arms of a select only stored are then integer immediates and the store an integer store.
+pub fn rule_select_float_constant_bits() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::float_bits::select_float_constant_bits(cx, op))
+        .on_operations(&[GenericOp::Select])
+}
+
+/// Python's `R_STORE_VALUE_TYPE` (combinespec: combine.store.value-type), for unordered stores of
+/// scalars.
+pub fn rule_store_value_type() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::float_bits::store_value_type(cx, op))
+        .on_operations(&[GenericOp::Store])
+}
+
+/// Python's `R_STORE_FLOAT_CONSTANT_BITS`. A target's choice, x86's: a floating-point constant
+/// that one store of an immediate writes is stored as one (x86 stores immediates of 32 bits,
+/// sign-extended for 64-bit stores).
+pub fn rule_store_float_constant_bits() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::float_bits::store_float_constant_bits(cx, op, 32))
+        .on_operations(&[GenericOp::Store])
+}
+
 /// Python's `R_INTEGER_SLICES`.
 pub fn rule_integer_slices() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::byte_combine::rewrite_integer_slices(cx, op))

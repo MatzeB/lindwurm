@@ -1948,11 +1948,14 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::isel::generic_rewrite::rule_integer_slices(),
         crate::isel::generic_rewrite::rule_load_window(),
         crate::isel::generic_rewrite::rule_stored_load(),
+        crate::isel::generic_rewrite::rule_store_value_type(),
         crate::isel::generic_rewrite::rule_combine_halves(),
         crate::isel::generic_rewrite::rule_combine_half_test(),
         crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),
         crate::isel::generic_rewrite::rule_load_vector_as_integer(),
+        crate::isel::generic_rewrite::rule_select_float_constant_bits(),
+        crate::isel::generic_rewrite::rule_store_float_constant_bits(),
     ])
 }
 
