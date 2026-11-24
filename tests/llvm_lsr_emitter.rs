@@ -741,53 +741,6 @@ exit:
 }
 
 #[test]
-fn offset_inverses_preserve_source_promises_and_wrap_at_the_scalar_width() {
-    for bits in [8u32, 64, 129] {
-        for inner_op in [Opcode::Add, Opcode::Sub] {
-            let spelling = if inner_op == Opcode::Add {
-                "add"
-            } else {
-                "sub"
-            };
-            let minimum = -(num_bigint::BigInt::from(1) << (bits - 1));
-            let source = format!(
-                "define i{bits} @f(i{bits} %x) {{\nentry:\n %plain={spelling} i{bits} %x,7\n %flagged={spelling} nsw i{bits} %x,7\n %wrapped=add i{bits} %x,{minimum}\n ret i{bits} %x\n}}\n"
-            );
-            let mut m = llvm_parse::parse_module(&source).unwrap();
-            let f = function(&m, "f");
-            let x = value(&m, f, "x");
-            let plain = value(&m, f, "plain");
-            let flagged = value(&m, f, "flagged");
-            let wrapped = value(&m, f, "wrapped");
-            let before = end(&m, f);
-            let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
-            let seven = e.integer_constant(bits, 7).unwrap();
-            let inverse = if inner_op == Opcode::Add {
-                Opcode::Sub
-            } else {
-                Opcode::Add
-            };
-            assert_eq!(e.binary(inverse, plain, seven, before).unwrap(), x);
-            assert_ne!(e.binary(inverse, flagged, seven, before).unwrap(), x);
-            let minimum = e.integer_constant(bits, minimum).unwrap();
-            assert_eq!(e.binary(Opcode::Add, wrapped, minimum, before).unwrap(), x);
-            let offset = e
-                .integer_constant(bits, (num_bigint::BigInt::from(1) << bits) - 7)
-                .unwrap();
-            let original = if inner_op == Opcode::Add {
-                plain
-            } else {
-                flagged
-            };
-            if inner_op == Opcode::Add {
-                assert_eq!(e.binary(Opcode::Add, original, offset, before).unwrap(), x);
-            }
-            e.module().verify().unwrap();
-        }
-    }
-}
-
-#[test]
 #[ignore = "Pins cast sharing beyond Python's six-instruction scan, removed for Python parity"]
 fn casts_share_across_reverse_requests_but_not_poison_promises_or_sibling_paths() {
     let source = "@g = global i8 0

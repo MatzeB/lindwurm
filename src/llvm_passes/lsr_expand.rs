@@ -127,8 +127,7 @@ impl Drop for OriginalBlocks {
     }
 }
 
-/// Emits plain wrapping scalar instructions, with constant folding and inverse
-/// constant-offset cancellation. Binary operations scan six earlier instructions;
+/// Emits plain wrapping scalar instructions, with constant folding. Binary operations scan six earlier instructions;
 /// casts share dominating plain casts and hoist when operands are available.
 /// Errors roll back newly inserted instructions/uses; interned constants may
 /// remain. No CFG edges or existing instruction operands are changed.
@@ -353,11 +352,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             return Ok(lhs);
         }
         if !self.exact {
-            if !self.no_hoist {
-                if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
-                    return Ok(value);
-                }
-            }
             if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
                 return Ok(value);
             }
@@ -378,52 +372,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             at,
             name,
         )
-    }
-    // Cancel only plain scalar constant offsets; a source promise must not
-    // disappear merely because the requested new operation is unflagged.
-    fn cancel_offsets(
-        &self,
-        opcode: Opcode,
-        lhs: ValueId,
-        rhs: ValueId,
-    ) -> Result<Option<ValueId>, ExpansionError> {
-        if !matches!(opcode, Opcode::Add | Opcode::Sub) {
-            return Ok(None);
-        }
-        let Some(outer) = self.integer(rhs)? else {
-            return Ok(None);
-        };
-        let ValueKind::Instruction(id) = self.module.value(lhs)?.kind else {
-            return Ok(None);
-        };
-        let instruction = self.module.instruction(id)?;
-        if !matches!(instruction.opcode, Opcode::Add | Opcode::Sub)
-            || !reuse::plain_properties(instruction)
-            || instruction.operands().len() != 2
-        {
-            return Ok(None);
-        }
-        let base = self
-            .module
-            .operand(instruction.operands()[0])?
-            .value
-            .ok_or(IrError::BrokenLink)?;
-        let offset = self
-            .module
-            .operand(instruction.operands()[1])?
-            .value
-            .ok_or(IrError::BrokenLink)?;
-        let Some(inner) = self.integer(offset)? else {
-            return Ok(None);
-        };
-        let delta = (if instruction.opcode == Opcode::Sub {
-            -inner
-        } else {
-            inner
-        }) + (if opcode == Opcode::Sub { -outer } else { outer });
-        let bits = self.bits(&self.module.value(lhs)?.ty)?;
-        let mask = (BigInt::from(1) << bits) - 1;
-        Ok(((delta & mask) == BigInt::from(0)).then_some(base))
     }
     fn scan_cast(
         &self,
