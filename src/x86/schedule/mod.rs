@@ -96,7 +96,10 @@ pub fn x86_schedule(
         .properties
         .insert(crate::mir::FunctionProperty::Scheduled);
     let everything = unspillable.union(&reserved);
-    if let Some(policy) = adjacency {
+    // The pressure scheduler clusters the requested pairs itself, before and after its search.
+    if let Some(policy) = adjacency
+        && !pressure
+    {
         schedule_adjacent(context, function, &banks, &everything, policy, None)?;
     }
     if pressure {

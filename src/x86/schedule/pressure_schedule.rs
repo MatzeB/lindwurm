@@ -33,8 +33,14 @@ pub struct Options {
     pub beam_max_operations: usize,
     /// Retry short, still-over-capacity blocks with this beam width; zero disables the retry.
     pub retry_beam_width: usize,
+    /// Beams tried in turn on a still-over-capacity block of more than `beam_max_operations`
+    /// operations, which the ordinary beam leaves to the greedy run; none disables that retry.
+    pub large_retry_beam_widths: &'static [usize],
+    /// Evaluations of a block's retries together.
+    pub retry_max_evaluations: usize,
     pub max_operations: usize,
     pub ready_limit: usize,
+    /// Evaluations of each ordinary search of a block.
     pub max_evaluations: usize,
     /// Orders tried per block by moving work in front of a call.
     pub max_call_hoists: usize,
@@ -44,6 +50,8 @@ pub const DEFAULT_OPTIONS: Options = Options {
     beam_width: 4,
     beam_max_operations: 48,
     retry_beam_width: 16,
+    large_retry_beam_widths: &[4, 16],
+    retry_max_evaluations: 100_000,
     max_operations: 512,
     ready_limit: 32,
     max_evaluations: 20_000,
@@ -933,6 +941,9 @@ pub struct Statistics {
     pub blocks_changed: usize,
     pub candidate_evaluations: usize,
     pub budget_exhaustions: usize,
+    /// Searches given up because no ready operation stayed within the peak bound and the
+    /// unspillable lifetimes.
+    pub dead_ends: usize,
     pub oversized_blocks: usize,
     pub blocks_retried: usize,
     pub retry_improvements: usize,
@@ -1060,53 +1071,72 @@ fn dominates(first: &State, second: &State) -> bool {
         && first.carried_watch == second.carried_watch
 }
 
-/// Restart a narrow search that still exceeds capacity, within its budget (Python
-/// `_retry_pressure`).
+/// Restart a search that still exceeds capacity with wider beams, within the retry budget: the
+/// beam of `retry_beam_width` for a block the ordinary beam searched, `large_retry_beam_widths` in
+/// turn for a longer one (Python `_retry_pressure`).
 ///
-/// Clobbers can force unavoidable excess. Keep those blocks and large blocks on their ordinary
-/// search path. Partial schedules cannot replace a complete incumbent; a failed or exhausted
-/// retry returns it unchanged.
+/// Clobbers can force unavoidable excess: those blocks keep their ordinary result, as do blocks
+/// whose excess is that of their exit already, which no order lowers. Partial schedules cannot
+/// replace a complete incumbent; a failed or exhausted retry returns it unchanged.
 fn retry_pressure(
     cx: &Context,
     problem: &BlockProblem,
     initial: &State,
-    incumbent: State,
+    mut incumbent: State,
     options: &Options,
     statistics: &mut Statistics,
-    spent: usize,
 ) -> State {
-    let budget = options.max_evaluations.saturating_sub(spent);
-    if options.retry_beam_width <= options.beam_width
-        || problem.operations.len() > options.beam_max_operations
-        || problem.excess(&incumbent) == 0
+    let widths: &[usize] = if problem.operations.len() > options.beam_max_operations {
+        options.large_retry_beam_widths
+    } else if options.retry_beam_width > options.beam_width {
+        std::slice::from_ref(&options.retry_beam_width)
+    } else {
+        &[]
+    };
+    let mut budget = options.retry_max_evaluations;
+    // Every schedule has at least the peaks of the block's exit.
+    let floor = problem.excess(initial);
+    if widths.is_empty()
+        || problem.excess(&incumbent) <= floor
         || problem.clobbered_banks.iter().any(|&b| b != 0)
-        || budget == 0
     {
         return incumbent;
     }
     statistics.blocks_retried += 1;
-    let before = statistics.candidate_evaluations;
-    let candidate = search(
-        cx,
-        problem,
-        initial,
-        &incumbent,
-        options,
-        statistics,
-        options.retry_beam_width,
-        Some(budget),
-    );
-    statistics.retry_evaluations += statistics.candidate_evaluations - before;
-    if problem.excess(&candidate) >= problem.excess(&incumbent)
-        || candidate.carried_copies > incumbent.carried_copies
-        || candidate.adjacency_misses > incumbent.adjacency_misses
-        || candidate.copies + candidate.crossed.count()
-            > incumbent.copies + incumbent.crossed.count()
-    {
-        return incumbent;
+    let mut improved = false;
+    for &width in widths {
+        if budget == 0 || problem.excess(&incumbent) <= floor {
+            break;
+        }
+        let before = statistics.candidate_evaluations;
+        let candidate = search(
+            cx,
+            problem,
+            initial,
+            &incumbent,
+            options,
+            statistics,
+            width,
+            Some(budget),
+        );
+        let used = statistics.candidate_evaluations - before;
+        statistics.retry_evaluations += used;
+        budget = budget.saturating_sub(used);
+        if problem.excess(&candidate) >= problem.excess(&incumbent)
+            || candidate.carried_copies > incumbent.carried_copies
+            || candidate.adjacency_misses > incumbent.adjacency_misses
+            || candidate.copies + candidate.crossed.count()
+                > incumbent.copies + incumbent.crossed.count()
+        {
+            continue;
+        }
+        incumbent = candidate;
+        improved = true;
     }
-    statistics.retry_improvements += 1;
-    candidate
+    if improved {
+        statistics.retry_improvements += 1;
+    }
+    incumbent
 }
 
 fn search(
@@ -1122,6 +1152,14 @@ fn search(
     let mut beam = vec![initial.clone()];
     let mut evaluations = 0;
     let budget = max_evaluations.unwrap_or(options.max_evaluations);
+    // No bank's peak goes beyond the baseline's, but for one that fits and stays within capacity:
+    // such a peak costs nothing (`final_key`).
+    let bound: Vec<i64> = baseline
+        .peaks
+        .iter()
+        .zip(&problem.banks)
+        .map(|(&peak, bank)| peak.max(bank.registers.len() as i64))
+        .collect();
     for _ in 0..problem.operations.len() {
         let mut candidates: Vec<State> = Vec::new();
         for state in &beam {
@@ -1145,13 +1183,7 @@ fn search(
                 let Some(candidate) = problem.step(cx, state, index) else {
                     continue;
                 };
-                // Keep a componentwise peak guarantee relative to the input.
-                if candidate
-                    .peaks
-                    .iter()
-                    .zip(&baseline.peaks)
-                    .any(|(a, b)| a > b)
-                {
+                if candidate.peaks.iter().zip(&bound).any(|(a, b)| a > b) {
                     continue;
                 }
                 candidates.push(candidate);
@@ -1162,6 +1194,7 @@ fn search(
             }
         }
         if candidates.is_empty() {
+            statistics.dead_ends += 1;
             statistics.candidate_evaluations += evaluations;
             return baseline.clone();
         }
@@ -1239,7 +1272,6 @@ pub fn schedule_pressure(
                 .step(cx, &baseline, index)
                 .ok_or("pressure scheduling requires repaired unspillable lifetimes")?;
         }
-        let before = statistics.candidate_evaluations;
         let mut best = search(
             cx,
             &problem,
@@ -1265,16 +1297,7 @@ pub fn schedule_pressure(
                 best = alternative;
             }
         }
-        let spent = statistics.candidate_evaluations - before;
-        best = retry_pressure(
-            cx,
-            &problem,
-            &initial,
-            best,
-            options,
-            &mut statistics,
-            spent,
-        );
+        best = retry_pressure(cx, &problem, &initial, best, options, &mut statistics);
         best = hoist_above_calls(cx, &problem, &initial, best, options, &mut statistics);
         if best.reverse_order == baseline.reverse_order {
             continue;
