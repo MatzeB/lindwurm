@@ -321,6 +321,105 @@ fn keeps_register(cx: &Context, source: ValueId, start: OperationId, end: Operat
     true
 }
 
+/// Remove a contents-SSA reload back into its still-unchanged register (Python
+/// `_fold_unchanged_private_reload`).
+///
+/// SETCC pre-zeroing can move a temporary out of the register whose value allocation preserved
+/// with this spill/reload pair. Keep the spill: later paths may still need its version. A dword
+/// reload also clears the upper half, so require that fact already or only narrow readers.
+fn fold_unchanged_private_reload(
+    cx: &mut Context,
+    operation: OperationId,
+    extensions: &mut KnownExtensions,
+) {
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return;
+    };
+    if !matches!(opcode, MOV32rm | MOV64rm) || cx.operation(operation).results().len() != 2 {
+        return;
+    }
+    let operands: Vec<ValueId> = cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| value_of_operand(cx, o))
+        .collect();
+    if operands
+        .iter()
+        .filter(|&&v| cx.value(v).ty == Type::State)
+        .count()
+        != 1
+    {
+        return; // Retain additional ABI/frame ordering dependencies.
+    }
+    let versions: Vec<ValueId> = operands
+        .iter()
+        .copied()
+        .filter(|&v| matches!(cx.value(v).ty, Type::StackContents(_)))
+        .collect();
+    let [version] = versions[..] else {
+        return;
+    };
+    let Some(store) = owner_of(cx, version) else {
+        return;
+    };
+    let expected = if opcode == MOV32rm { MOV32mr } else { MOV64mr };
+    if opcode_of(cx, store) != Some(expected) || block_of(cx, store) != block_of(cx, operation) {
+        return;
+    }
+    let block = block_of(cx, operation);
+    let operations = cx.block(block).operations();
+    let distance = operations.iter().position(|&o| o == operation).unwrap() as i64
+        - operations.iter().position(|&o| o == store).unwrap() as i64;
+    if !(0 < distance && distance <= 64) {
+        return;
+    }
+    let (Some(load_address), Some(store_address)) = (
+        memory_property(cx, operation, "src").cloned(),
+        memory_property(cx, store, "dst").cloned(),
+    ) else {
+        return;
+    };
+    if load_address.address != store_address.address
+        || load_address.scale != store_address.scale
+        || load_address.segment != store_address.segment
+    {
+        return;
+    }
+    for (a, b) in [
+        (load_address.base, store_address.base),
+        (load_address.index, store_address.index),
+    ] {
+        if (a < 0) != (b < 0)
+            || (a >= 0
+                && operand_value(cx, operation, a as usize) != operand_value(cx, store, b as usize))
+        {
+            return;
+        }
+    }
+    let source = operand_value(cx, store, 1);
+    let result = cx.operation(operation).results()[1];
+    if assigned_register(cx, source) != assigned_register(cx, result) {
+        return;
+    }
+    if !keeps_register(cx, source, store, operation) {
+        return;
+    }
+    if opcode == MOV32rm
+        && !(cx.value(result).uses().iter().all(|&use_| {
+            matches!(cx.operand(use_).owner, OperandOwner::Operation(user)
+                if operand_bits(cx, user, cx.operand(use_).number).is_some())
+        }) || extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64))
+    {
+        return;
+    }
+    cx.replace_uses_with(result, Some(source));
+    let state = crate::mir::state::input_state(cx, operation);
+    let old_state = cx.operation(operation).results()[0];
+    cx.replace_uses_with(old_state, Some(state));
+    cx.invalidate_operation(operation);
+}
+
 /// Drop a whole-register copy back to an unchanged original register.
 ///
 /// Tail duplication can expose an edge permutation immediately followed by its inverse. The
@@ -960,6 +1059,7 @@ pub fn x86_late_combine(
         || !policy
             .features
             .contains(crate::x86::gen_tables::features::TuningSlowIncDec);
+    crate::x86::flags_late::reuse_surviving_memory_comparisons(cx, function);
     fixup_setcc(cx, function);
     reuse_surviving_comparisons(cx, function);
     let blocks = function.blocks(cx).to_vec();
@@ -967,6 +1067,16 @@ pub fn x86_late_combine(
         for operation in cx.block(block).operations().to_vec() {
             if cx.operation_exists(operation) && cx.operation(operation).block == Some(block) {
                 fold_round_trip_copy(cx, operation);
+            }
+        }
+    }
+    // Removing a reload extends the original register's lifetime backwards. Do this before
+    // constructing cached physical-register liveness queries.
+    let mut reload_extensions = KnownExtensions::new(x86_extension_rule).with_argument_cycles();
+    for &block in &blocks {
+        for operation in cx.block(block).operations().to_vec().into_iter().rev() {
+            if cx.operation_exists(operation) && cx.operation(operation).block == Some(block) {
+                fold_unchanged_private_reload(cx, operation, &mut reload_extensions);
             }
         }
     }

@@ -102,3 +102,79 @@ pub fn reuse_surviving_comparisons(cx: &mut Context, function: &MIFunction) {
         }
     }
 }
+
+/// The memory comparisons late combining shares (Python `_REPEATABLE_MEMORY_COMPARISONS`).
+const REPEATABLE_MEMORY_COMPARISONS: [Opcode; 4] = [CMP8mi, CMP16mi, CMP32mi, CMP64mi32];
+
+/// Reuse an unordered memory comparison before SETCC changes flag lifetimes (Python
+/// `_surviving_memory_comparison`).
+///
+/// Selection folds only ordinary loads into these CMP forms. Require exactly the same input
+/// state, address, immediate and operand views, and an unused second output state. Stay within one
+/// block and stop at writes, side effects or EFLAGS definitions.
+fn surviving_memory_comparison(cx: &Context, operation: OperationId) -> Option<ValueId> {
+    use crate::ir::Trait;
+    use crate::mir::OperationProperties;
+    let results = cx.operation(operation).results();
+    if results.len() != 2 || !cx.value(results[0]).uses().is_empty() {
+        return None;
+    }
+    let block = cx.operation(operation).block.expect("a placed operation");
+    let operations = cx.block(block).operations();
+    let end = operations.iter().position(|&o| o == operation).unwrap();
+    let machine = |op: OperationId| {
+        cx.operation(op)
+            .properties::<OperationProperties>()
+            .map(|p| p.machine.clone())
+    };
+    let opcode = opcode_of(cx, operation);
+    for &previous in operations[end.saturating_sub(64)..end].iter().rev() {
+        if opcode_of(cx, previous) == opcode
+            && machine(previous) == machine(operation)
+            && operand_constraints(cx, previous) == operand_constraints(cx, operation)
+            && cx.operation(previous).operands().len() == cx.operation(operation).operands().len()
+            && cx
+                .operation(previous)
+                .operands()
+                .iter()
+                .zip(cx.operation(operation).operands())
+                .all(|(&left, &right)| value_of_operand(cx, left) == value_of_operand(cx, right))
+        {
+            return Some(cx.operation(previous).results()[1]);
+        }
+        let info = opcode_of(cx, previous).map(|o| o.info());
+        if info.is_some_and(|i| {
+            i.has_trait(traits::MAY_STORE) || i.has_trait(traits::HAS_SIDE_EFFECTS)
+        }) || cx.has_trait(previous, &Trait::Clobbers)
+            || clobbered_register_units(cx, previous).intersects(&R_EFLAGS.units())
+            || cx
+                .operation(previous)
+                .results()
+                .iter()
+                .any(|&r| assigned_register(cx, r) == Some(R_EFLAGS))
+        {
+            break;
+        }
+    }
+    None
+}
+
+/// Contract duplicate memory CMPs before pre-zeroing their SETCC consumers (Python
+/// `reuse_surviving_memory_comparisons`).
+pub fn reuse_surviving_memory_comparisons(cx: &mut Context, function: &MIFunction) {
+    for block in function.blocks(cx).to_vec() {
+        for operation in cx.block(block).operations().to_vec().into_iter().rev() {
+            if !cx.operation_exists(operation)
+                || !opcode_of(cx, operation)
+                    .is_some_and(|o| REPEATABLE_MEMORY_COMPARISONS.contains(&o))
+            {
+                continue;
+            }
+            if let Some(flags) = surviving_memory_comparison(cx, operation) {
+                let result = cx.operation(operation).results()[1];
+                cx.replace_uses_with(result, Some(flags));
+                cx.invalidate_operation(operation);
+            }
+        }
+    }
+}
