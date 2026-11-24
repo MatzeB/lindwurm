@@ -1108,11 +1108,11 @@ fn place_loop_live_in(
     claimed_units: RegisterUnits,
     reserved_homes: RegisterUnits,
 ) {
-    if env
+    if !env
         .ctx
         .experiments
         .iter()
-        .any(|e| e == "dispatch-rare-reads")
+        .any(|e| e == "dispatch-keeps-rare-reads")
         && rarely_read_after_dispatch(env.cx, &env.ctx, block, state, value)
     {
         return;
