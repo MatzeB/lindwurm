@@ -60,7 +60,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         .iter()
         .filter(|&v| tracked(env.cx, &env.ctx, v))
         .collect();
-    let model_edge = join_model_edge(env.cx, &env.ctx, block, &live_ins);
+    let model_edge = join_model_edge(env.cx, &env.ctx, block, &live_ins, next_uses);
     let model = env.ctx.exit_states[&env.cx.edge(model_edge).source].clone();
     let loop_entry = allocated.len() < predecessors.len();
     let incoming_count = env.cx.block(block).incoming().len();

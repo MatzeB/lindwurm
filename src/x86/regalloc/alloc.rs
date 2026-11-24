@@ -215,8 +215,8 @@ pub struct RegAllocContext {
     /// Under call-exchange: the blocks reachable from each block.
     pub reachable: HashMap<BlockId, HashSet<BlockId>>,
     pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
-    /// Under call-free-join: the blocks from which a call is reachable, made when first asked
-    /// for (`reaches_call`).
+    /// Under call-free-join: the blocks from which a call or a loop is reachable, made when
+    /// first asked for (`reaches_call_or_loop`).
     pub reaching_calls: std::cell::RefCell<Option<HashSet<BlockId>>>,
 }
 

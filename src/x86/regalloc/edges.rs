@@ -867,6 +867,7 @@ pub fn join_model_edge(
     ctx: &RegAllocContext,
     block: BlockId,
     live_ins: &[ValueId],
+    next_uses: &super::flow::FlowCursor,
 ) -> EdgeId {
     let voted = voted_model_edge(cx, ctx, block, live_ins);
     if ctx.experiments.iter().any(|e| e == "call-free-join") {
@@ -877,16 +878,19 @@ pub fn join_model_edge(
             .copied()
             .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
             .collect();
-        if let Some(cheapest) = call_free_join_model(cx, ctx, block, live_ins, &edges, voted) {
+        if let Some(cheapest) =
+            call_free_join_model(cx, ctx, block, live_ins, &edges, voted, next_uses)
+        {
             return cheapest;
         }
     }
     voted
 }
 
-/// Whether a call is reachable from the start of `block`: in it or in a block after it. Tail
-/// calls count.
-fn reaches_call(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
+/// Whether a call or a loop is reachable from the start of `block`: in it or in a block after
+/// it. Tail calls count.
+fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
+    let flow = ctx.flow.as_ref().expect("flow");
     let mut cache = ctx.reaching_calls.borrow_mut();
     let reaching = cache.get_or_insert_with(|| {
         let region = cx.block(block).parent;
@@ -896,13 +900,14 @@ fn reaches_call(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
             .iter()
             .copied()
             .filter(|&candidate| {
-                cx.block(candidate).operations().iter().any(|&operation| {
-                    crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
-                        opcode
-                            .info()
-                            .has_trait(crate::x86::instructions::traits::IS_CALL)
+                flow.loops.loops[flow.loops.node_to_loop[&candidate].0].depth > 0
+                    || cx.block(candidate).operations().iter().any(|&operation| {
+                        crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
+                            opcode
+                                .info()
+                                .has_trait(crate::x86::instructions::traits::IS_CALL)
+                        })
                     })
-                })
             })
             .collect();
         let mut work: Vec<BlockId> = reaching.iter().copied().collect();
@@ -919,16 +924,20 @@ fn reaches_call(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
 }
 
 /// Under call-free-join, the edge whose location bundle `block`, a join outside loops from
-/// which no call is reachable, had better take: the one that costs the least reconciliation,
-/// None to keep the vote's.
+/// which neither a call nor a loop is reachable, had better take: the one that costs the least
+/// reconciliation, None to keep the vote's.
 ///
-/// Without a call ahead every live value is read in a register before the function returns. A
-/// bundle that keeps a value in a register costs a restore or a copy on each edge that brings it
-/// elsewhere, which the join would otherwise run itself; one that keeps it in memory costs a
-/// store on each edge that brings it only in a register, and a restore in the join. Voting by
-/// edge frequency counts neither: a return join that most paths reach with the caller's values
-/// in memory made the paths that never left their registers store them, and kept the frame setup
-/// from moving off those paths (Python's doc/regalloc_ideas.md).
+/// Without a call ahead every live value is read in a register before the function returns, or
+/// folded as a memory operand. A bundle that keeps a value in a register costs a restore or a
+/// copy on each edge that brings it elsewhere; one that keeps it in memory costs a store on each
+/// edge that brings it only in a register, and a restore before its next use, which may run on
+/// fewer paths than the join or fold into the reader. Voting by edge frequency counts neither.
+/// Without a loop ahead the bundle decides only the join's own reconciliation: a loop after it
+/// would take the registers the bundle leaves it, at a cost this one does not see.
+///
+/// A bundle may not keep in a register an ordinary value that the vote keeps only in memory; the
+/// caller's values in callee-saved registers and values recreated rather than restored may move
+/// either way (see Python's docstring for the cases).
 fn call_free_join_model(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -936,61 +945,98 @@ fn call_free_join_model(
     live_ins: &[ValueId],
     edges: &[EdgeId],
     voted: EdgeId,
+    next_uses: &super::flow::FlowCursor,
 ) -> Option<EdgeId> {
-    let flow = ctx.flow.as_ref().expect("flow");
     if edges.len() < 2
         || edges.len() != cx.block(block).incoming().len()
         || live_ins.is_empty()
-        || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
-        || reaches_call(cx, ctx, block)
+        || reaches_call_or_loop(cx, ctx, block)
     {
         return None;
     }
     let join_weight = weight(ctx, block);
+    let restores: Vec<f64> = live_ins
+        .iter()
+        .map(|&value| join_weight.min(next_uses.lookahead(value).use_weight))
+        .collect();
     let weights: Vec<f64> = edges
         .iter()
         .map(|&edge| edge_weight_of(cx, ctx, edge))
         .collect();
-    let cost = |model: EdgeId| -> f64 {
-        let bundle = &ctx.exit_states[&cx.edge(model).source];
-        let mut total = 0.0;
-        for value in live_ins {
-            let register = bundle.register.get(value).copied();
-            let in_memory = bundle.in_memory.contains(value);
-            if register.is_none() && in_memory {
-                total += join_weight;
-            }
-            for (index, &edge) in edges.iter().enumerate() {
-                if edge == model {
-                    continue;
-                }
-                let incoming = &ctx.exit_states[&cx.edge(edge).source];
-                if register.is_some() && incoming.register.get(value).copied() != register {
-                    total += weights[index];
-                }
-                if in_memory
-                    && !incoming.in_memory.contains(value)
-                    && incoming.register.contains_key(value)
-                {
-                    total += weights[index];
-                }
-            }
-        }
-        total
+    let voted_bundle = &ctx.exit_states[&cx.edge(voted).source];
+    let others: Vec<ValueId> = live_ins
+        .iter()
+        .copied()
+        .filter(|&value| !waits_for_return(cx, value) && !is_rematerializable(cx, value))
+        .collect();
+    let candidates: Vec<usize> = (0..edges.len())
+        .filter(|&index| {
+            let bundle = &ctx.exit_states[&cx.edge(edges[index]).source];
+            others.iter().all(|value| {
+                voted_bundle.register.contains_key(value) || !bundle.register.contains_key(value)
+            })
+        })
+        .collect();
+    let cost = |index: usize| {
+        join_bundle_cost(cx, ctx, edges[index], live_ins, edges, &weights, &restores)
     };
-    let costs: Vec<f64> = edges.iter().map(|&edge| cost(edge)).collect();
     // `min` keeps the first of equal keys.
-    let mut cheapest = 0;
-    for index in 1..edges.len() {
-        if (costs[index], -weights[index]) < (costs[cheapest], -weights[cheapest]) {
-            cheapest = index;
+    let mut cheapest: Option<(usize, f64)> = None;
+    for &index in &candidates {
+        let here = cost(index);
+        if cheapest
+            .is_none_or(|(best, best_cost)| (here, -weights[index]) < (best_cost, -weights[best]))
+        {
+            cheapest = Some((index, here));
         }
     }
-    let voted_cost = costs[edges
-        .iter()
-        .position(|&e| e == voted)
-        .expect("the voted edge")];
-    (costs[cheapest] < voted_cost).then_some(edges[cheapest])
+    let (cheapest, cheapest_cost) = cheapest?;
+    let voted_cost = cost(
+        edges
+            .iter()
+            .position(|&e| e == voted)
+            .expect("the voted edge"),
+    );
+    (cheapest_cost < voted_cost).then_some(edges[cheapest])
+}
+
+/// The reconciliation a join costs with `model`'s location bundle, as `call_free_join_model`
+/// prices it; `restores` holds what restoring or recreating a value the bundle keeps in no
+/// register costs.
+fn join_bundle_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    model: EdgeId,
+    live_ins: &[ValueId],
+    edges: &[EdgeId],
+    weights: &[f64],
+    restores: &[f64],
+) -> f64 {
+    let bundle = &ctx.exit_states[&cx.edge(model).source];
+    let mut total = 0.0;
+    for (position, value) in live_ins.iter().enumerate() {
+        let register = bundle.register.get(value).copied();
+        let in_memory = bundle.in_memory.contains(value);
+        if register.is_none() {
+            total += restores[position];
+        }
+        for (index, &edge) in edges.iter().enumerate() {
+            if edge == model {
+                continue;
+            }
+            let incoming = &ctx.exit_states[&cx.edge(edge).source];
+            if register.is_some() && incoming.register.get(value).copied() != register {
+                total += weights[index];
+            }
+            if in_memory
+                && !incoming.in_memory.contains(value)
+                && incoming.register.contains_key(value)
+            {
+                total += weights[index];
+            }
+        }
+    }
+    total
 }
 
 /// The bundle of the most frequent edges, as `join_model_edge` says.
