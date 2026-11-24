@@ -165,7 +165,9 @@ fn run_lsr_pipeline_in(
             // Python has no separate countdown or scaled-address rewrite: the
             // general formula solution produces both.
             let (countdown, scaled_address) = (false, false);
+            super::python_names::name_new_values(module)?;
             let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
+            super::python_names::name_new_values(module)?;
             let formula = materialize_lsr_solution_in_loop(
                 module,
                 header,
@@ -174,7 +176,9 @@ fn run_lsr_pipeline_in(
                 options,
                 Some(&exit),
             )?;
+            super::python_names::name_new_values(module)?;
             let congruent = replace_congruent_ivs(module, header, layout)?;
+            super::python_names::name_new_values(module)?;
             let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
             Ok(Reduction {
                 countdown,
@@ -304,6 +308,8 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         loops: Vec::new(),
         ..LsrPipelineReport::default()
     };
+    // Python makes its `Namer` after the GEPs are lowered.
+    let _naming = super::python_names::Naming::start(module, function)?;
     for header in headers {
         let mut entry = LoopStageReport {
             header,
@@ -325,15 +331,18 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             report.loops.push(entry);
             continue;
         };
-        super::python_names::uniquify_new_blocks(module, function, &added)?;
+        // Later names are built from these (`{source}.{target}_crit_edge`).
+        super::python_names::name_new_values(module)?;
         entry.added_blocks = added;
         let Some(temporary) = form_direct_lcssa(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedLcssa;
             report.loops.push(entry);
             continue;
         };
+        super::python_names::name_new_values(module)?;
         entry.temporary_phis = temporary.len();
         let reduction = reduce(module, header)?;
+        super::python_names::name_new_values(module)?;
         entry.countdown_reduced = reduction.countdown;
         entry.scaled_address_reduced = reduction.scaled_address;
         entry.shadow_induction = reduction.shadow;

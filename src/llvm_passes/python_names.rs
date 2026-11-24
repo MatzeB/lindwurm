@@ -59,21 +59,90 @@ pub fn uniquify_new_names(
     Ok(())
 }
 
-/// Give the new blocks `added` their unique names now, in creation order, as Python's `Namer`
-/// does when it makes them: later names are built from them (`{source}.{target}_crit_edge`,
-/// `{header}.preheader`).
-pub fn uniquify_new_blocks(
-    module: &mut Module,
-    function: FunctionId,
-    added: &[crate::llvm_ir::BlockId],
-) -> Result<(), IrError> {
-    let mut added_values = Vec::new();
-    for &block in added {
-        added_values.push(module.block(block)?.value);
+/// Python's `Namer` for one function, for the time its loops are reduced: the names in use
+/// and the serial reached for each base name. A name stays taken when its value is deleted,
+/// so the values made since the last call are named before a pass removes any of them.
+struct Namer {
+    names: HashSet<Vec<u8>>,
+    serials: HashMap<Vec<u8>, usize>,
+    /// Values with a creation index below this one have their names.
+    watermark: usize,
+}
+
+thread_local! {
+    static NAMER: std::cell::RefCell<Option<Namer>> = const { std::cell::RefCell::new(None) };
+}
+
+fn next_value_index(module: &Module) -> usize {
+    module
+        .values()
+        .next_back()
+        .map_or(0, |(value, _)| value.creation_index() + 1)
+}
+
+/// Starts the naming of the values made from now on in `function`, until the guard drops.
+pub(crate) struct Naming(Option<Namer>);
+impl Naming {
+    pub(crate) fn start(module: &Module, function: FunctionId) -> Result<Self, IrError> {
+        let mut names = HashSet::new();
+        for value in local_values(module, function)? {
+            if let Some(ValueName::Named(name)) = module.value_name(value)? {
+                names.insert(name.clone());
+            }
+        }
+        let namer = Namer {
+            names,
+            serials: HashMap::new(),
+            watermark: next_value_index(module),
+        };
+        Ok(Self(NAMER.with(|cell| cell.replace(Some(namer)))))
     }
-    let before: HashSet<ValueId> = local_values(module, function)?
-        .into_iter()
-        .filter(|value| !added_values.contains(value))
-        .collect();
-    uniquify_new_names(module, function, &before)
+}
+impl Drop for Naming {
+    fn drop(&mut self) {
+        NAMER.with(|cell| *cell.borrow_mut() = self.0.take());
+    }
+}
+
+/// Give the blocks and instructions made since the last call their unique names, in
+/// creation order, as Python's `Namer` does when it makes them: `base`, then `base1`, ...
+/// Does nothing outside a `Naming`.
+pub(crate) fn name_new_values(module: &mut Module) -> Result<(), IrError> {
+    NAMER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let Some(namer) = slot.as_mut() else {
+            return Ok(());
+        };
+        let mut added = Vec::new();
+        for (value, data) in module.values().rev() {
+            if value.creation_index() < namer.watermark {
+                break;
+            }
+            if matches!(
+                data.kind,
+                crate::llvm_ir::ValueKind::Instruction(_) | crate::llvm_ir::ValueKind::Block(_)
+            ) {
+                added.push(value);
+            }
+        }
+        namer.watermark = next_value_index(module).max(namer.watermark);
+        for value in added.into_iter().rev() {
+            let Some(ValueName::Named(base)) = module.value_name(value)?.cloned() else {
+                continue;
+            };
+            let mut name = base.clone();
+            let mut serial = namer.serials.get(&base).copied().unwrap_or(0);
+            while namer.names.contains(&name) {
+                serial += 1;
+                name = base.clone();
+                name.extend_from_slice(serial.to_string().as_bytes());
+            }
+            namer.serials.insert(base.clone(), serial);
+            namer.names.insert(name.clone());
+            if name != base {
+                module.set_value_name(value, Some(ValueName::Named(name)))?;
+            }
+        }
+        Ok(())
+    })
 }
