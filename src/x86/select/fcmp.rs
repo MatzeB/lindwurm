@@ -221,51 +221,28 @@ impl Selector<'_> {
             )));
         }
         let block = self.parent(select);
-        // Min/max: normalize the comparison to compare the true arm against the false arm.
-        let swapped_pred = match props.pred {
-            P::Olt => Some(P::Ogt),
-            P::Ogt => Some(P::Olt),
-            P::Ule => Some(P::Uge),
-            P::Uge => Some(P::Ule),
-            _ => None,
-        };
-        if let Some(swapped_pred) = swapped_pred {
-            let compared = matchers::data_inputs(self.cx, fcmp);
-            let (lhs, rhs) = (compared[0], compared[1]);
-            let mut pred = props.pred;
-            let mut fits = true;
-            if lhs == false_value && rhs == true_value {
-                pred = swapped_pred;
-            } else if lhs != true_value || rhs != false_value {
-                fits = false;
-            }
-            if fits {
-                // MIN/MAX choose their second operand for unordered or equal inputs. These four
-                // predicates choose the same arm for both cases.
-                let minimum = matches!(pred, P::Olt | P::Ule);
-                let (mut first, mut second) = (true_value, false_value);
-                if matches!(pred, P::Ule | P::Uge) {
-                    std::mem::swap(&mut first, &mut second);
-                }
-                let opcode = match (single, minimum) {
-                    (true, true) => MINSSrr,
-                    (true, false) => MAXSSrr,
-                    (false, true) => MINSDrr,
-                    (false, false) => MAXSDrr,
-                };
-                let a = self
-                    .select_value_now(first)?
-                    .ok_or("cannot select an arm")?;
-                let b = self
-                    .select_value_now(second)?
-                    .ok_or("cannot select an arm")?;
-                let built = self.build(
-                    MachineBuilder::new(opcode, block)
-                        .reg("src1", Input::Now(a))
-                        .reg("src2", Input::Now(b)),
-                )?;
-                return Ok(Some(Selected::Value(built.result("dst"))));
-            }
+        // Min/max of the two arms.
+        if let Some((minimum, first, second)) =
+            minmax_operands(self.cx, fcmp, true_value, false_value)
+        {
+            let opcode = match (single, minimum) {
+                (true, true) => MINSSrr,
+                (true, false) => MAXSSrr,
+                (false, true) => MINSDrr,
+                (false, false) => MAXSDrr,
+            };
+            let a = self
+                .select_value_now(first)?
+                .ok_or("cannot select an arm")?;
+            let b = self
+                .select_value_now(second)?
+                .ok_or("cannot select an arm")?;
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(a))
+                    .reg("src2", Input::Now(b)),
+            )?;
+            return Ok(Some(Selected::Value(built.result("dst"))));
         }
         let avx = self
             .policy
@@ -433,5 +410,45 @@ impl Selector<'_> {
             .reg("src1", a)
             .reg("src2", b);
         Ok(self.build(builder)?.result("dst"))
+    }
+}
+
+/// MIN or MAX and its ordered inputs for a select of `true_value` and `false_value` under the
+/// comparison `compare`, or none for a different select (Python `fp_minmax.minmax_operands`).
+///
+/// MIN/MAX return their second input for unordered or equal operands. Only OLT, OGT, ULE and UGE
+/// choose one arm for both cases; OLE/OGE and ULT/UGT would change NaN payloads or the sign of
+/// zero for one of them.
+pub(super) fn minmax_operands(
+    cx: &crate::mir::Context,
+    compare: crate::ir::OperationId,
+    true_value: ValueId,
+    false_value: ValueId,
+) -> Option<(bool, ValueId, ValueId)> {
+    use Predicate as P;
+    let GenericProps::Compare(props) = matchers::generic(cx, compare) else {
+        return None;
+    };
+    let swapped = match props.pred {
+        P::Olt => P::Ogt,
+        P::Ogt => P::Olt,
+        P::Ule => P::Uge,
+        P::Uge => P::Ule,
+        _ => return None,
+    };
+    let compared = matchers::data_inputs(cx, compare);
+    let (lhs, rhs) = (compared[0], compared[1]);
+    let pred = if lhs == false_value && rhs == true_value {
+        swapped
+    } else if lhs != true_value || rhs != false_value {
+        return None;
+    } else {
+        props.pred
+    };
+    let minimum = matches!(pred, P::Olt | P::Ule);
+    if matches!(pred, P::Ule | P::Uge) {
+        Some((minimum, false_value, true_value))
+    } else {
+        Some((minimum, true_value, false_value))
     }
 }

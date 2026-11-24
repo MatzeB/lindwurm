@@ -25,6 +25,10 @@ const PACKED_MEMORY_FORMS: &[(&str, &str)] = &[
     ("ANDPSrr", "ANDPSrm"),
     ("DIVPDrr", "DIVPDrm"),
     ("DIVPSrr", "DIVPSrm"),
+    ("MAXPDrr", "MAXPDrm"),
+    ("MAXPSrr", "MAXPSrm"),
+    ("MINPDrr", "MINPDrm"),
+    ("MINPSrr", "MINPSrm"),
     ("MULPDrr", "MULPDrm"),
     ("MULPSrr", "MULPSrm"),
     ("ORPSrr", "ORPSrm"),
@@ -3865,6 +3869,56 @@ impl Selector<'_> {
 
     /// `(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and `blendvpd` for dword and
     /// qword lanes, `pblendvb` otherwise, with SSE4.1 (the mask in XMM0) or their VEX forms.
+    /// The bitwise expansion of an exact FP min/max select, still in XMM (Python
+    /// `_blended_minmax`).
+    fn blended_minmax(
+        &mut self,
+        block: crate::ir::BlockId,
+        mask: ValueId,
+        true_value: ValueId,
+        false_value: ValueId,
+    ) -> Result<Option<ValueId>> {
+        if !matchers::matches(self.cx, mask, &[GenericOp::Sext]) {
+            return Ok(None);
+        }
+        let compare = matchers::input_value(self.cx, mask, 0);
+        if !matchers::matches(self.cx, compare, &[GenericOp::Fcmp]) {
+            return Ok(None);
+        }
+        // Vector-mask lowering bitcasts the selected FP arms to integer lanes.
+        let unbitcast = |value: ValueId| {
+            if matchers::matches(self.cx, value, &[GenericOp::Bitcast]) {
+                matchers::input_value(self.cx, value, 0)
+            } else {
+                value
+            }
+        };
+        let (true_value, false_value) = (unbitcast(true_value), unbitcast(false_value));
+        let ty = matchers::value_type(self.cx, true_value);
+        let Some((_, element)) = vector_shape(&ty) else {
+            return Ok(None);
+        };
+        let element = element.clone();
+        if !matches!(element, LlvmType::Float | LlvmType::Double)
+            || matchers::value_type(self.cx, false_value) != ty
+        {
+            return Ok(None);
+        }
+        let compare = matchers::defining_op(self.cx, compare).expect("a comparison");
+        let Some((minimum, first, second)) =
+            super::fcmp::minmax_operands(self.cx, compare, true_value, false_value)
+        else {
+            return Ok(None);
+        };
+        let opcode = match (element == LlvmType::Float, minimum) {
+            (true, true) => MINPSrr,
+            (true, false) => MAXPSrr,
+            (false, true) => MINPDrr,
+            (false, false) => MAXPDrr,
+        };
+        Ok(Some(self.vector_binary(block, opcode, first, second)?))
+    }
+
     fn blend(
         &mut self,
         operation: OperationId,
@@ -3872,9 +3926,7 @@ impl Selector<'_> {
         width: u32,
     ) -> Result<Option<ValueId>> {
         let features = &self.policy.features;
-        if !features.contains(FeatureSSE41) {
-            return Ok(None);
-        }
+        let sse41 = features.contains(FeatureSSE41);
         let avx = features.contains(FeatureAVX);
         let (legacy, vex) = match width {
             32 => (BLENDVPSrr0, VBLENDVPSrrr),
@@ -3905,6 +3957,12 @@ impl Selector<'_> {
                         continue;
                     }
                     let block = self.parent(operation);
+                    if let Some(minmax) = self.blended_minmax(block, m, a, b)? {
+                        return Ok(Some(minmax));
+                    }
+                    if !sse41 {
+                        return Ok(None);
+                    }
                     let built = if avx {
                         let opcode = self.form(vex)?;
                         let (b, a, m) = (
