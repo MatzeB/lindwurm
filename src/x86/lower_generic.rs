@@ -2173,7 +2173,15 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     let mut cx = RewriteContext::new(context, &functions[function], data, GenericExtra::default())
         .with_layout(layout);
     changed |= apply_rewrites(
-        &rewrites_of(vec![super::word_rewrites::rule_widen_masked_rmw()]),
+        &rewrites_of({
+            let mut rules = vec![super::word_rewrites::rule_widen_masked_rmw()];
+            if policy.features.contains(super::features::FeatureBMI)
+                && policy.features.contains(super::features::TuningFastBEXTR)
+            {
+                rules.push(super::word_rewrites::rule_truncated_field());
+            }
+            rules
+        }),
         &mut cx,
         false,
     )?;

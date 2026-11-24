@@ -251,6 +251,27 @@ pub fn x86_extension_rule(
         } else if !conjunction && let (Some(first), Some(second)) = (first, second) {
             facts.push(Extension::new(first.max(second), Zero, 64));
         }
+    } else if matches!(opcode, BEXTR64rr | BEXTR64rm) && {
+        let results = cx.operation(operation).results();
+        results.len() >= 2 && results[results.len() - 2] == result
+    } {
+        // BMI control uses two bytes, not a modulo-width shift count.
+        if let Some(control) = operand(cx, result, 1)
+            && let Some(owner) = crate::x86::access::owner_of(cx, control)
+            && matches!(opcode_of(cx, owner), Some(MOV32ri | MOV64ri32 | MOV64ri))
+            && let Some(value) = int_property(cx, owner, "src")
+        {
+            let start = (value & 255) as u32;
+            let length = ((value >> 8) & 255) as u32;
+            let bits = if start < 64 {
+                length.min(64 - start)
+            } else {
+                0
+            };
+            if bits < 64 {
+                facts.push(Extension::new(bits, Zero, 64));
+            }
+        }
     } else if matches!(opcode, MOV32ri | MOV64ri32 | MOV64ri) {
         if let Some(PropValue::Int(value)) = property(cx, operation, "src") {
             facts.push(constant(*value, if opcode == MOV32ri { 32 } else { 64 }));

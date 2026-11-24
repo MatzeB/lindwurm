@@ -125,3 +125,143 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
 pub fn rule_widen_masked_rmw() -> RewriteRule<GenericExtra> {
     RewriteRule::new(widen_masked_rmw).on_operations(&[GenericOp::Store])
 }
+
+/// Whether no block of `loop_id`, nested loops included, calls.
+fn call_free_loop(
+    cx: &RewriteContext<'_, GenericExtra>,
+    loops: &crate::graph::loops::LoopInfo<crate::ir::BlockId>,
+    loop_id: crate::graph::loops::LoopId,
+) -> bool {
+    loops.loops[loop_id.0]
+        .members
+        .iter()
+        .all(|member| match member {
+            crate::graph::loops::Member::Loop(inner) => call_free_loop(cx, loops, *inner),
+            crate::graph::loops::Member::Node(block) => {
+                !cx.context.block(*block).operations().iter().any(|&o| {
+                    matches!(
+                        GenericOp::from_id(cx.context.opcode(o)),
+                        Some(GenericOp::Call | GenericOp::Invoke)
+                    )
+                })
+            }
+        })
+}
+
+/// A destructive low-word mask competing with the shifted field (Python `_competing_word_mask`).
+///
+/// A plain shift plus free truncation does not justify a BEXTR control register. With another
+/// word-sized AND, an untied extraction can instead avoid preserving the source for two
+/// destructive operations. Byte/word masks already have untied MOVZX forms.
+fn competing_word_mask(
+    cx: &RewriteContext<'_, GenericExtra>,
+    source: ValueId,
+    block: Option<crate::ir::BlockId>,
+) -> bool {
+    use crate::ir::OperandOwner;
+    for &use_ in matchers::data_uses(cx.context, source) {
+        let OperandOwner::Operation(mut operation) = cx.context.operand(use_).owner else {
+            continue;
+        };
+        let mut value = source;
+        if cx.context.opcode(operation) == GenericOp::Trunc.id() {
+            value = cx.result(operation);
+            let readers = matchers::data_uses(cx.context, value);
+            if cx.value_type(value) != LlvmType::Integer(32) || readers.len() != 1 {
+                continue;
+            }
+            let OperandOwner::Operation(reader) = cx.context.operand(readers[0]).owner else {
+                continue;
+            };
+            operation = reader;
+        }
+        if cx.context.opcode(operation) != GenericOp::And.id()
+            || cx.context.operation(operation).block != block
+        {
+            continue;
+        }
+        let parts = matchers::data_inputs(cx.context, operation);
+        let other = if parts[0] == value {
+            parts[1]
+        } else {
+            parts[0]
+        };
+        if matchers::int_constant(cx.context, other).is_some_and(|mask| {
+            *mask > BigInt::from(0xFFFF) && *mask < BigInt::from(0x8000_0000u32)
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Expose the low dword of a shifted qword to the BEXTR selector (Python `_truncated_field`,
+/// combinespec combine.bitfield.extract): a contiguous field entirely inside 64 bits, with its
+/// shift used once, in a call-free loop nest.
+fn truncated_field(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    if cx.value_type(cx.result(operation)) != LlvmType::Integer(32) {
+        return false;
+    }
+    let shifted = matchers::data_inputs(cx.context, operation)[0];
+    let wide = cx.value_type(shifted);
+    if wide != LlvmType::Integer(64)
+        || !matchers::matches(cx.context, shifted, &[GenericOp::Lshr, GenericOp::Ashr])
+        || matchers::data_uses(cx.context, shifted).len() != 1
+    {
+        return false;
+    }
+    let shift = matchers::defining_op(cx.context, shifted).expect("a shift");
+    let parts = matchers::data_inputs(cx.context, shift);
+    let (source, amount) = (parts[0], parts[1]);
+    let block = cx.context.operation(operation).block;
+    if !competing_word_mask(cx, source, block) {
+        return false;
+    }
+    match matchers::int_constant(cx.context, amount) {
+        Some(start) if *start > BigInt::from(0) && *start <= BigInt::from(32) => {}
+        _ => return false,
+    }
+    crate::isel::generic_rewrite::ensure_loops(cx);
+    let loops = cx.extra.loops.as_ref().expect("loops");
+    let Some(&mut_loop) = loops.node_to_loop.get(&block.expect("a placed operation")) else {
+        return false;
+    };
+    if loops.loops[mut_loop.0].depth == 0 {
+        return false;
+    }
+    let mut outer = mut_loop;
+    while let Some(parent) = loops.loops[outer.0].parent
+        && loops.loops[parent.0].depth > 0
+    {
+        outer = parent;
+    }
+    if !call_free_loop(cx, loops, outer) {
+        return false;
+    }
+    let mask = constant(cx, operation, &wide, BigInt::from(u32::MAX));
+    let field = emit(
+        cx,
+        operation,
+        GenericOp::And,
+        &[shifted, mask],
+        &wide,
+        0,
+        None,
+    );
+    let result = emit(
+        cx,
+        operation,
+        GenericOp::Trunc,
+        &[field],
+        &LlvmType::Integer(32),
+        0,
+        None,
+    );
+    crate::isel::generic_rewrite::replace(cx, operation, result);
+    true
+}
+
+/// Python's `R_TRUNCATED_FIELD`; x86 lists it on BMI targets with fast BEXTR.
+pub fn rule_truncated_field() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(truncated_field).on_operations(&[GenericOp::Trunc])
+}
