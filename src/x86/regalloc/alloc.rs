@@ -220,6 +220,8 @@ pub struct RegAllocContext {
     /// For joins without a call ahead: the blocks from which a call or a loop is reachable, made when
     /// first asked for (`reaches_call_or_loop`).
     pub reaching_calls: std::cell::RefCell<Option<HashSet<BlockId>>>,
+    /// What each dispatch block's successors read, `dispatch_reads` says.
+    pub dispatch_reads: std::cell::RefCell<HashMap<BlockId, Rc<HashMap<ValueId, f64>>>>,
 }
 
 impl RegAllocContext {
@@ -272,6 +274,7 @@ impl RegAllocContext {
             reachable: HashMap::new(),
             dominators: None,
             reaching_calls: std::cell::RefCell::new(None),
+            dispatch_reads: Default::default(),
         }
     }
 }

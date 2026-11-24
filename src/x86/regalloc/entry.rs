@@ -995,6 +995,100 @@ fn incoming_home(
     home.map(|(r, _)| r)
 }
 
+/// Successors from which a block counts as a dispatch.
+const DISPATCH_SUCCESSORS: usize = 8;
+
+/// For each value, the share of `block`'s outgoing edges, by frequency, from which a path reads
+/// it before coming back to `block`.
+fn dispatch_reads(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+) -> std::rc::Rc<HashMap<ValueId, f64>> {
+    if let Some(known) = ctx.dispatch_reads.borrow().get(&block) {
+        return known.clone();
+    }
+    let outs = cx.block(block).outgoing();
+    let mut total = 0.0;
+    for &edge in outs {
+        total += edge_weight(cx, ctx, edge);
+    }
+    let mut shares: HashMap<ValueId, f64> = HashMap::new();
+    for &edge in outs {
+        let mut read: std::collections::HashSet<ValueId> = Default::default();
+        let mut seen: std::collections::HashSet<BlockId> = [block].into_iter().collect();
+        let mut pending = vec![cx.edge(edge).dest];
+        while let Some(current) = pending.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            for &operation in cx.block(current).operations() {
+                for &operand in cx.operation(operation).operands() {
+                    if let Some(value) = cx.operand(operand).value {
+                        read.insert(origin(ctx, value));
+                    }
+                }
+            }
+            for &out in cx.block(current).outgoing() {
+                for &operand in cx.edge(out).operands() {
+                    if let Some(value) = cx.operand(operand).value {
+                        read.insert(origin(ctx, value));
+                    }
+                }
+                pending.push(cx.edge(out).dest);
+            }
+        }
+        let share = if total != 0.0 {
+            edge_weight(cx, ctx, edge) / total
+        } else {
+            0.0
+        };
+        for value in read {
+            *shares.entry(value).or_insert(0.0) += share;
+        }
+    }
+    let shares = std::rc::Rc::new(shares);
+    ctx.dispatch_reads
+        .borrow_mut()
+        .insert(block, shares.clone());
+    shares
+}
+
+/// Whether loop entry `block`, a dispatch to many successors, does better without `value` in a
+/// register: it costs nothing to leave there, having a stack copy or a recipe, `block` does not
+/// read it, and fewer than a quarter of the successors do before the dispatch runs again.
+///
+/// The nearest next use is that of the handler that reads the value soonest, however few of
+/// them do. Restoring such a value in front of the dispatch costs every round what only those
+/// handlers need.
+fn rarely_read_after_dispatch(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    state: &AllocState,
+    value: ValueId,
+) -> bool {
+    if cx.block(block).outgoing().len() < DISPATCH_SUCCESSORS {
+        return false;
+    }
+    if !state.in_memory.contains(&value) && !is_rematerializable(cx, value) {
+        return false;
+    }
+    if cx.block(block).operations().iter().any(|&operation| {
+        cx.operation(operation)
+            .operands()
+            .iter()
+            .any(|&operand| cx.operand(operand).value.map(|v| origin(ctx, v)) == Some(value))
+    }) {
+        return false;
+    }
+    4.0 * dispatch_reads(cx, ctx, block)
+        .get(&value)
+        .copied()
+        .unwrap_or(0.0)
+        < 1.0
+}
+
 /// Place one live-through value in the shared loop-entry priority order.
 ///
 /// A value keeps the register it arrives in when that one is free, survives the loop's clobbers and
@@ -1014,6 +1108,15 @@ fn place_loop_live_in(
     claimed_units: RegisterUnits,
     reserved_homes: RegisterUnits,
 ) {
+    if env
+        .ctx
+        .experiments
+        .iter()
+        .any(|e| e == "dispatch-rare-reads")
+        && rarely_read_after_dispatch(env.cx, &env.ctx, block, state, value)
+    {
+        return;
+    }
     // Spare registers can carry an existing value through a loop, but filling them for a value only
     // needed afterwards creates entry/backedge work.
     if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY
