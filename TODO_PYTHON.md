@@ -58,3 +58,11 @@ kept in the code and can be switched on once Python has it.
   poison value). Rust's `shifted_phi` (`src/llvm_analysis/recurrence/analysis.rs`,
   `strict_poison_inputs`) declines unless the start's poison inputs are among those of the update's
   start; tests in `tests/fixtures/recurrence_poison_lag.ll`.
+- [ ] Strength reduction of irreducible cycles. `function_loops` (`llvm_analysis/loops.py`, via
+  `graph.loops.compute_loopinfo`) also returns irreducible cycles, whose "header" (first DFS node)
+  does not dominate the other blocks, and `strength_reduce` prepares and reduces them like natural
+  loops (preheader, merged `.backedge`, dedicated exits, LCSSA). LLVM's LoopInfo, and Rust's
+  `Module::loop_info`, only have natural loops, so llc leaves such cycles alone. Seen in bzip2's
+  `BZ2_bzDecompress` (corpus `b7b79b32…`): an innermost 7-block cycle at block 119 whose header
+  dominates none of 5 of its blocks, and an enclosing 144-block one. Rust keeps LLVM's behavior; the
+  file differs from Python only there.
