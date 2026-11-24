@@ -65,10 +65,15 @@ impl Registers<'_, '_> {
                     }
                     description if self.analysis.expressions().term_bits(term)? < bits => {
                         match description {
-                            Term::Extended { value, signed, .. } => self
+                            Term::Extended {
+                                value,
+                                signed,
+                                plain,
+                                ..
+                            } => self
                                 .analysis
                                 .expressions_mut()
-                                .extend(&value, signed, bits)?,
+                                .extend_as(&value, signed, bits, plain)?,
                             Term::Value(_) => {
                                 let own = self.analysis.expressions().term_bits(term)?;
                                 let original = self.analysis.expressions_mut().linear(
@@ -78,7 +83,7 @@ impl Registers<'_, '_> {
                                 )?;
                                 self.analysis
                                     .expressions_mut()
-                                    .extend(&original, false, bits)?
+                                    .extend_plain(&original, false, bits)?
                             }
                             _ => self.analysis.expressions_mut().extend(&form, false, bits)?,
                         }
@@ -122,14 +127,18 @@ impl Registers<'_, '_> {
                 Term::Extended {
                     value,
                     signed: original_signed,
+                    plain,
                     ..
                 } => {
                     if value.bits() > narrow || original_signed && !signed {
                         continue;
                     }
-                    self.analysis
-                        .expressions_mut()
-                        .extend(&value, original_signed, bits)?
+                    self.analysis.expressions_mut().extend_as(
+                        &value,
+                        original_signed,
+                        bits,
+                        plain,
+                    )?
                 }
                 Term::Value(value)
                     if matches!(
@@ -148,7 +157,7 @@ impl Registers<'_, '_> {
                     if own <= narrow {
                         self.analysis
                             .expressions_mut()
-                            .extend(&original, signed, bits)?
+                            .extend_plain(&original, signed, bits)?
                     } else {
                         if own != bits {
                             continue;

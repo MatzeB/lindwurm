@@ -50,8 +50,8 @@ impl Registers<'_, '_> {
                 Term::Quotient { numerator, .. } => {
                     cost += self.setup(&numerator, false, policy)? + 1 + scale;
                 }
-                Term::Extended { value, .. } => {
-                    cost += self.extended_setup(&value, policy)? + scale;
+                Term::Extended { .. } => {
+                    cost += self.extended_setup(*id, policy)? + scale;
                 }
                 Term::MinMax { operands, .. } => {
                     for operand in &operands {
@@ -77,23 +77,18 @@ impl Registers<'_, '_> {
         }
         Ok(cost)
     }
-    /// The setup of what an extension extends. Python holds a plain value there as the value
-    /// itself, which costs 1; as a form, the one-bit value is -1 times its term (`wrap(1, 1)`)
-    /// and would count a multiplication.
+    /// The setup of what an extension extends: of a form its setup, of a plain value 1
+    /// (Python counts an `Extended` of a value with the opaque values).
     fn extended_setup(
         &self,
-        value: &Linear,
+        id: TermId,
         policy: &impl StrengthReductionPolicy,
     ) -> Result<i64, RecurrenceError> {
-        if value.bits() == 1
-            && value.constant().is_zero()
-            && let [(id, coefficient)] = value.terms()
-            && coefficient.to_bigint() == BigInt::from(-1)
-            && matches!(self.analysis.expressions().term(*id)?, Term::Value(_))
-        {
-            return Ok(1);
+        match self.analysis.expressions().term(id)?.clone() {
+            Term::Extended { plain: true, .. } => Ok(1),
+            Term::Extended { value, .. } => self.setup(&value, false, policy),
+            _ => unreachable!("an extension"),
         }
-        self.setup(value, false, policy)
     }
     fn setup_term(
         &self,
@@ -105,7 +100,7 @@ impl Registers<'_, '_> {
         Ok(match self.analysis.expressions().term(id)?.clone() {
             Term::Recurrence { start, .. } => self.setup(&start, false, policy)?,
             Term::Quotient { numerator, .. } => self.setup(&numerator, false, policy)? + 1 + scale,
-            Term::Extended { value, .. } => self.extended_setup(&value, policy)? + scale,
+            Term::Extended { .. } => self.extended_setup(id, policy)? + scale,
             Term::MinMax { operands, .. } => {
                 let mut cost = scale;
                 for operand in &operands {

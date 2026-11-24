@@ -139,6 +139,10 @@ pub enum Term {
         value: Linear,
         signed: bool,
         bits: u32,
+        /// Python has two extensions of one value that are not the same term: `Extended` of
+        /// the value itself (an opaque value read wider, `plain`) and `Extended` of the form
+        /// that is that value alone.
+        plain: bool,
     },
 }
 
@@ -807,6 +811,7 @@ impl<'m> RecurrenceExpressions<'m> {
                     value: narrow,
                     signed: false,
                     bits,
+                    plain: false,
                 },
                 bits,
             );
@@ -878,6 +883,46 @@ impl<'m> RecurrenceExpressions<'m> {
         signed: bool,
         bits: u32,
     ) -> Result<Linear, RecurrenceError> {
+        self.extend_as(value, signed, bits, false)
+    }
+    /// The extension of a value itself (Python's `Extended(value, ...)`): `value` is the form
+    /// of one opaque value.
+    pub fn extend_plain(
+        &mut self,
+        value: &Linear,
+        signed: bool,
+        bits: u32,
+    ) -> Result<Linear, RecurrenceError> {
+        self.extend_as(value, signed, bits, true)
+    }
+    /// Python's `extend_linear` for a form that is no recurrence to open: one value of the
+    /// form's own width that is no pointer extends itself, anything else as a whole.
+    pub fn extend_linear(
+        &mut self,
+        value: &Linear,
+        signed: bool,
+        bits: u32,
+    ) -> Result<Linear, RecurrenceError> {
+        let mut plain = false;
+        if value.constant.is_zero()
+            && let [(term, coefficient)] = value.terms.as_slice()
+            && coefficient.to_bigint() == BigInt::from(1)
+            && let Term::Value(source) = self.term(*term)?
+        {
+            let ty = self.module.resolve_type(&self.module.value(*source)?.ty)?;
+            plain = !matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
+                && self.value_bits(*source)? == Some(value.bits);
+        }
+        self.extend_as(value, signed, bits, plain)
+    }
+    /// Whether a term is an extension of the given kind of form.
+    pub fn extend_as(
+        &mut self,
+        value: &Linear,
+        signed: bool,
+        bits: u32,
+        plain: bool,
+    ) -> Result<Linear, RecurrenceError> {
         self.check(value)?;
         Self::width(bits)?;
         if bits < value.bits {
@@ -901,6 +946,7 @@ impl<'m> RecurrenceExpressions<'m> {
                 value: value.clone(),
                 signed,
                 bits,
+                plain,
             },
             bits,
         );

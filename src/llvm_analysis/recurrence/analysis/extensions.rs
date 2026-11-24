@@ -51,7 +51,7 @@ impl LoopRecurrences<'_> {
             ty: Type::Integer(extension.bits),
             start: self
                 .expressions
-                .extend(&source, extension.signed, extension.bits)?,
+                .extend_plain(&source, extension.signed, extension.bits)?,
             step: self.expressions.constant(extension.bits, 0)?,
             base: None,
         }))
@@ -191,8 +191,16 @@ impl LoopRecurrences<'_> {
             let start = if proven {
                 self.extend_proven(&narrow.start, extension, read.header)?
             } else {
-                self.expressions
-                    .extend(&narrow.start, extension.signed, extension.bits)?
+                // As SCEV, the extension of what the value computes; of the value itself
+                // where it computes nothing else (Python's `_term_expression`).
+                let own = self.expressions.unknown(read.value)?;
+                let plain = own.as_ref() == Some(&narrow.start);
+                self.expressions.extend_as(
+                    &narrow.start,
+                    extension.signed,
+                    extension.bits,
+                    plain,
+                )?
             };
             return Ok(Some(Expression {
                 ty: Type::Integer(extension.bits),
@@ -279,6 +287,6 @@ impl LoopRecurrences<'_> {
             }
         }
         self.expressions
-            .extend(value, extension.signed, extension.bits)
+            .extend_linear(value, extension.signed, extension.bits)
     }
 }

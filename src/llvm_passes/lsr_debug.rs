@@ -99,23 +99,18 @@ fn format_term(analysis: &LoopRecurrences<'_>, id: TermId) -> String {
             value,
             signed,
             bits,
+            plain,
         } => {
             let kind = if signed { "sext" } else { "zext" };
-            // Python holds a plain value where the extended form is one value.
-            let plain = match value.terms() {
-                // One times the value; in one bit that is -1 times it (`wrap(1, 1)`).
-                [(inner, factor)]
-                    if value.constant().is_zero()
-                        && factor.to_string() == if value.bits() == 1 { "-1" } else { "1" } =>
-                {
-                    match term(analysis, *inner) {
-                        Term::Value(value) => Some(name(module, value)),
-                        _ => None,
-                    }
-                }
+            // Python holds the value itself where the extension is of a plain value.
+            let inner = match value.terms() {
+                [(inner, _)] if plain => match term(analysis, *inner) {
+                    Term::Value(value) => Some(name(module, value)),
+                    _ => None,
+                },
                 _ => None,
             };
-            let text = plain.unwrap_or_else(|| format!("({})", format_linear(analysis, &value)));
+            let text = inner.unwrap_or_else(|| format!("({})", format_linear(analysis, &value)));
             format!("({kind} {text} to i{bits})")
         }
     }

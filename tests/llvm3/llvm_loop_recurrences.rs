@@ -57,6 +57,7 @@ fn render_term(
             value,
             signed,
             bits,
+            ..
         } => format!(
             "{}{bits}({})",
             if *signed { "s" } else { "u" },
