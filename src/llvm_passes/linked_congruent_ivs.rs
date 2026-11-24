@@ -204,6 +204,22 @@ pub fn replace_congruent_ivs(
     }
     let inputs = ExpansionInputs::capture_congruence(analysis, header)?;
     let groups = inputs.congruent_groups(module, function, layout)?;
+    // Python deletes the dead phi cycles of the rewrite (`_delete_dead_phis`) before it
+    // looks for congruent phis; here dead code elimination comes later, so a counter that
+    // is dead by now takes no part: merging its increment would move the live one to it.
+    let mut dead = std::collections::HashSet::new();
+    {
+        let live = super::dce::live_instructions(module, function)?;
+        for (_, targets) in &groups {
+            for target in targets {
+                if let ValueKind::Instruction(id) = module.value(target.phi)?.kind
+                    && !live.contains(module, &id)?
+                {
+                    dead.insert(target.phi);
+                }
+            }
+        }
+    }
     let mut report = CongruentIvReport::default();
     for (value, constant) in constants {
         let constant = module.add_integer_constant(module.value(value)?.ty.clone(), constant)?;
@@ -213,7 +229,9 @@ pub fn replace_congruent_ivs(
     }
     for (source, targets) in groups {
         for target in targets {
-            if module.value(source.phi)?.ty != module.value(target.phi)?.ty {
+            if dead.contains(&target.phi)
+                || module.value(source.phi)?.ty != module.value(target.phi)?.ty
+            {
                 continue;
             }
             if replace(module, target.phi, source.phi)? {

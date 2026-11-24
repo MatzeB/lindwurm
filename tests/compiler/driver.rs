@@ -250,3 +250,42 @@ out:\n\
         "{ir}"
     );
 }
+
+#[test]
+fn a_dead_counter_does_not_pull_the_new_increment_to_its_place() {
+    // After the rewrite `%q` and `%qn` only feed each other. Python deletes that cycle
+    // before it merges congruent phis, so the increment of `%lsr.iv` stays in the latch
+    // instead of moving up to where `%qn` was.
+    let llvm = "define ptr @walk(ptr %p, i64 %s, i32 %n) {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %q = phi ptr [ %p, %entry ], [ %qn, %latch ]\n\
+  %i = phi i32 [ %n, %entry ], [ %in, %latch ]\n\
+  %qn = getelementptr inbounds [2 x i8], ptr %q, i64 %s\n\
+  %v = load i16, ptr %qn, align 2\n\
+  %qn2 = getelementptr i8, ptr %qn, i64 2\n\
+  %v2 = load i16, ptr %qn2, align 2\n\
+  %vs = add i16 %v, %v2\n\
+  %z = icmp eq i16 %vs, 0\n\
+  br i1 %z, label %latch, label %side\n\
+side:\n\
+  %w = getelementptr inbounds i8, ptr %q, i64 4\n\
+  store i16 0, ptr %w, align 2\n\
+  br label %latch\n\
+latch:\n\
+  %in = add i32 %i, -1\n\
+  %c = icmp eq i32 %in, 0\n\
+  br i1 %c, label %exit, label %loop\n\
+exit:\n\
+  %e2 = getelementptr i8, ptr %qn, i64 2\n\
+  store i16 1, ptr %e2, align 2\n\
+  ret ptr %qn\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    let latch = &ir[ir.find("\nlatch:").expect("the latch")..];
+    assert!(
+        latch.contains("%scevgep = getelementptr i8, ptr %lsr.iv, i64 %lsr.shl"),
+        "{ir}"
+    );
+}

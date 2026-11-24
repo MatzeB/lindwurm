@@ -537,7 +537,9 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
     let report =
         llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
             .unwrap();
-    assert_eq!(report.merged_phis, 1);
+    // `%a` only feeds its own increment: a dead counter takes no part (Python has deleted
+    // such cycles by then) and is left to dead code elimination.
+    assert_eq!(report.merged_phis, 0);
     let ret = *m
         .block(block(&m, f, "exit"))
         .unwrap()
