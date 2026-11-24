@@ -40,15 +40,9 @@ pub fn exchange_entry_value(
     };
     let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
     let local = has("call-exchange-local") && !has("call-exchange") && !by_bytes;
-    let mut benefit = access
+    let benefit = access
         * (spill_store_cost(env.cx, &env.ctx, state, original)
             + later_call_reloads(&env.ctx, state, original, before, local));
-    if local && env.function.stack_objects.is_empty() {
-        // The spill would be the first stack slot: the frame then needs its adjustment,
-        // `sub`/`add` or `push`/`pop %rax`, where the save lands; the push of an exchanged
-        // register makes room by itself.
-        benefit += 2.0 * weight(&env.ctx, save_block(env.cx, &env.ctx, state, original));
-    }
     for register in register_class.members() {
         if clobbered(forbidden, register) {
             continue;
