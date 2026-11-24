@@ -86,6 +86,9 @@ pub fn x86_schedule(
         fusion.should_schedule_adjacent(cx, first, second)
     };
     let adjacency: Option<pressure_schedule::Policy> = fusion.enabled().then_some(&fused as _);
+    let rebase = |cx: &mut Context, first: OperationId, mover: OperationId| {
+        fusion.rebase_read(cx, first, mover)
+    };
     let banks = x86_pressure_banks(context, function, policy);
 
     schedule_function(context, function, &unspillable, &reserved, true)?;
@@ -94,7 +97,7 @@ pub fn x86_schedule(
         .insert(crate::mir::FunctionProperty::Scheduled);
     let everything = unspillable.union(&reserved);
     if let Some(policy) = adjacency {
-        schedule_adjacent(context, function, &banks, &everything, policy)?;
+        schedule_adjacent(context, function, &banks, &everything, policy, None)?;
     }
     if pressure {
         schedule_pressure(
@@ -105,6 +108,7 @@ pub fn x86_schedule(
             &DEFAULT_OPTIONS,
             adjacency,
             Some(&can_commute),
+            fusion.enabled().then_some(&rebase as _),
         )?;
         check_unspillable_register_lifetimes(context, function, &unspillable, true)?;
     }

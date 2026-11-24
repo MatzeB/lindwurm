@@ -230,3 +230,158 @@ impl MacroFusion {
         }
     }
 }
+
+/// What `MacroFusion::rebase_read` changed, to undo it.
+pub struct RebaseUndo {
+    operation: OperationId,
+    uses: Vec<usize>,
+    register: crate::ir::ValueId,
+    field: usize,
+    address: crate::x86::operands::AddressProps,
+}
+
+impl RebaseUndo {
+    pub fn undo(self, cx: &mut Context) {
+        for &index in &self.uses {
+            let operand = cx.operation(self.operation).operands()[index];
+            cx.set_operand(operand, Some(self.register));
+        }
+        set_address(cx, self.operation, self.field, self.address);
+    }
+}
+
+fn set_address(
+    cx: &mut Context,
+    operation: OperationId,
+    field: usize,
+    address: crate::x86::operands::AddressProps,
+) {
+    cx.properties_mut::<crate::mir::OperationProperties>(operation)
+        .expect("MIR properties")
+        .machine[field] = PropValue::Mem(address);
+}
+
+/// The one address operand of `operation`: its properties field and value.
+fn single_address(
+    cx: &Context,
+    operation: OperationId,
+) -> Option<(usize, crate::x86::operands::AddressProps)> {
+    let machine = &cx
+        .operation(operation)
+        .properties::<crate::mir::OperationProperties>()?
+        .machine;
+    let mut found = None;
+    for (field, value) in machine.iter().enumerate() {
+        if let PropValue::Mem(address) = value {
+            if found.is_some() {
+                return None;
+            }
+            found = Some((field, address.clone()));
+        }
+    }
+    found
+}
+
+/// The constant and the register of a 64-bit `lea` that only adds the two.
+fn lea_step(cx: &Context, operation: OperationId) -> Option<(i64, crate::ir::ValueId)> {
+    use crate::x86::instructions::AddressKind;
+    use crate::x86::operands::AddressTarget;
+    if opcode_of(cx, operation) != Some(LEA64r) {
+        return None;
+    }
+    let (_, properties) = single_address(cx, operation)?;
+    let address = properties.address.as_ref()?;
+    if properties.kind != AddressKind::Plain
+        || properties.segment.is_some()
+        || properties.base < 0
+        || properties.index >= 0
+        || address.relocation != Relocation::Absolute
+        || !matches!(address.target, AddressTarget::None)
+    {
+        return None;
+    }
+    let base = cx.operation(operation).operands()[properties.base as usize];
+    Some((address.offset, value_of(cx, base)))
+}
+
+impl MacroFusion {
+    /// Make the address of `first` read the result of `mover`, a `lea` of a register plus a
+    /// constant, in place of that register, with the constant taken off the displacement; return
+    /// the undo (Python `X86MacroFusion.rebase_read`).
+    ///
+    /// Only a plain base or index register is rebased, of an address with no symbol or relative
+    /// to a stack object, never a value `first` also reads otherwise, and the displacement must
+    /// stay a signed 32-bit one.
+    pub fn rebase_read(
+        &self,
+        cx: &mut Context,
+        first: OperationId,
+        mover: OperationId,
+    ) -> Option<RebaseUndo> {
+        use crate::x86::instructions::AddressKind;
+        use crate::x86::operands::{AddressTarget, ConstantAddress};
+        let (step, register) = lea_step(cx, mover)?;
+        let (field, properties) = single_address(cx, first)?;
+        if properties.kind != AddressKind::Plain || properties.segment.is_some() {
+            return None;
+        }
+        let address = properties.address.clone();
+        if let Some(address) = &address
+            && !(address.relocation == Relocation::StackAddress
+                || (address.relocation == Relocation::Absolute
+                    && matches!(address.target, AddressTarget::None)))
+        {
+            return None;
+        }
+        let uses: Vec<usize> = cx
+            .operation(first)
+            .operands()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &operand)| cx.operand(operand).value == Some(register))
+            .map(|(index, _)| index)
+            .collect();
+        if uses.is_empty()
+            || uses
+                .iter()
+                .any(|&index| index as i32 != properties.base && index as i32 != properties.index)
+        {
+            return None;
+        }
+        let mut delta: i64 = 0;
+        if uses.contains(&(properties.base as usize)) && properties.base >= 0 {
+            delta += step;
+        }
+        if properties.index >= 0 && uses.contains(&(properties.index as usize)) {
+            delta += step << properties.scale;
+        }
+        let offset = address.as_ref().map_or(0, |a| a.offset) - delta;
+        if !(-(1i64 << 31)..1i64 << 31).contains(&offset) {
+            return None;
+        }
+        let result = cx.operation(mover).results()[0];
+        let moved = match &address {
+            Some(a) if a.relocation != Relocation::Absolute => {
+                let mut a = a.clone();
+                a.offset = offset;
+                Some(a)
+            }
+            _ if offset != 0 => Some(ConstantAddress::offset(offset)),
+            _ => None,
+        };
+        let mut rebased = properties.clone();
+        rebased.address = moved;
+        for &index in &uses {
+            let operand = cx.operation(first).operands()[index];
+            cx.set_operand(operand, Some(result));
+        }
+        set_address(cx, first, field, rebased);
+        Some(RebaseUndo {
+            operation: first,
+            uses,
+            register,
+            field,
+            address: properties,
+        })
+    }
+}

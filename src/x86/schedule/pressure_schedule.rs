@@ -20,6 +20,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 pub type Policy<'a> = &'a dyn Fn(&Context, OperationId, OperationId) -> bool;
+/// Make the first operation of a pair read the result of `mover`, an instruction between the pair,
+/// in place of the value `mover` computes it from, where the target can express the same access
+/// that way; return its undo, or none (Python `RebaseRead`).
+pub type Rebase<'a> =
+    &'a dyn Fn(&mut Context, OperationId, OperationId) -> Option<super::adjacency::RebaseUndo>;
 /// The operand swaps the allocator may make: (index0, index1) for an operation.
 pub type CanCommute<'a> = &'a dyn Fn(&Context, OperationId) -> Vec<(usize, usize)>;
 
@@ -781,12 +786,16 @@ fn evaluate_order(
 /// smaller live areas/peaks while a bank still fits. If it already exceeds capacity, do not
 /// increase its peak, and never add a copy on a loop edge. SSA dependencies and physical
 /// unspillable lifetimes always take precedence.
+///
+/// Where the clustered order fails those checks, `rebase` may let the pair's first operation read
+/// the result of an instruction between them instead of that instruction's input.
 pub fn schedule_adjacent(
     cx: &mut Context,
     function: &MIFunction,
     banks: &[PressureBank],
     unspillable: &Registers,
     policy: Policy,
+    rebase: Option<Rebase>,
 ) -> Result<(), String> {
     let liveness = compute_liveness(cx, function);
     for &block in function.blocks(cx).to_vec().iter() {
@@ -795,15 +804,9 @@ pub fn schedule_adjacent(
         if pairs.is_empty() {
             continue;
         }
-        let (problem, initial) = build_problem(
-            cx,
-            block,
-            &liveness[&block].live_out.order,
-            banks,
-            unspillable,
-            None,
-            None,
-        );
+        let live_out = liveness[&block].live_out.order.clone();
+        let (mut problem, mut initial) =
+            build_problem(cx, block, &live_out, banks, unspillable, None, None);
         let Some(mut baseline) = evaluate_order(cx, &problem, &initial, &operations) else {
             return Err("adjacency scheduling requires repaired unspillable lifetimes".into());
         };
@@ -821,26 +824,91 @@ pub fn schedule_adjacent(
             let Some(candidate) = clustered_order(cx, &operations, first, second) else {
                 continue;
             };
-            let Some(score) = evaluate_order(cx, &problem, &initial, &candidate) else {
-                continue;
-            };
-            if score.carried_copies > baseline.carried_copies
-                || score
-                    .peaks
-                    .iter()
-                    .zip(&limits)
-                    .any(|(&peak, &limit)| peak > limit)
-            {
+            let score = evaluate_order(cx, &problem, &initial, &candidate);
+            if acceptable(score.as_ref(), &baseline, &limits) {
+                operations = candidate;
+                baseline = score.expect("accepted");
                 continue;
             }
-            operations = candidate;
-            baseline = score;
+            let Some(rebase) = rebase else {
+                continue;
+            };
+            if operations != cx.block(block).operations() {
+                cx.reorder_operations(block, operations.clone());
+            }
+            if let Some((new_problem, new_initial, score)) = rebased_order(
+                cx,
+                block,
+                first,
+                second,
+                rebase,
+                (&live_out, banks, unspillable),
+                &baseline,
+                &limits,
+            ) {
+                problem = new_problem;
+                initial = new_initial;
+                baseline = score;
+                operations = cx.block(block).operations().to_vec();
+            }
         }
         if operations != cx.block(block).operations() {
             cx.reorder_operations(block, operations);
         }
     }
     Ok(())
+}
+
+fn acceptable(score: Option<&State>, baseline: &State, limits: &[i64]) -> bool {
+    score.is_some_and(|score| {
+        score.carried_copies <= baseline.carried_copies
+            && score
+                .peaks
+                .iter()
+                .zip(limits)
+                .all(|(&peak, &limit)| peak <= limit)
+    })
+}
+
+/// Try `rebase` with each instruction between `first` and `second`, and cluster the pair behind
+/// it. Keep the first rewrite whose order passes the checks against `baseline`, and return the
+/// block problem of that order with its score; undo the others and leave the block as it was
+/// (Python `_rebased_order`).
+#[allow(clippy::too_many_arguments)]
+fn rebased_order(
+    cx: &mut Context,
+    block: BlockId,
+    first: OperationId,
+    second: OperationId,
+    rebase: Rebase,
+    context: (&[ValueId], &[PressureBank], &Registers),
+    baseline: &State,
+    limits: &[i64],
+) -> Option<(BlockProblem, State, State)> {
+    let (live_out, banks, unspillable) = context;
+    let operations = cx.block(block).operations().to_vec();
+    let start = operations.iter().position(|&o| o == first)?;
+    let end = operations.iter().position(|&o| o == second)?;
+    for &mover in &operations[start + 1..end] {
+        if !super::adjacency::emits_instruction(cx, mover) {
+            continue;
+        }
+        let Some(undo) = rebase(cx, first, mover) else {
+            continue;
+        };
+        if let Some(candidate) = clustered_order(cx, &operations, first, second) {
+            cx.reorder_operations(block, candidate.clone());
+            let (problem, initial) =
+                build_problem(cx, block, live_out, banks, unspillable, None, None);
+            let score = evaluate_order(cx, &problem, &initial, &candidate);
+            if acceptable(score.as_ref(), baseline, limits) {
+                return Some((problem, initial, score.expect("accepted")));
+            }
+            cx.reorder_operations(block, operations.clone());
+        }
+        undo.undo(cx);
+    }
+    None
 }
 
 fn evaluate_indices(
@@ -1077,10 +1145,11 @@ pub fn schedule_pressure(
     options: &Options,
     policy: Option<Policy>,
     can_commute: Option<CanCommute>,
+    rebase: Option<Rebase>,
 ) -> Result<Statistics, String> {
     let mut statistics = Statistics::default();
     if let Some(policy) = policy {
-        schedule_adjacent(cx, function, banks, unspillable, policy)?;
+        schedule_adjacent(cx, function, banks, unspillable, policy, rebase)?;
     }
     let liveness = compute_liveness(cx, function);
     for &block in function.blocks(cx).to_vec().iter() {
@@ -1157,7 +1226,7 @@ pub fn schedule_pressure(
         statistics.blocks_changed += 1;
     }
     if let Some(policy) = policy {
-        schedule_adjacent(cx, function, banks, unspillable, policy)?;
+        schedule_adjacent(cx, function, banks, unspillable, policy, rebase)?;
     }
     Ok(statistics)
 }
