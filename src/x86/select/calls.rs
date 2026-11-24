@@ -606,9 +606,13 @@ impl Selector<'_> {
             });
             builder = builder.extra_operand(constraint, Input::Empty);
         }
-        // Calls need the aligned body stack even without explicit stack arguments.
-        // (The frame setup is made after the call's state input, as Python does.)
-        builder = builder.extra_operand(Type::State, Input::Empty);
+        // Ordinary calls need the aligned body stack even without stack arguments. Tail jumps use
+        // the caller's restored stack: their argument stores and stack-based targets carry any
+        // frame dependencies themselves, and a readiness operand would pin the frame to a fast
+        // tail-call path. (The frame setup is made after the call's state input, as Python does.)
+        if !tail {
+            builder = builder.extra_operand(Type::State, Input::Empty);
+        }
         if !x87_results.is_empty() {
             builder = self.with_scratch(builder, true);
         }
@@ -679,9 +683,11 @@ impl Selector<'_> {
                 Some(constant),
             );
         }
-        let frame = self.frame_setup();
-        self.cx
-            .set_operand(*empties.next().expect("the frame operand"), Some(frame));
+        if !tail {
+            let frame = self.frame_setup();
+            self.cx
+                .set_operand(*empties.next().expect("the frame operand"), Some(frame));
+        }
         let mut state = Selected::Value(built.state().expect("a call's state"));
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
