@@ -1905,6 +1905,7 @@ fn slot_needed_after(
     }
     let mut need = 0.0;
     let mut chain: Vec<ValueId> = vec![argument];
+    let mut feeders: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
     let mut work = vec![argument];
     while let Some(value) = work.pop() {
         for &edge in demoted.get(&value).into_iter().flatten() {
@@ -1915,7 +1916,11 @@ fn slot_needed_after(
                 continue;
             };
             let target = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
-            if !chain.contains(&target) && leader_of(target) == leader {
+            if leader_of(target) != leader {
+                continue;
+            }
+            feeders.entry(target).or_default().push(value);
+            if !chain.contains(&target) {
                 chain.push(target);
                 work.push(target);
             }
@@ -1924,6 +1929,9 @@ fn slot_needed_after(
     if need == 0.0 {
         return (0.0, 0.0);
     }
+    if ctx.experiments.iter().any(|e| e == "join-slot-reach") {
+        chain = reaching_priced_edges(&chain, &demoted, &feeders);
+    }
     let mut downstream = 0.0;
     for &target in &chain {
         if target != argument {
@@ -1931,6 +1939,35 @@ fn slot_needed_after(
         }
     }
     (need, downstream)
+}
+
+/// The members of `chain` whose bits reach an edge in `demoted`: only their joins have to keep
+/// the copy for that edge to find it in the slot. A join behind the loop's exits, such as a
+/// return block most paths reach without this value, or one on a branch whose value never gets
+/// to a priced back edge, may drop it.
+fn reaching_priced_edges(
+    chain: &[ValueId],
+    demoted: &HashMap<ValueId, Vec<EdgeId>>,
+    feeders: &HashMap<ValueId, Vec<ValueId>>,
+) -> Vec<ValueId> {
+    let mut reaching: std::collections::HashSet<ValueId> = chain
+        .iter()
+        .copied()
+        .filter(|value| demoted.contains_key(value))
+        .collect();
+    let mut work: Vec<ValueId> = reaching.iter().copied().collect();
+    while let Some(value) = work.pop() {
+        for &feeder in feeders.get(&value).into_iter().flatten() {
+            if reaching.insert(feeder) {
+                work.push(feeder);
+            }
+        }
+    }
+    chain
+        .iter()
+        .copied()
+        .filter(|value| reaching.contains(value))
+        .collect()
 }
 
 /// What the argument `target` of a join downstream stores on its edges when it keeps the stack
