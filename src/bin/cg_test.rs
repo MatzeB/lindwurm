@@ -68,6 +68,8 @@ fn parse_arguments(
             | "--no-carry-loop-invariants"
             | "--no-flag-reuse"
             | "--demand-placement"
+            | "--merge-equal-arguments"
+            | "--no-merge-equal-arguments"
             | "--no-demand-placement" => selection_args.push(arg.clone()),
             "--stop-before"
             | "--stop-after"
@@ -178,6 +180,9 @@ fn parse_arguments(
     }
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;
+    }
+    if explicit_policy.merge_equal_arguments.is_some() {
+        options.selection.policy.merge_equal_arguments = explicit_policy.merge_equal_arguments;
     }
     if explicit_policy.demand_placement {
         options.selection.policy.demand_placement = true;

@@ -237,6 +237,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
             "--x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(true),
             "--no-x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(false),
+            "--merge-equal-arguments" => selection.policy.merge_equal_arguments = Some(true),
+            "--no-merge-equal-arguments" => selection.policy.merge_equal_arguments = Some(false),
             "--demand-placement" => selection.policy.demand_placement = true,
             "--no-demand-placement" => selection.policy.demand_placement = false,
             "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),
@@ -786,6 +788,7 @@ fn run_stage(
                 context,
                 &functions[function],
                 overrides.demand_placement,
+                overrides.merge_equal_arguments.unwrap_or(false),
             );
             crate::x86::fold::fold_constant_loads(context, &functions[function]);
             crate::x86::fold::fold_compared_loads(context, &functions[function]);

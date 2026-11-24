@@ -15,6 +15,7 @@ use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::cse::block_rpo;
 use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::equal_arguments::merge_equal_arguments;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, GenericOp, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::x86::extension::{opcode_of, register_extension_of};
@@ -1232,7 +1233,19 @@ fn unpark(cx: &mut Context, parked: &[OperationId]) {
     }
 }
 
-pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placement: bool) {
+/// How often placement hoists and merges again after replacing equal block arguments.
+const MERGE_ROUNDS: usize = 4;
+
+/// Put every operation that is free to move into the block that suits it. `merge_arguments`
+/// replaces the block arguments that hold what another value holds once CSE has run, which is
+/// what makes most of them equal (`mir::equal_arguments`), and hoists and merges again what
+/// read them.
+pub fn place_operations(
+    cx: &mut Context,
+    function: &MIFunction,
+    demand_placement: bool,
+    merge_arguments: bool,
+) {
     let registers = [R_EFLAGS];
     let entry = function.entry(cx).expect("an entry block");
     let original: Vec<(BlockId, Vec<OperationId>)> = function
@@ -1247,19 +1260,42 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placemen
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
-    let mut policy = PlacementCse {
-        policy: X86Cse,
-        tree: &tree,
-        frequencies: &frequencies,
-        registers: &registers,
-        parked: &parked,
-        reconsider: Some(is_sign_extension),
-        blocks: HashMap::new(),
-        lates: HashMap::new(),
-        search_budget: SPECULATION_SEARCH_BUDGET,
-        survivor_moved: false,
-    };
-    cse_function(cx, &mut policy, &tree, true);
+    let mut rounds = 0;
+    loop {
+        let mut policy = PlacementCse {
+            policy: X86Cse,
+            tree: &tree,
+            frequencies: &frequencies,
+            registers: &registers,
+            parked: &parked,
+            reconsider: Some(is_sign_extension),
+            blocks: HashMap::new(),
+            lates: HashMap::new(),
+            search_budget: SPECULATION_SEARCH_BUDGET,
+            survivor_moved: false,
+        };
+        cse_function(cx, &mut policy, &tree, true);
+        // Operations merged into one make the arguments they were passed to equal, and an
+        // argument replaced by what it holds lets its readers go further up and meet others:
+        // once more then, a few times at most.
+        if !merge_arguments || rounds == MERGE_ROUNDS {
+            break;
+        }
+        // Not one of the function's results, which are the arguments of its exit, nor of a
+        // landing pad, which the unwinder enters.
+        let exit = function.exit(cx).expect("an exit block");
+        let merged = merge_equal_arguments(cx, function, &|cx, argument| {
+            let ValueProducer::Block(block) = cx.value(argument).owner else {
+                panic!("a block argument")
+            };
+            block != exit && !cx.block(block).properties.landing_pad
+        });
+        if merged == 0 {
+            break;
+        }
+        rounds += 1;
+        hoist(cx, function, &tree, &registers, &parked);
+    }
     let index =
         demand_placement.then(|| DemandPlacementIndex::build(&loops, |b| cx.successors(b), None));
     sink(

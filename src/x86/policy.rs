@@ -115,6 +115,10 @@ pub struct PolicyOverrides {
     pub reuse_flags: Option<bool>,
     /// `--disambiguation`: the memory queries' proofs.
     pub disambiguation: Option<crate::isel::memory_disambiguate::DisambiguationPolicy>,
+    /// `--merge-equal-arguments` / `--no-merge-equal-arguments` (default off): after
+    /// placement's CSE, replace block arguments that hold what another value holds on every
+    /// edge.
+    pub merge_equal_arguments: Option<bool>,
     /// `--demand-placement`: copies of computations on the alternative paths that demand them.
     pub demand_placement: bool,
     /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
