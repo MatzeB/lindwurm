@@ -460,6 +460,23 @@ exit:\n\
 }
 
 #[test]
+fn a_new_counter_is_not_merged_back_into_the_old_one() {
+    // The latch compare gets a counter of its own, one ahead of `%iv`, which stays for the
+    // truncated `%k`. Python's cleanup merges header phis of the same recurrence and their
+    // increments only: the new increment, which equals `%iv`, is not replaced by it.
+    let ir = strength_reduced(include_str!("../fixtures/lsr_new_counter_kept.ll"));
+    assert!(
+        ir.contains("%lsr.iv = phi i64 [ %lsr.add, %ph ], [ %lsr.iv.next, %latch ]"),
+        "{ir}"
+    );
+    assert!(ir.contains("%more = icmp sgt i64 %lsr.iv.next, 2"), "{ir}");
+    assert!(
+        ir.contains("%iv = phi i64 [ %w, %ph ], [ %next, %latch ]"),
+        "{ir}"
+    );
+}
+
+#[test]
 fn a_vector_extension_goes_up_to_the_load_it_reads_from_memory() {
     // `pmovzxwd` reads its lanes from memory although a store lies between the load and the
     // extension: the extension is pure and moves up to the load (Python's `_extend_load`

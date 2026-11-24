@@ -194,17 +194,24 @@ fn run_lsr_pipeline_in(
                 Some(&exit),
             )?;
             super::python_names::name_new_values(module)?;
-            let congruent = replace_congruent_ivs(module, header, layout)?;
-            super::python_names::name_new_values(module)?;
-            let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
+            // Python implements a plan or nothing: without a solution the congruent phis and
+            // the exit values stay as they are.
+            let (congruent, exit_values) = if formula.outcome == SolutionOutcome::Applied {
+                let congruent = replace_congruent_ivs(module, header, layout)?;
+                super::python_names::name_new_values(module)?;
+                let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
+                (Some(congruent), Some(exit_values))
+            } else {
+                (None, None)
+            };
             Ok(Reduction {
                 countdown,
                 scaled_address,
                 shadow,
                 formula: Some(formula),
                 exit: Some(exit),
-                exit_values: Some(exit_values),
-                congruent: Some(congruent),
+                exit_values,
+                congruent,
             })
         },
         |module, entry| {
@@ -218,35 +225,6 @@ fn run_lsr_pipeline_in(
             {
                 entry.increment_placement =
                     Some(place_lsr_increments(module, entry.header, position)?);
-            }
-            if entry.removed_phis != 0
-                || entry
-                    .formula_solution
-                    .as_ref()
-                    .is_some_and(|s| s.removed_instructions != 0)
-                || entry
-                    .increment_placement
-                    .as_ref()
-                    .is_some_and(IncrementPlacementReport::changed)
-            {
-                // Retired source/LCSSA users or late motion can block reuse
-                // during the earlier cleanup. Recheck only current reads now;
-                // a successful edit retires an entire redundant counter cycle.
-                let (merged, moved) = super::linked_congruent_ivs::reuse_increment_for_current(
-                    module,
-                    entry.header,
-                    layout,
-                )?;
-                if merged != 0 {
-                    let congruent = entry.congruent_ivs.get_or_insert_with(Default::default);
-                    congruent.merged_phis += merged;
-                    congruent.moved_increments += moved;
-                    let function = module.block(entry.header)?.parent;
-                    let removed = super::dce::eliminate_dead_lsr_code(module, function)?;
-                    if let Some(solution) = &mut entry.formula_solution {
-                        solution.removed_instructions += removed;
-                    }
-                }
             }
             Ok(())
         },
