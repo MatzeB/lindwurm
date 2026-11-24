@@ -115,28 +115,26 @@ impl Reconciler<'_, '_> {
                 // The edge first needs a valid stack copy here, whether or not it keeps the
                 // register: deferred placement may store it ahead of whatever register moves this
                 // edge still emits.
-                let block = block_of(self.env.cx, self.at);
-                let operations = self.env.cx.block(block).operations();
-                let index = operations
-                    .iter()
-                    .position(|&o| o == self.at)
-                    .expect("the terminator");
-                let after = if index > 0 {
-                    Some(operations[index - 1])
-                } else {
-                    None
-                };
-                let point = SpillPoint {
-                    block,
-                    after,
-                    value: self.source.representative(transfer.source),
-                };
-                self.env
-                    .ctx
-                    .displaced_edges
-                    .get_or_insert_with(transfer.source, Vec::new)
-                    .push(point);
+                self.record_displaced_edge(transfer.source);
             }
+            return;
+        }
+        if self
+            .env
+            .ctx
+            .experiments
+            .iter()
+            .any(|e| e == "defer-edge-stores")
+            && transfer.source == transfer.target
+            && source_register.is_some()
+            && !self.env.ctx.filled_on_entry.contains(&transfer.source)
+        {
+            // The value's own slot, which another path fills: an eviction there, whose store
+            // deferred placement has yet to put. A store that dominates this edge serves it as
+            // well, so the edge is one more place the slot is needed by, as for a value a
+            // boundary displaced, rather than the place of a store of its own.
+            self.env.ctx.displaced.insert(transfer.source);
+            self.record_displaced_edge(transfer.source);
             return;
         }
         if source_register.is_some() {
@@ -144,6 +142,32 @@ impl Reconciler<'_, '_> {
         } else {
             self.memory_moves.push(transfer.clone());
         }
+    }
+
+    /// Record this edge as a place the slot of `value` is needed by: deferred placement may
+    /// store it ahead of whatever register moves the edge still emits.
+    fn record_displaced_edge(&mut self, value: ValueId) {
+        let block = block_of(self.env.cx, self.at);
+        let operations = self.env.cx.block(block).operations();
+        let index = operations
+            .iter()
+            .position(|&o| o == self.at)
+            .expect("the terminator");
+        let after = if index > 0 {
+            Some(operations[index - 1])
+        } else {
+            None
+        };
+        let point = SpillPoint {
+            block,
+            after,
+            value: self.source.representative(value),
+        };
+        self.env
+            .ctx
+            .displaced_edges
+            .get_or_insert_with(value, Vec::new)
+            .push(point);
     }
 
     fn read_slot(&self, value: ValueId) -> Option<SlotId> {
