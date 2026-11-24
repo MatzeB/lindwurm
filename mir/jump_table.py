@@ -49,7 +49,7 @@ def jump_table_users(function: MIFunction) -> dict[MIJumpTable, list[Operation]]
             name = operation.name
             if not isinstance(name, MIOperationName):
                 continue
-            referenced: set[MIJumpTable] = set()
+            referenced: dict[MIJumpTable, None] = {}
             for spec in name.operands_results:
                 value = (
                     getattr(operation.properties, spec.name, None)
@@ -57,7 +57,7 @@ def jump_table_users(function: MIFunction) -> dict[MIJumpTable, list[Operation]]
                     else None
                 )
                 if implements(value, ReferencesJumpTables):
-                    referenced.update(value.jump_table_references())
+                    referenced.update(dict.fromkeys(value.jump_table_references()))
             for table in referenced:
                 users.setdefault(table, []).append(operation)
     return users

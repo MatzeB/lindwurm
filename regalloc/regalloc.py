@@ -446,7 +446,9 @@ class RegAllocContext:
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
         default_factory=dict, repr=False
     )
-    loop_members: dict[Loop[Block], set[Block]] = field(
+    # Each loop's blocks, nested loops included, in loop tree order: walks
+    # over them sum weights and emit restores.
+    loop_members: dict[Loop[Block], dict[Block, None]] = field(
         default_factory=dict, repr=False
     )
     loop_uses: dict[Loop[Block], set[Value]] = field(default_factory=dict, repr=False)
@@ -1367,11 +1369,12 @@ def _prepare_loop_costs(
         loops.append(loop)
         pending.extend(member for member in loop.members if isinstance(member, Loop))
     for loop in reversed(loops):
-        members: set[Block] = set()
+        members: dict[Block, None] = {}
         for member in loop.members:
-            members.update(
-                ctx.loop_members[member] if isinstance(member, Loop) else (member,)
-            )
+            if isinstance(member, Loop):
+                members.update(ctx.loop_members[member])
+            else:
+                members[member] = None
         ctx.loop_members[loop] = members
         ctx.loop_uses[loop] = {
             operand.value
@@ -2690,7 +2693,7 @@ def _stored_on(
     ctx: RegAllocContext,
     edge: BlockEdge,
     value: Value,
-    members: set[Block],
+    members: dict[Block, None],
     depth: int,
 ) -> bool | None:
     """Whether `edge` and the jump-only blocks after it, at most `depth`,
@@ -4268,7 +4271,8 @@ def _slot_needed_after(
     if not demoted:
         return 0.0, 0.0
     need = 0.0
-    chain = {argument}
+    # In walk order: the downstream costs are summed in it.
+    chain: dict[Value, None] = {argument: None}
     feeders: dict[Value, list[Value]] = {}
     work = [argument]
     while work:
@@ -4283,7 +4287,7 @@ def _slot_needed_after(
                 continue
             feeders.setdefault(target, []).append(value)
             if target not in chain:
-                chain.add(target)
+                chain[target] = None
                 work.append(target)
     if need == 0.0:
         return 0.0, 0.0
@@ -4298,29 +4302,29 @@ def _slot_needed_after(
 
 
 def _reaching_priced_edges(
-    chain: ValueSet,
+    chain: dict[Value, None],
     demoted: dict[Value, list[BlockEdge]],
     feeders: dict[Value, list[Value]],
-) -> ValueSet:
+) -> dict[Value, None]:
     """The members of `chain` whose bits reach an edge in `demoted`: only
     their joins have to keep the copy for that edge to find it in the slot.
     A join behind the loop's exits, such as a return block most paths reach
     without this value, or one on a branch whose value never gets to a
     priced back edge, may drop it."""
-    reaching = {value for value in chain if value in demoted}
-    work = list(reaching)
+    work = [value for value in chain if value in demoted]
+    reaching = set(work)
     while work:
         for feeder in feeders.get(work.pop(), ()):
             if feeder not in reaching:
                 reaching.add(feeder)
                 work.append(feeder)
-    return reaching
+    return {value: None for value in chain if value in reaching}
 
 
 def _chain_join_cost(
     ctx: RegAllocContext,
     target: Value,
-    chain: ValueSet,
+    chain: dict[Value, None],
     in_slot: ValueSet,
     leader: Value,
 ) -> float:
@@ -6464,9 +6468,14 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
             leaders[value] = left
         groups[left].update(groups.pop(right))
     ctx.spill_leader = leaders
-    ctx.spill_groups = {
-        leader: list(members) for leader, members in groups.items() if len(members) > 1
-    }
+    # Members in the order of `pairs`, not of the sets: _stack_object() makes
+    # the slot of the first largest member.
+    spill_groups: dict[Value, list[Value]] = {}
+    for value in dict.fromkeys(value for pair in pairs for value in pair):
+        leader = leaders[value]
+        if len(groups[leader]) > 1:
+            spill_groups.setdefault(leader, []).append(value)
+    ctx.spill_groups = spill_groups
 
 
 def _value_order(function: MIFunction) -> dict[Value, int]:

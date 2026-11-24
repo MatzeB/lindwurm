@@ -854,7 +854,8 @@ def _place_demands(
         return None
 
     sites = set(plan.sites)
-    region = set(plan.covered) | sites
+    # In plan order: SSA construction seals the blocks in turn.
+    region = dict.fromkeys([*plan.covered, *plan.sites])
     # The index covers reachable edges only. Reject a region whose SSA reads
     # could escape through an unreachable predecessor with no definition.
     if any(
@@ -921,7 +922,7 @@ def _place_demands(
     return copies
 
 
-def _park_uncommitted(function: MIFunction) -> frozenset[Operation]:
+def _park_uncommitted(function: MIFunction) -> list[Operation]:
     """Move each uncommitted ARBITRARY with a reader to the start block, and
     pin it there: its reader may then move as if it read nothing, as it
     does (mir/arbitrary.py)."""
@@ -941,10 +942,10 @@ def _park_uncommitted(function: MIFunction) -> frozenset[Operation]:
         operation.block.operations.remove(operation)
         operation.block = entry
         entry.operations.insert(0, operation)
-    return frozenset(parked)
+    return parked
 
 
-def _unpark(parked: frozenset[Operation]) -> None:
+def _unpark(parked: list[Operation]) -> None:
     """Move each parked ARBITRARY into the block of its reader, wherever
     placement put that, so that it stays uncommitted; one whose reader went
     goes as well. One that demand placement's copies of its reader all read
@@ -1026,7 +1027,9 @@ def place_operations(
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
     entry = function.entry()
     original = {block: list(block.operations) for block in function.blocks}
-    parked = _park_uncommitted(function)
+    # In function order: unparking appends to the readers' blocks.
+    parked_order = _park_uncommitted(function)
+    parked = frozenset(parked_order)
     tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     _hoist(function, tree, unspillable_registers, parked)
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
@@ -1081,6 +1084,6 @@ def place_operations(
         split_constants,
         parked,
     )
-    _unpark(parked)
+    _unpark(parked_order)
     for block, operations in original.items():
         _restore_order(block, operations)

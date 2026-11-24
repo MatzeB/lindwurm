@@ -1073,7 +1073,8 @@ def lower_vector_masks(
                     )
                 )
                 arguments.append(value)
-    members = {value for group in groups for value in group}
+    # In group order: the readers found from it are rewritten in turn.
+    members = dict.fromkeys(value for group in groups for value in group)
     for group in groups:
         for value in group:
             _make(ctx, value)

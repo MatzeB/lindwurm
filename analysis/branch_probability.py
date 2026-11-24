@@ -149,25 +149,26 @@ class _Estimate[NodeT]:
     post_dominators: DominatorTree[NodeT | None]
     block_weights: dict[NodeT, int] = field(default_factory=dict)
     loop_weights: dict[Loop[NodeT], int] = field(default_factory=dict)
-    # The nodes of each loop, nested loops included.
-    scopes: dict[Loop[NodeT], set[NodeT]] = field(default_factory=dict)
+    # The nodes of each loop, nested loops included, in a fixed order:
+    # entering_blocks() feeds the worklist of estimate() from it.
+    scopes: dict[Loop[NodeT], dict[NodeT, None]] = field(default_factory=dict)
     exits: dict[Loop[NodeT], list[NodeT]] = field(default_factory=dict)
 
     def cycle(self, node: NodeT) -> Loop[NodeT] | None:
         loop = self.loops.node2loop[node]
         return loop if loop.depth > 0 else None
 
-    def scope(self, loop: Loop[NodeT]) -> set[NodeT]:
+    def scope(self, loop: Loop[NodeT]) -> dict[NodeT, None]:
         scope = self.scopes.get(loop)
         if scope is None:
-            scope = set()
+            scope = {}
             worklist = [loop]
             while worklist:
                 for member in worklist.pop().members:
                     if isinstance(member, Loop):
                         worklist.append(member)
                     else:
-                        scope.add(member)
+                        scope[member] = None
             self.scopes[loop] = scope
         return scope
 

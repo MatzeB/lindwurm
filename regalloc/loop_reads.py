@@ -27,20 +27,20 @@ def loop_read_weights(
     for block in members:
         block_weight = weight(block)
         for operation in block.operations:
-            read = {
+            read = dict.fromkeys(
                 operand.value
                 for operand in operation.operands
                 if not isinstance(operand.value.type, StateType)
-            }
+            )
             for value in read:
                 weights[value] = weights.get(value, 0.0) + block_weight
         for edge in block.outs:
-            passed = {
+            passed = dict.fromkeys(
                 operand.value
                 for operand in edge.operands
                 if operand.value is not edge.dest.arguments[operand.number]
                 and not isinstance(operand.value.type, StateType)
-            }
+            )
             for value in passed:
                 weights[value] = weights.get(value, 0.0) + block_weight
     return weights

@@ -126,16 +126,16 @@ def _passes_ymm(operation: Operation) -> bool:
 
 def _dirty_points(
     blocks: list[Block], sites: frozenset[Operation]
-) -> frozenset[Operation]:
+) -> tuple[Operation, ...]:
     """The calls, returns, tail calls and `sites` that some path reaches
     dirty. As LLVM's VZeroUpperInserter: the function starts clean, an
     instruction that writes a YMM register dirties, and a `vzeroupper` or a
     call, which returns clean, cleans. A function with a YMM argument
-    starts dirty."""
+    starts dirty. The points come in block and operation order."""
     dirty_out = dict.fromkeys(blocks, False)
     entry = blocks[0].parent.entry() if blocks else None  # ty: ignore[unresolved-attribute]
     dirty_entry = entry is not None and any(_is_ymm(a) for a in entry.arguments)
-    points: set[Operation] = set()
+    points: list[Operation] = []
     changed = True
     while changed:
         # Dirtiness only grows, so this ends; the last pass finds the points.
@@ -156,17 +156,17 @@ def _dirty_points(
                         dirty = _dirties_ymm(operation)
                         continue
                     if dirty:
-                        points.add(operation)
+                        points.append(operation)
                     dirty = False
                 elif _dirties_ymm(operation):
                     dirty = True
             if dirty and not dirty_out[block]:
                 dirty_out[block] = True
                 changed = True
-    return frozenset(points)
+    return tuple(points)
 
 
-def _vzeroupper_points(function: MIFunction) -> frozenset[Operation]:
+def _vzeroupper_points(function: MIFunction) -> tuple[Operation, ...]:
     """The operations `vzeroupper` goes in front of: legacy SSE code that
     runs while an upper half is dirty pays for it, with a state transition
     on older cores and a false dependency on the upper halves on newer ones.
@@ -237,7 +237,7 @@ def _dirty_states(blocks: list[Block], sites: frozenset[Operation]) -> dict[Bloc
 def _join_entry_sites(
     function: MIFunction,
     blocks: list[Block],
-    points: frozenset[Operation],
+    points: tuple[Operation, ...],
     sites: frozenset[Operation],
 ) -> frozenset[Operation]:
     """Move cleanup of acyclic clean/dirty joins onto pure dirty edges.
@@ -263,7 +263,8 @@ def _join_entry_sites(
             continue
         if not 2 <= len(block.ins) <= 8:
             continue
-        predecessors = {edge.source for edge in block.ins}
+        # In edge order: the summed frequencies below depend on it.
+        predecessors = list(dict.fromkeys(edge.source for edge in block.ins))
         if any(states.get(pred, 0) not in (_CLEAN, _DIRTY) for pred in predecessors):
             continue
         dirty = [pred for pred in predecessors if states[pred] == _DIRTY]

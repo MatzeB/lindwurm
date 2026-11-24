@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable
 from copy import copy
 from dataclasses import dataclass, field, fields
 from enum import Enum
+from operator import attrgetter
 from typing import Never
 
 from analysis.register_pressure import PressureBank
@@ -572,7 +573,8 @@ def _repair_unspillable_registers(
     `_restore_or_keep_across_edges()` decides about them once every block's
     own lifetimes are repaired.
     """
-    for register in registers:
+    # By name: the repairs of one register change what the next one sees.
+    for register in sorted(registers, key=attrgetter("name")):
         pending: list[OpOperand] = []
         index = len(block.operations) - 1
         while index >= 0:
