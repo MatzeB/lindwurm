@@ -839,12 +839,29 @@ impl Selector<'_> {
         if !(1..=64).contains(&bits) {
             return Err("Comparison width not supported".into());
         }
-        if !matches!(bits, 8 | 16 | 32 | 64) {
-            return Err("comparisons of odd widths are not selected yet".into());
-        }
         let block = self.parent(icmp);
         let predicate =
             super::rmw::predicate_condition(compare.pred).ok_or("not an integer predicate")?;
+        if !matches!(bits, 8 | 16 | 32 | 64) {
+            // Odd-width values may contain arbitrary high bits. Extend both operands according
+            // to the predicate before comparing registers.
+            let comparison_bits = if bits <= 32 { 32 } else { 64 };
+            let signed = matches!(
+                compare.pred,
+                crate::mir::generic::Predicate::Slt
+                    | crate::mir::generic::Predicate::Sle
+                    | crate::mir::generic::Predicate::Sgt
+                    | crate::mir::generic::Predicate::Sge
+            );
+            let first = self.extended(block, lhs, bits, comparison_bits, signed)?;
+            let second = self.extended(block, rhs, bits, comparison_bits, signed)?;
+            let opcode = flag_opcode("CMP", comparison_bits, "rr")?;
+            let builder = MachineBuilder::new(opcode, block)
+                .reg("src1", Input::Now(first))
+                .reg("src2", Input::Now(second));
+            let built = self.build(builder)?;
+            return Ok((predicate, built.result("eflags")));
+        }
         // A constant on the left is not canonical LLVM, but legal: turn around.
         let mut ccode =
             if self.immediate_simple(lhs).is_some() && self.immediate_simple(rhs).is_none() {
