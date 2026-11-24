@@ -109,7 +109,9 @@ pub struct Selector<'a> {
     frame_setup: Option<ValueId>,
     /// The labels of the new function's blocks, which are made unique (`name`, `name.0`, ...).
     block_names: std::collections::HashSet<String>,
-    previous_effect: HashMap<OperationId, Option<OperationId>>,
+    /// The state each operation stands at, a barrier for local patterns
+    /// (`fold::standing_states`); state wiring follows MIR operands.
+    standing: HashMap<OperationId, Option<ValueId>>,
     /// Selecting 256-bit vectors (the operation in hand works on YMM registers).
     pub ymm: bool,
     /// Lines of the constant pool the selection made.
@@ -356,7 +358,7 @@ impl<'a> Selector<'a> {
         }
         let mut block_map = HashMap::new();
         block_map.insert(source_entry, entry);
-        let previous_effect = fold::previous_effects(cx, source);
+        let standing = fold::standing_states(cx, source);
         let divrem_pairs = divrem::division_pairs(cx, source);
         let protected = if policy.isel_am_protect {
             address::protected_addresses(cx, source)
@@ -375,7 +377,7 @@ impl<'a> Selector<'a> {
             slots: Vec::new(),
             frame_setup: None,
             block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
-            previous_effect,
+            standing,
             ymm: false,
             pool_entries: Vec::new(),
             divrem_pairs,

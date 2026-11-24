@@ -240,8 +240,8 @@ impl Selector<'_> {
         }
         // A load further back may read at the store's input instead, when the effects in
         // between do not write its bytes: it is moved there below.
-        let previous = self.previous_effect.get(&store).copied().flatten();
-        let sink = previous.is_none_or(|load| !self.rmw_load(load, pointer));
+        let previous = self.rmw_read_before(store, pointer);
+        let sink = previous.is_none();
         let load = if sink {
             self.rmw_sunk_load(operation, store, pointer)
         } else {
@@ -317,8 +317,35 @@ impl Selector<'_> {
                 .contains_key(&matchers::result_value(self.cx, load))
     }
 
-    /// A load of the store's address among the operation's inputs that is not the store's
-    /// previous effect, in the store's block and not yet selected: a candidate to read at the
+    /// The load of the store's address that the store comes right after: one of the reads whose
+    /// states the store's input joins (Python `_rmw_read_before`).
+    fn rmw_read_before(&self, store: OperationId, pointer: ValueId) -> Option<OperationId> {
+        let block = self.cx.operation(store).block;
+        let mut pending = vec![crate::mir::state::input_state(self.cx, store)];
+        while let Some(value) = pending.pop() {
+            let crate::ir::ValueProducer::Operation(owner) = self.cx.value(value).owner else {
+                continue;
+            };
+            if self.cx.operation(owner).block != block {
+                continue;
+            }
+            if GenericOp::from_id(self.cx.opcode(owner)) == Some(GenericOp::StateJoin) {
+                pending.extend(
+                    self.cx
+                        .operation(owner)
+                        .operands()
+                        .iter()
+                        .filter_map(|&operand| self.cx.operand(operand).value),
+                );
+            } else if self.rmw_load(owner, pointer) {
+                return Some(owner);
+            }
+        }
+        None
+    }
+
+    /// A load of the store's address among the operation's inputs that the store does not come
+    /// right after, in the store's block and not yet selected: a candidate to read at the
     /// store's input instead (Python `_rmw_sunk_load`).
     fn rmw_sunk_load(
         &self,

@@ -289,16 +289,47 @@ impl Selector<'_> {
         }
     }
 
+    /// The call that can be the last thing a returning block does: the one its last state comes
+    /// from, or the one whose value it returns if nothing waits for that call's state, as with
+    /// a libcall on the arbitrary state. The state edges say so, not the operation list
+    /// (Python `_last_call`).
+    fn last_call(&self, ret: OperationId) -> Option<OperationId> {
+        let is_call = |cx: &crate::mir::Context, value: ValueId| match cx.value(value).owner {
+            crate::ir::ValueProducer::Operation(owner)
+                if cx.opcode(owner) == GenericOp::Call.id() =>
+            {
+                Some(owner)
+            }
+            _ => None,
+        };
+        if let Some(state) = self.standing.get(&ret).copied().flatten()
+            && let Some(call) = is_call(self.cx, state)
+        {
+            return Some(call);
+        }
+        let block = self.cx.operation(ret).block.expect("a placed return");
+        let edge = self.cx.block(block).outgoing()[0];
+        let values = &self.cx.edge(edge).operands()[1..];
+        let [value] = values else {
+            return None;
+        };
+        let call = is_call(self.cx, self.cx.operand(*value).value?)?;
+        (self.cx.operation(call).block == Some(block)
+            && self
+                .cx
+                .value(crate::mir::state::state_result(self.cx, call))
+                .uses()
+                .is_empty())
+        .then_some(call)
+    }
+
     fn match_tail_call(&mut self, ret: OperationId) -> Result<Option<OperationId>> {
         if self.convention.return_pointer {
             return Ok(None);
         }
-        let Some(Some(call)) = self.previous_effect.get(&ret).copied() else {
+        let Some(call) = self.last_call(ret) else {
             return Ok(None);
         };
-        if self.cx.opcode(call) != GenericOp::Call.id() {
-            return Ok(None);
-        }
         let Some(view) = matchers::call_view(self.cx, call) else {
             return Ok(None);
         };

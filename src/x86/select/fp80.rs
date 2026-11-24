@@ -210,8 +210,8 @@ impl Selector<'_> {
                     || ((matchers::data_uses(self.cx, value).len() == 1
                         || self.cx.opcode(owner) == GenericOp::Fpext.id())
                         && !self.value_map.contains_key(&value)
-                        && self.previous_effect.get(&owner).copied().flatten()
-                            == self.previous_effect.get(&anchor).copied().flatten()))
+                        && self.standing.get(&owner).copied().flatten()
+                            == self.standing.get(&anchor).copied().flatten()))
         });
         if let (true, Some(owner)) = (covered, owner) {
             expression.budget -= 1;
