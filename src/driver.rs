@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 39] = [
+pub const STAGES: [&str; 40] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -28,6 +28,7 @@ pub const STAGES: [&str; 39] = [
     "isel.legalize.legalize_scalar_types",
     "x86.isel.abi_phases.materialize_x86_abi",
     "isel.legalize.legalize_scalar_operations",
+    "isel.guarded_loads.sink_guarded_loads",
     "x86.isel.x86_select_instructions",
     "x86.combine.x86_combine",
     "x86.passes.x86_split_critical_edges",
@@ -664,6 +665,23 @@ fn run_stage(
                     pool.push_str(&line);
                 }
             }
+        }
+        "isel.guarded_loads.sink_guarded_loads" => {
+            let policy = crate::x86::policy::X86Policy::for_function(module, function)
+                .map_err(DriverError)?;
+            let mir::Module {
+                context,
+                functions,
+                data,
+                target,
+                ..
+            } = module;
+            let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+            let mut cx =
+                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                    .with_layout(layout);
+            cx.disambiguation = policy.disambiguation;
+            crate::isel::guarded_loads::sink_guarded_loads(&mut cx);
         }
         "x86.isel.lower_switch.lower_x86_switches" => {
             crate::x86::branch_conditions::lower_x86_switches(module, function)

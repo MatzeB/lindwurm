@@ -22,7 +22,7 @@ macro_rules! keywords {
 keywords!(MemoryAccess { None => "none", Read => "read", Write => "write", ReadWrite => "readwrite" });
 keywords!(MemoryLocation {
     Argument => "argmem", Inaccessible => "inaccessiblemem", Errno => "errnomem",
-    Target0 => "target_mem0", Target1 => "target_mem1"
+    Other => "other", Target0 => "target_mem0", Target1 => "target_mem1"
 });
 
 impl MemoryAccess {
@@ -59,10 +59,12 @@ impl MemoryAccess {
 }
 
 impl MemoryLocation {
-    pub const ALL: [Self; 5] = [
+    /// `Other` is everything else; without an explicit entry it has the default access.
+    pub const ALL: [Self; 6] = [
         Self::Argument,
         Self::Inaccessible,
         Self::Errno,
+        Self::Other,
         Self::Target0,
         Self::Target1,
     ];

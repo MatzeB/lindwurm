@@ -163,7 +163,7 @@ fn ir_effects(effects: &crate::llvm_ir::MemoryEffects) -> MemoryEffects {
         kind(effects.access(MemoryLocation::Argument)),
         kind(effects.access(MemoryLocation::Inaccessible)),
         kind(effects.access(MemoryLocation::Errno)),
-        kind(effects.default),
+        kind(effects.access(MemoryLocation::Other)),
         kind(effects.access(MemoryLocation::Target0)),
         kind(effects.access(MemoryLocation::Target1)),
     ])

@@ -15,6 +15,7 @@ pub mod expand;
 pub mod extension;
 pub mod gather;
 pub mod generic_rewrite;
+pub mod guarded_loads;
 pub mod infinite_loops;
 pub mod known_bits;
 pub mod legalize;

@@ -617,6 +617,49 @@ fn callee_effects(cx: &impl MemoryCx, call: OperationId) -> Option<MemoryEffects
     Some(memory_effects::ir_function_effects(attributes))
 }
 
+/// Whether the call site or its callee says `returns_twice`.
+fn returns_twice(cx: &impl MemoryCx, call: OperationId) -> bool {
+    use crate::mir::DataValue;
+    let named = |attributes: &[DataValue]| {
+        attributes.iter().any(|attribute| {
+            let DataValue::Constructor(_, fields) = attribute else {
+                return false;
+            };
+            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+            field("name") == Some(&DataValue::String("returns_twice".into()))
+                && field("is_string") != Some(&DataValue::Bool(true))
+        })
+    };
+    if matchers::call_view(cx.context(), call).is_some_and(|view| named(view.attributes)) {
+        return true;
+    }
+    let ir_named = |attributes: &[&crate::llvm_ir::Attribute]| {
+        attributes
+            .iter()
+            .any(|a| a.kind().is_some_and(|k| k.to_string() == "returns_twice"))
+    };
+    if let GenericProps::BuiltinCall(record) = matchers::generic(cx.context(), call) {
+        return crate::llvm_ir::IntrinsicAttributes::lookup(&record.callee_name).is_some_and(
+            |intrinsic| ir_named(&intrinsic.function_attributes().iter().collect::<Vec<_>>()),
+        );
+    }
+    let Some(data) = cx.data() else {
+        return false;
+    };
+    let Some(name) = matchers::direct_callee(cx.context(), call) else {
+        return false;
+    };
+    let Some(global) = data.named_global(name.as_bytes()) else {
+        return false;
+    };
+    match data.value(global).map(|v| v.kind.clone()) {
+        Ok(crate::llvm_ir::ValueKind::Function(id)) => data
+            .function_attributes(id)
+            .is_ok_and(|attributes| ir_named(&attributes)),
+        _ => false,
+    }
+}
+
 /// What the call may do to memory: its call site's attributes with its callee's. Operand bundles
 /// may add effects, so a call with any is unknown (Python `call_effects`).
 pub fn call_effects(cx: &impl MemoryCx, call: OperationId) -> MemoryEffects {
@@ -734,6 +777,17 @@ fn argument_reaches(cx: &impl MemoryCx, call: OperationId, base: ValueId) -> boo
 /// owns (BasicAA's aliasErrno()). And `other` cannot reach an object whose address never escapes.
 pub fn call_may_modify(cx: &impl MemoryCx, call: OperationId, pointer: ValueId, size: u64) -> bool {
     if !cx.policy().calls {
+        return true;
+    }
+    // Stack restoration and returning-twice calls are barriers regardless of mod/ref: a read can
+    // lose its storage or resume after intervening caller writes.
+    if let GenericProps::BuiltinCall(record) = matchers::generic(cx.context(), call)
+        && (record.callee_name.starts_with("llvm.stackrestore")
+            || record.callee_name.starts_with("llvm.eh.sjlj.setjmp"))
+    {
+        return true;
+    }
+    if returns_twice(cx, call) {
         return true;
     }
     let effects = call_effects(cx, call);
