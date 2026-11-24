@@ -46,6 +46,10 @@ impl KnownBits {
         self.mask() & !self.zero
     }
     /// What holds for both: the facts they share.
+    /// The bits the value needs at most: its width less its known leading zeros.
+    pub fn count_max_active_bits(&self) -> u32 {
+        128 - self.maximum().leading_zeros()
+    }
     pub fn intersect(&self, other: &Self) -> Self {
         Self {
             bits: self.bits,
@@ -224,13 +228,14 @@ pub fn known_bits(
     }
     let recurse = |v: ValueId, d: usize| known_bits(context, function, v, d).unwrap_or(unknown);
     if phi_block(context, function, value).is_some() {
-        // As LLVM, the incoming values get the last level of the budget.
+        // As LLVM, the incoming values get the last level of the budget. A following PHI must
+        // consume it too, including mutual PHI cycles.
         let mut result: Option<KnownBits> = None;
         for v in incoming(context, value) {
             if v == value {
                 continue;
             }
-            let known = recurse(v, MAX_DEPTH - 1);
+            let known = recurse(v, (depth + 1).max(MAX_DEPTH - 1));
             result = Some(match result {
                 None => known,
                 Some(r) => r.intersect(&known),
@@ -402,7 +407,7 @@ fn operation_sign_bits(
             .collect();
         return values
             .into_iter()
-            .map(|v| num_sign_bits(context, function, v, MAX_DEPTH - 1))
+            .map(|v| num_sign_bits(context, function, v, (depth + 1).max(MAX_DEPTH - 1)))
             .min()
             .unwrap_or(1);
     }
