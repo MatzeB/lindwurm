@@ -3371,6 +3371,154 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     true
 }
 
+/// Join a zero test and an equality as a single zero test of XOR/OR (Python
+/// `_equality_conjunction`). A target choice: it replaces two separately materialized booleans
+/// with word operations, letting the zero-test consumer use their flags.
+fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let Some((true, first, second)) = logic_of_comparisons(cx, operation) else {
+        return false;
+    };
+    let equal = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId| {
+        matchers::matches(cx.context, value, &[GenericOp::Icmp])
+            && cx.context.value(value).uses().len() == 1
+            && matches!(
+                matchers::generic(cx.context, matchers::defining_op(cx.context, value).expect("an icmp")),
+                GenericProps::Compare(c) if c.pred == Predicate::Eq
+            )
+    };
+    if !equal(cx, first) || !equal(cx, second) {
+        return false;
+    }
+    // Keep this a local condition rewrite, not a word-residency change across blocks or calls.
+    // The source comparisons' effect-free window is small.
+    let block = cx.context.operation(operation).block;
+    let first_op = matchers::defining_op(cx.context, first).expect("an icmp");
+    let second_op = matchers::defining_op(cx.context, second).expect("an icmp");
+    if cx.context.operation(first_op).block != block
+        || cx.context.operation(second_op).block != block
+    {
+        return false;
+    }
+    let operations = cx
+        .context
+        .block(block.expect("a placed operation"))
+        .operations()
+        .to_vec();
+    let position = |op: OperationId| {
+        operations
+            .iter()
+            .position(|&o| o == op)
+            .expect("in its block")
+    };
+    let positions = [position(first_op), position(second_op), position(operation)];
+    let (start, end) = (
+        *positions.iter().min().expect("positions"),
+        *positions.iter().max().expect("positions"),
+    );
+    if end - start > 8
+        || operations[start..end].iter().any(|&node| {
+            matches!(
+                GenericOp::from_id(cx.context.opcode(node)),
+                Some(
+                    GenericOp::Call
+                        | GenericOp::Invoke
+                        | GenericOp::BuiltinCall
+                        | GenericOp::InlineAsmCall
+                )
+            ) || cx.context.operation(node).operands().iter().any(|&o| {
+                cx.context
+                    .operand(o)
+                    .value
+                    .is_some_and(|v| cx.context.value(v).ty == Type::State)
+            }) || cx
+                .context
+                .operation(node)
+                .results()
+                .iter()
+                .any(|&r| cx.context.value(r).ty == Type::State)
+        })
+    {
+        return false;
+    }
+    let is_select = cx.context.opcode(operation) == GenericOp::Select.id();
+    for (zero_test, equality) in [(first, second), (second, first)] {
+        let Some((mut tested, _, constant_value)) = compared_with_constant(cx, zero_test) else {
+            continue;
+        };
+        if constant_value != BigInt::from(0) {
+            continue;
+        }
+        let ty = cx.value_type(tested);
+        let LlvmType::Integer(bits @ (32 | 64)) = ty else {
+            continue;
+        };
+        let equality_op = matchers::defining_op(cx.context, equality).expect("an icmp");
+        let compared = matchers::data_inputs(cx.context, equality_op);
+        let (mut a, mut b) = (compared[0], compared[1]);
+        let compared_type = cx.value_type(a);
+        if let LlvmType::Pointer { address_space } = compared_type {
+            if cx.layout.is_non_integral_address_space(address_space)
+                || cx.layout.pointer_size_bits(address_space).ok() != Some(u64::from(bits))
+            {
+                continue;
+            }
+            a = emit(cx, operation, GenericOp::Ptrtoint, &[a], &ty, 0, None);
+            b = emit(cx, operation, GenericOp::Ptrtoint, &[b], &ty, 0, None);
+        } else if compared_type != ty {
+            continue;
+        }
+        let mut difference = emit(cx, operation, GenericOp::Xor, &[a, b], &ty, 0, None);
+        if is_select {
+            // The second comparison is ignored when the first is false. Freeze only that term
+            // before making its evaluation unconditional.
+            if equality == second {
+                difference = emit(
+                    cx,
+                    operation,
+                    GenericOp::Freeze,
+                    &[difference],
+                    &ty,
+                    0,
+                    None,
+                );
+            } else {
+                tested = emit(cx, operation, GenericOp::Freeze, &[tested], &ty, 0, None);
+            }
+        }
+        let combined = emit(
+            cx,
+            operation,
+            GenericOp::Or,
+            &[difference, tested],
+            &ty,
+            0,
+            None,
+        );
+        let zero = constant(cx, operation, &ty, 0);
+        let result = emit(
+            cx,
+            operation,
+            GenericOp::Icmp,
+            &[combined, zero],
+            &LlvmType::Integer(1),
+            0,
+            Some(Predicate::Eq),
+        );
+        replace(cx, operation, result);
+        cx.context.invalidate_operation(first_op);
+        cx.context.invalidate_operation(second_op);
+        return true;
+    }
+    false
+}
+
+/// Python's `R_EQUALITY_CONJUNCTION`. Target-dependent: XOR/OR is profitable when a zero-test
+/// consumer uses flags.
+pub fn rule_equality_conjunction() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| equality_conjunction(cx, op))
+        .on_operations(&[GenericOp::And, GenericOp::Select])
+}
+
 pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[
         GenericOp::And,

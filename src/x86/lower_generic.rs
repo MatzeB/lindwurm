@@ -1954,6 +1954,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::isel::generic_rewrite::rule_combine_half_test(),
         crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),
+        crate::isel::generic_rewrite::rule_equality_conjunction(),
         crate::isel::generic_rewrite::rule_narrow_demanded_remainder(),
         crate::isel::generic_rewrite::rule_load_vector_as_integer(),
         crate::isel::generic_rewrite::rule_select_float_constant_bits(),
