@@ -926,7 +926,8 @@ fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
         }
         llvm_check(&stable(&m), false);
     }
-    assert_eq!(total, 312);
+    // Two fewer since the complement of an `i1` is a value of its own, as in Python.
+    assert_eq!(total, 310);
     eprintln!("expanded {total} strict descriptions");
 }
 
