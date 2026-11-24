@@ -46,6 +46,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-24 07:56 UTC — strength reduction on natural loops only (01dcd4fb on c0fe8af9)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `c0fe8af9`
+against `01dcd4fb`, which gives LLVM IR loop transformations LLVM's
+natural loops instead of every cyclic SCC (doc/strength_reduction.md).
+
+Where it applies: of the 234,533 functions in the 14,935 `.ll` modules of
+the shared bench state, 254 (85 distinct, in 195 modules from 45 sources)
+get other loops; every other function gets the same list, so its code
+cannot change. Compiling those functions with both commits, 62 modules
+change code, 133 do not. In per-unit IR without PGO or ThinLTO they are
+bzip2 (`BZ2_bzDecompress`), xz (`alone_decode`, `lzma2_encode`,
+`stream_decode`), folly's `crc32_detail::triplet_loop`, CPython
+(`datetime_astimezone`, `sre_ucs*_match`), and in llvm-test-suite ClamAV,
+gsm (`Gsm_RPE_*`, mediabench and MiBench), Prolangs-C football and sqlite3;
+SPEC gcc's `cfgcleanup.c` changes only in its PGO and ThinLTO IR. Compile
+time of the 195 modules' changed functions: 4,954 s before, 4,791 s after.
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| bzip2 (3 workloads) | 66,525,033,181 | 66,510,126,042 | -0.022% |
+| xz (5) | 65,416,538,190 | 65,416,536,529 | -0.000% |
+| ClamAV, sqlite3, gsm toast, telecomm-gsm, football | 15,302,240,673 | 15,302,295,450 | +0.000% |
+| folly checksum (4, `--march native`) | 1,386,939,620 | 1,386,939,606 | -0.000% |
+| CPython (26) | 181,843,080,728 | 181,801,905,815 | -0.023% |
+
+bzip2's change is `BZ2_bzDecompress` alone, 8,568,924,270 → 8,562,537,012
+in `blocks` (5 more static instructions); xz's is `stream_decode`, a few
+hundred instructions. ClamAV's main image executes the same 293,942,982
+instructions; its +60,653 are outside it. CPython's static code differs in
+`datetime_astimezone` only (360 → 378 instructions), which hardly runs;
+its workloads move by up to 0.8% (`pickle`) in `siphash13`,
+`_Py_normpath_and_size`, the allocator and dict lookups, as CPython counts
+do with the executable's path. No count moved enough for timing.
+
 ## 2026-11-21 06:30 UTC — calling conventions in the corpus; tail-call ceval.c (claude_2_preserve_none on ccc1b3db)
 
 No timing. The 13,948 clang 23 `.ll` modules in the shared bench state use
