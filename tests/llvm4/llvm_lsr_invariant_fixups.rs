@@ -75,7 +75,8 @@ fn discovery_tracks_repeated_native_slots_and_classifies_phi_edges() {
         let mut slots = HashSet::new();
         let mut additional = vec![];
         for (index, use_) in plan.uses().iter().enumerate() {
-            for fixup in &use_.group.fixups {
+            for fixup in use_.group.fixups.iter().flat_map(|f| f.per_slot()) {
+                let fixup = &fixup;
                 assert!(slots.insert(fixup.slot));
                 if original.contains(&fixup.slot) {
                     continue;

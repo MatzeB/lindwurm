@@ -34,7 +34,9 @@ pub fn rows(
             recurrence_format::linear(analysis.expressions(), module, &group.expression.start),
             recurrence_format::linear(analysis.expressions(), module, &group.expression.step)
         ));
-        for fixup in &group.fixups {
+        // One row per slot, as the fixture has them: a fixup stands for every slot of its user
+        // that reads its operand.
+        for fixup in group.fixups.iter().flat_map(|fixup| fixup.per_slot()) {
             let llparse::llvm_ir::ValueKind::Instruction(source) =
                 module.value(fixup.operand).unwrap().kind
             else {

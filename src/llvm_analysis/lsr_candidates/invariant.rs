@@ -62,13 +62,19 @@ impl CandidatePlan {
         let mut claimed: HashSet<_> = self
             .uses
             .iter()
-            .flat_map(|u| u.group.fixups.iter().map(|f| f.slot))
+            .flat_map(|u| u.group.fixups.iter().flat_map(|f| f.slots.iter().copied()))
             .collect();
         claimed.extend(reserved.iter().copied());
         for (register, fixups) in collected {
             let fixups: Vec<_> = fixups
                 .into_iter()
-                .filter(|f| claimed.insert(f.slot))
+                .filter(|f| {
+                    let free = f.slots.iter().all(|slot| !claimed.contains(slot));
+                    if free {
+                        claimed.extend(f.slots.iter().copied());
+                    }
+                    free
+                })
                 .collect();
             if fixups.is_empty() {
                 continue;
@@ -100,7 +106,7 @@ impl CandidatePlan {
                 }
             };
             let use_ = &mut updated.uses[index];
-            count += fixups.len();
+            count += fixups.iter().map(|fixup| fixup.slots.len()).sum::<usize>();
             for fixup in fixups {
                 use_.group.all_fixups_outside_loop &= fixup.fully_outside_loop;
                 use_.group.fixups.push(fixup);
@@ -231,8 +237,10 @@ impl CandidatePlan {
                     positions.get(&id).copied().map(|position| (position, id))
                 })
                 .collect();
-            users.sort_unstable_by_key(|&(position, _)| position);
-            users.dedup();
+            // Python walks the use list of the value, which holds the uses in the order they
+            // were made, and takes the first user that qualifies.
+            let mut met = HashSet::new();
+            users.retain(|&(_, user)| met.insert(user));
             for (_, user) in users {
                 if modeled(module, user)?
                     || callee_name(module, user)?.is_some_and(|n| n.starts_with("llvm.lifetime."))
@@ -260,32 +268,32 @@ impl CandidatePlan {
                 // rewrite then replaces every operand of the user that is the value: all the
                 // entries of a phi, also those from blocks the header does not dominate
                 // (`_rewrite_phi`, which splits their critical edges too).
-                let mut fixups = vec![];
+                let mut slots = vec![];
                 let mut any_dominated = false;
+                let mut outside = true;
                 for &slot in instruction.operands() {
                     if input(module, slot)? != value {
                         continue;
                     }
                     let block = module.operand_use_block(slot)?;
                     any_dominated |= dominated.contains(&block);
-                    fixups.push(Fixup {
-                        user,
-                        operand: value,
-                        slot,
-                        post_increment: false,
-                        offset: 0,
-                        fully_outside_loop: !members.contains(&block),
-                    });
+                    // One answer for the user, as Python's `_fully_outside`: a phi is outside
+                    // only where none of the entries that hold the value comes from the loop.
+                    outside &= !members.contains(&block) && !self.inside_edges.contains(&block);
+                    slots.push(slot);
                 }
                 if !any_dominated {
                     continue;
                 }
-                // One answer for the user, as Python's `_fully_outside`: a phi is outside only
-                // where none of the entries that hold the value comes from the loop.
-                let outside = fixups.iter().all(|fixup| fixup.fully_outside_loop);
-                for fixup in &mut fixups {
-                    fixup.fully_outside_loop = outside;
-                }
+                let fixups = vec![Fixup {
+                    user,
+                    operand: value,
+                    slot: slots[0],
+                    slots,
+                    post_increment: false,
+                    offset: 0,
+                    fully_outside_loop: outside,
+                }];
                 let register = if matches!(
                     module.resolve_type(&module.value(value)?.ty)?,
                     crate::llvm_ir::Type::Pointer { .. }

@@ -1,12 +1,12 @@
 {
-  "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+  "python_revision": "eeb7f74b4efb4b72dfdcf9d29f7859c215db4f3f",
   "inputs": {
-    "llvm_analysis/recurrence.py": "f12491d352f608bcd26a4e7ce1699cab073b7f0f643d55545e20539baa8b1294",
+    "llvm_analysis/recurrence.py": "0146576455dacddcd30219fa70ea98d2bb6e97a4eb27a19cc8e87537583c6bd6",
     "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
-    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c",
-    "isel/strength_reduction.py": "f9b77195a6f1d88205d8e23538d4df293b178d7ba1f2c2b175d3b271ed069e7e",
-    "isel/lsr_formula.py": "8679a6a4b617cc1caf67eb1db77eeae6aabfdf8975f7aa5c8823605cf3c7cce0",
-    "x86/strength_reduction.py": "3cdf809b17f5565d4f3dfc6fff93c55539ccfd482d0f74031a69f3b6a049c7c8"
+    "isel/preparation.py": "95823d12ce498d01f5c25e76499c8743087d2f74f819c366eb2569b7a44daa25",
+    "llvm_transform/strength_reduction.py": "cb726b0a08e656b188d144078da77070fee82dcb16052013d652bf272cf8dc1a",
+    "llvm_transform/lsr_formula.py": "d1c20069e6c6f490d478ed5b359815a62264a3769ab8f8aeef9d99a2f8b93e0d",
+    "x86/strength_reduction.py": "e571902bbe4553471fb49e64ff9f965295ea8fcd22d20172b5afe555ec1ce1a1"
   },
   "fixtures": {
     "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
@@ -24,51 +24,14 @@
     "lsr_fixups.ll": "96f060debaa8c2894ee8ae9b6995a98e508abea2287d0d699baa5ce02a97e57e",
     "lsr_formulas.ll": "fe54a1c3be855841b621f20a043807643ac60d01d8592146bb344ac9ecce5c7c"
   },
-  "observations": 380,
+  "observations": 371,
   "uses": 0,
   "loops": 44,
-  "output_sha256": "06855d7f85653928b2fa1393c5b54b005c1d5dd3336c22ee080b817871c181e2",
-  "slot_role_refinements": [
-    {
-      "key": [
-        "iv_users.ll",
-        "pointers",
-        "loop",
-        "1",
-        "0"
-      ],
-      "python_group_kind": "address",
-      "native_slot_kind": "basic",
-      "reason": "This slot stores the pointer value; only the other slot is a memory address."
-    },
-    {
-      "key": [
-        "lsr_uses.ll",
-        "memory",
-        "loop",
-        "3",
-        "0"
-      ],
-      "python_group_kind": "address",
-      "native_slot_kind": "basic",
-      "reason": "This slot stores the pointer value; only the other slot is a memory address."
-    },
-    {
-      "key": [
-        "lsr_fixups.ll",
-        "offsets",
-        "loop",
-        "2",
-        "0"
-      ],
-      "python_group_kind": "address",
-      "native_slot_kind": "basic",
-      "reason": "This slot stores the pointer value; only the other slot is a memory address."
-    }
-  ],
+  "output_sha256": "e1c066673e24259759b7f900fd2bd25429a823914289dfd81732a733b15155af",
+  "slot_role_refinements": [],
   "phase": "initial formulas before candidate generation, search or expansion",
-  "groups": 77,
+  "groups": 74,
   "fixups": 98,
   "slot_semantics": "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups.",
-  "formulas": 77
+  "formulas": 74
 }

@@ -105,7 +105,7 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
                     let slots: Vec<_> = groups
                         .groups
                         .iter()
-                        .flat_map(|g| g.fixups.iter().map(|f| f.slot))
+                        .flat_map(|g| g.fixups.iter().flat_map(|f| f.slots.iter().copied()))
                         .collect();
                     let original: Vec<_> = classified
                         .iter()
@@ -310,7 +310,6 @@ fn grouped_address_offsets_reconstruct_original_pointer_reads_and_keep_exact_rol
             .iter()
             .any(|g| g.access.is_none() && g.fixups.len() > 1)
     );
-    assert!(groups.groups.iter().any(|g| g.kind == UseKind::Basic)); // Stored pointer value.
     for group in &groups.groups {
         for fixup in &group.fixups {
             let original = &classified

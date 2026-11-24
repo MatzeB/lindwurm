@@ -13,7 +13,7 @@ use crate::llvm_analysis::{
     lsr_uses::classify_counter_uses,
     recurrence::RecurrenceError,
 };
-use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId, ValueId};
+use crate::llvm_ir::{BlockId, DataLayout, InstructionId, IrError, Module, OperandId, ValueId};
 use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LsrSolutionError {
@@ -108,7 +108,7 @@ pub fn apply_lsr_solution_in_loop(
     options: SelectionOptions,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     let mut report =
-        materialize_lsr_solution_in_loop(module, header, layout, policy, options, None)?;
+        materialize_lsr_solution_in_loop(module, header, layout, policy, options, None, &[])?;
     if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
         let function = module.block(header)?.parent;
         report.removed_instructions = super::dce::eliminate_dead_lsr_code(module, function)?;
@@ -125,6 +125,9 @@ pub(super) fn materialize_lsr_solution_in_loop(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
+    // The counter uses in the order Python has them: as collected before the exit test was
+    // settled, each a user and its operand. Empty for the order of a collection made now.
+    use_order: &[(InstructionId, ValueId)],
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     let poisoned_unreachable_slots =
         super::poison_unreachable_counter_uses(module, header, layout)?;
@@ -132,6 +135,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
     let mut context = PlanningContext {
         allow_chains: true,
         inside_edges: HashSet::new(),
+        use_order: use_order.to_vec(),
     };
     let mut declined_chains = 0;
     loop {
@@ -160,6 +164,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
 struct PlanningContext {
     allow_chains: bool,
     inside_edges: HashSet<BlockId>,
+    use_order: Vec<(InstructionId, ValueId)>,
 }
 impl PlanningContext {
     fn prepare_edges(
@@ -237,6 +242,28 @@ fn select_and_materialize(
             return Err(IrError::BrokenLink.into());
         }
     }
+    if !context.use_order.is_empty() {
+        // Python collects the uses once, before it settles the exit test, and appends the
+        // use of a compare it clones for a branch; a compare it moves keeps its place.
+        let cloned: Vec<InstructionId> = exit
+            .map(|exit| exit.cloned().iter().map(|&(_, clone)| clone).collect())
+            .unwrap_or_default();
+        let place = |use_: &crate::llvm_analysis::iv_users::CounterUse| match context
+            .use_order
+            .iter()
+            .position(|&key| key == (use_.user, use_.operand))
+        {
+            Some(at) => (0, at),
+            None => (
+                1,
+                cloned
+                    .iter()
+                    .position(|&clone| clone == use_.user)
+                    .unwrap_or(usize::MAX),
+            ),
+        };
+        raw.uses.sort_by_key(place);
+    }
     let chains = if context.allow_chains {
         collect_chains(&mut analysis, header, &raw.processed)?
     } else {
@@ -292,6 +319,7 @@ fn select_and_materialize(
             .collect();
         candidates.set_chain_registers(&mut analysis, &registers)?;
     }
+    candidates.set_inside_edges(&context.inside_edges);
     candidates.collect_invariant_fixups_excluding(&mut analysis, policy, &reserved)?;
     // The dump is printed once the loop is decided: a loop whose phi edges are prepared first
     // comes here again.
@@ -359,7 +387,12 @@ fn select_and_materialize(
     let mut slots: Vec<_> = selection
         .selected()
         .iter()
-        .flat_map(|(group, _)| group.fixups.iter().map(|fixup| fixup.slot))
+        .flat_map(|(group, _)| {
+            group
+                .fixups
+                .iter()
+                .flat_map(|fixup| fixup.slots.iter().copied())
+        })
         .collect();
     slots.extend(reserved);
     let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;

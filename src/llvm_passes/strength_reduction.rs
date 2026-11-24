@@ -18,7 +18,7 @@ use super::{
     replace_congruent_ivs, rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
-use crate::llvm_ir::{BlockId, DataLayout, FunctionId, InstructionId, IrError, Module};
+use crate::llvm_ir::{BlockId, DataLayout, FunctionId, InstructionId, IrError, Module, ValueId};
 
 /// Python's `_Instance`: the strength reduction of one loop.
 pub struct Instance<'a, P> {
@@ -36,6 +36,9 @@ pub struct Instance<'a, P> {
 /// What `plan` decided before the formulas are chosen.
 pub struct Plan {
     exit: ExitConditionPreparation,
+    /// The counter uses as first collected, each a user and its operand: the order Python
+    /// keeps them in through the rest of the plan.
+    use_order: Vec<(InstructionId, ValueId)>,
 }
 
 /// LoopSimplify form, LCSSA phis and the analyses for the loop of `header` (Python's
@@ -85,11 +88,21 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         {
             return Ok(None);
         }
+        let use_order = {
+            let mut analysis = super::loop_analysis::open(module, self.function, self.layout)
+                .map_err(crate::llvm_passes::LsrSolutionError::from)?;
+            crate::llvm_analysis::iv_users::collect_counter_uses(&mut analysis, self.header)
+                .map_err(crate::llvm_passes::LsrSolutionError::from)?
+                .uses
+                .iter()
+                .map(|use_| (use_.user, use_.operand))
+                .collect()
+        };
         reduce_shadow_induction_in_loop(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
         let exit = prepare_lsr_exit_conditions(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
-        Ok(Some(Plan { exit }))
+        Ok(Some(Plan { exit, use_order }))
     }
 
     /// Choose the formulas and carry them out (the rest of Python's `plan()` and its
@@ -102,6 +115,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             self.policy,
             self.options,
             Some(&plan.exit),
+            &plan.use_order,
         )?;
         super::python_names::name_new_values(module)?;
         // Python implements a plan or nothing: without a solution the congruent phis and the

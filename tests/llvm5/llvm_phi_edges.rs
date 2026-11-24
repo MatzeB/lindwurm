@@ -257,6 +257,7 @@ fn apply_widened_phi(
         fixups: vec![Fixup {
             user: phi,
             slot,
+            slots: vec![slot],
             operand,
             post_increment: false,
             offset: 0,

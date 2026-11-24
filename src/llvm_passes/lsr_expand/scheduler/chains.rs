@@ -527,6 +527,7 @@ mod tests {
                     user: head.user,
                     operand: head.operand,
                     slot,
+                    slots: vec![slot],
                     post_increment: false,
                     offset: 0,
                     fully_outside_loop: false,

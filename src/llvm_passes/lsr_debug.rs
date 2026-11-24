@@ -216,8 +216,7 @@ fn class_name(opcode: Opcode) -> String {
         "Lshr" => "LShr",
         "Ashr" => "AShr",
         "Fneg" => "FNeg",
-        // Python lowers every address computation of the loop to `PtrAdd` first.
-        "GetElementPtr" => "PtrAdd",
+
         other => other,
     }
     .to_string()
@@ -242,7 +241,23 @@ pub fn format_use(analysis: &LoopRecurrences<'_>, group: &FixupGroup) -> String 
                     instruction
                         .result
                         .and_then(|result| module.name(result).ok().flatten())
-                        .map_or_else(|| class_name(instruction.opcode), str::to_string)
+                        .map_or_else(
+                            || {
+                                // Python lowers a scalar address computation to a `PtrAdd` of
+                                // bytes; what stays a `getelementptr` keeps its class.
+                                let bytes = instruction.opcode == Opcode::GetElementPtr
+                                    && instruction.operands().len() == 2
+                                    && instruction.gep_properties().is_some_and(|p| {
+                                        p.source_element_type == crate::llvm_ir::Type::Integer(8)
+                                    });
+                                if bytes {
+                                    "PtrAdd".to_string()
+                                } else {
+                                    class_name(instruction.opcode)
+                                }
+                            },
+                            str::to_string,
+                        )
                 })
                 .unwrap_or_default();
             format!(

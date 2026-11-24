@@ -111,6 +111,7 @@ fn single_group(
         fixups: vec![Fixup {
             user,
             slot,
+            slots: vec![slot],
             operand: m.operand(slot).unwrap().value.unwrap(),
             post_increment: false,
             offset,
@@ -216,38 +217,6 @@ fn applies_initial_formulas_to_complete_loops_and_executes_like_originals() {
         check - 1
     ));
     llvm_check(&text, true);
-}
-#[test]
-fn exact_slots_keep_stored_pointer_values_and_addresses_independent() {
-    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_fixups.ll")).unwrap();
-    let f = function(&m, "offsets");
-    let header = block(&m, f, "loop");
-    let store = *m
-        .block(header)
-        .unwrap()
-        .instructions()
-        .iter()
-        .find(|&&i| m.instruction(i).unwrap().opcode == Opcode::Store)
-        .unwrap();
-    let slots = m.instruction(store).unwrap().operands().to_vec();
-    assert_eq!(
-        m.operand(slots[0]).unwrap().value,
-        m.operand(slots[1]).unwrap().value
-    );
-    let report = apply_formulas::apply(
-        &mut m,
-        f,
-        header,
-        llvm_passes::x86_default_data_layout(),
-        &HashMap::new(),
-    )
-    .unwrap();
-    assert!(report.rewritten_slots > 0);
-    assert_ne!(
-        m.operand(slots[0]).unwrap().value,
-        m.operand(slots[1]).unwrap().value
-    );
-    llvm_check(&stable(&m), false);
 }
 #[test]
 fn negative_scaled_compare_accounts_for_both_immediate_offsets() {

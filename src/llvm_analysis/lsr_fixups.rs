@@ -11,10 +11,24 @@ use std::collections::HashMap;
 pub struct Fixup {
     pub user: InstructionId,
     pub operand: ValueId,
+    /// The first operand slot of `user` that reads `operand`.
     pub slot: OperandId,
+    /// Every slot of `user` that reads `operand`, `slot` first: one fixup stands for them all,
+    /// as Python's `Fixup(user, operand)` does, and the rewrite replaces each.
+    pub slots: Vec<OperandId>,
     pub post_increment: bool,
     pub offset: i64,
     pub fully_outside_loop: bool,
+}
+impl Fixup {
+    /// The fixup once per slot, for the rewrite of each.
+    pub fn per_slot(&self) -> impl Iterator<Item = Fixup> + '_ {
+        self.slots.iter().map(|&slot| Fixup {
+            slot,
+            slots: vec![slot],
+            ..self.clone()
+        })
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixupGroup {
@@ -59,7 +73,19 @@ pub fn group_fixups(
         }
         let (immediate, without) =
             Registers::new(analysis, header)?.extract_immediate(&use_.expression)?;
-        for operand in &use_.operands {
+        // One fixup for the user and the operand, whatever number of slots reads it (Python's
+        // `CounterUse`): an address use where one of them is the address of an access, and
+        // outside the loop where all of them are.
+        let Some(operand) = use_
+            .operands
+            .iter()
+            .find(|operand| operand.access.is_some())
+            .or(use_.operands.first())
+        else {
+            continue;
+        };
+        let fully_outside_loop = use_.operands.iter().all(|o| o.fully_outside_loop);
+        {
             let fold = always_foldable(
                 policy,
                 module,
@@ -106,14 +132,15 @@ pub fn group_fixups(
                 }
             };
             let group = &mut groups[index];
-            group.all_fixups_outside_loop &= operand.fully_outside_loop;
+            group.all_fixups_outside_loop &= fully_outside_loop;
             group.fixups.push(Fixup {
                 user: use_.counter_use.user,
                 operand: use_.counter_use.operand,
-                slot: operand.slot,
+                slot: use_.counter_use.slots[0],
+                slots: use_.counter_use.slots.clone(),
                 post_increment: use_.counter_use.post_increment,
                 offset,
-                fully_outside_loop: operand.fully_outside_loop,
+                fully_outside_loop,
             });
         }
     }

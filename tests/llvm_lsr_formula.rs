@@ -139,7 +139,7 @@ fn initial_formulas_match_python_in_both_loop_orders_and_reconstruct_group_expre
                     let slots: Vec<_> = groups
                         .groups
                         .iter()
-                        .flat_map(|g| g.fixups.iter().map(|f| f.slot))
+                        .flat_map(|g| g.fixups.iter().flat_map(|f| f.slots.iter().copied()))
                         .collect();
                     let original: Vec<_> = classified
                         .iter()

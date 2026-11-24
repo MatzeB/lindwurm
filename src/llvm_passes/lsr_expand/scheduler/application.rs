@@ -184,7 +184,8 @@ impl ApplicationPlan {
                     .map(|v| module.value(v).map(|v| v.ty.clone()))
                     .transpose()?);
             let mut fixups = Vec::new();
-            for fixup in &group.fixups {
+            for fixup in group.fixups.iter().flat_map(Fixup::per_slot) {
+                let fixup = &fixup;
                 let slot = module.operand(fixup.slot)?;
                 if slot.owner != OperandOwner::Instruction(fixup.user)
                     || slot.value != Some(fixup.operand)

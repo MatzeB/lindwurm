@@ -222,7 +222,7 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
                     let slots: Vec<_> = groups
                         .groups
                         .iter()
-                        .flat_map(|g| g.fixups.iter().map(|f| f.slot))
+                        .flat_map(|g| g.fixups.iter().flat_map(|f| f.slots.iter().copied()))
                         .collect();
                     let original: Vec<_> = classified
                         .iter()

@@ -3658,53 +3658,30 @@ iv_users.ll	users	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:
 iv_users.ll	pointers	loop	inputs	-	-
 iv_users.ll	pointers	loop	candidates	initial	0	address	1	1
 iv_users.ll	pointers	loop	candidate	initial	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	initial	1	basic	1	1
-iv_users.ll	pointers	loop	candidate	initial	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	reassociate	0	address	2	3
 iv_users.ll	pointers	loop	candidate	reassociate	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	reassociate	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	reassociate	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	reassociate	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	reassociate	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	combine	0	address	2	3
 iv_users.ll	pointers	loop	candidate	combine	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	combine	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	combine	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	combine	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	combine	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	symbolic_offset	0	address	2	3
 iv_users.ll	pointers	loop	candidate	symbolic_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	symbolic_offset	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	symbolic_offset	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	symbolic_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	symbolic_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	constant_offset	0	address	2	3
 iv_users.ll	pointers	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	constant_offset	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	constant_offset	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	constant_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	constant_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	scale	0	address	2	3
 iv_users.ll	pointers	loop	candidate	scale	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	scale	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	scale	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	scale	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	widen	0	address	2	3
 iv_users.ll	pointers	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	widen	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	widen	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidates	cross_use_offset	0	address	2	3
 iv_users.ll	pointers	loop	candidate	cross_use_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	cross_use_offset	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidates	cross_use_offset	1	basic	2	3
-iv_users.ll	pointers	loop	candidate	cross_use_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	candidate	cross_use_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	register_use	0	0,1	ptr~base~64:0:~64:0:stride=1
-iv_users.ll	pointers	loop	register_use	1	0,1	ptr~base~64:0:~64:0:
-iv_users.ll	pointers	loop	register_use	2	0,1	i64~-~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	register_use	0	0	ptr~base~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	register_use	1	0	ptr~base~64:0:~64:0:
+iv_users.ll	pointers	loop	register_use	2	0	i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	processed	loop:0,loop:1,loop:2,loop:3
 iv_users.ll	prepared	loop	inputs	4	-
 iv_users.ll	prepared	loop	candidates	initial	0	basic	1	1
@@ -4073,8 +4050,6 @@ lsr_uses.ll	memory	loop	candidates	initial	0	basic	1	1
 lsr_uses.ll	memory	loop	candidate	initial	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	initial	1	address	1	1
 lsr_uses.ll	memory	loop	candidate	initial	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	initial	2	basic	1	1
-lsr_uses.ll	memory	loop	candidate	initial	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	reassociate	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	reassociate	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	reassociate	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4084,9 +4059,6 @@ lsr_uses.ll	memory	loop	candidate	reassociate	0	4	true	1	-	0	0	1	ptr~base~64:0:s
 lsr_uses.ll	memory	loop	candidates	reassociate	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	reassociate	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	reassociate	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	reassociate	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	reassociate	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	reassociate	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	combine	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	combine	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	combine	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4096,9 +4068,6 @@ lsr_uses.ll	memory	loop	candidate	combine	0	4	true	1	-	0	0	1	ptr~base~64:0:step=
 lsr_uses.ll	memory	loop	candidates	combine	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	combine	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	combine	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	combine	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	combine	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	combine	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	symbolic_offset	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	symbolic_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4108,9 +4077,6 @@ lsr_uses.ll	memory	loop	candidate	symbolic_offset	0	4	true	1	-	0	0	1	ptr~base~64
 lsr_uses.ll	memory	loop	candidates	symbolic_offset	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	symbolic_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	symbolic_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	symbolic_offset	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	symbolic_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	symbolic_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	constant_offset	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	constant_offset	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4120,9 +4086,6 @@ lsr_uses.ll	memory	loop	candidate	constant_offset	0	4	true	1	-	0	0	1	ptr~base~64
 lsr_uses.ll	memory	loop	candidates	constant_offset	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	constant_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	constant_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	constant_offset	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	constant_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	constant_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	scale	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	scale	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4132,9 +4095,6 @@ lsr_uses.ll	memory	loop	candidate	scale	0	4	true	1	-	0	0	1	ptr~base~64:0:step=-1
 lsr_uses.ll	memory	loop	candidates	scale	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	scale	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	scale	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	scale	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	scale	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	widen	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4144,9 +4104,6 @@ lsr_uses.ll	memory	loop	candidate	widen	0	4	true	1	-	0	0	1	ptr~base~64:0:step=-1
 lsr_uses.ll	memory	loop	candidates	widen	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	widen	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	widen	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidates	cross_use_offset	0	basic	5	7
 lsr_uses.ll	memory	loop	candidate	cross_use_offset	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	cross_use_offset	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
@@ -4156,14 +4113,11 @@ lsr_uses.ll	memory	loop	candidate	cross_use_offset	0	4	true	1	-	0	0	1	ptr~base~6
 lsr_uses.ll	memory	loop	candidates	cross_use_offset	1	address	2	3
 lsr_uses.ll	memory	loop	candidate	cross_use_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	cross_use_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidates	cross_use_offset	2	basic	2	3
-lsr_uses.ll	memory	loop	candidate	cross_use_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
-lsr_uses.ll	memory	loop	candidate	cross_use_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	register_use	0	0	ptr~base~64:0:step=-1~64:0:step=1
-lsr_uses.ll	memory	loop	register_use	1	0,1,2	ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	register_use	1	0,1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	register_use	2	0	i64~-~64:0:step=-1~64:0:
-lsr_uses.ll	memory	loop	register_use	3	0,1,2	ptr~base~64:0:~64:0:
-lsr_uses.ll	memory	loop	register_use	4	0,1,2	i64~-~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	register_use	3	0,1	ptr~base~64:0:~64:0:
+lsr_uses.ll	memory	loop	register_use	4	0,1	i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	register_use	5	0	i64~-~64:0:step=-1~64:0:step=1
 lsr_uses.ll	memory	loop	register_use	6	0	ptr~base~64:0:step=-1~64:0:
 lsr_uses.ll	memory	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,exit:0
@@ -4359,12 +4313,10 @@ lsr_fixups.ll	offsets	loop	candidates	initial	0	address	1	1
 lsr_fixups.ll	offsets	loop	candidate	initial	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	initial	1	address	1	1
 lsr_fixups.ll	offsets	loop	candidate	initial	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	initial	2	basic	1	1
-lsr_fixups.ll	offsets	loop	candidate	initial	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	initial	2	address	1	1
+lsr_fixups.ll	offsets	loop	candidate	initial	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	initial	3	address	1	1
 lsr_fixups.ll	offsets	loop	candidate	initial	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	initial	4	address	1	1
-lsr_fixups.ll	offsets	loop	candidate	initial	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	reassociate	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	reassociate	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	reassociate	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4374,18 +4326,12 @@ lsr_fixups.ll	offsets	loop	candidate	reassociate	0	4	true	1	-	0	0	1	ptr~base~64:
 lsr_fixups.ll	offsets	loop	candidates	reassociate	1	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	reassociate	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	reassociate	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	reassociate	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	reassociate	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	reassociate	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	reassociate	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	reassociate	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	reassociate	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	reassociate	2	address	2	3
+lsr_fixups.ll	offsets	loop	candidate	reassociate	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	reassociate	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	reassociate	3	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	reassociate	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	reassociate	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	reassociate	4	address	2	3
-lsr_fixups.ll	offsets	loop	candidate	reassociate	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	reassociate	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	combine	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	combine	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	combine	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4395,18 +4341,12 @@ lsr_fixups.ll	offsets	loop	candidate	combine	0	4	true	1	-	0	0	1	ptr~base~64:2147
 lsr_fixups.ll	offsets	loop	candidates	combine	1	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	combine	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	combine	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	combine	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	combine	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	combine	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	combine	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	combine	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	combine	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	combine	2	address	2	3
+lsr_fixups.ll	offsets	loop	candidate	combine	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	combine	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	combine	3	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	combine	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	combine	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	combine	4	address	2	3
-lsr_fixups.ll	offsets	loop	candidate	combine	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	combine	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4416,18 +4356,12 @@ lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	0	4	true	1	-	0	0	1	ptr~base
 lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	1	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	2	address	2	3
+lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	3	address	2	3
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	symbolic_offset	4	address	2	3
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	symbolic_offset	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	constant_offset	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4443,24 +4377,18 @@ lsr_fixups.ll	offsets	loop	candidate	constant_offset	1	4	true	1	-	4	0	1	ptr~base
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	1	5	true	1	-	-7	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	1	6	true	1	-	4	0	1	ptr~base~64:0:~64:0:|i64~-~64:-4:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	1	7	true	1	-	-7	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	constant_offset	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	constant_offset	2	address	5	6
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	2	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	constant_offset	3	address	5	6
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	constant_offset	4	address	5	6
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	constant_offset	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	constant_offset	3	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	scale	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	scale	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4476,24 +4404,18 @@ lsr_fixups.ll	offsets	loop	candidate	scale	1	4	true	1	-	4	0	1	ptr~base~64:-4:~64
 lsr_fixups.ll	offsets	loop	candidate	scale	1	5	true	1	-	-7	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	1	6	true	1	-	4	0	1	ptr~base~64:0:~64:0:|i64~-~64:-4:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	1	7	true	1	-	-7	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	scale	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	scale	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	scale	2	address	5	6
+lsr_fixups.ll	offsets	loop	candidate	scale	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	2	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	2	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	2	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	scale	3	address	5	6
 lsr_fixups.ll	offsets	loop	candidate	scale	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	3	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	3	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	3	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	scale	4	address	5	6
-lsr_fixups.ll	offsets	loop	candidate	scale	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	scale	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	3	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	3	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	scale	3	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	widen	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4509,24 +4431,18 @@ lsr_fixups.ll	offsets	loop	candidate	widen	1	4	true	1	-	4	0	1	ptr~base~64:-4:~64
 lsr_fixups.ll	offsets	loop	candidate	widen	1	5	true	1	-	-7	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	widen	1	6	true	1	-	4	0	1	ptr~base~64:0:~64:0:|i64~-~64:-4:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	widen	1	7	true	1	-	-7	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	widen	2	basic	5	6
-lsr_fixups.ll	offsets	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	2	address	5	6
+lsr_fixups.ll	offsets	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	widen	3	address	5	6
 lsr_fixups.ll	offsets	loop	candidate	widen	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	widen	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	3	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	3	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	3	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	widen	4	address	5	6
-lsr_fixups.ll	offsets	loop	candidate	widen	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	widen	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	0	address	5	7
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
@@ -4544,45 +4460,38 @@ lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	1	6	true	1	-	4	0	1	ptr~bas
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	1	7	true	1	-	-7	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	1	8	true	0	-	4	2147483644	1	ptr~base~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	1	9	true	0	-	0	-2147483648	1	ptr~base~64:2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	2	basic	6	7
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	5	true	0	-	0	-2147483641	1	ptr~base~64:2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	3	address	6	7
+lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	2	address	6	7
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	2	5	true	0	-	-2147483648	0	1	ptr~base~64:2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	3	address	5	6
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	5	true	0	-	-2147483648	0	1	ptr~base~64:2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidates	cross_use_offset	4	address	5	6
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	0	0,1,2,3	ptr~base~64:2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	1	0,1,2,3,4	ptr~base~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	2	1,2	ptr~base~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	3	0	i64~-~64:2147483648:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	4	0,1,2,3,4	ptr~base~64:0:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	5	0,1,2,3,4	i64~-~64:0:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	6	0	i64~-~64:2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	7	0	ptr~base~64:2147483648:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	8	1,2	i64~-~64:7:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	9	1,2	ptr~base~64:7:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	10	1	ptr~base~64:-4:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	11	1	ptr~base~64:-4:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	12	1	i64~-~64:-4:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	13	3	ptr~base~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	14	3	ptr~base~64:2147483647:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	15	3	i64~-~64:2147483647:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	16	1,4	ptr~base~64:-2147483648:~64:1:
-lsr_fixups.ll	offsets	loop	register_use	17	4	ptr~base~64:-2147483648:~64:0:
-lsr_fixups.ll	offsets	loop	register_use	18	4	i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	cross_use_offset	3	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	0	0,1,2	ptr~base~64:2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	1	0,1,2,3	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	2	0	i64~-~64:2147483648:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	3	0,1,2,3	ptr~base~64:0:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	4	0,1,2,3	i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	5	0	i64~-~64:2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	6	0	ptr~base~64:2147483648:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	7	1	ptr~base~64:-4:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	8	1	ptr~base~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	9	1	ptr~base~64:-4:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	10	1	ptr~base~64:7:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	11	1	i64~-~64:-4:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	12	1	i64~-~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	13	2	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	14	2	ptr~base~64:2147483647:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	15	2	i64~-~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	16	1,3	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	register_use	17	3	ptr~base~64:-2147483648:~64:0:
+lsr_fixups.ll	offsets	loop	register_use	18	3	i64~-~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12
 lsr_formulas.ll	local_bases	loop	inputs	-	-
 lsr_formulas.ll	local_bases	loop	candidates	initial	0	address	1	2

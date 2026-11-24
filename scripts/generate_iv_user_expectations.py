@@ -126,7 +126,10 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                     for slot in indices:
                         slot_kind, slot_access = kind, access
                         address_index = 1 if isinstance(use.user, Store) else 0 if isinstance(use.user, (Load, AtomicRMW, AtomicCmpXchg)) else None
-                        if kind is UseKind.ADDRESS and slot != address_index:
+                        # Grouping follows Python itself: one use for the user and the operand, an
+                        # address use where one of the slots is the address. Only the classification
+                        # of single slots tells the stored value from the address.
+                        if kind is UseKind.ADDRESS and slot != address_index and not groups:
                             slot_kind, slot_access = UseKind.BASIC, None
                             role_refinements.append({"key": [*prefix, str(index), str(slot)], "python_group_kind": "address", "native_slot_kind": "basic", "reason": "This slot stores the pointer value; only the other slot is a memory address."})
                         occurrence = use.user.operands[slot + 1] if isinstance(use.user, Phi) else use.user.parent
@@ -138,6 +141,10 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                             grouped[group_index][1].append((use, slot, offset, outside_flags[-1]))
                         roles.append(f"{slot}:{slot_kind.name.lower()}:{type_text(slot_access)}:{str(outside_flags[-1]).lower()}")
                     assert all(outside_flags) == _Instance._fully_outside(scope, SimpleNamespace(user=use.user, operand=use.operand))
+                    if groups:
+                        # One fixup for all slots: it is outside the loop where every slot is.
+                        for _, entries in grouped:
+                            entries[:] = [(u, slot, offset, all(outside_flags) if u is use else outside) for u, slot, offset, outside in entries]
                     base = expression.base.name if expression.base is not None else "-"
                     if not groups:
                         lines.append("\t".join([*prefix, "classified", str(index), labels[use.operand][1], labels[use.user][1], str(use.post_increment).lower(), base, encode(expression.start), encode(expression.step), "|".join(roles)]))
