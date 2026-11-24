@@ -478,6 +478,9 @@ pub fn print_function_with_notes(
         if let Some(label) = &p.block_address {
             write!(out, " block_address={}", quote_string(label)).unwrap();
         }
+        if let Some(weight) = p.irr_loop_weight {
+            write!(out, " irr_loop_weight={weight}").unwrap();
+        }
         out.push_str(":\n");
         write_notes(&mut out, notes, NoteItem::Block(b));
         for &o in block.operations() {

@@ -916,6 +916,10 @@ impl<'a> Parser<'a> {
             self.expect('=')?;
             props.block_address = Some(self.quoted()?);
         }
+        if self.eat_word("irr_loop_weight") {
+            self.expect('=')?;
+            props.irr_loop_weight = Some(self.u64()?);
+        }
         *self.module.context.block_properties_mut(block) = props;
         self.expect(':')?;
         self.end_line()?;

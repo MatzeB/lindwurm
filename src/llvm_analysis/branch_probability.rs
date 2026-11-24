@@ -96,6 +96,40 @@ pub fn call_has_function_attribute(
     }
 }
 
+/// The `!irr_loop !{!"loop_header_weight", i64 N}` among a terminator's metadata attachments:
+/// how often a profile saw control enter the block as a header of an irreducible loop, as LLVM's
+/// `BasicBlock::getIrrLoopHeaderWeight()` reads it.
+pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Option<u64> {
+    for attachment in module.instruction(instruction).ok()?.metadata() {
+        if attachment.kind.as_bytes() != b"irr_loop" {
+            continue;
+        }
+        let Some(crate::llvm_ir::MetadataNodeData::Tuple { operands }) =
+            module.metadata_node(attachment.node).ok()?.data.as_ref()
+        else {
+            continue;
+        };
+        let [
+            crate::llvm_ir::MetadataValue::String(name),
+            crate::llvm_ir::MetadataValue::TypedValue { operand, .. },
+        ] = operands.as_slice()
+        else {
+            continue;
+        };
+        if name != b"loop_header_weight" {
+            continue;
+        }
+        let Some(value) = module.operand(*operand).ok()?.value else {
+            continue;
+        };
+        if let Ok(IntegerConstantFold::Value(v)) = module.fold_integer_constant(value) {
+            let masked = v.to_bigint() & num_bigint::BigInt::from(u64::MAX);
+            return masked.to_u64();
+        }
+    }
+    None
+}
+
 /// The weights of `!prof !{!"branch_weights", ...}` as 32-bit values.
 fn branch_weights(module: &Module, instruction: InstructionId) -> Option<Vec<u64>> {
     let weights = module.instruction_branch_weights(instruction).ok()??;

@@ -277,6 +277,9 @@ pub struct BlockProperties {
     pub block_address: Option<String>,
     /// The jump table the block's dispatch (`g.jump_table`) indexes.
     pub jump_table: Option<JumpTable>,
+    /// How often a profile saw control enter the block as a header of an irreducible loop, from
+    /// LLVM's `!irr_loop`. It stays with the block's start when the block is split.
+    pub irr_loop_weight: Option<u64>,
 }
 impl Default for BlockProperties {
     fn default() -> Self {
@@ -287,6 +290,7 @@ impl Default for BlockProperties {
             no_edge_hoist: false,
             block_address: None,
             jump_table: None,
+            irr_loop_weight: None,
         }
     }
 }
@@ -619,8 +623,12 @@ pub mod branch_probability {
     ) -> BranchProbabilityInfo<BlockId> {
         let mut successors = HashMap::new();
         let mut probabilities = HashMap::new();
+        let mut header_weights = HashMap::new();
         let exit = function.exit(context).expect("an exit block");
         for &block in &loops.order {
+            if let Some(weight) = context.block(block).properties.irr_loop_weight {
+                header_weights.insert(block, weight);
+            }
             let outs = context.block(block).outgoing();
             successors.insert(
                 block,
@@ -643,6 +651,7 @@ pub mod branch_probability {
             order: loops.order.clone(),
             successors,
             probabilities,
+            header_weights,
         }
     }
 }

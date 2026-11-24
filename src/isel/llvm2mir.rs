@@ -1123,6 +1123,11 @@ pub fn llvm2mir(
             .expect("MIR properties")
             .successor_probabilities = Some(probabilities);
     }
+    for (&source, &block) in &transfer.blocks {
+        let terminator = *llvm.block(source)?.instructions().last().unwrap();
+        transfer.context.block_properties_mut(block).irr_loop_weight =
+            crate::llvm_analysis::branch_probability::irr_loop_header_weight(llvm, terminator);
+    }
     super::infinite_loops::end_infinite_loops(&mut module.context, &mir_function);
     module.functions.push(mir_function);
     Ok(())

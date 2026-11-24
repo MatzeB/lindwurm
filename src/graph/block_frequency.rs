@@ -15,6 +15,9 @@ pub struct BranchProbabilityInfo<N> {
     pub order: Vec<N>,
     pub successors: HashMap<N, Vec<N>>,
     pub probabilities: HashMap<N, Vec<f64>>,
+    /// A profile's counts of entries into irreducible loop headers (`!irr_loop`), which the
+    /// approximation of large irreducible SCCs holds fixed (`summarize_entered`).
+    pub header_weights: HashMap<N, u64>,
 }
 
 pub struct BlockFrequencyInfo<N> {
@@ -414,6 +417,47 @@ fn flattened<N: Copy>(info: &LoopInfo<N>, id: LoopId, entered: &HashSet<LoopId>)
     result
 }
 
+/// The shares of an irreducible SCC's members when a profile measured some of them (`!irr_loop`),
+/// as LLVM's `solveIrreducibleMass()` finds them: those members stay at their counts, and the
+/// others settle around them in at most `IRREDUCIBLE_ITERATIONS` steps of the chain (Python
+/// `_pinned_shares`).
+fn pinned_shares(weights: &[Option<u64>], internal: &[(usize, usize, f64)]) -> Vec<f64> {
+    let size = weights.len();
+    let mut current: Vec<f64> = weights
+        .iter()
+        .map(|w| w.map_or(0.0, |w| w as f64))
+        .collect();
+    let mut total = fsum(current.iter().copied());
+    for _ in 0..IRREDUCIBLE_ITERATIONS {
+        let mut following = vec![0.0; size];
+        for &(source, destination, probability) in internal {
+            following[destination] += current[source] * probability;
+        }
+        for position in 0..size {
+            if weights[position].is_some() {
+                following[position] = current[position];
+            }
+        }
+        let new_total = fsum(following.iter().copied());
+        if new_total <= 0.0 {
+            break;
+        }
+        let ratio = new_total / total;
+        let change = fsum(
+            following
+                .iter()
+                .zip(&current)
+                .map(|(new, old)| (new - ratio * old).abs()),
+        );
+        current = following;
+        total = new_total;
+        if change < new_total * 2f64.powi(-32) {
+            break;
+        }
+    }
+    current.iter().map(|share| share / total).collect()
+}
+
 /// Summarize `id` and the loops it packages, approximating each irreducible SCC among them as
 /// LLVM's `solveIrreducibleMass()` does: power iteration of the chain among its members, from a
 /// uniform split towards its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times. The
@@ -468,27 +512,41 @@ fn summarize_entered<N: Copy + Eq + Hash>(
             }
         }
     }
+    let weights: Vec<Option<u64>> = members
+        .iter()
+        .map(|&member| {
+            let node = match member {
+                Key::Loop(l) => info.header(l),
+                Key::Node(n) => n,
+            };
+            branches.header_weights.get(&node).copied()
+        })
+        .collect();
     let size = members.len();
     let mut shares = vec![1.0 / size as f64; size];
-    for _ in 0..IRREDUCIBLE_ITERATIONS {
-        let mut following = vec![0.0; size];
-        for &(source, destination, probability) in &internal {
-            following[destination] += shares[source] * probability;
-        }
-        let total = fsum(following.iter().copied());
-        if total <= 0.0 {
-            break; // Nothing circulates; keep the uniform split.
-        }
-        let following: Vec<f64> = following.iter().map(|share| share / total).collect();
-        let change = fsum(
-            following
-                .iter()
-                .zip(&shares)
-                .map(|(new, old)| (new - old).abs()),
-        );
-        shares = following;
-        if change < 2f64.powi(-32) {
-            break;
+    if weights.iter().any(|w| w.is_some_and(|w| w != 0)) {
+        shares = pinned_shares(&weights, &internal);
+    } else {
+        for _ in 0..IRREDUCIBLE_ITERATIONS {
+            let mut following = vec![0.0; size];
+            for &(source, destination, probability) in &internal {
+                following[destination] += shares[source] * probability;
+            }
+            let total = fsum(following.iter().copied());
+            if total <= 0.0 {
+                break; // Nothing circulates; keep the uniform split.
+            }
+            let following: Vec<f64> = following.iter().map(|share| share / total).collect();
+            let change = fsum(
+                following
+                    .iter()
+                    .zip(&shares)
+                    .map(|(new, old)| (new - old).abs()),
+            );
+            shares = following;
+            if change < 2f64.powi(-32) {
+                break;
+            }
         }
     }
     let mut exit_mass: Ordered<N> = Ordered::new();
@@ -678,6 +736,15 @@ mod tests {
         entry: i64,
         exact_limit: usize,
     ) -> BlockFrequencyInfo<i64> {
+        weighted(graph, entry, exact_limit, &[])
+    }
+
+    fn weighted(
+        graph: &[(i64, Vec<i64>)],
+        entry: i64,
+        exact_limit: usize,
+        header_weights: &[(i64, u64)],
+    ) -> BlockFrequencyInfo<i64> {
         let successors: HashMap<i64, Vec<i64>> = graph.iter().cloned().collect();
         let mut predecessors: HashMap<i64, Vec<i64>> =
             graph.iter().map(|(n, _)| (*n, Vec::new())).collect();
@@ -706,6 +773,7 @@ mod tests {
                 })
                 .collect(),
             order,
+            header_weights: header_weights.iter().copied().collect(),
         };
         frequencies_with_limit(&loops, &branches, exact_limit)
     }
@@ -732,6 +800,43 @@ mod tests {
         for node in 0..4 {
             assert!(close(info.frequency(node), exact.frequency(node)));
         }
+    }
+
+    fn symmetric() -> Vec<(i64, Vec<i64>)> {
+        vec![
+            (0, vec![1, 2]),
+            (1, vec![2, 2, 2, 3]),
+            (2, vec![1, 1, 1, 3]),
+            (3, vec![]),
+        ]
+    }
+
+    #[test]
+    fn header_weights_fix_their_members() {
+        // With a profile's `!irr_loop` counts for both entries the visits divide as the counts do;
+        // the exact solve below the limit does not read them.
+        let weights = [(1, 100), (2, 300)];
+        let info = weighted(&symmetric(), 0, 0, &weights);
+        assert!(close(info.frequency(1), 1.0));
+        assert!(close(info.frequency(2), 3.0));
+        assert!(close(info.frequency(3), 1.0));
+        let exact = weighted(&symmetric(), 0, EXACT_IRREDUCIBLE_LIMIT, &weights);
+        assert!(close(exact.frequency(1), 2.0));
+    }
+
+    #[test]
+    fn unweighted_members_settle_around_weighted_ones() {
+        // Only 1 has a count: 2 receives what 1 sends it, three quarters of 1's visits.
+        let info = weighted(&symmetric(), 0, 0, &[(1, 100)]);
+        assert!(close(info.frequency(2), 0.75 * info.frequency(1)));
+        assert!(close(info.frequency(3), 1.0));
+    }
+
+    #[test]
+    fn zero_header_weights_keep_the_uniform_start() {
+        let info = weighted(&symmetric(), 0, 0, &[(1, 0), (2, 0)]);
+        assert!(close(info.frequency(1), 2.0));
+        assert!(close(info.frequency(2), 2.0));
     }
 
     #[test]
