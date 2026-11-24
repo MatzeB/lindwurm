@@ -2137,6 +2137,19 @@ impl Selector<'_> {
                 return Ok(Selected::Value(built.result("dst")));
             }
         }
+        if *element == LlvmType::Float
+            && index == Some(1)
+            && self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureSSE3)
+        {
+            // Only the scalar low lane is demanded. MOVSHDUP copies lane 1 there without an
+            // integer-domain shift or a tied destination.
+            return Ok(Selected::Value(
+                self.vector_unary(block, MOVSHDUPrr, "src", source, None)?,
+            ));
+        }
         let value = match index {
             None => self.bits128(0)?,
             Some(index) => self.shift_bytes(block, source, index as u32 * width / 8, false)?,

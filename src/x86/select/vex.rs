@@ -58,6 +58,7 @@ const VEX_SAME_INPUTS: &[(&str, &str)] = &[
     ("MOVAPSrr", "VMOVAPSrr"),
     ("MOVDDUPrm", "VMOVDDUPrm"),
     ("MOVDDUPrr", "VMOVDDUPrr"),
+    ("MOVSHDUPrr", "VMOVSHDUPrr"),
     ("MOVDI2PDIrm", "VMOVDI2PDIrm"),
     ("MOVDI2PDIrr", "VMOVDI2PDIrr"),
     ("MOVHPDrm", "VMOVHPDrm"),
