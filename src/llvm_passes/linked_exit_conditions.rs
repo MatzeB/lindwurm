@@ -225,7 +225,7 @@ pub fn prepare_lsr_exit_conditions(
 ) -> Result<ExitConditionPreparation, ExitPreparationError> {
     let maximum_bounds = simplify_lsr_maximum_bounds(module, header, layout)?;
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let raw = collect_counter_uses(&mut analysis, header)?;
     let natural = analysis
         .loop_info()

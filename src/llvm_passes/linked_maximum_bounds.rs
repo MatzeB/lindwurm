@@ -321,7 +321,7 @@ pub fn simplify_lsr_maximum_bounds(
     drop(loops);
     let mut rewritten = vec![];
     for condition in candidates {
-        let mut analysis = LoopRecurrences::new(module, function, layout)?;
+        let mut analysis = super::loop_analysis::open(module, function, layout)?;
         let Some(rewrite) = plan(&mut analysis, header, condition)? else {
             continue;
         };

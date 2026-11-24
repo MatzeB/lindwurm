@@ -232,7 +232,7 @@ pub fn reduce_shadow_induction_in_loop(
 ) -> Result<Option<ShadowInduction>, ShadowInductionError> {
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     analysis
         .loop_info()
         .loop_for_header(header)?

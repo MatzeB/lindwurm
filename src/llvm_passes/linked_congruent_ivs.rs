@@ -1,6 +1,6 @@
 //! Share congruent native header PHIs and their available increments.
 use super::lsr_expand::{ExpansionError, ExpansionInputs};
-use crate::llvm_analysis::recurrence::{LoopRecurrences, RecurrenceError};
+use crate::llvm_analysis::recurrence::RecurrenceError;
 use crate::llvm_ir::{
     BlockId, Constant, DataLayout, InstructionId, IrError, Module, Opcode, OperandOwner, ValueId,
     ValueKind,
@@ -164,7 +164,7 @@ pub fn replace_congruent_ivs(
 ) -> Result<CongruentIvReport, CongruentIvError> {
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     analysis
         .loop_info()
         .loop_for_header(header)?
@@ -201,7 +201,7 @@ pub fn replace_congruent_ivs(
             constants.push((value, expression.start.constant().to_bigint()));
         }
     }
-    let inputs = ExpansionInputs::capture_congruence(analysis, header)?;
+    let inputs = ExpansionInputs::capture_congruence(analysis.into_inner(), header)?;
     let groups = inputs.congruent_groups(module, function, layout)?;
     // Python deletes the dead phi cycles of the rewrite (`_delete_dead_phis`) before it
     // looks for congruent phis; here dead code elimination comes later, so a counter that
@@ -239,7 +239,7 @@ pub fn replace_congruent_ivs(
             if target.increment == target.phi {
                 continue;
             }
-            let mut analysis = LoopRecurrences::new(module, function, layout)?;
+            let mut analysis = super::loop_analysis::open(module, function, layout)?;
             let source_expression = analysis.describe(header, source.increment)?;
             let target_expression = analysis.describe(header, target.increment)?;
             let equal = source_expression.is_some() && source_expression == target_expression;
@@ -435,7 +435,7 @@ pub(super) fn share_chain_tails(
         else {
             return Ok(changed);
         };
-        let mut analysis = LoopRecurrences::new(module, function, layout)?;
+        let mut analysis = super::loop_analysis::open(module, function, layout)?;
         let described = analysis.describe(header, source)?;
         let ty = module.value(source)?.ty.clone();
         let mut assignments = Vec::new();

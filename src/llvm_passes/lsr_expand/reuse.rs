@@ -24,6 +24,19 @@ pub struct ExpansionInputs {
     pub(super) tested: Vec<super::tested::TestedInvariant>,
     candidates: Vec<Candidate>,
     function: Option<FunctionId>,
+    /// The caches of the analysis these inputs were captured from, which goes back to the loop
+    /// being reduced when the inputs are dropped (`loop_analysis`).
+    caches: Option<crate::llvm_analysis::recurrence::RecurrenceCaches>,
+}
+impl Drop for ExpansionInputs {
+    fn drop(&mut self) {
+        if let Some(caches) = self.caches.take() {
+            let data = std::mem::replace(&mut self.data, ExpressionData::detached());
+            crate::llvm_passes::loop_analysis::store(
+                crate::llvm_analysis::recurrence::RecurrenceState::new(data, caches),
+            );
+        }
+    }
 }
 impl ExpansionInputs {
     /// Consume an analysis, retaining its algebra and eligible source counters.
@@ -127,6 +140,7 @@ impl ExpansionInputs {
         }
         let tested = super::tested::capture(&mut analysis, tested_above)?;
         Ok(Self {
+            caches: Some(analysis.take_caches()),
             data: analysis.into_data(),
             tested,
             candidates,
@@ -191,6 +205,7 @@ impl ExpansionInputs {
             }
         }
         Ok(Self {
+            caches: Some(analysis.take_caches()),
             data: analysis.into_data(),
             tested: vec![],
             candidates,
@@ -300,6 +315,7 @@ impl ExpansionInputs {
             tested: vec![],
             candidates: Vec::new(),
             function: None,
+            caches: None,
         }
     }
     pub(super) fn index(

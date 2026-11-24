@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod analysis;
 mod enclosing;
 mod ranges;
-pub use analysis::{Expression, LoopRecurrences};
+pub use analysis::{Expression, LoopRecurrences, RecurrenceCaches, RecurrenceState};
 pub use ranges::ValueRange;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,6 +182,16 @@ pub struct ExpressionData {
     ranks: HashMap<Factor, usize>,
 }
 impl ExpressionData {
+    /// An empty arena that belongs to no analysis: what is left where the terms were moved out.
+    pub(crate) fn detached() -> Self {
+        Self {
+            owner: 0,
+            terms: vec![],
+            widths: vec![],
+            interned: HashMap::new(),
+            ranks: HashMap::new(),
+        }
+    }
     pub fn term_count(&self) -> usize {
         self.terms.len()
     }

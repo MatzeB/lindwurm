@@ -361,7 +361,7 @@ pub fn rewrite_lsr_exit_values(
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let live = super::dce::live_instructions(module, function)?;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let natural = analysis
         .loop_info()
         .loop_for_header(header)?
@@ -414,7 +414,7 @@ pub fn rewrite_lsr_exit_values(
     if plans.is_empty() {
         return Ok(ExitValueReport::default());
     }
-    let inputs = ExpansionInputs::capture_for_loop(analysis, header)?;
+    let inputs = ExpansionInputs::capture_for_loop(analysis.into_inner(), header)?;
     let mut expander = ExpressionExpander::new(module, function, layout, &inputs)?;
     let expanded = (|| -> Result<Vec<_>, ExpansionError> {
         let mut assignments = vec![];

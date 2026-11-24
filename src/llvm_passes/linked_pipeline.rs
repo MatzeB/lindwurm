@@ -299,6 +299,9 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         };
         super::python_names::name_new_values(module)?;
         entry.temporary_phis = temporary.len();
+        // Python makes the loop's `LoopRecurrences` here (`_prepare`) and keeps it to the end
+        // of the loop's reduction.
+        let _analysis = super::loop_analysis::Scope::enter();
         let reduction = reduce(module, header)?;
         super::python_names::name_new_values(module)?;
         entry.countdown_reduced = reduction.countdown;

@@ -11,7 +11,7 @@ use crate::llvm_analysis::{
     lsr_policy::{Cost, StrengthReductionPolicy},
     lsr_selection::{SelectionError, SelectionOptions, SelectionStatus, select_formulas},
     lsr_uses::classify_counter_uses,
-    recurrence::{LoopRecurrences, RecurrenceError},
+    recurrence::RecurrenceError,
 };
 use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId, ValueId};
 use std::collections::HashSet;
@@ -220,7 +220,7 @@ fn select_and_materialize(
 ) -> Result<Materialization, LsrSolutionError> {
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let mut raw = collect_counter_uses(&mut analysis, header)?;
     if let Some(exit) = exit {
         if exit.header() != header {
@@ -377,7 +377,7 @@ fn select_and_materialize(
     } else {
         ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?
     };
-    let inputs = ExpansionInputs::capture_for_loop(analysis, header)?;
+    let inputs = ExpansionInputs::capture_for_loop(analysis.into_inner(), header)?;
     let expander = ExpressionExpander::new(module, function, layout, &inputs)?;
     let applied = if let Some(chains) = &chain_plan {
         expander.apply_with_chains(&plan, chains)?

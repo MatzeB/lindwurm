@@ -1,8 +1,5 @@
 //! Remove unreachable counter dependencies before strength-reduction planning.
-use crate::llvm_analysis::{
-    iv_users::collect_counter_uses,
-    recurrence::{LoopRecurrences, RecurrenceError},
-};
+use crate::llvm_analysis::{iv_users::collect_counter_uses, recurrence::RecurrenceError};
 use crate::llvm_ir::{BlockId, Constant, DataLayout, IrError, Module};
 
 /// Replace counter operands which cannot execute with same-typed poison. PHI
@@ -20,7 +17,7 @@ pub fn poison_unreachable_counter_uses(
 ) -> Result<usize, RecurrenceError> {
     crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let uses = collect_counter_uses(&mut analysis, header)?;
     let dominance = analysis.loop_info().dominance_info();
     let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
@@ -58,7 +55,7 @@ pub(super) fn reachable_counter_use_count(
     layout: &DataLayout,
 ) -> Result<usize, RecurrenceError> {
     let function = module.block(header)?.parent;
-    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let uses = collect_counter_uses(&mut analysis, header)?;
     let dominance = analysis.loop_info().dominance_info();
     let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;

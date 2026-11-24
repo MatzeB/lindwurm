@@ -4,6 +4,15 @@ use crate::llvm_ir::ValueKind;
 use std::collections::HashSet;
 
 impl<'m> RecurrenceExpressions<'m> {
+    /// Know the loops of `function`: terms taken over from a suspended analysis are asked
+    /// about without a loop of theirs being named first.
+    pub(super) fn ensure_function(&mut self, function: FunctionId) -> Result<(), RecurrenceError> {
+        if !self.loop_forests.contains_key(&function) {
+            self.loop_forests
+                .insert(function, self.module.loop_info(function)?);
+        }
+        Ok(())
+    }
     fn ensure_loop(&mut self, header: BlockId) -> Result<(), RecurrenceError> {
         let function = self.module.block(header)?.parent;
         if !self.loop_forests.contains_key(&function) {

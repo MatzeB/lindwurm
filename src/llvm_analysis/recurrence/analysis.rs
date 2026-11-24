@@ -47,6 +47,24 @@ pub struct LoopRecurrences<'m> {
     /// What the warm-up of a description described without the result being kept.
     warmed_unkept: HashSet<Read>,
 }
+/// The cached descriptions of a [`LoopRecurrences`], without its terms.
+#[derive(Default)]
+pub struct RecurrenceCaches {
+    cache: HashMap<(bool, Read), Option<Expression>>,
+    range_guards: HashMap<BlockId, super::ranges::Guards>,
+    range_counts: super::ranges::Counts,
+    warmed_unkept: HashSet<Read>,
+}
+/// A suspended [`LoopRecurrences`]: its terms and caches, with no borrow of the module.
+pub struct RecurrenceState {
+    data: ExpressionData,
+    caches: RecurrenceCaches,
+}
+impl RecurrenceState {
+    pub fn new(data: ExpressionData, caches: RecurrenceCaches) -> Self {
+        Self { data, caches }
+    }
+}
 /// What a value's poison depends on: an opaque term, or the stride of an
 /// enclosing loop's recurrence (its start contributes its own inputs).
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -69,6 +87,45 @@ impl<'m> LoopRecurrences<'m> {
             ranges_preparing: Vec::new(),
             warmed_unkept: HashSet::new(),
         })
+    }
+    /// Take the analysis up again where [`Self::suspend`] left it: the terms and every cached
+    /// description stay, as Python's `Recurrences` keeps them while the function changes under
+    /// it. A description made before a change is not made again. The loops are those of the
+    /// function as it is now.
+    pub fn resume(
+        module: &'m Module,
+        function: FunctionId,
+        layout: &'m DataLayout,
+        state: RecurrenceState,
+    ) -> Result<Self, RecurrenceError> {
+        let mut expressions = RecurrenceExpressions::for_expansion(module, layout, state.data);
+        expressions.ensure_function(function)?;
+        Ok(Self {
+            expressions,
+            loops: module.loop_info(function)?,
+            cache: state.caches.cache,
+            range_guards: state.caches.range_guards,
+            range_counts: state.caches.range_counts,
+            ranges_preparing: Vec::new(),
+            warmed_unkept: state.caches.warmed_unkept,
+        })
+    }
+    /// Release the module so that it can change, keeping the terms and the caches.
+    pub fn suspend(mut self) -> RecurrenceState {
+        let caches = self.take_caches();
+        RecurrenceState {
+            data: self.expressions.into_data(),
+            caches,
+        }
+    }
+    /// The caches alone, for a caller that hands the terms on (`into_data`).
+    pub fn take_caches(&mut self) -> RecurrenceCaches {
+        RecurrenceCaches {
+            cache: std::mem::take(&mut self.cache),
+            range_guards: std::mem::take(&mut self.range_guards),
+            range_counts: std::mem::take(&mut self.range_counts),
+            warmed_unkept: std::mem::take(&mut self.warmed_unkept),
+        }
     }
     /// The immutable graph underlying these descriptions.
     pub fn module(&self) -> &'m Module {

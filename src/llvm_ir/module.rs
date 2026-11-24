@@ -613,6 +613,11 @@ impl IntegerValue {
         if bits == 0 {
             return None;
         }
+        // A value of fewer than `bits - 1` significant bits is its own representative: the
+        // usual case, without the modulus.
+        if value.bits() + 1 < u64::from(bits) {
+            return Some(value);
+        }
         let modulus = BigInt::from(1_u8) << bits;
         let mut wrapped = value % &modulus;
         if wrapped < BigInt::from(0_u8) {
