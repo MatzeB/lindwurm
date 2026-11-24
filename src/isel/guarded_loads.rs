@@ -4,8 +4,8 @@
 //! [`sink_guarded_loads`] moves a load into a conditional branch's unique-entry successor when
 //! that successor dominates every data use. Only fixed global addresses are eligible: sinking a
 //! dynamic address can extend its live inputs and add spills or copies despite removing reads.
-//! The destination cannot be entered more often than the source, including when it precedes a nested loop. This never hoists a read onto a path that did
-//! not execute it.
+//! The destination cannot be entered more often than the source, including when it precedes a
+//! nested loop. This never hoists a read onto a path that did not execute it.
 //!
 //! The shared `load_unchanged_at` query proves its bytes survive the source's remaining effects.
 //! At the destination, ordinary reads stay parallel while the new read precedes every subsequent

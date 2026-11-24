@@ -33,7 +33,7 @@ use super::memory_disambiguate::{
 };
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
-use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{input_state, optional_input_state, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -570,8 +570,11 @@ pub fn combine_half_test<X>(cx: Cx<'_, '_, X>, operation: OperationId, max_bytes
     false
 }
 
-/// Load the vector a bitcast reads as its integer, if every user of the load is such a bitcast
-/// or stores the vector.
+/// Load the vector a bitcast reads as its integer, if every user of the load is such a bitcast.
+///
+/// A store of the vector keeps the vector: a lane of it may be poison, as the byte it was loaded
+/// from, and the store then keeps the other lanes' bytes, where the integer, poison as a whole,
+/// would poison them all. x86 combining copies such a vector through an integer register instead.
 pub fn load_vector_as_integer<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> bool {
     if !generic_op(cx, operation, GenericOp::Bitcast) {
         return false;
@@ -598,26 +601,14 @@ pub fn load_vector_as_integer<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
         return false;
     }
     let mut casts: Vec<OperationId> = Vec::new();
-    let mut stores: Vec<OperandId> = Vec::new();
     for &use_ in cx.context.value(vector).uses() {
         let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
             return false;
         };
-        if generic_op(cx, user, GenericOp::Bitcast) && cx.value_type(cx.result(user)) == ty {
-            casts.push(user);
-        } else if generic_op(cx, user, GenericOp::Store)
-            && cx.context.operation(user).operands()[0] == use_
-        {
-            let GenericProps::Store(record) = matchers::generic(cx.context, user) else {
-                return false;
-            };
-            if record.volatile || record.ordering.is_some() {
-                return false;
-            }
-            stores.push(use_);
-        } else {
+        if !generic_op(cx, user, GenericOp::Bitcast) || cx.value_type(cx.result(user)) != ty {
             return false;
         }
+        casts.push(user);
     }
     let state = input_state(cx.context, load);
     let word = emit_load(cx, load, &ty, load, state);
@@ -627,9 +618,6 @@ pub fn load_vector_as_integer<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
     );
     cx.context.replace_uses_with(old_output, Some(output));
     let value = cx.result(word);
-    for use_ in stores {
-        cx.context.set_operand(use_, Some(value));
-    }
     for cast in casts {
         let old = cx.result(cast);
         cx.context.replace_uses_with(old, Some(value));

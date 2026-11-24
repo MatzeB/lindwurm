@@ -262,7 +262,12 @@ struct StoreAddress {
 }
 
 fn store_address(cx: &Context, operation: OperationId) -> StoreAddress {
-    let address = memory_property(cx, operation, "dst")
+    access_address(cx, operation, "dst")
+}
+
+/// The address `name` of a memory instruction, as builder input.
+fn access_address(cx: &Context, operation: OperationId, name: &str) -> StoreAddress {
+    let address = memory_property(cx, operation, name)
         .expect("a store's address")
         .clone();
     let operand =
@@ -650,6 +655,142 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
     cx.invalidate_operation(operation);
 }
 
+/// The XMM loads of 8 and 4 bytes, with their stores and moves to a general register, and the
+/// general register load and store of their width.
+fn xmm_copy(opcode: Opcode) -> Option<([Opcode; 2], [Opcode; 2], Opcode, Opcode)> {
+    if opcode == MOVSDrm || opcode == VMOVSDrm {
+        Some((
+            [MOVSDmr, VMOVSDmr],
+            [MOVPQIto64rr, VMOVPQIto64rr],
+            MOV64rm,
+            MOV64mr,
+        ))
+    } else if opcode == MOVSSrm || opcode == VMOVSSrm {
+        Some((
+            [MOVSSmr, VMOVSSmr],
+            [MOVPDI2DIrr, VMOVPDI2DIrr],
+            MOV32rm,
+            MOV32mr,
+        ))
+    } else {
+        None
+    }
+}
+
+/// The operand number of the register operand `name`.
+fn register_operand(opcode: Opcode, name: &str) -> Option<usize> {
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadRegister {
+                name: n, operand, ..
+            } if n == name => Some(usize::from(operand)),
+            _ => None,
+        })
+}
+
+/// The number of the state operand.
+fn state_operand_number(opcode: Opcode) -> usize {
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadState { operand } => Some(usize::from(operand)),
+            _ => None,
+        })
+        .expect("a state operand")
+}
+
+fn address_input(address: &StoreAddress) -> Address {
+    Address {
+        constant: address.constant.clone(),
+        base: address.base.map(Input::Now),
+        index: address.index.map(Input::Now),
+        scale: address.scale,
+        segment: address.segment,
+    }
+}
+
+/// `mov (src), %gpr` and `mov %gpr, (dst)` for a load into an XMM register that is only stored
+/// and moved to a general register (Python `_combine_xmm_copy`): the copy of a small vector whose
+/// bits are also an integer. The move to the general register then goes; without one the copy
+/// stays in XMM, as cheap there. Generic MIR cannot do this as an integer load, since an integer
+/// is poison where any of its bytes is while a vector store keeps the defined lanes. In registers
+/// they are bits.
+fn combine_xmm_copy(cx: &mut Context, operation: OperationId) -> bool {
+    let Some(load_op) = opcode_of(cx, operation) else {
+        return false;
+    };
+    let Some((store_ops, move_ops, load_gpr, store_gpr)) = xmm_copy(load_op) else {
+        return false;
+    };
+    let value = result(cx, operation, 1);
+    let mut stores = Vec::new();
+    let mut moves = Vec::new();
+    for &use_ in cx.value(value).uses() {
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            return false;
+        };
+        let Some(op) = opcode_of(cx, user) else {
+            return false;
+        };
+        if store_ops.contains(&op) {
+            let number = register_operand(op, "src").expect("a stored register");
+            if cx.operation(user).operands()[number] != use_ {
+                return false;
+            }
+            stores.push(user);
+        } else if move_ops.contains(&op) {
+            moves.push(user);
+        } else {
+            return false;
+        }
+    }
+    if moves.is_empty() {
+        return false;
+    }
+    let block = cx.operation(operation).block.expect("a placed instruction");
+    let address = access_address(cx, operation, "src");
+    let state = operand_value(cx, operation, state_operand_number(load_op));
+    let mut builder = MachineBuilder::new(load_gpr, block)
+        .state(Input::Now(state))
+        .address("src", address_input(&address));
+    if let Some(frame) = address.frame {
+        builder = builder.frame_state(frame);
+    }
+    let load = builder.build(cx).expect("a general register load");
+    let word = load.result("dst");
+    let old_state = result(cx, operation, 0);
+    cx.replace_uses_with(old_state, load.state());
+    for store in stores {
+        let op = opcode_of(cx, store).expect("a store");
+        let store_block = cx.operation(store).block.expect("a placed instruction");
+        let address = store_address(cx, store);
+        let state = operand_value(cx, store, state_operand_number(op));
+        let mut builder = MachineBuilder::new(store_gpr, store_block)
+            .state(Input::Now(state))
+            .reg("src", Input::Now(word))
+            .address("dst", address_input(&address));
+        if let Some(frame) = address.frame {
+            builder = builder.frame_state(frame);
+        }
+        let built = builder.build(cx).expect("a general register store");
+        let old_state = result(cx, store, 0);
+        cx.replace_uses_with(old_state, built.state());
+        cx.invalidate_operation(store);
+    }
+    for mov in moves {
+        let old = result(cx, mov, 0);
+        cx.replace_uses_with(old, Some(word));
+        cx.invalidate_operation(mov);
+    }
+    cx.invalidate_operation(operation);
+    true
+}
+
 fn combine_operation(
     ctx: &mut CombineContext,
     cx: &mut Context,
@@ -670,6 +811,9 @@ fn combine_operation(
     }
     if opcode == Some(MOV8mr) {
         combine_byte_store(cx, operation);
+        return;
+    }
+    if combine_xmm_copy(cx, operation) {
         return;
     }
     if combine_redundant_extension(ctx, cx, operation) {
