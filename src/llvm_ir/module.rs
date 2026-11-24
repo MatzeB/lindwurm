@@ -7721,9 +7721,15 @@ impl Module {
         self.check_operand_assignment_impl(id, value, true)
     }
 
-    // Verification checks actual shuffle consumers separately. Revalidating
-    // their entire masks for every aggregate lane is quadratic in mask width.
-    // Mutation paths still check the hypothetical replacement's consumers.
+    /// An operand as verification finds it: its value is already installed. Verification checks
+    /// the consumers separately: shuffle masks, and each instruction's metadata attachments
+    /// (`verify_instruction_data`). Rechecking them per operand is quadratic, in mask width and
+    /// in the instructions scanned for each metadata operand. Mutation paths still check the
+    /// hypothetical replacement's consumers.
+    fn check_installed_operand(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
+        self.check_operand_assignment_impl(id, value, false)
+    }
+
     fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
         let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
         self.check_operand_assignment_impl(id, value, false)
@@ -7733,7 +7739,7 @@ impl Module {
         &self,
         id: OperandId,
         value: ValueId,
-        check_mask_users: bool,
+        check_consumers: bool,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -7873,7 +7879,7 @@ impl Module {
                 {
                     return Err(IrError::CrossFunction);
                 }
-                if matches!(data, MetadataNodeData::Tuple { .. }) {
+                if check_consumers && matches!(data, MetadataNodeData::Tuple { .. }) {
                     self.check_metadata_contract_users(owner, Some(data), Some((id, value)))?;
                 }
                 Ok(())
@@ -7970,7 +7976,7 @@ impl Module {
                         if candidate.ty != **element {
                             return Err(IrError::TypeMismatch);
                         }
-                        if check_mask_users {
+                        if check_consumers {
                             self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
                         }
                     }
@@ -7983,7 +7989,7 @@ impl Module {
                         if candidate.ty != element {
                             return Err(IrError::TypeMismatch);
                         }
-                        if check_mask_users {
+                        if check_consumers {
                             self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
                         }
                     }
@@ -8811,6 +8817,7 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
         }
+        let mut listed = vec![0u32; self.operands.len()];
         for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Erased {
                 if !value.uses.is_empty() {
@@ -8826,6 +8833,10 @@ impl Module {
                 if self.operand(use_id)?.value != Some(id) {
                     return Err(IrError::BrokenLink);
                 }
+                // Each use list entry points back at its value (above), so an operand appears only
+                // in its value's list: counting entries per operand checks "exactly once" without
+                // scanning a long use list per operand.
+                listed[use_id.slot] += 1;
             }
         }
         for (slot, operand) in self.operands.iter().enumerate() {
@@ -8898,15 +8909,7 @@ impl Module {
                     }
                 }
             }
-            if let Some(value) = operand.value
-                && self
-                    .value(value)?
-                    .uses
-                    .iter()
-                    .filter(|&&use_id| use_id == id)
-                    .count()
-                    != 1
-            {
+            if operand.value.is_some() && listed[slot] != 1 {
                 return Err(IrError::BrokenLink);
             }
         }
@@ -9205,7 +9208,7 @@ impl Module {
                 return Err(IrError::InvalidDebugRecord);
             }
             for &slot in &record.operands {
-                self.check_operand_assignment(
+                self.check_installed_operand(
                     slot,
                     self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
@@ -9233,7 +9236,7 @@ impl Module {
                         .ok_or(IrError::InvalidMetadata)?;
                 }
                 MetadataAsValueData::Value { operand, .. } => {
-                    self.check_operand_assignment(
+                    self.check_installed_operand(
                         *operand,
                         self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
@@ -9275,7 +9278,7 @@ impl Module {
                     }
                     MetadataValue::TypedValue { operand, ty } => {
                         self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
-                        self.check_operand_assignment(
+                        self.check_installed_operand(
                             *operand,
                             self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                         )?;
@@ -9382,7 +9385,7 @@ impl Module {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
                     }
-                    self.check_operand_assignment(
+                    self.check_installed_operand(
                         operand,
                         self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
@@ -9418,7 +9421,7 @@ impl Module {
                         return Err(IrError::BrokenLink);
                     }
                     let linked = self.operand(operand)?.value.ok_or(IrError::BrokenLink)?;
-                    self.check_operand_assignment(operand, linked)?;
+                    self.check_installed_operand(operand, linked)?;
                     values.push(linked);
                 }
                 self.check_vector_constant_operands(&value.ty, *opcode, &values)?;
@@ -9431,7 +9434,7 @@ impl Module {
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
                     return Err(IrError::BrokenLink);
                 }
-                self.check_operand_assignment(
+                self.check_installed_operand(
                     *operand,
                     self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
@@ -9447,7 +9450,7 @@ impl Module {
                         return Err(IrError::BrokenLink);
                     }
                     let linked = self.operand(operand)?.value.ok_or(IrError::BrokenLink)?;
-                    self.check_operand_assignment(operand, linked)?;
+                    self.check_installed_operand(operand, linked)?;
                     values.push(linked);
                 }
                 self.check_ptrauth_operands(&values)?;
@@ -9475,7 +9478,7 @@ impl Module {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
                     }
-                    self.check_operand_assignment(
+                    self.check_installed_operand(
                         operand,
                         self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
@@ -9492,7 +9495,7 @@ impl Module {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
                     }
-                    self.check_operand_assignment(
+                    self.check_installed_operand(
                         operand,
                         self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
@@ -9520,7 +9523,7 @@ impl Module {
                 return Err(IrError::InvalidAlignment);
             }
             if let Some(slot) = global.initializer {
-                self.check_operand_assignment(
+                self.check_installed_operand(
                     slot,
                     self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
@@ -9534,7 +9537,7 @@ impl Module {
             {
                 return Err(IrError::InvalidIndirectSymbol);
             }
-            self.check_operand_assignment(
+            self.check_installed_operand(
                 symbol.target,
                 self.operand(symbol.target)?
                     .value

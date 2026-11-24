@@ -144,6 +144,18 @@ pub fn run_lsr_pipeline(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
+    // The steps change only `function`; the driver verifies the whole module after the stage.
+    let _scope = crate::llvm_passes::FunctionScope::new(function);
+    run_lsr_pipeline_in(module, function, layout, policy, options)
+}
+
+fn run_lsr_pipeline_in(
+    module: &mut Module,
+    function: FunctionId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    options: SelectionOptions,
+) -> Result<LsrPipelineReport, StrengthReduceError> {
     let mut report = run_stages::<StrengthReduceError>(
         module,
         function,

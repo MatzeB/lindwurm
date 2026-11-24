@@ -23,11 +23,45 @@ pub mod lsr_expand;
 /// Whole-module verification between the steps of an LLVM pass pipeline: the same choice as for
 /// MIR (on in debug builds, off in release builds unless `LLPARSE_VERIFY=1`). The module is
 /// verified once when it is loaded.
+///
+/// Within a pass that changes one function, such as strength reduction (`FunctionScope`), the
+/// steps verify only that function: whole-module verification after each step of each loop costs
+/// loops x module size. The scope's end verifies the whole module once.
 pub(crate) fn verify_between_passes(module: &Module) -> Result<(), crate::llvm_ir::IrError> {
+    if !crate::driver::verify_between_passes() {
+        return Ok(());
+    }
+    match VERIFY_SCOPE.with(std::cell::Cell::get) {
+        Some(function) if module.function(function).is_ok() => module.verify_function(function),
+        _ => module.verify(),
+    }
+}
+
+/// Whole-module verification, also inside a `FunctionScope`.
+pub(crate) fn verify_module_between_passes(module: &Module) -> Result<(), crate::llvm_ir::IrError> {
     if crate::driver::verify_between_passes() {
         module.verify()
     } else {
         Ok(())
+    }
+}
+
+thread_local! {
+    static VERIFY_SCOPE: std::cell::Cell<Option<FunctionId>> = const { std::cell::Cell::new(None) };
+}
+
+/// While alive, `verify_between_passes` verifies only `function`.
+pub(crate) struct FunctionScope(Option<FunctionId>);
+
+impl FunctionScope {
+    pub(crate) fn new(function: FunctionId) -> Self {
+        Self(VERIFY_SCOPE.with(|scope| scope.replace(Some(function))))
+    }
+}
+
+impl Drop for FunctionScope {
+    fn drop(&mut self) {
+        VERIFY_SCOPE.with(|scope| scope.set(self.0));
     }
 }
 

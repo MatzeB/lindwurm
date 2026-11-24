@@ -354,6 +354,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             .ctx()?;
             llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
         }
+        llvm_passes::verify_module_between_passes(&llvm).ctx()?;
     }
     if last < 2 {
         return crate::llvm_print::print_module(&llvm)
