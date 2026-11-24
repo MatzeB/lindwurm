@@ -293,8 +293,15 @@ fn select_and_materialize(
         candidates.set_chain_registers(&mut analysis, &registers)?;
     }
     candidates.collect_invariant_fixups_excluding(&mut analysis, policy, &reserved)?;
+    // The dump is printed once the loop is decided: a loop whose phi edges are prepared first
+    // comes here again.
+    let mut dump = String::new();
+    if super::lsr_debug::enabled() && !candidates.uses().is_empty() {
+        dump = super::lsr_debug::uses_text(&analysis, &candidates);
+    }
     candidates.generate_all(&mut analysis, policy)?;
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
+        print!("{dump}");
         return Ok(Materialization::Done(LsrSolutionReport {
             outcome: SolutionOutcome::NoSolution,
             selection_status: SelectionStatus::Complete,
@@ -331,7 +338,23 @@ fn select_and_materialize(
         joined_increments: vec![],
     };
     if selection.selected().is_empty() && chain_count == 0 {
+        print!("{dump}");
         return Ok(Materialization::Done(report));
+    }
+    if super::lsr_debug::enabled() && !selection.selected().is_empty() {
+        let name = module
+            .function(function)
+            .ok()
+            .and_then(|f| module.name(f.value).ok().flatten())
+            .unwrap_or("None")
+            .to_string();
+        dump += &super::lsr_debug::plan_text(
+            &analysis,
+            &name,
+            header,
+            &selection.cost(),
+            selection.selected(),
+        );
     }
     let mut slots: Vec<_> = selection
         .selected()
@@ -364,6 +387,7 @@ fn select_and_materialize(
     report.chains = applied.chains;
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
+    print!("{dump}");
     report.joined_increments = applied.joined_increments;
     super::linked_congruent_ivs::share_chain_tails(module, header, layout, &applied.chain_tails)?;
     Ok(Materialization::Done(report))

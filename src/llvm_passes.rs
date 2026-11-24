@@ -19,6 +19,7 @@ mod linked_recurrence;
 mod linked_scaled_address;
 mod linked_shadow_iv;
 mod linked_unreachable_uses;
+mod lsr_debug;
 pub mod lsr_expand;
 /// Whole-module verification between the steps of an LLVM pass pipeline: the same choice as for
 /// MIR (on in debug builds, off in release builds unless `LLPARSE_VERIFY=1`). The module is
