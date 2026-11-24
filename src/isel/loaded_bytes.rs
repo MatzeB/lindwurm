@@ -1,0 +1,397 @@
+//! Recover exact contiguous loads from integer byte reconstruction (Python's
+//! `isel/loaded_bytes.py`).
+//!
+//! Run before vector type legalization, after masked accesses have expanded. Follow bytes
+//! through constant shuffles, inserts, zero extensions, byte shifts and ORs, including OR
+//! reductions. A complete native-order tiling becomes one load of the result type, within the
+//! target's unaligned size limit. No byte outside the original ordinary loads is read. All
+//! source bytes must be unchanged at the latest source load's input state; its outgoing
+//! observers also wait for the replacement read. Shared source computations remain valid. The
+//! bounded, memoized query rejects unknown bytes, holes and permutations.
+use super::memory_disambiguate::{
+    address_difference, load_unchanged_at, memory_address, unordered_load,
+};
+use super::rewrite::RewriteContext;
+use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::matchers::{self, IntLane};
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::generic::{Fields, GenericProps};
+use crate::mir::state::{input_state, join_states, state_result};
+use crate::mir::{GenericOp, LlvmType, Type};
+use num_bigint::BigInt;
+use num_traits::ToPrimitive;
+use std::collections::{HashMap, HashSet};
+
+/// A known zero byte, or a loaded byte: its original access and memory offset.
+type Byte = Option<(OperationId, usize)>;
+/// The bytes of a value from its least significant; none for an unknown value.
+type Bytes = Option<Vec<Byte>>;
+
+/// The lanes of an integer value and the bytes of each.
+fn shape<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<(usize, usize)> {
+    if cx.context.value(value).ty == Type::State {
+        return None;
+    }
+    let mut ty = cx.value_type(value);
+    let mut lanes = 1;
+    if let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = ty
+    {
+        if scalable || count > 64 {
+            return None;
+        }
+        lanes = count as usize;
+        ty = *element;
+    }
+    match ty {
+        LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Some((lanes, bits as usize / 8)),
+        _ => None,
+    }
+}
+
+/// The constant in a lane of an integer constant, modulo its width.
+fn constant<X>(cx: &RewriteContext<'_, X>, value: ValueId, lane: usize) -> Option<u128> {
+    let lanes = matchers::int_lanes(cx.context, value)?;
+    let lane = if lanes.len() == 1 && matchers::int_constant(cx.context, value).is_some() {
+        lanes[0]
+    } else {
+        *lanes.get(lane)?
+    };
+    match lane {
+        IntLane::Value(value) => Some(value),
+        _ => None,
+    }
+}
+
+fn merge(first: Bytes, second: Bytes) -> Bytes {
+    let (first, second) = (first?, second?);
+    if first.len() != second.len() {
+        return None;
+    }
+    let mut result = Vec::with_capacity(first.len());
+    for (a, b) in first.into_iter().zip(second) {
+        if a.is_some() && b.is_some() && a != b {
+            return None;
+        }
+        result.push(a.or(b));
+    }
+    Some(result)
+}
+
+struct Trace {
+    block: Option<BlockId>,
+    remaining: i64,
+    depth: usize,
+    cache: HashMap<(ValueId, i128), Bytes>,
+}
+
+impl Trace {
+    fn lane<X>(&mut self, cx: &RewriteContext<'_, X>, value: ValueId, lane: i128) -> Bytes {
+        let key = (value, lane);
+        if let Some(known) = self.cache.get(&key) {
+            return known.clone();
+        }
+        self.remaining -= 1;
+        let (lanes, size) = shape(cx, value)?;
+        if self.remaining < 0 || self.depth >= 64 || lane < 0 || lane >= lanes as i128 {
+            return None;
+        }
+        self.cache.insert(key, None);
+        self.depth += 1;
+        let result = self.trace(cx, value, lane as usize, lanes, size);
+        self.depth -= 1;
+        self.cache.insert(key, result.clone());
+        result
+    }
+
+    fn trace<X>(
+        &mut self,
+        cx: &RewriteContext<'_, X>,
+        value: ValueId,
+        lane: usize,
+        lanes: usize,
+        size: usize,
+    ) -> Bytes {
+        if constant(cx, value, lane) == Some(0) {
+            return Some(vec![None; size]);
+        }
+        let operation = matchers::defining_op(cx.context, value)?;
+        if cx.context.operation(operation).block != self.block {
+            return None;
+        }
+        if unordered_load(cx, operation) {
+            return Some(
+                (0..size)
+                    .map(|byte| Some((operation, lane * size + byte)))
+                    .collect(),
+            );
+        }
+        let is = |op: GenericOp| cx.context.opcode(operation) == op.id();
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let lane_number = lane as i128;
+        if is(GenericOp::Or) {
+            let first = self.lane(cx, inputs[0], lane_number);
+            let second = self.lane(cx, inputs[1], lane_number);
+            return merge(first, second);
+        }
+        if is(GenericOp::Zext) || is(GenericOp::Trunc) {
+            let mut source = self.lane(cx, cx.input(value, 0), lane_number)?;
+            source.resize(size, None);
+            return Some(source);
+        }
+        if is(GenericOp::Shl) {
+            let shift = constant(cx, inputs[1], lane)?;
+            if shift >= 8 * size as u128 || shift % 8 != 0 {
+                return None;
+            }
+            let data = self.lane(cx, inputs[0], lane_number)?;
+            let mut result = vec![None; shift as usize / 8];
+            result.extend(data);
+            result.truncate(size);
+            return Some(result);
+        }
+        if is(GenericOp::ShuffleVector) {
+            let mask = matchers::vector_mask(cx.context, value)?;
+            let index = (*mask.get(lane)?)?;
+            let LlvmType::Vector { count, .. } = cx.value_type(inputs[0]) else {
+                unreachable!("a shuffle of vectors");
+            };
+            let count = count as usize;
+            let source = if index < count { inputs[0] } else { inputs[1] };
+            return self.lane(cx, source, (index % count) as i128);
+        }
+        if is(GenericOp::InsertElement) {
+            let number = matchers::int_constant(cx.context, inputs[2])?.to_i128()?;
+            if number < 0 || number >= lanes as i128 {
+                return None;
+            }
+            return if number == lane_number {
+                self.lane(cx, inputs[1], 0)
+            } else {
+                self.lane(cx, inputs[0], lane_number)
+            };
+        }
+        if is(GenericOp::ExtractElement) {
+            let number = matchers::int_constant(cx.context, inputs[1])?;
+            // A lane beyond every vector is no lane.
+            let number = number.to_i128().unwrap_or(-1);
+            return self.lane(cx, inputs[0], number);
+        }
+        None
+    }
+}
+
+/// The bytes of the operation's result, where it is a vector OR or an OR reduction.
+fn bytes<X>(cx: &RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> Bytes {
+    let &result = cx.context.operation(operation).results().first()?;
+    let (lanes, size) = shape(cx, result)?;
+    let mut trace = Trace {
+        block: cx.context.operation(operation).block,
+        remaining: 512,
+        depth: 0,
+        cache: HashMap::new(),
+    };
+    let ty = cx.value_type(result);
+    let vector = matches!(ty, LlvmType::Vector { .. });
+    if cx.context.opcode(operation) == GenericOp::Or.id() && vector {
+        if size < 2 || lanes * size > max_bytes {
+            return None;
+        }
+        let mut all = Vec::new();
+        let mut complete = true;
+        for lane in 0..lanes {
+            match trace.lane(cx, result, lane as i128) {
+                Some(part) => all.extend(part),
+                None => complete = false,
+            }
+        }
+        return complete.then_some(all);
+    }
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() || vector {
+        return None;
+    }
+    let name = &matchers::builtin_record(cx.context, operation)?.callee_name;
+    if !name.starts_with("llvm.vector.reduce.or.") || size > max_bytes {
+        return None;
+    }
+    let &[source] = matchers::call_arguments(cx.context, operation).as_slice() else {
+        return None;
+    };
+    let (source_lanes, source_size) = shape(cx, source)?;
+    if source_size != size {
+        return None;
+    }
+    let mut merged: Bytes = Some(vec![None; size]);
+    for lane in 0..source_lanes {
+        merged = merge(merged, trace.lane(cx, source, lane as i128));
+        if merged.is_none() {
+            break;
+        }
+    }
+    merged
+}
+
+fn pointer<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> ValueId {
+    matchers::data_inputs(cx.context, load)[0]
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+fn combine<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    positions: &HashMap<OperationId, usize>,
+    max_bytes: usize,
+) -> bool {
+    let Some(sources) = bytes(cx, operation, max_bytes) else {
+        return false;
+    };
+    let Some(loaded) = sources.into_iter().collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    let Some(&(first, offset)) = loaded.first() else {
+        return false;
+    };
+    let Some(start) = memory_address(cx, pointer(cx, first)) else {
+        return false;
+    };
+    for (number, &(load, byte)) in loaded.iter().enumerate() {
+        let Some(address) = memory_address(cx, pointer(cx, load)) else {
+            return false;
+        };
+        let Some(distance) = address_difference(cx, &start, &address) else {
+            return false;
+        };
+        if distance + BigInt::from(byte) != BigInt::from(offset + number) {
+            return false;
+        }
+    }
+    let loads: HashSet<OperationId> = loaded.iter().map(|&(load, _)| load).collect();
+    if loads.iter().any(|load| !positions.contains_key(load)) {
+        return false;
+    }
+    let last = *loads
+        .iter()
+        .max_by_key(|load| positions[*load])
+        .expect("a load");
+    let state = input_state(cx.context, last);
+    if loads
+        .iter()
+        .any(|&load| !load_unchanged_at(cx, load, state))
+    {
+        return false;
+    }
+    let mut address = pointer(cx, first);
+    // Do not introduce a dependency cycle through an address computed by one of the reads whose
+    // outgoing observations are being joined.
+    let block = cx.context.operation(operation).block;
+    let mut pending = vec![address];
+    let mut seen = HashSet::new();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        if seen.len() > 64 {
+            return false;
+        }
+        let Some(owner) = matchers::defining_op(cx.context, value) else {
+            continue;
+        };
+        if loads.contains(&owner) {
+            return false;
+        }
+        if cx.context.operation(owner).block == block {
+            pending.extend(
+                cx.context
+                    .operation(owner)
+                    .operands()
+                    .iter()
+                    .filter_map(|&operand| cx.context.operand(operand).value),
+            );
+        }
+    }
+    let ty = cx.value_type(cx.result(operation));
+    if offset != 0 {
+        let pointer_type = cx.value_type(address);
+        let LlvmType::Pointer { address_space } = pointer_type else {
+            unreachable!("a load from a pointer");
+        };
+        let bits = cx
+            .layout
+            .index_size_bits(address_space)
+            .expect("an index width") as u32;
+        let moved = cx
+            .build(GenericOp::PtrAdd)
+            .before(operation)
+            .fresh()
+            .ty(&pointer_type)
+            .operand(address)
+            .operand(Const::Int(LlvmType::Integer(bits), BigInt::from(offset)))
+            .emit()
+            .expect("a well-formed address");
+        address = cx.result(moved);
+    }
+    let original = state_result(cx.context, last);
+    let users = cx.context.value(original).uses().to_vec();
+    let align = match matchers::generic(cx.context, first) {
+        GenericProps::Load(record) if record.align != 0 => record.align,
+        _ => 1,
+    };
+    let replacement = cx
+        .build(GenericOp::Load)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operand(address)
+        .state(state)
+        .fields(Fields::new().align(gcd(align as u64, offset as u64) as i64))
+        .emit()
+        .expect("a well-formed load");
+    let output = state_result(cx.context, replacement);
+    let joined = join_states(
+        cx.context,
+        block.expect("a placed operation"),
+        &[original, output],
+        None,
+    );
+    for user in users {
+        cx.context.set_operand(user, Some(joined));
+    }
+    replace_pure(cx.context, operation, &Arg::Op(replacement));
+    true
+}
+
+/// Replace complete byte tilings; the target authorizes unaligned reads of `max_bytes`.
+pub fn combine_loaded_bytes<X>(cx: &mut RewriteContext<'_, X>, max_bytes: usize) -> bool {
+    if !cx.layout.little_endian() || max_bytes < 2 {
+        return false;
+    }
+    let mut changed = false;
+    for block in cx.blocks() {
+        let operations = cx.context.block(block).operations().to_vec();
+        let positions: HashMap<OperationId, usize> = operations
+            .iter()
+            .enumerate()
+            .map(|(index, &operation)| (operation, index))
+            .collect();
+        for &operation in operations.iter().rev() {
+            let opcode = cx.context.opcode(operation);
+            if opcode == GenericOp::Or.id() || opcode == GenericOp::BuiltinCall.id() {
+                changed |= combine(cx, operation, &positions, max_bytes);
+            }
+        }
+    }
+    if changed {
+        // Retire dead reconstruction before legalization expands its vectors.
+        super::unread_loads::remove_unread_loads(cx.context, cx.function);
+    }
+    changed
+}

@@ -207,8 +207,9 @@ fn index_terms(
     address: &mut MemoryAddress,
     value: ValueId,
     mut budget: i64,
+    scale: BigInt,
 ) -> Option<i64> {
-    let mut pending = vec![(value, BigInt::from(1))];
+    let mut pending = vec![(value, scale)];
     while let Some((value, scale)) = pending.pop() {
         budget -= 1;
         if budget < 0 || cx.value_type(value) != LlvmType::Integer(address.bits) {
@@ -249,6 +250,42 @@ fn index_terms(
     Some(budget)
 }
 
+/// The variable indices of a scalar GEP with their byte strides, and its constant offset; none
+/// for a GEP the layout cannot decompose.
+fn gep_terms(cx: &impl MemoryCx, gep: OperationId) -> Option<(Vec<(ValueId, BigInt)>, BigInt)> {
+    use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
+    let LlvmType::Pointer { address_space } = cx.value_type(cx.result(gep)) else {
+        return None; // vector-result GEPs are not decomposed
+    };
+    let inputs = matchers::data_inputs(cx.context(), gep);
+    if cx.value_type(inputs[0]) != (LlvmType::Pointer { address_space }) {
+        return None;
+    }
+    let GenericProps::Gep(properties) = matchers::generic(cx.context(), gep) else {
+        return None;
+    };
+    let crate::mir::Type::Llvm(text) = &properties.source_element_type else {
+        return None;
+    };
+    let source = LlvmType::from_mir_text(text);
+    let mut indices = Vec::new();
+    for &index in &inputs[1..] {
+        let LlvmType::Integer(bits) = cx.value_type(index) else {
+            return None;
+        };
+        indices.push(GepIndex {
+            bits,
+            constant: matchers::int_constant(cx.context(), index).cloned(),
+        });
+    }
+    let (_, terms, constant) = decompose_indices(cx.layout(), address_space, &source, &indices)?;
+    let terms = terms
+        .into_iter()
+        .map(|(position, stride)| (inputs[position], BigInt::from(stride)))
+        .collect();
+    Some((terms, BigInt::from(constant)))
+}
+
 /// The pointer's bounded affine address, or None when the budget runs out.
 pub fn memory_address(cx: &impl MemoryCx, pointer: ValueId) -> Option<MemoryAddress> {
     let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
@@ -269,9 +306,40 @@ pub fn memory_address(cx: &impl MemoryCx, pointer: ValueId) -> Option<MemoryAddr
         return Some(address);
     }
     let mut budget = cx.policy().address_work;
-    while matchers::matches(cx.context(), address.base, &[GenericOp::PtrAdd]) {
-        let (base, index) = (cx.input(address.base, 0), cx.input(address.base, 1));
-        budget = index_terms(cx, &mut address, index, budget - 1)?;
+    while matchers::matches(
+        cx.context(),
+        address.base,
+        &[GenericOp::PtrAdd, GenericOp::Gep],
+    ) {
+        let operation = matchers::defining_op(cx.context(), address.base).expect("a definition");
+        if budget < cx.context().operation(operation).operands().len() as i64 {
+            return None;
+        }
+        let base = cx.input(address.base, 0);
+        let terms = if matchers::matches(cx.context(), address.base, &[GenericOp::PtrAdd]) {
+            vec![(cx.input(address.base, 1), BigInt::from(1))]
+        } else {
+            let Some((terms, constant)) = gep_terms(cx, operation) else {
+                break;
+            };
+            // A narrow index wraps before being added to the pointer. Leave the entire GEP
+            // opaque rather than treating it as pointer-width.
+            if terms
+                .iter()
+                .any(|(index, _)| cx.value_type(*index) != LlvmType::Integer(bits))
+            {
+                break;
+            }
+            address.offset += constant;
+            terms
+        };
+        budget -= 1;
+        for (index, stride) in terms {
+            budget = index_terms(cx, &mut address, index, budget, stride)?;
+        }
+        if budget < 0 {
+            return None;
+        }
         address.base = base;
     }
     let mask = (BigInt::from(1) << bits) - 1;

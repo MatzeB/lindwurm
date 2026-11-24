@@ -21,6 +21,7 @@ pub mod known_bits;
 pub mod legalize;
 pub mod llvm2mir;
 pub mod load_window;
+pub mod loaded_bytes;
 pub mod loop_values;
 pub mod lower_memops;
 pub mod lower_selects;

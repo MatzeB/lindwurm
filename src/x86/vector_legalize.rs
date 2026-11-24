@@ -33,7 +33,9 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let target = X86MaskTarget {
         features: policy.features.clone(),
     };
-    let mut changed = apply_rewrites(
+    cx.disambiguation = policy.disambiguation;
+    let mut changed = crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
+    changed |= apply_rewrites(
         &rewrites_of(super::zero_tests::zero_test_rules(&policy.features)),
         &mut cx,
         false,

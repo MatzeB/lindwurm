@@ -185,7 +185,7 @@ pub fn remove_dead_code_with(
     // have twice.
     let mut joins: Vec<OperationId> = Vec::new();
     for &o in &dead_ops {
-        if let Some(&input) = forwarded.get(&o) {
+        if forwarded.contains_key(&o) {
             let state = *c
                 .operation(o)
                 .results()
@@ -201,6 +201,8 @@ pub fn remove_dead_code_with(
                     joins.push(user);
                 }
             }
+            // The input now: an earlier dead load of the chain has given it its own.
+            let input = state_input(c, o);
             c.replace_uses_with(state, Some(input));
         }
     }
