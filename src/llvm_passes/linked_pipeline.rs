@@ -325,6 +325,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             report.loops.push(entry);
             continue;
         };
+        super::python_names::uniquify_new_blocks(module, function, &added)?;
         entry.added_blocks = added;
         let Some(temporary) = form_direct_lcssa(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedLcssa;

@@ -157,3 +157,64 @@ ret:\n  ret void\n}\n";
         "{asm}"
     );
 }
+
+fn strength_reduced(llvm: &str) -> String {
+    let options = Options {
+        selection: Selection {
+            stop_after: Some("x86.strength_reduction.x86_strength_reduce".into()),
+            ..Selection::default()
+        },
+        ..Options::default()
+    };
+    driver::compile_llvm(llvm, &options).unwrap()
+}
+
+#[test]
+fn split_exit_edges_are_named_after_the_unique_exit_names() {
+    // Both loops get a `.loopexit` block for the shared exit; the second one is `.loopexit2`
+    // by the time its edges are split, so their blocks are `..loopexit2_crit_edge` (Python
+    // names blocks uniquely as it makes them).
+    let llvm = "define i64 @two(ptr %p, ptr %q, i64 %n, i1 %w) {\n\
+  br i1 %w, label %1, label %4\n\
+1:\n\
+  %i = phi i64 [ 0, %0 ], [ %in, %3 ]\n\
+  %a = getelementptr i32, ptr %p, i64 %i\n\
+  %x = load i32, ptr %a, align 4\n\
+  %c = icmp eq i32 %x, 0\n\
+  br i1 %c, label %7, label %2\n\
+2:\n\
+  %c2 = icmp eq i32 %x, 7\n\
+  br i1 %c2, label %7, label %3\n\
+3:\n\
+  %in = add nuw nsw i64 %i, 1\n\
+  %d = icmp eq i64 %in, %n\n\
+  br i1 %d, label %8, label %1\n\
+4:\n\
+  %j = phi i64 [ 0, %0 ], [ %jn, %6 ]\n\
+  %b = getelementptr i32, ptr %q, i64 %j\n\
+  %y = load i32, ptr %b, align 4\n\
+  %e = icmp eq i32 %y, 0\n\
+  br i1 %e, label %7, label %5\n\
+5:\n\
+  %e2 = icmp eq i32 %y, 7\n\
+  br i1 %e2, label %7, label %6\n\
+6:\n\
+  %jn = add nuw nsw i64 %j, 1\n\
+  %f = icmp eq i64 %jn, %n\n\
+  br i1 %f, label %8, label %4\n\
+7:\n\
+  %r = phi i64 [ %i, %1 ], [ %i, %2 ], [ %j, %4 ], [ %j, %5 ]\n\
+  ret i64 %r\n\
+8:\n\
+  ret i64 -1\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    for name in [
+        "..loopexit_crit_edge:",
+        "..loopexit_crit_edge1:",
+        "..loopexit2_crit_edge:",
+        "..loopexit2_crit_edge1:",
+    ] {
+        assert!(ir.contains(name), "{name}\n{ir}");
+    }
+}

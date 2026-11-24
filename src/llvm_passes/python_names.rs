@@ -58,3 +58,22 @@ pub fn uniquify_new_names(
     }
     Ok(())
 }
+
+/// Give the new blocks `added` their unique names now, in creation order, as Python's `Namer`
+/// does when it makes them: later names are built from them (`{source}.{target}_crit_edge`,
+/// `{header}.preheader`).
+pub fn uniquify_new_blocks(
+    module: &mut Module,
+    function: FunctionId,
+    added: &[crate::llvm_ir::BlockId],
+) -> Result<(), IrError> {
+    let mut added_values = Vec::new();
+    for &block in added {
+        added_values.push(module.block(block)?.value);
+    }
+    let before: HashSet<ValueId> = local_values(module, function)?
+        .into_iter()
+        .filter(|value| !added_values.contains(value))
+        .collect();
+    uniquify_new_names(module, function, &before)
+}
