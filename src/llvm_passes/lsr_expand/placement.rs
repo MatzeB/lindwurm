@@ -8,6 +8,10 @@ pub(super) struct LoopPlacement {
     pub latch: Option<BlockId>,
     pub predecessors: Vec<BlockId>,
     depth: usize,
+    /// Whether the header dominates every block of the loop. Strength reduction also calls a
+    /// cycle entered elsewhere a loop (an irreducible region); what goes in front of its
+    /// header does not dominate it, so code moves out of no such loop (Python's `_natural`).
+    natural: bool,
 }
 pub(super) struct Placement {
     pub function: FunctionId,
@@ -27,7 +31,7 @@ impl Placement {
         let mut headers: Vec<_> = self
             .loops
             .iter()
-            .filter(|(_, loop_)| loop_.members.contains(&block))
+            .filter(|(_, loop_)| loop_.natural && loop_.members.contains(&block))
             .map(|(&header, loop_)| (header, loop_.depth))
             .collect();
         headers.sort_by_key(|&(_, depth)| std::cmp::Reverse(depth));
@@ -52,7 +56,7 @@ impl Placement {
     }
     pub fn new(module: &Module, function: FunctionId) -> Result<Self, ExpansionError> {
         let info = module.loop_info(function)?;
-        let dominance = info
+        let dominance: HashMap<BlockId, (usize, usize)> = info
             .dominance_info()
             .dominator_tree()
             .map(|tree| {
@@ -78,6 +82,17 @@ impl Placement {
                             .unwrap()
                             .to_vec(),
                         depth: l.depth(),
+                        natural: l.blocks().iter().all(|&b| {
+                            b == l.header()
+                                || match (dominance.get(&l.header()), dominance.get(&b)) {
+                                    (Some(&(first, last)), Some(&(position, _))) => {
+                                        first <= position && position <= last
+                                    }
+                                    // An unreachable block does not count.
+                                    (_, None) => true,
+                                    (None, _) => false,
+                                }
+                        }),
                     },
                 )
             })
@@ -176,7 +191,7 @@ impl Placement {
         let mut loops: Vec<_> = self
             .loops
             .values()
-            .filter(|l| l.members.contains(&block))
+            .filter(|l| l.natural && l.members.contains(&block))
             .collect();
         loops.sort_by_key(|l| std::cmp::Reverse(l.depth));
         let mut result = before;
