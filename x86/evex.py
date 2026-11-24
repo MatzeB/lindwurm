@@ -241,12 +241,20 @@ def x86_use_evex_forms(function: MIFunction, policy: X86Policy) -> None:
         return
     for block in function.blocks:
         for operation in block.operations:
-            if not _extended(operation):
-                continue
             # Without a pair the instruction is EVEX already, as VPMULLQ.
-            evex = forms.get(operation.name)
-            if evex is not None:
-                _retarget(operation, evex)
+            use_evex_form(operation, forms)
+
+
+def use_evex_form(
+    operation: Operation, forms: dict[MIOperationName, MIOperationName]
+) -> None:
+    """Give `operation` its EVEX opcode of `forms` (evex_forms()) if a
+    register of it is in xmm16 to xmm31; for a pass after allocation that
+    puts a register into an operand's constraint, which the VEX opcode's
+    class does not admit, as the undefined source of a conversion."""
+    evex = forms.get(operation.name)
+    if evex is not None and _extended(operation):
+        _retarget(operation, evex)
 
 
 def _retarget(operation: Operation, evex: MIOperationName) -> None:

@@ -27,7 +27,11 @@ ARBITRARY upper-lane source.
 After allocation and layout, pick a physical source with a true dependency
 or the greatest clearance (128 instructions preferred), the highest register
 where several have it, as llc does. A recent source gets a zero only if it is
-dead: live values must survive an undefined read.
+dead: live values must survive an undefined read. The candidates are the
+operand's class, which reaches xmm16 to xmm31 only where allocation put the
+destination there (x86/evex.py); a source there gives the instruction its
+EVEX opcode right away, as `vcvtsi2ss` in LLVM already is under AVX-512,
+since the VEX opcode's class does not admit it.
 """
 
 from __future__ import annotations
@@ -59,6 +63,7 @@ from scheduler.false_dependencies import (
     distance_to_last_write,
 )
 
+from .evex import evex_forms, use_evex_form
 from .gen import instructions as ins
 from .gen.features import X86Feature
 from .gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, CLS_VR128X, R_EFLAGS
@@ -175,13 +180,18 @@ def _zero_integer(operation: Operation, register: Register) -> None:
     insert_before(operation, zero)
 
 
-def _pick_undef_source(function: MIFunction, operation: Operation) -> Register | None:
+def _pick_undef_source(
+    function: MIFunction,
+    operation: Operation,
+    forms: dict[MIOperationName, MIOperationName],
+) -> Register | None:
     """Reuse a true dependency or maximize an undef source's clearance.
 
     Prefer the highest register among those with the full clearance, and
     the destination among equally recent ones. Return a recent chosen
     register for a possible break; the caller must check liveness before
-    overwriting it.
+    overwriting it. A choice in xmm16 to xmm31 gives `operation` its EVEX
+    opcode of `forms`, whose class admits it.
     """
     name = operation.name
     if name not in _UNDEF_SOURCE_INSTRUCTIONS:
@@ -207,6 +217,7 @@ def _pick_undef_source(function: MIFunction, operation: Operation) -> Register |
         actual = _value_register(operand.value)
         if actual is not None and actual in constraint.register_class:
             constraints[index] = FixedRegisterOperand(actual)
+            use_evex_form(operation, forms)
             return None
     # Highest first, as llc: a callee writes the low registers, and its
     # writes do not count here.
@@ -234,6 +245,7 @@ def _pick_undef_source(function: MIFunction, operation: Operation) -> Register |
     ):
         best = register
     constraints[index] = FixedRegisterOperand(best)
+    use_evex_form(operation, forms)
     return best if best_distance < UNDEF_REGISTER_CLEARANCE else None
 
 
@@ -254,10 +266,12 @@ def _live_units_before(operation: Operation, liveness: LivenessInfo) -> Register
 def x86_break_false_dependencies(function: MIFunction) -> None:
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(BLOCKS_LAYOUTED)
+    features = function_policy(function).features
+    forms = evex_forms(features)
     liveness: LivenessInfo | None = None
     for block in function.blocks:
         for operation in list(block.operations):
-            register = _pick_undef_source(function, operation)
+            register = _pick_undef_source(function, operation, forms)
             if register is not None:
                 if liveness is None:
                     liveness = compute_liveness(set(), function)
@@ -266,5 +280,5 @@ def x86_break_false_dependencies(function: MIFunction) -> None:
                     & register.register_units
                 ):
                     _zero(operation, register)
-    names = false_dependency_instructions(function_policy(function).features)
+    names = false_dependency_instructions(features)
     break_false_dependencies(function, partial(_partial_update, names), _zero)
