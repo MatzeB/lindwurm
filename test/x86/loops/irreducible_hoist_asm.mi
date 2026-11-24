@@ -1,12 +1,12 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Strength reduction hoists what a loop does not vary out of every enclosing
-// loop, to its preheader (llvm_transform/lsr_expand.py). The loop analysis
-// also calls an irreducible cycle a loop; here the cycle around the inner loop
-// is entered at its header through pre and, from the entry, at back, so pre
-// does not dominate the loop. The expander moves code out of natural loops
-// only, whose header dominates all their blocks: the loop's base + 64 stays in
-// reach of its uses, folded into the store's address. Hoisting it into pre
-// failed the dominance check after llvm2mir (SPASS).
+// loop, to its preheader (llvm_transform/lsr_expand.py). Here the cycle around
+// the inner loop is entered at outer through pre and, from the entry, at back,
+// so pre does not dominate the loop. Strength reduction knows natural loops
+// only, whose header dominates all their blocks (llvm_analysis/loops.py): the
+// loop's base + 64 stays in reach of its uses, folded into the store's
+// address. Hoisting it into pre failed the dominance check after llvm2mir
+// (SPASS).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

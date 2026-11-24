@@ -1,8 +1,8 @@
 ; A loop inside an irreducible cycle: the cycle {outer, loop, back} is
-; entered at outer, through pre, and at back, straight from the entry. The
-; loop analysis calls the cycle a loop with header outer and preheader pre,
-; but pre does not dominate the loop: strength reduction must not hoist the
-; loop's invariant base + 64 there (SPASS's main).
+; entered at outer, through pre, and at back, straight from the entry. It is
+; no natural loop, and pre, which would be its preheader, does not dominate
+; the loop: strength reduction must not hoist the loop's invariant base + 64
+; there (SPASS's main).
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"

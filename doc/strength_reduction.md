@@ -466,11 +466,19 @@ uses (doc/placement.md), in queens the split edge that enters the middle
 loop. A preheader made for the enclosing loops waits for value reuse, as
 TODO.md says.
 
-Only natural loops count for hoisting, those whose header dominates all
-their blocks, which are the only loops LLVM knows. Our loop analysis also
-calls an irreducible cycle a loop; what goes in front of its header does not
-reach every block of it, and SPASS's main hoisted a loop's invariant base
-into such a "preheader", where it did not dominate the loop.
+Only natural loops count, those whose header dominates all their blocks,
+which are the only loops LLVM's LoopInfo knows: `function_loops()` of
+`llvm_analysis/loops.py` finds loops from their back edges, as LoopInfo does,
+so LoopSimplify, LCSSA, the reduction and the expander's hoisting never see
+a cycle entered elsewhere (bzip2's `BZ2_bzDecompress`, SPASS's main). Its
+blocks belong to the natural loops around it, and the natural loops inside
+it are loops of their own, as in LoopInfo, including one whose header is
+where a depth-first walk enters the cycle (test/x86/loops/lsr_irreducible.ll).
+The machine passes' loop analysis, `graph.loops.compute_loopinfo()`, calls
+such a cycle a loop, which suits their frequencies and costs; taken for
+LLVM's loops, it once gave an irreducible cycle a preheader, a merged latch
+and dedicated exits, and its recurrence analysis assumed a header that
+dominates the loop.
 
 `_Instance.implement()` follows `ImplementSolution()` and the cleanup of
 `ReduceLoopStrength()`: `Expand`/`Rewrite`/`RewriteForPHI` (which splits a

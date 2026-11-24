@@ -80,7 +80,8 @@ block's terminator.
 
 ## When it applies
 
-- `i` is an integer phi in a loop header, at least two bits wide.
+- `i` is an integer phi in the header of a natural loop, one its header
+  dominates (`llvm_analysis/loops.py`), at least two bits wide.
 - All back edges pass the same `add`/`sub` of `i` and a constant, and that
   update has no other users. The common `icmp %i.next, %n` already tests the
   updated value, and then there is nothing to gain.
