@@ -170,14 +170,15 @@ def contains_recurrence(node: Node) -> bool:
     return False
 
 
-def unknown_values(node: Node) -> set[Value]:
-    """The values `node` takes as they are, its leaves but constants."""
-    found: set[Value] = set()
+def unknown_values(node: Node) -> dict[Value, None]:
+    """The values `node` takes as they are, its leaves but constants, in
+    the order of a walk of `node`."""
+    found: dict[Value, None] = {}
     pending = [node]
     while pending:
         current = pending.pop()
         if isinstance(current, UnknownNode):
-            found.add(current.value)
+            found[current.value] = None
         pending.extend(_children(current))
     return found
 

@@ -201,6 +201,12 @@ It mirrors the parts of SCEV that LSR relies on:
   in its loop folded into its start. `LoopRecurrences` holds the analyses of
   all loops of a function with one order of terms.
 
+That order is the order in which terms are first described
+(`LoopRecurrences.rank()`), and the expander emits a sum's terms in it, so
+whatever describes values must visit them in a deterministic order: the
+loop's blocks in function order, never its set of blocks
+(doc/determinism.md).
+
 A description can need itself while it is computed. A header phi does so
 by its nature and stands for itself meanwhile, as a term whose provisional
 results are dropped afterwards. Other values reach themselves through the

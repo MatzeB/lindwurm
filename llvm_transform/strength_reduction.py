@@ -691,9 +691,13 @@ class _Instance:
     def _exit_count_computable(self) -> bool:
         """Whether SCEV would know how often the loop runs: every exit tests
         a recurrence with a constant step against an invariant. SCEV's
-        relational tests also need the recurrence not to wrap."""
-        for block in self.blocks:
-            if all(s in self.blocks for s in block.successors()):
+        relational tests also need the recurrence not to wrap. The exits go
+        in function order: describing operands ranks new terms, and a set of
+        blocks iterates in address order."""
+        for block in self.loop.header.parent.basic_blocks:
+            if block not in self.blocks or all(
+                s in self.blocks for s in block.successors()
+            ):
                 continue
             branch = block.terminator()
             if not isinstance(branch, Br) or len(branch.operands) != 3:
@@ -3165,6 +3169,8 @@ class _Instance:
         leaves = unknown_values(node)
         found: list[Instruction] = []
         seen: set[Instruction] = set()
+        # In walk order: describing users ranks new terms, and the bound on
+        # `seen` decides which are looked at.
         frontier: list[Value] = list(leaves)
         for _ in range(4):
             upper: list[Value] = []
@@ -3616,7 +3622,7 @@ def _delete_dead_phis(header: BasicBlock) -> None:
             changed = True
 
 
-def _flag_free(value: Instruction, leaves: set[Value]) -> bool:
+def _flag_free(value: Instruction, leaves: dict[Value, None]) -> bool:
     """Whether `value` computes its description from `leaves` without
     poison-generating flags or `inbounds`, so that it is poison only where
     an expansion of the description is; `canReuseInstruction()` drops such
