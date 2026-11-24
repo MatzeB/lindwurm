@@ -869,16 +869,24 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             increment_value,
             self.placement.terminator(self.module, latch)?,
         )?;
-        // Python reads the header's predecessors in use order, which lists the
-        // backedge before the preheader that loop preparation added.
+        // Python reads the header's predecessors in use order. Its parser attaches a
+        // branch to a block already defined right away and one to a later block at the
+        // end of the function, so the original predecessors behind the header come first
+        // and those in front of it after them, each in the order of the text. Blocks the
+        // pipeline created come last, the backedge before the preheader.
         let mut predecessors = self.placement.loops[&request.header].predecessors.clone();
-        // Blocks the pipeline created come after the original ones.
         let original = ORIGINAL_BLOCKS.with(Cell::get);
+        let function = self.module.block(request.header)?.parent;
+        let order = self.module.function(function)?.blocks();
+        let position = |block: BlockId| order.iter().position(|&b| b == block);
+        let header_position = position(request.header);
         predecessors.sort_by_key(|&predecessor| {
-            (
-                predecessor.creation_index() >= original,
-                predecessor != latch,
-            )
+            if predecessor.creation_index() >= original {
+                (true, predecessor != latch, None)
+            } else {
+                let at = position(predecessor);
+                (false, at < header_position, at)
+            }
         });
         for predecessor in predecessors {
             self.module.append_phi_incoming(
