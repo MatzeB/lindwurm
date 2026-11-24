@@ -19,6 +19,104 @@ use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
 use std::collections::HashSet;
 
+/// Recover a scalar word from its bytes before wide vector legalization (Python
+/// `_serialized_scalar_bytes`).
+///
+/// A splat shifted by consecutive byte positions and truncated to bytes is a bitcast of the
+/// scalar, byte-swapped for most-significant-byte first. x86's little-endian vector bitcast fixes
+/// which order needs the swap. The original splat and shifts stay for any other readers.
+fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = &ty
+    else {
+        return false;
+    };
+    let count = *count;
+    if **element != LlvmType::Integer(8) || !matches!(count, 2 | 4 | 8) {
+        return false;
+    }
+    let shifted = matchers::data_inputs(cx.context, operation)[0];
+    if !matchers::matches(cx.context, shifted, &[GenericOp::Lshr]) {
+        return false;
+    }
+    let shift = matchers::defining_op(cx.context, shifted).expect("a shift");
+    let parts = matchers::data_inputs(cx.context, shift);
+    let (splat, counts) = (parts[0], parts[1]);
+    let bits = 8 * count as u32;
+    let wide = LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(bits)),
+    };
+    if cx.value_type(splat) != wide {
+        return false;
+    }
+    let mut amounts = Vec::new();
+    for lane in 0..count as usize {
+        let Some((lane_type, text)) = matchers::vector_constant_lane(cx.context, counts, lane)
+        else {
+            return false;
+        };
+        let Ok(amount) = text.parse::<u64>() else {
+            return false;
+        };
+        if lane_type != format!("i{bits}") {
+            return false;
+        }
+        amounts.push(amount);
+    }
+    let increasing: Vec<u64> = (0..count).map(|i| 8 * i).collect();
+    let decreasing: Vec<u64> = increasing.iter().rev().copied().collect();
+    if amounts != increasing && amounts != decreasing {
+        return false;
+    }
+    if !matchers::matches(cx.context, splat, &[GenericOp::ShuffleVector]) {
+        return false;
+    }
+    match matchers::vector_mask(cx.context, splat) {
+        Some(mask) if mask.iter().all(|&lane| lane == Some(0)) => {}
+        _ => return false,
+    }
+    let inserted = matchers::input_value(cx.context, splat, 0);
+    if !matchers::matches(cx.context, inserted, &[GenericOp::InsertElement])
+        || matchers::int_constant(cx.context, matchers::input_value(cx.context, inserted, 2))
+            != Some(&BigInt::from(0))
+    {
+        return false;
+    }
+    let scalar = matchers::input_value(cx.context, inserted, 1);
+    let scalar_type = LlvmType::Integer(bits);
+    if cx.value_type(scalar) != scalar_type {
+        return false;
+    }
+    let mut replacement = scalar;
+    if amounts != increasing {
+        let swap = cx
+            .build(GenericOp::Bswap)
+            .before(operation)
+            .fresh()
+            .ty(&scalar_type)
+            .operand(scalar)
+            .emit()
+            .expect("a byte swap");
+        replacement = cx.result(swap);
+    }
+    let cast = cx
+        .build(GenericOp::Bitcast)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operand(replacement)
+        .emit()
+        .expect("a bitcast");
+    replace_pure(cx.context, operation, &Arg::Op(cast));
+    true
+}
+
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
         context,
@@ -44,6 +142,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let sse41 = policy.features.contains(FeatureSSE41);
     let mut scan_rules = vec![
         crate::isel::shuffle_chains::rule_compose_shuffle_chains(),
+        RewriteRule::new(serialized_scalar_bytes).on_operations(&[GenericOp::Trunc]),
         super::integer_multiply::word_product_rule(&policy.features),
     ];
     scan_rules.extend(crate::isel::vector_intrinsics::vector_intrinsic_rules());
