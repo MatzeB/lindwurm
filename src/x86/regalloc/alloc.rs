@@ -210,8 +210,9 @@ pub struct RegAllocContext {
     pub experiments: Vec<String>,
     /// Under call-exchange: the calls and their positions in their blocks.
     pub call_positions: HashMap<OperationId, usize>,
-    /// Under call-exchange: per value, the calls (block, index, weight) after which it is reloaded.
-    pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64)>>,
+    /// Under call-exchange: per value, the calls after which it is reloaded: block, index,
+    /// weight, and how often a reload for a read that needs the value in a register runs after.
+    pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
     /// Under call-exchange: the blocks reachable from each block.
     pub reachable: HashMap<BlockId, HashSet<BlockId>>,
     pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,

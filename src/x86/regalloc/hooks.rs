@@ -1008,6 +1008,45 @@ fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, V
     Some((address, size, state))
 }
 
+/// Whether `fold_reload` has a memory form reading operand `index` of `operation` from a stack
+/// slot, without building it: `RELOAD_FOLDS`'s form, a self-test's comparison with zero, or an
+/// integer comparison's with its operands swapped. A LEA, whose fold depends on what dies there,
+/// does not count (Python `folds_reload`).
+pub fn folds_reload(cx: &Context, operation: OperationId, index: usize) -> bool {
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return false;
+    };
+    let value = operand_value(cx, operation, index);
+    if cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .filter(|&&o| cx.operand(o).value == Some(value))
+        .count()
+        > 1
+    {
+        return self_test_fold(opcode).is_some();
+    }
+    let folded = named_registers(opcode)
+        .into_iter()
+        .find(|&(_, at)| at == index)
+        .map(|(name, _)| name);
+    if !folded.is_some_and(|name| reload_folds().contains_key(&(opcode, name))) {
+        if !is_comparison(opcode) {
+            return false;
+        }
+        return can_commute(cx, operation)
+            .first()
+            .is_some_and(|swap| index == swap.index0 || index == swap.index1);
+    }
+    match operand_constraint_of(cx, operation, index) {
+        Some(Type::Class(constraint)) => {
+            constraint.subregister != Some(sub_8bit_hi) && constraint.outer.is_none()
+        }
+        _ => true,
+    }
+}
+
 /// The access size in bits of the memory form `RELOAD_FOLDS` has for operand `index` of
 /// `operation`, read alone; none where there is none (Python `_memory_form_size`).
 fn memory_form_size(cx: &Context, operation: OperationId, index: usize) -> Option<i16> {

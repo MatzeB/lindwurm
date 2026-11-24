@@ -10,7 +10,7 @@ use super::ordered::OrderedMap;
 use crate::graph::dominance::compute_dominator_tree;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
-use crate::x86::access::{block_of, operand_values, value_of_operand};
+use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
@@ -104,7 +104,10 @@ fn save_block(
 
 /// The weights of the calls from `before` on, in its block and the blocks reachable from it,
 /// after which `value` would be reloaded; with `local`, in its block only, which every path
-/// through the call runs.
+/// through the call runs, and as often as a read that needs the value in a register follows
+/// them: a reload that folds into its reader, or one into a register that a copy from the
+/// callee-saved register would fill as well, is no instruction the exchange saves, nor is one on
+/// a path that seldom reads the value (`reads_before_call`).
 fn later_call_reloads(
     ctx: &RegAllocContext,
     state: &RegAllocState,
@@ -116,10 +119,10 @@ fn later_call_reloads(
     let reachable = &ctx.reachable[&state.block];
     let mut total = 0.0;
     if let Some(reloads) = ctx.call_reloads.get(&origin(ctx, value)) {
-        for &(block, index, weight) in reloads {
+        for &(block, index, weight, in_register) in reloads {
             if (block == state.block && index >= position) || (!local && reachable.contains(&block))
             {
-                total += weight;
+                total += if local { in_register } else { weight };
             }
         }
     }
@@ -132,23 +135,35 @@ pub fn call_reloads(env: &mut Env) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut entries: HashMap<BlockId, HashSet<ValueId>> =
-        blocks.iter().map(|&b| (b, HashSet::new())).collect();
+    let mut entries: HashMap<BlockId, Reads> = blocks
+        .iter()
+        .map(|&b| (b, (HashSet::new(), HashMap::new())))
+        .collect();
     let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
     order.reverse();
-    let mut changed = true;
-    while changed {
-        changed = false;
+    // The weights converge only in the limit around a loop; the sets of values do not depend on
+    // them.
+    for _ in 0..CALL_RELOAD_ROUNDS {
+        let mut changed = false;
         for &block in &order {
             let reads = reads_before_call(cx, &env.ctx, block, &entries, None);
-            if reads != entries[&block] {
-                entries.insert(block, reads);
+            let (old_reads, old_weights) = &entries[&block];
+            if reads.0 != *old_reads
+                || reads.1.iter().any(|(value, &weight)| {
+                    (weight - old_weights.get(value).copied().unwrap_or(0.0)).abs()
+                        > 1e-6 * (1.0 + weight)
+                })
+            {
                 changed = true;
             }
+            entries.insert(block, reads);
+        }
+        if !changed {
+            break;
         }
     }
-    let mut reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64)>> = OrderedMap::new();
+    let mut reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>> = OrderedMap::new();
     let mut positions: HashMap<OperationId, usize> = HashMap::new();
     for &block in &blocks {
         reads_before_call(
@@ -184,54 +199,100 @@ pub fn call_reloads(env: &mut Env) {
     env.ctx.dominators = Some(dominators);
 }
 
-/// The values read in `block`, or in a block after it, before any call, from the block's start;
-/// with `record`, note each call's reloads.
+/// Rounds of `call_reloads` at most, for the reload weights around loops.
+const CALL_RELOAD_ROUNDS: usize = 16;
+
+/// The values read before any call, and for those with a read that needs the value in a
+/// register, how often a reload for it would run.
+type Reads = (HashSet<ValueId>, HashMap<ValueId, f64>);
+
+/// The values read in `block`, or in a block after it, before any call, from the block's start,
+/// and for those with a read that needs the value in a register, how often a reload for it would
+/// run; with `record`, note each call's reloads.
+///
+/// A read needs the register unless it is an edge operand, a fixed-register or tied operand,
+/// which take a copy where they do not take the reload, or an operand the target folds a reload
+/// into (`folds_reload`). The reload runs at the first such read on each path: in this block at
+/// its weight, after it as often as the successors' reloads run through the edges from here.
 fn reads_before_call(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
-    entries: &HashMap<BlockId, HashSet<ValueId>>,
+    entries: &HashMap<BlockId, Reads>,
     mut record: Option<(
-        &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64)>>,
+        &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
         &mut HashMap<OperationId, usize>,
     )>,
-) -> HashSet<ValueId> {
+) -> Reads {
     let mut reads: HashSet<ValueId> = HashSet::new();
+    let mut in_register: HashMap<ValueId, f64> = HashMap::new();
+    let w = weight(ctx, block);
     for &edge in cx.block(block).outgoing() {
         let dest = cx.edge(edge).dest;
-        reads.extend(entries[&dest].iter().copied());
+        let (later, later_in_register) = &entries[&dest];
+        reads.extend(later.iter().copied());
         reads.extend(
             cx.edge(edge)
                 .operands()
                 .iter()
                 .map(|&o| value_of_operand(cx, o)),
         );
+        let dest_weight = weight(ctx, dest);
+        let share = if dest_weight > 0.0 {
+            super::operation::edge_weight(cx, ctx, edge) / dest_weight
+        } else {
+            0.0
+        };
+        for (&value, &reload_weight) in later_in_register {
+            *in_register.entry(value).or_insert(0.0) += reload_weight * share;
+        }
+    }
+    for reload_weight in in_register.values_mut() {
+        *reload_weight = reload_weight.min(w);
     }
     let operations = cx.block(block).operations();
-    let w = weight(ctx, block);
     for index in (0..operations.len()).rev() {
         let operation = operations[index];
         for r in cx.operation(operation).results() {
             reads.remove(r);
+            in_register.remove(r);
         }
         if opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL)) {
             if let Some((reloads, positions)) = record.as_mut() {
                 positions.insert(operation, index);
                 // Value order of Python's set iteration is irrelevant: only the totals are used.
                 for &value in &reads {
-                    reloads
-                        .get_or_insert_with(value, Vec::new)
-                        .push((block, index, w));
+                    reloads.get_or_insert_with(value, Vec::new).push((
+                        block,
+                        index,
+                        w,
+                        in_register.get(&value).copied().unwrap_or(0.0),
+                    ));
                 }
             }
             reads.clear();
+            in_register.clear();
         }
-        reads.extend(operand_values(cx, operation));
+        let constraints = constraints_of(cx, operation);
+        for &operand in cx.operation(operation).operands() {
+            let value = value_of_operand(cx, operand);
+            reads.insert(value);
+            let number = cx.operand(operand).number;
+            if matches!(
+                constraints.get(number),
+                Some(Some(crate::mir::Type::Class(_)))
+            ) && tied_result_of(cx, operation, number).is_none()
+                && !super::hooks::folds_reload(cx, operation, number)
+            {
+                in_register.insert(value, w);
+            }
+        }
     }
     for argument in cx.block(block).arguments() {
         reads.remove(argument);
+        in_register.remove(argument);
     }
-    reads
+    (reads, in_register)
 }
 
 /// Under call-exchange, whether a join outside loops had better take the caller's value `value`
