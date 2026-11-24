@@ -116,15 +116,15 @@ pub fn arm_slice(
     result
 }
 
-/// Move users and unconditional suffix effects behind the merge. An independent load following a
-/// select must still execute on both paths, but need not remain in the diamond prefix. Leaving
-/// it there can extend its result's lifetime and split the comparison/branch pair. Protect all
-/// inputs of the select, including forward references in unscheduled MIR.
-fn dependent_operations(context: &Context, select: OperationId) -> HashSet<OperationId> {
-    use crate::ir::Trait;
-    let block = context.operation(select).block.expect("a placed select");
-    let mut required: HashSet<OperationId> = HashSet::new();
-    let mut work = vec![select];
+/// The operations of `block` that `roots` read, directly or through others of the block, states
+/// included.
+fn read_in_block(
+    context: &Context,
+    roots: impl IntoIterator<Item = OperationId>,
+    block: BlockId,
+) -> HashSet<OperationId> {
+    let mut read: HashSet<OperationId> = HashSet::new();
+    let mut work: Vec<OperationId> = roots.into_iter().collect();
     while let Some(operation) = work.pop() {
         for &operand in context.operation(operation).operands() {
             let Some(value) = context.operand(operand).value else {
@@ -132,24 +132,65 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
             };
             if let ValueProducer::Operation(definition) = context.value(value).owner
                 && context.operation(definition).block == Some(block)
-                && required.insert(definition)
+                && read.insert(definition)
             {
                 work.push(definition);
             }
         }
     }
-    let mut selected: HashSet<OperationId> = HashSet::from([select]);
-    selected.extend(context.block(block).terminator());
-    let operations = context.block(block).operations();
-    let position = operations
-        .iter()
-        .position(|&o| o == select)
-        .expect("in block");
-    let effects: Vec<OperationId> = operations[position + 1..]
+    read
+}
+
+/// Add to `selected` what reads `roots` in their block, directly or through others of it.
+fn add_readers(
+    context: &Context,
+    selected: &mut HashSet<OperationId>,
+    roots: impl IntoIterator<Item = OperationId>,
+) {
+    let mut pending: Vec<OperationId> = roots.into_iter().collect();
+    while let Some(operation) = pending.pop() {
+        let block = context.operation(operation).block;
+        for &result in context.operation(operation).results() {
+            for &use_ in context.value(result).uses() {
+                if let OperandOwner::Operation(user) = context.operand(use_).owner
+                    && context.operation(user).block == block
+                    && selected.insert(user)
+                {
+                    pending.push(user);
+                }
+            }
+        }
+    }
+}
+
+/// What goes behind the merge: the readers of the select, and the effects of its block that are
+/// ordered with neither side.
+///
+/// What the select reads stays in front of the branch, states included, and so does what its
+/// readers are ordered behind: a call in front of a store of the selected value. An effect that
+/// neither the select nor its readers wait for, such as an independent load, must still execute
+/// on both paths but need not remain in the diamond prefix, where it can extend its result's
+/// lifetime and split the comparison/branch pair. The lists say nothing about which side such
+/// an effect stood on.
+fn dependent_operations(context: &Context, select: OperationId) -> HashSet<OperationId> {
+    use crate::ir::Trait;
+    let block = context.operation(select).block.expect("a placed select");
+    let required = read_in_block(context, [select], block);
+    let mut readers: HashSet<OperationId> = HashSet::new();
+    add_readers(context, &mut readers, [select]);
+    let awaited = read_in_block(context, readers.iter().copied(), block);
+    let terminator = context.block(block).terminator();
+    let effects: Vec<OperationId> = context
+        .block(block)
+        .operations()
         .iter()
         .copied()
         .filter(|&operation| {
-            !required.contains(&operation)
+            operation != select
+                && Some(operation) != terminator
+                && !required.contains(&operation)
+                && !readers.contains(&operation)
+                && !awaited.contains(&operation)
                 && !context.has_trait(operation, &Trait::NoCode)
                 && !context.has_trait(operation, &Trait::Unscheduled)
                 && context
@@ -167,21 +208,10 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
                     .any(|v| context.value(v).ty == Type::State)
         })
         .collect();
+    let mut selected: HashSet<OperationId> = readers;
+    selected.extend(terminator);
     selected.extend(effects.iter().copied());
-    let mut pending = vec![select];
-    pending.extend(effects);
-    while let Some(operation) = pending.pop() {
-        for &result in context.operation(operation).results() {
-            for &use_ in context.value(result).uses() {
-                if let OperandOwner::Operation(user) = context.operand(use_).owner
-                    && context.operation(user).block == Some(block)
-                    && selected.insert(user)
-                {
-                    pending.push(user);
-                }
-            }
-        }
-    }
+    add_readers(context, &mut selected, effects);
     selected.remove(&select);
     selected
 }
