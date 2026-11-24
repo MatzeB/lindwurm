@@ -6,15 +6,16 @@
 //! reductions. A complete native-order tiling becomes one load of the result type, within the
 //! target's unaligned size limit. No byte outside the original ordinary loads is read. All
 //! source bytes must be unchanged at the latest source load's input state; its outgoing
-//! observers also wait for the replacement read. Shared source computations remain valid. The
-//! bounded, memoized query rejects unknown bytes, holes and permutations.
+//! observers also wait for the replacement read. Earlier observers must precede that frontier or
+//! wait for its outgoing state. Shared computations remain valid. The bounded, memoized query
+//! rejects unknown bytes, holes and permutations.
 use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, unordered_load,
 };
 use super::rewrite::RewriteContext;
 use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::matchers::{self, IntLane};
-use crate::ir::{BlockId, OperationId, ValueId};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, join_states, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -289,6 +290,10 @@ fn combine<X>(
     {
         return false;
     }
+    let budget = cx.disambiguation.move_work;
+    if !observers_ordered(cx, &loads, last, state, budget) {
+        return false;
+    }
     let mut address = pointer(cx, first);
     // Do not introduce a dependency cycle through an address computed by one of the reads whose
     // outgoing observations are being joined.
@@ -366,6 +371,90 @@ fn combine<X>(
         cx.context.set_operand(user, Some(joined));
     }
     replace_pure(cx.context, operation, &Arg::Op(replacement));
+    true
+}
+
+/// The state inputs of an operation.
+fn state_inputs<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> Vec<ValueId> {
+    cx.context
+        .operation(operation)
+        .operands()
+        .iter()
+        .filter_map(|&operand| cx.context.operand(operand).value)
+        .filter(|&value| cx.context.value(value).ty == Type::State)
+        .collect()
+}
+
+/// The states that `values` follow within `block`, themselves included; none beyond `budget`.
+fn state_ancestors<X>(
+    cx: &RewriteContext<'_, X>,
+    values: &[ValueId],
+    block: Option<BlockId>,
+    budget: i64,
+) -> Option<HashSet<ValueId>> {
+    let mut pending = values.to_vec();
+    let mut seen = HashSet::new();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        if seen.len() as i64 > budget {
+            return None;
+        }
+        if let Some(owner) = matchers::defining_op(cx.context, value)
+            && cx.context.operation(owner).block == block
+        {
+            pending.extend(state_inputs(cx, owner));
+        }
+    }
+    Some(seen)
+}
+
+/// List order chooses a candidate frontier, not memory ordering. Earlier readers' observers must
+/// either precede that frontier (the contents proof covers intervening writes) or wait for the
+/// last reader's output, whose observers will also wait for the replacement read.
+fn observers_ordered<X>(
+    cx: &RewriteContext<'_, X>,
+    loads: &HashSet<OperationId>,
+    last: OperationId,
+    state: ValueId,
+    budget: i64,
+) -> bool {
+    let block = cx.context.operation(last).block;
+    let Some(before) = state_ancestors(cx, &[state], block, budget) else {
+        return false;
+    };
+    let predecessors: HashSet<OperationId> = before
+        .iter()
+        .filter_map(|&value| matchers::defining_op(cx.context, value))
+        .collect();
+    let output = state_result(cx.context, last);
+    let mut remaining = budget;
+    for &load in loads {
+        if load == last {
+            continue;
+        }
+        for &use_ in cx.context.value(state_result(cx.context, load)).uses() {
+            remaining -= 1;
+            if remaining < 0 {
+                return false;
+            }
+            let OperandOwner::Operation(owner) = cx.context.operand(use_).owner else {
+                return false;
+            };
+            if owner == last || predecessors.contains(&owner) {
+                continue;
+            }
+            if cx.context.operation(owner).block != block {
+                return false;
+            }
+            let inputs = state_inputs(cx, owner);
+            match state_ancestors(cx, &inputs, block, budget) {
+                Some(ancestors) if ancestors.contains(&output) => {}
+                _ => return false,
+            }
+        }
+    }
     true
 }
 
