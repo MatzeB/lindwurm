@@ -32,6 +32,62 @@ impl Selector<'_> {
         None
     }
 
+    /// The canonical parallel AND/ANDN/OR group of the parallel bit choice rule in dependency
+    /// order (Python `_isel_parallel_and_or`): the untied ANDN ahead of the tied AND and OR.
+    pub(super) fn parallel_and_or(&mut self, root: OperationId) -> Result<Option<ValueId>> {
+        if !self.policy.features.contains(FeatureBMI) {
+            return Ok(None);
+        }
+        let bits = self.operation_bits(root)?;
+        if bits != 32 && bits != 64 {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(self.cx, root);
+        let (positive, negative) = (inputs[0], inputs[1]);
+        if [positive, negative].iter().any(|&value| {
+            !matchers::matches(self.cx, value, &[GenericOp::And])
+                || matchers::data_uses(self.cx, value).len() != 1
+                || self.value_map.contains_key(&value)
+        }) {
+            return Ok(None);
+        }
+        let negative_parts = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, negative).expect("an and"),
+        );
+        let (complement, base) = (negative_parts[0], negative_parts[1]);
+        let Some(mask) = self.complement(complement, bits) else {
+            return Ok(None);
+        };
+        let positive_parts = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, positive).expect("an and"),
+        );
+        let (other, positive_mask) = (positive_parts[0], positive_parts[1]);
+        if positive_mask != mask {
+            return Ok(None);
+        }
+        let block = self.parent(root);
+        let wide = bits == 64;
+        // ANDN complements src1. Both mask reads use the same value-map entry.
+        let inverted = self.build(
+            MachineBuilder::new(if wide { ANDN64rr } else { ANDN32rr }, block)
+                .reg("src1", Input::Later(mask))
+                .reg("src2", Input::Later(base)),
+        )?;
+        let selected = self.build(
+            MachineBuilder::new(if wide { AND64rr } else { AND32rr }, block)
+                .reg("src1", Input::Later(other))
+                .reg("src2", Input::Later(mask)),
+        )?;
+        let joined = self.build(
+            MachineBuilder::new(if wide { OR64rr } else { OR32rr }, block)
+                .reg("src1", Input::Now(selected.result("dst")))
+                .reg("src2", Input::Now(inverted.result("dst"))),
+        )?;
+        Ok(Some(joined.result("dst")))
+    }
+
     fn operation_or_result_bits(&self, operation: OperationId) -> Result<u32> {
         self.operation_bits(operation)
     }
@@ -189,7 +245,9 @@ impl Selector<'_> {
         let (lhs, rhs) = (inputs[0], inputs[1]);
         if self.policy.features.contains(FeatureBMI2)
             && [lhs, rhs].iter().any(|&mask| {
-                self.match_low_bit_mask(mask, bits).is_some() && self.low_bit_mask_dies(mask, bits)
+                (self.match_low_bit_mask(mask, bits).is_some()
+                    || self.wide_constant_low_bit_mask(mask, bits).is_some())
+                    && self.low_bit_mask_dies(mask, bits)
             })
         {
             return true;
@@ -238,6 +296,19 @@ impl Selector<'_> {
         count
     }
 
+    /// The count of a qword low-bit mask that needs a register constant (Python
+    /// `_wide_constant_low_bit_mask`). Dword masks fit AND's immediate; the qword mask of 32 low
+    /// bits is a zero-extending move. BZHI makes larger masks untied and replaces their movabs
+    /// constant with a small, shareable index.
+    fn wide_constant_low_bit_mask(&self, mask: ValueId, bits: u32) -> Option<u32> {
+        if bits != 64 {
+            return None;
+        }
+        let constant = (self.immediate_simple(mask)? as u128) & u128::from(u64::MAX);
+        let count = 128 - constant.leading_zeros();
+        (32 < count && count < 64 && constant & (constant + 1) == 0).then_some(count)
+    }
+
     /// Whether every reader of `mask` is a full-width AND, which BZHI then replaces.
     fn low_bit_mask_dies(&self, mask: ValueId, bits: u32) -> bool {
         self.cx.value(mask).uses().iter().all(|&u| {
@@ -253,16 +324,22 @@ impl Selector<'_> {
         &mut self,
         consumer: OperationId,
         source: ValueId,
-        count: ValueId,
+        count: BzhiCount,
         bits: u32,
         absorbed: Vec<OperationId>,
     ) -> Result<ValueId> {
         let block = self.parent(consumer);
-        let index = self.bzhi_index(count);
+        let index = match count {
+            BzhiCount::Value(count) => Some(self.bzhi_index(count)),
+            BzhiCount::Constant(_) => None,
+        };
         let matched = if self.gpr_bits(source).ok() == Some(bits) {
             let fold = Fold {
                 hoist_consumer: Some(consumer),
-                hoist_inputs: Some(vec![source, index]),
+                hoist_inputs: Some(match index {
+                    Some(index) => vec![source, index],
+                    None => vec![source],
+                }),
                 preserve_volatile: true,
                 absorbed,
             };
@@ -277,9 +354,10 @@ impl Selector<'_> {
         let built = if let Some((load, address)) = matched {
             let opcode = if bits == 64 { BZHI64rm } else { BZHI32rm };
             let state = self.state_input(load);
+            let index = self.bzhi_index_input(index, count)?;
             let builder = MachineBuilder::new(opcode, block)
                 .state(Input::Later(state))
-                .reg("src2", self.input_of(index));
+                .reg("src2", index);
             let builder = self.with_address(builder, "src1", &address, false)?;
             let built = self.build(builder)?;
             self.map_state(
@@ -289,13 +367,26 @@ impl Selector<'_> {
             built
         } else {
             let opcode = if bits == 64 { BZHI64rr } else { BZHI32rr };
+            let source = self.input_of(source);
+            let index = self.bzhi_index_input(index, count)?;
             self.build(
                 MachineBuilder::new(opcode, block)
-                    .reg("src1", self.input_of(source))
-                    .reg("src2", self.input_of(index)),
+                    .reg("src1", source)
+                    .reg("src2", index),
             )?
         };
         Ok(built.result("dst"))
+    }
+
+    /// BZHI's index operand: a constant count as a 32-bit constant, or the count's value.
+    fn bzhi_index_input(&mut self, index: Option<ValueId>, count: BzhiCount) -> Result<Input> {
+        Ok(match (index, count) {
+            (_, BzhiCount::Constant(count)) => {
+                Input::Now(self.int_constant(&num_bigint::BigInt::from(count), 32)?)
+            }
+            (Some(index), _) => self.input_of(index),
+            (None, BzhiCount::Value(_)) => unreachable!("a value count has its index"),
+        })
     }
 
     /// `x & mask` as BZHI for a full-width scalar integer, where `mask` keeps the `n` low bits
@@ -310,13 +401,24 @@ impl Selector<'_> {
         }
         let inputs = matchers::data_inputs(self.cx, operation);
         for (mask, source) in [(inputs[1], inputs[0]), (inputs[0], inputs[1])] {
+            if let Some(constant) = self.wide_constant_low_bit_mask(mask, bits)
+                && self.low_bit_mask_dies(mask, bits)
+            {
+                return Ok(Some(Selected::Value(self.bzhi(
+                    operation,
+                    source,
+                    BzhiCount::Constant(constant),
+                    bits,
+                    Vec::new(),
+                )?)));
+            }
             if let Some(count) = self.match_low_bit_mask(mask, bits)
                 && self.low_bit_mask_dies(mask, bits)
             {
                 return Ok(Some(Selected::Value(self.bzhi(
                     operation,
                     source,
-                    count,
+                    BzhiCount::Value(count),
                     bits,
                     Vec::new(),
                 )?)));
@@ -355,7 +457,7 @@ impl Selector<'_> {
         Ok(Some(Selected::Value(self.bzhi(
             lshr,
             source,
-            parts[1],
+            BzhiCount::Value(parts[1]),
             bits,
             vec![shift],
         )?)))
@@ -583,4 +685,11 @@ impl Selector<'_> {
         }
         Ok(None)
     }
+}
+
+/// The count of a BZHI: a value, or a constant for a wide constant mask.
+#[derive(Clone, Copy)]
+enum BzhiCount {
+    Value(ValueId),
+    Constant(u32),
 }

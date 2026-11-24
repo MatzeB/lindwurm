@@ -1681,6 +1681,115 @@ pub fn rule_freeze() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| rewrite_freeze(cx, op)).on_operations(&[GenericOp::Freeze])
 }
 
+/// Keep operands that selection can choose as immediates on that path.
+fn bit_choice_immediate(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
+    if matchers::int_constant(cx.context, value).is_some()
+        || matchers::is_undef_or_poison(cx.context, value)
+    {
+        return true;
+    }
+    if !matchers::matches(cx.context, value, &[GenericOp::Freeze])
+        || cx.context.value(value).uses().len() != 1
+    {
+        return false;
+    }
+    let owner = matchers::defining_op(cx.context, value).expect("a freeze");
+    let reader = cx.context.value(value).uses()[0];
+    matches!(cx.context.operand(reader).owner, crate::ir::OperandOwner::Operation(user)
+        if cx.context.operation(user).block == cx.context.operation(owner).block)
+        && matchers::is_undef_or_poison(cx.context, matchers::data_inputs(cx.context, owner)[0])
+}
+
+/// `((a ^ b) & mask) ^ b` as `(a & mask) | (~mask & b)`, where AND-not is cheap: two independent
+/// ANDs in place of a chain of three (Python `_parallel_bit_choice`, combinespec
+/// combine.xor.parallel-bit-choice).
+fn parallel_bit_choice(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    if !matches!(ty, LlvmType::Integer(32 | 64)) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    for (masked, base) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
+        if !matchers::matches(cx.context, masked, &[GenericOp::And])
+            || matchers::data_uses(cx.context, masked).len() != 1
+        {
+            continue;
+        }
+        let parts = matchers::data_inputs(
+            cx.context,
+            matchers::defining_op(cx.context, masked).expect("an and"),
+        );
+        for (difference, mask) in [(parts[0], parts[1]), (parts[1], parts[0])] {
+            if !matchers::matches(cx.context, difference, &[GenericOp::Xor])
+                || matchers::data_uses(cx.context, difference).len() != 1
+            {
+                continue;
+            }
+            let xor = matchers::data_inputs(
+                cx.context,
+                matchers::defining_op(cx.context, difference).expect("a xor"),
+            );
+            let other = if xor[0] == base {
+                xor[1]
+            } else if xor[1] == base {
+                xor[0]
+            } else {
+                continue;
+            };
+            if [base, other, mask]
+                .iter()
+                .any(|&value| bit_choice_immediate(cx, value))
+            {
+                continue;
+            }
+            // The new values have the MIR type of the value they replace (a carrier where the
+            // function already has them).
+            let mir_type = cx.context.value(cx.result(operation)).ty.clone();
+            let mut made = Vec::new();
+            let mut mask = mask;
+            if !known_defined(cx, mask) {
+                // One observation shared by both arms, before selection splits undefined
+                // reads. An existing freeze stays at its definition.
+                mask = emit(cx, operation, GenericOp::Freeze, &[mask], &ty, 0, None);
+                made.push(mask);
+            }
+            let ones = constant(cx, operation, &ty, -1);
+            let complement = emit(cx, operation, GenericOp::Xor, &[mask, ones], &ty, 0, None);
+            let negative = emit(
+                cx,
+                operation,
+                GenericOp::And,
+                &[complement, base],
+                &ty,
+                0,
+                None,
+            );
+            let positive = emit(cx, operation, GenericOp::And, &[other, mask], &ty, 0, None);
+            let result = emit(
+                cx,
+                operation,
+                GenericOp::Or,
+                &[positive, negative],
+                &ty,
+                0,
+                None,
+            );
+            made.extend([ones, complement, negative, positive, result]);
+            for value in made {
+                cx.context.set_value_type(value, mir_type.clone());
+            }
+            replace(cx, operation, result);
+            return true;
+        }
+    }
+    false
+}
+
+/// Python's `R_XOR_PARALLEL_BIT_CHOICE`; x86 lists it with BMI's cheap AND-not.
+pub fn rule_xor_parallel_bit_choice() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| parallel_bit_choice(cx, op)).on_operations(&[GenericOp::Xor])
+}
+
 /// `llvm.abs.iN` as a select on the sign: freeze the input, negate it where negative.
 fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {

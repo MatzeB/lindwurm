@@ -53,6 +53,9 @@ impl Selector<'_> {
 
     pub(super) fn select_or(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
+        if let Some(value) = self.parallel_and_or(operation)? {
+            return Ok(Selected::Value(value));
+        }
         if let Some((left, first, second, count)) = self.match_or_funnel_shift(operation) {
             return Ok(Selected::Value(
                 self.funnel_shift(operation, first, second, count, left)?,

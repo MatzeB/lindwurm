@@ -23,8 +23,8 @@ use std::collections::HashSet;
 /// `_serialized_scalar_bytes`).
 ///
 /// A splat shifted by consecutive byte positions and truncated to bytes is a bitcast of the
-/// scalar, byte-swapped for most-significant-byte first. x86's little-endian vector bitcast fixes
-/// which order needs the swap. The original splat and shifts stay for any other readers.
+/// scalar, byte-swapped for the reverse of native order. The function's DataLayout fixes which
+/// order needs the swap. The original splat and shifts stay for any other readers.
 fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Vector {
@@ -78,23 +78,23 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
         return false;
     }
     match matchers::vector_mask(cx.context, splat) {
-        Some(mask) if mask.iter().all(|&lane| lane == Some(0)) => {}
+        Some(mask) if mask.iter().all(Option::is_some) => {}
         _ => return false,
     }
-    let inserted = matchers::input_value(cx.context, splat, 0);
-    if !matchers::matches(cx.context, inserted, &[GenericOp::InsertElement])
-        || matchers::int_constant(cx.context, matchers::input_value(cx.context, inserted, 2))
-            != Some(&BigInt::from(0))
-    {
+    let Some(scalar) = super::vector_actions::scalar_splat(cx, splat) else {
         return false;
-    }
-    let scalar = matchers::input_value(cx.context, inserted, 1);
+    };
     let scalar_type = LlvmType::Integer(bits);
     if cx.value_type(scalar) != scalar_type {
         return false;
     }
     let mut replacement = scalar;
-    if amounts != increasing {
+    let native = if cx.layout.little_endian() {
+        &increasing
+    } else {
+        &decreasing
+    };
+    if &amounts != native {
         let swap = cx
             .build(GenericOp::Bswap)
             .before(operation)

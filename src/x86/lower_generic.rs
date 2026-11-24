@@ -1870,7 +1870,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
     let module_base: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
     let thread_policy = policy.clone();
-    rewrites_of(vec![
+    let mut rules = vec![
         rule_lower_constant(),
         rule_expand_round(policy.features.contains(FeatureSSE41)),
         RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy))
@@ -1958,7 +1958,12 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::isel::generic_rewrite::rule_load_vector_as_integer(),
         crate::isel::generic_rewrite::rule_select_float_constant_bits(),
         crate::isel::generic_rewrite::rule_store_float_constant_bits(),
-    ])
+    ];
+    // Only with BMI's cheap AND-not; complement plus AND needs no extended opcode.
+    if policy.features.contains(super::features::FeatureBMI) {
+        rules.push(crate::isel::generic_rewrite::rule_xor_parallel_bit_choice());
+    }
+    rewrites_of(rules)
 }
 
 const STACK_ALIGNMENT: u64 = 16;
