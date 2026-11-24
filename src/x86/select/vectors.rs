@@ -3728,12 +3728,144 @@ impl Selector<'_> {
                 }
             }
         }
+        if let Some(ternary) = self.ternary_logic(operation)? {
+            return Ok(Selected::Value(ternary));
+        }
         if let Some(folded) = self.fold_vector_load(operation, op, opcode, block, ty)? {
             return Ok(folded);
         }
         Ok(Selected::Value(
             self.vector_binary(block, opcode, inputs[0], inputs[1])?,
         ))
+    }
+
+    /// Fold two Boolean operations when a dying input can be the tied dst (Python
+    /// `_ternary_logic`).
+    ///
+    /// Variable blends and ANDN come first. Both folded operations must disappear, and a leaf
+    /// must die here: otherwise a destination copy can erase the instruction saving. The truth
+    /// table is independent of lane type; only AVX-512F+VL register forms are needed for XMM/YMM
+    /// values.
+    fn ternary_logic(&mut self, value: OperationId) -> Result<Option<ValueId>> {
+        const BOOLEAN: [GenericOp; 3] = [GenericOp::And, GenericOp::Or, GenericOp::Xor];
+        let table = |op: crate::ir::OpId, a: i128, b: i128| {
+            if op == GenericOp::And.id() {
+                a & b
+            } else if op == GenericOp::Or.id() {
+                a | b
+            } else {
+                a ^ b
+            }
+        };
+        let features = &self.policy.features;
+        let name = self.cx.opcode(value);
+        if !features.contains(FeatureAVX512)
+            || !features.contains(FeatureVLX)
+            || !BOOLEAN.iter().any(|op| op.id() == name)
+        {
+            return Ok(None);
+        }
+        let block_of = self.cx.operation(value).block;
+        let outer = matchers::data_inputs(self.cx, value);
+        for (nested, other) in [(outer[0], outer[1]), (outer[1], outer[0])] {
+            let Some(inner) = matchers::defining_op(self.cx, nested) else {
+                continue;
+            };
+            if !BOOLEAN.iter().any(|op| op.id() == self.cx.opcode(inner))
+                || self.cx.value(nested).uses().len() != 1
+                || self.cx.operation(inner).block != block_of
+            {
+                continue;
+            }
+            let inner_inputs = matchers::data_inputs(self.cx, inner);
+            if inner_inputs
+                .iter()
+                .all(|&leaf| self.cx.value_block(leaf) != block_of)
+            {
+                continue; // Do not hide an operation placement can hoist out.
+            }
+            let leaves = [inner_inputs[0], inner_inputs[1], other];
+            if leaves[0] == leaves[1] || leaves[0] == leaves[2] || leaves[1] == leaves[2] {
+                continue; // Leave two-input identities to ordinary simplification.
+            }
+            // Constants cannot donate a register. An edge or any use outside the folded tree
+            // means that the leaf remains live after this operation.
+            for tied in leaves {
+                let constant =
+                    matchers::matches(self.cx, tied, &[GenericOp::Constant, GenericOp::Global]);
+                if constant
+                    || self.cx.value_block(tied) != block_of
+                    || !self.cx.value(tied).uses().iter().all(|&use_| {
+                        matches!(self.cx.operand(use_).owner, crate::ir::OperandOwner::Operation(o) if o == inner || o == value)
+                    })
+                {
+                    continue;
+                }
+                let mut ordered: Vec<ValueId> = std::iter::once(tied)
+                    .chain(leaves.iter().copied().filter(|&leaf| leaf != tied))
+                    .collect();
+                // Preserve a foldable load as src3, the sole memory operand. The access remains
+                // exactly one whole register; short vectors must use the register form to avoid
+                // widening their read.
+                let mut matched = None;
+                let ty = matchers::value_type(self.cx, matchers::result_value(self.cx, value));
+                if vector_bits(&ty)? >= 128 {
+                    for index in [2, 1] {
+                        if ordered[index] == tied {
+                            continue;
+                        }
+                        let fold = Fold {
+                            hoist_consumer: Some(value),
+                            hoist_inputs: Some(ordered.clone()),
+                            absorbed: vec![inner],
+                            ..Fold::default()
+                        };
+                        if let Some(candidate) =
+                            self.match_load_address_operand(ordered[index], &fold)?
+                        {
+                            ordered.swap(index, 2);
+                            matched = Some(candidate);
+                            break;
+                        }
+                    }
+                }
+                let code = |leaf: ValueId| -> i128 {
+                    let position = ordered.iter().position(|&o| o == leaf).expect("a leaf");
+                    [0xF0, 0xCC, 0xAA][position]
+                };
+                let (a, b, c) = (code(leaves[0]), code(leaves[1]), code(leaves[2]));
+                let immediate = table(name, table(self.cx.opcode(inner), a, b), c);
+                let opcode = match (matched.is_some(), self.ymm) {
+                    (false, false) => VPTERNLOGDZ128rri,
+                    (false, true) => VPTERNLOGDZ256rri,
+                    (true, false) => VPTERNLOGDZ128rmi,
+                    (true, true) => VPTERNLOGDZ256rmi,
+                };
+                let block = self.parent(value);
+                let mut builder = MachineBuilder::new(opcode, block).imm("src4", immediate);
+                if let Some((load, _)) = &matched {
+                    let state = self.state_input(*load);
+                    builder = builder.state(Input::Later(state));
+                }
+                builder = builder
+                    .reg("src1", Input::Later(ordered[0]))
+                    .reg("src2", Input::Later(ordered[1]));
+                if let Some((_, address)) = &matched {
+                    builder = self.with_address(builder, "src3", address, false)?;
+                } else {
+                    builder = builder.reg("src3", Input::Later(ordered[2]));
+                }
+                let built = self.build(builder)?;
+                if let Some((load, _)) = matched {
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
+                }
+                return Ok(Some(built.result("dst")));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether every lane of `value` is all ones or all zeros: a compare's mask, logic, integer
