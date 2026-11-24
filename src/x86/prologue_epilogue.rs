@@ -891,6 +891,45 @@ pub fn x86_prologue_epilogue(
     Ok(())
 }
 
+/// Drop lifetime boundaries after contents reconstruction and coloring (Python
+/// `discard_lifetimes`): forward their memory state, keeping any fresh contents versions as a
+/// `LIFETIME_CONTENTS` definition, since later accesses and joins may still read them. No
+/// boundary then materializes an address or needs a physical frame.
+fn discard_lifetimes(cx: &mut Context, function: &MIFunction) {
+    use crate::x86::instructions::{LIFETIME_CONTENTS, LIFETIME_END, LIFETIME_START};
+    for block in function.blocks(cx).to_vec() {
+        for operation in cx.block(block).operations().to_vec() {
+            let opcode = crate::x86::extension::opcode_of(cx, operation);
+            if opcode != Some(LIFETIME_START) && opcode != Some(LIFETIME_END) {
+                continue;
+            }
+            let results = cx.operation(operation).results().to_vec();
+            if results.len() > 1 {
+                let position = cx
+                    .block(block)
+                    .operations()
+                    .iter()
+                    .position(|&o| o == operation)
+                    .expect("in its block");
+                let contents = crate::x86::builder::MachineBuilder::new(LIFETIME_CONTENTS, block)
+                    .build(cx)
+                    .expect("a contents definition")
+                    .op;
+                cx.move_operation(contents, block, position);
+                for &result in &results[1..] {
+                    let ty = cx.value(result).ty.clone();
+                    assert!(matches!(ty, Type::StackContents(_)), "stack contents");
+                    let new = cx.add_result(contents, ty);
+                    cx.replace_uses_with(result, Some(new));
+                }
+            }
+            let state = crate::x86::access::operand_value(cx, operation, 0);
+            cx.replace_uses_with(results[0], Some(state));
+            cx.invalidate_operation(operation);
+        }
+    }
+}
+
 fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> Result<()> {
     let has = |function: &MIFunction, property| function.properties.contains(&property);
     if !has(function, FunctionProperty::Scheduled)
@@ -904,6 +943,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
     if has(function, FunctionProperty::FrameLowered) {
         return Err("Frame is already lowered".into());
     }
+    discard_lifetimes(cx, function);
     let use_frame_pointer = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
     if use_frame_pointer && function.frame_size < 8 {
         return Err("a frame pointer needs a frame".into());

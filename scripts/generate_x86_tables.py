@@ -593,6 +593,8 @@ def extra_instructions():
         ("SETCC32r", {"AsmString": "set${cond}\t$dst", "_layout": (("cc", "cond"),)}, widen, "NONE", []),
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
+        # x86/lifetime.py: the fresh contents versions of a discarded lifetime boundary.
+        ("LIFETIME_CONTENTS", {"AsmString": "", "_layout": ()}, [], "NONE", ["NO_CODE"]),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("TRAP_KEEP", {"AsmString": "ud2", "_layout": (("trapslots", "folded"),)}, keep, "NORETURN",
