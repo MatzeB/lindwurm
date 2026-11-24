@@ -21,6 +21,11 @@ than as a failure, and one in KNOWN_DIFFERENCES as KNOWN.
 
 from __future__ import annotations
 
+# Before any other module of ours: LLPARSE_HASH_SEED (doc/determinism.md).
+import llvm_ir.identity  # noqa: F401
+
+# isort: split
+
 import argparse
 import contextlib
 import difflib

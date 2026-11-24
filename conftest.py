@@ -10,6 +10,11 @@ test fails.
 
 from __future__ import annotations
 
+# Before any other module of ours: LLPARSE_HASH_SEED (doc/determinism.md).
+import llvm_ir.identity  # noqa: F401
+
+# isort: split
+
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from operator import itemgetter

@@ -7,6 +7,11 @@ Stop options can inspect LLVM preparation, generic MIR, and selected MIR.
 
 from __future__ import annotations
 
+# Before any other module of ours: LLPARSE_HASH_SEED (doc/determinism.md).
+import llvm_ir.identity  # noqa: F401
+
+# isort: split
+
 import argparse
 import importlib
 import os
