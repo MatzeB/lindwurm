@@ -1,7 +1,9 @@
 //! Transformations over the module-owned LLVM value graph.
+use std::collections::HashSet;
+
 use crate::llvm_ir::{
-    Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
-    MetadataNodeData, MetadataValue, Module, OperandOwner, ValueId, ValueKind,
+    BlockId, Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
+    MetadataNodeData, MetadataValue, Module, Opcode, OperandOwner, ValueId, ValueKind,
 };
 
 /// Which instructions of one function are live, as dead code elimination would decide it,
@@ -115,16 +117,141 @@ pub fn eliminate_dead_code(module: &mut Module, function: FunctionId) -> Result<
     Ok(removed)
 }
 
-/// Dead code elimination as Python's strength reduction does it (`_delete_dead`,
-/// `_REMOVABLE`): arithmetic, casts, address computations, compares, selects and phis go; a
-/// call that became unused stays, also a pure one such as `llvm.smax`.
-pub(super) fn eliminate_dead_lsr_code(
+/// Python's `_delete_dead` (`RecursivelyDeleteTriviallyDeadInstructions`) for what the
+/// rewrite of a loop left unused: instructions of `_REMOVABLE` that nothing reads go, then
+/// their operands that became so. A call that became unused stays, also a pure one such as
+/// `llvm.smax`, and so does a cycle of values that read only each other.
+///
+/// Python starts from the operands its rewrite replaced. Here every unused instruction is a
+/// start except `kept`, those unused before the rewrite, which Python's list never holds.
+pub(super) fn delete_dead(
     module: &mut Module,
     function: FunctionId,
+    kept: &[InstructionId],
 ) -> Result<usize, IrError> {
-    crate::llvm_passes::verify_between_passes(module)?;
-    let removed = eliminate_dead_code_impl(module, function, Removable::AsStrengthReduction)?;
-    crate::llvm_passes::verify_between_passes(module)?;
+    let kept: HashSet<InstructionId> = kept.iter().copied().collect();
+    let mut worklist = Vec::new();
+    for &block in module.function(function)?.blocks() {
+        for &id in module.block(block)?.instructions() {
+            if !kept.contains(&id) && unused_removable(module, id)? {
+                worklist.push(id);
+            }
+        }
+    }
+    delete_dead_from(module, worklist)
+}
+
+fn unused_removable(module: &Module, id: InstructionId) -> Result<bool, IrError> {
+    let instruction = module.instruction(id)?;
+    Ok(strength_reduction_removes(&instruction.opcode)
+        && match instruction.result {
+            Some(result) => module.value(result)?.uses().is_empty(),
+            None => false,
+        })
+}
+
+fn delete_dead_from(
+    module: &mut Module,
+    mut worklist: Vec<InstructionId>,
+) -> Result<usize, IrError> {
+    let mut removed = 0;
+    while let Some(id) = worklist.pop() {
+        // Erased already: it was in the list twice.
+        if module.instruction(id).is_err() || !unused_removable(module, id)? {
+            continue;
+        }
+        let mut operands = Vec::new();
+        for &slot in module.instruction(id)?.operands() {
+            if let Some(value) = module.operand(slot)?.value
+                && let ValueKind::Instruction(operand) = module.value(value)?.kind
+                && operand != id
+            {
+                operands.push(operand);
+            }
+        }
+        module.erase_instructions(&[id])?;
+        removed += 1;
+        worklist.extend(operands);
+    }
+    Ok(removed)
+}
+
+/// Python's `_dead_cycle`: the phi and the instructions of `_REMOVABLE` that only feed each
+/// other and it, if nothing else reads any of them; at most 17 of them.
+fn dead_cycle(module: &Module, phi: InstructionId) -> Result<Option<Vec<InstructionId>>, IrError> {
+    let mut members = vec![phi];
+    let mut seen: HashSet<InstructionId> = HashSet::from([phi]);
+    let mut index = 0;
+    while index < members.len() {
+        let current = members[index];
+        index += 1;
+        let Some(result) = module.instruction(current)?.result else {
+            return Ok(None);
+        };
+        for &slot in module.value(result)?.uses() {
+            let OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
+                return Ok(None);
+            };
+            if !strength_reduction_removes(&module.instruction(user)?.opcode) {
+                return Ok(None);
+            }
+            if !seen.contains(&user) {
+                if seen.len() > 16 {
+                    return Ok(None);
+                }
+                seen.insert(user);
+                members.push(user);
+            }
+        }
+    }
+    Ok(Some(members))
+}
+
+/// Python's `_delete_dead_phis` (`DeleteDeadPHIs`): the phis of `header` nothing reads but
+/// themselves and a chain of increments back to them, and then what fed the cycle from
+/// outside and became dead with it.
+pub(super) fn delete_dead_phis(module: &mut Module, header: BlockId) -> Result<usize, IrError> {
+    let mut removed = 0;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let phis: Vec<_> = module
+            .block(header)?
+            .instructions()
+            .iter()
+            .copied()
+            .take_while(|&id| {
+                module
+                    .instruction(id)
+                    .is_ok_and(|i| i.opcode == Opcode::Phi)
+            })
+            .collect();
+        for phi in phis {
+            // Deleting what fed an earlier cycle may have taken this phi.
+            if module.instruction(phi).is_err() {
+                continue;
+            }
+            let Some(cycle) = dead_cycle(module, phi)? else {
+                continue;
+            };
+            let members: HashSet<_> = cycle.iter().copied().collect();
+            let mut feeding = Vec::new();
+            for &id in &cycle {
+                for &slot in module.instruction(id)?.operands() {
+                    if let Some(value) = module.operand(slot)?.value
+                        && let ValueKind::Instruction(operand) = module.value(value)?.kind
+                        && !members.contains(&operand)
+                    {
+                        feeding.push(operand);
+                    }
+                }
+            }
+            module.erase_instructions(&cycle)?;
+            removed += cycle.len();
+            removed += delete_dead_from(module, feeding)?;
+            changed = true;
+        }
+    }
     Ok(removed)
 }
 

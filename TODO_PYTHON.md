@@ -106,3 +106,23 @@ and stays an opaque value. Rust copies that (`dependencies()` in
 `src/llvm_analysis/recurrence/analysis.rs`). Corpus file `e3dd09b1`, `_PyLong_FromByteArray`.
 
 - [ ] Let `_all_ones` hold for `i1 true`, or keep `i1 true` as -1.
+
+## Strength reduction's term order depends on object addresses
+
+`_Instance._exit_count_computable` (`llvm_transform/strength_reduction.py`) walks `self.blocks`, a
+`set` of blocks, and describes the operands of each exiting block's compare. Blocks hash by
+address, so with several exiting blocks the order of these first descriptions changes from run to
+run, and with it the rank the recurrence analysis gives each new term (`LoopRecurrences.rank`):
+the terms of a sum come out in another order. Corpus file `7dcbf16b`,
+`_Z17box_partition_rcbiiRK3BoxiPPS_PPiS5_S5_S5_`, at pin eeb7f74b: of ten runs of
+
+    python scripts/lsr_debug_python.py --stop-after=x86.strength_reduction.x86_strength_reduce F.ll
+
+the plan dump came out in three variants (`2 * %a + -1 * %b + %c` or `-1 * %b + 2 * %a + %c`
+inside a `smax`, per loop), also with `PYTHONHASHSEED` fixed. The IR after the pass was the same
+in all of them here, but the order of a sum's terms is the order the expander emits them in.
+`_loop_simplified` and `_rewrite_exit_values` walk block sets too, but only to test a property of
+all of them, which no order changes.
+Rust's order is fixed; its dump for this function equals one of the three variants.
+
+- [ ] Walk the blocks in function order (`[b for b in function.basic_blocks if b in self.blocks]`).

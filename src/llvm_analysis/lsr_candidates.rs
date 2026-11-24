@@ -59,6 +59,19 @@ impl CandidateInputs {
         header: BlockId,
         uses: &[ClassifiedCounterUse],
     ) -> Result<Self, RecurrenceError> {
+        Self::collect_unchained(analysis, header, uses, |_| false)
+    }
+    /// `collect` with the uses that are links of a chain named. Their types and strides
+    /// count as those of the others (Python's `_collect_interesting_types_and_factors`),
+    /// but an equality compare among them makes no negated factor: Python finds those
+    /// where it makes the fixups (`_collect_fixups_and_initial_formulae`), which a chained
+    /// use never reaches.
+    pub fn collect_unchained(
+        analysis: &mut LoopRecurrences<'_>,
+        header: BlockId,
+        uses: &[ClassifiedCounterUse],
+        chained: impl Fn(&ClassifiedCounterUse) -> bool,
+    ) -> Result<Self, RecurrenceError> {
         Registers::new(analysis, header)?;
         let mut result = Self::default();
         let mut strides: Vec<Linear> = Vec::new();
@@ -104,6 +117,9 @@ impl CandidateInputs {
             result.types.clear();
         }
         for use_ in uses {
+            if chained(use_) {
+                continue;
+            }
             if matches!(
                 analysis
                     .module()

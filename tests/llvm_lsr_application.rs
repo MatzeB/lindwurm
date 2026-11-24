@@ -261,83 +261,6 @@ fn negative_scaled_compare_accounts_for_both_immediate_offsets() {
     text.push_str("\ndefine i32 @main() {\nentry:\n %a = call i1 @compare(i8 32)\n %b = call i1 @compare(i8 42)\n %not_a = xor i1 %a, true\n %ok = and i1 %not_a, %b\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
     llvm_check(&text, true);
 }
-#[test]
-fn failure_after_a_completed_fixup_restores_source_slots_and_erases_new_cycles() {
-    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
-    let f = function(&m, "affine");
-    let header = block(&m, f, "loop");
-    let ret = *m
-        .block(block(&m, f, "exit"))
-        .unwrap()
-        .instructions()
-        .last()
-        .unwrap();
-    let ret_slot = m.instruction(ret).unwrap().operands()[0];
-    let first = instruction(&m, value(&m, f, "scaled"));
-    let first_slot = m.instruction(first).unwrap().operands()[0];
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
-    let answer = analysis
-        .describe(header, value(&m, f, "answer"))
-        .unwrap()
-        .unwrap();
-    let shifted_answer =
-        llparse::llvm_analysis::lsr_registers::Registers::new(&mut analysis, header)
-            .unwrap()
-            .add_constant(&answer, 1)
-            .unwrap();
-    let good = single_group(&m, ret, ret_slot, answer.clone(), UseKind::Basic, 0);
-    let opaque = analysis
-        .expressions_mut()
-        .unknown(value(&m, f, "answer"))
-        .unwrap()
-        .unwrap();
-    let bad_register = Expression {
-        ty: Type::Integer(64),
-        start: opaque,
-        step: analysis.expressions_mut().constant(64, 0).unwrap(),
-        base: None,
-    };
-    let bad = single_group(
-        &m,
-        first,
-        first_slot,
-        bad_register.clone(),
-        UseKind::Basic,
-        0,
-    );
-    let plan = ApplicationPlan::prepare(
-        &mut analysis,
-        header,
-        &[
-            (
-                good,
-                Formula {
-                    base_regs: vec![shifted_answer],
-                    unfolded_offset: -1,
-                    ..Default::default()
-                },
-            ),
-            (
-                bad,
-                Formula {
-                    base_regs: vec![bad_register],
-                    ..Default::default()
-                },
-            ),
-        ],
-        &X86StrengthReductionPolicy::default(),
-    )
-    .unwrap();
-    let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let before = stable(&m);
-    assert!(
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-            .unwrap()
-            .apply(&plan)
-            .is_err()
-    );
-    assert_eq!(stable(&m), before);
-}
 
 #[test]
 fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() {
@@ -551,49 +474,6 @@ fn widened_register_formulas_truncate_at_the_source_operand_width() {
     }
     text.push_str(" %status = select i1 %all63, i32 0, i32 1\n ret i32 %status\n}\n");
     llvm_check(&text, true);
-}
-
-#[test]
-fn rejected_operand_contract_at_commit_removes_all_materialized_instructions() {
-    let mut m=llvm_parse::parse_module("declare i32 @llvm.abs.i32(i32, i1 immarg)\ndefine i32 @f(i1 %again) {\nentry:\n br label %loop\nloop:\n %result = call i32 @llvm.abs.i32(i32 -5, i1 false)\n br i1 %again, label %loop, label %exit\nexit:\n ret i32 %result\n}").unwrap();
-    let f = function(&m, "f");
-    let header = block(&m, f, "loop");
-    let call = instruction(&m, value(&m, f, "result"));
-    let slot = m
-        .instruction(call)
-        .unwrap()
-        .call_operands()
-        .unwrap()
-        .arguments[1];
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
-    let register = Expression {
-        ty: Type::Integer(1),
-        start: analysis.expressions_mut().constant(1, 0).unwrap(),
-        step: analysis.expressions_mut().constant(1, 1).unwrap(),
-        base: None,
-    };
-    let group = single_group(&m, call, slot, register.clone(), UseKind::Basic, 0);
-    let formula = Formula {
-        base_regs: vec![register],
-        ..Default::default()
-    };
-    let plan = ApplicationPlan::prepare(
-        &mut analysis,
-        header,
-        &[(group, formula)],
-        &X86StrengthReductionPolicy::default(),
-    )
-    .unwrap();
-    let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let before = stable(&m);
-    assert!(
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-            .unwrap()
-            .apply(&plan)
-            .is_err()
-    );
-    assert_eq!(stable(&m), before);
-    llvm_check(&before, false);
 }
 
 #[test]

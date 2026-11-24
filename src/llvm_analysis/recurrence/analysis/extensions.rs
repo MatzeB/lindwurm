@@ -32,9 +32,20 @@ impl LoopRecurrences<'_> {
             extension: Some(Extension { signed, bits }),
         })
     }
+    /// The value of `read` as a term of its own (Python's `_term_expression`).
     pub(super) fn opaque_read(
         &mut self,
         read: Read,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        self.opaque_read_as(read, false)
+    }
+    /// `opaque_read` where Python has made no form of the value before: the own term of a
+    /// phi under description, or of a value met again while it is described. With `fresh`
+    /// an extended value gets no rank of its own, only its extension does.
+    pub(super) fn opaque_read_as(
+        &mut self,
+        read: Read,
+        fresh: bool,
     ) -> Result<Option<Expression>, RecurrenceError> {
         let Some(extension) = read.extension else {
             return self.opaque(read.value);
@@ -46,7 +57,12 @@ impl LoopRecurrences<'_> {
         if !matches!(ty, Type::Integer(_) | Type::Byte(_)) {
             return Ok(None);
         }
-        let source = self.expressions.unknown(read.value)?.unwrap();
+        let source = if fresh {
+            self.expressions.unknown_inside(read.value)?
+        } else {
+            self.expressions.unknown(read.value)?
+        }
+        .unwrap();
         Ok(Some(Expression {
             ty: Type::Integer(extension.bits),
             start: self

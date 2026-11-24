@@ -241,10 +241,7 @@ pub fn format_use(analysis: &LoopRecurrences<'_>, group: &FixupGroup) -> String 
                                 // Python lowers a scalar address computation to a `PtrAdd` of
                                 // bytes; what stays a `getelementptr` keeps its class.
                                 let bytes = instruction.opcode == Opcode::GetElementPtr
-                                    && instruction.operands().len() == 2
-                                    && instruction.gep_properties().is_some_and(|p| {
-                                        p.source_element_type == crate::llvm_ir::Type::Integer(8)
-                                    });
+                                    && instruction.gep_properties().is_some_and(|p| p.ptr_add);
                                 if bytes {
                                     "PtrAdd".to_string()
                                 } else {

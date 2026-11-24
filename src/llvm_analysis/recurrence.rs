@@ -346,6 +346,24 @@ impl<'m> RecurrenceExpressions<'m> {
         self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])
             .map(Some)
     }
+    /// The form of an opaque value that is only the inside of an extension. Python makes
+    /// the extension's term from the value itself (`_term_expression`), with no form of the
+    /// value: the value gets no rank here.
+    pub(crate) fn unknown_inside(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<Linear>, RecurrenceError> {
+        let Some(bits) = self.value_bits(value)? else {
+            return Ok(None);
+        };
+        let term = self.intern(Term::Value(value), bits);
+        Ok(Some(Linear {
+            owner: self.data.owner,
+            bits,
+            constant: Self::normalized(BigInt::zero(), bits),
+            terms: vec![(term, Self::normalized(BigInt::from(1), bits))],
+        }))
+    }
     pub fn constant(
         &mut self,
         bits: u32,
@@ -381,8 +399,15 @@ impl<'m> RecurrenceExpressions<'m> {
             });
             combined[index].1 += factor;
         }
+        // Python's order: the terms that are no recurrence are factorized, and then the
+        // innermost recurrence takes in what does not vary in its loop. A term a product
+        // took in as a factor is no longer there to go into the recurrence's start.
+        let (recurrences, others): (Vec<_>, Vec<_>) = combined
+            .into_iter()
+            .partition(|(term, _)| matches!(self.data.terms[term.index], Term::Recurrence { .. }));
+        let mut combined = self.factorize(bits, others)?;
+        combined.extend(recurrences);
         let (constant, combined) = self.normalize_recurrences(bits, constant, combined)?;
-        let combined = self.factorize(bits, combined)?;
         let mut terms: Vec<_> = combined
             .into_iter()
             .filter_map(|(term, coefficient)| {
@@ -498,6 +523,13 @@ impl<'m> RecurrenceExpressions<'m> {
         if b.is_constant() {
             return self.scale(a, b.constant.to_bigint());
         }
+        // Python's `multiply` puts the operand with a recurrence first, also where the
+        // product stays a product: its factors then come first and get their ranks first.
+        let (a, b) = if self.contains_recurrence(b) {
+            (b, a)
+        } else {
+            (a, b)
+        };
         if let Some(result) = self.multiply_recurrence(a, b)? {
             return Ok(result);
         }

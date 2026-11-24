@@ -5136,7 +5136,15 @@ fn parse_module_impl(
         debug_records,
     } in pending_functions
     {
+        // Python's parser makes the use of a value when it reads the operand, and the use of
+        // a value not defined by then (a forward reference: an instruction further down or
+        // the reading one itself, a block whose label comes later) when the function ends.
+        // Those come last in the use list, in the order they were read.
+        let mut defined = HashSet::new();
+        let mut begun = HashSet::new();
+        let mut forward = Vec::new();
         for PendingInstruction { id, operands, line } in instructions {
+            begun.insert(graph.instruction(id).unwrap().parent);
             let slots = graph.instruction(id).unwrap().operands().to_vec();
             for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
                 let expected = graph
@@ -5200,10 +5208,25 @@ fn parse_module_impl(
                         format!("operand {spelling} has the wrong type"),
                     ));
                 }
+                let ahead = match graph.value(value).unwrap().kind {
+                    ValueKind::Instruction(definition) => !defined.contains(&definition),
+                    ValueKind::Block(block) => !begun.contains(&block),
+                    _ => false,
+                };
+                if ahead {
+                    forward.push((slot, value, line));
+                    continue;
+                }
                 graph
                     .set_operand(slot, value)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
+            defined.insert(id);
+        }
+        for (slot, value, line) in forward {
+            graph
+                .set_operand(slot, value)
+                .map_err(|err| error(line, format!("{err:?}")))?;
         }
         for PendingDebugRecord {
             id,

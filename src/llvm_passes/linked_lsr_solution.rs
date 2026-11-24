@@ -111,7 +111,8 @@ pub fn apply_lsr_solution_in_loop(
         materialize_lsr_solution_in_loop(module, header, layout, policy, options, None, &[])?;
     if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
         let function = module.block(header)?.parent;
-        report.removed_instructions = super::dce::eliminate_dead_lsr_code(module, function)?;
+        report.removed_instructions = super::dce::delete_dead(module, function, &[])?
+            + super::dce::delete_dead_phis(module, header)?;
     }
     Ok(report)
 }
@@ -303,7 +304,9 @@ fn select_and_materialize(
         }
     }
     // Interesting factors and widths include chained uses, as in the reference.
-    let inputs = CandidateInputs::collect(&mut analysis, header, &uses)?;
+    let inputs = CandidateInputs::collect_unchained(&mut analysis, header, &uses, |u| {
+        u.counter_use.slots.iter().all(|s| reserved_set.contains(s))
+    })?;
     let ordinary: Vec<_> = uses
         .into_iter()
         .filter(|u| !u.counter_use.slots.iter().all(|s| reserved_set.contains(s)))
@@ -422,6 +425,9 @@ fn select_and_materialize(
     report.emitted_instructions = applied.inserted.len();
     print!("{dump}");
     report.joined_increments = applied.joined_increments;
+    // The analysis goes back to its scope: what follows takes it up, as Python's passes
+    // all use the one manager of the loop.
+    drop(inputs);
     super::linked_congruent_ivs::share_chain_tails(module, header, layout, &applied.chain_tails)?;
     Ok(Materialization::Done(report))
 }

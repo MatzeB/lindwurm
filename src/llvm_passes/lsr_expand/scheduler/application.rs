@@ -784,6 +784,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 }
             }
             let mut assignments = Vec::new();
+            let mut rewritten_slots = 0;
             // What took the place of an operand of an instruction (Python's
             // `expanded_operands`: not recorded for phis and compares against zero).
             let mut rewritten = HashMap::new();
@@ -799,9 +800,25 @@ impl ExpressionExpander<'_, '_, '_> {
                     {
                         rewritten.insert((user, fixup.source.operand), value);
                     }
-                    assignments.push((fixup.source.slot, value));
+                    // Python sets the operands of a fixup as soon as it is expanded
+                    // (`_rewrite`, and `_expand_fixup` for the other side of a compare
+                    // against zero): the uses of the new values are made in that order,
+                    // between those of the instructions expanded before and after.
+                    let mut now = Vec::new();
                     if let Some(slot) = fixup.other {
-                        assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
+                        now.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
+                    }
+                    now.push((fixup.source.slot, value));
+                    // Both sides of a compare change together: they may change width.
+                    now.retain(|&(slot, value)| {
+                        self.emitter
+                            .module
+                            .operand(slot)
+                            .is_ok_and(|old| old.value != Some(value))
+                    });
+                    if !now.is_empty() {
+                        self.emitter.module.set_operands(&now)?;
+                        rewritten_slots += now.len();
                     }
                 }
             }
@@ -811,7 +828,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 assignments.extend(links);
                 chain_tails = tails;
             }
-            let rewritten_slots = assignments
+            rewritten_slots += assignments
                 .iter()
                 .filter(|&&(slot, value)| {
                     self.emitter

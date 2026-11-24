@@ -920,7 +920,7 @@ impl<'m> LoopRecurrences<'m> {
                     if pending_phis.contains(&read)
                         || visiting.contains(&(read, active_phis.of(read.header)))
                     {
-                        results.push(self.opaque_read(read)?);
+                        results.push(self.opaque_read_as(read, true)?);
                         continue;
                     }
                     self.local(header, value)?;
@@ -1103,7 +1103,7 @@ impl<'m> LoopRecurrences<'m> {
                                 *active_phis.0.entry(read.header).or_default() += 1;
                                 // Python's `_merge` makes the phi's own term before it
                                 // describes the incoming values.
-                                self.opaque_read(read)?;
+                                self.opaque_read_as(read, true)?;
                                 let first = incoming[0];
                                 events.push(Event::MergePhi(read, incoming, 0, None));
                                 events.push(Event::Enter(read.value(first)));
@@ -1139,7 +1139,7 @@ impl<'m> LoopRecurrences<'m> {
                         // Python's `_phi` makes the phi's own term here, before it describes
                         // the values of the back edges: the terms get their order as they
                         // are first made.
-                        self.opaque_read(read)?;
+                        self.opaque_read_as(read, true)?;
                         let first = backs[0];
                         events.push(Event::HeaderPhi(read, start, backs, 0, None));
                         events.push(Event::Enter(read.value(first)));
@@ -1149,7 +1149,7 @@ impl<'m> LoopRecurrences<'m> {
                 }
                 Event::HeaderPhi(read, start, backs, index, step) => {
                     let update = results.pop().unwrap();
-                    let itself = self.opaque_read(read)?.unwrap();
+                    let itself = self.opaque_read_as(read, true)?.unwrap();
                     let difference = update
                         .as_ref()
                         .map(|update| self.combine(start.ty.clone(), update, &itself, -1))
@@ -1299,7 +1299,9 @@ impl<'m> LoopRecurrences<'m> {
                     let result = self.extend_by_range(read, narrow.as_ref())?;
                     let result = match result {
                         Some(result) => Some(result),
-                        None => self.opaque_read(read)?,
+                        // The value itself was described just now: where it is opaque it
+                        // has its rank, and where it is not, Python makes no term of it.
+                        None => self.opaque_read_as(read, true)?,
                     };
                     events.push(Event::Store(read, result));
                 }

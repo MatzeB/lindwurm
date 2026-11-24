@@ -1,14 +1,129 @@
 //! Additional basic uses of invariant values already needed by formulas.
 use super::*;
 use crate::llvm_analysis::lsr_fixups::Fixup;
+use crate::llvm_analysis::lsr_registers::Registers;
 use crate::llvm_analysis::lsr_scev::{callee_name, modeled};
-use crate::llvm_analysis::recurrence::{Factor, Term, TermId};
-use crate::llvm_ir::{Module, Opcode, OperandId, ValueId, ValueKind};
+use crate::llvm_analysis::recurrence::{Factor, Linear, Term};
+use crate::llvm_ir::{Module, Opcode, OperandId, Type, ValueId, ValueKind};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Item {
-    Term(TermId),
+    Register(Register),
     Value(ValueId),
+}
+
+/// Python's `_register_operands`: the operands of a register as SCEV has them, an add's
+/// addends, a recurrence's start and step, a product's factors, a cast's operand; a value
+/// for an opaque value. Constants are left out: they have no operands.
+fn register_operands(
+    analysis: &mut LoopRecurrences<'_>,
+    header: BlockId,
+    register: &Register,
+) -> Result<Vec<Item>, RecurrenceError> {
+    fn form(
+        analysis: &mut LoopRecurrences<'_>,
+        ty: Type,
+        start: &Linear,
+        base: Option<ValueId>,
+    ) -> Result<Item, RecurrenceError> {
+        Ok(Item::Register(Register {
+            ty,
+            start: start.clone(),
+            step: analysis.expressions_mut().constant(start.bits(), 0)?,
+            base,
+        }))
+    }
+    let bits = register.start.bits();
+    if !register.has_zero_step() {
+        return Ok(vec![
+            form(
+                analysis,
+                register.ty.clone(),
+                &register.start,
+                register.base,
+            )?,
+            form(analysis, Type::Integer(bits), &register.step, None)?,
+        ]);
+    }
+    {
+        let mut registers = Registers::new(analysis, header)?;
+        if let Some(value) = registers.unknown_value(register)? {
+            return Ok(vec![Item::Value(value)]);
+        }
+        let parts = registers.subexpressions(register)?;
+        if parts.len() > 1 {
+            return Ok(parts.into_iter().map(Item::Register).collect());
+        }
+        if registers.constant_value(register)?.is_some() {
+            return Ok(vec![]);
+        }
+    }
+    let Some((term, factor)) = register.start.terms().first().cloned() else {
+        return Ok(vec![]);
+    };
+    let scaled = factor.to_bigint() != num_bigint::BigInt::from(1);
+    let mut result = vec![];
+    match analysis.expressions().term(term)?.clone() {
+        Term::Quotient { numerator, .. } => {
+            result.push(form(
+                analysis,
+                Type::Integer(numerator.bits()),
+                &numerator,
+                None,
+            )?);
+        }
+        Term::Recurrence { start, step, .. } => {
+            result.push(form(analysis, Type::Integer(bits), &start, register.base)?);
+            result.push(form(analysis, Type::Integer(bits), &step, None)?);
+        }
+        Term::MinMax { operands, .. } => {
+            for operand in &operands {
+                result.push(form(
+                    analysis,
+                    Type::Integer(operand.bits()),
+                    operand,
+                    None,
+                )?);
+            }
+        }
+        Term::Product { bits, factors } => {
+            for factor in &factors {
+                match factor {
+                    Factor::Sum(sum) => {
+                        result.push(form(analysis, Type::Integer(sum.bits()), sum, None)?);
+                    }
+                    Factor::Term(term) => {
+                        if let Term::Value(value) = analysis.expressions().term(*term)? {
+                            result.push(Item::Value(*value));
+                        } else {
+                            let single = analysis.expressions_mut().linear(
+                                bits,
+                                num_bigint::BigInt::from(0),
+                                [(*term, num_bigint::BigInt::from(1))],
+                            )?;
+                            result.push(form(analysis, Type::Integer(bits), &single, None)?);
+                        }
+                    }
+                }
+            }
+        }
+        Term::Extended { value, plain, .. } => {
+            if plain
+                && let [(inner, _)] = value.terms()
+                && let Term::Value(source) = analysis.expressions().term(*inner)?
+            {
+                result.push(Item::Value(*source));
+            } else {
+                result.push(form(analysis, Type::Integer(value.bits()), &value, None)?);
+            }
+        }
+        Term::Value(value) => {
+            if scaled {
+                result.push(Item::Value(value));
+            }
+        }
+    }
+    Ok(result)
 }
 
 fn input(module: &Module, slot: OperandId) -> Result<ValueId, RecurrenceError> {
@@ -153,50 +268,24 @@ impl CandidatePlan {
                 positions.insert(id, positions.len());
             }
         }
-        let mut pending = vec![];
-        for register in self.register_uses.registers() {
-            if let Some(base) = register.base {
-                pending.push(Item::Value(base));
-            }
-            pending.extend(
-                register
-                    .start
-                    .terms()
-                    .iter()
-                    .chain(register.step.terms())
-                    .map(|&(term, _)| Item::Term(term)),
-            );
-        }
+        // Python's worklist: the registers the formulas use, the last one first; a
+        // register is replaced by its operands, in their order.
+        let mut pending: Vec<Item> = self
+            .register_uses
+            .registers()
+            .iter()
+            .cloned()
+            .map(Item::Register)
+            .collect();
         let mut seen = HashSet::new();
         let mut collected = vec![];
         while let Some(item) = pending.pop() {
-            if !seen.insert(item) {
+            if !seen.insert(item.clone()) {
                 continue;
             }
             let value = match item {
-                Item::Term(term) => {
-                    let mut forms = vec![];
-                    match analysis.expressions().term(term)? {
-                        Term::Value(value) => pending.push(Item::Value(*value)),
-                        Term::Recurrence { start, step, .. } => forms.extend([start, step]),
-                        Term::Extended { value, .. } => forms.push(value),
-                        Term::Quotient { numerator, .. } => forms.push(numerator),
-                        Term::MinMax { operands, .. } => forms.extend(operands),
-                        Term::Product { factors, .. } => {
-                            for factor in factors {
-                                match factor {
-                                    Factor::Term(term) => pending.push(Item::Term(*term)),
-                                    Factor::Sum(form) => forms.push(form),
-                                }
-                            }
-                        }
-                    }
-                    pending.extend(
-                        forms
-                            .into_iter()
-                            .flat_map(|f| f.terms())
-                            .map(|&(term, _)| Item::Term(term)),
-                    );
+                Item::Register(register) => {
+                    pending.extend(register_operands(analysis, self.header, &register)?);
                     continue;
                 }
                 Item::Value(value) => value,
@@ -226,7 +315,10 @@ impl CandidatePlan {
             let Some(bits) = analysis.expressions().value_bits(value)? else {
                 continue;
             };
-            let mut users: Vec<_> = module
+            // Python walks the use list of the value, which holds the uses in the order they
+            // were made, and takes the user of the first use that qualifies: a read the header
+            // dominates. A phi that holds the value in several entries is asked once per entry.
+            let users: Vec<_> = module
                 .value(value)?
                 .uses()
                 .iter()
@@ -234,14 +326,13 @@ impl CandidatePlan {
                     let OperandOwner::Instruction(id) = module.operand(slot).ok()?.owner else {
                         return None;
                     };
-                    positions.get(&id).copied().map(|position| (position, id))
+                    positions.contains_key(&id).then_some((slot, id))
                 })
                 .collect();
-            // Python walks the use list of the value, which holds the uses in the order they
-            // were made, and takes the first user that qualifies.
-            let mut met = HashSet::new();
-            users.retain(|&(_, user)| met.insert(user));
-            for (_, user) in users {
+            for (read, user) in users {
+                if !dominated.contains(&module.operand_use_block(read)?) {
+                    continue;
+                }
                 if modeled(module, user)?
                     || callee_name(module, user)?.is_some_and(|n| n.starts_with("llvm.lifetime."))
                 {
@@ -269,21 +360,16 @@ impl CandidatePlan {
                 // entries of a phi, also those from blocks the header does not dominate
                 // (`_rewrite_phi`, which splits their critical edges too).
                 let mut slots = vec![];
-                let mut any_dominated = false;
                 let mut outside = true;
                 for &slot in instruction.operands() {
                     if input(module, slot)? != value {
                         continue;
                     }
                     let block = module.operand_use_block(slot)?;
-                    any_dominated |= dominated.contains(&block);
                     // One answer for the user, as Python's `_fully_outside`: a phi is outside
                     // only where none of the entries that hold the value comes from the loop.
                     outside &= !members.contains(&block) && !self.inside_edges.contains(&block);
                     slots.push(slot);
-                }
-                if !any_dominated {
-                    continue;
                 }
                 let fixups = vec![Fixup {
                     user,

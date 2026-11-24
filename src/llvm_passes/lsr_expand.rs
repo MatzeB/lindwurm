@@ -5,11 +5,10 @@ use crate::llvm_analysis::recurrence::MinMaxKind;
 use crate::llvm_ir::{
     BlockId, CastProperties, Constant, DataLayout, FastMathFlags, FunctionId, GepProperties,
     IcmpPredicate, IcmpProperties, InstructionData, InstructionId, IntegerFlags, IrError,
-    LayoutError, Module, Opcode, Type, TypeQueryError, ValueId, ValueKind,
+    LayoutError, Module, Opcode, OperandOwner, Type, TypeQueryError, ValueId, ValueKind,
 };
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
@@ -102,28 +101,6 @@ impl EmittedCounter {
     }
     pub fn increment(&self) -> InstructionId {
         self.increment
-    }
-}
-thread_local! {
-    /// Blocks numbered from here on were created by the running pipeline.
-    static ORIGINAL_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
-}
-
-/// Marks the blocks existing now as the function's original ones until the
-/// guard is dropped.
-pub(crate) struct OriginalBlocks(usize);
-impl OriginalBlocks {
-    pub(crate) fn mark(module: &Module, function: FunctionId) -> Result<Self, IrError> {
-        let mut limit = 0;
-        for &block in module.function(function)?.blocks() {
-            limit = limit.max(block.creation_index() + 1);
-        }
-        Ok(Self(ORIGINAL_BLOCKS.with(|cell| cell.replace(limit))))
-    }
-}
-impl Drop for OriginalBlocks {
-    fn drop(&mut self) {
-        ORIGINAL_BLOCKS.with(|cell| cell.set(self.0));
     }
 }
 
@@ -815,25 +792,22 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             increment_value,
             self.placement.terminator(self.module, latch)?,
         )?;
-        // Python reads the header's predecessors in use order. Its parser attaches a
-        // branch to a block already defined right away and one to a later block at the
-        // end of the function, so the original predecessors behind the header come first
-        // and those in front of it after them, each in the order of the text. Blocks the
-        // pipeline created come last, the backedge before the preheader.
-        let mut predecessors = self.placement.loops[&request.header].predecessors.clone();
-        let original = ORIGINAL_BLOCKS.with(Cell::get);
-        let function = self.module.block(request.header)?.parent;
-        let order = self.module.function(function)?.blocks();
-        let position = |block: BlockId| order.iter().position(|&b| b == block);
-        let header_position = position(request.header);
-        predecessors.sort_by_key(|&predecessor| {
-            if predecessor.creation_index() >= original {
-                (true, predecessor != latch, None)
-            } else {
-                let at = position(predecessor);
-                (false, at < header_position, at)
+        // Python reads the header's predecessors in use order: the blocks whose terminator
+        // names the header, once per edge, as the uses were made.
+        let mut predecessors = Vec::new();
+        for &slot in self
+            .module
+            .value(self.module.block(request.header)?.value)?
+            .uses()
+        {
+            let OperandOwner::Instruction(user) = self.module.operand(slot)?.owner else {
+                continue;
+            };
+            let user = self.module.instruction(user)?;
+            if user.opcode.is_terminator() {
+                predecessors.push(user.parent);
             }
-        });
+        }
         for predecessor in predecessors {
             self.module.append_phi_incoming(
                 phi,

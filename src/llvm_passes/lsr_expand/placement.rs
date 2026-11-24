@@ -6,7 +6,6 @@ pub(super) struct LoopPlacement {
     /// Python's `_preheader`, where counter starts and hoisted values go.
     pub entry: Option<BlockId>,
     pub latch: Option<BlockId>,
-    pub predecessors: Vec<BlockId>,
     depth: usize,
     /// Whether the header dominates every block of the loop. Strength reduction also calls a
     /// cycle entered elsewhere a loop (an irreducible region); what goes in front of its
@@ -76,11 +75,6 @@ impl Placement {
                         members: l.blocks().iter().copied().collect(),
                         entry: l.predecessor(),
                         latch: l.latch(),
-                        predecessors: info
-                            .control_flow_graph()
-                            .predecessors(l.header())
-                            .unwrap()
-                            .to_vec(),
                         depth: l.depth(),
                         natural: l.blocks().iter().all(|&b| {
                             b == l.header()

@@ -12,13 +12,15 @@ use std::collections::HashSet;
 
 use super::linked_lsr_solution::materialize_lsr_solution_in_loop;
 use super::{
-    CongruentIvReport, ExitConditionPreparation, ExitValueReport, SolutionOutcome,
-    StrengthReduceError, form_direct_lcssa, lower_scalar_geps, place_lsr_increments,
-    prepare_lsr_exit_conditions, reduce_shadow_induction_in_loop, remove_trivial_phis,
-    replace_congruent_ivs, rewrite_lsr_exit_values, simplify_loop,
+    ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,
+    form_direct_lcssa, lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
+    reduce_shadow_induction_in_loop, remove_trivial_phis, replace_congruent_ivs,
+    rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
-use crate::llvm_ir::{BlockId, DataLayout, FunctionId, InstructionId, IrError, Module, ValueId};
+use crate::llvm_ir::{
+    BlockId, DataLayout, FunctionId, InstructionId, IrError, Module, Opcode, ValueId,
+};
 
 /// Python's `_Instance`: the strength reduction of one loop.
 pub struct Instance<'a, P> {
@@ -39,6 +41,10 @@ pub struct Plan {
     /// The counter uses as first collected, each a user and its operand: the order Python
     /// keeps them in through the rest of the plan.
     use_order: Vec<(InstructionId, ValueId)>,
+    /// What nothing read before the plan changed anything. Python deletes the values its
+    /// rewrite made dead (`_delete_dead` of its `dead` list, `_delete_dead_phis` of the
+    /// header) and no others: code that was dead already stays.
+    unused: Vec<InstructionId>,
 }
 
 /// LoopSimplify form, LCSSA phis and the analyses for the loop of `header` (Python's
@@ -98,11 +104,29 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
                 .map(|use_| (use_.user, use_.operand))
                 .collect()
         };
+        let mut unused = Vec::new();
+        for &block in module.function(self.function)?.blocks() {
+            for &id in module.block(block)?.instructions() {
+                let instruction = module.instruction(id)?;
+                if instruction.opcode == Opcode::Phi && block == self.header {
+                    continue;
+                }
+                if let Some(result) = instruction.result
+                    && module.value(result)?.uses().is_empty()
+                {
+                    unused.push(id);
+                }
+            }
+        }
         reduce_shadow_induction_in_loop(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
         let exit = prepare_lsr_exit_conditions(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
-        Ok(Some(Plan { exit, use_order }))
+        Ok(Some(Plan {
+            exit,
+            use_order,
+            unused,
+        }))
     }
 
     /// Choose the formulas and carry them out (the rest of Python's `plan()` and its
@@ -118,33 +142,40 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             &plan.use_order,
         )?;
         super::python_names::name_new_values(module)?;
-        // Python implements a plan or nothing: without a solution the congruent phis and the
-        // exit values stay as they are.
-        let mut changed =
-            formula.outcome == SolutionOutcome::Applied || formula.poisoned_unreachable_slots != 0;
+        // Python's order from here: what the rewrite left unused goes, the joined increments
+        // sink, the increments move, and the dead phis of the header go after each step
+        // that can leave one.
+        super::dce::delete_dead(module, self.function, &plan.unused)?;
         if formula.outcome == SolutionOutcome::Applied {
-            let congruent = replace_congruent_ivs(module, self.header, self.layout)?;
-            super::python_names::name_new_values(module)?;
-            let exit_values = rewrite_lsr_exit_values(module, self.header, self.layout)?;
-            changed |=
-                CongruentIvReport::changed(&congruent) || ExitValueReport::changed(&exit_values);
-        }
-        super::python_names::name_new_values(module)?;
-        remove_trivial_phis(module, &self.lcssa_phis)?;
-        if changed {
-            super::dce::eliminate_dead_lsr_code(module, self.function)?;
             if !formula.joined_increments.is_empty() {
                 super::linked_congruent_ivs::sink_joined_increments(
                     module,
                     &formula.joined_increments,
                 )?;
             }
+            if let Some(position) = plan.exit.increment_position() {
+                place_lsr_increments(module, self.header, position)?;
+            }
+            super::dce::delete_dead_phis(module, self.header)?;
+            replace_congruent_ivs(module, self.header, self.layout)?;
+            super::python_names::name_new_values(module)?;
+            // Python leaves a replaced phi in the header, and it goes here with the
+            // increment that fed it; `replace_congruent_ivs` took the phi already.
+            super::dce::delete_dead(module, self.function, &plan.unused)?;
+            super::dce::delete_dead_phis(module, self.header)?;
+            let exit_values = rewrite_lsr_exit_values(module, self.header, self.layout)?;
+            if ExitValueReport::changed(&exit_values) {
+                super::dce::delete_dead_phis(module, self.header)?;
+            }
+            super::python_names::name_new_values(module)?;
         }
-        // Retired arithmetic users must be gone before they can stop blocking motion: the
-        // surviving updates are placed only after the cleanup above.
-        if let Some(position) = plan.exit.increment_position() {
-            place_lsr_increments(module, self.header, position)?;
-        }
+        let lcssa_phis: Vec<_> = self
+            .lcssa_phis
+            .iter()
+            .copied()
+            .filter(|&phi| module.instruction(phi).is_ok())
+            .collect();
+        remove_trivial_phis(module, &lcssa_phis)?;
         Ok(())
     }
 
@@ -181,7 +212,6 @@ pub fn strength_reduce(
     let _scope = crate::llvm_passes::FunctionScope::new(function);
     module.function(function)?;
     crate::llvm_passes::verify_between_passes(module)?;
-    let _original = super::lsr_expand::OriginalBlocks::mark(module, function)?;
     // The loops of Python's `function_loops`: an irreducible cycle is one too.
     let _loops = crate::llvm_ir::CycleLoops::enable();
     let headers = innermost_headers(module, function)?;

@@ -90,11 +90,27 @@ fn form_lcssa_with(
     let cfg = loops.control_flow_graph();
     let dominance = loops.dominance_info();
     let tree = dominance.dominator_tree().unwrap();
-    let exits = natural.exit_blocks();
+    // Python's order: the loop's blocks as the function has them, and the exits as their
+    // successors come up. The phis get their names in the order they are made.
+    let ordered: Vec<BlockId> = module
+        .function(function)?
+        .blocks()
+        .iter()
+        .copied()
+        .filter(|&block| natural.contains(block))
+        .collect();
+    let mut exits: Vec<BlockId> = Vec::new();
+    for &block in &ordered {
+        for &successor in cfg.successors(block)? {
+            if !natural.contains(successor) && !exits.contains(&successor) {
+                exits.push(successor);
+            }
+        }
+    }
     let members: HashSet<_> = natural.blocks().iter().copied().collect();
     let reachable: HashSet<_> = tree.preorder.iter().copied().collect();
     let mut plans = Vec::new();
-    for &block in natural.blocks() {
+    for &block in &ordered {
         for &id in module.block(block)?.instructions() {
             let Some(value) = module.instruction(id)?.result else {
                 continue;
@@ -134,7 +150,7 @@ fn form_lcssa_with(
             // Only loop-edge inputs need the original result. Outside inputs
             // will be rewritten through exit definitions and SSA repair.
             let mut boundaries = Vec::new();
-            for &exit in exits {
+            for &exit in &exits {
                 if !tree.dominates(block, exit) {
                     continue;
                 }
