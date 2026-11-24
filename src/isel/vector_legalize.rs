@@ -2433,28 +2433,42 @@ impl Legalizer<'_> {
             }
             result = accumulated;
         } else if name == GenericOp::Bitcast {
+            // Lane by lane: each lane, a floating-point one through an integer of its width,
+            // zero-extended, shifted to its place (lane 0 lowest, little-endian) and or-ed in.
+            // Full LTO leaves `bitcast <12 x double> to i768` that a shift and a truncation then
+            // take two lanes from (n-body).
             let vector = inputs[0];
             let vt = cx.value_type(vector);
             let LlvmType::Integer(bits) = ty else {
                 panic!("Cannot scalarize this vector-to-scalar bitcast")
             };
             assert!(
-                cx.layout.little_endian()
-                    && matches!(&vt, LlvmType::Vector { element, .. } if matches!(**element, LlvmType::Integer(_))),
+                cx.layout.little_endian() && matches!(&vt, LlvmType::Vector { .. }),
                 "Cannot scalarize this vector-to-scalar bitcast"
             );
             let element = element_type_of(&vt);
-            let LlvmType::Integer(element_bits) = element else {
-                unreachable!()
+            let width: u32 = match element {
+                LlvmType::Integer(width) => width,
+                LlvmType::Half | LlvmType::BFloat => 16,
+                LlvmType::Float => 32,
+                LlvmType::Double => 64,
+                LlvmType::X86Fp80 => 80,
+                LlvmType::Fp128 | LlvmType::PpcFp128 => 128,
+                _ => panic!("Cannot scalarize this vector-to-scalar bitcast"),
             };
+            let floating = !matches!(element, LlvmType::Integer(_));
+            let lane_type = LlvmType::Integer(width);
             let mut accumulated = integer(cx, operation, 0, bits);
             for n in 0..lanes_of_vector(&vt) {
                 let mut part = self.get_lane(cx, operation, vector, n as i64);
-                if element != ty {
+                if floating {
+                    part = self.emit_value(cx, operation, GenericOp::Bitcast, &lane_type, &[part]);
+                }
+                if width != bits {
                     part = self.emit_value(cx, operation, GenericOp::Zext, &ty, &[part]);
                 }
                 if n > 0 {
-                    let shift = integer(cx, operation, (n * u64::from(element_bits)) as i128, bits);
+                    let shift = integer(cx, operation, (n * u64::from(width)) as i128, bits);
                     part = self.emit_value(cx, operation, GenericOp::Shl, &ty, &[part, shift]);
                 }
                 accumulated =
