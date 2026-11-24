@@ -15,13 +15,54 @@ import shlex
 import collections
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "target/debug/cg_test"
+
+
+# The children that are running now. A killed script would leave them running under launchd, each
+# busy for as long as its input takes, so the script kills them before it goes.
+_children: set[subprocess.Popen[str]] = set()
+_children_lock = threading.Lock()
+
+
+def run(command: list, timeout: float, **kwargs) -> subprocess.CompletedProcess[str]:
+    """`subprocess.run` with captured text output, whose child dies with the script."""
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs) as child:
+        with _children_lock:
+            _children.add(child)
+        try:
+            stdout, stderr = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
+            raise
+        finally:
+            with _children_lock:
+                _children.discard(child)
+    return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
+
+
+def kill_children() -> None:
+    with _children_lock:
+        for child in _children:
+            child.kill()
+
+
+def die(signum: int, _frame: object) -> None:
+    kill_children()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+for _signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    signal.signal(_signum, die)
 
 
 def normalize(text: str) -> str:
@@ -126,7 +167,7 @@ def main() -> None:
         else:
             command = [repo / ".venv/bin/python", "cg_test.py", *stop, *extra, path]
         try:
-            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+            result = run(command, timeout=300, cwd=repo)
         except subprocess.TimeoutExpired:
             target.write_text("")
             return
@@ -156,7 +197,7 @@ def main() -> None:
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         env = dict(os.environ, LLPARSE_KEEP_GOING="1")
         try:
-            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300, env=env)
+            result = run(command, timeout=300, cwd=repo, env=env)
         except subprocess.TimeoutExpired:
             return path, "error", "cg_test timed out"
         (rust / key(path)).write_text(result.stdout)
@@ -195,7 +236,7 @@ def main() -> None:
         else:
             command = [BIN, *stop, *extra, path]
         try:
-            result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
+            result = run(command, timeout=300, cwd=repo)
         except subprocess.TimeoutExpired:
             return path, "error", "cg_test timed out"
         (rust / key(path)).write_text(result.stdout)
