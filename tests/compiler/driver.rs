@@ -90,3 +90,34 @@ fn mir_input_is_reprinted_and_selected_by_function() {
             .contains("take LLVM input")
     );
 }
+
+fn assembly_of(llvm: &str, function: &str) -> String {
+    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    let start = asm.find(&format!("\n{function}:\n")).expect("the function");
+    let body = &asm[start..];
+    body[..body.find("retq").expect("a return") + 4].to_string()
+}
+
+#[test]
+fn constant_select_folds_arms_two_to_the_63_apart() {
+    // The arms are the bits of +inf and -inf; the difference 2^63 is a shift (Python's
+    // `fold_constant_select` works with unbounded integers).
+    let llvm = "define i64 @infinities(i8 %x) {\n  %c = icmp sgt i8 %x, -1\n  %r = select i1 %c, i64 9218868437227405312, i64 -4503599627370496\n  ret i64 %r\n}\n";
+    let asm = assembly_of(llvm, "infinities");
+    assert!(asm.contains("setle") && asm.contains("shlq\t$63"), "{asm}");
+    assert!(!asm.contains("cmov"), "{asm}");
+}
+
+#[test]
+fn cmov_arms_of_pooled_hex_doubles_are_immediates() {
+    // Legalization pools the constants as `double 0x7FF0000000000000`; the CMOV's arms read
+    // their bits as immediates, not from the pool.
+    let llvm = "define double @g(i8 %x) {\n  %c = icmp sgt i8 %x, -1\n  %r = select i1 %c, double 0x7FF0000000000000, double 0xFFF0000000000000\n  ret double %r\n}\n";
+    let asm = assembly_of(llvm, "g");
+    assert!(
+        asm.contains("movabsq\t$18442240474082181120")
+            && asm.contains("movabsq\t$9218868437227405312"),
+        "{asm}"
+    );
+    assert!(!asm.contains(".Lconst"), "{asm}");
+}

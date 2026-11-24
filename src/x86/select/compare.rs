@@ -552,8 +552,9 @@ impl Selector<'_> {
         if rest.first() != Some(&type_text) {
             return None;
         }
+        // The pool spells the constant as LLVM IR does (`0x7FF0000000000000`).
         let literal = rest.get(1)?.trim_end_matches(',');
-        crate::llvm_text::floating::parse_value_literal(&ty.to_llvm()?, literal)
+        crate::llvm_text::floating::parse_floating_bits(&ty.to_llvm()?, literal)
     }
 
     /// The bits of a float in a general register: an immediate for a known constant, which needs

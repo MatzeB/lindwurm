@@ -936,10 +936,13 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let mut difference = signed_value(&(&true_value - &false_value), bits);
-    let Ok(magnitude) = i64::try_from(difference.magnitude().clone()) else {
+    // At most 2^63, as for `c ? 2^63 - 1 : -1` of an i64: a power of two, which is a shift.
+    let Ok(magnitude) = u128::try_from(difference.magnitude().clone()) else {
         return false;
     };
-    if difference == BigInt::from(0) || !cheap(magnitude, &cx.extra.cheap_factors) {
+    let cheap_magnitude = magnitude & (magnitude - 1) == 0
+        || i64::try_from(magnitude).is_ok_and(|m| cheap(m, &cx.extra.cheap_factors));
+    if difference == BigInt::from(0) || !cheap_magnitude {
         return false;
     }
     let mut base = false_value.clone();
@@ -979,13 +982,18 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         difference = -difference;
     }
     let mut term = emit(cx, operation, GenericOp::Zext, &[condition], &ty, 0, None);
-    let magnitude = i64::try_from(difference.magnitude().clone()).expect("a small difference");
+    let magnitude = u128::try_from(difference.magnitude().clone()).expect("a small difference");
     if magnitude > 1 {
         if magnitude & (magnitude - 1) == 0 {
-            let amount = constant(cx, operation, &ty, 63 - magnitude.leading_zeros() as i64);
+            let amount = constant(cx, operation, &ty, 127 - magnitude.leading_zeros() as i64);
             term = emit(cx, operation, GenericOp::Shl, &[term, amount], &ty, 0, None);
         } else {
-            let factor = constant(cx, operation, &ty, magnitude);
+            let factor = constant(
+                cx,
+                operation,
+                &ty,
+                i64::try_from(magnitude).expect("a cheap factor"),
+            );
             term = emit(cx, operation, GenericOp::Mul, &[term, factor], &ty, 0, None);
         }
     }
