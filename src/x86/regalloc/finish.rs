@@ -1650,6 +1650,24 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         }
     }
     simplify_boundary_parameters(env);
+    if env
+        .ctx
+        .experiments
+        .iter()
+        .any(|e| e == "drop-filled-stores")
+    {
+        // Before the folds: a restore read once more than by the store that goes may fold into
+        // that reader.
+        let slots: HashMap<String, hooks::SlotId> = env
+            .ctx
+            .spill_infos
+            .iter()
+            .map(|(_, &slot)| (env.function.stack_objects[slot.0].name.clone(), slot))
+            .collect();
+        super::filled_stores::remove_filled_stores(env.cx, env.function, &|cx, operation| {
+            hooks::classify_transfer(cx, operation, &slots)
+        });
+    }
     fold_allocated_reloads(env);
     // Allocation leaves values nobody reads: a preservation chain a later spill made unnecessary, a
     // definition every use of which got its own rematerialization, and block arguments that SSA

@@ -10,6 +10,7 @@ pub mod class_constraints;
 pub mod edges;
 pub mod entry;
 pub mod evex;
+pub mod filled_stores;
 pub mod finish;
 pub mod flow;
 pub mod hooks;

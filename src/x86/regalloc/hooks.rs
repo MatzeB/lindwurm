@@ -21,7 +21,7 @@
 //!   (Python's `TrapProperties`, which only `regalloc/check.py` and `x86/stack_ssa.py` read); a
 //!   caller that needs them keeps the `(operand index, SlotId)` pairs itself.
 //!
-//! Not ported, as only the value-flow checker (`regalloc/check.py`) uses them: `classify_transfer`,
+//! Not ported, as only the value-flow checker (`regalloc/check.py`) uses them:
 //! `commutable_operands`, `replacement_operands`, `recreated_constants`, `value_bits`.
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -49,6 +49,7 @@ use crate::x86::registers::{
 };
 
 use super::class_constraints::subclass_of;
+use super::filled_stores::Transfer;
 use super::support::{frame_setup, operand_constraints, set_operand_constraint};
 use super::trap::fold_trap;
 
@@ -1490,4 +1491,131 @@ fn fold_operand(
     assert!(old_results.is_empty());
     cx.invalidate_operation(operation);
     Some((replacement, moved))
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the allocator's transfers do with values.
+
+/// The index of the register operand `name` of `opcode`.
+fn register_operand(opcode: Opcode, name: &str) -> usize {
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadRegister {
+                name: n, operand, ..
+            } if n == name => Some(usize::from(operand)),
+            _ => None,
+        })
+        .expect("a register operand")
+}
+
+/// The index of the register result `name` of `opcode`.
+fn register_result(opcode: Opcode, name: &str) -> usize {
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::WriteRegister {
+                name: n, result, ..
+            } if n == name => Some(usize::from(result)),
+            _ => None,
+        })
+        .expect("a register result")
+}
+
+/// The allocator slot the memory operand `field` addresses, if it is nothing else: one of
+/// `slots`, the allocator's slots by their names.
+fn spill_slot(
+    cx: &Context,
+    operation: OperationId,
+    field: &str,
+    slots: &HashMap<String, SlotId>,
+) -> Option<SlotId> {
+    let properties = memory_property(cx, operation, field)?;
+    let address = properties.address.as_ref()?;
+    if address.relocation != Relocation::StackAddress
+        || address.offset != 0
+        || properties.base != -1
+        || properties.index != -1
+    {
+        return None;
+    }
+    let AddressTarget::FrameSlot(name) = &address.target else {
+        return None;
+    };
+    slots.get(name).copied()
+}
+
+/// What an instruction the allocator inserted does with values: the copies, swaps, spills and
+/// reloads made above, also in the VEX forms `use_vex_moves` gives them (Python
+/// `classify_transfer`). A store into or a load from a slot is one only for a slot of `slots`.
+pub fn classify_transfer(
+    cx: &Context,
+    operation: OperationId,
+    slots: &HashMap<String, SlotId>,
+) -> Option<Transfer> {
+    let opcode = opcode_of(cx, operation)?;
+    // The transfers that keep only the low 32 bits of a general purpose register.
+    let bits = (opcode == MOV32rr || opcode == MOV32mr || opcode == MOV32rm || opcode == XCHG32rr)
+        .then_some(32);
+    if opcode == MOV32rr
+        || opcode == MOV64rr
+        || opcode == MOVAPSrr
+        || opcode == VMOVAPSrr
+        || opcode == VMOVAPSYrr
+    {
+        return Some(Transfer::Move {
+            pairs: vec![(
+                register_operand(opcode, "src"),
+                register_result(opcode, "dst"),
+            )],
+            bits,
+        });
+    }
+    if opcode == XCHG32rr || opcode == XCHG64rr {
+        // dst1 receives what src2 held, dst2 what src1 held.
+        return Some(Transfer::Move {
+            pairs: vec![
+                (
+                    register_operand(opcode, "src1"),
+                    register_result(opcode, "dst2"),
+                ),
+                (
+                    register_operand(opcode, "src2"),
+                    register_result(opcode, "dst1"),
+                ),
+            ],
+            bits,
+        });
+    }
+    if opcode == MOV32mr
+        || opcode == MOV64mr
+        || opcode == MOVUPSmr
+        || opcode == VMOVUPSmr
+        || opcode == VMOVUPSYmr
+    {
+        let slot = spill_slot(cx, operation, "dst", slots)?;
+        return Some(Transfer::SlotStore {
+            slot,
+            operand: register_operand(opcode, "src"),
+            bits,
+        });
+    }
+    if opcode == MOV32rm
+        || opcode == MOV64rm
+        || opcode == MOVUPSrm
+        || opcode == VMOVUPSrm
+        || opcode == VMOVUPSYrm
+    {
+        let slot = spill_slot(cx, operation, "src", slots)?;
+        return Some(Transfer::SlotLoad {
+            slot,
+            result: register_result(opcode, "dst"),
+            bits,
+        });
+    }
+    None
 }
