@@ -9,7 +9,8 @@
 //!
 //! The functions are the Python ones without their leading underscore. Python's `ctx` and
 //! `state.ctx` are `ctx`, the IR is `cx`; both are passed to every function that needs them.
-//! The call-exchange and legacy-evict experiments are ported (`call_exchange.rs`).
+//! The call-exchange and legacy-evict experiments are ported (`call_exchange.rs`), and
+//! call-free-join (`edges.rs`).
 
 use super::class_constraints::subclass_of;
 use super::flow::{FlowCursor, FlowInfo};
@@ -214,6 +215,9 @@ pub struct RegAllocContext {
     /// Under call-exchange: the blocks reachable from each block.
     pub reachable: HashMap<BlockId, HashSet<BlockId>>,
     pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
+    /// Under call-free-join: the blocks from which a call is reachable, made when first asked
+    /// for (`reaches_call`).
+    pub reaching_calls: std::cell::RefCell<Option<HashSet<BlockId>>>,
 }
 
 impl RegAllocContext {
@@ -265,6 +269,7 @@ impl RegAllocContext {
             call_reloads: OrderedMap::new(),
             reachable: HashMap::new(),
             dominators: None,
+            reaching_calls: std::cell::RefCell::new(None),
         }
     }
 }

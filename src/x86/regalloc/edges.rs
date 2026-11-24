@@ -868,6 +868,138 @@ pub fn join_model_edge(
     block: BlockId,
     live_ins: &[ValueId],
 ) -> EdgeId {
+    let voted = voted_model_edge(cx, ctx, block, live_ins);
+    if ctx.experiments.iter().any(|e| e == "call-free-join") {
+        let edges: Vec<EdgeId> = cx
+            .block(block)
+            .incoming()
+            .iter()
+            .copied()
+            .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
+            .collect();
+        if let Some(cheapest) = call_free_join_model(cx, ctx, block, live_ins, &edges, voted) {
+            return cheapest;
+        }
+    }
+    voted
+}
+
+/// Whether a call is reachable from the start of `block`: in it or in a block after it. Tail
+/// calls count.
+fn reaches_call(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
+    let mut cache = ctx.reaching_calls.borrow_mut();
+    let reaching = cache.get_or_insert_with(|| {
+        let region = cx.block(block).parent;
+        let mut reaching: HashSet<BlockId> = cx
+            .region(region)
+            .blocks()
+            .iter()
+            .copied()
+            .filter(|&candidate| {
+                cx.block(candidate).operations().iter().any(|&operation| {
+                    crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
+                        opcode
+                            .info()
+                            .has_trait(crate::x86::instructions::traits::IS_CALL)
+                    })
+                })
+            })
+            .collect();
+        let mut work: Vec<BlockId> = reaching.iter().copied().collect();
+        while let Some(next) = work.pop() {
+            for predecessor in cx.predecessors(next) {
+                if reaching.insert(predecessor) {
+                    work.push(predecessor);
+                }
+            }
+        }
+        reaching
+    });
+    reaching.contains(&block)
+}
+
+/// Under call-free-join, the edge whose location bundle `block`, a join outside loops from
+/// which no call is reachable, had better take: the one that costs the least reconciliation,
+/// None to keep the vote's.
+///
+/// Without a call ahead every live value is read in a register before the function returns. A
+/// bundle that keeps a value in a register costs a restore or a copy on each edge that brings it
+/// elsewhere, which the join would otherwise run itself; one that keeps it in memory costs a
+/// store on each edge that brings it only in a register, and a restore in the join. Voting by
+/// edge frequency counts neither: a return join that most paths reach with the caller's values
+/// in memory made the paths that never left their registers store them, and kept the frame setup
+/// from moving off those paths (Python's doc/regalloc_ideas.md).
+fn call_free_join_model(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+    edges: &[EdgeId],
+    voted: EdgeId,
+) -> Option<EdgeId> {
+    let flow = ctx.flow.as_ref().expect("flow");
+    if edges.len() < 2
+        || edges.len() != cx.block(block).incoming().len()
+        || live_ins.is_empty()
+        || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
+        || reaches_call(cx, ctx, block)
+    {
+        return None;
+    }
+    let join_weight = weight(ctx, block);
+    let weights: Vec<f64> = edges
+        .iter()
+        .map(|&edge| edge_weight_of(cx, ctx, edge))
+        .collect();
+    let cost = |model: EdgeId| -> f64 {
+        let bundle = &ctx.exit_states[&cx.edge(model).source];
+        let mut total = 0.0;
+        for value in live_ins {
+            let register = bundle.register.get(value).copied();
+            let in_memory = bundle.in_memory.contains(value);
+            if register.is_none() && in_memory {
+                total += join_weight;
+            }
+            for (index, &edge) in edges.iter().enumerate() {
+                if edge == model {
+                    continue;
+                }
+                let incoming = &ctx.exit_states[&cx.edge(edge).source];
+                if register.is_some() && incoming.register.get(value).copied() != register {
+                    total += weights[index];
+                }
+                if in_memory
+                    && !incoming.in_memory.contains(value)
+                    && incoming.register.contains_key(value)
+                {
+                    total += weights[index];
+                }
+            }
+        }
+        total
+    };
+    let costs: Vec<f64> = edges.iter().map(|&edge| cost(edge)).collect();
+    // `min` keeps the first of equal keys.
+    let mut cheapest = 0;
+    for index in 1..edges.len() {
+        if (costs[index], -weights[index]) < (costs[cheapest], -weights[cheapest]) {
+            cheapest = index;
+        }
+    }
+    let voted_cost = costs[edges
+        .iter()
+        .position(|&e| e == voted)
+        .expect("the voted edge")];
+    (costs[cheapest] < voted_cost).then_some(edges[cheapest])
+}
+
+/// The bundle of the most frequent edges, as `join_model_edge` says.
+fn voted_model_edge(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+) -> EdgeId {
     let mut edges: Vec<EdgeId> = cx
         .block(block)
         .incoming()

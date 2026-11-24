@@ -199,8 +199,13 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--regalloc-experiment" => {
                 let name = value(&mut iter)?;
-                if !["legacy-evict", "call-exchange", "call-exchange-bytes"]
-                    .contains(&name.as_str())
+                if ![
+                    "legacy-evict",
+                    "call-exchange",
+                    "call-exchange-bytes",
+                    "call-free-join",
+                ]
+                .contains(&name.as_str())
                 {
                     return fail(format!("{name}: unknown regalloc experiment"));
                 }
