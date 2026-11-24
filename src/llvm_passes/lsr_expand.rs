@@ -681,7 +681,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let scanned = if self.exact {
             None
         } else {
-            self.scan(at, Opcode::GetElementPtr, base, offset)?
+            // Python's `_binop` looks for an identical instruction in front of the place it
+            // was asked for, and only then hoists.
+            self.scan(before, Opcode::GetElementPtr, base, offset)?
         };
         let result = if let Some(value) = scanned {
             value

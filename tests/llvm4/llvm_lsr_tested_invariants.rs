@@ -121,7 +121,10 @@ fn tested_flagged_values_are_reused_only_after_the_consuming_branch() {
         ("guarded", "guard", false),
         ("guarded", "bypass", false),
         ("same_block", "entry", false),
-        ("same_block", "loop", true),
+        // The invariant goes in front of the loop, into `entry` before its branch (Python's
+        // `_insertion_point` takes the one outside predecessor also where it can skip the
+        // loop), so the branch has not consumed the flagged value there.
+        ("same_block", "loop", false),
         ("frozen_guard", "preheader", false),
         ("unconsumed", "preheader", false),
         ("bypass_guard", "preheader", false),

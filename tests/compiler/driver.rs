@@ -394,3 +394,14 @@ exit:\n\
     );
     assert!(ir.contains("%i.next = add i64 %i, 1\n  br i1 %d"), "{ir}");
 }
+
+#[test]
+fn steps_of_a_sum_are_looked_up_where_the_sum_goes() {
+    // Python's expander puts an invariant in front of the loops it does not vary in, also into
+    // a block that branches around the loop, and emits the steps of a sum at the sum's place:
+    // it looks for an identical instruction there before it hoists by the operands. One
+    // `shl %3, 1` serves the preheader, and the second `add %3, %26` is made again.
+    let ir = strength_reduced(include_str!("../fixtures/lsr_step_placement.ll"));
+    assert_eq!(ir.matches("shl i32 %3, 1").count(), 1, "{ir}");
+    assert!(ir.contains("%lsr.add17 = add i32 %3, %26"), "{ir}");
+}

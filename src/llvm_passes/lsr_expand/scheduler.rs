@@ -177,9 +177,21 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     ) -> Result<Key, ExpansionError> {
         let e = &self.emitter;
         e.placement.anchor(e.module, before, false)?;
+        if self.nodes.is_step(node) {
+            // Python's `_add` and `_product` emit their steps at the place of the whole sum:
+            // `_binop` looks for an identical instruction there and only then hoists by the
+            // operands. A step has no insertion point of its own.
+            return Ok(Key {
+                node,
+                before,
+                options,
+            });
+        }
         for header in e.placement.loops_at(e.module.instruction(before)?.parent) {
             if self.nodes.invariant(node, header) {
-                let Some(preheader) = e.placement.loops[&header].preheader else {
+                // Python's `_insertion_point` goes to the loop's one outside predecessor, also
+                // where that block branches around the loop.
+                let Some(preheader) = e.placement.loops[&header].entry else {
                     break;
                 };
                 let target = e.placement.terminator(e.module, preheader)?;
