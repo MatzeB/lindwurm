@@ -289,3 +289,70 @@ exit:\n\
         "{ir}"
     );
 }
+
+#[test]
+fn a_new_outer_phi_lists_its_edges_in_the_order_of_pythons_use_list() {
+    // `%latch` stands in front of `%outer`, so both branches to `%outer` are forward
+    // references, which Python's parser attaches in the order of the text: the new phi of
+    // the outer loop reads `%entry` first. (A latch behind its header comes first.)
+    let llvm = "define void @sort(ptr %base, i64 %n) {\n\
+entry:\n\
+  br label %outer\n\
+latch:\n\
+  %dst = phi ptr [ %cur, %outer ], [ %p, %exit ]\n\
+  store double %v, ptr %dst, align 8\n\
+  %jn = add nuw nsw i64 %j, 8\n\
+  %done = icmp eq i64 %jn, %n\n\
+  br i1 %done, label %ret, label %outer\n\
+outer:\n\
+  %j = phi i64 [ 8, %entry ], [ %jn, %latch ]\n\
+  %prev = phi ptr [ %base, %entry ], [ %cur, %latch ]\n\
+  %cur = getelementptr i8, ptr %base, i64 %j\n\
+  %v = load double, ptr %cur, align 8\n\
+  %pv = load double, ptr %prev, align 8\n\
+  %lt = fcmp olt double %v, %pv\n\
+  br i1 %lt, label %inner, label %latch\n\
+inner:\n\
+  %val = phi double [ %l, %inner ], [ %pv, %outer ]\n\
+  %p = phi ptr [ %pn, %inner ], [ %prev, %outer ]\n\
+  %d = phi ptr [ %p, %inner ], [ %cur, %outer ]\n\
+  store double %val, ptr %d, align 8\n\
+  %pn = getelementptr i8, ptr %p, i64 -8\n\
+  %l = load double, ptr %pn, align 8\n\
+  %c = fcmp olt double %v, %l\n\
+  br i1 %c, label %inner, label %exit\n\
+exit:\n\
+  br label %latch\n\
+ret:\n\
+  ret void\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    assert!(
+        ir.contains("%lsr.iv = phi ptr [ %scevgep, %entry ], [ %scevgep1, %latch ]"),
+        "{ir}"
+    );
+}
+
+#[test]
+fn the_uses_of_an_unrolled_body_collapse_into_one() {
+    // Eight loads at `row + 1024 * (j + k)`: the search space is too large, so
+    // `NarrowSearchSpaceByCollapsingUnrolledCode` makes them fixups of one use at the
+    // offsets 0..7168, and one pointer of the outer loop serves all of them.
+    let ir = strength_reduced(include_str!("../fixtures/lsr_unrolled_uses.ll"));
+    assert_eq!(
+        ir.matches("getelementptr i8, ptr @global_data, i64")
+            .count(),
+        1,
+        "{ir}"
+    );
+    assert!(ir.contains("i64 7168\n"), "{ir}");
+}
+
+#[test]
+fn names_count_the_values_deleted_since() {
+    // Python's namer hands out `lsr.add3`, `lsr.add4`, ... as the expander makes the
+    // instructions; those removed again as dead keep their numbers.
+    let ir = strength_reduced(include_str!("../fixtures/lsr_unrolled_uses.ll"));
+    assert!(ir.contains("%lsr.add5 = add i32 %lsr.shl3, 1"), "{ir}");
+    assert!(ir.contains("%lsr.add8 = add i32 %lsr.mul1, 21"), "{ir}");
+}
