@@ -2136,6 +2136,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     changed |= crate::isel::address_arguments::factor_address_arguments(&mut cx);
     changed |= crate::isel::block_arguments::scale_vector_inductions(&mut cx);
     changed |= crate::isel::byte_combine::combine_byte_accesses(&mut cx, 8);
-    changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8);
+    // Sixteen zero bytes are one store of a zeroed XMM register.
+    changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8, 16);
     Ok(changed)
 }
