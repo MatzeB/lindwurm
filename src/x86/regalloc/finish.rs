@@ -1651,11 +1651,11 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         }
     }
     simplify_boundary_parameters(env);
-    if env
+    if !env
         .ctx
         .experiments
         .iter()
-        .any(|e| e == "drop-filled-stores")
+        .any(|e| e == "keep-filled-stores")
     {
         // Before the folds: a restore read once more than by the store that goes may fold into
         // that reader.

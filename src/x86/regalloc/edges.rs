@@ -119,12 +119,12 @@ impl Reconciler<'_, '_> {
             }
             return;
         }
-        if self
+        if !self
             .env
             .ctx
             .experiments
             .iter()
-            .any(|e| e == "defer-edge-stores")
+            .any(|e| e == "store-on-edges")
             && source_register.is_some()
             && !self.env.ctx.filled_on_entry.contains(&transfer.source)
             && !is_rematerializable(self.env.cx, transfer.source)

@@ -11,7 +11,7 @@
 //! `state.ctx` are `ctx`, the IR is `cx`; both are passed to every function that needs them.
 //! The exchange at calls (`call_exchange.rs`) and the joins without a call ahead (`edges.rs`)
 //! are the default; the experiments legacy-evict, call-exchange, call-exchange-bytes,
-//! no-call-exchange and join-vote are ported.
+//! no-call-exchange, join-vote, keep-filled-stores and store-on-edges are ported.
 
 use super::class_constraints::subclass_of;
 use super::flow::{FlowCursor, FlowInfo};
