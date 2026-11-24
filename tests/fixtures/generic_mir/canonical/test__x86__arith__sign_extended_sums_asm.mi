@@ -8,24 +8,24 @@ declare i64 @count_signed_and_nonnegative(ptr, ptr)
 g = import generic
 func @square_plus_offset {
   ^entry(%0:state, %queue:llvm<ptr>, %board:llvm<ptr>, %delta:llvm<ptr>, %out:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %offset:llvm<i32>, %1:state = g.load [align=4] %delta, %0
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [2]
     %4:llvm<i8> = g.iconst [0]
     %5:llvm<i8> = g.iconst [0]
     %6:llvm<i64> = g.iconst [2]
-    %offset:llvm<i32>, %7:state = g.load [align=4] %delta, %0
+    %7:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %7, %1
+    > ^loop %1, %2
   ^loop(%8:state, %k:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %k, %6
+    %lsr.shl1:llvm<i64> = g.shl %k, %3
     %scevgep1:llvm<ptr> = g.ptr_add %queue, %lsr.shl1
     %square:llvm<i32>, %9:state = g.load [align=4] %scevgep1, %8
     %square.index:llvm<i64> = g.sext %square
     %own:llvm<ptr> = g.ptr_add %board, %square.index
     %own.color:llvm<i8>, %10:state = g.load [align=1] %own, %8
-    %own.empty:llvm<i1> = g.icmp [pred=$g.eq] %own.color, %5
     %11:state = g.state_join %9:state, %10:state
+    %own.empty:llvm<i1> = g.icmp [pred=$g.eq] %own.color, %4
     g.br [probabilities=(0x30000000, 0x50000000)] %own.empty
     > ^latch %11
     > ^neighbour %11
@@ -34,18 +34,18 @@ func @square_plus_offset {
     %next.index:llvm<i64> = g.sext %next
     %field:llvm<ptr> = g.ptr_add %board, %next.index
     %color:llvm<i8>, %13:state = g.load [align=1] %field, %12
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %color, %4
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %color, %5
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^push %13
     > ^latch %13
   ^push(%14:state):
-    %lsr.shl:llvm<i64> = g.shl %k, %3
+    %lsr.shl:llvm<i64> = g.shl %k, %6
     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
     %15:state = g.store [align=4] %next, %scevgep, %14
     g.br
     > ^latch %15
   ^latch(%16:state):
-    %k.next:llvm<i64> = g.add %k, %2
+    %k.next:llvm<i64> = g.add %k, %7
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %k.next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %16
@@ -67,16 +67,16 @@ func @two_arguments {
 }
 func @count_signed_and_nonnegative {
   ^entry(%0:state, %p:llvm<ptr>, %table:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %count:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %count:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %index:llvm<i64> = g.sext %count
     %slot:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %table, %index
-    %v:llvm<i64>, %3:state = g.load [align=8] %slot, %0
-    %positive:llvm<i1> = g.icmp [pred=$g.sgt] %count, %1
-    %4:state = g.state_join %2:state, %3:state
+    %v:llvm<i64>, %2:state = g.load [align=8] %slot, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [0]
+    %positive:llvm<i1> = g.icmp [pred=$g.sgt] %count, %4
     g.br [probabilities=(0x50000000, 0x30000000)] %positive
-    > ^scaled %4
-    > ^exit %4
+    > ^scaled %3
+    > ^exit %3
   ^scaled(%5:state):
     %wide:llvm<i64> = g.zext [flags=("nneg")] %count
     %r:llvm<i64> = g.mul %v, %wide

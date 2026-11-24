@@ -7,92 +7,92 @@ declare void @dispatch(ptr)
 g = import generic
 func @dispatch {
   ^entry(%0:state, %pc:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [11]
-    %2:llvm<i32> = g.iconst [10]
-    %3:llvm<i32> = g.iconst [9]
-    %4:llvm<i32> = g.iconst [8]
-    %5:llvm<i32> = g.iconst [7]
-    %6:llvm<i32> = g.iconst [6]
-    %7:llvm<i32> = g.iconst [5]
-    %8:llvm<i32> = g.iconst [4]
-    %9:llvm<i32> = g.iconst [3]
-    %10:llvm<i32> = g.iconst [2]
-    %11:llvm<i32> = g.iconst [1]
-    %12:llvm<i32> = g.iconst [0]
-    %op:llvm<ptr> = g.global [@op]
+    %opcode:llvm<i8>, %1:state = g.load [align=1] %pc, %0
+    %2:llvm<i8> = g.iconst [120]
+    %3:llvm<i8> = g.iconst [121]
+    %4:llvm<i8> = g.iconst [122]
+    %5:llvm<i8> = g.iconst [123]
+    %6:llvm<i8> = g.iconst [124]
+    %7:llvm<i8> = g.iconst [125]
+    %8:llvm<i8> = g.iconst [126]
+    %9:llvm<i8> = g.iconst [127]
+    %10:llvm<i8> = g.iconst [-128]
+    %11:llvm<i8> = g.iconst [-127]
+    %12:llvm<i8> = g.iconst [-126]
     %13:llvm<i8> = g.iconst [-125]
-    %14:llvm<i8> = g.iconst [-126]
-    %15:llvm<i8> = g.iconst [-127]
-    %16:llvm<i8> = g.iconst [-128]
-    %17:llvm<i8> = g.iconst [127]
-    %18:llvm<i8> = g.iconst [126]
-    %19:llvm<i8> = g.iconst [125]
-    %20:llvm<i8> = g.iconst [124]
-    %21:llvm<i8> = g.iconst [123]
-    %22:llvm<i8> = g.iconst [122]
-    %23:llvm<i8> = g.iconst [121]
-    %24:llvm<i8> = g.iconst [120]
-    %opcode:llvm<i8>, %25:state = g.load [align=1] %pc, %0
-    g.switch [probabilities=(0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a)] %opcode, %24, %23, %22, %21, %20, %19, %18, %17, %16, %15, %14, %13
-    > ^default %25
-    > ^case0 %25
-    > ^case1 %25
-    > ^case2 %25
-    > ^case3 %25
-    > ^case4 %25
-    > ^case5 %25
-    > ^case6 %25
-    > ^case7 %25
-    > ^case8 %25
-    > ^case9 %25
-    > ^case10 %25
-    > ^case11 %25
+    %op:llvm<ptr> = g.global [@op]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [2]
+    %17:llvm<i32> = g.iconst [3]
+    %18:llvm<i32> = g.iconst [4]
+    %19:llvm<i32> = g.iconst [5]
+    %20:llvm<i32> = g.iconst [6]
+    %21:llvm<i32> = g.iconst [7]
+    %22:llvm<i32> = g.iconst [8]
+    %23:llvm<i32> = g.iconst [9]
+    %24:llvm<i32> = g.iconst [10]
+    %25:llvm<i32> = g.iconst [11]
+    g.switch [probabilities=(0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a)] %opcode, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13
+    > ^default %1
+    > ^case0 %1
+    > ^case1 %1
+    > ^case2 %1
+    > ^case3 %1
+    > ^case4 %1
+    > ^case5 %1
+    > ^case6 %1
+    > ^case7 %1
+    > ^case8 %1
+    > ^case9 %1
+    > ^case10 %1
+    > ^case11 %1
   ^case0(%26:state):
-    %27:state = g.call [function_type=llvm<"void (i32)">] %op, %12, %26
+    %27:state = g.call [function_type=llvm<"void (i32)">] %op, %14, %26
     g.return
     > ^exit %27
   ^case1(%28:state):
-    %29:state = g.call [function_type=llvm<"void (i32)">] %op, %11, %28
+    %29:state = g.call [function_type=llvm<"void (i32)">] %op, %15, %28
     g.return
     > ^exit %29
   ^case2(%30:state):
-    %31:state = g.call [function_type=llvm<"void (i32)">] %op, %10, %30
+    %31:state = g.call [function_type=llvm<"void (i32)">] %op, %16, %30
     g.return
     > ^exit %31
   ^case3(%32:state):
-    %33:state = g.call [function_type=llvm<"void (i32)">] %op, %9, %32
+    %33:state = g.call [function_type=llvm<"void (i32)">] %op, %17, %32
     g.return
     > ^exit %33
   ^case4(%34:state):
-    %35:state = g.call [function_type=llvm<"void (i32)">] %op, %8, %34
+    %35:state = g.call [function_type=llvm<"void (i32)">] %op, %18, %34
     g.return
     > ^exit %35
   ^case5(%36:state):
-    %37:state = g.call [function_type=llvm<"void (i32)">] %op, %7, %36
+    %37:state = g.call [function_type=llvm<"void (i32)">] %op, %19, %36
     g.return
     > ^exit %37
   ^case6(%38:state):
-    %39:state = g.call [function_type=llvm<"void (i32)">] %op, %6, %38
+    %39:state = g.call [function_type=llvm<"void (i32)">] %op, %20, %38
     g.return
     > ^exit %39
   ^case7(%40:state):
-    %41:state = g.call [function_type=llvm<"void (i32)">] %op, %5, %40
+    %41:state = g.call [function_type=llvm<"void (i32)">] %op, %21, %40
     g.return
     > ^exit %41
   ^case8(%42:state):
-    %43:state = g.call [function_type=llvm<"void (i32)">] %op, %4, %42
+    %43:state = g.call [function_type=llvm<"void (i32)">] %op, %22, %42
     g.return
     > ^exit %43
   ^case9(%44:state):
-    %45:state = g.call [function_type=llvm<"void (i32)">] %op, %3, %44
+    %45:state = g.call [function_type=llvm<"void (i32)">] %op, %23, %44
     g.return
     > ^exit %45
   ^case10(%46:state):
-    %47:state = g.call [function_type=llvm<"void (i32)">] %op, %2, %46
+    %47:state = g.call [function_type=llvm<"void (i32)">] %op, %24, %46
     g.return
     > ^exit %47
   ^case11(%48:state):
-    %49:state = g.call [function_type=llvm<"void (i32)">] %op, %1, %48
+    %49:state = g.call [function_type=llvm<"void (i32)">] %op, %25, %48
     g.return
     > ^exit %49
   ^default(%50:state):

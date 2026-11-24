@@ -14,19 +14,19 @@ func @add_v3i32 {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %x:llvm<<3 x i32>>, %1:state = g.load [align=4] %a, %0
     %y:llvm<<3 x i32>>, %2:state = g.load [align=4] %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %s:llvm<<3 x i32>> = g.add %x, %y
-    %3:state = g.store [align=4] %s, %out, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=4] %s, %out, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @add_v2i8 {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<2 x i8>> = g.constant [constant="<2 x i8> <i8 1, i8 2>"]
-    %x:llvm<<2 x i8>>, %2:state = g.load [align=1] %a, %0
-    %s:llvm<<2 x i8>> = g.add %x, %1
-    %3:state = g.store [align=1] %s, %out, %2
+    %x:llvm<<2 x i8>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<2 x i8>> = g.constant [constant="<2 x i8> <i8 1, i8 2>"]
+    %s:llvm<<2 x i8>> = g.add %x, %2
+    %3:state = g.store [align=1] %s, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -51,19 +51,19 @@ func @reductions {
 }
 func @scale_v7f32 {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<7 x float>> = g.constant [constant="<7 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
-    %x:llvm<<7 x float>>, %2:state = g.load [align=4] %a, %0
-    %s:llvm<<7 x float>> = g.fmul %x, %1
-    %3:state = g.store [align=4] %s, %out, %2
+    %x:llvm<<7 x float>>, %1:state = g.load [align=4] %a, %0
+    %2:llvm<<7 x float>> = g.constant [constant="<7 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
+    %s:llvm<<7 x float>> = g.fmul %x, %2
+    %3:state = g.store [align=4] %s, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @divide_v3i32 {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 7, i32 7, i32 7>"]
-    %x:llvm<<3 x i32>>, %2:state = g.load [align=4] %a, %0
-    %q:llvm<<3 x i32>>, %3:state = g.udiv %x, %1, %2
+    %x:llvm<<3 x i32>>, %1:state = g.load [align=4] %a, %0
+    %2:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 7, i32 7, i32 7>"]
+    %q:llvm<<3 x i32>>, %3:state = g.udiv %x, %2, %1
     %4:state = g.store [align=4] %q, %out, %3
     g.return
     > ^exit %4
@@ -71,11 +71,11 @@ func @divide_v3i32 {
 }
 func @reverse_v3i32 {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 2, i32 1, i32 0>"]
+    %x:llvm<<3 x i32>>, %1:state = g.load [align=4] %a, %0
     %2:llvm<<3 x i32>> = g.poison
-    %x:llvm<<3 x i32>>, %3:state = g.load [align=4] %a, %0
-    %r:llvm<<3 x i32>> = g.shuffle_vector %x, %2, %1
-    %4:state = g.store [align=4] %r, %out, %3
+    %3:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 2, i32 1, i32 0>"]
+    %r:llvm<<3 x i32>> = g.shuffle_vector %x, %2, %3
+    %4:state = g.store [align=4] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):

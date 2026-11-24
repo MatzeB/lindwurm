@@ -6,26 +6,26 @@ declare i64 @multi_exit(ptr, i64)
 g = import generic
 func @multi_exit {
   ^entry(%0:state, %input:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.iconst [3]
-    %2:llvm<i64> = g.iconst [2]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [0]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [-1]
+    %lsr.add:llvm<i64> = g.add %n, %4
     %5:llvm<i64> = g.iconst [1]
-    %6:llvm<i8> = g.iconst [1]
-    %7:llvm<i8> = g.iconst [0]
-    %8:llvm<i64> = g.iconst [-1]
-    %lsr.add:llvm<i64> = g.add %n, %8
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [3]
     g.br
-    > ^header %0, %4
+    > ^header %0, %1
   ^header(%9:state, %lsr.iv:llvm<i64>):
     %scevgep:llvm<ptr> = g.ptr_add %input, %lsr.iv
     %v:llvm<i8>, %10:state = g.load [align=1] %scevgep, %9
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %7
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %2
     g.br [probabilities=(0x30000000, 0x50000000)] %c
     > ^left %10
     > ^dispatch %10
   ^dispatch(%11:state):
-    %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %6
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %3
     g.br [probabilities=(0x40000000, 0x40000000)] %c2
     > ^middle %11
     > ^right %11
@@ -50,12 +50,12 @@ func @multi_exit {
     > ^header %15, %lsr.iv.next
   ^exit1(%16:state):
     g.return
-    > ^exit %16, %3
+    > ^exit %16, %6
   ^exit2(%17:state):
     g.return
-    > ^exit %17, %2
+    > ^exit %17, %7
   ^exit3(%18:state):
     g.return
-    > ^exit %18, %1
+    > ^exit %18, %8
   ^exit(%19:state, %20:llvm<i64>):
 }

@@ -17,20 +17,20 @@ g = import generic
 func @either_list {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i1> = g.iconst [1]
-    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<i1> = g.iconst [1]
     %4:llvm<ptr> = g.constant [constant="ptr null"]
     %5:llvm<i32> = g.iconst [1]
     g.br
     > ^loop %0, %a, %b, %1
   ^loop(%6:state, %x:llvm<ptr>, %y:llvm<ptr>, %n:llvm<i32>):
-    %n.next:llvm<i32> = g.add %n, %5
     %x.next:llvm<ptr>, %7:state = g.load [align=8] %x, %6
     %y.next:llvm<ptr>, %8:state = g.load [align=8] %y, %6
-    %x.more:llvm<i1> = g.icmp [pred=$g.ne] %x.next, %4
-    %y.more:llvm<i1> = g.icmp [pred=$g.ne] %y.next, %3
-    %more:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %x.more, %2, %y.more
     %9:state = g.state_join %7:state, %8:state
+    %x.more:llvm<i1> = g.icmp [pred=$g.ne] %x.next, %2
+    %y.more:llvm<i1> = g.icmp [pred=$g.ne] %y.next, %4
+    %more:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %x.more, %3, %y.more
+    %n.next:llvm<i32> = g.add %n, %5
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %9, %x.next, %y.next, %n.next
     > ^exit %9
@@ -42,9 +42,9 @@ func @either_list {
 func @any_set {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
     %2:llvm<i64> = g.iconst [0]
-    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
-    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %1, %b
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %2, %b
     %set:llvm<i1> = g.or %a.set, %b.set
     g.return
     > ^exit %0, %set
@@ -52,12 +52,12 @@ func @any_set {
 }
 func @both_clear {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i1> = g.iconst [0]
+    %1:llvm<i32> = g.iconst [0]
+    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [0]
-    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %3
     %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %2
-    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %1
+    %3:llvm<i1> = g.iconst [0]
+    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %3
     g.return
     > ^exit %0, %clear
   ^exit(%4:state, %5:llvm<i1>):
@@ -65,9 +65,9 @@ func @both_clear {
 func @any_negative {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
+    %a.negative:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
     %2:llvm<i32> = g.iconst [0]
-    %a.negative:llvm<i1> = g.icmp [pred=$g.slt] %a, %2
-    %b.negative:llvm<i1> = g.icmp [pred=$g.slt] %b, %1
+    %b.negative:llvm<i1> = g.icmp [pred=$g.slt] %b, %2
     %negative:llvm<i1> = g.or %a.negative, %b.negative
     g.return
     > ^exit %0, %negative
@@ -76,9 +76,9 @@ func @any_negative {
 func @both_ones {
   ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
     %1:llvm<i16> = g.iconst [-1]
+    %a.ones:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     %2:llvm<i16> = g.iconst [-1]
-    %a.ones:llvm<i1> = g.icmp [pred=$g.eq] %a, %2
-    %b.ones:llvm<i1> = g.icmp [pred=$g.eq] %b, %1
+    %b.ones:llvm<i1> = g.icmp [pred=$g.eq] %b, %2
     %ones:llvm<i1> = g.and %a.ones, %b.ones
     g.return
     > ^exit %0, %ones
@@ -87,12 +87,12 @@ func @both_ones {
 func @any_of_three {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
-    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %3
     %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b, %2
-    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %1
     %ab:llvm<i1> = g.or %a.set, %b.set
+    %3:llvm<i64> = g.iconst [0]
+    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %3
     %abc:llvm<i1> = g.or %ab, %c.set
     g.return
     > ^exit %0, %abc
@@ -100,30 +100,30 @@ func @any_of_three {
 }
 func @both_free {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [1]
-    %m:llvm<i64> = g.shl %4, %n
+    %1:llvm<i64> = g.iconst [1]
+    %m:llvm<i64> = g.shl %1, %n
     %a.bit:llvm<i64> = g.and %a, %m
+    %2:llvm<i64> = g.iconst [0]
+    %a.free:llvm<i1> = g.icmp [pred=$g.eq] %a.bit, %2
     %b.bit:llvm<i64> = g.and %m, %b
-    %a.free:llvm<i1> = g.icmp [pred=$g.eq] %a.bit, %3
-    %b.free:llvm<i1> = g.icmp [pred=$g.eq] %b.bit, %2
-    %free:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.free, %b.free, %1
+    %3:llvm<i64> = g.iconst [0]
+    %b.free:llvm<i1> = g.icmp [pred=$g.eq] %b.bit, %3
+    %4:llvm<i1> = g.iconst [0]
+    %free:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.free, %b.free, %4
     g.return
     > ^exit %0, %free
   ^exit(%5:state, %6:llvm<i1>):
 }
 func @any_low {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
+    %1:llvm<i32> = g.iconst [255]
+    %a.low:llvm<i32> = g.and %a, %1
     %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [255]
-    %4:llvm<i32> = g.iconst [255]
-    %a.low:llvm<i32> = g.and %a, %4
-    %b.low:llvm<i32> = g.and %b, %3
     %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a.low, %2
-    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b.low, %1
+    %3:llvm<i32> = g.iconst [255]
+    %b.low:llvm<i32> = g.and %b, %3
+    %4:llvm<i32> = g.iconst [0]
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b.low, %4
     %set:llvm<i1> = g.or %a.set, %b.set
     g.return
     > ^exit %0, %set
@@ -131,25 +131,25 @@ func @any_low {
 }
 func @any_loaded {
   ^entry(%0:state, %a:llvm<i64>, %q:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [1]
+    %b:llvm<i64>, %1:state = g.load [align=8] %q, %0
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
-    %b:llvm<i64>, %4:state = g.load [align=8] %q, %0
-    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %3
-    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b, %2
-    %set:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %a.set, %1, %b.set
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b, %4
+    %set:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %a.set, %3, %b.set
     g.return
-    > ^exit %4, %set
+    > ^exit %1, %set
   ^exit(%5:state, %6:llvm<i1>):
 }
 func @both_clear_noundef {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i1> = g.iconst [0]
+    %1:llvm<i32> = g.iconst [0]
+    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [0]
-    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %3
     %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %2
-    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %1
+    %3:llvm<i1> = g.iconst [0]
+    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %3
     g.return
     > ^exit %0, %clear
   ^exit(%4:state, %5:llvm<i1>):
@@ -157,24 +157,24 @@ func @both_clear_noundef {
 func @kept {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>, %out:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
+    %d.set:llvm<i1> = g.icmp [pred=$g.ne] %d, %1
+    %2:state = g.store [align=1] %d.set, %out, %0
     %3:llvm<i32> = g.iconst [0]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %3
     %4:llvm<i32> = g.iconst [0]
-    %5:llvm<i32> = g.iconst [0]
-    %6:llvm<i32> = g.iconst [0]
-    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %6
-    %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %5
+    %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %4
     %mixed:llvm<i1> = g.or %a.set, %b.clear
-    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %4
-    %d.set:llvm<i1> = g.icmp [pred=$g.ne] %d, %3
-    %7:state = g.store [align=1] %d.set, %out, %0
+    %5:llvm<i32> = g.iconst [0]
+    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %5
     %shared:llvm<i1> = g.or %c.set, %d.set
-    %c.clear:llvm<i1> = g.icmp [pred=$g.eq] %c, %2
-    %d.clear:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
-    %either.clear:llvm<i1> = g.or %c.clear, %d.clear
     %first:llvm<i1> = g.xor %mixed, %shared
+    %6:llvm<i32> = g.iconst [0]
+    %c.clear:llvm<i1> = g.icmp [pred=$g.eq] %c, %6
+    %7:llvm<i32> = g.iconst [0]
+    %d.clear:llvm<i1> = g.icmp [pred=$g.eq] %d, %7
+    %either.clear:llvm<i1> = g.or %c.clear, %d.clear
     %all:llvm<i1> = g.xor %first, %either.clear
     g.return
-    > ^exit %7, %all
+    > ^exit %2, %all
   ^exit(%8:state, %9:llvm<i1>):
 }

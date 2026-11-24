@@ -8,10 +8,10 @@ g = import generic
 x = import x86
 func @unread_arguments {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:llvm<double> = g.poison
-    %2:i32 = g.arbitrary [state]
     %sink:i64<ptr> = g.global [@sink]
-    %3:state = g.call [function_type=llvm<"void (i64, i32, double)">] %sink, %a:x.rdi, %2:x.rsi, %1:x.xmm0, %0
+    %1:i32 = g.arbitrary [state]
+    %2:llvm<double> = g.poison
+    %3:state = g.call [function_type=llvm<"void (i64, i32, double)">] %sink, %a:x.rdi, %1:x.rsi, %2:x.xmm0, %0
     g.return
     > ^exit %3
   ^exit(%4:state):

@@ -32,114 +32,114 @@ x = import x86
 func @word_low {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 2, i32 0, i32 1, i32 4, i32 5, i32 6, i32 7>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 2, i32 0, i32 1, i32 4, i32 5, i32 6, i32 7>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_high {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 7, i32 4, i32 6, i32 5>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 7, i32 4, i32 6, i32 5>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_short {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
-    %x:llvm<<4 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<4 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<4 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
+    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_second {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 9, i32 8, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 9, i32 8, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_cross {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_both {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 2, i32 0, i32 1, i32 7, i32 4, i32 6, i32 5>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 2, i32 0, i32 1, i32 7, i32 4, i32 6, i32 5>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_mixed {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 9, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 9, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @word_undef {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 poison, i32 2, i32 0, i32 poison, i32 4, i32 5, i32 6, i32 7>"]
-    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<8 x i16>>, %3:state = g.load [align=1] %b, %0
-    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 poison, i32 2, i32 0, i32 poison, i32 4, i32 5, i32 6, i32 7>"]
+    %r:llvm<<8 x i16>> = g.shuffle_vector %x, %y, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @build_byte {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
-    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
     %n:i32<i8> = g.trunc %v
-    %r:llvm<<16 x i8>> = g.insert_element %2, %n, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<16 x i8>> = g.insert_element %1, %n, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -148,10 +148,10 @@ func @build_byte {
 func @build_word {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
-    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<8 x i16>> = g.insert_element %2, %n, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<8 x i16>> = g.insert_element %1, %n, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -160,9 +160,9 @@ func @build_word {
 func @build_dword {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
-    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %r:llvm<<4 x i32>> = g.insert_element %2, %v, %1
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:i64 = g.iconst [0]
+    %r:llvm<<4 x i32>> = g.insert_element %1, %v, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -171,9 +171,9 @@ func @build_dword {
 func @build_qword {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i64[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
-    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
-    %r:llvm<<2 x i64>> = g.insert_element %2, %v, %1
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %2:i64 = g.iconst [0]
+    %r:llvm<<2 x i64>> = g.insert_element %1, %v, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -182,11 +182,11 @@ func @build_qword {
 func @build_byte_load {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
+    %v:i32<i8>, %1:state = g.load [align=1] %in, %0
     %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
-    %v:i32<i8>, %3:state = g.load [align=1] %in, %0
-    %r:llvm<<16 x i8>> = g.insert_element %2, %v, %1
-    %4:state = g.store [align=1] %r, %out, %3
+    %3:i64 = g.iconst [0]
+    %r:llvm<<16 x i8>> = g.insert_element %2, %v, %3
+    %4:state = g.store [align=1] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -194,11 +194,11 @@ func @build_byte_load {
 func @build_word_load {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
+    %v:i32<i16>, %1:state = g.load [align=1] %in, %0
     %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
-    %v:i32<i16>, %3:state = g.load [align=1] %in, %0
-    %r:llvm<<8 x i16>> = g.insert_element %2, %v, %1
-    %4:state = g.store [align=1] %r, %out, %3
+    %3:i64 = g.iconst [0]
+    %r:llvm<<8 x i16>> = g.insert_element %2, %v, %3
+    %4:state = g.store [align=1] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -206,11 +206,11 @@ func @build_word_load {
 func @build_dword_load {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
+    %v:i32, %1:state = g.load [align=1] %in, %0
     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %v:i32, %3:state = g.load [align=1] %in, %0
-    %r:llvm<<4 x i32>> = g.insert_element %2, %v, %1
-    %4:state = g.store [align=1] %r, %out, %3
+    %3:i64 = g.iconst [0]
+    %r:llvm<<4 x i32>> = g.insert_element %2, %v, %3
+    %4:state = g.store [align=1] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -218,11 +218,11 @@ func @build_dword_load {
 func @build_qword_load {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
+    %v:i64, %1:state = g.load [align=1] %in, %0
     %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
-    %v:i64, %3:state = g.load [align=1] %in, %0
-    %r:llvm<<2 x i64>> = g.insert_element %2, %v, %1
-    %4:state = g.store [align=1] %r, %out, %3
+    %3:i64 = g.iconst [0]
+    %r:llvm<<2 x i64>> = g.insert_element %2, %v, %3
+    %4:state = g.store [align=1] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -230,10 +230,10 @@ func @build_qword_load {
 func @word_nonzero {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [0]
-    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 0, i16 7, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0>"]
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 0, i16 7, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0>"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<8 x i16>> = g.insert_element %2, %n, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<8 x i16>> = g.insert_element %1, %n, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -242,10 +242,10 @@ func @word_nonzero {
 func @word_other_index {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [2]
-    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<8 x i16>> = g.insert_element %2, %n, %1
+    %2:i64 = g.iconst [2]
+    %r:llvm<<8 x i16>> = g.insert_element %1, %n, %2
     %3:state = g.store [align=1] %r, %out, %0
     g.return
     > ^exit %3
@@ -254,13 +254,13 @@ func @word_other_index {
 func @word_paq {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
-    %2:llvm<<4 x i16>> = g.poison
-    %3:i64 = g.iconst [0]
-    %4:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 poison, i16 0, i16 poison, i16 poison>"]
+    %1:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 poison, i16 0, i16 poison, i16 poison>"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<4 x i16>> = g.insert_element %4, %n, %3
-    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %2, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<4 x i16>> = g.insert_element %1, %n, %2
+    %3:llvm<<4 x i16>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
+    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %3, %4
     %5:state = g.store [align=1] %s, %out, %0
     g.return
     > ^exit %5
@@ -269,32 +269,32 @@ func @word_paq {
 func @word_paq_shared {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:i64 = g.iconst [8]
-    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
-    %3:llvm<<4 x i16>> = g.poison
-    %4:i64 = g.iconst [0]
-    %5:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 poison, i16 0, i16 poison, i16 poison>"]
+    %1:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 poison, i16 0, i16 poison, i16 poison>"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<4 x i16>> = g.insert_element %5, %n, %4
-    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %3, %2
-    %6:i64 = g.iconst [8]
-    %save:i64<ptr> = g.ptr_add %out, %6
-    %7:state = g.store [align=1] %r, %save, %0
-    %8:state = g.store [align=1] %s, %out, %7
+    %2:i64 = g.iconst [0]
+    %r:llvm<<4 x i16>> = g.insert_element %1, %n, %2
+    %3:i64 = g.iconst [8]
+    %save:i64<ptr> = g.ptr_add %out, %3
+    %4:state = g.store [align=1] %r, %save, %0
+    %5:llvm<<4 x i16>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
+    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %5, %6
+    %7:state = g.store [align=1] %s, %out, %4
+    %8:i64 = g.iconst [8]
     g.return
-    > ^exit %8
+    > ^exit %7
   ^exit(%9:state):
 }
 func @word_scalar_upper {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 0, i32 5, i32 6, i32 7>"]
-    %2:llvm<<8 x i16>> = g.poison
-    %3:i64 = g.iconst [0]
-    %4:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<8 x i16>> = g.insert_element %4, %n, %3
-    %s:llvm<<8 x i16>> = g.shuffle_vector %r, %2, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<8 x i16>> = g.insert_element %1, %n, %2
+    %3:llvm<<8 x i16>> = g.poison
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 0, i32 5, i32 6, i32 7>"]
+    %s:llvm<<8 x i16>> = g.shuffle_vector %r, %3, %4
     %5:state = g.store [align=1] %s, %out, %0
     g.return
     > ^exit %5
@@ -303,13 +303,13 @@ func @word_scalar_upper {
 func @word_nonzero_shuffle {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
-    %2:llvm<<4 x i16>> = g.poison
-    %3:i64 = g.iconst [0]
-    %4:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 0, i16 7, i16 0, i16 0>"]
+    %1:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 0, i16 7, i16 0, i16 0>"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<4 x i16>> = g.insert_element %4, %n, %3
-    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %2, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<4 x i16>> = g.insert_element %1, %n, %2
+    %3:llvm<<4 x i16>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 0>"]
+    %s:llvm<<4 x i16>> = g.shuffle_vector %r, %3, %4
     %5:state = g.store [align=1] %s, %out, %0
     g.return
     > ^exit %5
@@ -318,13 +318,13 @@ func @word_nonzero_shuffle {
 func @word_scalar_wide {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %v:i32[x.rdi], %out:i64<ptr>[x.rsi]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 4, i32 5, i32 6, i32 7>"]
-    %2:llvm<<8 x i16>> = g.poison
-    %3:i64 = g.iconst [0]
-    %4:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
     %n:i32<i16> = g.trunc %v
-    %r:llvm<<8 x i16>> = g.insert_element %4, %n, %3
-    %s:llvm<<8 x i16>> = g.shuffle_vector %r, %2, %1
+    %2:i64 = g.iconst [0]
+    %r:llvm<<8 x i16>> = g.insert_element %1, %n, %2
+    %3:llvm<<8 x i16>> = g.poison
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 4, i32 5, i32 6, i32 7>"]
+    %s:llvm<<8 x i16>> = g.shuffle_vector %r, %3, %4
     %5:state = g.store [align=1] %s, %out, %0
     g.return
     > ^exit %5

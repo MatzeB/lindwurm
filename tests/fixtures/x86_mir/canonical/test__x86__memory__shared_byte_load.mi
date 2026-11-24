@@ -7,10 +7,10 @@ func @shared_phi {
     x.JMP_1
     > ^loop %s1, %first
   ^loop(%sl:state, %c:x.gr64):
-    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
     %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
     %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
     %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
     x.JCC_1 [$x.not_equal] %flag:x.eflags
     > ^loop %s2, %next
     > ^done %s2
@@ -25,11 +25,11 @@ func @observed_upper_bits {
     x.JMP_1
     > ^loop %s1, %first
   ^loop(%sl:state, %c:x.gr64):
-    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
-    %observed:x.gr64 = x.MOV64rr %next:x.gr64
     %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
     %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
     %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
+    %observed:x.gr64 = x.MOV64rr %next:x.gr64
     x.JCC_1 [$x.not_equal] %flag:x.eflags
     > ^loop %s2, %next
     > ^done %s2
@@ -44,10 +44,10 @@ func @phi_cycle {
     x.JMP_1
     > ^loop %s1, %first
   ^loop(%sl:state, %c:x.gr64):
-    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
     %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
     %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
     %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
     x.JCC_1 [$x.not_equal] %flag:x.eflags
     > ^loop %s2, %c
     > ^done %s2
@@ -58,8 +58,8 @@ func @phi_cycle {
 }
 func @unknown_input {
   ^entry(%s:state, %p:x.rdi, %unknown:x.rsi):
-    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
     %f:x.eflags = x.TEST64rr %unknown:x.gr64, %unknown:x.gr64
+    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
     x.JCC_1 [$x.equal] %f:x.eflags
     > ^left
     > ^right

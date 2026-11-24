@@ -7,14 +7,14 @@ declare float @integral_f32(float)
 g = import generic
 func @fraction_plus_twice_integral {
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.fconst [0x1p+1]
-    %parts:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.modf.f64", function_type=llvm<"{ double, double } (double)">] %x, %0
+    %parts:llvm<{ double, double }>, %1:state = g.builtin_call [callee_name="llvm.modf.f64", function_type=llvm<"{ double, double } (double)">] %x, %0
     %fraction:llvm<double> = g.extract_value [indices=(0)] %parts
     %integral:llvm<double> = g.extract_value [indices=(1)] %parts
-    %twice:llvm<double> = g.fmul %integral, %1
+    %2:llvm<double> = g.fconst [0x1p+1]
+    %twice:llvm<double> = g.fmul %integral, %2
     %sum:llvm<double> = g.fadd %fraction, %twice
     g.return
-    > ^exit %2, %sum
+    > ^exit %1, %sum
   ^exit(%3:state, %4:llvm<double>):
 }
 func @integral_f32 {

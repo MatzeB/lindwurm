@@ -9,8 +9,8 @@ func @conditional_materialization {
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %call:i32<i1>[x.rsi]):
     %consume_pointer:i64<ptr> = g.global [@consume_pointer]
     %1:i64 = g.iconst [16]
+    %address:i64<ptr> = g.ptr_add %base, %1
     %2:i64 = g.iconst [16]
-    %address:i64<ptr> = g.ptr_add %base, %2
     g.br %call
     > ^materialize %0
     > ^join %0
@@ -27,12 +27,12 @@ func @conditional_materialization {
 func @covered_materialization {
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %left_out:i64<ptr>[x.rsi], %right_out:i64<ptr>[x.rdx], %left:i32<i1>[x.rcx]):
     %1:i64 = g.iconst [16]
-    %2:i64 = g.iconst [16]
-    %address:i64<ptr> = g.ptr_add %base, %2
-    %value:i32, %3:state = g.load %address, %0
+    %address:i64<ptr> = g.ptr_add %base, %1
+    %value:i32, %2:state = g.load %address, %0
+    %3:i64 = g.iconst [16]
     g.br %left
-    > ^store_left %3
-    > ^store_right %3
+    > ^store_left %2
+    > ^store_right %2
   ^store_left(%4:state):
     %5:state = g.store %address, %left_out, %4
     g.return

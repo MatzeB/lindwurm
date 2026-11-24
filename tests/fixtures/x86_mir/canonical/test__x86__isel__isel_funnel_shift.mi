@@ -64,12 +64,12 @@ func @_rotr64_7 {
 }
 func @_rotl32_pattern {
   ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [31]
-    %masked:i32 = g.and %count, %2
-    %neg:i32 = g.sub %1, %masked
-    %complement:i32 = g.and %neg, %2
+    %1:i32 = g.iconst [31]
+    %masked:i32 = g.and %count, %1
     %shl:i32 = g.shl %a, %masked
+    %2:i32 = g.iconst [0]
+    %neg:i32 = g.sub %2, %masked
+    %complement:i32 = g.and %neg, %1
     %shr:i32 = g.lshr %a, %complement
     %res:i32 = g.or %shl, %shr
     g.return
@@ -78,10 +78,10 @@ func @_rotl32_pattern {
 }
 func @_fshl32_pattern {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %1:i32 = g.iconst [25]
-    %2:i32 = g.iconst [7]
-    %shl:i32 = g.shl %a, %2
-    %shr:i32 = g.lshr %b, %1
+    %1:i32 = g.iconst [7]
+    %shl:i32 = g.shl %a, %1
+    %2:i32 = g.iconst [25]
+    %shr:i32 = g.lshr %b, %2
     %res:i32 = g.or %shl, %shr
     g.return
     > ^exit %0, %res

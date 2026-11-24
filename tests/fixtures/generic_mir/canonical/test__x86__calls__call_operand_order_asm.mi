@@ -12,14 +12,14 @@ attributes #0 = { "target-features"="+avx" }
 g = import generic
 func @call_pair {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
     %observe_pair:llvm<ptr> = g.global [@observe_pair]
-    %imag:llvm<double> = g.fadd %c, %d
     %real:llvm<double> = g.fadd %a, %b
-    %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
-    %3:state = g.store [volatile=true] %real, %out, %2
-    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
-    %4:state = g.store [volatile=true] %imag, %next, %3
+    %imag:llvm<double> = g.fadd %c, %d
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
+    %2:state = g.store [volatile=true] %real, %out, %1
+    %3:llvm<i64> = g.iconst [1]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %3
+    %4:state = g.store [volatile=true] %imag, %next, %2
     g.return
     > ^exit %4, %r
   ^exit(%5:state, %6:llvm<double>):
@@ -27,14 +27,14 @@ func @call_pair {
 func @call_pair_avx {
   attributes "target-features"="+avx"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
     %observe_pair:llvm<ptr> = g.global [@observe_pair]
-    %imag:llvm<double> = g.fadd %c, %d
     %real:llvm<double> = g.fadd %a, %b
-    %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
-    %3:state = g.store [volatile=true] %real, %out, %2
-    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
-    %4:state = g.store [volatile=true] %imag, %next, %3
+    %imag:llvm<double> = g.fadd %c, %d
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
+    %2:state = g.store [volatile=true] %real, %out, %1
+    %3:llvm<i64> = g.iconst [1]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %3
+    %4:state = g.store [volatile=true] %imag, %next, %2
     g.return
     > ^exit %4, %r
   ^exit(%5:state, %6:llvm<double>):
@@ -51,9 +51,9 @@ func @call_pair_dependent {
 }
 func @call_pair_loads {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %observe_pair:llvm<ptr> = g.global [@observe_pair]
     %first:llvm<double>, %1:state = g.load [volatile=true] %p, %0
     %second:llvm<double>, %2:state = g.load [volatile=true] %q, %1
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
     %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %second, %first, %2
     g.return
     > ^exit %3, %r

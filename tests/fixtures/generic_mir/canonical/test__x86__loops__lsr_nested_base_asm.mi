@@ -10,75 +10,75 @@ func @nest {
     %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [0]
     %4:llvm<i64> = g.iconst [0]
-    %5:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [8]
     %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i64> = g.iconst [1]
-    %8:llvm<i64> = g.iconst [8]
-    %9:llvm<i64> = g.iconst [1]
-    %10:llvm<i64> = g.iconst [4]
-    %11:llvm<i64> = g.iconst [1]
-    %12:llvm<i64> = g.iconst [3]
-    %13:llvm<i64> = g.iconst [3]
-    %14:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [3]
+    %11:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [1]
+    %13:llvm<i64> = g.iconst [4]
+    %14:llvm<i64> = g.iconst [1]
     %15:llvm<i64> = g.iconst [8]
     %16:llvm<i64> = g.iconst [1]
-    %17:llvm<i64> = g.iconst [8]
+    %17:llvm<i64> = g.iconst [1]
     g.br
-    > ^i.loop %0, %5, %4
+    > ^i.loop %0, %1, %2
   ^i.loop(%18:state, %lsr.iv:llvm<i64>, %i:llvm<i64>):
     g.br
     > ^j.loop %18, %lsr.iv, %3
   ^j.loop(%19:state, %lsr.iv1:llvm<i64>, %j:llvm<i64>):
     g.br
-    > ^k.loop %19, %lsr.iv1, %2
+    > ^k.loop %19, %lsr.iv1, %4
   ^k.loop(%20:state, %lsr.iv2:llvm<i64>, %k:llvm<i64>):
-    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %k, %17
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %k, %5
     %row.p:llvm<ptr> = g.ptr_add %rows, %gep.prep.0
     %row:llvm<ptr>, %21:state = g.load [align=8] %row.p, %20
-    %k1:llvm<i64> = g.add %k, %16
-    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %k1, %15
+    %k1:llvm<i64> = g.add %k, %6
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %k1, %7
     %other.p:llvm<ptr> = g.ptr_add %rows, %gep.prep.2
     %other:llvm<ptr>, %22:state = g.load [align=8] %other.p, %20
-    %scevgep:llvm<ptr> = g.ptr_add %other, %lsr.iv2
-    %scevgep2:llvm<ptr> = g.ptr_add %row, %lsr.iv2
     %23:state = g.state_join %21:state, %22:state
+    %scevgep2:llvm<ptr> = g.ptr_add %row, %lsr.iv2
+    %scevgep:llvm<ptr> = g.ptr_add %other, %lsr.iv2
     g.br
-    > ^l.loop %23, %1
+    > ^l.loop %23, %8
   ^l.loop(%24:state, %l:llvm<i64>):
-    %lsr.shl2:llvm<i64> = g.shl %l, %14
+    %lsr.shl2:llvm<i64> = g.shl %l, %9
     %scevgep4:llvm<ptr> = g.ptr_add %scevgep2, %lsr.shl2
     %a:llvm<double>, %25:state = g.load [align=8] %scevgep4, %24
-    %lsr.shl:llvm<i64> = g.shl %l, %13
+    %lsr.shl:llvm<i64> = g.shl %l, %10
     %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
     %b:llvm<double>, %26:state = g.load [align=8] %scevgep1, %24
+    %27:state = g.state_join %25:state, %26:state
     %s:llvm<double> = g.fadd %a, %b
-    %lsr.shl1:llvm<i64> = g.shl %l, %12
+    %lsr.shl1:llvm<i64> = g.shl %l, %11
     %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %lsr.shl1
-    %27:state = g.store [align=8] %s, %scevgep3, %28
-    %l.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %l, %11
-    %l.done:llvm<i1> = g.icmp [pred=$g.eq] %l.next, %10
-    %28:state = g.state_join %25:state, %26:state
+    %28:state = g.store [align=8] %s, %scevgep3, %27
+    %l.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %l, %12
+    %l.done:llvm<i1> = g.icmp [pred=$g.eq] %l.next, %13
     g.br [probabilities=(0x04000000, 0x7c000000)] %l.done
-    > ^k.latch %27
-    > ^l.loop %27, %l.next
+    > ^k.latch %28
+    > ^l.loop %28, %l.next
   ^k.latch(%29:state):
-    %k.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %k, %9
+    %k.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %k, %14
     %k.done:llvm<i1> = g.icmp [pred=$g.eq] %k.next, %n
-    %lsr.iv.next2:llvm<i64> = g.add %lsr.iv2, %8
+    %lsr.iv.next2:llvm<i64> = g.add %lsr.iv2, %15
     g.br [probabilities=(0x04000000, 0x7c000000)] %k.done
     > ^j.latch %29
     > ^k.loop %29, %lsr.iv.next2, %k.next
   ^j.latch(%30:state):
-    %j.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %j, %7
+    %j.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %j, %16
     %j.done:llvm<i1> = g.icmp [pred=$g.eq] %j.next, %n
-    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %8
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %15
     g.br [probabilities=(0x04000000, 0x7c000000)] %j.done
     > ^i.latch %30
     > ^j.loop %30, %lsr.iv.next1, %j.next
   ^i.latch(%31:state):
-    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %6
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %17
     %i.done:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %n
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %8
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %15
     g.br [probabilities=(0x04000000, 0x7c000000)] %i.done
     > ^exit %31
     > ^i.loop %31, %lsr.iv.next, %i.next

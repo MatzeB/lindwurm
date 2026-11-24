@@ -15,8 +15,8 @@ func @add256 {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
     %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
     %y:llvm<i256>, %2:state = g.load [align=8] %b, %0
-    %z:llvm<i256> = g.add %x, %y
     %3:state = g.state_join %1:state, %2:state
+    %z:llvm<i256> = g.add %x, %y
     %4:state = g.store [align=8] %z, %r, %3
     g.return
     > ^exit %4
@@ -26,8 +26,8 @@ func @sub512 {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
     %x:llvm<i512>, %1:state = g.load [align=8] %a, %0
     %y:llvm<i512>, %2:state = g.load [align=8] %b, %0
-    %z:llvm<i512> = g.sub %x, %y
     %3:state = g.state_join %1:state, %2:state
+    %z:llvm<i512> = g.sub %x, %y
     %4:state = g.store [align=8] %z, %r, %3
     g.return
     > ^exit %4
@@ -35,8 +35,8 @@ func @sub512 {
 }
 func @add_constant {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>):
-    %k:llvm<i256> = g.iconst [18446744073709551621]
     %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %k:llvm<i256> = g.iconst [18446744073709551621]
     %z:llvm<i256> = g.add %x, %k
     %2:state = g.store [align=8] %z, %r, %1
     g.return

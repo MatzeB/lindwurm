@@ -8,78 +8,78 @@ declare fastcc i32 @sqlite3BtreeNext(ptr, ptr)
 g = import generic
 func @sqlite3VdbeCursorMoveto {
   ^entry(%0:state, %1:llvm<ptr>):
-    %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [4]
-    %5:llvm<i32> = g.iconst [0]
-    %6:llvm<i64> = g.iconst [136]
-    %7:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [39]
+    %3:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %2
+    %4:llvm<i8>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i1> = g.icmp [pred=$g.eq] %4, %6
     %8:llvm<i32> = g.iconst [0]
-    %sqlite3BtreeNext:llvm<ptr> = g.global [@sqlite3BtreeNext]
-    %9:llvm<i32> = g.iconst [0]
-    %10:llvm<i64> = g.iconst [33]
-    %11:llvm<i32> = g.iconst [0]
-    %12:llvm<i64> = g.iconst [16]
-    %13:llvm<i8> = g.iconst [0]
-    %14:llvm<i64> = g.iconst [88]
-    %15:llvm<i32> = g.iconst [0]
-    %16:llvm<i32> = g.iconst [0]
-    %17:llvm<ptr> = g.constant [constant="ptr null"]
+    %9:llvm<i64> = g.iconst [48]
     %sqlite3BtreeMoveto:llvm<ptr> = g.global [@sqlite3BtreeMoveto]
-    %18:llvm<i64> = g.iconst [48]
-    %19:llvm<i64> = g.iconst [4]
-    %20:llvm<i8> = g.iconst [0]
-    %21:llvm<i64> = g.iconst [39]
-    %22:llvm<i32> = g.iconst [1]
-    %23:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %22
-    %24:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %21
-    %25:llvm<i8>, %26:state = g.load [align=1] %24, %0
-    %27:llvm<i1> = g.icmp [pred=$g.eq] %25, %20
-    g.br [probabilities=(0x30000000, 0x50000000)] %27
-    > ^bb6 %26, %3
-    > ^bb1 %26
+    %10:llvm<ptr> = g.constant [constant="ptr null"]
+    %11:llvm<i32> = g.iconst [0]
+    %12:llvm<i32> = g.iconst [1]
+    %13:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %12
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i64> = g.iconst [88]
+    %16:llvm<i8> = g.iconst [0]
+    %17:llvm<i64> = g.iconst [16]
+    %18:llvm<i32> = g.iconst [0]
+    %19:llvm<i64> = g.iconst [33]
+    %20:llvm<i32> = g.iconst [0]
+    %sqlite3BtreeNext:llvm<ptr> = g.global [@sqlite3BtreeNext]
+    %21:llvm<i32> = g.iconst [0]
+    %22:llvm<i8> = g.iconst [0]
+    %23:llvm<i32> = g.iconst [0]
+    %24:llvm<i64> = g.iconst [136]
+    %25:llvm<i32> = g.iconst [0]
+    %26:llvm<i64> = g.iconst [4]
+    %27:llvm<i64> = g.iconst [4]
+    g.br [probabilities=(0x30000000, 0x50000000)] %7
+    > ^bb6 %5, %8
+    > ^bb1 %5
   ^bb1(%28:state):
-    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %19, %23
     %29:llvm<ptr>, %30:state = g.load [align=8] %1, %28
-    %31:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %18
+    %31:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %9
     %32:llvm<i64>, %33:state = g.load [align=8] %31, %28
-    %34:llvm<i32>, %35:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), calling_convention=8, function_type=llvm<"i32 (ptr, ptr, i64, i32, ptr)">] %sqlite3BtreeMoveto, %29, %17, %32, %16, %23, %37
-    %36:llvm<i1> = g.icmp [pred=$g.eq] %34, %15
-    %37:state = g.state_join %30:state, %33:state
-    g.br [probabilities=(0x30000000, 0x50000000)] %36
-    > ^bb2 %35
-    > ^bb5 %35, %34
+    %34:state = g.state_join %30:state, %33:state
+    %35:llvm<i32>, %36:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), calling_convention=8, function_type=llvm<"i32 (ptr, ptr, i64, i32, ptr)">] %sqlite3BtreeMoveto, %29, %10, %32, %11, %13, %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %35, %14
+    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %27, %13
+    g.br [probabilities=(0x30000000, 0x50000000)] %37
+    > ^bb2 %36
+    > ^bb5 %36, %35
   ^bb2(%38:state):
-    %39:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %14
+    %39:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %15
     %40:llvm<ptr>, %41:state = g.load [align=8] %39, %38
-    %42:state = g.store [align=1] %13, %40, %41
+    %42:state = g.store [align=1] %16, %40, %41
     %43:llvm<i64>, %44:state = g.load [align=8] %31, %42
-    %45:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %12
+    %45:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %17
     %46:state = g.store [align=8] %43, %45, %44
-    %47:llvm<i32>, %48:state = g.load [align=4] %23, %46
-    %49:llvm<i1> = g.icmp [pred=$g.eq] %47, %11
+    %47:llvm<i32>, %48:state = g.load [align=4] %13, %46
+    %49:llvm<i1> = g.icmp [pred=$g.eq] %47, %18
     %50:llvm<i8> = g.zext %49
-    %51:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %10
+    %51:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %19
     %52:state = g.store [align=1] %50, %51, %48
-    %53:llvm<i1> = g.icmp [pred=$g.slt] %47, %9
+    %53:llvm<i1> = g.icmp [pred=$g.slt] %47, %20
     g.br [probabilities=(0x30000000, 0x50000000)] %53
     > ^bb3 %52
     > ^bb4 %52
   ^bb3(%54:state):
     %55:llvm<ptr>, %56:state = g.load [align=8] %1, %54
-    %57:llvm<i32>, %58:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), calling_convention=8, function_type=llvm<"i32 (ptr, ptr)">] %sqlite3BtreeNext, %55, %23, %56
-    %59:llvm<i1> = g.icmp [pred=$g.eq] %57, %8
+    %57:llvm<i32>, %58:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), calling_convention=8, function_type=llvm<"i32 (ptr, ptr)">] %sqlite3BtreeNext, %55, %13, %56
+    %59:llvm<i1> = g.icmp [pred=$g.eq] %57, %21
     g.br [probabilities=(0x30000000, 0x50000000)] %59
     > ^bb4 %58
     > ^bb5 %58, %57
   ^bb4(%60:state):
-    %61:state = g.store [align=1] %7, %24, %60
-    %62:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %6
-    %63:state = g.store [align=8] %5, %62, %61
+    %61:state = g.store [align=1] %22, %3, %60
+    %62:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %24
+    %63:state = g.store [align=8] %23, %62, %61
     g.br
-    > ^bb5 %63, %2
+    > ^bb5 %63, %25
   ^bb5(%64:state, %65:llvm<i32>):
-    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %23
+    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %26, %13
     g.br
     > ^bb6 %64, %65
   ^bb6(%66:state, %67:llvm<i32>):

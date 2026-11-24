@@ -73,10 +73,10 @@ func @si12 {
 }
 func @si12_minus_one {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32<i12> = g.iconst [-1]
-    %2:i32<i12> = g.iconst [4095]
-    %3:state = g.store [align=2, memory_bits=16] %2, %p, %0
+    %1:i32<i12> = g.iconst [4095]
+    %2:state = g.store [align=2, memory_bits=16] %1, %p, %0
+    %3:i32<i12> = g.iconst [-1]
     g.return
-    > ^exit %3
+    > ^exit %2
   ^exit(%4:state):
 }

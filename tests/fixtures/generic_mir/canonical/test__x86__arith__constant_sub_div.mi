@@ -97,13 +97,13 @@ func @sub_div_inf {
 func @sub_div_shared {
   attributes "target-features"="+avx"
   ^entry(%0:state, %x:llvm<double>, %out:llvm<ptr>):
-    %1:llvm<double> = g.fconst [-0x1p+1]
-    %2:llvm<double> = g.fconst [0x1.388p+12]
-    %q:llvm<double> = g.fdiv %x, %2
-    %3:state = g.store [volatile=true] %q, %out, %0
-    %r:llvm<double> = g.fsub %1, %q
+    %1:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %1
+    %2:state = g.store [volatile=true] %q, %out, %0
+    %3:llvm<double> = g.fconst [-0x1p+1]
+    %r:llvm<double> = g.fsub %3, %q
     g.return
-    > ^exit %3, %r
+    > ^exit %2, %r
   ^exit(%4:state, %5:llvm<double>):
 }
 func @sub_div_variable {

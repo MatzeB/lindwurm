@@ -15,8 +15,8 @@ attributes #1 = { "no-builtins" }
 g = import generic
 func @expanded_memcmp {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]
+    %1:llvm<i64> = g.iconst [8]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
     > ^exit %2, %r
@@ -25,8 +25,8 @@ func @expanded_memcmp {
 func @kept_memcmp {
   attributes "no-builtin-memcmp"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]
+    %1:llvm<i64> = g.iconst [8]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
     > ^exit %2, %r
@@ -35,13 +35,13 @@ func @kept_memcmp {
 func @kept_bcmp {
   attributes "no-builtins"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [4]
     %bcmp:llvm<ptr> = g.global [@bcmp]
-    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
-    %e:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %1:llvm<i64> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %1, %0
+    %3:llvm<i32> = g.iconst [0]
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
     g.return
-    > ^exit %3, %e
+    > ^exit %2, %e
   ^exit(%4:state, %5:llvm<i1>):
 }
 func @inlined_sqrt {

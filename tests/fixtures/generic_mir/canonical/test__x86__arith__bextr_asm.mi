@@ -22,10 +22,10 @@ g = import generic
 func @field32 {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [63]
-    %2:llvm<i32> = g.iconst [16]
-    %s:llvm<i32> = g.lshr %x, %2
-    %r:llvm<i32> = g.and %s, %1
+    %1:llvm<i32> = g.iconst [16]
+    %s:llvm<i32> = g.lshr %x, %1
+    %2:llvm<i32> = g.iconst [63]
+    %r:llvm<i32> = g.and %s, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
@@ -33,23 +33,23 @@ func @field32 {
 func @fields32 {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [63]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i32> = g.iconst [16]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [63]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.lshr %x, %5
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.lshr %x, %5
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -63,21 +63,21 @@ func @fields64 {
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [1048575]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i64> = g.iconst [20]
-    %6:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [1048575]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i64>, %8:state = g.load %scevgep, %7
-    %s:llvm<i64> = g.lshr %x, %5
-    %f:llvm<i64> = g.and %s, %4
-    %sum.next:llvm<i64> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i64> = g.lshr %x, %5
+    %f:llvm<i64> = g.and %s, %6
+    %sum.next:llvm<i64> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -89,23 +89,23 @@ func @fields64 {
 func @fields_ashr {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [255]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i32> = g.iconst [3]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [255]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.ashr %x, %5
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.ashr %x, %5
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -118,30 +118,30 @@ func @walk {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %table:llvm<ptr>, %pos:llvm<i32>, %step:llvm<i32>, %n:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
+    %any:llvm<i1> = g.icmp [pred=$g.sgt] %n, %1
     %2:llvm<i32> = g.iconst [0]
     %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [1]
-    %5:llvm<i32> = g.iconst [63]
-    %6:llvm<i32> = g.iconst [16]
-    %7:llvm<i32> = g.iconst [0]
-    %any:llvm<i1> = g.icmp [pred=$g.sgt] %n, %7
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [16]
+    %6:llvm<i32> = g.iconst [63]
+    %7:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x50000000, 0x30000000)] %any
     > ^loop.preheader %0
-    > ^done %0, %3
+    > ^done %0, %2
   ^loop.preheader(%8:state):
     g.br
-    > ^loop %8, %2, %pos, %1
+    > ^loop %8, %3, %pos, %4
   ^loop(%9:state, %i:llvm<i32>, %p:llvm<i32>, %sum:llvm<i32>):
-    %s:llvm<i32> = g.lshr %p, %6
-    %index:llvm<i32> = g.and %s, %5
+    %s:llvm<i32> = g.lshr %p, %5
+    %index:llvm<i32> = g.and %s, %6
     %wide:llvm<i64> = g.zext [flags=("nneg")] %index
     %slot:llvm<ptr> = g.ptr_add %table, %wide
     %byte:llvm<i8>, %10:state = g.load %slot, %9
+    %i.next:llvm<i32> = g.add %i, %7
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %i.next, %n
+    %p.next:llvm<i32> = g.add %p, %step
     %value:llvm<i32> = g.zext %byte
     %sum.next:llvm<i32> = g.add %sum, %value
-    %p.next:llvm<i32> = g.add %p, %step
-    %i.next:llvm<i32> = g.add %i, %4
-    %more:llvm<i1> = g.icmp [pred=$g.slt] %i.next, %n
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %10, %i.next, %p.next, %sum.next
     > ^loop.loopexit %10
@@ -156,23 +156,23 @@ func @walk {
 func @second_byte {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [255]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i32> = g.iconst [8]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [255]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.lshr %x, %5
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.lshr %x, %5
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -184,24 +184,24 @@ func @second_byte {
 func @shared_shift {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [63]
-    %5:llvm<i32> = g.iconst [16]
-    %6:llvm<i64> = g.iconst [2]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [63]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.lshr %x, %5
+    %s:llvm<i32> = g.lshr %x, %4
     %9:state = g.store %s, %out, %8
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %5
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %9, %i.next, %sum.next
     > ^done %9
@@ -213,23 +213,23 @@ func @shared_shift {
 func @past_the_top {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [255]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i32> = g.iconst [28]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [255]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.ashr %x, %5
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.ashr %x, %5
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -241,23 +241,23 @@ func @past_the_top {
 func @slow_bextr {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [63]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i32> = g.iconst [16]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [63]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.lshr %x, %5
-    %f:llvm<i32> = g.and %s, %4
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %4
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.lshr %x, %5
+    %f:llvm<i32> = g.and %s, %6
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %8, %i.next, %sum.next
     > ^done %8
@@ -269,25 +269,25 @@ func @slow_bextr {
 func @fields_calling {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
     %visit:llvm<ptr> = g.global [@visit]
-    %4:llvm<i32> = g.iconst [63]
-    %5:llvm<i32> = g.iconst [5]
-    %6:llvm<i64> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [5]
+    %5:llvm<i32> = g.iconst [63]
+    %6:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %8:state = g.load %scevgep, %7
-    %s:llvm<i32> = g.lshr %x, %5
-    %f:llvm<i32> = g.and %s, %4
+    %s:llvm<i32> = g.lshr %x, %4
+    %f:llvm<i32> = g.and %s, %5
     %9:state = g.call [function_type=llvm<"void (i32)">] %visit, %f, %8
-    %sum.next:llvm<i32> = g.add %sum, %f
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %6
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %9, %i.next, %sum.next
     > ^done %9
@@ -299,41 +299,41 @@ func @fields_calling {
 func @fields_nested {
   attributes "target-features"="+bmi,+fast-bextr"
   ^entry(%0:state, %p:llvm<ptr>, %rows:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [0]
-    %5:llvm<i64> = g.iconst [1]
-    %visit:llvm<ptr> = g.global [@visit]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [2]
     %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [63]
-    %8:llvm<i32> = g.iconst [5]
-    %9:llvm<i64> = g.iconst [2]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [63]
+    %visit:llvm<ptr> = g.global [@visit]
+    %9:llvm<i64> = g.iconst [1]
     %10:llvm<i64> = g.iconst [2]
     %lsr.shl:llvm<i64> = g.shl %n, %10
     g.br
-    > ^outer %0, %p, %4, %3
+    > ^outer %0, %p, %1, %2
   ^outer(%11:state, %lsr.iv:llvm<ptr>, %r:llvm<i64>, %total:llvm<i32>):
     g.br
-    > ^inner %11, %2, %1
+    > ^inner %11, %3, %4
   ^inner(%12:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %9
+    %lsr.shl1:llvm<i64> = g.shl %i, %5
     %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %lsr.shl1
     %x:llvm<i32>, %13:state = g.load %scevgep1, %12
-    %s:llvm<i32> = g.lshr %x, %8
-    %f:llvm<i32> = g.and %s, %7
-    %sum.next:llvm<i32> = g.add %sum, %f
     %i.next:llvm<i64> = g.add %i, %6
     %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %s:llvm<i32> = g.lshr %x, %7
+    %f:llvm<i32> = g.and %s, %8
+    %sum.next:llvm<i32> = g.add %sum, %f
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^inner %13, %i.next, %sum.next
     > ^row_done %13
   ^row_done(%14:state):
     %15:state = g.call [function_type=llvm<"void (i32)">] %visit, %sum.next, %14
-    %total.next:llvm<i32> = g.add %total, %sum.next
-    %r.next:llvm<i64> = g.add [flags=("nuw")] %r, %5
+    %r.next:llvm<i64> = g.add [flags=("nuw")] %r, %9
     %again:llvm<i1> = g.icmp [pred=$g.ult] %r.next, %rows
     %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %lsr.shl
+    %total.next:llvm<i32> = g.add %total, %sum.next
     g.br [probabilities=(0x7c000000, 0x04000000)] %again
     > ^outer %15, %scevgep, %r.next, %total.next
     > ^done %15

@@ -29,10 +29,10 @@ func @memory_signed {
 }
 func @changed_divisor {
   ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [3]
-    %b:llvm<i64>, %2:state = g.load %p, %0
-    %q:llvm<i64>, %3:state = g.udiv %a, %b, %2
-    %4:state = g.store %1, %p, %3
+    %b:llvm<i64>, %1:state = g.load %p, %0
+    %q:llvm<i64>, %2:state = g.udiv %a, %b, %1
+    %3:llvm<i64> = g.iconst [3]
+    %4:state = g.store %3, %p, %2
     %c:llvm<i64>, %5:state = g.load %p, %4
     %r:llvm<i64>, %6:state = g.urem %a, %c, %5
     %result:llvm<i64> = g.xor %q, %r

@@ -56,10 +56,10 @@ func @sadd_v8i16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<8 x i16>>, %1:state = g.load %p, %0
     %b:llvm<<8 x i16>>, %2:state = g.load %q, %0
-    %r:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.sadd.sat.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
-    %4:state = g.store %r, %p, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.sadd.sat.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %3
+    %5:state = g.store %r, %p, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }

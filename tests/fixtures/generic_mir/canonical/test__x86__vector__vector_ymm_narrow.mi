@@ -8,18 +8,18 @@ g = import generic
 func @reverse_inside {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 15, i32 16, i32 1, i32 14, i32 17, i32 2, i32 13, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-    %x:llvm<<16 x i16>>, %2:state = g.load [align=2] %a, %0
-    %y:llvm<<16 x i16>>, %3:state = g.load [align=2] %b, %0
+    %x:llvm<<16 x i16>>, %1:state = g.load [align=2] %a, %0
+    %y:llvm<<16 x i16>>, %2:state = g.load [align=2] %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %m:llvm<<16 x i16>> = g.mul %x, %y
     %n:llvm<<16 x i16>> = g.add %m, %x
-    %r:llvm<<16 x i16>> = g.shuffle_vector %n, %y, %1
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 15, i32 16, i32 1, i32 14, i32 17, i32 2, i32 13, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %r:llvm<<16 x i16>> = g.shuffle_vector %n, %y, %4
     %s:llvm<<16 x i16>> = g.sub %r, %y
     %t:llvm<<16 x i16>> = g.xor %s, %m
-    %4:state = g.store [align=2] %t, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %5:state = g.store [align=2] %t, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @addresses_and_sums {

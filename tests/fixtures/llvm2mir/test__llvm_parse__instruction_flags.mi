@@ -17,13 +17,13 @@ declare float @fast_math(float, float, i32, i1)
 g = import generic
 func @arithmetic {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [3]
     %add:llvm<i32> = g.add [flags=("nuw", "nsw")] %a, %b
     %sub:llvm<i32> = g.sub [flags=("nuw", "nsw")] %add, %b
     %mul:llvm<i32> = g.mul [flags=("nsw")] %sub, %a
-    %shl:llvm<i32> = g.shl [flags=("nuw")] %mul, %2
-    %plain:llvm<i32> = g.add %shl, %1
+    %1:llvm<i32> = g.iconst [3]
+    %shl:llvm<i32> = g.shl [flags=("nuw")] %mul, %1
+    %2:llvm<i32> = g.iconst [1]
+    %plain:llvm<i32> = g.add %shl, %2
     g.return
     > ^exit %0, %plain
   ^exit(%3:state, %4:llvm<i32>):
@@ -32,9 +32,9 @@ func @truncate {
   ^entry(%0:state, %a:llvm<i64>):
     %both:llvm<i32> = g.trunc [flags=("nuw", "nsw")] %a
     %signed:llvm<i32> = g.trunc [flags=("nsw")] %a
+    %x:llvm<i32> = g.add %both, %signed
     %unsigned:llvm<i32> = g.trunc [flags=("nuw")] %a
     %plain:llvm<i32> = g.trunc %a
-    %x:llvm<i32> = g.add %both, %signed
     %y:llvm<i32> = g.add %unsigned, %plain
     %z:llvm<i32> = g.add %x, %y
     g.return
@@ -55,21 +55,21 @@ func @address {
 }
 func @exact {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [2]
-    %udiv:llvm<i32>, %3:state = g.udiv [flags=("exact")] %a, %b, %0
-    %sdiv:llvm<i32>, %4:state = g.sdiv [flags=("exact")] %udiv, %b, %3
-    %lshr:llvm<i32> = g.lshr [flags=("exact")] %sdiv, %2
-    %ashr:llvm<i32> = g.ashr [flags=("exact")] %lshr, %1
-    %plain:llvm<i32>, %5:state = g.udiv %ashr, %b, %4
+    %udiv:llvm<i32>, %1:state = g.udiv [flags=("exact")] %a, %b, %0
+    %sdiv:llvm<i32>, %2:state = g.sdiv [flags=("exact")] %udiv, %b, %1
+    %3:llvm<i32> = g.iconst [2]
+    %lshr:llvm<i32> = g.lshr [flags=("exact")] %sdiv, %3
+    %4:llvm<i32> = g.iconst [1]
+    %ashr:llvm<i32> = g.ashr [flags=("exact")] %lshr, %4
+    %plain:llvm<i32>, %5:state = g.udiv %ashr, %b, %2
     g.return
     > ^exit %5, %plain
   ^exit(%6:state, %7:llvm<i32>):
 }
 func @disjoint {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
     %or:llvm<i32> = g.or [flags=("disjoint")] %a, %b
+    %1:llvm<i32> = g.iconst [1]
     %plain:llvm<i32> = g.or %or, %1
     g.return
     > ^exit %0, %plain
@@ -103,10 +103,6 @@ func @samesign {
 }
 func @fast_math {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %i:llvm<i32>, %c:llvm<i1>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
-    %vector:llvm<ptr> = g.global [@vector]
-    %pair:llvm<ptr> = g.global [@pair]
     %sqrtf:llvm<ptr> = g.global [@sqrtf]
     %neg:llvm<float> = g.fneg %a
     %neg_fast:llvm<float> = g.fneg [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %a
@@ -115,24 +111,28 @@ func @fast_math {
     %mul:llvm<float> = g.fmul [flags=("arcp", "contract")] %sub, %b
     %div:llvm<float> = g.fdiv [flags=("reassoc", "afn")] %mul, %b
     %rem:llvm<float> = g.frem [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %div, %b
-    %cmp:llvm<i1> = g.fcmp [flags=("nnan"), pred=$g.olt] %rem, %b
     %plain_cmp:llvm<i1> = g.fcmp [pred=$g.oeq] %rem, %b
+    %cmp:llvm<i1> = g.fcmp [flags=("nnan"), pred=$g.olt] %rem, %b
     %signed:llvm<float> = g.sitofp [flags=("nnan")] %i
-    %unsigned:llvm<float> = g.uitofp [flags=("ninf", "nneg")] %i
     %wide:llvm<double> = g.fpext [flags=("nsz")] %signed
     %narrow:llvm<float> = g.fptrunc [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %wide
+    %unsigned:llvm<float> = g.uitofp [flags=("ninf", "nneg")] %i
     %sel:llvm<float> = g.select [flags=("nnan")] %cmp, %narrow, %unsigned
     %plain_sel:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %plain_cmp, %sel, %a
-    %root:llvm<float>, %3:state = g.call [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"), function_type=llvm<"float (float)">] %sqrtf, %plain_sel, %0
-    %tail:llvm<float>, %4:state = g.call [flags=("nnan", "nsz"), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %root, %3
-    %two:llvm<{ float, float }>, %5:state = g.call [flags=("ninf"), function_type=llvm<"{ float, float } (float)">] %pair, %tail, %4
-    %vec:llvm<<2 x double>>, %6:state = g.call [flags=("contract"), function_type=llvm<"<2 x double> (<2 x double>)">] %vector, %2, %5
+    %root:llvm<float>, %1:state = g.call [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"), function_type=llvm<"float (float)">] %sqrtf, %plain_sel, %0
+    %tail:llvm<float>, %2:state = g.call [flags=("nnan", "nsz"), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %root, %1
+    %pair:llvm<ptr> = g.global [@pair]
+    %two:llvm<{ float, float }>, %3:state = g.call [flags=("ninf"), function_type=llvm<"{ float, float } (float)">] %pair, %tail, %2
+    %vector:llvm<ptr> = g.global [@vector]
+    %4:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %vec:llvm<<2 x double>>, %5:state = g.call [flags=("contract"), function_type=llvm<"<2 x double> (<2 x double>)">] %vector, %4, %3
+    %6:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
-    > ^join %6, %tail, %i
-    > ^other %6
+    > ^join %5, %tail, %i
+    > ^other %5
   ^other(%7:state):
     g.br
-    > ^join %7, %a, %1
+    > ^join %7, %a, %6
   ^join(%8:state, %phi:llvm<float>, %plain_phi:llvm<i32>):
     g.return
     > ^exit %8, %phi

@@ -11,21 +11,21 @@ declare i32 @position_in_branches(ptr, i32, i1, i1, i1)
 g = import generic
 func @extended_in_successor {
   ^entry(%0:state, %list:llvm<ptr>, %value:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [0]
+    %1:llvm<i64> = g.iconst [12]
+    %count.address:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %list, %1
+    %count:llvm<i32>, %2:state = g.load [align=4] %count.address, %0
     %3:llvm<i32> = g.iconst [19]
-    %4:llvm<i64> = g.iconst [12]
-    %count.address:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %list, %4
-    %count:llvm<i32>, %5:state = g.load [align=4] %count.address, %0
     %full:llvm<i1> = g.icmp [pred=$g.sgt] %count, %3
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %full
-    > ^exit %5
-    > ^append %5
+    > ^exit %2
+    > ^append %2
   ^append(%6:state):
     %index:llvm<i64> = g.sext %count
-    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[20 x i32]>] %list, %2, %index
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[20 x i32]>] %list, %4, %index
     %7:state = g.store [align=4] %value, %slot, %6
-    %next:llvm<i32> = g.add [flags=("nsw")] %count, %1
+    %next:llvm<i32> = g.add [flags=("nsw")] %count, %5
     %8:state = g.store [align=4] %next, %count.address, %7
     g.br
     > ^exit %8
@@ -36,23 +36,23 @@ func @extended_in_successor {
 }
 func @extended_twice {
   ^entry(%0:state, %p:llvm<ptr>, %table:llvm<ptr>, %out:llvm<ptr>, %c:llvm<i1>):
-    %1:llvm<i32> = g.iconst [2]
-    %2:llvm<i32> = g.iconst [1]
-    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
-    %4:state = g.store [align=4] %v, %out, %3
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.store [align=4] %v, %out, %1
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [2]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
-    > ^left %4
-    > ^right %4
+    > ^left %2
+    > ^right %2
   ^left(%5:state):
     %i:llvm<i64> = g.sext %v
     %a:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %table, %i
-    %6:state = g.store [align=4] %2, %a, %5
+    %6:state = g.store [align=4] %3, %a, %5
     g.return
     > ^exit %6
   ^right(%7:state):
     %j:llvm<i64> = g.sext %v
     %b:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %table, %j
-    %8:state = g.store [align=4] %1, %b, %7
+    %8:state = g.store [align=4] %4, %b, %7
     g.return
     > ^exit %8
   ^exit(%9:state):
@@ -60,33 +60,33 @@ func @extended_twice {
 func @scatter {
   ^entry(%0:state, %counts:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [4]
     %4:llvm<i32> = g.iconst [1]
     %5:llvm<i64> = g.iconst [4]
-    %6:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [1]
     g.br
     > ^loop %0, %1
   ^loop(%7:state, %k:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %k, %6
+    %lsr.shl:llvm<i64> = g.shl %k, %2
     %scevgep:llvm<ptr> = g.ptr_add %keys, %lsr.shl
     %key:llvm<i32>, %8:state = g.load [align=4] %scevgep, %7
     %bucket:llvm<i64> = g.zext %key
-    %gep.prep.2:llvm<i64> = g.mul %bucket, %5
+    %gep.prep.2:llvm<i64> = g.mul %bucket, %3
     %count.address:llvm<ptr> = g.ptr_add %counts, %gep.prep.2
     %count:llvm<i32>, %9:state = g.load [align=4] %count.address, %7
+    %10:state = g.state_join %8:state, %9:state
     %incremented:llvm<i32> = g.add [flags=("nsw")] %count, %4
-    %10:state = g.store [align=4] %incremented, %count.address, %12
+    %11:state = g.store [align=4] %incremented, %count.address, %10
     %position:llvm<i64> = g.sext %count
-    %gep.prep.4:llvm<i64> = g.mul %position, %3
+    %gep.prep.4:llvm<i64> = g.mul %position, %5
     %slot:llvm<ptr> = g.ptr_add %out, %gep.prep.4
-    %11:state = g.store [align=4] %key, %slot, %10
-    %k.next:llvm<i64> = g.add %k, %2
+    %12:state = g.store [align=4] %key, %slot, %11
+    %k.next:llvm<i64> = g.add %k, %6
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %k.next
-    %12:state = g.state_join %8:state, %9:state
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-    > ^exit %11
-    > ^loop %11, %k.next
+    > ^exit %12
+    > ^loop %12, %k.next
   ^exit(%13:state):
     g.return
     > ^abi_exit %13
@@ -94,48 +94,48 @@ func @scatter {
 }
 func @low_byte_sign {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [24]
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %2:llvm<i32> = g.iconst [24]
-    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %s:llvm<i32> = g.shl %v, %2
-    %r:llvm<i32> = g.ashr [flags=("exact")] %s, %1
+    %3:llvm<i32> = g.iconst [24]
+    %r:llvm<i32> = g.ashr [flags=("exact")] %s, %3
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @low_half_sign {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [48]
+    %s:llvm<i64> = g.shl %x, %1
     %2:llvm<i64> = g.iconst [48]
-    %s:llvm<i64> = g.shl %x, %2
-    %r:llvm<i64> = g.ashr %s, %1
+    %r:llvm<i64> = g.ashr %s, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @position_in_branches {
   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>, %c1:llvm<i1>, %c2:llvm<i1>, %c3:llvm<i1>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [-20]
-    %4:llvm<i32> = g.iconst [20]
-    %5:llvm<i8> = g.iconst [0]
-    %6:llvm<i32> = g.iconst [1]
-    %e.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %6
+    %1:llvm<i32> = g.iconst [1]
+    %e.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %1
     %e.index:llvm<i64> = g.sext %e.pos
     %e.address:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %board, %e.index
-    %e:llvm<i8>, %7:state = g.load [align=1] %e.address, %0
-    %e.empty:llvm<i1> = g.icmp [pred=$g.eq] %e, %5
+    %e:llvm<i8>, %2:state = g.load [align=1] %e.address, %0
+    %3:llvm<i8> = g.iconst [0]
+    %e.empty:llvm<i1> = g.icmp [pred=$g.eq] %e, %3
     %go:llvm<i1> = g.and %e.empty, %c1
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [20]
+    %6:llvm<i32> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [-20]
     g.br [probabilities=(0x40000000, 0x40000000)] %go
-    > ^a %7
-    > ^b %7
+    > ^a %2
+    > ^b %2
   ^a(%8:state):
     g.br [probabilities=(0x40000000, 0x40000000)] %c2
     > ^north %8
-    > ^join %8, %2
+    > ^join %8, %4
   ^north(%9:state):
-    %n.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %4
+    %n.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %5
     %n.index:llvm<i64> = g.sext %n.pos
     %n.address:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %board, %n.index
     %n:llvm<i8>, %10:state = g.load [align=1] %n.address, %9
@@ -145,9 +145,9 @@ func @position_in_branches {
   ^b(%11:state):
     g.br [probabilities=(0x40000000, 0x40000000)] %c3
     > ^south %11
-    > ^join %11, %1
+    > ^join %11, %6
   ^south(%12:state):
-    %s.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %3
+    %s.pos:llvm<i32> = g.add [flags=("nsw")] %pos, %7
     %s.index:llvm<i64> = g.sext %s.pos
     %s.address:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %board, %s.index
     %s:llvm<i8>, %13:state = g.load [align=1] %s.address, %12

@@ -4,9 +4,9 @@ g = import generic
 x = import x86
 func @srem_then_store {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %p:i64<ptr>[x.rdx]):
-    %1:i32 = g.iconst [42]
-    %remainder:i32, %2:state = g.srem %a, %b, %0
-    %3:state = g.store %1, %p, %2
+    %remainder:i32, %1:state = g.srem %a, %b, %0
+    %2:i32 = g.iconst [42]
+    %3:state = g.store %2, %p, %1
     g.return
     > ^exit %3
   ^exit(%4:state):

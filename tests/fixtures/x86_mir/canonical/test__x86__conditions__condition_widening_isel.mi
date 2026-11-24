@@ -4,24 +4,24 @@ g = import generic
 x = import x86
 func @count_below_wide {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %n:i32[x.rdx]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [1]
+    %limit:i32<i16>, %1:state = g.load %q, %0
+    %2:i32 = g.iconst [0]
     %3:i64 = g.iconst [4]
-    %limit:i32<i16>, %4:state = g.load %q, %0
+    %4:i32 = g.iconst [1]
     %wide:i32 = g.sext %limit
     %5:i32<i16> = g.trunc %wide
     g.br
-    > ^loop %4, %1, %1
+    > ^loop %1, %2, %2
   ^loop(%6:state, %i:i32, %c:i32):
     %gep.prep.0:i64 = g.sext %i
     %gep.prep.1:i64 = g.mul %gep.prep.0, %3
     %a:i64<ptr> = g.ptr_add %p, %gep.prep.1
     %v:i32, %7:state = g.load %a, %6
+    %i.next:i32 = g.add %i, %4
+    %more:i32<i1> = g.icmp [pred=$g.ult] %i.next, %n
     %less:i32<i1> = g.icmp [pred=$g.slt] %v, %wide
     %z:i32 = g.zext %less
     %c.next:i32 = g.add %c, %z
-    %i.next:i32 = g.add %i, %2
-    %more:i32<i1> = g.icmp [pred=$g.ult] %i.next, %n
     g.br %more
     > ^loop %7, %i.next, %c.next
     > ^done %7

@@ -10,21 +10,21 @@ g = import generic
 func @scan {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %c:llvm<i1>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<ptr> = g.constant [constant="ptr null"]
-    %throw:llvm<ptr> = g.global [@throw]
-    %3:llvm<i64> = g.iconst [4]
-    %4:llvm<i64> = g.iconst [0]
     %make:llvm<ptr> = g.global [@make]
-    %start:llvm<ptr>, %5:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x40000000, 0x40000000)] %make, %4, %0
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<i64> = g.iconst [4]
+    %throw:llvm<ptr> = g.global [@throw]
+    %4:llvm<i32> = g.iconst [0]
+    %start:llvm<ptr>, %5:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x40000000, 0x40000000)] %make, %1, %0
     > ^pre %5
     > ^pad %5, %2
   ^pre(%6:state):
     g.br
     > ^loop %6, %start
   ^loop(%7:state, %p:llvm<ptr>):
-    %next:llvm<ptr> = g.ptr_add %p, %3
     %v:llvm<i32>, %8:state = g.load [align=4, volatile=true] %p, %7
+    %next:llvm<ptr> = g.ptr_add %p, %3
     g.br [probabilities=(0x00000800, 0x7ffff800)] %c
     > ^exit %8
     > ^loop %8, %next
@@ -36,7 +36,7 @@ func @scan {
     g.unreachable %11
   ^pad(%12:state, %owned:llvm<ptr>):
     %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
-    %13:state = g.store [align=4] %1, %owned, %12
+    %13:state = g.store [align=4] %4, %owned, %12
     g.return
     > ^abi_exit %13
   ^abi_exit(%14:state):

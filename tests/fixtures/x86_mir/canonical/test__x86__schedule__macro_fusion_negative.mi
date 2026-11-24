@@ -6,8 +6,8 @@ func @wrong_condition {
     x.JMP_1
     > ^loop %s, %initial
   ^loop(%ls:state, %old:x.gr64):
-    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     %ns:state, %new:x.gr64 = x.MOV64rm [(#1)] %ls:state, %p:x.gr64
+    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     x.JCC_1 [$x.parity] %flags:x.eflags
     > ^again %ns, %new
     > ^done %ns
@@ -25,8 +25,8 @@ func @disabled_cpu {
     x.JMP_1
     > ^loop %s, %initial
   ^loop(%ls:state, %old:x.gr64):
-    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     %ns:state, %new:x.gr64 = x.MOV64rm [(#1)] %ls:state, %p:x.gr64
+    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     x.JCC_1 [$x.not_equal] %flags:x.eflags
     > ^again %ns, %new
     > ^done %ns
@@ -73,7 +73,6 @@ func @pressure_limit {
     x.JMP_1
     > ^loop %s, %initial
   ^loop(%ls:state, %old:x.gr64):
-    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     %ns:state, %new:x.gr64 = x.MOV64rm [(#1)] %ls:state, %p:x.gr64
     %c1:x.gr64 = x.LEA64r [(#0,#1)] %v0:x.gr64, %v1:x.gr64
     %c2:x.gr64 = x.LEA64r [(#0,#1)] %c1:x.gr64, %v2:x.gr64
@@ -90,6 +89,7 @@ func @pressure_limit {
     %c13:x.gr64 = x.LEA64r [(#0,#1)] %c12:x.gr64, %v13:x.gr64
     %c14:x.gr64 = x.LEA64r [(#0,#1)] %c13:x.gr64, %v14:x.gr64
     %ss:state = x.MOV64mr [(#2)] %ns:state, %c14:x.gr64, %p:x.gr64
+    %flags:x.eflags = x.CMP64rr %old:x.gr64, %k:x.gr64
     x.JCC_1 [$x.not_equal] %flags:x.eflags
     > ^again %ss, %new
     > ^done %ss

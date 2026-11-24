@@ -16,8 +16,8 @@ declare void @h(ptr)
 g = import generic
 func @both {
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-    %g:llvm<ptr> = g.global [@g]
     %f:llvm<ptr> = g.global [@f]
+    %g:llvm<ptr> = g.global [@g]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^then %0
     > ^else %0
@@ -36,9 +36,9 @@ func @both {
 }
 func @one {
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-    %f:llvm<ptr> = g.global [@f]
     %1:llvm<i32> = g.iconst [1]
     %y:llvm<i32> = g.add %x, %1
+    %f:llvm<ptr> = g.global [@f]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^call %0
     > ^done %0, %y
@@ -115,8 +115,8 @@ func @other_value {
 func @disabled {
   attributes "disable-tail-calls"="true"
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-    %g:llvm<ptr> = g.global [@g]
     %f:llvm<ptr> = g.global [@f]
+    %g:llvm<ptr> = g.global [@g]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^then %0
     > ^else %0
@@ -136,8 +136,8 @@ func @disabled {
 func @disabled_musttail {
   attributes "disable-tail-calls"="true"
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
-    %g:llvm<ptr> = g.global [@g]
     %f:llvm<ptr> = g.global [@f]
+    %g:llvm<ptr> = g.global [@g]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^then %0
     > ^else %0

@@ -8,60 +8,60 @@ declare void @argument_registers(i64, i64, i64, i64, i64, ptr)
 g = import generic
 func @store_entry {
   ^entry(%0:state, %table:llvm<ptr>, %out:llvm<ptr>, %bits:llvm<i64>):
-    %1:llvm<i64> = g.iconst [63]
-    %2:llvm<i64> = g.iconst [8]
-    %3:llvm<i64> = g.iconst [53]
-    %k:llvm<i64> = g.lshr %bits, %3
+    %1:llvm<i64> = g.iconst [53]
+    %k:llvm<i64> = g.lshr %bits, %1
     %p:llvm<ptr> = g.gep [source_element_type=llvm<i16>] %table, %k
-    %e:llvm<i16>, %4:state = g.load %p, %0
+    %e:llvm<i16>, %2:state = g.load %p, %0
     %z:llvm<i64> = g.zext %e
-    %h:llvm<i64> = g.lshr %z, %2
+    %3:llvm<i64> = g.iconst [8]
+    %h:llvm<i64> = g.lshr %z, %3
     %b:llvm<i8> = g.trunc %h
-    %5:state = g.store %b, %out, %4
-    %m:llvm<i64> = g.and %z, %1
+    %4:state = g.store %b, %out, %2
+    %5:llvm<i64> = g.iconst [63]
+    %m:llvm<i64> = g.and %z, %5
     %r:llvm<i64> = g.shl %bits, %m
     g.return
-    > ^exit %5, %r
+    > ^exit %4, %r
   ^exit(%6:state, %7:llvm<i64>):
 }
 func @count_bytes {
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i32> = g.iconst [255]
-    %4:llvm<i32> = g.iconst [8]
-    %5:llvm<i32> = g.iconst [1]
-    %6:llvm<i32> = g.iconst [255]
-    %c:llvm<i32>, %7:state = g.load %in, %0
-    %lo:llvm<i32> = g.and %c, %6
+    %c:llvm<i32>, %1:state = g.load %in, %0
+    %2:llvm<i32> = g.iconst [255]
+    %lo:llvm<i32> = g.and %c, %2
     %li:llvm<i64> = g.zext %lo
     %la:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %counts, %li
-    %lv:llvm<i32>, %8:state = g.load %la, %0
+    %lv:llvm<i32>, %3:state = g.load %la, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i32> = g.iconst [1]
     %ln:llvm<i32> = g.add %lv, %5
-    %9:state = g.store %ln, %la, %12
-    %s:llvm<i32> = g.lshr %c, %4
-    %b:llvm<i32> = g.and %s, %3
+    %6:state = g.store %ln, %la, %4
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i32> = g.iconst [8]
+    %s:llvm<i32> = g.lshr %c, %8
+    %9:llvm<i32> = g.iconst [255]
+    %b:llvm<i32> = g.and %s, %9
     %i:llvm<i64> = g.zext %b
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<[256 x i32]>] %counts, %2, %i
-    %v:llvm<i32>, %10:state = g.load %a, %9
-    %n:llvm<i32> = g.add %v, %1
-    %11:state = g.store %n, %a, %10
-    %12:state = g.state_join %7:state, %8:state
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<[256 x i32]>] %counts, %7, %i
+    %v:llvm<i32>, %10:state = g.load %a, %6
+    %11:llvm<i32> = g.iconst [1]
+    %n:llvm<i32> = g.add %v, %11
+    %12:state = g.store %n, %a, %10
     g.return
-    > ^exit %11
+    > ^exit %12
   ^exit(%13:state):
 }
 func @argument_registers {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %p:llvm<ptr>):
     %1:llvm<i64> = g.iconst [8]
-    %2:llvm<i64> = g.iconst [8]
-    %s:llvm<i64> = g.lshr %e, %2
+    %s:llvm<i64> = g.lshr %e, %1
     %t:llvm<i8> = g.trunc %s
-    %3:state = g.store %t, %p, %0
-    %s2:llvm<i64> = g.lshr %d, %1
+    %2:state = g.store %t, %p, %0
+    %3:llvm<i64> = g.iconst [8]
+    %s2:llvm<i64> = g.lshr %d, %3
     %t2:llvm<i8> = g.trunc %s2
     %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %c
-    %4:state = g.store %t2, %q, %3
+    %4:state = g.store %t2, %q, %2
     g.return
     > ^exit %4
   ^exit(%5:state):

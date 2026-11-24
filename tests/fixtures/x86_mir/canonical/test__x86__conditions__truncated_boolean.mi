@@ -4,18 +4,18 @@ g = import generic
 x = import x86
 func @branch {
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
-    %1:i32 = g.iconst [2]
-    %2:i32 = g.iconst [1]
     %t:i32<i1> = g.trunc %x
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [2]
     g.br %t
     > ^a %0
     > ^b %0
   ^a(%3:state):
     g.return
-    > ^exit %3, %2
+    > ^exit %3, %1
   ^b(%4:state):
     g.return
-    > ^exit %4, %1
+    > ^exit %4, %2
   ^exit(%5:state, %6:i32[x.rax]):
 }
 func @select {
@@ -28,17 +28,17 @@ func @select {
 }
 func @compare {
   ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
-    %1:i32 = g.iconst [2]
-    %2:i32 = g.iconst [1]
     %c:i32<i1> = g.icmp [pred=$g.slt] %x, %y
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [2]
     g.br %c
     > ^a %0
     > ^b %0
   ^a(%3:state):
     g.return
-    > ^exit %3, %2
+    > ^exit %3, %1
   ^b(%4:state):
     g.return
-    > ^exit %4, %1
+    > ^exit %4, %2
   ^exit(%5:state, %6:i32[x.rax]):
 }

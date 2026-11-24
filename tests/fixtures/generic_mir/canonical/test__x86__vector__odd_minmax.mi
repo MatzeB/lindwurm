@@ -16,11 +16,11 @@ func @smin_3xi32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<3 x i32>>, %4:state = g.builtin_call [callee_name="llvm.smin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @umax_5xi16 {
@@ -28,11 +28,11 @@ func @umax_5xi16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<5 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<5 x i16>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<5 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umax.v5i16", function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<5 x i16>>, %4:state = g.builtin_call [callee_name="llvm.umax.v5i16", function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @smax_7xi8 {
@@ -40,11 +40,11 @@ func @smax_7xi8 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<7 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<7 x i8>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<7 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smax.v7i8", function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<7 x i8>>, %4:state = g.builtin_call [callee_name="llvm.smax.v7i8", function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @umin_3xi32_sse41 {
@@ -52,11 +52,11 @@ func @umin_3xi32_sse41 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<3 x i32>>, %4:state = g.builtin_call [callee_name="llvm.umin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @smin_6xi32 {
@@ -64,11 +64,11 @@ func @smin_6xi32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<6 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<6 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<6 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v6i32", function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<6 x i32>>, %4:state = g.builtin_call [callee_name="llvm.smin.v6i32", function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @smax_5xi32 {
@@ -76,10 +76,10 @@ func @smax_5xi32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<5 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<5 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smax.v5i32", function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %a, %b, %5
-    %4:state = g.store [align=1] %s, %o, %3
-    %5:state = g.state_join %1:state, %2:state
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<5 x i32>>, %4:state = g.builtin_call [callee_name="llvm.smax.v5i32", function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %a, %b, %3
+    %5:state = g.store [align=1] %s, %o, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }

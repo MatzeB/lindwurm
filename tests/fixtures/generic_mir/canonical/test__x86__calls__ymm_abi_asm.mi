@@ -27,16 +27,16 @@ func @sum {
 func @mixed {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %i:llvm<i64>, %v:llvm<<8 x float>>, %d:llvm<double>, %j:llvm<i32>, %w:llvm<<4 x float>>):
-    %1:llvm<i32> = g.iconst [2]
-    %2:llvm<i32> = g.iconst [7]
-    %e:llvm<float> = g.extract_element %v, %2
+    %1:llvm<i32> = g.iconst [7]
+    %e:llvm<float> = g.extract_element %v, %1
     %f:llvm<double> = g.fpext %e
     %g:llvm<double> = g.fadd %f, %d
     %k:llvm<double> = g.sitofp %i
     %h:llvm<double> = g.fadd %g, %k
     %l:llvm<double> = g.sitofp %j
     %m:llvm<double> = g.fadd %h, %l
-    %n:llvm<float> = g.extract_element %w, %1
+    %2:llvm<i32> = g.iconst [2]
+    %n:llvm<float> = g.extract_element %w, %2
     %o:llvm<double> = g.fpext %n
     %p:llvm<double> = g.fadd %m, %o
     g.return
@@ -55,9 +55,9 @@ func @stack {
 func @bytes {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<<32 x i8>>, %w:llvm<<16 x i16>>):
-    %1:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 31, i32 30, i32 29, i32 28, i32 27, i32 26, i32 25, i32 24, i32 23, i32 22, i32 21, i32 20, i32 19, i32 18, i32 17, i32 16, i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
-    %2:llvm<<32 x i8>> = g.poison
-    %r:llvm<<32 x i8>> = g.shuffle_vector %a, %2, %1
+    %1:llvm<<32 x i8>> = g.poison
+    %2:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 31, i32 30, i32 29, i32 28, i32 27, i32 26, i32 25, i32 24, i32 23, i32 22, i32 21, i32 20, i32 19, i32 18, i32 17, i32 16, i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %r:llvm<<32 x i8>> = g.shuffle_vector %a, %1, %2
     %b:llvm<<32 x i8>> = g.bitcast %w
     %s:llvm<<32 x i8>> = g.add %r, %b
     g.return
@@ -67,42 +67,42 @@ func @bytes {
 func @call_sum {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
-    %ext_sum:llvm<ptr> = g.global [@ext_sum]
     %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
     %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
-    %r:llvm<<4 x i64>>, %3:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %ext_sum, %x, %y, %5
+    %3:state = g.state_join %1:state, %2:state
+    %ext_sum:llvm<ptr> = g.global [@ext_sum]
+    %r:llvm<<4 x i64>>, %4:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %ext_sum, %x, %y, %3
     %s:llvm<<4 x i64>> = g.add %r, %x
-    %4:state = g.store [align=1] %s, %out, %3
-    %5:state = g.state_join %1:state, %2:state
+    %5:state = g.store [align=1] %s, %out, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @call_mixed {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %v:llvm<ptr>, %w:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [1000]
-    %2:llvm<double> = g.fconst [0x1p-2]
-    %3:llvm<i64> = g.iconst [-5]
+    %x:llvm<<8 x float>>, %1:state = g.load [align=1] %v, %0
+    %y:llvm<<4 x float>>, %2:state = g.load [align=1] %w, %0
+    %3:state = g.state_join %1:state, %2:state
     %ext_mixed:llvm<ptr> = g.global [@ext_mixed]
-    %x:llvm<<8 x float>>, %4:state = g.load [align=1] %v, %0
-    %y:llvm<<4 x float>>, %5:state = g.load [align=1] %w, %0
-    %r:llvm<double>, %6:state = g.call [function_type=llvm<"double (i64, <8 x float>, double, i32, <4 x float>)">] %ext_mixed, %3, %x, %2, %1, %y, %7
-    %7:state = g.state_join %4:state, %5:state
+    %4:llvm<i64> = g.iconst [-5]
+    %5:llvm<double> = g.fconst [0x1p-2]
+    %6:llvm<i32> = g.iconst [1000]
+    %r:llvm<double>, %7:state = g.call [function_type=llvm<"double (i64, <8 x float>, double, i32, <4 x float>)">] %ext_mixed, %4, %x, %5, %6, %y, %3
     g.return
-    > ^exit %6, %r
+    > ^exit %7, %r
   ^exit(%8:state, %9:llvm<double>):
 }
 func @call_stack {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load [align=1] %a, %0
     %ext_stack:llvm<ptr> = g.global [@ext_stack]
-    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 100, i64 200>"]
     %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1, i64 2>"]
-    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %a, %0
     %y:llvm<<2 x i64>> = g.add %x, %2
-    %z:llvm<<2 x i64>> = g.add %x, %1
-    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>)">] %ext_stack, %x, %x, %x, %x, %x, %x, %x, %x, %y, %z, %3
+    %3:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 100, i64 200>"]
+    %z:llvm<<2 x i64>> = g.add %x, %3
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>)">] %ext_stack, %x, %x, %x, %x, %x, %x, %x, %x, %y, %z, %1
     %5:state = g.store [align=1] %r, %out, %4
     g.return
     > ^exit %5

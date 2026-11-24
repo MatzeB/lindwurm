@@ -37,24 +37,24 @@ func @mixed {
 }
 func @zero {
   ^entry(%0:state):
-    %1:llvm<{ double, double }> = g.insert_value [indices=(0)] %3, %4
-    %2:llvm<{ double, double }> = g.insert_value [indices=(1)] %1, %5
-    %3:llvm<{ double, double }> = g.undef
+    %1:llvm<{ double, double }> = g.undef
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<{ double, double }> = g.insert_value [indices=(0)] %1, %2
     %4:llvm<double> = g.fconst [0x0p+0]
-    %5:llvm<double> = g.fconst [0x0p+0]
+    %5:llvm<{ double, double }> = g.insert_value [indices=(1)] %3, %4
     g.return
-    > ^exit %0, %2
+    > ^exit %0, %5
   ^exit(%6:state, %7:llvm<{ double, double }>):
 }
 func @constant {
   ^entry(%0:state, %p:i64<ptr>):
-    %1:llvm<{ i32, ptr }> = g.insert_value [indices=(0)] %3, %4
-    %2:llvm<{ i32, ptr }> = g.insert_value [indices=(1)] %1, %5
-    %3:llvm<{ i32, ptr }> = g.undef
-    %4:i32 = g.iconst [7]
-    %5:i64<ptr> = g.iconst [0]
+    %1:llvm<{ i32, ptr }> = g.undef
+    %2:i32 = g.iconst [7]
+    %3:llvm<{ i32, ptr }> = g.insert_value [indices=(0)] %1, %2
+    %4:i64<ptr> = g.iconst [0]
+    %5:llvm<{ i32, ptr }> = g.insert_value [indices=(1)] %3, %4
     g.return
-    > ^exit %0, %2
+    > ^exit %0, %5
   ^exit(%6:state, %7:llvm<{ i32, ptr }>):
 }
 func @forward {
@@ -67,8 +67,8 @@ func @forward {
 }
 func @invoke_pair {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i64<ptr> = g.iconst [0]
     %pair:i64<ptr> = g.global [@pair]
+    %1:i64<ptr> = g.iconst [0]
     %r:llvm<{ ptr, ptr }>, %2:state = g.invoke [function_type=llvm<"{ ptr, ptr } (ptr)">] %pair, %p, %0
     > ^ok %2
     > ^pad %2

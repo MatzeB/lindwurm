@@ -8,16 +8,16 @@ g = import generic
 func @recurrence_cycle {
   ^entry(%0:state, %context:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<ptr> = g.constant [constant="ptr null"]
     %lookup:llvm<ptr> = g.global [@lookup]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
     %3:llvm<i32> = g.iconst [1]
     g.br
     > ^loop %0, %1
   ^loop(%4:state, %index:llvm<i32>):
-    %next:llvm<i32> = g.add %index, %3
     %wide:llvm<i64> = g.sext %index
     %item:llvm<ptr>, %5:state = g.call [function_type=llvm<"ptr (ptr, i64)">] %lookup, %context, %wide, %4
     %done:llvm<i1> = g.icmp [pred=$g.eq] %item, %2
+    %next:llvm<i32> = g.add %index, %3
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %5
     > ^loop %5, %next

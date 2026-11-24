@@ -7,9 +7,9 @@ func @shared_constant {
     @const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000]
-    %2:state = g.arbitrary [state]
-    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %1:state = g.arbitrary [state]
+    %2:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000]
+    %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %a:llvm<double> = g.fmul %x, %3
     %b:llvm<double> = g.fdiv %x, %3
     %r:llvm<double> = g.fadd %a, %b
@@ -22,9 +22,9 @@ func @single_constant {
     @const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000]
-    %2:state = g.arbitrary [state]
-    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %1:state = g.arbitrary [state]
+    %2:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000]
+    %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:llvm<double> = g.fmul %x, %3
     g.return
     > ^exit %0, %r
@@ -53,19 +53,19 @@ func @loop_shared_constant {
     @const.loop_shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %n:i32[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [1]
-    %3:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000]
-    %4:state = g.arbitrary [state]
-    %5:llvm<double>, %6:state = g.load [align=8] %3, %4
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [0]
+    %3:state = g.arbitrary [state]
+    %4:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000]
+    %5:llvm<double>, %6:state = g.load [align=8] %4, %3
     g.br
     > ^loop %0, %x, %n
   ^loop(%7:state, %v:llvm<double>, %i:i32):
+    %next:i32 = g.sub %i, %1
+    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %2
     %a:llvm<double> = g.fmul %v, %5
     %b:llvm<double> = g.fdiv %v, %5
     %r:llvm<double> = g.fadd %a, %b
-    %next:i32 = g.sub %i, %2
-    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %1
     g.br %done
     > ^exit %7
     > ^loop %7, %r, %next

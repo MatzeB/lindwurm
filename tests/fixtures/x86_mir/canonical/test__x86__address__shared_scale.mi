@@ -7,8 +7,8 @@ func @shared_by_addresses {
     %two:i64 = g.iconst [2]
     %scaled:i64 = g.shl %j, %two
     %from:i64<ptr> = g.ptr_add %a, %scaled
-    %to:i64<ptr> = g.ptr_add %b, %scaled
     %v:i32, %1:state = g.load %from, %0
+    %to:i64<ptr> = g.ptr_add %b, %scaled
     %2:state = g.store %v, %to, %1
     g.return
     > ^exit %2
@@ -19,8 +19,8 @@ func @shared_stride {
     %four:i64 = g.iconst [4]
     %scaled:i64 = g.mul %j, %four
     %from:i64<ptr> = g.ptr_add %a, %scaled
-    %to:i64<ptr> = g.ptr_add %b, %scaled
     %v:i32, %1:state = g.load %from, %0
+    %to:i64<ptr> = g.ptr_add %b, %scaled
     %2:state = g.store %v, %to, %1
     g.return
     > ^exit %2
@@ -31,8 +31,8 @@ func @shared_beyond_scale {
     %four:i64 = g.iconst [4]
     %scaled:i64 = g.shl %j, %four
     %from:i64<ptr> = g.ptr_add %a, %scaled
-    %to:i64<ptr> = g.ptr_add %b, %scaled
     %v:i32, %1:state = g.load %from, %0
+    %to:i64<ptr> = g.ptr_add %b, %scaled
     %2:state = g.store %v, %to, %1
     g.return
     > ^exit %2
@@ -43,8 +43,8 @@ func @shared_with_data {
     %two:i64 = g.iconst [2]
     %scaled:i64 = g.shl %j, %two
     %from:i64<ptr> = g.ptr_add %a, %scaled
-    %to:i64<ptr> = g.ptr_add %b, %scaled
     %v:i32, %1:state = g.load %from, %0
+    %to:i64<ptr> = g.ptr_add %b, %scaled
     %2:state = g.store %scaled, %to, %1
     g.return
     > ^exit %2

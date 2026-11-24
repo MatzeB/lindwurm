@@ -41,8 +41,8 @@ func @add_self {
 }
 func @add_keeps_input {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
     %r:llvm<i32> = g.add %a, %b
+    %1:llvm<i32> = g.iconst [1]
     %s:llvm<i32> = g.lshr %r, %1
     %t:llvm<i32> = g.sub %s, %a
     g.return
@@ -52,9 +52,9 @@ func @add_keeps_input {
 func @sub_flags_shared {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
     %1:llvm<i32> = g.iconst [7]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     %2:llvm<i32> = g.iconst [7]
     %r:llvm<i32> = g.sub %a, %2
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^yes %0
     > ^no %0

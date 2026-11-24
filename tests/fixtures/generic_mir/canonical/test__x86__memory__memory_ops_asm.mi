@@ -21,9 +21,9 @@ g = import generic
 func @memset_80 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [80]
-    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %2, %1, %0
+    %1:llvm<i64> = g.iconst [80]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -31,10 +31,10 @@ func @memset_80 {
 func @memset_zero_400 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
+    %1:llvm<i8> = g.iconst [0]
     %2:llvm<i64> = g.iconst [400]
-    %3:llvm<i8> = g.iconst [0]
-    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %3, %2, %1, %0
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -42,9 +42,9 @@ func @memset_zero_400 {
 func @memset_136 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [136]
-    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %2, %1, %0
+    %1:llvm<i64> = g.iconst [136]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -52,9 +52,9 @@ func @memset_136 {
 func @memset_31_ssse3 {
   attributes nounwind "target-cpu"="x86-64-v2"
   ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [31]
-    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %2, %1, %0
+    %1:llvm<i64> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -62,9 +62,9 @@ func @memset_31_ssse3 {
 func @memset_31_sse2 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [31]
-    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %2, %1, %0
+    %1:llvm<i64> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -72,9 +72,9 @@ func @memset_31_sse2 {
 func @memcpy_100 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [100]
-    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    %1:llvm<i64> = g.iconst [100]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -82,9 +82,9 @@ func @memcpy_100 {
 func @memcpy_48 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [48]
-    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    %1:llvm<i64> = g.iconst [48]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -92,9 +92,9 @@ func @memcpy_48 {
 func @memmove_200 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [200]
-    %3:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    %1:llvm<i64> = g.iconst [200]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -102,9 +102,9 @@ func @memmove_200 {
 func @memcpy_288 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [288]
-    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    %1:llvm<i64> = g.iconst [288]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -112,9 +112,9 @@ func @memcpy_288 {
 func @memcpy_inline_288 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [288]
-    %3:state = g.builtin_call [callee_name="llvm.memcpy.inline.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    %1:llvm<i64> = g.iconst [288]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.inline.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -122,9 +122,9 @@ func @memcpy_inline_288 {
 func @memset_inline_minsize {
   attributes minsize nounwind optsize "target-cpu"="x86-64-v3"
   ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [100]
-    %3:state = g.builtin_call [callee_name="llvm.memset.inline.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %2, %1, %0
+    %1:llvm<i64> = g.iconst [100]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.inline.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %v, %1, %2, %0
     g.return
     > ^exit %3
   ^exit(%4:state):

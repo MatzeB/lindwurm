@@ -17,8 +17,8 @@ func @answer {
 }
 func @construct {
   ^entry(%0:state):
-    %constructed:llvm<ptr> = g.global [@constructed]
     %1:llvm<i32> = g.iconst [99]
+    %constructed:llvm<ptr> = g.global [@constructed]
     %2:state = g.store %1, %constructed, %0
     g.return
     > ^exit %2

@@ -14,8 +14,8 @@ declare void @top_bit(i8)
 g = import generic
 func @loaded_bool {
   ^entry(%0:state, %p:llvm<ptr>):
-    %take_bool:llvm<ptr> = g.global [@take_bool]
     %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 2)] %p, %0
+    %take_bool:llvm<ptr> = g.global [@take_bool]
     %bool:llvm<i1> = g.trunc [flags=("nuw")] %byte
     %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
     g.return
@@ -24,8 +24,8 @@ func @loaded_bool {
 }
 func @ranged_byte {
   ^entry(%0:state, %p:llvm<ptr>):
-    %take_bool:llvm<ptr> = g.global [@take_bool]
     %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 2)] %p, %0
+    %take_bool:llvm<ptr> = g.global [@take_bool]
     %bool:llvm<i1> = g.trunc %byte
     %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
     g.return
@@ -34,8 +34,8 @@ func @ranged_byte {
 }
 func @wider_range {
   ^entry(%0:state, %p:llvm<ptr>):
-    %take_bool:llvm<ptr> = g.global [@take_bool]
     %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 3)] %p, %0
+    %take_bool:llvm<ptr> = g.global [@take_bool]
     %bool:llvm<i1> = g.trunc %byte
     %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
     g.return
@@ -44,8 +44,8 @@ func @wider_range {
 }
 func @wrapping_range {
   ^entry(%0:state, %p:llvm<ptr>):
-    %take_bool:llvm<ptr> = g.global [@take_bool]
     %byte:llvm<i8>, %1:state = g.load [align=1, range=(-1, 1)] %p, %0
+    %take_bool:llvm<ptr> = g.global [@take_bool]
     %bool:llvm<i1> = g.trunc %byte
     %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
     g.return

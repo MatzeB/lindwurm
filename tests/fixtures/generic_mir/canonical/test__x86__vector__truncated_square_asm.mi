@@ -50,8 +50,8 @@ func @square_users {
     %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
     %square:llvm<<4 x i64>> = g.mul [flags=("nuw", "nsw")] %v, %v
     %first:llvm<<4 x i32>> = g.trunc %square
-    %second:llvm<<4 x i32>> = g.trunc %square
     %2:state = g.store [align=1] %first, %a, %1
+    %second:llvm<<4 x i32>> = g.trunc %square
     %3:state = g.store [align=1] %second, %b, %2
     g.return
     > ^exit %3

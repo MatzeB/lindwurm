@@ -10,34 +10,34 @@ g = import generic
 func @low_pair {
   attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i2> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
-    %4:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
-    %v:llvm<<4 x float>>, %5:state = g.load [align=4] %p, %0
-    %m:llvm<<4 x i1>> = g.fcmp [pred=$g.une] %v, %4
+    %v:llvm<<4 x float>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %m:llvm<<4 x i1>> = g.fcmp [pred=$g.une] %v, %2
     %pairs:llvm<<2 x i2>> = g.bitcast %m
+    %3:llvm<i64> = g.iconst [0]
     %low:llvm<i2> = g.extract_element %pairs, %3
-    %none:llvm<i1> = g.icmp [pred=$g.eq] %low, %2
-    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %1, %x
+    %4:llvm<i2> = g.iconst [0]
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %low, %4
+    %5:llvm<i32> = g.iconst [0]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %5, %x
     g.return
-    > ^exit %5, %r
+    > ^exit %1, %r
   ^exit(%6:state, %7:llvm<i32>):
 }
 func @load_i2 {
   attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [4]
-    %2:llvm<i64> = g.iconst [3]
-    %3:llvm<i64> = g.iconst [0]
-    %v:llvm<<4 x i2>>, %4:state = g.load [align=1] %p, %0
+    %v:llvm<<4 x i2>>, %1:state = g.load [align=1] %p, %0
     %e:llvm<<4 x i32>> = g.zext %v
-    %r0:llvm<i32> = g.extract_element %e, %3
-    %r3:llvm<i32> = g.extract_element %e, %2
-    %s:llvm<i32> = g.shl %r3, %1
+    %2:llvm<i64> = g.iconst [0]
+    %r0:llvm<i32> = g.extract_element %e, %2
+    %3:llvm<i64> = g.iconst [3]
+    %r3:llvm<i32> = g.extract_element %e, %3
+    %4:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.shl %r3, %4
     %r:llvm<i32> = g.or %r0, %s
     g.return
-    > ^exit %4, %r
+    > ^exit %1, %r
   ^exit(%5:state, %6:llvm<i32>):
 }
 func @store_i2 {

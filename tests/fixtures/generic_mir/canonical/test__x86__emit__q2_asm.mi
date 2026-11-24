@@ -13,49 +13,49 @@ declare noundef i32 @printf(ptr nocapture noundef readonly, ...)
 g = import generic
 func @main {
   ^bb(%0:state, %arg:llvm<i32>, %arg1:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [0]
-    %5:llvm<i32> = g.iconst [8]
-    %.str.1:llvm<ptr> = g.global [@.str.1]
-    %free:llvm<ptr> = g.global [@free]
+    %1:llvm<i32> = g.iconst [1]
+    %is1:llvm<i1> = g.icmp [pred=$g.eq] %arg, %1
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [8]
+    %atoi:llvm<ptr> = g.global [@atoi]
+    %printf:llvm<ptr> = g.global [@printf]
+    %.str.2:llvm<ptr> = g.global [@.str.2]
+    %.str:llvm<ptr> = g.global [@.str]
+    %malloc:llvm<ptr> = g.global [@malloc]
+    %5:llvm<i64> = g.iconst [2]
     %6:llvm<i32> = g.iconst [-1]
-    %7:llvm<i32> = g.iconst [-1]
-    %8:llvm<i32> = g.iconst [-1]
+    %7:llvm<i32> = g.iconst [0]
+    %8:llvm<i32> = g.iconst [0]
     %9:llvm<i64> = g.iconst [4]
     %10:llvm<i32> = g.iconst [1]
     %11:llvm<i32> = g.iconst [1]
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i32> = g.iconst [-1]
-    %14:llvm<i64> = g.iconst [4]
-    %15:llvm<i1> = g.iconst [1]
-    %16:llvm<i32> = g.iconst [1]
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<i32> = g.iconst [1]
-    %19:llvm<i64> = g.iconst [4]
+    %12:llvm<i64> = g.iconst [0]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i1> = g.iconst [1]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i64> = g.iconst [4]
+    %17:llvm<i32> = g.iconst [1]
+    %18:llvm<i32> = g.iconst [-1]
+    %19:llvm<i32> = g.iconst [1]
     %20:llvm<i32> = g.iconst [-1]
-    %21:llvm<i32> = g.iconst [-1]
-    %malloc:llvm<ptr> = g.global [@malloc]
-    %22:llvm<i64> = g.iconst [2]
-    %.str:llvm<ptr> = g.global [@.str]
-    %.str.2:llvm<ptr> = g.global [@.str.2]
-    %printf:llvm<ptr> = g.global [@printf]
-    %atoi:llvm<ptr> = g.global [@atoi]
-    %23:llvm<i64> = g.iconst [8]
-    %24:llvm<i32> = g.iconst [2]
-    %25:llvm<i32> = g.iconst [1]
-    %is1:llvm<i1> = g.icmp [pred=$g.eq] %arg, %25
+    %21:llvm<i32> = g.iconst [1]
+    %22:llvm<i64> = g.iconst [4]
+    %23:llvm<i32> = g.iconst [-1]
+    %24:llvm<i32> = g.iconst [-1]
+    %free:llvm<ptr> = g.global [@free]
+    %.str.1:llvm<ptr> = g.global [@.str.1]
+    %25:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x40000000, 0x40000000)] %is1
-    > ^bb7 %0, %5
+    > ^bb7 %0, %2
     > ^bbs2 %0
   ^bbs2(%26:state):
-    %is2:llvm<i1> = g.icmp [pred=$g.eq] %arg, %24
+    %is2:llvm<i1> = g.icmp [pred=$g.eq] %arg, %3
     g.br [probabilities=(0x40000000, 0x40000000)] %is2
     > ^bb2 %26
     > ^bb5 %26
   ^bb2(%27:state):
-    %i:llvm<ptr> = g.ptr_add %arg1, %23
+    %i:llvm<ptr> = g.ptr_add %arg1, %4
     %i3:llvm<ptr>, %28:state = g.load [align=8] %i, %27
     %i4:llvm<i32>, %29:state = g.call [argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false), Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr)">, tail_kind=$g.tail_call.tail] %atoi, %i3, %28
     g.br
@@ -66,28 +66,28 @@ func @main {
     > ^bb57 %31
   ^bb7(%32:state, %i8:llvm<i32>):
     %i9:llvm<i64> = g.sext %i8
-    %i10:llvm<i64> = g.shl [flags=("nsw")] %i9, %22
+    %i10:llvm<i64> = g.shl [flags=("nsw")] %i9, %5
     %i11:llvm<ptr>, %33:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i64)">, tail_kind=$g.tail_call.tail] %malloc, %i10, %32
-    %34:state = g.store [align=4] %21, %i11, %33
-    %i12:llvm<i32> = g.add [flags=("nsw")] %i8, %20
+    %34:state = g.store [align=4] %6, %i11, %33
+    %i12:llvm<i32> = g.add [flags=("nsw")] %i8, %18
     g.br
-    > ^bb13 %34, %4, %3
+    > ^bb13 %34, %7, %8
   ^bb13(%35:state, %i14:llvm<i32>, %i15:llvm<i32>):
     %i16:llvm<i64> = g.zext %i14
-    %gep.prep.1:llvm<i64> = g.mul [flags=("nsw")] %i16, %19
+    %gep.prep.1:llvm<i64> = g.mul [flags=("nsw")] %i16, %9
     %i17:llvm<ptr> = g.ptr_add %i11, %gep.prep.1
     %i18:llvm<i32>, %36:state = g.load [align=4] %i17, %35
-    %i19:llvm<i32> = g.add [flags=("nsw")] %i18, %18
+    %i19:llvm<i32> = g.add [flags=("nsw")] %i18, %10
     %i20:llvm<i1> = g.icmp [pred=$g.slt] %i19, %i8
+    %lsr.add:llvm<i32> = g.add %i14, %11
     %lsr.cast:llvm<i64> = g.zext %i14
-    %lsr.shl:llvm<i64> = g.shl %lsr.cast, %17
-    %lsr.add:llvm<i32> = g.add %i14, %16
+    %lsr.shl:llvm<i64> = g.shl %lsr.cast, %13
     g.br [probabilities=(0x40000000, 0x40000000)] %i20
     > ^bb21 %36, %i19
     > ^bb48 %36, %i19
   ^bb21(%37:state, %i22:llvm<i32>):
     g.br
-    > ^bb23 %37, %lsr.add, %2
+    > ^bb23 %37, %lsr.add, %12
   ^bb23(%38:state, %lsr.iv1:llvm<i32>, %lsr.iv:llvm<i64>):
     %i26:llvm<i1> = g.icmp [pred=$g.eq] %lsr.shl, %lsr.iv
     g.br [probabilities=(0x04000000, 0x7c000000)] %i26
@@ -102,15 +102,15 @@ func @main {
     > ^bb31 %40
   ^bb31(%41:state):
     %i32:llvm<i32> = g.sub [flags=("nsw")] %i22, %i29
-    %i33:llvm<i32>, %42:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.abs.i32", function_type=llvm<"i32 (i32, i1)">, tail_kind=$g.tail_call.tail] %i32, %15, %41
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %14
-    %lsr.iv.next1:llvm<i32> = g.add %lsr.iv1, %13
+    %i33:llvm<i32>, %42:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.abs.i32", function_type=llvm<"i32 (i32, i1)">, tail_kind=$g.tail_call.tail] %i32, %14, %41
+    %lsr.iv.next1:llvm<i32> = g.add %lsr.iv1, %15
     %i35:llvm<i1> = g.icmp [pred=$g.eq] %i33, %lsr.iv.next1
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %16
     g.br [probabilities=(0x04000000, 0x7c000000)] %i35
     > ^bb37 %42
     > ^bb23 %42, %lsr.iv.next1, %lsr.iv.next
   ^bb37(%43:state):
-    %i38:llvm<i32> = g.add %i22, %12
+    %i38:llvm<i32> = g.add %i22, %17
     %i39:llvm<i1> = g.icmp [pred=$g.eq] %i38, %i8
     g.br [probabilities=(0x04000000, 0x7c000000)] %i39
     > ^bb48 %43, %i8
@@ -122,24 +122,24 @@ func @main {
     > ^bb42 %45
     > ^bb44 %45
   ^bb42(%46:state):
-    %i43:llvm<i32> = g.add [flags=("nsw")] %i15, %11
+    %i43:llvm<i32> = g.add [flags=("nsw")] %i15, %19
     g.br
     > ^bb51 %46, %i43, %i12
   ^bb44(%47:state):
-    %i45:llvm<i32> = g.add [flags=("nsw")] %i14, %10
+    %i45:llvm<i32> = g.add [flags=("nsw")] %i14, %21
     %i46:llvm<i64> = g.sext %i45
-    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %i46, %9
+    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %i46, %22
     %i47:llvm<ptr> = g.ptr_add %i11, %gep.prep.5
-    %48:state = g.store [align=4] %8, %i47, %47
+    %48:state = g.store [align=4] %20, %i47, %47
     g.br
     > ^bb51 %48, %i15, %i45
   ^bb48(%49:state, %i49:llvm<i32>):
     %50:state = g.store [align=4] %i49, %i17, %49
-    %i50:llvm<i32> = g.add [flags=("nsw")] %i14, %7
+    %i50:llvm<i32> = g.add [flags=("nsw")] %i14, %23
     g.br
     > ^bb51 %50, %i15, %i50
   ^bb51(%51:state, %i52:llvm<i32>, %i53:llvm<i32>):
-    %i54:llvm<i1> = g.icmp [pred=$g.sgt] %i53, %6
+    %i54:llvm<i1> = g.icmp [pred=$g.sgt] %i53, %24
     g.br [probabilities=(0x7c000000, 0x04000000)] %i54
     > ^bb13 %51, %i53, %i52
     > ^bb55 %51
@@ -150,6 +150,6 @@ func @main {
     > ^bb57 %54
   ^bb57(%55:state):
     g.return
-    > ^exit %55, %1
+    > ^exit %55, %25
   ^exit(%56:state, %57:llvm<i32>):
 }

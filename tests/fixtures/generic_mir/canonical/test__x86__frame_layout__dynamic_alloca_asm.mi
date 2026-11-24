@@ -11,9 +11,9 @@ declare void @later_use(i64, i64, i1)
 g = import generic
 func @vla {
   ^entry(%0:state, %n:llvm<i32>):
-    %use:llvm<ptr> = g.global [@use]
     %z:llvm<i64> = g.zext %n
     %a:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<double>] %z, %0
+    %use:llvm<ptr> = g.global [@use]
     %2:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %1
     g.return
     > ^exit %2
@@ -21,8 +21,8 @@ func @vla {
 }
 func @branches {
   ^entry(%0:state, %c:llvm<i1>, %n:llvm<i64>):
-    %use:llvm<ptr> = g.global [@use]
     %1:llvm<i32> = g.iconst [1]
+    %use:llvm<ptr> = g.global [@use]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^big %0
     > ^small %0
@@ -42,9 +42,9 @@ func @branches {
 }
 func @two {
   ^entry(%0:state, %n:llvm<i64>):
-    %use2:llvm<ptr> = g.global [@use2]
     %a:llvm<ptr>, %1:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %0
     %b:llvm<ptr>, %2:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %1
+    %use2:llvm<ptr> = g.global [@use2]
     %3:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use2, %a, %b, %2
     g.return
     > ^exit %3
@@ -52,9 +52,9 @@ func @two {
 }
 func @later_use {
   ^entry(%0:state, %n:llvm<i64>, %m:llvm<i64>, %c:llvm<i1>):
-    %use:llvm<ptr> = g.global [@use]
     %a:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<double>] %n, %0
     %b:llvm<ptr>, %2:state = g.alloca [align=16, allocated_type=llvm<double>] %m, %1
+    %use:llvm<ptr> = g.global [@use]
     %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %b, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^then %3

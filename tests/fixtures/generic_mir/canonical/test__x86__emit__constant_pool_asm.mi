@@ -8,29 +8,29 @@ declare float @scale(float)
 g = import generic
 func @series {
   ^entry(%0:state, %n:llvm<i64>):
-    %1:llvm<double> = g.fconst [0x0p+0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<double> = g.fconst [0x1.e848p+19]
-    %4:llvm<i64> = g.iconst [1]
-    %5:llvm<double> = g.fconst [0x1.8p+1]
-    %6:llvm<double> = g.fconst [0x1.4p+0]
-    %7:llvm<double> = g.fconst [0x1p-1]
-    %8:llvm<i64> = g.iconst [-1]
     %clobber:llvm<ptr> = g.global [@clobber]
-    %9:state = g.call [function_type=llvm<"void ()">] %clobber, %0
-    %lsr.add:llvm<i64> = g.add %n, %8
+    %1:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [-1]
+    %lsr.add:llvm<i64> = g.add %n, %4
+    %5:llvm<double> = g.fconst [0x1p-1]
+    %6:llvm<double> = g.fconst [0x1.4p+0]
+    %7:llvm<double> = g.fconst [0x1.8p+1]
+    %8:llvm<double> = g.fconst [0x1.e848p+19]
+    %9:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %9, %2, %1
+    > ^loop %1, %2, %3
   ^loop(%10:state, %i:llvm<i64>, %acc:llvm<double>):
-    %scaled:llvm<double> = g.fmul %acc, %7
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %lsr.add, %i
+    %scaled:llvm<double> = g.fmul %acc, %5
     %shifted:llvm<double> = g.fadd %scaled, %6
     %f:llvm<double> = g.sitofp %i
-    %term:llvm<double> = g.fdiv %f, %5
+    %term:llvm<double> = g.fdiv %f, %7
     %acc.next:llvm<double> = g.fadd %shifted, %term
-    %i.next:llvm<i64> = g.add %i, %4
-    %more:llvm<i1> = g.icmp [pred=$g.ne] %lsr.add, %i
-    %small:llvm<i1> = g.fcmp [pred=$g.olt] %acc.next, %3
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %acc.next, %8
     %continue:llvm<i1> = g.and %more, %small
+    %i.next:llvm<i64> = g.add %i, %9
     g.br [probabilities=(0x7c000000, 0x04000000)] %continue
     > ^loop %10, %i.next, %acc.next
     > ^exit %10
@@ -41,10 +41,10 @@ func @series {
 }
 func @scale {
   ^entry(%0:state, %x:llvm<float>):
-    %1:llvm<float> = g.fconst [0x1.8p+1]
-    %2:llvm<float> = g.fconst [0x1p-1]
-    %r:llvm<float> = g.fmul %x, %2
-    %s:llvm<float> = g.fadd %r, %1
+    %1:llvm<float> = g.fconst [0x1p-1]
+    %r:llvm<float> = g.fmul %x, %1
+    %2:llvm<float> = g.fconst [0x1.8p+1]
+    %s:llvm<float> = g.fadd %r, %2
     g.return
     > ^exit %0, %s
   ^exit(%3:state, %4:llvm<float>):

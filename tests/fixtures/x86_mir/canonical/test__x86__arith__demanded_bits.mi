@@ -4,9 +4,9 @@ g = import generic
 x = import x86
 func @crc_index {
   ^entry(%0:state, %crc:i64[x.rdi], %c:i32[x.rsi]):
-    %1:i64 = g.iconst [255]
     %z:i64 = g.zext %c
     %x:i64 = g.xor %crc, %z
+    %1:i64 = g.iconst [255]
     %i:i64 = g.and %x, %1
     g.return
     > ^exit %0, %i
@@ -24,10 +24,10 @@ func @truncated {
 }
 func @narrow_sum {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi], %x:i64[x.rdx]):
-    %1:i64 = g.iconst [255]
     %s:i32<i8> = g.add [bits=32] %a, %b
     %z:i64 = g.zext %s
     %o:i64 = g.or %z, %x
+    %1:i64 = g.iconst [255]
     %r:i64 = g.and %o, %1
     g.return
     > ^exit %0, %r
@@ -35,8 +35,8 @@ func @narrow_sum {
 }
 func @shifted {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i64 = g.iconst [40]
     %z:i64 = g.zext %a
+    %1:i64 = g.iconst [40]
     %r:i64 = g.shl %z, %1
     g.return
     > ^exit %0, %r
@@ -44,9 +44,9 @@ func @shifted {
 }
 func @sign_masked {
   ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [65535]
     %s:i64 = g.sext %a
     %x:i64 = g.add %s, %b
+    %1:i64 = g.iconst [65535]
     %r:i64 = g.and %x, %1
     g.return
     > ^exit %0, %r
@@ -54,9 +54,9 @@ func @sign_masked {
 }
 func @wide_mask {
   ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [8589934591]
     %z:i64 = g.zext %a
     %x:i64 = g.xor %z, %b
+    %1:i64 = g.iconst [8589934591]
     %r:i64 = g.and %x, %1
     g.return
     > ^exit %0, %r
@@ -64,20 +64,20 @@ func @wide_mask {
 }
 func @shifted_right {
   ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [255]
-    %2:i64 = g.iconst [4]
     %z:i64 = g.zext %a
     %x:i64 = g.xor %z, %b
-    %s:i64 = g.lshr %x, %2
-    %r:i64 = g.and %s, %1
+    %1:i64 = g.iconst [4]
+    %s:i64 = g.lshr %x, %1
+    %2:i64 = g.iconst [255]
+    %r:i64 = g.and %s, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:i64[x.rax]):
 }
 func @shifted_too_little {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i64 = g.iconst [31]
     %z:i64 = g.zext %a
+    %1:i64 = g.iconst [31]
     %s:i64 = g.shl %z, %1
     g.return
     > ^exit %0, %s

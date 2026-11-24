@@ -75,9 +75,9 @@ func @not_carry {
 func @carry_constant {
   ^entry(%0:state, %a:llvm<i32>):
     %1:llvm<i32> = g.iconst [5]
+    %s:llvm<i32> = g.add %a, %1
     %2:llvm<i32> = g.iconst [5]
-    %s:llvm<i32> = g.add %a, %2
-    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %1
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %2
     %r:llvm<i32> = g.zext %c
     g.return
     > ^exit %0, %r
@@ -85,11 +85,11 @@ func @carry_constant {
 }
 func @carry_select {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [4294967296]
     %s:llvm<i64> = g.add %a, %b
     %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %b
-    %h:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [4294967296]
+    %2:llvm<i64> = g.iconst [0]
+    %h:llvm<i64> = g.select %c, %1, %2
     %r:llvm<i64> = g.add %s, %h
     g.return
     > ^exit %0, %r
@@ -97,30 +97,30 @@ func @carry_select {
 }
 func @add_pair {
   ^entry(%0:state, %out:llvm<ptr>, %a0:llvm<i64>, %a1:llvm<i64>, %b0:llvm<i64>, %b1:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
     %lo:llvm<i64> = g.add %a0, %b0
+    %1:state = g.store %lo, %out, %0
+    %t:llvm<i64> = g.add %a1, %b1
     %c:llvm<i1> = g.icmp [pred=$g.ult] %lo, %b0
     %k:llvm<i64> = g.zext %c
-    %t:llvm<i64> = g.add %a1, %b1
     %hi:llvm<i64> = g.add %t, %k
-    %2:state = g.store %lo, %out, %0
-    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
-    %3:state = g.store %hi, %q, %2
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %2
+    %3:state = g.store %hi, %q, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @sub_pair {
   ^entry(%0:state, %out:llvm<ptr>, %a0:llvm<i64>, %a1:llvm<i64>, %b0:llvm<i64>, %b1:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
     %lo:llvm<i64> = g.sub %a0, %b0
+    %1:state = g.store %lo, %out, %0
+    %t:llvm<i64> = g.sub %a1, %b1
     %c:llvm<i1> = g.icmp [pred=$g.ult] %a0, %b0
     %k:llvm<i64> = g.zext %c
-    %t:llvm<i64> = g.sub %a1, %b1
     %hi:llvm<i64> = g.sub %t, %k
-    %2:state = g.store %lo, %out, %0
-    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
-    %3:state = g.store %hi, %q, %2
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %2
+    %3:state = g.store %hi, %q, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -136,70 +136,70 @@ func @low_half {
 func @mul_add_words {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>, %w:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
     %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
     %5:llvm<i64> = g.iconst [3]
     %6:llvm<i64> = g.iconst [3]
-    %7:llvm<i64> = g.iconst [32]
-    %8:llvm<i64> = g.iconst [32]
-    %9:llvm<i64> = g.iconst [0]
-    %10:llvm<i64> = g.iconst [4294967296]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [1]
+    %9:llvm<i64> = g.iconst [4294967295]
+    %10:llvm<i64> = g.iconst [32]
+    %wh:llvm<i64> = g.lshr %w, %10
     %11:llvm<i64> = g.iconst [32]
     %12:llvm<i64> = g.iconst [4294967295]
-    %13:llvm<i64> = g.iconst [3]
-    %14:llvm<i64> = g.iconst [0]
-    %15:llvm<i64> = g.iconst [32]
-    %16:llvm<i64> = g.iconst [4294967295]
-    %wl:llvm<i64> = g.and %w, %16
-    %wh:llvm<i64> = g.lshr %w, %15
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %14
+    %wl:llvm<i64> = g.and %w, %12
+    %13:llvm<i64> = g.iconst [32]
+    %14:llvm<i64> = g.iconst [4294967296]
+    %15:llvm<i64> = g.iconst [0]
+    %16:llvm<i64> = g.iconst [32]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
-    > ^done %0, %3
+    > ^done %0, %2
     > ^loop.preheader %0
   ^loop.preheader(%17:state):
     g.br
-    > ^loop %17, %2, %1
+    > ^loop %17, %3, %4
   ^loop(%18:state, %i:llvm<i64>, %carry:llvm<i64>):
-    %lsr.shl2:llvm<i64> = g.shl %i, %13
+    %lsr.shl2:llvm<i64> = g.shl %i, %5
     %scevgep2:llvm<ptr> = g.ptr_add %a, %lsr.shl2
     %x:llvm<i64>, %19:state = g.load %scevgep2, %18
-    %xl:llvm<i64> = g.and %x, %12
-    %xh:llvm<i64> = g.lshr %x, %11
-    %m1:llvm<i64> = g.mul [flags=("nuw")] %xl, %wh
-    %m2:llvm<i64> = g.mul [flags=("nuw")] %xh, %wl
-    %hh:llvm<i64> = g.mul [flags=("nuw")] %xh, %wh
-    %mid:llvm<i64> = g.add %m1, %m2
-    %mc:llvm<i1> = g.icmp [pred=$g.ult] %mid, %m2
-    %mcarry:llvm<i64> = g.select %mc, %10, %9
-    %midh:llvm<i64> = g.lshr %mid, %8
-    %midl:llvm<i64> = g.shl %mid, %7
-    %lo:llvm<i64> = g.mul %x, %w
-    %lc:llvm<i1> = g.icmp [pred=$g.ult] %lo, %midl
-    %lcz:llvm<i64> = g.zext %lc
-    %s1:llvm<i64> = g.add %lo, %carry
-    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %carry
-    %c1z:llvm<i64> = g.zext %c1
     %lsr.shl1:llvm<i64> = g.shl %i, %6
     %scevgep1:llvm<ptr> = g.ptr_add %r, %lsr.shl1
     %y:llvm<i64>, %20:state = g.load %scevgep1, %18
+    %21:state = g.state_join %19:state, %20:state
+    %lo:llvm<i64> = g.mul %x, %w
+    %s1:llvm<i64> = g.add %lo, %carry
     %s2:llvm<i64> = g.add %s1, %y
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
+    %22:state = g.store %s2, %scevgep, %21
+    %i1:llvm<i64> = g.add %i, %8
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
+    %xl:llvm<i64> = g.and %x, %9
+    %m1:llvm<i64> = g.mul [flags=("nuw")] %xl, %wh
+    %xh:llvm<i64> = g.lshr %x, %11
+    %m2:llvm<i64> = g.mul [flags=("nuw")] %xh, %wl
+    %mid:llvm<i64> = g.add %m1, %m2
+    %midh:llvm<i64> = g.lshr %mid, %13
+    %hh:llvm<i64> = g.mul [flags=("nuw")] %xh, %wh
+    %h1:llvm<i64> = g.add [flags=("nuw")] %midh, %hh
+    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %carry
+    %c1z:llvm<i64> = g.zext %c1
+    %h2:llvm<i64> = g.add [flags=("nuw")] %h1, %c1z
+    %mc:llvm<i1> = g.icmp [pred=$g.ult] %mid, %m2
+    %mcarry:llvm<i64> = g.select %mc, %14, %15
+    %h3:llvm<i64> = g.add %h2, %mcarry
     %c2:llvm<i1> = g.icmp [pred=$g.ult] %s2, %y
     %c2z:llvm<i64> = g.zext %c2
-    %h1:llvm<i64> = g.add [flags=("nuw")] %midh, %hh
-    %h2:llvm<i64> = g.add [flags=("nuw")] %h1, %c1z
-    %h3:llvm<i64> = g.add %h2, %mcarry
     %h4:llvm<i64> = g.add %h3, %c2z
+    %midl:llvm<i64> = g.shl %mid, %16
+    %lc:llvm<i1> = g.icmp [pred=$g.ult] %lo, %midl
+    %lcz:llvm<i64> = g.zext %lc
     %next:llvm<i64> = g.add %h4, %lcz
-    %lsr.shl:llvm<i64> = g.shl %i, %5
-    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
-    %21:state = g.store %s2, %scevgep, %22
-    %i1:llvm<i64> = g.add %i, %4
-    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
-    %22:state = g.state_join %19:state, %20:state
     g.br [probabilities=(0x04000000, 0x7c000000)] %end
-    > ^loop.loopexit %21
-    > ^loop %21, %i1, %next
+    > ^loop.loopexit %22
+    > ^loop %22, %i1, %next
   ^loop.loopexit(%23:state):
     g.br
     > ^done %23, %next
@@ -210,78 +210,78 @@ func @mul_add_words {
 }
 func @zext_product {
   ^entry(%0:state, %low:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i128> = g.iconst [64]
     %x:llvm<i128> = g.zext %a
     %y:llvm<i128> = g.zext %b
     %p:llvm<i128> = g.mul %x, %y
     %l:llvm<i64> = g.trunc %p
-    %2:state = g.store %l, %low, %0
-    %s:llvm<i128> = g.lshr %p, %1
+    %1:state = g.store %l, %low, %0
+    %2:llvm<i128> = g.iconst [64]
+    %s:llvm<i128> = g.lshr %p, %2
     %h:llvm<i64> = g.trunc %s
     g.return
-    > ^exit %2, %h
+    > ^exit %1, %h
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @add_words {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %c0:llvm<i64>):
-    %1:llvm<i64> = g.iconst [8]
-    %2:llvm<i64> = g.iconst [8]
-    %3:llvm<i64> = g.iconst [8]
-    %a0:llvm<i64>, %4:state = g.load %a, %0
+    %a0:llvm<i64>, %1:state = g.load %a, %0
+    %b0:llvm<i64>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %s0:llvm<i64> = g.add %a0, %c0
-    %k0:llvm<i1> = g.icmp [pred=$g.ult] %s0, %c0
-    %z0:llvm<i64> = g.zext %k0
-    %b0:llvm<i64>, %5:state = g.load %b, %0
     %t0:llvm<i64> = g.add %s0, %b0
+    %4:state = g.store %t0, %r, %3
+    %5:llvm<i64> = g.iconst [8]
+    %pa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %5
+    %a1:llvm<i64>, %6:state = g.load %pa, %4
+    %7:llvm<i64> = g.iconst [8]
+    %pb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %7
+    %b1:llvm<i64>, %8:state = g.load %pb, %4
+    %9:state = g.state_join %6:state, %8:state
     %j0:llvm<i1> = g.icmp [pred=$g.ult] %t0, %s0
     %y0:llvm<i64> = g.zext %j0
+    %k0:llvm<i1> = g.icmp [pred=$g.ult] %s0, %c0
+    %z0:llvm<i64> = g.zext %k0
     %c1:llvm<i64> = g.add [flags=("nuw", "nsw")] %y0, %z0
-    %6:state = g.store %t0, %r, %10
-    %pa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %3
-    %a1:llvm<i64>, %7:state = g.load %pa, %6
     %s1:llvm<i64> = g.add %c1, %a1
-    %k1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %c1
-    %z1:llvm<i64> = g.zext %k1
-    %pb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %2
-    %b1:llvm<i64>, %8:state = g.load %pb, %6
     %t1:llvm<i64> = g.add %s1, %b1
+    %10:llvm<i64> = g.iconst [8]
+    %pr:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %r, %10
+    %11:state = g.store %t1, %pr, %9
     %j1:llvm<i1> = g.icmp [pred=$g.ult] %t1, %s1
     %y1:llvm<i64> = g.zext %j1
+    %k1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %c1
+    %z1:llvm<i64> = g.zext %k1
     %c2:llvm<i64> = g.add [flags=("nuw", "nsw")] %y1, %z1
-    %pr:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %r, %1
-    %9:state = g.store %t1, %pr, %11
-    %10:state = g.state_join %4:state, %5:state
-    %11:state = g.state_join %7:state, %8:state
     g.return
-    > ^exit %9, %c2
+    > ^exit %11, %c2
   ^exit(%12:state, %13:llvm<i64>):
 }
 func @stored_carries {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [8]
+    %a0:llvm<i64>, %1:state = g.load %pa, %0
+    %b0:llvm<i64>, %2:state = g.load %pb, %0
     %3:llvm<i64> = g.iconst [8]
-    %4:llvm<i64> = g.iconst [8]
-    %a0:llvm<i64>, %5:state = g.load %pa, %0
-    %b0:llvm<i64>, %6:state = g.load %pb, %0
-    %qa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %4
-    %qb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %3
-    %a1:llvm<i64>, %7:state = g.load %qa, %0
-    %b1:llvm<i64>, %8:state = g.load %qb, %0
+    %qa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %3
+    %a1:llvm<i64>, %4:state = g.load %qa, %0
+    %5:llvm<i64> = g.iconst [8]
+    %qb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %5
+    %b1:llvm<i64>, %6:state = g.load %qb, %0
+    %7:state = g.state_join %1:state, %2:state, %4:state, %6:state
     %s0:llvm<i64> = g.add %a0, %b0
+    %8:state = g.store %s0, %out, %7
     %s1:llvm<i64> = g.add %a1, %b1
-    %9:state = g.store %s0, %out, %13
-    %qo:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %2
-    %10:state = g.store %s1, %qo, %9
+    %9:llvm<i64> = g.iconst [8]
+    %qo:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %9
+    %10:state = g.store %s1, %qo, %8
     %c0:llvm<i1> = g.icmp [pred=$g.ult] %s0, %a0
-    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %a1
     %z0:llvm<i8> = g.zext %c0
-    %z1:llvm<i8> = g.zext %c1
     %11:state = g.store %z0, %flags, %10
-    %qf:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %flags, %1
-    %12:state = g.store %z1, %qf, %11
-    %13:state = g.state_join %5:state, %6:state, %7:state, %8:state
+    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %a1
+    %z1:llvm<i8> = g.zext %c1
+    %12:llvm<i64> = g.iconst [1]
+    %qf:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %flags, %12
+    %13:state = g.store %z1, %qf, %11
     g.return
-    > ^exit %12
+    > ^exit %13
   ^exit(%14:state):
 }

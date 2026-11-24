@@ -35,8 +35,8 @@ func @load_le {
 }
 func @store_le_element {
   ^entry(%0:state, %i:llvm<i64>, %v:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
     %le_array:llvm<ptr> = g.thread_local [@le_array]
+    %1:llvm<i64> = g.iconst [0]
     %p:llvm<ptr> = g.gep [source_element_type=llvm<[8 x i64]>] %le_array, %1, %i
     %2:state = g.store %v, %p, %0
     g.return
@@ -83,16 +83,16 @@ func @address_extern_weak {
 func @sum_ie {
   ^entry(%0:state, %n:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [-1]
     %ie:llvm<ptr> = g.thread_local [@ie]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [0]
     g.br
     > ^loop %0, %n, %1
   ^loop(%4:state, %lsr.iv:llvm<i32>, %sum:llvm<i32>):
     %v:llvm<i32>, %5:state = g.load [volatile=true] %ie, %4
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
     %sum.1:llvm<i32> = g.add %sum, %v
-    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %5
     > ^loop %5, %lsr.iv.next, %sum.1
@@ -103,27 +103,27 @@ func @sum_ie {
 }
 func @load_others {
   ^entry(%0:state):
-    %own_section:llvm<ptr> = g.thread_local [@own_section]
-    %private:llvm<ptr> = g.thread_local [@private]
-    %weak:llvm<ptr> = g.thread_local [@weak]
-    %group:llvm<ptr> = g.thread_local [@group]
-    %common:llvm<ptr> = g.thread_local [@common]
     %constant:llvm<ptr> = g.thread_local [@constant]
     %a:llvm<i32>, %1:state = g.load %constant, %0
+    %common:llvm<ptr> = g.thread_local [@common]
     %b:llvm<i64>, %2:state = g.load %common, %0
+    %group:llvm<ptr> = g.thread_local [@group]
     %c:llvm<i32>, %3:state = g.load %group, %0
+    %weak:llvm<ptr> = g.thread_local [@weak]
     %d:llvm<i16>, %4:state = g.load %weak, %0
+    %private:llvm<ptr> = g.thread_local [@private]
     %e:llvm<i8>, %5:state = g.load %private, %0
+    %own_section:llvm<ptr> = g.thread_local [@own_section]
     %f:llvm<i32>, %6:state = g.load %own_section, %0
+    %7:state = g.state_join %1:state, %2:state, %3:state, %4:state, %5:state, %6:state
     %b.32:llvm<i32> = g.trunc %b
-    %d.32:llvm<i32> = g.sext %d
-    %e.32:llvm<i32> = g.sext %e
     %s.1:llvm<i32> = g.add %a, %b.32
     %s.2:llvm<i32> = g.add %s.1, %c
+    %d.32:llvm<i32> = g.sext %d
     %s.3:llvm<i32> = g.add %s.2, %d.32
+    %e.32:llvm<i32> = g.sext %e
     %s.4:llvm<i32> = g.add %s.3, %e.32
     %s.5:llvm<i32> = g.add %s.4, %f
-    %7:state = g.state_join %1:state, %2:state, %3:state, %4:state, %5:state, %6:state
     g.return
     > ^exit %7, %s.5
   ^exit(%8:state, %9:llvm<i32>):

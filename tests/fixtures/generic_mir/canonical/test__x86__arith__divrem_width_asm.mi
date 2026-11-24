@@ -41,10 +41,10 @@ func @wide_divisor {
 }
 func @masked_pair {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [255]
-    %2:llvm<i64> = g.iconst [4294967295]
-    %x:llvm<i64> = g.and %a, %2
-    %y:llvm<i64> = g.and %b, %1
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [255]
+    %y:llvm<i64> = g.and %b, %2
     %q:llvm<i64>, %3:state = g.udiv %x, %y, %0
     %r:llvm<i64>, %4:state = g.urem %x, %y, %3
     %5:state = g.store %r, %out, %4
@@ -54,18 +54,18 @@ func @masked_pair {
 }
 func @digit_loop {
   ^entry(%0:state, %value:llvm<i64>, %base:llvm<i8>, %out:llvm<ptr>):
+    %divisor:llvm<i64> = g.zext %base
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [1]
-    %divisor:llvm<i64> = g.zext %base
     g.br
     > ^loop %0, %value, %out
   ^loop(%3:state, %n:llvm<i64>, %p:llvm<ptr>):
     %r:llvm<i64>, %4:state = g.urem %n, %divisor, %3
     %digit:llvm<i8> = g.trunc %r
     %5:state = g.store %digit, %p, %4
-    %next:llvm<ptr> = g.ptr_add %p, %2
     %q:llvm<i64>, %6:state = g.udiv %n, %divisor, %5
     %last:llvm<i1> = g.icmp [pred=$g.eq] %q, %1
+    %next:llvm<ptr> = g.ptr_add %p, %2
     g.br [probabilities=(0x04000000, 0x7c000000)] %last
     > ^exit %6
     > ^loop %6, %q, %next

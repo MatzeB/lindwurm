@@ -9,19 +9,19 @@ g = import generic
 x = import x86
 func @indirect {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-    %12:state = g.frame_setup %0:state
-    %13:state, %14:x.vr128 = x.MOVUPSrm [0(#1)] %0:state, %3:x.gr64
-    %15:state = x.MOVUPSmr [stack] %13:state, %14:x.vr128, %12:state
+    %12:state, %13:x.vr128 = x.MOVUPSrm [0(#1)] %0:state, %3:x.gr64
+    %14:state = g.frame_setup %0:state
+    %15:state = x.MOVUPSmr [stack] %12:state, %13:x.vr128, %14:state
     %16:state, %17:x.vr128 = x.MOVUPSrm [16(#1)] %15:state, %3:x.gr64
-    %18:state = x.MOVUPSmr [stack +16] %16:state, %17:x.vr128, %12:state
+    %18:state = x.MOVUPSmr [stack +16] %16:state, %17:x.vr128, %14:state
     %19:state, %20:x.vr128 = x.MOVUPSrm [0(#1)] %18:state, %4:x.gr64
-    %21:state = x.MOVUPSmr [stack.0] %19:state, %20:x.vr128, %12:state
+    %21:state = x.MOVUPSmr [stack.0] %19:state, %20:x.vr128, %14:state
     %22:state, %23:x.vr128 = x.MOVUPSrm [16(#1)] %21:state, %4:x.gr64
-    %24:state = x.MOVUPSmr [stack.0 +16] %22:state, %23:x.vr128, %12:state
-    %25:state, %26:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %1:x.gr64, %2:x.rdi, %27:x.rsi, %12:state
-    %27:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %24:state = x.MOVUPSmr [stack.0 +16] %22:state, %23:x.vr128, %14:state
+    %25:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %26:state, %27:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %1:x.gr64, %2:x.rdi, %25:x.rsi, %14:state
     x.RET64
-    > ^exit %25, %26, %5, %6, %7, %8, %9, %10, %11
+    > ^exit %26, %27, %5, %6, %7, %8, %9, %10, %11
   ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
   frame {
     stack: size=32, align=8, outgoing=0

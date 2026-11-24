@@ -7,37 +7,37 @@ declare i64 @last_f64(ptr, i32, i64)
 g = import generic
 func @last_i32 {
   ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i32>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 4, i32 8>"]
-    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %values:llvm<<4 x i32>>, %1:state = g.load [align=1] %data, %0
+    %2:llvm<<4 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %head:llvm<<4 x i32>> = g.insert_element %2, %bits, %3
     %4:llvm<<4 x i32>> = g.poison
-    %5:llvm<i64> = g.iconst [0]
-    %6:llvm<<4 x i32>> = g.poison
-    %values:llvm<<4 x i32>>, %7:state = g.load [align=1] %data, %0
-    %head:llvm<<4 x i32>> = g.insert_element %6, %bits, %5
-    %keys:llvm<<4 x i32>> = g.shuffle_vector %head, %4, %3
-    %selected:llvm<<4 x i32>> = g.and %keys, %2
-    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %selected, %1
-    %r:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v4i32", function_type=llvm<"i32 (<4 x i32>, <4 x i1>, i32)">] %values, %mask, %fallback, %7
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %keys:llvm<<4 x i32>> = g.shuffle_vector %head, %4, %5
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 4, i32 8>"]
+    %selected:llvm<<4 x i32>> = g.and %keys, %6
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %selected, %7
+    %r:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v4i32", function_type=llvm<"i32 (<4 x i32>, <4 x i1>, i32)">] %values, %mask, %fallback, %1
     g.return
     > ^exit %8, %r
   ^exit(%9:state, %10:llvm<i32>):
 }
 func @last_f64 {
   ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i64>):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
-    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 4, i32 8, i32 16, i32 32, i32 64, i32 128>"]
-    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %values:llvm<<8 x double>>, %1:state = g.load [align=1] %data, %0
+    %2:llvm<<8 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %head:llvm<<8 x i32>> = g.insert_element %2, %bits, %3
     %4:llvm<<8 x i32>> = g.poison
-    %5:llvm<i64> = g.iconst [0]
-    %6:llvm<<8 x i32>> = g.poison
-    %values:llvm<<8 x double>>, %7:state = g.load [align=1] %data, %0
-    %head:llvm<<8 x i32>> = g.insert_element %6, %bits, %5
-    %keys:llvm<<8 x i32>> = g.shuffle_vector %head, %4, %3
-    %selected:llvm<<8 x i32>> = g.and %keys, %2
-    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %selected, %1
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %keys:llvm<<8 x i32>> = g.shuffle_vector %head, %4, %5
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 4, i32 8, i32 16, i32 32, i32 64, i32 128>"]
+    %selected:llvm<<8 x i32>> = g.and %keys, %6
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %selected, %7
     %fp:llvm<double> = g.bitcast %fallback
-    %r:llvm<double>, %8:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v8f64", function_type=llvm<"double (<8 x double>, <8 x i1>, double)">] %values, %mask, %fp, %7
+    %r:llvm<double>, %8:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v8f64", function_type=llvm<"double (<8 x double>, <8 x i1>, double)">] %values, %mask, %fp, %1
     %result:llvm<i64> = g.bitcast %r
     g.return
     > ^exit %8, %result

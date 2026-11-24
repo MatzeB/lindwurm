@@ -24,25 +24,25 @@ func @resolve {
 }
 func @shared {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %2:llvm<i32> = g.iconst [64]
-    %3:llvm<i32> = g.iconst [50]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i1> = g.icmp [pred=$g.ule] %x, %1
+    %3:llvm<i32> = g.iconst [3]
     %4:llvm<i32> = g.iconst [100]
-    %5:llvm<i32> = g.iconst [7]
-    %6:llvm<i32> = g.iconst [6]
-    %7:llvm<i32> = g.iconst [5]
-    %8:llvm<i32> = g.iconst [4]
-    %9:llvm<i32> = g.iconst [3]
-    %10:llvm<i32> = g.iconst [2]
-    %11:llvm<i32> = g.iconst [1]
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i32> = g.iconst [7]
-    %14:llvm<i1> = g.icmp [pred=$g.ule] %x, %13
-    g.br [probabilities=(0x71c71c72, 0x0e38e38e)] %14
+    %5:llvm<i32> = g.iconst [5]
+    %6:llvm<i32> = g.iconst [4]
+    %7:llvm<i32> = g.iconst [50]
+    %8:llvm<i32> = g.iconst [64]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [-1]
+    %11:llvm<i32> = g.iconst [7]
+    %12:llvm<i32> = g.iconst [6]
+    %13:llvm<i32> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [0]
+    g.br [probabilities=(0x71c71c72, 0x0e38e38e)] %2
     > ^switch11 %0
     > ^switch12 %0
   ^a(%15:state):
-    %ra:llvm<i32> = g.mul %x, %9
+    %ra:llvm<i32> = g.mul %x, %3
     g.return
     > ^exit %15, %ra
   ^b(%16:state):
@@ -50,7 +50,7 @@ func @shared {
     g.return
     > ^exit %16, %rb
   ^c(%17:state):
-    %rc:llvm<i32> = g.xor %x, %7
+    %rc:llvm<i32> = g.xor %x, %5
     g.return
     > ^exit %17, %rc
   ^d(%18:state):
@@ -58,24 +58,24 @@ func @shared {
     g.return
     > ^exit %18, %rd
   ^e(%19:state):
-    %re:llvm<i32> = g.shl %x, %8
+    %re:llvm<i32> = g.shl %x, %6
     g.return
     > ^exit %19, %re
   ^f(%20:state):
-    %rf:llvm<i32> = g.sub %3, %x
+    %rf:llvm<i32> = g.sub %7, %x
     g.return
     > ^exit %20, %rf
   ^g(%21:state):
-    %rg:llvm<i32> = g.or %x, %2
+    %rg:llvm<i32> = g.or %x, %8
     g.return
     > ^exit %21, %rg
   ^h(%22:state):
-    %rh:llvm<i32> = g.lshr %x, %11
+    %rh:llvm<i32> = g.lshr %x, %9
     g.return
     > ^exit %22, %rh
   ^other(%23:state):
     g.return
-    > ^exit %23, %1
+    > ^exit %23, %10
   ^switch11(%24:state):
     %25:llvm<i64> = g.zext %x
     g.jump_table [probabilities=(0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000)] %25

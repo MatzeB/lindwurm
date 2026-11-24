@@ -156,10 +156,10 @@ func @funnel2_variable_sse {
 func @rotl4_then_call {
   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
   ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i64>>):
-    %external:llvm<ptr> = g.global [@external]
     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 9, i64 9, i64 9, i64 9>"]
     %r:llvm<<4 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a, %a, %1, %0
     %3:state = g.store %r, %p, %2
+    %external:llvm<ptr> = g.global [@external]
     %4:state = g.call [function_type=llvm<"void ()">] %external, %3
     g.return
     > ^exit %4

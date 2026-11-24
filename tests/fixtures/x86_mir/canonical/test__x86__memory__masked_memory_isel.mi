@@ -7,7 +7,6 @@ g = import generic
 x = import x86
 func @load_positive_v4f64 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %keys:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.masked.load.v4f64.p0:i64<ptr> = g.global [@llvm.masked.load.v4f64.p0]
     %1:llvm<double>, %2:state = g.load [align=8] %keys, %0
     %3:i64 = g.iconst [8]
     %4:i64<ptr> = g.ptr_add %keys, %3
@@ -18,45 +17,46 @@ func @load_positive_v4f64 {
     %11:i64 = g.iconst [24]
     %12:i64<ptr> = g.ptr_add %keys, %11
     %13:llvm<double>, %14:state = g.load [align=8] %12, %0
-    %15:i32<i1> = g.fcmp [pred=$g.ogt] %1, %20
-    %16:i32<i1> = g.fcmp [pred=$g.ogt] %5, %20
-    %17:i32<i1> = g.fcmp [pred=$g.ogt] %9, %20
-    %18:i32<i1> = g.fcmp [pred=$g.ogt] %13, %20
-    %19:i32<i1> = g.freeze %15
-    %20:llvm<double> = g.fconst [0x0p+0]
-    %21:state = g.state_join %2:state, %6:state, %10:state, %14:state
-    g.br %19
-    > ^masked.lane0 %21
-    > ^masked.next0 %21, %20
+    %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+    %16:llvm<double> = g.fconst [0x0p+0]
+    %17:i32<i1> = g.fcmp [pred=$g.ogt] %1, %16
+    %18:i32<i1> = g.freeze %17
+    %19:i32<i1> = g.fcmp [pred=$g.ogt] %5, %16
+    %20:i32<i1> = g.fcmp [pred=$g.ogt] %9, %16
+    %21:i32<i1> = g.fcmp [pred=$g.ogt] %13, %16
+    %llvm.masked.load.v4f64.p0:i64<ptr> = g.global [@llvm.masked.load.v4f64.p0]
+    g.br %18
+    > ^masked.lane0 %15
+    > ^masked.next0 %15, %16
   ^masked.lane0(%22:state):
     %23:llvm<double>, %24:state = g.load [align=8] %p, %22
     g.br
     > ^masked.next0 %24, %23
   ^masked.next0(%25:state, %26:llvm<double>):
-    %27:i32<i1> = g.freeze %16
+    %27:i32<i1> = g.freeze %19
     g.br %27
     > ^masked.lane1 %25
-    > ^masked.next1 %25, %20
+    > ^masked.next1 %25, %16
   ^masked.lane1(%28:state):
     %29:i64<ptr> = g.ptr_add %p, %3
     %30:llvm<double>, %31:state = g.load [align=8] %29, %28
     g.br
     > ^masked.next1 %31, %30
   ^masked.next1(%32:state, %33:llvm<double>):
-    %34:i32<i1> = g.freeze %17
+    %34:i32<i1> = g.freeze %20
     g.br %34
     > ^masked.lane2 %32
-    > ^masked.next2 %32, %20
+    > ^masked.next2 %32, %16
   ^masked.lane2(%35:state):
     %36:i64<ptr> = g.ptr_add %p, %7
     %37:llvm<double>, %38:state = g.load [align=8] %36, %35
     g.br
     > ^masked.next2 %38, %37
   ^masked.next2(%39:state, %40:llvm<double>):
-    %41:i32<i1> = g.freeze %18
+    %41:i32<i1> = g.freeze %21
     g.br %41
     > ^masked.lane3 %39
-    > ^masked.end %39, %20
+    > ^masked.end %39, %16
   ^masked.lane3(%42:state):
     %43:i64<ptr> = g.ptr_add %p, %11
     %44:llvm<double>, %45:state = g.load [align=8] %43, %42
@@ -64,16 +64,16 @@ func @load_positive_v4f64 {
     > ^masked.end %45, %44
   ^masked.end(%46:state, %47:llvm<double>):
     %48:llvm<<2 x double>> = g.poison
-    %49:llvm<<2 x double>> = g.poison
-    %50:llvm<<2 x double>> = g.insert_element %48, %26, %52
-    %51:llvm<<2 x double>> = g.insert_element %50, %33, %54
-    %52:i32 = g.iconst [0]
-    %53:llvm<<2 x double>> = g.insert_element %49, %40, %52
-    %54:i32 = g.iconst [1]
-    %55:llvm<<2 x double>> = g.insert_element %53, %47, %54
-    %56:state = g.store [align=8] %51, %out, %46
+    %49:i32 = g.iconst [0]
+    %50:llvm<<2 x double>> = g.insert_element %48, %26, %49
+    %51:i32 = g.iconst [1]
+    %52:llvm<<2 x double>> = g.insert_element %50, %33, %51
+    %53:state = g.store [align=8] %52, %out, %46
+    %54:llvm<<2 x double>> = g.poison
+    %55:llvm<<2 x double>> = g.insert_element %54, %40, %49
+    %56:llvm<<2 x double>> = g.insert_element %55, %47, %51
     %57:i64<ptr> = g.ptr_add %out, %7
-    %58:state = g.store [align=8] %55, %57, %56
+    %58:state = g.store [align=8] %56, %57, %53
     g.return
     > ^exit %58
   ^exit(%59:state):

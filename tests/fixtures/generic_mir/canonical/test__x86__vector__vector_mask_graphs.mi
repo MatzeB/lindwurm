@@ -6,18 +6,18 @@ declare i32 @two_groups(ptr, ptr)
 g = import generic
 func @two_groups {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [0]
-    %a:llvm<<2 x double>>, %2:state = g.load [align=16] %p, %0
-    %b:llvm<<2 x double>>, %3:state = g.load [align=16] %q, %0
+    %a:llvm<<2 x double>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<2 x double>>, %2:state = g.load [align=16] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %d:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
+    %4:llvm<i64> = g.iconst [0]
+    %e:llvm<i1> = g.extract_element %d, %4
+    %z:llvm<i32> = g.zext %e
     %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %a, %b
     %m:llvm<i2> = g.bitcast %c
-    %d:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
-    %e:llvm<i1> = g.extract_element %d, %1
-    %z:llvm<i32> = g.zext %e
     %w:llvm<i32> = g.zext %m
     %r:llvm<i32> = g.add %z, %w
-    %4:state = g.state_join %2:state, %3:state
     g.return
-    > ^exit %4, %r
+    > ^exit %3, %r
   ^exit(%5:state, %6:llvm<i32>):
 }

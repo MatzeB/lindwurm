@@ -7,25 +7,25 @@ g = import generic
 func @list_sum {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-    %1:llvm<float> = g.fconst [0x0p+0]
-    %2:llvm<i64> = g.iconst [8]
-    %3:llvm<ptr> = g.constant [constant="ptr null"]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %1
+    %2:llvm<float> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [8]
     g.br %empty
-    > ^exit %0, %1
+    > ^exit %0, %2
     > ^loop.preheader %0
   ^loop.preheader(%4:state):
     g.br
-    > ^loop %4, %start, %1
+    > ^loop %4, %start, %2
   ^loop(%5:state, %p:llvm<ptr>, %sum:llvm<float>):
-    %field:llvm<ptr> = g.ptr_add %p, %2
+    %field:llvm<ptr> = g.ptr_add %p, %3
     %value:llvm<i64>, %6:state = g.load %field, %5
+    %next:llvm<ptr>, %7:state = g.load %p, %5
+    %8:state = g.state_join %6:state, %7:state
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %1
     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
     %added:llvm<float> = g.fadd %sum, %weight
     %chosen:llvm<float> = g.select %matches, %added, %sum
-    %next:llvm<ptr>, %7:state = g.load %p, %5
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
-    %8:state = g.state_join %6:state, %7:state
     g.br %done
     > ^loop.loopexit %8
     > ^loop %8, %next, %chosen

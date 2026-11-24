@@ -13,10 +13,10 @@ declare void @field_store(ptr, i1, i64)
 g = import generic
 func @field_phi {
   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
-    %1:llvm<i64> = g.iconst [72]
-    %2:llvm<i64> = g.iconst [48]
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %1:llvm<i64> = g.iconst [48]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %2:llvm<i64> = g.iconst [72]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0
@@ -34,10 +34,10 @@ func @field_phi {
 }
 func @nested_field_phi {
   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
-    %1:llvm<i64> = g.iconst [8]
-    %2:llvm<i64> = g.iconst [-8]
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %1:llvm<i64> = g.iconst [-8]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %2:llvm<i64> = g.iconst [8]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0
@@ -48,7 +48,7 @@ func @nested_field_phi {
     g.br
     > ^join %4, %b
   ^join(%5:state, %p:llvm<ptr>):
-    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
     %v:llvm<i64>, %6:state = g.load [align=1] %q, %5
     g.return
     > ^exit %6, %v
@@ -56,19 +56,19 @@ func @nested_field_phi {
 }
 func @loop_fields {
   ^entry(%0:state, %base:llvm<ptr>, %count:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [72]
-    %4:llvm<i64> = g.iconst [48]
-    %a:llvm<ptr> = g.ptr_add %base, %4
-    %b:llvm<ptr> = g.ptr_add %base, %3
+    %1:llvm<i64> = g.iconst [48]
+    %a:llvm<ptr> = g.ptr_add %base, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [72]
+    %b:llvm<ptr> = g.ptr_add %base, %4
     g.br
-    > ^loop %0, %a, %1, %1
+    > ^loop %0, %a, %2, %2
   ^loop(%5:state, %p:llvm<ptr>, %i:llvm<i64>, %sum:llvm<i64>):
     %v:llvm<i64>, %6:state = g.load [align=1] %p, %5
-    %total:llvm<i64> = g.add %sum, %v
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %3
     %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    %total:llvm<i64> = g.add %sum, %v
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %6, %b, %next, %total
     > ^exit %6
@@ -79,10 +79,10 @@ func @loop_fields {
 }
 func @escaped_field_phi {
   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
-    %1:llvm<i64> = g.iconst [72]
-    %2:llvm<i64> = g.iconst [48]
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %1:llvm<i64> = g.iconst [48]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %2:llvm<i64> = g.iconst [72]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0
@@ -99,10 +99,10 @@ func @escaped_field_phi {
 }
 func @different_bases {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %choose:llvm<i1>):
-    %1:llvm<i64> = g.iconst [72]
-    %2:llvm<i64> = g.iconst [48]
-    %ap:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %2
-    %bp:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %1
+    %1:llvm<i64> = g.iconst [48]
+    %ap:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %2:llvm<i64> = g.iconst [72]
+    %bp:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0
@@ -120,11 +120,11 @@ func @different_bases {
 }
 func @indexed_fields {
   ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %choose:llvm<i1>):
-    %1:llvm<i64> = g.iconst [72]
-    %2:llvm<i64> = g.iconst [48]
     %start:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %base, %index
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %start, %2
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %start, %1
+    %1:llvm<i64> = g.iconst [48]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %start, %1
+    %2:llvm<i64> = g.iconst [72]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %start, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0
@@ -143,17 +143,17 @@ func @indexed_fields {
 func @pointer_walk {
   ^entry(%0:state, %base:llvm<ptr>, %count:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
     g.br
     > ^loop %0, %1, %1
   ^loop(%4:state, %i:llvm<i64>, %sum:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %2
     %scevgep:llvm<ptr> = g.ptr_add %base, %lsr.shl
     %v:llvm<i64>, %5:state = g.load [align=1] %scevgep, %4
-    %total:llvm<i64> = g.add %sum, %v
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %3
     %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    %total:llvm<i64> = g.add %sum, %v
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %5, %next, %total
     > ^exit %5
@@ -164,10 +164,10 @@ func @pointer_walk {
 }
 func @field_store {
   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>, %value:llvm<i64>):
-    %1:llvm<i64> = g.iconst [72]
-    %2:llvm<i64> = g.iconst [48]
-    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %1:llvm<i64> = g.iconst [48]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %1
+    %2:llvm<i64> = g.iconst [72]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %0
     > ^right %0

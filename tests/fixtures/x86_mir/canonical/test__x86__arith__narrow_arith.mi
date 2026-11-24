@@ -20,8 +20,8 @@ func @add_sext {
 }
 func @add_is_zero {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi]):
-    %1:i32<i8> = g.iconst [0]
     %s:i32<i8> = g.add [bits=32] %a, %b
+    %1:i32<i8> = g.iconst [0]
     %c:i32<i1> = g.icmp [pred=$g.eq] %s, %1
     %r:i32 = g.zext %c
     g.return
@@ -30,8 +30,8 @@ func @add_is_zero {
 }
 func @sub_slt {
   ^entry(%0:state, %a:i32<i16>[x.rdi], %b:i32<i16>[x.rsi]):
-    %1:i32<i16> = g.iconst [0]
     %d:i32<i16> = g.sub [bits=32] %a, %b
+    %1:i32<i16> = g.iconst [0]
     %c:i32<i1> = g.icmp [pred=$g.slt] %d, %1
     %r:i32 = g.zext %c
     g.return
@@ -49,11 +49,11 @@ func @sub_immediate {
 }
 func @bitwise {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi]):
-    %1:i32<i8> = g.iconst [-16]
-    %2:i32<i8> = g.iconst [3]
     %x:i32<i8> = g.xor [bits=32] %a, %b
-    %o:i32<i8> = g.or [bits=32] %x, %2
-    %n:i32<i8> = g.and [bits=32] %o, %1
+    %1:i32<i8> = g.iconst [3]
+    %o:i32<i8> = g.or [bits=32] %x, %1
+    %2:i32<i8> = g.iconst [-16]
+    %n:i32<i8> = g.and [bits=32] %o, %2
     %z:i32 = g.zext %n
     g.return
     > ^exit %0, %z
@@ -61,10 +61,10 @@ func @bitwise {
 }
 func @add_udiv {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi]):
-    %1:i32<i8> = g.iconst [7]
-    %2:state = g.arbitrary [state]
+    %1:state = g.arbitrary [state]
     %s:i32<i8> = g.add [bits=32] %a, %b
-    %q:i32<i8> = g.udiv %s, %1, %2
+    %2:i32<i8> = g.iconst [7]
+    %q:i32<i8> = g.udiv %s, %2, %1
     %z:i32 = g.zext %q
     g.return
     > ^exit %0, %z
@@ -72,8 +72,8 @@ func @add_udiv {
 }
 func @add_lshr {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi]):
-    %1:i32<i8> = g.iconst [3]
     %s:i32<i8> = g.add [bits=32] %a, %b
+    %1:i32<i8> = g.iconst [3]
     %q:i32<i8> = g.lshr %s, %1
     %z:i32 = g.zext %q
     g.return
@@ -99,10 +99,10 @@ func @add_return {
 }
 func @not_i1 {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32<i1> = g.iconst [1]
-    %2:i32 = g.iconst [5]
-    %c:i32<i1> = g.icmp [pred=$g.sgt] %a, %2
-    %n:i32<i1> = g.xor [bits=32] %c, %1
+    %1:i32 = g.iconst [5]
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %a, %1
+    %2:i32<i1> = g.iconst [1]
+    %n:i32<i1> = g.xor [bits=32] %c, %2
     %r:i32 = g.zext %n
     g.return
     > ^exit %0, %r

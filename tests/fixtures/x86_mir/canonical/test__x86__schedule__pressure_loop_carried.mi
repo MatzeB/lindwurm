@@ -4,8 +4,8 @@ g = import generic
 x = import x86
 func @lanes {
   ^entry(%0:state, %p:x.rdi, %end:x.rsi, %a0:x.rdx, %b0:x.rcx, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-    %m1:x.gr64 = x.MOV64ri [11400714785074694791]
     %m2:x.gr64 = x.MOV64ri [14029467366897019727]
+    %m1:x.gr64 = x.MOV64ri [11400714785074694791]
     %k0:x.gr64 = x.MOV64ri [1609587929392839161]
     %k1:x.gr64 = x.MOV64ri [9650029242287828579]
     %k2:x.gr64 = x.MOV64ri [2870177450012600261]
@@ -13,16 +13,16 @@ func @lanes {
     > ^loop %0, %p, %a0, %b0
   ^loop(%s:state, %q:x.gr64, %a:x.gr64, %b:x.gr64):
     %s1:state, %ta:x.gr64, %fa:x.eflags = x.IMUL64rm [(#2)] %s:state, %m2:x.gr64, %q:x.gr64
+    %s2:state, %tb:x.gr64, %fb:x.eflags = x.IMUL64rm [8(#2)] %s:state, %m2:x.gr64, %q:x.gr64
+    %sj:state = g.state_join %s1:state, %s2:state
+    %next:x.gr64 = x.LEA64r [16(#0)] %q:x.gr64
+    %c:x.eflags = x.CMP64rr %next:x.gr64, %end:x.gr64
     %sa:x.gr64 = x.LEA64r [(#0,#1)] %ta:x.gr64, %a:x.gr64
     %va:x.gr64 = x.RORX64ri [33] %sa:x.gr64
     %na:x.gr64, %ga:x.eflags = x.IMUL64rr %va:x.gr64, %m1:x.gr64
-    %s2:state, %tb:x.gr64, %fb:x.eflags = x.IMUL64rm [8(#2)] %s:state, %m2:x.gr64, %q:x.gr64
     %sb:x.gr64 = x.LEA64r [(#0,#1)] %tb:x.gr64, %b:x.gr64
     %vb:x.gr64 = x.RORX64ri [33] %sb:x.gr64
     %nb:x.gr64, %gb:x.eflags = x.IMUL64rr %vb:x.gr64, %m1:x.gr64
-    %next:x.gr64 = x.LEA64r [16(#0)] %q:x.gr64
-    %c:x.eflags = x.CMP64rr %next:x.gr64, %end:x.gr64
-    %sj:state = g.state_join %s1:state, %s2:state
     x.JCC_1 [$x.below] %c:x.eflags
     > ^loop_loop
     > ^done %sj

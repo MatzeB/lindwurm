@@ -6,8 +6,8 @@ declare i32 @add_am(i32, ptr, i64)
 g = import generic
 func @add_am {
   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>, %idx:llvm<i64>):
-    %1:llvm<i64> = g.iconst [2]
     %addr:llvm<i64> = g.ptrtoint %p
+    %1:llvm<i64> = g.iconst [2]
     %shl:llvm<i64> = g.shl %idx, %1
     %add:llvm<i64> = g.add %addr, %shl
     %addr_p:llvm<ptr> = g.inttoptr %add

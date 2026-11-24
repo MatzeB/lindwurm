@@ -492,3 +492,41 @@ attributes #0 = { \"target-features\"=\"+sse4.1\" }\n";
     assert!(asm.contains("pmovzxwd\t(%rdi), %xmm0"), "{asm}");
     assert!(!asm.contains("movsd"), "{asm}");
 }
+
+#[test]
+fn a_load_folds_into_a_pure_reader_whatever_stands_behind_it() {
+    // The addition computes a value and has no place among the effects: the load folds into
+    // it where the load stands, in front of the store (Python's `standing_states` and
+    // `stands_with_readers`; the list of the block is not read).
+    let llvm = "define i32 @f(ptr %p, ptr %q, i32 %x) {\n  %v = load i32, ptr %p\n  store i32 0, ptr %q\n  %r = add i32 %x, %v\n  ret i32 %r\n}\n";
+    let asm = assembly_of(llvm, "f");
+    assert!(asm.contains("addl\t(%rdi), %eax"), "{asm}");
+    let add = asm.find("addl\t(%rdi)").unwrap();
+    let store = asm.find("movl\t$0, (%rsi)").expect("the store");
+    assert!(add < store, "{asm}");
+}
+
+#[test]
+fn unscheduled_mir_prints_in_definition_order() {
+    // The list holds the addition in front of the constant it reads and the dead constant in
+    // front of both: a dump shows definitions in front of their uses, what nothing reads
+    // behind them, and numbers the values in that order.
+    let text = "target triple = \"x86_64-unknown-linux-gnu\"\n\
+target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+g = import generic\n\
+func @f {\n\
+\x20 ^entry(%0:state, %x:llvm<i32>):\n\
+\x20   %dead:llvm<i32> = g.iconst [7]\n\
+\x20   %r:llvm<i32> = g.add %x, %1\n\
+\x20   %1:llvm<i32> = g.iconst [3]\n\
+\x20   g.return\n\
+\x20   > ^exit %0, %r\n\
+\x20 ^exit(%2:state, %3:llvm<i32>):\n\
+}\n";
+    let module = llparse::mir::parse_file(text).unwrap();
+    let printed = llparse::mir::print_file(&module);
+    let at = |needle: &str| printed.find(needle).unwrap_or_else(|| panic!("{printed}"));
+    assert!(at("g.iconst [3]") < at("g.add %x, %1"), "{printed}");
+    assert!(at("g.add %x, %1") < at("g.iconst [7]"), "{printed}");
+    assert!(at("g.iconst [7]") < at("g.return"), "{printed}");
+}

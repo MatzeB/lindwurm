@@ -14,12 +14,12 @@ declare double @explicit_sine(double)
 g = import generic
 func @normal {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
     %sink:llvm<ptr> = g.global [@sink]
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x, %0
-    %s:llvm<i64> = g.add %r, %1
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x, %0
+    %2:llvm<i64> = g.iconst [1]
+    %s:llvm<i64> = g.add %r, %2
     g.return
-    > ^exit %2, %s
+    > ^exit %1, %s
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @tail {

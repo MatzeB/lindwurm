@@ -13,55 +13,55 @@ g = import generic
 x = import x86
 func @offset_reads {
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
-    %1:i64 = g.iconst [16]
-    %2:i64 = g.iconst [8]
-    %3:i64 = g.iconst [8]
-    %4:i64 = g.mul %index, %3
-    %p:i64<ptr> = g.ptr_add %base, %4
-    %5:i64 = g.iconst [8]
-    %q:i64<ptr> = g.ptr_add %p, %5
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.mul %index, %1
+    %p:i64<ptr> = g.ptr_add %base, %2
+    %a:i64, %3:state = g.load [align=1] %p, %0
+    %4:i64 = g.iconst [8]
+    %q:i64<ptr> = g.ptr_add %p, %4
+    %b:i64, %5:state = g.load [align=1] %q, %0
     %6:i64 = g.iconst [16]
     %r:i64<ptr> = g.ptr_add %q, %6
-    %a:i64, %7:state = g.load [align=1] %p, %0
-    %b:i64, %8:state = g.load [align=1] %q, %0
-    %c:i64, %9:state = g.load [align=1] %r, %0
+    %c:i64, %7:state = g.load [align=1] %r, %0
+    %8:state = g.state_join %3:state, %5:state, %7:state
     %x:i64 = g.add %a, %b
     %y:i64 = g.add %x, %c
-    %10:state = g.state_join %7:state, %8:state, %9:state
+    %9:i64 = g.iconst [16]
+    %10:i64 = g.iconst [8]
     g.return
-    > ^exit %10, %y
+    > ^exit %8, %y
   ^exit(%11:state, %12:i64[x.rax]):
 }
 func @offset_stores {
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi], %value:i64[x.rdx]):
-    %1:i64 = g.iconst [24]
-    %2:i64 = g.iconst [-8]
-    %3:i64 = g.iconst [8]
-    %4:i64 = g.mul %index, %3
-    %p:i64<ptr> = g.ptr_add %base, %4
-    %5:i64 = g.iconst [-8]
-    %q:i64<ptr> = g.ptr_add %p, %5
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.mul %index, %1
+    %p:i64<ptr> = g.ptr_add %base, %2
+    %3:state = g.store [align=1] %value, %p, %0
+    %4:i64 = g.iconst [-8]
+    %q:i64<ptr> = g.ptr_add %p, %4
+    %5:state = g.store [align=1] %value, %q, %3
     %6:i64 = g.iconst [24]
     %r:i64<ptr> = g.ptr_add %q, %6
-    %7:state = g.store [align=1] %value, %p, %0
-    %8:state = g.store [align=1] %value, %q, %7
-    %9:state = g.store [align=1] %value, %r, %8
+    %7:state = g.store [align=1] %value, %r, %5
+    %8:i64 = g.iconst [24]
+    %9:i64 = g.iconst [-8]
     g.return
-    > ^exit %9
+    > ^exit %7
   ^exit(%10:state):
 }
 func @offset_escape {
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:i64 = g.iconst [8]
-    %2:i64 = g.iconst [8]
-    %3:i64 = g.mul %index, %2
-    %p:i64<ptr> = g.ptr_add %base, %3
-    %4:i64 = g.iconst [8]
-    %q:i64<ptr> = g.ptr_add %p, %4
-    %a:i64, %5:state = g.load [align=1] %p, %0
-    %6:state = g.store [align=1] %a, %out, %5
+    %2:i64 = g.mul %index, %1
+    %p:i64<ptr> = g.ptr_add %base, %2
+    %a:i64, %3:state = g.load [align=1] %p, %0
+    %4:state = g.store [align=1] %a, %out, %3
+    %5:i64 = g.iconst [8]
+    %q:i64<ptr> = g.ptr_add %p, %5
+    %6:i64 = g.iconst [8]
     g.return
-    > ^exit %6, %q
+    > ^exit %4, %q
   ^exit(%7:state, %8:i64<ptr>[x.rax]):
 }
 func @offset_escape_later {
@@ -88,11 +88,11 @@ func @variable_offset {
     %1:i64 = g.iconst [8]
     %2:i64 = g.mul %index, %1
     %p:i64<ptr> = g.ptr_add %base, %2
-    %q:i64<ptr> = g.ptr_add %p, %offset
     %a:i64, %3:state = g.load [align=1] %p, %0
+    %q:i64<ptr> = g.ptr_add %p, %offset
     %b:i64, %4:state = g.load [align=1] %q, %0
-    %r:i64 = g.add %a, %b
     %5:state = g.state_join %3:state, %4:state
+    %r:i64 = g.add %a, %b
     g.return
     > ^exit %5, %r
   ^exit(%6:state, %7:i64[x.rax]):
@@ -100,26 +100,26 @@ func @variable_offset {
 func @dot_pairs {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx], %offset:i64[x.rcx]):
-    %1:i64 = g.iconst [32]
     %a0:i64<ptr> = g.ptr_add %a, %offset
-    %2:i64 = g.iconst [32]
-    %a1:i64<ptr> = g.ptr_add %a0, %2
+    %x0:llvm<<16 x i16>>, %1:state = g.load [align=1] %a0, %0
     %b0:i64<ptr> = g.ptr_add %b, %offset
-    %3:i64 = g.iconst [32]
-    %b1:i64<ptr> = g.ptr_add %b0, %3
-    %x0:llvm<<16 x i16>>, %4:state = g.load [align=1] %a0, %0
-    %y0:llvm<<16 x i16>>, %5:state = g.load [align=1] %b0, %0
-    %r0:llvm<<8 x i32>>, %6:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x0, %y0, %13
-    %x1:llvm<<16 x i16>>, %7:state = g.load [align=1] %a1, %6
-    %y1:llvm<<16 x i16>>, %8:state = g.load [align=1] %b1, %6
-    %r1:llvm<<8 x i32>>, %9:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x1, %y1, %14
-    %10:i64 = g.iconst [32]
-    %o1:i64<ptr> = g.ptr_add %out, %10
-    %11:state = g.store [align=1] %r0, %out, %9
-    %12:state = g.store [align=1] %r1, %o1, %11
-    %13:state = g.state_join %4:state, %5:state
-    %14:state = g.state_join %7:state, %8:state
+    %y0:llvm<<16 x i16>>, %2:state = g.load [align=1] %b0, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r0:llvm<<8 x i32>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x0, %y0, %3
+    %5:i64 = g.iconst [32]
+    %a1:i64<ptr> = g.ptr_add %a0, %5
+    %x1:llvm<<16 x i16>>, %6:state = g.load [align=1] %a1, %4
+    %7:i64 = g.iconst [32]
+    %b1:i64<ptr> = g.ptr_add %b0, %7
+    %y1:llvm<<16 x i16>>, %8:state = g.load [align=1] %b1, %4
+    %9:state = g.state_join %6:state, %8:state
+    %r1:llvm<<8 x i32>>, %10:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x1, %y1, %9
+    %11:state = g.store [align=1] %r0, %out, %10
+    %12:i64 = g.iconst [32]
+    %o1:i64<ptr> = g.ptr_add %out, %12
+    %13:state = g.store [align=1] %r1, %o1, %11
+    %14:i64 = g.iconst [32]
     g.return
-    > ^exit %12
+    > ^exit %13
   ^exit(%15:state):
 }

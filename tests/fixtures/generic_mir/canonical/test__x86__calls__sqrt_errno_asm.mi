@@ -38,22 +38,22 @@ func @sqrt_live {
 }
 func @sqrt_loop {
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<double> = g.fconst [0x0p+0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [3]
     %sqrt:llvm<ptr> = g.global [@sqrt]
-    %4:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%5:state, %i:llvm<i64>, %sum:llvm<double>):
-    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %v:llvm<double>, %6:state = g.load [align=8] %scevgep, %5
     %s:llvm<double>, %7:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %v, %6
     %t:llvm<double>, %8:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %s, %7
-    %add:llvm<double> = g.fadd %sum, %t
-    %next:llvm<i64> = g.add %i, %3
+    %next:llvm<i64> = g.add %i, %4
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    %add:llvm<double> = g.fadd %sum, %t
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %8
     > ^loop %8, %next, %add

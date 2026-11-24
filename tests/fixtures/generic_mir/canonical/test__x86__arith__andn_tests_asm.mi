@@ -19,11 +19,11 @@ g = import generic
 func @clear_of32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %n:llvm<i32> = g.xor %y, %2
+    %1:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %1
     %a:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -31,11 +31,11 @@ func @clear_of32 {
 func @some_of64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [-1]
-    %n:llvm<i64> = g.xor %y, %2
+    %1:llvm<i64> = g.iconst [-1]
+    %n:llvm<i64> = g.xor %y, %1
     %a:llvm<i64> = g.and %n, %x
-    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -43,11 +43,11 @@ func @some_of64 {
 func @sign_of32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %n:llvm<i32> = g.xor %y, %2
+    %1:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %1
     %a:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -55,11 +55,11 @@ func @sign_of32 {
 func @branch32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %n:llvm<i32> = g.xor %y, %2
+    %1:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %1
     %m:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.ne] %m, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %m, %2
     g.br [probabilities=(0x50000000, 0x30000000)] %c
     > ^t %0
     > ^f %0
@@ -74,14 +74,14 @@ func @branch32 {
 func @shared_not32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %n:llvm<i32> = g.xor %y, %2
-    %3:state = g.store %n, %out, %0
+    %1:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %1
+    %2:state = g.store %n, %out, %0
     %a:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %3
     g.return
-    > ^exit %3, %c
+    > ^exit %2, %c
   ^exit(%4:state, %5:llvm<i1>):
 }
 func @subset32 {

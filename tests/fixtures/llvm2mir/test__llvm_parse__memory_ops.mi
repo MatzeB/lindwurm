@@ -11,21 +11,21 @@ declare <2 x float> @elementwise(ptr, <2 x float>)
 g = import generic
 func @allocas {
   ^entry(%0:state, %n:llvm<i32>, %m:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [4]
-    %3:llvm<i32> = g.iconst [1]
-    %plain:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %3
-    %array:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %2
-    %one_as_i64:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %1
-    %one_as_i32:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %3
-    %variable:llvm<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>] %m, %0
-    %aligned:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<{ i32, ptr }>] %3
-    %argument_memory:llvm<ptr>, %5:state = g.alloca [allocated_type=llvm<<{ i32, i32 }>>, inalloca=true] %3, %4
-    %error:llvm<ptr>, %6:state = g.alloca [allocated_type=llvm<ptr>, swifterror=true] %3, %5
-    %elsewhere:llvm<ptr addrspace(5)>, %7:state = g.alloca [allocated_type=llvm<i32>] %3, %6
-    %all:llvm<ptr addrspace(5)>, %8:state = g.alloca [align=2, allocated_type=llvm<i16>, inalloca=true] %n, %7
+    %variable:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %m, %0
+    %2:llvm<i32> = g.iconst [1]
+    %argument_memory:llvm<ptr>, %3:state = g.alloca [allocated_type=llvm<<{ i32, i32 }>>, inalloca=true] %2, %1
+    %error:llvm<ptr>, %4:state = g.alloca [allocated_type=llvm<ptr>, swifterror=true] %2, %3
+    %elsewhere:llvm<ptr addrspace(5)>, %5:state = g.alloca [allocated_type=llvm<i32>] %2, %4
+    %all:llvm<ptr addrspace(5)>, %6:state = g.alloca [align=2, allocated_type=llvm<i16>, inalloca=true] %n, %5
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i32> = g.iconst [4]
+    %plain:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %2
+    %array:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %8
+    %one_as_i64:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %7
+    %one_as_i32:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %2
+    %aligned:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<{ i32, ptr }>] %2
     g.return
-    > ^exit %8
+    > ^exit %6
   ^exit(%9:state):
 }
 func @volatile {
@@ -51,12 +51,12 @@ func @atomic {
 }
 func @compare_exchange {
   ^entry(%0:state, %p:llvm<ptr>, %old:llvm<i32>, %new:llvm<i32>, %q:llvm<ptr>):
-    %1:llvm<ptr> = g.constant [constant="ptr null"]
-    %strong:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %old, %new, %0
-    %weak:llvm<{ i32, i1 }>, %3:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire, sync_scope=bytes("73696e676c65746872656164"), volatile=true, weak=true] %p, %old, %new, %2
-    %pointers:llvm<{ ptr, i1 }>, %4:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %p, %q, %1, %3
-    %loaded:llvm<i32> = g.extract_value [indices=(0)] %strong
+    %strong:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %old, %new, %0
+    %weak:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire, sync_scope=bytes("73696e676c65746872656164"), volatile=true, weak=true] %p, %old, %new, %1
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %pointers:llvm<{ ptr, i1 }>, %4:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %p, %q, %3, %2
     %done:llvm<i1> = g.extract_value [indices=(1)] %weak
+    %loaded:llvm<i32> = g.extract_value [indices=(0)] %strong
     g.return
     > ^exit %4, %done
   ^exit(%5:state, %6:llvm<i1>):

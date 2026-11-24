@@ -20,8 +20,8 @@ func @bump {
 }
 func @element {
   ^entry(%0:state, %i:llvm<i64>, %d:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
     %zero:llvm<ptr> = g.thread_local [@zero]
+    %1:llvm<i64> = g.iconst [0]
     %p:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i64]>] %zero, %1, %i
     %v:llvm<i64>, %2:state = g.load %p, %0
     %v.1:llvm<i64> = g.add %v, %d

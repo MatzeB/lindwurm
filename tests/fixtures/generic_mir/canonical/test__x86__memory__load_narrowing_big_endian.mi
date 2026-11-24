@@ -6,8 +6,8 @@ declare i32 @code16(ptr)
 g = import generic
 func @code16 {
   ^entry(%state:state, %p:llvm<ptr>):
-    %mask:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %next:state = g.load [align=4] %p, %state
+    %mask:llvm<i32> = g.iconst [65535]
     %m:llvm<i32> = g.and %v, %mask
     g.return
     > ^exit %next, %m

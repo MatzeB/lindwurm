@@ -17,12 +17,12 @@ func @slt_3xi16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<3 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i16>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
     %s:llvm<<3 x i16>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @slt_3xi32 {
@@ -30,12 +30,12 @@ func @slt_3xi32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
     %s:llvm<<3 x i32>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @ugt_5xi8 {
@@ -43,12 +43,12 @@ func @ugt_5xi8 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<5 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<5 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<5 x i1>> = g.icmp [pred=$g.ugt] %a, %b
     %s:llvm<<5 x i8>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @slt_6xi16 {
@@ -56,12 +56,12 @@ func @slt_6xi16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<6 x i16>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<6 x i1>> = g.icmp [pred=$g.slt] %a, %b
     %s:llvm<<6 x i16>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @ugt_7xi16 {
@@ -69,12 +69,12 @@ func @ugt_7xi16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<7 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<7 x i16>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<7 x i1>> = g.icmp [pred=$g.ugt] %a, %b
     %s:llvm<<7 x i16>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @slt_12xi8 {
@@ -82,11 +82,11 @@ func @slt_12xi8 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
     %a:llvm<<12 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<12 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<12 x i1>> = g.icmp [pred=$g.slt] %a, %b
     %s:llvm<<12 x i8>> = g.select %c, %a, %b
-    %3:state = g.store [align=1] %s, %o, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %s, %o, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }

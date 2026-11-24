@@ -11,10 +11,10 @@ declare ptr @calls()
 g = import generic
 func @call_hook {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<ptr> = g.constant [constant="ptr null"]
     %hook:llvm<ptr> = g.global [@hook]
-    %present:llvm<i1> = g.icmp [pred=$g.ne] %hook, %2
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %present:llvm<i1> = g.icmp [pred=$g.ne] %hook, %1
+    %2:llvm<i64> = g.iconst [0]
     g.br [probabilities=(0x50000000, 0x30000000)] %present
     > ^call %0
     > ^absent %0
@@ -24,16 +24,16 @@ func @call_hook {
     > ^exit %4, %r
   ^absent(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %2
   ^exit(%6:state, %7:llvm<i64>):
 }
 func @calls {
   ^entry(%0:state):
-    %weak_variable:llvm<ptr> = g.global [@weak_variable]
-    %protected_function:llvm<ptr> = g.global [@protected_function]
     %hidden_function:llvm<ptr> = g.global [@hidden_function]
     %1:state = g.call [function_type=llvm<"void ()">] %hidden_function, %0
+    %protected_function:llvm<ptr> = g.global [@protected_function]
     %2:state = g.call [function_type=llvm<"void ()">] %protected_function, %1
+    %weak_variable:llvm<ptr> = g.global [@weak_variable]
     g.return
     > ^exit %2, %weak_variable
   ^exit(%3:state, %4:llvm<ptr>):

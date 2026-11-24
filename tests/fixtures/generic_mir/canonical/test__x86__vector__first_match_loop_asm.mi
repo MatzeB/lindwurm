@@ -10,33 +10,33 @@ g = import generic
 func @first_above {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %t:llvm<double>):
-    %1:llvm<i64> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [-4]
-    %3:llvm<i1> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [60]
-    %5:llvm<i64> = g.iconst [4]
-    %6:llvm<i4> = g.iconst [0]
-    %7:llvm<i64> = g.iconst [32]
+    %1:llvm<i64> = g.iconst [-4]
     %data:llvm<ptr> = g.global [@data]
-    %8:llvm<i64> = g.iconst [3]
-    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %10:llvm<<4 x double>> = g.poison
-    %11:llvm<i64> = g.iconst [0]
-    %12:llvm<<4 x double>> = g.poison
-    %head:llvm<<4 x double>> = g.insert_element %12, %t, %11
-    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %10, %9
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<i64> = g.iconst [0]
+    %head:llvm<<4 x double>> = g.insert_element %4, %t, %5
+    %6:llvm<<4 x double>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %6, %7
+    %8:llvm<i4> = g.iconst [0]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [60]
+    %11:llvm<i64> = g.iconst [-1]
+    %12:llvm<i1> = g.iconst [1]
     g.br
-    > ^loop %0, %2
+    > ^loop %0, %1
   ^loop(%13:state, %lsr.iv:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %8
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %2
     %scevgep:llvm<ptr> = g.ptr_add %data, %lsr.shl
-    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %3
     %v:llvm<<4 x double>>, %14:state = g.load [align=32] %scevgep1, %13
     %m:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %v, %splat
     %bits:llvm<i4> = g.bitcast %m
-    %any:llvm<i1> = g.icmp [pred=$g.ne] %bits, %6
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
-    %end:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %any:llvm<i1> = g.icmp [pred=$g.ne] %bits, %8
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %9
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %10
     %stop:llvm<i1> = g.or %any, %end
     g.br [probabilities=(0x04000000, 0x7c000000)] %stop
     > ^exit %14
@@ -44,9 +44,9 @@ func @first_above {
   ^exit(%15:state):
     g.br [probabilities=(0x50000000, 0x30000000)] %any
     > ^found %15
-    > ^done %15, %1
+    > ^done %15, %11
   ^found(%16:state):
-    %lane:llvm<i64>, %17:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %3, %16
+    %lane:llvm<i64>, %17:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %12, %16
     %index:llvm<i64> = g.add %lsr.iv.next, %lane
     g.br
     > ^done %17, %index
@@ -58,31 +58,31 @@ func @first_above {
 func @value_above {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %t:llvm<double>):
-    %1:llvm<double> = g.fconst [-0x1p+0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i1> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [64]
-    %5:llvm<i4> = g.iconst [0]
-    %6:llvm<i64> = g.iconst [4]
+    %1:llvm<i64> = g.iconst [0]
     %data:llvm<ptr> = g.global [@data]
-    %7:llvm<i64> = g.iconst [3]
-    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %9:llvm<<4 x double>> = g.poison
-    %10:llvm<i64> = g.iconst [0]
-    %11:llvm<<4 x double>> = g.poison
-    %head:llvm<<4 x double>> = g.insert_element %11, %t, %10
-    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %9, %8
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<<4 x double>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %head:llvm<<4 x double>> = g.insert_element %3, %t, %4
+    %5:llvm<<4 x double>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %5, %6
+    %7:llvm<i4> = g.iconst [0]
+    %8:llvm<i64> = g.iconst [4]
+    %9:llvm<i64> = g.iconst [64]
+    %10:llvm<double> = g.fconst [-0x1p+0]
+    %11:llvm<i1> = g.iconst [1]
     g.br
-    > ^loop %0, %2
+    > ^loop %0, %1
   ^loop(%12:state, %i:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %lsr.shl:llvm<i64> = g.shl %i, %2
     %scevgep:llvm<ptr> = g.ptr_add %data, %lsr.shl
     %v:llvm<<4 x double>>, %13:state = g.load [align=32] %scevgep, %12
     %m:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %v, %splat
-    %i.next:llvm<i64> = g.add %i, %6
     %bits:llvm<i4> = g.bitcast %m
-    %any:llvm<i1> = g.icmp [pred=$g.ne] %bits, %5
-    %end:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %4
+    %any:llvm<i1> = g.icmp [pred=$g.ne] %bits, %7
+    %i.next:llvm<i64> = g.add %i, %8
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %9
     %stop:llvm<i1> = g.or %any, %end
     g.br [probabilities=(0x04000000, 0x7c000000)] %stop
     > ^exit %13
@@ -90,9 +90,9 @@ func @value_above {
   ^exit(%14:state):
     g.br [probabilities=(0x50000000, 0x30000000)] %any
     > ^found %14
-    > ^done %14, %1
+    > ^done %14, %10
   ^found(%15:state):
-    %lane:llvm<i64>, %16:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %3, %15
+    %lane:llvm<i64>, %16:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %11, %15
     %value:llvm<double> = g.extract_element %v, %lane
     g.br
     > ^done %16, %value

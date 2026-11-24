@@ -26,17 +26,17 @@ func @gd_address {
 }
 func @ld_sum {
   ^entry(%0:state, %i:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %ld_array:llvm<ptr> = g.thread_local [@ld_array, linkage=$g.linkage.internal, dso_local=true]
-    %2:llvm<i64> = g.iconst [3]
     %ld:llvm<ptr> = g.thread_local [@ld, linkage=$g.linkage.internal, dso_local=true]
-    %a:llvm<i64>, %3:state = g.load %ld, %0
-    %j:llvm<i64> = g.and %i, %2
-    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i32]>] %ld_array, %1, %j
+    %a:llvm<i64>, %1:state = g.load %ld, %0
+    %ld_array:llvm<ptr> = g.thread_local [@ld_array, linkage=$g.linkage.internal, dso_local=true]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [3]
+    %j:llvm<i64> = g.and %i, %3
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i32]>] %ld_array, %2, %j
     %b:llvm<i32>, %4:state = g.load %slot, %0
+    %5:state = g.state_join %1:state, %4:state
     %b.64:llvm<i64> = g.sext %b
     %s:llvm<i64> = g.add %a, %b.64
-    %5:state = g.state_join %3:state, %4:state
     g.return
     > ^exit %5, %s
   ^exit(%6:state, %7:llvm<i64>):

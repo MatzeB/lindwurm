@@ -8,31 +8,31 @@ declare i32 @liberties(i32, i32, i32)
 g = import generic
 func @liberties {
   ^entry(%0:state, %pos:llvm<i32>, %color:llvm<i32>, %n:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [-1]
-    %4:llvm<i32> = g.iconst [-1]
-    %string_number:llvm<ptr> = g.global [@string_number]
-    %5:llvm<i64> = g.iconst [4]
     %board:llvm<ptr> = g.global [@board]
-    %6:llvm<i32> = g.iconst [20]
-    %up:llvm<i32> = g.add [flags=("nsw")] %pos, %6
+    %1:llvm<i32> = g.iconst [20]
+    %up:llvm<i32> = g.add [flags=("nsw")] %pos, %1
     %up.index:llvm<i64> = g.sext %up
     %up.p:llvm<ptr> = g.ptr_add %board, %up.index
-    %up.square:llvm<i8>, %7:state = g.load %up.p, %0
+    %up.square:llvm<i8>, %2:state = g.load %up.p, %0
     %up.color:llvm<i32> = g.zext %up.square
     %same:llvm<i1> = g.icmp [pred=$g.eq] %color, %up.color
+    %3:llvm<i32> = g.iconst [-1]
+    %string_number:llvm<ptr> = g.global [@string_number]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [-1]
+    %6:llvm<i32> = g.iconst [-1]
+    %7:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x40000000, 0x40000000)] %same
-    > ^string %7
-    > ^left %7, %1
+    > ^string %2
+    > ^left %2, %3
   ^string(%8:state):
-    %gep.prep.1:llvm<i64> = g.mul %up.index, %5
+    %gep.prep.1:llvm<i64> = g.mul %up.index, %4
     %number.p:llvm<ptr> = g.ptr_add %string_number, %gep.prep.1
     %number:llvm<i32>, %9:state = g.load %number.p, %8
     g.br
     > ^left %9, %number
   ^left(%10:state, %first:llvm<i32>):
-    %west:llvm<i32> = g.add [flags=("nsw")] %pos, %4
+    %west:llvm<i32> = g.add [flags=("nsw")] %pos, %5
     %west.index:llvm<i64> = g.sext %west
     %west.p:llvm<ptr> = g.ptr_add %board, %west.index
     %west.square:llvm<i8>, %11:state = g.load %west.p, %10
@@ -40,9 +40,9 @@ func @liberties {
     g.br
     > ^loop %11, %n, %first
   ^loop(%12:state, %lsr.iv:llvm<i32>, %sum:llvm<i32>):
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %6
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %7
     %sum.next:llvm<i32> = g.add %sum, %west.color
-    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %12
     > ^loop %12, %lsr.iv.next, %sum.next

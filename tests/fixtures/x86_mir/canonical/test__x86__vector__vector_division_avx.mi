@@ -5,9 +5,9 @@ x = import x86
 func @udiv_v16i16_5 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5>"]
-    %a:llvm<<16 x i16>>, %2:state = g.load [align=1] %in, %0
-    %r:llvm<<16 x i16>>, %3:state = g.udiv %a, %1, %2
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5>"]
+    %r:llvm<<16 x i16>>, %3:state = g.udiv %a, %2, %1
     %4:state = g.store [align=1] %r, %out, %3
     g.return
     > ^exit %4
@@ -16,9 +16,9 @@ func @udiv_v16i16_5 {
 func @srem_v4i32_m7 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
-    %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
-    %r:llvm<<4 x i32>>, %3:state = g.srem %a, %1, %2
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
+    %r:llvm<<4 x i32>>, %3:state = g.srem %a, %2, %1
     %4:state = g.store [align=1] %r, %out, %3
     g.return
     > ^exit %4
@@ -27,9 +27,9 @@ func @srem_v4i32_m7 {
 func @srem_v8i32_120 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120>"]
-    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
-    %r:llvm<<8 x i32>>, %3:state = g.srem %a, %1, %2
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120>"]
+    %r:llvm<<8 x i32>>, %3:state = g.srem %a, %2, %1
     %4:state = g.store [align=1] %r, %out, %3
     g.return
     > ^exit %4

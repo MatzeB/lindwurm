@@ -17,13 +17,13 @@ declare i32 @local_counter(i32)
 g = import generic
 func @cas32 {
   ^entry(%0:state, %p:llvm<ptr>, %expected:llvm<i32>, %new:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %pair:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %expected, %new, %0
-    %old:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %pair:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %expected, %new, %0
     %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
-    %result:llvm<i32> = g.select %ok, %old, %1
+    %old:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %2:llvm<i32> = g.iconst [-1]
+    %result:llvm<i32> = g.select %ok, %old, %2
     g.return
-    > ^exit %2, %result
+    > ^exit %1, %result
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @cas8 {
@@ -73,13 +73,13 @@ func @fetch_sub {
 }
 func @locked {
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
-    %1:llvm<i64> = g.iconst [-2]
-    %2:llvm<i64> = g.iconst [256]
-    %3:llvm<i64> = g.iconst [5]
-    %4:llvm<i64>, %5:state = g.atomic_rmw [operation="add", ordering=$g.ordering.monotonic] %p, %3, %0
-    %6:llvm<i64>, %7:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %5
-    %8:llvm<i64>, %9:state = g.atomic_rmw [operation="or", ordering=$g.ordering.release] %p, %2, %7
-    %10:llvm<i64>, %11:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire] %p, %1, %9
+    %1:llvm<i64> = g.iconst [5]
+    %2:llvm<i64>, %3:state = g.atomic_rmw [operation="add", ordering=$g.ordering.monotonic] %p, %1, %0
+    %4:llvm<i64>, %5:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %3
+    %6:llvm<i64> = g.iconst [256]
+    %7:llvm<i64>, %8:state = g.atomic_rmw [operation="or", ordering=$g.ordering.release] %p, %6, %5
+    %9:llvm<i64> = g.iconst [-2]
+    %10:llvm<i64>, %11:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire] %p, %9, %8
     %12:llvm<i64>, %13:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %11
     g.return
     > ^exit %13
@@ -115,13 +115,13 @@ func @stores {
 func @local_counter {
   ^entry(%0:state, %n:llvm<i32>):
     %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [0]
+    %slot:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %2:state = g.store %n, %slot, %0
     %3:llvm<i32> = g.iconst [10]
-    %4:llvm<i32> = g.iconst [1]
-    %slot:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %4
-    %5:state = g.store %n, %slot, %0
-    %old:llvm<i32>, %6:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %slot, %3, %5
-    %pair:llvm<{ i32, i1 }>, %7:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %slot, %2, %1, %6
+    %old:llvm<i32>, %4:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %slot, %3, %2
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<i32> = g.iconst [1]
+    %pair:llvm<{ i32, i1 }>, %7:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %slot, %5, %6, %4
     %now:llvm<i32>, %8:state = g.load [align=4, ordering=$g.ordering.sequentially_consistent] %slot, %7
     %sum:llvm<i32> = g.add %old, %now
     g.return

@@ -3,8 +3,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 x = import x86
 func @lea32_compare_first {
   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
-    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
     %v:x.gr64<sub_32bit> = x.LEA64_32r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
     x.RET64
     > ^exit %s, %v, %z

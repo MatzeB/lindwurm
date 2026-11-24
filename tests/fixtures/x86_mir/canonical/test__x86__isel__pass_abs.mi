@@ -8,8 +8,8 @@ x = import x86
 func @abs {
   ^entry(%0:state, %x:i32[x.rdi]):
     %1:i32 = g.iconst [0]
-    %neg:i32 = g.sub %1, %x
     %lt:i32<i1> = g.icmp [pred=$g.slt] %x, %1
+    %neg:i32 = g.sub %1, %x
     %result:i32 = g.select %lt, %neg, %x
     g.return
     > ^exit %0, %result

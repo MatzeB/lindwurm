@@ -9,17 +9,17 @@ g = import generic
 x = import x86
 func @cleanup {
   ^entry(%0:state, %object:i64<ptr>[x.rdi], %x:i32[x.rsi]):
-    %1:i32 = g.iconst [2]
-    %2:i32 = g.iconst [1]
-    %destroy:i64<ptr> = g.global [@destroy]
     %may_throw:i64<ptr> = g.global [@may_throw]
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [2]
+    %destroy:i64<ptr> = g.global [@destroy]
     %a:i32, %3:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %0
     > ^second %3
-    > ^lpad %3, %2
+    > ^lpad %3, %1
   ^second(%4:state):
     %b:i32, %5:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %a, %4
     > ^done %5
-    > ^lpad %5, %1
+    > ^lpad %5, %2
   ^done(%6:state):
     %sum:i32 = g.add %a, %b
     g.return
@@ -28,24 +28,24 @@ func @cleanup {
     %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
     %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object:x.rdi, %7
     %n:i32[x.rax], %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which:x.rdi, %8
-    %10:i64<ptr> = g.extract_value [indices=(0)] %exception
-    %11:i64<ptr> = g.global [@_Unwind_Resume]
-    %12:state = g.call [function_type=llvm<"void (ptr)">] %11, %10:x.rdi, %9
+    %10:i64<ptr> = g.global [@_Unwind_Resume]
+    %11:i64<ptr> = g.extract_value [indices=(0)] %exception
+    %12:state = g.call [function_type=llvm<"void (ptr)">] %10, %11:x.rdi, %9
     g.unreachable %12
   ^exit(%13:state, %14:i32[x.rax]):
 }
 func @shared_normal {
   ^entry(%0:state, %c:i32<i1>[x.rdi], %x:i32[x.rsi]):
-    %1:llvm<{ ptr, i32 }> = g.undef
-    %2:i32 = g.iconst [0]
+    %1:i32 = g.iconst [0]
     %may_throw:i64<ptr> = g.global [@may_throw]
+    %2:llvm<{ ptr, i32 }> = g.undef
     g.br %c
     > ^call %0
-    > ^join %0, %2
+    > ^join %0, %1
   ^call(%3:state):
     %r:i32, %4:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %3
     > ^join %4, %r
-    > ^lpad %4, %1
+    > ^lpad %4, %2
   ^join(%5:state, %v:i32):
     g.return
     > ^exit %5, %v
@@ -54,11 +54,11 @@ func @shared_normal {
     g.br
     > ^rethrow %6, %e
   ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):
+    %8:i64<ptr> = g.global [@_Unwind_Resume]
     %s:i32 = g.extract_value [indices=(1)] %p
     %again:llvm<{ ptr, i32 }> = g.insert_value [indices=(1)] %p, %s
-    %8:i64<ptr> = g.extract_value [indices=(0)] %again
-    %9:i64<ptr> = g.global [@_Unwind_Resume]
-    %10:state = g.call [function_type=llvm<"void (ptr)">] %9, %8:x.rdi, %7
+    %9:i64<ptr> = g.extract_value [indices=(0)] %again
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %8, %9:x.rdi, %7
     g.unreachable %10
   ^exit(%11:state, %12:i32[x.rax]):
 }

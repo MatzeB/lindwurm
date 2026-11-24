@@ -11,21 +11,21 @@ declare double @epilogue_join(i1, i1, double, double)
 g = import generic
 func @row_bounds {
   ^entry(%0:state, %p:llvm<ptr>):
+    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %four:llvm<i64> = g.iconst [4]
     %q:llvm<ptr> = g.ptr_add %p, %four
-    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
     %3:state = g.state_join %1:state, %2:state
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
     %zero:llvm<i64> = g.iconst [0]
     g.br %c
     > ^row %3
     > ^exit %3, %zero
   ^row(%4:state):
-    %wlo:llvm<i64> = g.sext %lo
     %whi:llvm<i64> = g.sext %hi
-    %again:llvm<i64> = g.sext %hi
+    %wlo:llvm<i64> = g.sext %lo
     %n:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
+    %again:llvm<i64> = g.sext %hi
     %m:llvm<i64> = g.add %n, %again
     g.br
     > ^exit %4, %m
@@ -33,15 +33,15 @@ func @row_bounds {
 }
 func @row_after_first {
   ^entry(%0:state, %p:llvm<ptr>):
-    %four:llvm<i64> = g.iconst [4]
-    %one:llvm<i32> = g.iconst [1]
-    %q:llvm<ptr> = g.ptr_add %p, %four
     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
-    %wlo:llvm<i64> = g.sext %lo
+    %four:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.ptr_add %p, %four
     %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %one:llvm<i32> = g.iconst [1]
     %next:llvm<i32> = g.add [flags=("nsw")] %lo, %one
     %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
-    %3:state = g.state_join %1:state, %2:state
+    %wlo:llvm<i64> = g.sext %lo
     g.br %c
     > ^row %3
     > ^exit %3, %wlo
@@ -53,12 +53,12 @@ func @row_after_first {
 }
 func @index_only {
   ^entry(%0:state, %p:llvm<ptr>, %j:llvm<i32>, %c:llvm<i1>):
-    %two:llvm<i32> = g.iconst [2]
-    %four:llvm<i64> = g.iconst [4]
     %wj:llvm<i64> = g.sext %j
+    %four:llvm<i64> = g.iconst [4]
     %o:llvm<i64> = g.mul [flags=("nsw")] %wj, %four
     %q:llvm<ptr> = g.ptr_add %p, %o
     %1:state = g.store [align=4] %j, %q, %0
+    %two:llvm<i32> = g.iconst [2]
     g.br %c
     > ^taken %1
     > ^exit %1, %j
@@ -74,10 +74,10 @@ func @index_only {
 }
 func @index_shared {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %c:llvm<i1>):
-    %twenty:llvm<i32> = g.iconst [20]
     %wx:llvm<i64> = g.sext %x
     %q:llvm<ptr> = g.ptr_add %p, %wx
     %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
+    %twenty:llvm<i32> = g.iconst [20]
     g.br %c
     > ^taken %1
     > ^exit %1, %a

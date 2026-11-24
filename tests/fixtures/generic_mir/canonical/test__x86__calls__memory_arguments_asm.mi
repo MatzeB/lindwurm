@@ -24,115 +24,115 @@ declare i64 @call_make(i64)
 g = import generic
 func @sum_big {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [16]
+    %m0:llvm<i64>, %1:state = g.load %b, %0
     %2:llvm<i64> = g.iconst [8]
-    %m0:llvm<i64>, %3:state = g.load %b, %0
     %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %2
-    %m1:llvm<i64>, %4:state = g.load %p1, %0
-    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %1
+    %m1:llvm<i64>, %3:state = g.load %p1, %0
+    %4:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %4
     %m2:llvm<i64>, %5:state = g.load %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
     %s0:llvm<i64> = g.add %a, %m0
     %s1:llvm<i64> = g.add %s0, %m1
     %s2:llvm<i64> = g.add %s1, %m2
-    %6:state = g.state_join %3:state, %4:state, %5:state
     g.return
     > ^exit %6, %s2
   ^exit(%7:state, %8:llvm<i64>):
 }
 func @clobber_big {
   ^entry(%0:state, %b:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [0]
-    %m0:llvm<i64>, %2:state = g.load %b, %0
-    %3:state = g.store %1, %b, %2
+    %m0:llvm<i64>, %1:state = g.load %b, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store %2, %b, %1
     g.return
     > ^exit %3, %m0
   ^exit(%4:state, %5:llvm<i64>):
 }
 func @after_registers {
   ^entry(%0:state, %r1:llvm<i64>, %r2:llvm<i64>, %r3:llvm<i64>, %r4:llvm<i64>, %r5:llvm<i64>, %r6:llvm<i64>, %s:llvm<ptr>, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1000]
-    %2:llvm<i64> = g.iconst [100]
-    %3:llvm<i64> = g.iconst [10]
+    %m0:llvm<i32>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [4]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %2
+    %m1:llvm<i32>, %3:state = g.load %p1, %0
     %4:llvm<i64> = g.iconst [8]
-    %5:llvm<i64> = g.iconst [4]
-    %m0:llvm<i32>, %6:state = g.load %s, %0
-    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %5
-    %m1:llvm<i32>, %7:state = g.load %p1, %0
     %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %4
-    %m2:llvm<i32>, %8:state = g.load %p2, %0
+    %m2:llvm<i32>, %5:state = g.load %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
     %w0:llvm<i64> = g.sext %m0
     %w1:llvm<i64> = g.sext %m1
-    %w2:llvm<i64> = g.sext %m2
-    %t1:llvm<i64> = g.mul %w1, %3
-    %t2:llvm<i64> = g.mul %w2, %2
-    %t3:llvm<i64> = g.mul %x, %1
+    %7:llvm<i64> = g.iconst [10]
+    %t1:llvm<i64> = g.mul %w1, %7
     %s0:llvm<i64> = g.add %w0, %t1
+    %w2:llvm<i64> = g.sext %m2
+    %8:llvm<i64> = g.iconst [100]
+    %t2:llvm<i64> = g.mul %w2, %8
     %s1:llvm<i64> = g.add %s0, %t2
+    %9:llvm<i64> = g.iconst [1000]
+    %t3:llvm<i64> = g.mul %x, %9
     %s2:llvm<i64> = g.add %s1, %t3
-    %9:state = g.state_join %6:state, %7:state, %8:state
     g.return
-    > ^exit %9, %s2
+    > ^exit %6, %s2
   ^exit(%10:state, %11:llvm<i64>):
 }
 func @odd_and_aligned {
   ^entry(%0:state, %r1:llvm<i64>, %r2:llvm<i64>, %r3:llvm<i64>, %r4:llvm<i64>, %r5:llvm<i64>, %r6:llvm<i64>, %y:llvm<i64>, %o:llvm<ptr>, %a:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [7]
-    %2:llvm<i64> = g.iconst [6]
-    %3:llvm<i64> = g.iconst [5]
+    %m0:llvm<i8>, %1:state = g.load %o, %0
+    %2:llvm<i64> = g.iconst [2]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %2
+    %m1:llvm<i16>, %3:state = g.load %p1, %0
     %4:llvm<i64> = g.iconst [4]
-    %5:llvm<i64> = g.iconst [3]
-    %6:llvm<i64> = g.iconst [2]
-    %7:llvm<i64> = g.iconst [8]
-    %8:llvm<i64> = g.iconst [5]
-    %9:llvm<i64> = g.iconst [4]
-    %10:llvm<i64> = g.iconst [2]
-    %m0:llvm<i8>, %11:state = g.load %o, %0
-    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %10
-    %m1:llvm<i16>, %12:state = g.load %p1, %0
-    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %9
-    %m2:llvm<i8>, %13:state = g.load %p2, %0
-    %p3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %8
-    %m3:llvm<i8>, %14:state = g.load %p3, %0
-    %a0:llvm<i64>, %15:state = g.load %a, %0
-    %pa1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %7
-    %a1:llvm<i64>, %16:state = g.load %pa1, %0
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %4
+    %m2:llvm<i8>, %5:state = g.load %p2, %0
+    %6:llvm<i64> = g.iconst [5]
+    %p3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %6
+    %m3:llvm<i8>, %7:state = g.load %p3, %0
+    %a0:llvm<i64>, %8:state = g.load %a, %0
+    %9:llvm<i64> = g.iconst [8]
+    %pa1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %9
+    %a1:llvm<i64>, %10:state = g.load %pa1, %0
+    %11:state = g.state_join %1:state, %3:state, %5:state, %7:state, %8:state, %10:state
     %w0:llvm<i64> = g.zext %m0
     %w1:llvm<i64> = g.zext %m1
-    %w2:llvm<i64> = g.zext %m2
-    %w3:llvm<i64> = g.zext %m3
-    %t1:llvm<i64> = g.mul %w1, %6
-    %t2:llvm<i64> = g.mul %w2, %5
-    %t3:llvm<i64> = g.mul %w3, %4
-    %t4:llvm<i64> = g.mul %a0, %3
-    %t5:llvm<i64> = g.mul %a1, %2
-    %t6:llvm<i64> = g.mul %y, %1
+    %12:llvm<i64> = g.iconst [2]
+    %t1:llvm<i64> = g.mul %w1, %12
     %s1:llvm<i64> = g.add %w0, %t1
+    %w2:llvm<i64> = g.zext %m2
+    %13:llvm<i64> = g.iconst [3]
+    %t2:llvm<i64> = g.mul %w2, %13
     %s2:llvm<i64> = g.add %s1, %t2
+    %w3:llvm<i64> = g.zext %m3
+    %14:llvm<i64> = g.iconst [4]
+    %t3:llvm<i64> = g.mul %w3, %14
     %s3:llvm<i64> = g.add %s2, %t3
+    %15:llvm<i64> = g.iconst [5]
+    %t4:llvm<i64> = g.mul %a0, %15
     %s4:llvm<i64> = g.add %s3, %t4
+    %16:llvm<i64> = g.iconst [6]
+    %t5:llvm<i64> = g.mul %a1, %16
     %s5:llvm<i64> = g.add %s4, %t5
+    %17:llvm<i64> = g.iconst [7]
+    %t6:llvm<i64> = g.mul %y, %17
     %s6:llvm<i64> = g.add %s5, %t6
-    %17:state = g.state_join %11:state, %12:state, %13:state, %14:state, %15:state, %16:state
     g.return
-    > ^exit %17, %s6
+    > ^exit %11, %s6
   ^exit(%18:state, %19:llvm<i64>):
 }
 func @sum_huge {
   ^entry(%0:state, %h:llvm<ptr>, %d:llvm<double>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [40]
+    %3:llvm<i64> = g.iconst [3]
     %4:llvm<i64> = g.iconst [1]
-    %5:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [40]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %h, %lsr.shl
     %v:llvm<i64>, %7:state = g.load %scevgep, %6
-    %add:llvm<i64> = g.add %sum, %v
     %next:llvm<i64> = g.add %i, %4
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %5
+    %add:llvm<i64> = g.add %sum, %v
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %7
     > ^loop %7, %next, %add
@@ -145,25 +145,25 @@ func @sum_huge {
 }
 func @make_big {
   ^entry(%0:state, %out:llvm<ptr>, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [2]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [8]
-    %5:state = g.store %x, %out, %0
-    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %4
-    %x1:llvm<i64> = g.add %x, %3
-    %6:state = g.store %x1, %p1, %5
-    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %2
-    %x2:llvm<i64> = g.add %x, %1
-    %7:state = g.store %x2, %p2, %6
+    %1:state = g.store %x, %out, %0
+    %2:llvm<i64> = g.iconst [1]
+    %x1:llvm<i64> = g.add %x, %2
+    %3:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %3
+    %4:state = g.store %x1, %p1, %1
+    %5:llvm<i64> = g.iconst [2]
+    %x2:llvm<i64> = g.add %x, %5
+    %6:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %6
+    %7:state = g.store %x2, %p2, %4
     g.return
     > ^exit %7
   ^exit(%8:state):
 }
 func @call_big {
   ^entry(%0:state, %b:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [7]
     %check_big:llvm<ptr> = g.global [@check_big]
+    %1:llvm<i64> = g.iconst [7]
     %r:llvm<i64>, %2:state = g.call [argument_attributes=((), (Attribute(name="byval", argument=llvm<%Big>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (i64, ptr)">] %check_big, %1, %b, %0
     g.return
     > ^exit %2, %r
@@ -171,23 +171,23 @@ func @call_big {
 }
 func @call_after_registers {
   ^entry(%0:state, %s:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [9]
-    %2:llvm<i64> = g.iconst [6]
-    %3:llvm<i64> = g.iconst [5]
-    %4:llvm<i64> = g.iconst [4]
-    %5:llvm<i64> = g.iconst [3]
-    %6:llvm<i64> = g.iconst [2]
-    %7:llvm<i64> = g.iconst [1]
     %check_after_registers:llvm<ptr> = g.global [@check_after_registers]
-    %r:llvm<i64>, %8:state = g.call [argument_attributes=((), (), (), (), (), (), (Attribute(name="byval", argument=llvm<%S12>, is_string=false), Attribute(name="align", argument=4, is_string=false)), ()), function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, ptr, i64)">] %check_after_registers, %7, %6, %5, %4, %3, %2, %s, %1, %0
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [6]
+    %7:llvm<i64> = g.iconst [9]
+    %r:llvm<i64>, %8:state = g.call [argument_attributes=((), (), (), (), (), (), (Attribute(name="byval", argument=llvm<%S12>, is_string=false), Attribute(name="align", argument=4, is_string=false)), ()), function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, ptr, i64)">] %check_after_registers, %1, %2, %3, %4, %5, %6, %s, %7, %0
     g.return
     > ^exit %8, %r
   ^exit(%9:state, %10:llvm<i64>):
 }
 func @call_huge {
   ^entry(%0:state, %h:llvm<ptr>):
-    %1:llvm<double> = g.fconst [0x1.4p+2]
     %check_huge:llvm<ptr> = g.global [@check_huge]
+    %1:llvm<double> = g.fconst [0x1.4p+2]
     %r:llvm<i64>, %2:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Huge>, is_string=false), Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"i64 (ptr, double)">] %check_huge, %h, %1, %0
     g.return
     > ^exit %2, %r
@@ -195,13 +195,13 @@ func @call_huge {
 }
 func @call_make {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [16]
     %check_make:llvm<ptr> = g.global [@check_make]
-    %2:llvm<i32> = g.iconst [1]
-    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%Big>] %2
-    %3:state = g.call [argument_attributes=((Attribute(name="sret", argument=llvm<%Big>, is_string=false), Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"void (ptr, i64)">] %check_make, %s, %x, %0
-    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %1
-    %v:llvm<i64>, %4:state = g.load %p2, %3
+    %1:llvm<i32> = g.iconst [1]
+    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%Big>] %1
+    %2:state = g.call [argument_attributes=((Attribute(name="sret", argument=llvm<%Big>, is_string=false), Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"void (ptr, i64)">] %check_make, %s, %x, %0
+    %3:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %3
+    %v:llvm<i64>, %4:state = g.load %p2, %2
     g.return
     > ^exit %4, %v
   ^exit(%5:state, %6:llvm<i64>):

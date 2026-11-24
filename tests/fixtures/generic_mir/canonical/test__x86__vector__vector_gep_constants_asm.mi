@@ -40,14 +40,14 @@ func @struct_field {
 func @phi {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %second:llvm<i1>, %out:llvm<ptr>):
-    %1:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw ([8 x i8], ptr @table, <4 x i64> <i64 4, i64 5, i64 6, i64 7>)"]
-    %2:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw ([8 x i8], ptr @table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %1:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw ([8 x i8], ptr @table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %2:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw ([8 x i8], ptr @table, <4 x i64> <i64 4, i64 5, i64 6, i64 7>)"]
     g.br [probabilities=(0x40000000, 0x40000000)] %second
     > ^other %0
-    > ^join %0, %2
+    > ^join %0, %1
   ^other(%3:state):
     g.br
-    > ^join %3, %1
+    > ^join %3, %2
   ^join(%4:state, %p:llvm<<4 x ptr>>):
     %5:state = g.store [align=8] %p, %out, %4
     g.return
@@ -57,12 +57,12 @@ func @phi {
 func @compare {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %out:llvm<ptr>):
-    %1:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> zeroinitializer"]
+    %v:llvm<<4 x ptr>>, %1:state = g.load [align=8] %out, %0
     %2:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw ([8 x i8], ptr @table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
-    %v:llvm<<4 x ptr>>, %3:state = g.load [align=8] %out, %0
     %same:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %v, %2
-    %r:llvm<<4 x ptr>> = g.select %same, %1, %v
-    %4:state = g.store [align=8] %r, %out, %3
+    %3:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> zeroinitializer"]
+    %r:llvm<<4 x ptr>> = g.select %same, %3, %v
+    %4:state = g.store [align=8] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):

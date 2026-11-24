@@ -8,23 +8,23 @@ g = import generic
 func @walk {
   ^entry(%0:state, %first:llvm<ptr>):
     %1:llvm<ptr> = g.constant [constant="ptr null"]
-    %2:llvm<ptr> = g.constant [constant="ptr null"]
-    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %1
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [3]
+    %7:llvm<i32> = g.iconst [4]
+    %8:llvm<i32> = g.iconst [5]
+    %9:llvm<i32> = g.iconst [6]
+    %10:llvm<i32> = g.iconst [7]
+    %11:llvm<ptr> = g.constant [constant="ptr null"]
+    %12:llvm<ptr> = g.constant [constant="ptr null"]
+    %13:llvm<i64> = g.iconst [16]
+    %14:llvm<i64> = g.iconst [24]
+    %15:llvm<i64> = g.iconst [32]
     %last_tag:llvm<ptr> = g.global [@last_tag]
-    %4:llvm<i64> = g.iconst [32]
-    %5:llvm<i64> = g.iconst [24]
-    %6:llvm<i64> = g.iconst [16]
-    %7:llvm<i32> = g.iconst [7]
-    %8:llvm<i32> = g.iconst [6]
-    %9:llvm<i32> = g.iconst [5]
-    %10:llvm<i32> = g.iconst [4]
-    %11:llvm<i32> = g.iconst [3]
-    %12:llvm<i32> = g.iconst [2]
-    %13:llvm<i32> = g.iconst [1]
-    %14:llvm<i32> = g.iconst [0]
-    %15:llvm<i64> = g.iconst [8]
     %16:llvm<ptr> = g.constant [constant="ptr null"]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %16
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
@@ -32,12 +32,12 @@ func @walk {
     g.br
     > ^loop %17, %first
   ^loop(%18:state, %node:llvm<ptr>):
-    %state_addr:llvm<ptr> = g.ptr_add %node, %15
+    %state_addr:llvm<ptr> = g.ptr_add %node, %2
     %state:llvm<i32>, %19:state = g.load %state_addr, %18
-    g.switch [probabilities=(0x00839930, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda)] %state, %14, %13, %12, %11, %10, %9, %8, %7
+    g.switch [probabilities=(0x00839930, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda)] %state, %3, %4, %5, %6, %7, %8, %9, %10
     > ^loop.loopexit %19
-    > ^invoke %19, %2
-    > ^invoke %19, %1
+    > ^invoke %19, %11
+    > ^invoke %19, %12
     > ^skip %19
     > ^payload %19
     > ^skip %19
@@ -45,26 +45,26 @@ func @walk {
     > ^skip %19
     > ^skip %19
   ^payload(%20:state):
-    %payload_addr:llvm<ptr> = g.ptr_add %node, %6
+    %payload_addr:llvm<ptr> = g.ptr_add %node, %13
     %p:llvm<ptr>, %21:state = g.load %payload_addr, %20
     g.br
     > ^invoke %21, %p
   ^invoke(%22:state, %arg:llvm<ptr>):
-    %fn_addr:llvm<ptr> = g.ptr_add %node, %5
+    %fn_addr:llvm<ptr> = g.ptr_add %node, %14
     %fn:llvm<ptr>, %23:state = g.load %fn_addr, %22
-    %tag_addr:llvm<ptr> = g.ptr_add %node, %4
+    %tag_addr:llvm<ptr> = g.ptr_add %node, %15
     %tag:llvm<i64>, %24:state = g.load %tag_addr, %22
-    %returned:llvm<ptr>, %25:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %27
-    %26:state = g.store %tag, %last_tag, %25
-    %27:state = g.state_join %23:state, %24:state
+    %25:state = g.state_join %23:state, %24:state
+    %returned:llvm<ptr>, %26:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %25
+    %27:state = g.store %tag, %last_tag, %26
     g.br
-    > ^join %26, %returned
+    > ^join %27, %returned
   ^skip(%28:state):
     %link:llvm<ptr>, %29:state = g.load %node, %28
     g.br
     > ^join %29, %link
   ^join(%30:state, %next:llvm<ptr>):
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %16
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %30
     > ^loop %30, %next

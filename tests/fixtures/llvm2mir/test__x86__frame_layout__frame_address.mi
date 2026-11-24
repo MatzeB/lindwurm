@@ -20,12 +20,12 @@ func @current_frame {
 func @frame_above_local {
   attributes uwtable
   ^entry(%0:state, %out:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [1]
-    %local:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %2
-    %3:state = g.store [align=4, volatile=true] %2, %local, %0
-    %4:state = g.store [align=8] %local, %out, %3
-    %frame:llvm<ptr>, %5:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %1, %4
+    %1:llvm<i32> = g.iconst [1]
+    %local:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %2:state = g.store [align=4, volatile=true] %1, %local, %0
+    %3:state = g.store [align=8] %local, %out, %2
+    %4:llvm<i32> = g.iconst [0]
+    %frame:llvm<ptr>, %5:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %4, %3
     g.return
     > ^exit %5, %frame
   ^exit(%6:state, %7:llvm<ptr>):
@@ -33,9 +33,9 @@ func @frame_above_local {
 func @caller_frame {
   attributes uwtable
   ^entry(%0:state, %link:llvm<ptr>):
-    %current_frame:llvm<ptr> = g.global [@current_frame]
     %1:llvm<i32> = g.iconst [0]
     %frame:llvm<ptr>, %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %1, %0
+    %current_frame:llvm<ptr> = g.global [@current_frame]
     %inner:llvm<ptr>, %3:state = g.call [function_type=llvm<"ptr ()">] %current_frame, %2
     %saved:llvm<ptr>, %4:state = g.load [align=8] %inner, %3
     %5:state = g.store [align=8] %saved, %link, %4

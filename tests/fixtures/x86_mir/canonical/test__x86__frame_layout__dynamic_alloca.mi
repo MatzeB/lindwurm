@@ -8,18 +8,18 @@ g = import generic
 x = import x86
 func @vla {
   ^entry(%0:state, %n:i32[x.rdi]):
-    %use:i64<ptr> = g.global [@use]
     %z:i64 = g.zext %n
-    %1:i64 = g.mul %z, %6
-    %2:i64 = g.add %1, %7
-    %3:i64 = g.and %2, %8
-    %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
-    %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %4
-    %6:i64 = g.iconst [8]
-    %7:i64 = g.iconst [15]
-    %8:i64 = g.iconst [-16]
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.mul %z, %1
+    %3:i64 = g.iconst [15]
+    %4:i64 = g.add %2, %3
+    %5:i64 = g.iconst [-16]
+    %6:i64 = g.and %4, %5
+    %a:i64<ptr>, %7:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %0
+    %use:i64<ptr> = g.global [@use]
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %7
     g.return
-    > ^exit %5
+    > ^exit %8
   ^exit(%9:state):
 }
 func @branches {
@@ -30,20 +30,20 @@ func @branches {
     > ^big %0
     > ^small %0
   ^big(%2:state):
-    %a:i64<ptr>, %3:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %4, %2
-    %4:i64 = g.iconst [16000]
+    %3:i64 = g.iconst [16000]
+    %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %2
     g.br
-    > ^join %3, %a
+    > ^join %4, %a
   ^small(%5:state):
-    %6:i64 = g.mul %n, %10
-    %7:i64 = g.add %6, %11
-    %8:i64 = g.and %7, %12
-    %b:i64<ptr>, %9:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %8, %5
-    %10:i64 = g.iconst [8]
-    %11:i64 = g.iconst [15]
-    %12:i64 = g.iconst [-16]
+    %6:i64 = g.iconst [8]
+    %7:i64 = g.mul %n, %6
+    %8:i64 = g.iconst [15]
+    %9:i64 = g.add %7, %8
+    %10:i64 = g.iconst [-16]
+    %11:i64 = g.and %9, %10
+    %b:i64<ptr>, %12:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %11, %5
     g.br
-    > ^join %9, %b
+    > ^join %12, %b
   ^join(%13:state, %p:i64<ptr>):
     %14:state = g.call [function_type=llvm<"void (ptr)">] %use, %p:x.rdi, %13
     g.return
@@ -52,23 +52,23 @@ func @branches {
 }
 func @two {
   ^entry(%0:state, %n:i64[x.rdi]):
-    %use2:i64<ptr> = g.global [@use2]
-    %1:i64 = g.mul %n, %10
-    %2:i64 = g.add %1, %11
-    %3:i64 = g.and %2, %12
-    %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
-    %5:i64 = g.mul %n, %13
-    %6:i64 = g.add %5, %14
-    %7:i64 = g.and %6, %15
-    %b:i64<ptr>, %8:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %7, %4
-    %9:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use2, %a:x.rdi, %b:x.rsi, %8
-    %10:i64 = g.iconst [4]
-    %11:i64 = g.iconst [15]
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %n, %1
+    %3:i64 = g.iconst [15]
+    %4:i64 = g.add %2, %3
+    %5:i64 = g.iconst [-16]
+    %6:i64 = g.and %4, %5
+    %a:i64<ptr>, %7:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %0
+    %8:i64 = g.iconst [4]
+    %9:i64 = g.mul %n, %8
+    %10:i64 = g.iconst [15]
+    %11:i64 = g.add %9, %10
     %12:i64 = g.iconst [-16]
-    %13:i64 = g.iconst [4]
-    %14:i64 = g.iconst [15]
-    %15:i64 = g.iconst [-16]
+    %13:i64 = g.and %11, %12
+    %b:i64<ptr>, %14:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %13, %7
+    %use2:i64<ptr> = g.global [@use2]
+    %15:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use2, %a:x.rdi, %b:x.rsi, %14
     g.return
-    > ^exit %9
+    > ^exit %15
   ^exit(%16:state):
 }

@@ -5,9 +5,9 @@ x = import x86
 func @sdiv_v4i32_m7 {
   attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
-    %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
-    %r:llvm<<4 x i32>>, %3:state = g.sdiv %a, %1, %2
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
+    %r:llvm<<4 x i32>>, %3:state = g.sdiv %a, %2, %1
     %4:state = g.store [align=1] %r, %out, %3
     g.return
     > ^exit %4

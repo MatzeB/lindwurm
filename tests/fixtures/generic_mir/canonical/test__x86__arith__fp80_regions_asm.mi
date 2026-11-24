@@ -12,8 +12,8 @@ g = import generic
 func @region_shared {
   attributes uwtable
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
     %a:llvm<x86_fp80> = g.fpext %x
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
     %shared:llvm<x86_fp80> = g.fadd %a, %1
     %b:llvm<x86_fp80> = g.fsub %shared, %a
     %c:llvm<x86_fp80> = g.fmul %shared, %b
@@ -26,16 +26,16 @@ func @region_shared {
 func @region_loop {
   attributes uwtable
   ^entry(%0:state, %x:llvm<double>, %count:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
     %a:llvm<x86_fp80> = g.fpext %x
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
     g.br
     > ^loop %0, %count, %a
   ^loop(%4:state, %lsr.iv:llvm<i32>, %value:llvm<x86_fp80>):
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %1
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
     %next:llvm<x86_fp80> = g.fadd %value, %3
-    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %2
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %4
     > ^loop %4, %lsr.iv.next, %next
@@ -49,36 +49,36 @@ func @region_loop {
 func @region_call {
   attributes uwtable
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.fconst [-0x1p+0]
     %region_empty:llvm<ptr> = g.global [@region_empty]
-    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %empty:llvm<i1>, %1:state = g.call [function_type=llvm<"i1 ()">] %region_empty, %0
     %a:llvm<x86_fp80> = g.fpext %x
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
     %b:llvm<x86_fp80> = g.fadd %a, %2
     %c:llvm<x86_fp80> = g.fsub %b, %a
-    %empty:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 ()">] %region_empty, %0
     %d:llvm<x86_fp80> = g.fdiv %b, %b
     %sum:llvm<x86_fp80> = g.fadd %c, %d
     %result:llvm<double> = g.fptrunc %sum
-    %checked:llvm<double> = g.select %empty, %result, %1
+    %3:llvm<double> = g.fconst [-0x1p+0]
+    %checked:llvm<double> = g.select %empty, %result, %3
     g.return
-    > ^exit %3, %checked
+    > ^exit %1, %checked
   ^exit(%4:state, %5:llvm<double>):
 }
 func @region_join {
   attributes uwtable
   ^entry(%0:state, %x:llvm<double>, %choose:llvm<i1>):
+    %a:llvm<x86_fp80> = g.fpext %x
     %1:llvm<x86_fp80> = g.fconst [0x1p+0]
     %2:llvm<x86_fp80> = g.fconst [0x1p+0]
-    %a:llvm<x86_fp80> = g.fpext %x
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^yes %0
     > ^no %0
   ^yes(%3:state):
-    %plus:llvm<x86_fp80> = g.fadd %a, %2
+    %plus:llvm<x86_fp80> = g.fadd %a, %1
     g.br
     > ^join %3, %plus
   ^no(%4:state):
-    %minus:llvm<x86_fp80> = g.fsub %a, %1
+    %minus:llvm<x86_fp80> = g.fsub %a, %2
     g.br
     > ^join %4, %minus
   ^join(%5:state, %value:llvm<x86_fp80>):
@@ -91,18 +91,18 @@ func @region_join {
 func @region_edge {
   attributes uwtable
   ^entry(%0:state, %x:llvm<double>, %count:llvm<i32>, %out:llvm<ptr>):
-    %region_empty:llvm<ptr> = g.global [@region_empty]
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
     %a:llvm<x86_fp80> = g.fpext %x
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [0]
+    %region_empty:llvm<ptr> = g.global [@region_empty]
     g.br
     > ^loop %0, %count, %a
   ^loop(%4:state, %lsr.iv:llvm<i32>, %value:llvm<x86_fp80>):
-    %next:llvm<x86_fp80> = g.fadd %value, %3
+    %next:llvm<x86_fp80> = g.fadd %value, %1
     %5:state = g.store [align=1, volatile=true] %next, %out, %4
     %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %2
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %5
     > ^loop %5, %lsr.iv.next, %next

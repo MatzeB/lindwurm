@@ -20,15 +20,15 @@ func @list_sum {
     x.RET64
     > ^exit %14, %16, %4, %5, %6, %7, %8, %9, %10
   ^select.end(%15:state, %16:x.vr128):
-    %17:x.eflags = x.TEST64rr %20:x.gr64, %20:x.gr64
-    %18:state = g.state_join %15:state, %19:state
-    %19:state, %20:x.gr64 = x.MOV64rm [(#1)] %15:state, %22:x.gr64
-    x.JCC_1 [$x.equal] %17:x.eflags
-    > ^loop.loopexit %18
+    %17:state, %18:x.gr64 = x.MOV64rm [(#1)] %15:state, %22:x.gr64
+    %19:state = g.state_join %15:state, %17:state
+    %20:x.eflags = x.TEST64rr %18:x.gr64, %18:x.gr64
+    x.JCC_1 [$x.equal] %20:x.eflags
+    > ^loop.loopexit %19
     > ^select.end_loop
   ^select.end_loop:
     x.JMP_1
-    > ^loop %18, %20, %16
+    > ^loop %19, %18, %16
   ^loop(%21:state, %22:x.gr64, %23:x.vr128):
     %24:state, %25:x.eflags = x.CMP64mr [8(#2)] %21:state, %2:x.gr64, %22:x.gr64
     %26:state = g.state_join %21:state, %24:state
@@ -54,14 +54,14 @@ func @byte_flags {
     x.RET64
     > ^exit %12, %14, %4, %5, %6, %7, %8, %9, %10
   ^latch(%13:state, %14:x.gr64):
-    %15:x.eflags = x.CMP64rr %2:x.gr64, %16:x.gr64
-    %16:x.gr64 = x.LEA64r [1(#0)] %18:x.gr64
-    x.JCC_1 [$x.equal] %15:x.eflags
+    %15:x.gr64 = x.LEA64r [1(#0)] %18:x.gr64
+    %16:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+    x.JCC_1 [$x.equal] %16:x.eflags
     > ^exit.0 %13
     > ^latch_loop
   ^latch_loop:
     x.JMP_1
-    > ^loop %13, %16, %22, %14
+    > ^loop %13, %15, %22, %14
   ^loop(%17:state, %18:x.gr64, %19:x.gr64, %20:x.gr64):
     %21:state, %22:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %17:state, %1:x.gr64, %18:x.gr64
     %23:x.eflags = x.TEST32ri [1] %19:x.gr64<sub_32bit>

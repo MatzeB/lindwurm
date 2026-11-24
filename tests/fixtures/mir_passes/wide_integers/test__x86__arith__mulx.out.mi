@@ -23,77 +23,77 @@ g = import generic
 func @high {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %0, %1
-  ^exit(%2:state, %3:llvm<i64>):
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
 }
 func @wide {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
     %1:llvm<i64> = g.mul %a, %b
     %2:llvm<i64> = g.umul_high %a, %b
-    %3:llvm<i128> = g.join_integers %1, %2
+    %p:llvm<i128> = g.join_integers %1, %2
     g.return
-    > ^exit %0, %3
-  ^exit(%4:state, %5:llvm<i128>):
+    > ^exit %0, %p
+  ^exit(%3:state, %4:llvm<i128>):
 }
 func @wide_store {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %lo:llvm<ptr>, %hi:llvm<ptr>):
-    %1:llvm<i64> = g.mul %a, %b
-    %2:llvm<i64> = g.umul_high %a, %b
-    %3:state = g.store %1, %lo, %0
-    %4:state = g.store %2, %hi, %3
+    %l:llvm<i64> = g.mul %a, %b
+    %1:state = g.store %l, %lo, %0
+    %h:llvm<i64> = g.umul_high %a, %b
+    %2:state = g.store %h, %hi, %1
     g.return
-    > ^exit %4
-  ^exit(%5:state):
+    > ^exit %2
+  ^exit(%3:state):
 }
 func @mix {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i64> = g.mul %a, %b
-    %2:llvm<i64> = g.umul_high %a, %b
-    %r:llvm<i64> = g.xor %1, %2
+    %l:llvm<i64> = g.mul %a, %b
+    %h:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.xor %l, %h
     g.return
     > ^exit %0, %r
-  ^exit(%3:state, %4:llvm<i64>):
+  ^exit(%1:state, %2:llvm<i64>):
 }
 func @mul128 {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
     %1:llvm<i64> = g.extract_integer [indices=(0)] %a
-    %2:llvm<i64> = g.extract_integer [indices=(1)] %a
-    %3:llvm<i64> = g.extract_integer [indices=(0)] %b
-    %4:llvm<i64> = g.extract_integer [indices=(1)] %b
-    %5:llvm<i64> = g.mul %1, %3
-    %6:llvm<i64> = g.umul_high %1, %3
-    %7:llvm<i64> = g.mul %1, %4
-    %8:llvm<i64> = g.mul %2, %3
-    %9:llvm<i64> = g.add %6, %7
-    %10:llvm<i64> = g.add %9, %8
-    %11:llvm<i128> = g.join_integers %5, %10
+    %2:llvm<i64> = g.extract_integer [indices=(0)] %b
+    %3:llvm<i64> = g.mul %1, %2
+    %4:llvm<i64> = g.umul_high %1, %2
+    %5:llvm<i64> = g.extract_integer [indices=(1)] %b
+    %6:llvm<i64> = g.mul %1, %5
+    %7:llvm<i64> = g.add %4, %6
+    %8:llvm<i64> = g.extract_integer [indices=(1)] %a
+    %9:llvm<i64> = g.mul %8, %2
+    %10:llvm<i64> = g.add %7, %9
+    %p:llvm<i128> = g.join_integers %3, %10
     g.return
-    > ^exit %0, %11
-  ^exit(%12:state, %13:llvm<i128>):
+    > ^exit %0, %p
+  ^exit(%11:state, %12:llvm<i128>):
 }
 func @high_load_first {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
     %a:llvm<i64>, %1:state = g.load %p, %0
-    %2:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %1, %2
-  ^exit(%3:state, %4:llvm<i64>):
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
 }
 func @high_load_second {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
     %b:llvm<i64>, %1:state = g.load %p, %0
-    %2:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %1, %2
-  ^exit(%3:state, %4:llvm<i64>):
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
 }
 func @wide_load {
   attributes nounwind "target-features"="+bmi2"
@@ -101,40 +101,40 @@ func @wide_load {
     %a:llvm<i64>, %1:state = g.load %p, %0
     %2:llvm<i64> = g.mul %a, %b
     %3:llvm<i64> = g.umul_high %a, %b
-    %4:llvm<i128> = g.join_integers %2, %3
+    %m:llvm<i128> = g.join_integers %2, %3
     g.return
-    > ^exit %1, %4
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %1, %m
+  ^exit(%4:state, %5:llvm<i128>):
 }
 func @high_store_between {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %a:llvm<i64>, %2:state = g.load %p, %0
-    %3:state = g.store %1, %p, %2
-    %4:llvm<i64> = g.umul_high %a, %b
+    %a:llvm<i64>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store %2, %p, %1
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %3, %4
-  ^exit(%5:state, %6:llvm<i64>):
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
 }
 func @high_load_shared {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
     %a:llvm<i64>, %1:state = g.load %p, %0
-    %2:llvm<i64> = g.umul_high %a, %b
-    %r:llvm<i64> = g.add %2, %a
+    %t:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.add %t, %a
     g.return
     > ^exit %1, %r
-  ^exit(%3:state, %4:llvm<i64>):
+  ^exit(%2:state, %3:llvm<i64>):
 }
 func @high_load_volatile {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
     %a:llvm<i64>, %1:state = g.load [volatile=true] %p, %0
-    %2:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %1, %2
-  ^exit(%3:state, %4:llvm<i64>):
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
 }
 func @square_load {
   attributes nounwind "target-features"="+bmi2"
@@ -142,24 +142,24 @@ func @square_load {
     %a:llvm<i64>, %1:state = g.load %p, %0
     %2:llvm<i64> = g.mul %a, %a
     %3:llvm<i64> = g.umul_high %a, %a
-    %4:llvm<i128> = g.join_integers %2, %3
+    %m:llvm<i128> = g.join_integers %2, %3
     g.return
-    > ^exit %1, %4
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %1, %m
+  ^exit(%4:state, %5:llvm<i128>):
 }
 func @mac_row {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [0]
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
     %2:llvm<i64> = g.iconst [3]
-    %3:llvm<i64> = g.iconst [0]
-    %none:llvm<i1> = g.icmp [pred=$g.eq] %n, %3
+    %3:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %none
-    > ^exit %0, %3
+    > ^exit %0, %1
     > ^loop.preheader %0
   ^loop.preheader(%4:state):
     g.br
-    > ^loop %4, %3, %3
+    > ^loop %4, %1, %1
   ^loop(%5:state, %i:llvm<i64>, %c:llvm<i64>):
     %lsr.shl2:llvm<i64> = g.shl %i, %2
     %scevgep2:llvm<ptr> = g.ptr_add %a, %lsr.shl2
@@ -167,42 +167,42 @@ func @mac_row {
     %lsr.shl1:llvm<i64> = g.shl %i, %2
     %scevgep1:llvm<ptr> = g.ptr_add %r, %lsr.shl1
     %rv:llvm<i64>, %7:state = g.load %scevgep1, %5
-    %8:llvm<i64> = g.mul %av, %b
-    %9:llvm<i64> = g.umul_high %av, %b
-    %10:llvm<i64>, %11:llvm<i1> = g.add_carry %8, %rv, %22
-    %12:llvm<i64>, %13:llvm<i1> = g.add_carry %9, %20, %11
-    %14:llvm<i64>, %15:llvm<i1> = g.add_carry %10, %c, %23
-    %16:llvm<i64>, %17:llvm<i1> = g.add_carry %12, %21, %15
+    %8:state = g.state_join %6:state, %7:state
+    %9:llvm<i64> = g.mul %av, %b
+    %10:llvm<i1> = g.iconst [0]
+    %11:llvm<i64>, %12:llvm<i1> = g.add_carry %9, %rv, %10
+    %13:llvm<i1> = g.iconst [0]
+    %lo:llvm<i64>, %14:llvm<i1> = g.add_carry %11, %c, %13
     %lsr.shl:llvm<i64> = g.shl %i, %2
     %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
-    %18:state = g.store %14, %scevgep, %19
-    %i1:llvm<i64> = g.add %i, %1
+    %15:state = g.store %lo, %scevgep, %8
+    %i1:llvm<i64> = g.add %i, %3
     %d:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
-    %19:state = g.state_join %6:state, %7:state
+    %16:llvm<i64> = g.umul_high %av, %b
+    %17:llvm<i64> = g.iconst [0]
+    %18:llvm<i64>, %19:llvm<i1> = g.add_carry %16, %17, %12
     %20:llvm<i64> = g.iconst [0]
-    %21:llvm<i64> = g.iconst [0]
-    %22:llvm<i1> = g.iconst [0]
-    %23:llvm<i1> = g.iconst [0]
+    %hi:llvm<i64>, %21:llvm<i1> = g.add_carry %18, %20, %14
     g.br [probabilities=(0x04000000, 0x7c000000)] %d
-    > ^loop.loopexit %18
-    > ^loop %18, %i1, %16
-  ^loop.loopexit(%24:state):
+    > ^loop.loopexit %15
+    > ^loop %15, %i1, %hi
+  ^loop.loopexit(%22:state):
     g.br
-    > ^exit %24, %16
-  ^exit(%25:state, %carry:llvm<i64>):
+    > ^exit %22, %hi
+  ^exit(%23:state, %carry:llvm<i64>):
     g.return
-    > ^abi_exit %25, %carry
-  ^abi_exit(%26:state, %27:llvm<i64>):
+    > ^abi_exit %23, %carry
+  ^abi_exit(%24:state, %25:llvm<i64>):
 }
 func @umul_overflow {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %o:llvm<ptr>):
     %1:state = g.arbitrary [state]
     %r:llvm<{ i64, i1 }>, %2:state = g.builtin_call [callee_name="llvm.umul.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %a, %b, %1
-    %v:llvm<i64> = g.extract_value [indices=(0)] %r
     %f:llvm<i1> = g.extract_value [indices=(1)] %r
     %z:llvm<i8> = g.zext %f
     %3:state = g.store %z, %o, %0
+    %v:llvm<i64> = g.extract_value [indices=(0)] %r
     g.return
     > ^exit %3, %v
   ^exit(%4:state, %5:llvm<i64>):
@@ -210,8 +210,8 @@ func @umul_overflow {
 func @high_mul {
   attributes nounwind
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
-    %1:llvm<i64> = g.umul_high %a, %b
+    %r:llvm<i64> = g.umul_high %a, %b
     g.return
-    > ^exit %0, %1
-  ^exit(%2:state, %3:llvm<i64>):
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
 }

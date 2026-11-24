@@ -7,29 +7,29 @@ g = import generic
 x = import x86
 func @_poison_argument {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i64<ptr> = g.arbitrary [state]
-    %2:i64 = g.arbitrary [state]
     %_callee:i64<ptr> = g.global [@_callee]
-    %res:i32[x.rax], %3:state = g.call [function_type=llvm<"i32 (i32, i64, ptr)">] %_callee, %a:x.rdi, %2:x.rsi, %1:x.rdx, %0
+    %1:i64 = g.arbitrary [state]
+    %2:i64<ptr> = g.arbitrary [state]
+    %res:i32[x.rax], %3:state = g.call [function_type=llvm<"i32 (i32, i64, ptr)">] %_callee, %a:x.rdi, %1:x.rsi, %2:x.rdx, %0
     g.return
     > ^exit %3, %res
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @_poison_phi {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.arbitrary [state]
-    %2:i32 = g.iconst [7]
-    %3:i32 = g.iconst [0]
-    %c:i32<i1> = g.icmp [pred=$g.sgt] %a, %3
+    %1:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %a, %1
+    %2:i32 = g.arbitrary [state]
+    %3:i32 = g.iconst [7]
     g.br %c
     > ^then %0
-    > ^join %0, %1
+    > ^join %0, %2
   ^then(%4:state):
     %twice:i32 = g.add %a, %a
     g.br
     > ^join %4, %twice
   ^join(%5:state, %value:i32):
-    %res:i32 = g.select %c, %value, %2
+    %res:i32 = g.select %c, %value, %3
     g.return
     > ^exit %5, %res
   ^exit(%6:state, %7:i32[x.rax]):

@@ -30,17 +30,17 @@ func @_ZN1SC2Ei {
 }
 func @use {
   ^entry(%0:state, %p:llvm<ptr>):
-    %local_table:llvm<ptr> = g.global [@local_table]
-    %second:llvm<ptr> = g.global [@second]
-    %1:llvm<i32> = g.iconst [3]
-    %_ZN1SC1Ei:llvm<ptr> = g.global [@_ZN1SC1Ei]
     %_ZN1SC1Ev:llvm<ptr> = g.global [@_ZN1SC1Ev]
-    %2:state = g.call [function_type=llvm<"void (ptr)">] %_ZN1SC1Ev, %p, %0
-    %3:state = g.call [function_type=llvm<"void (ptr, i32)">] %_ZN1SC1Ei, %p, %1, %2
+    %1:state = g.call [function_type=llvm<"void (ptr)">] %_ZN1SC1Ev, %p, %0
+    %_ZN1SC1Ei:llvm<ptr> = g.global [@_ZN1SC1Ei]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.call [function_type=llvm<"void (ptr, i32)">] %_ZN1SC1Ei, %p, %2, %1
+    %second:llvm<ptr> = g.global [@second]
     %a:llvm<i32>, %4:state = g.load [align=4] %second, %3
+    %local_table:llvm<ptr> = g.global [@local_table]
     %b:llvm<i32>, %5:state = g.load [align=4] %local_table, %3
-    %c:llvm<i32> = g.add %a, %b
     %6:state = g.state_join %4:state, %5:state
+    %c:llvm<i32> = g.add %a, %b
     g.return
     > ^exit %6, %c
   ^exit(%7:state, %8:llvm<i32>):

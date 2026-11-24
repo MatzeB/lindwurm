@@ -18,8 +18,8 @@ func @shared_state {
 }
 func @reverse_state_order {
   ^entry(%s:state, %a:i64[x.rdi], %b:i64[x.rsi]):
-    %q:i64, %qs:state = g.udiv %a, %b, %rs
     %r:i64, %rs:state = g.urem %a, %b, %s
+    %q:i64, %qs:state = g.udiv %a, %b, %rs
     %v:i64 = g.xor %q, %r
     g.return
     > ^exit %qs, %v

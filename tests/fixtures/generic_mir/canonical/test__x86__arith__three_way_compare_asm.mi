@@ -39,10 +39,10 @@ func @ucmp8 {
 }
 func @scmp_branch {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.scmp.i32.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.scmp.i32.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
     g.return
-    > ^exit %2, %c
+    > ^exit %1, %c
   ^exit(%3:state, %4:llvm<i1>):
 }

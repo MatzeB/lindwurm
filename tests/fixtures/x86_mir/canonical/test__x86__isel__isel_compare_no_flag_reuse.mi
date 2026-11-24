@@ -4,15 +4,15 @@ g = import generic
 x = import x86
 func @_flags_dec {
   ^entry(%0:state, %n:i32[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [-1]
+    %1:i32 = g.iconst [-1]
+    %2:i32 = g.iconst [0]
     %3:i32 = g.iconst [3]
     %lsr.mul:i32 = g.mul %n, %3
     g.br
     > ^loop %0, %n
   ^loop(%4:state, %i:i32):
-    %next:i32 = g.add %i, %2
-    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %1
+    %next:i32 = g.add %i, %1
+    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %2
     g.br %done
     > ^exit %4
     > ^loop %4, %next
@@ -23,11 +23,11 @@ func @_flags_dec {
 }
 func @_flags_sub_equal {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %1:i32 = g.iconst [100]
-    %2:i32 = g.iconst [0]
     %d:i32 = g.sub %a, %b
-    %c:i32<i1> = g.icmp [pred=$g.eq] %d, %2
-    %r:i32 = g.select %c, %1, %d
+    %1:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %d, %1
+    %2:i32 = g.iconst [100]
+    %r:i32 = g.select %c, %2, %d
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:i32[x.rax]):

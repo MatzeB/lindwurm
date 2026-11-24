@@ -9,14 +9,14 @@ declare void @scatter_nonzero(ptr, ptr, ptr)
 g = import generic
 func @gather_where {
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-    %2:llvm<i32> = g.iconst [4]
-    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-    %indices:llvm<<4 x i32>>, %4:state = g.load [align=4] %index, %0
-    %valid:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %indices, %3
+    %indices:llvm<<4 x i32>>, %1:state = g.load [align=4] %index, %0
     %wide:llvm<<4 x i64>> = g.sext %indices
     %pointers:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %table, %wide
-    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %2, %valid, %1, %4
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %valid:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %indices, %3
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %2, %valid, %4, %1
     %6:state = g.store [align=4] %values, %out, %5
     g.return
     > ^exit %6
@@ -24,12 +24,12 @@ func @gather_where {
 }
 func @gather_even {
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
-    %3:llvm<i32> = g.iconst [4]
-    %indices:llvm<<4 x i64>>, %4:state = g.load [align=8] %index, %0
+    %indices:llvm<<4 x i64>>, %1:state = g.load [align=8] %index, %0
     %pointers:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %table, %indices
-    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %3, %2, %1, %4
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %2, %3, %4, %1
     %6:state = g.store [align=4] %values, %out, %5
     g.return
     > ^exit %6
@@ -37,12 +37,12 @@ func @gather_even {
 }
 func @gather_all {
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<2 x double>> = g.poison
-    %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-    %3:llvm<i32> = g.iconst [8]
-    %indices:llvm<<2 x i64>>, %4:state = g.load [align=8] %index, %0
+    %indices:llvm<<2 x i64>>, %1:state = g.load [align=8] %index, %0
     %pointers:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<double>] %table, %indices
-    %values:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v2f64.v2p0", function_type=llvm<"<2 x double> (<2 x ptr>, i32, <2 x i1>, <2 x double>)">] %pointers, %3, %2, %1, %4
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
+    %4:llvm<<2 x double>> = g.poison
+    %values:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v2f64.v2p0", function_type=llvm<"<2 x double> (<2 x ptr>, i32, <2 x i1>, <2 x double>)">] %pointers, %2, %3, %4, %1
     %6:state = g.store [align=8] %values, %out, %5
     g.return
     > ^exit %6
@@ -50,15 +50,15 @@ func @gather_all {
 }
 func @scatter_nonzero {
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %value:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
-    %indices:llvm<<2 x i64>>, %3:state = g.load [align=8] %index, %0
-    %values:llvm<<2 x i64>>, %4:state = g.load [align=8] %value, %0
+    %indices:llvm<<2 x i64>>, %1:state = g.load [align=8] %index, %0
+    %values:llvm<<2 x i64>>, %2:state = g.load [align=8] %value, %0
+    %3:state = g.state_join %1:state, %2:state
     %pointers:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i64>] %table, %indices
-    %nonzero:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %values, %2
-    %5:state = g.builtin_call [callee_name="llvm.masked.scatter.v2i64.v2p0", function_type=llvm<"void (<2 x i64>, <2 x ptr>, i32, <2 x i1>)">] %values, %pointers, %1, %nonzero, %6
-    %6:state = g.state_join %3:state, %4:state
+    %4:llvm<i32> = g.iconst [8]
+    %5:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %nonzero:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %values, %5
+    %6:state = g.builtin_call [callee_name="llvm.masked.scatter.v2i64.v2p0", function_type=llvm<"void (<2 x i64>, <2 x ptr>, i32, <2 x i1>)">] %values, %pointers, %4, %nonzero, %3
     g.return
-    > ^exit %5
+    > ^exit %6
   ^exit(%7:state):
 }

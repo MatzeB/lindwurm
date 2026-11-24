@@ -43,16 +43,16 @@ func @insert_v8i16 {
 }
 func @first_above {
   ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):
-    %1:llvm<i1> = g.iconst [0]
-    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %3:llvm<<4 x double>> = g.poison
-    %4:llvm<i64> = g.iconst [0]
-    %5:llvm<<4 x double>> = g.poison
-    %v:llvm<<4 x double>>, %6:state = g.load [align=8] %p, %0
-    %head:llvm<<4 x double>> = g.insert_element %5, %limit, %4
-    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %3, %2
+    %v:llvm<<4 x double>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %head:llvm<<4 x double>> = g.insert_element %2, %limit, %3
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %4, %5
     %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %v, %splat
-    %n:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %c, %1, %6
+    %6:llvm<i1> = g.iconst [0]
+    %n:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %c, %6, %1
     %e:llvm<double> = g.extract_element %v, %n
     g.return
     > ^exit %7, %e

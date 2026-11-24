@@ -10,67 +10,67 @@ declare i1 @slt192(ptr, ptr)
 g = import generic
 func @clamav_pe {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i256> = g.iconst [0]
-    %2:llvm<i256> = g.iconst [-37651497697926562150708214058922362368989570516435392067053888260719608832583]
-    %3:llvm<i64> = g.iconst [19]
-    %4:llvm<i256> = g.iconst [-19203859017345353211953640725617323027672955783256513829658950871692189332651]
-    %a:llvm<i256>, %5:state = g.load [align=16] %p, %0
-    %x:llvm<i256> = g.xor %a, %4
-    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %b:llvm<i256>, %6:state = g.load [align=1] %q, %0
-    %y:llvm<i256> = g.xor %b, %2
+    %a:llvm<i256>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i64> = g.iconst [19]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b:llvm<i256>, %3:state = g.load [align=1] %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i256> = g.iconst [-19203859017345353211953640725617323027672955783256513829658950871692189332651]
+    %x:llvm<i256> = g.xor %a, %5
+    %6:llvm<i256> = g.iconst [-37651497697926562150708214058922362368989570516435392067053888260719608832583]
+    %y:llvm<i256> = g.xor %b, %6
     %o:llvm<i256> = g.or %x, %y
-    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
-    %7:state = g.state_join %5:state, %6:state
+    %7:llvm<i256> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %7
     g.return
-    > ^exit %7, %c
+    > ^exit %4, %c
   ^exit(%8:state, %9:llvm<i1>):
 }
 func @clamav_rtf {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i256> = g.iconst [0]
+    %a:llvm<i256>, %1:state = g.load [align=1] %p, %0
     %2:llvm<i64> = g.iconst [32]
-    %3:llvm<i256> = g.iconst [221721984599640386457511843230483892182272489019685516313299601730838560]
-    %a:llvm<i256>, %4:state = g.load [align=1] %p, %0
-    %x:llvm<i256> = g.xor %a, %3
     %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
-    %b:llvm<i8>, %5:state = g.load [align=1] %q, %0
+    %b:llvm<i8>, %3:state = g.load [align=1] %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i256> = g.iconst [221721984599640386457511843230483892182272489019685516313299601730838560]
+    %x:llvm<i256> = g.xor %a, %5
     %z:llvm<i256> = g.zext %b
     %o:llvm<i256> = g.or %x, %z
-    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
-    %6:state = g.state_join %4:state, %5:state
+    %6:llvm<i256> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %6
     g.return
-    > ^exit %6, %c
+    > ^exit %4, %c
   ^exit(%7:state, %8:llvm<i1>):
 }
 func @add257 {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
     %x:llvm<i257>, %1:state = g.load %a, %0
     %y:llvm<i257>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %z:llvm<i257> = g.add %x, %y
-    %3:state = g.store %z, %r, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store %z, %r, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @shl256 {
   ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
     %x:llvm<i256>, %1:state = g.load %a, %0
     %y:llvm<i256>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %z:llvm<i256> = g.shl %x, %y
-    %3:state = g.store %z, %r, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store %z, %r, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @slt192 {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
     %x:llvm<i192>, %1:state = g.load %a, %0
     %y:llvm<i192>, %2:state = g.load %b, %0
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
     %3:state = g.state_join %1:state, %2:state
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
     g.return
     > ^exit %3, %c
   ^exit(%4:state, %5:llvm<i1>):

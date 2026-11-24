@@ -8,21 +8,21 @@ g = import generic
 func @splat_product_addend {
   attributes "target-features"="+avx2,+fma"
   ^entry(%0:state, %pa:llvm<ptr>, %pb:llvm<ptr>, %c:llvm<double>, %pd:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i32> = g.iconst [0]
-    %4:llvm<<4 x double>> = g.poison
-    %a:llvm<<4 x double>>, %5:state = g.load [align=1] %pa, %0
-    %b:llvm<<4 x double>>, %6:state = g.load [align=1] %pb, %0
-    %d:llvm<<4 x double>>, %7:state = g.load [align=1] %pd, %0
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x double>>, %2:state = g.load [align=1] %pb, %0
+    %d:llvm<<4 x double>>, %3:state = g.load [align=1] %pd, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<<4 x double>> = g.poison
     %negative:llvm<double> = g.fneg [flags=("nnan")] %c
-    %insert:llvm<<4 x double>> = g.insert_element %4, %negative, %3
-    %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %2, %1
+    %6:llvm<i32> = g.iconst [0]
+    %insert:llvm<<4 x double>> = g.insert_element %5, %negative, %6
+    %7:llvm<<4 x double>> = g.poison
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %7, %8
     %product:llvm<<4 x double>> = g.fmul %splat, %d
-    %result:llvm<<4 x double>>, %8:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %product, %10
-    %9:state = g.store [align=1] %result, %out, %8
-    %10:state = g.state_join %5:state, %6:state, %7:state
+    %result:llvm<<4 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %product, %4
+    %10:state = g.store [align=1] %result, %out, %9
     g.return
-    > ^exit %9
+    > ^exit %10
   ^exit(%11:state):
 }

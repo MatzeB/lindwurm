@@ -14,30 +14,30 @@ func @cold_loop_arms {
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<double> = g.fconst [0x0p+0]
     %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [1]
-    %5:llvm<double> = g.fconst [0x1p+0]
-    %6:llvm<i32> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [9]
-    %8:llvm<double> = g.fconst [0x1p+1]
-    %observe:llvm<ptr> = g.global [@observe]
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %5:llvm<double> = g.fconst [0x0p+0]
     %recover:llvm<ptr> = g.global [@recover]
-    %9:llvm<double> = g.fconst [0x0p+0]
-    %10:llvm<double> = g.fconst [0x0p+0]
+    %observe:llvm<ptr> = g.global [@observe]
+    %6:llvm<double> = g.fconst [0x1p+1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+0]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [1]
     g.br
-    > ^pixel %0, %3, %2
+    > ^pixel %0, %1, %2
   ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
     %column:llvm<double> = g.sitofp %i
     %start:llvm<double> = g.fadd %seed, %column
     g.br
-    > ^inner %11, %start, %1
+    > ^inner %11, %start, %3
   ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
     %square:llvm<double> = g.fmul %z, %z
-    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %4
     g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
     > ^cold_first %12
     > ^normal %12, %square
   ^cold_first(%13:state):
-    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %5
     g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
     > ^cold_recover %13
     > ^normal %13, %square
@@ -47,7 +47,7 @@ func @cold_loop_arms {
     > ^normal %15, %fixed
   ^normal(%16:state, %value:llvm<double>):
     %magnitude:llvm<double>, %17:state = g.call [function_type=llvm<"double (double)">] %observe, %value, %16
-    %small:llvm<i1> = g.fcmp [pred=$g.olt] %magnitude, %8
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %magnitude, %6
     g.br [probabilities=(0x7c000000, 0x04000000)] %small
     > ^check_attempt %17
     > ^pixel_done %17
@@ -57,14 +57,14 @@ func @cold_loop_arms {
     > ^retry %18
     > ^pixel_done %18
   ^retry(%19:state):
-    %next_attempt:llvm<i32> = g.add %attempt, %6
-    %next_z:llvm<double> = g.fadd %value, %5
+    %next_z:llvm<double> = g.fadd %value, %8
+    %next_attempt:llvm<i32> = g.add %attempt, %9
     g.br
     > ^inner %19, %next_z, %next_attempt
   ^pixel_done(%20:state):
-    %sum:llvm<double> = g.fadd %total, %value
-    %next_i:llvm<i32> = g.add %i, %4
+    %next_i:llvm<i32> = g.add %i, %10
     %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    %sum:llvm<double> = g.fadd %total, %value
     g.br [probabilities=(0x7c000000, 0x04000000)] %again
     > ^pixel %20, %next_i, %sum
     > ^done %20
@@ -79,29 +79,29 @@ func @cold_loop_no_hot_call {
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<double> = g.fconst [0x0p+0]
     %3:llvm<i32> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [1]
-    %5:llvm<double> = g.fconst [0x1p+0]
-    %6:llvm<i32> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [9]
-    %8:llvm<double> = g.fconst [0x1p+1]
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %5:llvm<double> = g.fconst [0x0p+0]
     %recover:llvm<ptr> = g.global [@recover]
-    %9:llvm<double> = g.fconst [0x0p+0]
-    %10:llvm<double> = g.fconst [0x0p+0]
+    %6:llvm<double> = g.fconst [0x1p+1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+0]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [1]
     g.br
-    > ^pixel %0, %3, %2
+    > ^pixel %0, %1, %2
   ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
     %column:llvm<double> = g.sitofp %i
     %start:llvm<double> = g.fadd %seed, %column
     g.br
-    > ^inner %11, %start, %1
+    > ^inner %11, %start, %3
   ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
     %square:llvm<double> = g.fmul %z, %z
-    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %4
     g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
     > ^cold_first %12
     > ^normal %12, %square
   ^cold_first(%13:state):
-    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %5
     g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
     > ^cold_recover %13
     > ^normal %13, %square
@@ -110,7 +110,7 @@ func @cold_loop_no_hot_call {
     g.br
     > ^normal %15, %fixed
   ^normal(%16:state, %value:llvm<double>):
-    %small:llvm<i1> = g.fcmp [pred=$g.olt] %value, %8
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %value, %6
     g.br [probabilities=(0x7c000000, 0x04000000)] %small
     > ^check_attempt %16
     > ^pixel_done %16
@@ -120,14 +120,14 @@ func @cold_loop_no_hot_call {
     > ^retry %17
     > ^pixel_done %17
   ^retry(%18:state):
-    %next_attempt:llvm<i32> = g.add %attempt, %6
-    %next_z:llvm<double> = g.fadd %value, %5
+    %next_z:llvm<double> = g.fadd %value, %8
+    %next_attempt:llvm<i32> = g.add %attempt, %9
     g.br
     > ^inner %18, %next_z, %next_attempt
   ^pixel_done(%19:state):
-    %sum:llvm<double> = g.fadd %total, %value
-    %next_i:llvm<i32> = g.add %i, %4
+    %next_i:llvm<i32> = g.add %i, %10
     %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    %sum:llvm<double> = g.fadd %total, %value
     g.br [probabilities=(0x7c000000, 0x04000000)] %again
     > ^pixel %19, %next_i, %sum
     > ^done %19

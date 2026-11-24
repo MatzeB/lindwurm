@@ -52,24 +52,24 @@ func @sext_trunc {
 }
 func @branch_trunc {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
     %c:llvm<i1> = g.trunc %x
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^yes %0
     > ^no %0
   ^yes(%3:state):
     g.return
-    > ^exit %3, %2
+    > ^exit %3, %1
   ^no(%4:state):
     g.return
-    > ^exit %4, %1
+    > ^exit %4, %2
   ^exit(%5:state, %6:llvm<i32>):
 }
 func @select_trunc {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [22]
     %c:llvm<i1> = g.trunc %x
+    %1:llvm<i32> = g.iconst [22]
     %r:llvm<i32> = g.select %c, %y, %1
     g.return
     > ^exit %0, %r
@@ -77,8 +77,8 @@ func @select_trunc {
 }
 func @store_trunc {
   ^entry(%0:state, %x:llvm<i32>):
-    %slot:llvm<ptr> = g.global [@slot]
     %c:llvm<i1> = g.trunc %x
+    %slot:llvm<ptr> = g.global [@slot]
     %1:state = g.store %c, %slot, %0
     %v:llvm<i8>, %2:state = g.load [volatile=true] %slot, %1
     %r:llvm<i32> = g.zext %v
@@ -88,23 +88,23 @@ func @store_trunc {
 }
 func @load_stored {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i1> = g.iconst [1]
-    %slot:llvm<ptr> = g.global [@slot]
     %c:llvm<i1> = g.trunc %x
-    %4:state = g.store [volatile=true] %c, %slot, %0
-    %v:llvm<i1>, %5:state = g.load [volatile=true] %slot, %4
+    %slot:llvm<ptr> = g.global [@slot]
+    %1:state = g.store [volatile=true] %c, %slot, %0
+    %v:llvm<i1>, %2:state = g.load [volatile=true] %slot, %1
+    %3:llvm<i1> = g.iconst [1]
     %n:llvm<i1> = g.xor %v, %3
+    %4:llvm<i32> = g.iconst [7]
+    %5:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %n
-    > ^yes %5
-    > ^no %5
+    > ^yes %2
+    > ^no %2
   ^yes(%6:state):
     g.return
-    > ^exit %6, %2
+    > ^exit %6, %4
   ^no(%7:state):
     g.return
-    > ^exit %7, %1
+    > ^exit %7, %5
   ^exit(%8:state, %9:llvm<i32>):
 }
 func @zeroext_callee {
@@ -148,11 +148,11 @@ func @call_result {
 }
 func @high_byte {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [8]
-    %s:llvm<i32> = g.lshr %x, %3
+    %1:llvm<i32> = g.iconst [8]
+    %s:llvm<i32> = g.lshr %x, %1
     %c:llvm<i1> = g.trunc %s
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^yes %0
     > ^no %0
@@ -161,17 +161,17 @@ func @high_byte {
     > ^exit %4, %2
   ^no(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %3
   ^exit(%6:state, %7:llvm<i32>):
 }
 func @high_byte_load {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [1]
-    %m:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %2
-    %3:state = g.store [volatile=true] %x, %m, %0
-    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %m, %1
-    %b:llvm<i8>, %4:state = g.load %p, %3
+    %1:llvm<i32> = g.iconst [1]
+    %m:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %1
+    %2:state = g.store [volatile=true] %x, %m, %0
+    %3:llvm<i64> = g.iconst [1]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %m, %3
+    %b:llvm<i8>, %4:state = g.load %p, %2
     %c:llvm<i1> = g.trunc %b
     %r:llvm<i32> = g.zext %c
     g.return
@@ -180,9 +180,9 @@ func @high_byte_load {
 }
 func @mask_lane {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [3]
     %b:llvm<i8> = g.trunc %x
     %v:llvm<<8 x i1>> = g.bitcast %b
+    %1:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.extract_element %v, %1
     %r:llvm<i32> = g.zext %c
     g.return
@@ -191,10 +191,10 @@ func @mask_lane {
 }
 func @mask_insert {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [3]
-    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
     %c:llvm<i1> = g.trunc %x
-    %v:llvm<<8 x i1>> = g.insert_element %2, %c, %1
+    %2:llvm<i32> = g.iconst [3]
+    %v:llvm<<8 x i1>> = g.insert_element %1, %c, %2
     %b:llvm<i8> = g.bitcast %v
     %r:llvm<i32> = g.zext %b
     g.return
@@ -203,39 +203,39 @@ func @mask_insert {
 }
 func @compare_lane {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [1]
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %i:llvm<<4 x i32>> = g.insert_element %1, %x, %2
+    %3:llvm<<4 x i32>> = g.poison
     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %s:llvm<<4 x i32>> = g.shuffle_vector %i, %3, %4
     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 4, i32 8>"]
-    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %7:llvm<<4 x i32>> = g.poison
-    %8:llvm<i32> = g.iconst [0]
-    %9:llvm<<4 x i32>> = g.poison
-    %i:llvm<<4 x i32>> = g.insert_element %9, %x, %8
-    %s:llvm<<4 x i32>> = g.shuffle_vector %i, %7, %6
     %m:llvm<<4 x i32>> = g.and %s, %5
-    %v:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %m, %4
-    %c:llvm<i1> = g.extract_element %v, %3
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %v:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %m, %6
+    %7:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.extract_element %v, %7
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^yes %0
     > ^no %0
   ^yes(%10:state):
     g.return
-    > ^exit %10, %2
+    > ^exit %10, %8
   ^no(%11:state):
     g.return
-    > ^exit %11, %1
+    > ^exit %11, %9
   ^exit(%12:state, %13:llvm<i32>):
 }
 func @masked_extension {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [2]
     %c:llvm<i1> = g.trunc %x
     %z:llvm<i32> = g.zext %c
-    %a:llvm<i32> = g.and %z, %2
-    %t:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:llvm<i32> = g.iconst [2]
+    %a:llvm<i32> = g.and %z, %1
+    %2:llvm<i32> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
     %r:llvm<i32> = g.zext %t
     g.return
     > ^exit %0, %r
@@ -243,9 +243,9 @@ func @masked_extension {
 }
 func @byte_extension {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i8> = g.iconst [0]
     %c:llvm<i1> = g.trunc %x
     %z:llvm<i8> = g.zext %c
+    %1:llvm<i8> = g.iconst [0]
     %t:llvm<i1> = g.icmp [pred=$g.ne] %z, %1
     %r:llvm<i32> = g.zext %t
     g.return
@@ -254,12 +254,12 @@ func @byte_extension {
 }
 func @or_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %3
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
     %o:llvm<i1> = g.or %c, %k
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %o
     > ^yes %0
     > ^no %0
@@ -268,17 +268,17 @@ func @or_branch {
     > ^exit %4, %2
   ^no(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %3
   ^exit(%6:state, %7:llvm<i32>):
 }
 func @and_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %3
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
     %a:llvm<i1> = g.and %c, %k
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %a
     > ^yes %0
     > ^no %0
@@ -287,16 +287,16 @@ func @and_branch {
     > ^exit %4, %2
   ^no(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %3
   ^exit(%6:state, %7:llvm<i32>):
 }
 func @logical_or_arm {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i1> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [3]
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
+    %2:llvm<i1> = g.iconst [1]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %2
-    %o:llvm<i1> = g.select %k, %1, %c
+    %o:llvm<i1> = g.select %k, %2, %c
     %r:llvm<i32> = g.zext %o
     g.return
     > ^exit %0, %r
@@ -304,53 +304,53 @@ func @logical_or_arm {
 }
 func @logical_and_arm {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i1> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [3]
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %4
-    %a:llvm<i1> = g.select %k, %c, %3
+    %2:llvm<i1> = g.iconst [0]
+    %a:llvm<i1> = g.select %k, %c, %2
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %a
     > ^yes %0
     > ^no %0
   ^yes(%5:state):
     g.return
-    > ^exit %5, %2
+    > ^exit %5, %3
   ^no(%6:state):
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %4
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @not_and_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [3]
-    %4:llvm<i1> = g.iconst [1]
     %c:llvm<i1> = g.trunc %x
-    %n:llvm<i1> = g.xor %c, %4
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %3
+    %1:llvm<i1> = g.iconst [1]
+    %n:llvm<i1> = g.xor %c, %1
+    %2:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %2
     %a:llvm<i1> = g.and %n, %k
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %a
     > ^yes %0
     > ^no %0
   ^yes(%5:state):
     g.return
-    > ^exit %5, %2
+    > ^exit %5, %3
   ^no(%6:state):
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %4
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @and_next_block {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %3
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
     %a:llvm<i1> = g.and %c, %k
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
     g.br
     > ^next %0
   ^next(%4:state):
@@ -362,29 +362,29 @@ func @and_next_block {
     > ^exit %5, %2
   ^no(%6:state):
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %3
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @and_select {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-9]
-    %2:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %2
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
     %a:llvm<i1> = g.and %c, %k
-    %r:llvm<i32> = g.select %a, %y, %1
+    %2:llvm<i32> = g.iconst [-9]
+    %r:llvm<i32> = g.select %a, %y, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @byte_mask_test {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [128]
     %b:llvm<i8> = g.trunc %x
     %z:llvm<i32> = g.zext %b
-    %a:llvm<i32> = g.and %z, %2
-    %t:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:llvm<i32> = g.iconst [128]
+    %a:llvm<i32> = g.and %z, %1
+    %2:llvm<i32> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
     %r:llvm<i32> = g.zext %t
     g.return
     > ^exit %0, %r
@@ -392,9 +392,9 @@ func @byte_mask_test {
 }
 func @sign_of_extension {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
     %c:llvm<i1> = g.trunc %x
     %s:llvm<i32> = g.sext %c
+    %1:llvm<i32> = g.iconst [0]
     %t:llvm<i1> = g.icmp [pred=$g.slt] %s, %1
     %r:llvm<i32> = g.zext %t
     g.return
@@ -412,41 +412,41 @@ func @to_double {
 }
 func @logical_or_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i1> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %4
-    %o:llvm<i1> = g.select %c, %3, %k
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %2
+    %o:llvm<i1> = g.select %c, %1, %k
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %o
     > ^yes %0
     > ^no %0
   ^yes(%5:state):
     g.return
-    > ^exit %5, %2
+    > ^exit %5, %3
   ^no(%6:state):
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %4
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @logical_and_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i1> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [3]
     %c:llvm<i1> = g.trunc %x
-    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %4
-    %a:llvm<i1> = g.select %c, %k, %3
+    %1:llvm<i32> = g.iconst [3]
+    %k:llvm<i1> = g.icmp [pred=$g.sgt] %y, %1
+    %2:llvm<i1> = g.iconst [0]
+    %a:llvm<i1> = g.select %c, %k, %2
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [9]
     g.br [probabilities=(0x40000000, 0x40000000)] %a
     > ^yes %0
     > ^no %0
   ^yes(%5:state):
     g.return
-    > ^exit %5, %2
+    > ^exit %5, %3
   ^no(%6:state):
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %4
   ^exit(%7:state, %8:llvm<i32>):
 }

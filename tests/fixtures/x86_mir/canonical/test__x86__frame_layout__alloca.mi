@@ -20,14 +20,14 @@ func @stack_scalar {
 }
 func @stack_distinct {
   ^entry(%0:state):
+    %1:i64 = g.iconst [17]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %3:state = g.store %1, %a, %0
+    %4:i64 = g.iconst [29]
+    %b:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %5:state = g.store %4, %b, %3
     %check_two_slots:i64<ptr> = g.global [@check_two_slots]
-    %1:i64 = g.iconst [29]
-    %2:i64 = g.iconst [17]
-    %3:i32 = g.iconst [1]
-    %a:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %3
-    %b:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %3
-    %4:state = g.store %2, %a, %0
-    %5:state = g.store %1, %b, %4
     %result:i64[x.rax], %6:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %check_two_slots, %a:x.rdi, %b:x.rsi, %5
     g.return
     > ^exit %6, %result
@@ -35,71 +35,71 @@ func @stack_distinct {
 }
 func @stack_array {
   ^entry(%0:state, %value:i64[x.rdi]):
+    %1:i32 = g.iconst [4]
+    %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %1
+    %2:i64 = g.iconst [24]
+    %last:i64<ptr> = g.ptr_add %slots, %2
+    %3:state = g.store %value, %last, %0
     %fill_array:i64<ptr> = g.global [@fill_array]
-    %1:i64 = g.iconst [3]
-    %2:i64 = g.iconst [32]
-    %3:i32 = g.iconst [4]
-    %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %3
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
-    %4:i64 = g.iconst [24]
-    %last:i64<ptr> = g.ptr_add %slots, %4
-    %5:state = g.store %value, %last, %0
-    %6:state = g.call [function_type=llvm<"void (ptr)">] %fill_array, %slots:x.rdi, %5
-    %first_value:i64, %7:state = g.load %slots, %6
-    %last_value:i64, %8:state = g.load %last, %6
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %fill_array, %slots:x.rdi, %3
+    %first_value:i64, %5:state = g.load %slots, %4
+    %last_value:i64, %6:state = g.load %last, %4
+    %7:state = g.state_join %5:state, %6:state
     %result:i64 = g.add %first_value, %last_value
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
-    %9:state = g.state_join %7:state, %8:state
+    %8:i64 = g.iconst [3]
+    %9:i64 = g.iconst [32]
+    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %9, %slots
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %9, %slots
     g.return
-    > ^exit %9, %result
+    > ^exit %7, %result
   ^exit(%10:state, %11:i64[x.rax]):
 }
 func @stack_record {
   ^entry(%0:state):
-    %1:i64 = g.iconst [8]
     %fill_record:i64<ptr> = g.global [@fill_record]
-    %2:i32 = g.iconst [1]
-    %record:i64<ptr> = g.alloca [allocated_type=llvm<{ i8, i64 }>] %2
-    %3:state = g.call [function_type=llvm<"void (ptr)">] %fill_record, %record:x.rdi, %0
-    %4:i64 = g.iconst [8]
-    %field:i64<ptr> = g.ptr_add %record, %4
-    %value:i64, %5:state = g.load %field, %3
+    %1:i32 = g.iconst [1]
+    %record:i64<ptr> = g.alloca [allocated_type=llvm<{ i8, i64 }>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %fill_record, %record:x.rdi, %0
+    %3:i64 = g.iconst [8]
+    %field:i64<ptr> = g.ptr_add %record, %3
+    %value:i64, %4:state = g.load %field, %2
+    %5:i64 = g.iconst [8]
     g.return
-    > ^exit %5, %value
+    > ^exit %4, %value
   ^exit(%6:state, %7:i64[x.rax]):
 }
 func @stack_packed_record {
   ^entry(%0:state):
-    %1:i64 = g.iconst [1]
     %fill_packed_record:i64<ptr> = g.global [@fill_packed_record]
-    %2:i32 = g.iconst [1]
-    %record:i64<ptr> = g.alloca [allocated_type=llvm<<{ i8, i64 }>>] %2
-    %3:state = g.call [function_type=llvm<"void (ptr)">] %fill_packed_record, %record:x.rdi, %0
-    %4:i64 = g.iconst [1]
-    %field:i64<ptr> = g.ptr_add %record, %4
-    %value:i64, %5:state = g.load [align=1] %field, %3
+    %1:i32 = g.iconst [1]
+    %record:i64<ptr> = g.alloca [allocated_type=llvm<<{ i8, i64 }>>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %fill_packed_record, %record:x.rdi, %0
+    %3:i64 = g.iconst [1]
+    %field:i64<ptr> = g.ptr_add %record, %3
+    %value:i64, %4:state = g.load [align=1] %field, %2
+    %5:i64 = g.iconst [1]
     g.return
-    > ^exit %5, %value
+    > ^exit %4, %value
   ^exit(%6:state, %7:i64[x.rax]):
 }
 func @stack_alignment {
   ^entry(%0:state):
-    %1:i64 = g.iconst [15]
-    %2:i32 = g.iconst [1]
-    %slot:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i8>] %2
+    %1:i32 = g.iconst [1]
+    %slot:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i8>] %1
     %address:i64 = g.ptrtoint %slot
-    %low:i64 = g.and %address, %1
+    %2:i64 = g.iconst [15]
+    %low:i64 = g.and %address, %2
     g.return
     > ^exit %0, %low
   ^exit(%3:state, %4:i64[x.rax]):
 }
 func @stack_zero_alignment {
   ^entry(%0:state):
-    %1:i64 = g.iconst [15]
-    %2:i32 = g.iconst [0]
-    %slot:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %2
+    %1:i32 = g.iconst [0]
+    %slot:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %1
     %address:i64 = g.ptrtoint %slot
-    %low:i64 = g.and %address, %1
+    %2:i64 = g.iconst [15]
+    %low:i64 = g.and %address, %2
     g.return
     > ^exit %0, %low
   ^exit(%3:state, %4:i64[x.rax]):
@@ -117,24 +117,24 @@ func @stack_markers_only {
 }
 func @stack_branch {
   ^entry(%0:state, %value:i64[x.rdi]):
-    %1:i64 = g.iconst [0]
-    %2:i64 = g.iconst [8]
-    %3:i32 = g.iconst [1]
-    %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %3
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
-    %4:state = g.store %value, %slot, %0
-    %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %1
+    %1:i32 = g.iconst [1]
+    %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %2:state = g.store %value, %slot, %0
+    %3:i64 = g.iconst [0]
+    %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %3
+    %4:i64 = g.iconst [8]
+    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
     g.br %cond
-    > ^negative %4
-    > ^positive %4
+    > ^negative %2
+    > ^positive %2
   ^negative(%5:state):
     %neg:i64, %6:state = g.load %slot, %5
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
     g.return
     > ^exit %6, %neg
   ^positive(%7:state):
     %pos:i64, %8:state = g.load %slot, %7
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
     g.return
     > ^exit %8, %pos
   ^exit(%9:state, %10:i64[x.rax]):

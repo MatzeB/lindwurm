@@ -8,9 +8,9 @@ g = import generic
 x = import x86
 func @checked {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %abort:i64<ptr> = g.global [@abort]
     %1:i32 = g.iconst [0]
     %bad:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %abort:i64<ptr> = g.global [@abort]
     g.br %bad
     > ^dead %0
     > ^live %0
@@ -30,14 +30,14 @@ func @never {
 }
 func @pressure {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %c:i32[x.rdx]):
-    %abort:i64<ptr> = g.global [@abort]
-    %1:i32 = g.iconst [0]
     %next:i64<ptr> = g.global [@next]
-    %x:i32[x.rax], %2:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a:x.rdi, %0
-    %bad:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    %x:i32[x.rax], %1:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a:x.rdi, %0
+    %2:i32 = g.iconst [0]
+    %bad:i32<i1> = g.icmp [pred=$g.eq] %x, %2
+    %abort:i64<ptr> = g.global [@abort]
     g.br %bad
-    > ^dead %2
-    > ^loop.preheader %2
+    > ^dead %1
+    > ^loop.preheader %1
   ^dead(%3:state):
     %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
     g.unreachable %4

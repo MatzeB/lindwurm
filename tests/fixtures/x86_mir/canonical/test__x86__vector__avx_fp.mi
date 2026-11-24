@@ -169,11 +169,11 @@ func @negate_bits {
   }
   ^entry(%0:state, %x:i64[x.rdi]):
     %f:llvm<double> = g.bitcast %x
-    %1:llvm<double> = x.float_neg %f, %4
-    %r:i64 = g.bitcast %1
+    %1:state = g.arbitrary [state]
     %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000]
-    %3:state = g.arbitrary [state]
-    %4:llvm<double>, %5:state = g.load [align=8] %2, %3
+    %3:llvm<double>, %4:state = g.load [align=8] %2, %1
+    %5:llvm<double> = x.float_neg %f, %3
+    %r:i64 = g.bitcast %5
     g.return
     > ^exit %0, %r
   ^exit(%6:state, %7:i64[x.rax]):
@@ -198,9 +198,9 @@ func @fma_cpu {
 func @fma_disabled {
   attributes "target-cpu"="haswell" "target-features"="-avx,-avx2,-f16c,-fma"
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):
-    %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
     %1:llvm<double> = g.fmul %x, %y
     %2:llvm<double> = g.fadd %1, %z
+    %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
     g.return
     > ^exit %0, %2
   ^exit(%3:state, %4:llvm<double>[x.xmm0]):
@@ -209,8 +209,8 @@ func @across_call {
   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1]):
     %arithmetic_sd:i64<ptr> = g.global [@arithmetic_sd]
-    %p:llvm<double> = g.fmul %x, %y
     %v:llvm<double>[x.xmm0], %1:state = g.call [function_type=llvm<"double (double, double)">] %arithmetic_sd, %x:x.xmm0, %y:x.xmm1, %0
+    %p:llvm<double> = g.fmul %x, %y
     %r:llvm<double> = g.fadd %p, %v
     g.return
     > ^exit %1, %r

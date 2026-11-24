@@ -11,12 +11,12 @@ declare i32 @sum()
 g = import generic
 func @sum {
   ^entry(%0:state):
-    %ld:llvm<ptr> = g.thread_local [@ld]
     %gd:llvm<ptr> = g.thread_local [@gd]
     %a:llvm<i32>, %1:state = g.load %gd, %0
+    %ld:llvm<ptr> = g.thread_local [@ld]
     %b:llvm<i32>, %2:state = g.load %ld, %0
-    %s:llvm<i32> = g.add %a, %b
     %3:state = g.state_join %1:state, %2:state
+    %s:llvm<i32> = g.add %a, %b
     g.return
     > ^exit %3, %s
   ^exit(%4:state, %5:llvm<i32>):

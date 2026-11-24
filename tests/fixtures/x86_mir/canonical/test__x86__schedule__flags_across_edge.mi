@@ -25,10 +25,10 @@ func @subtraction_before_read {
     > ^same %0
     > ^differ %0
   ^differ(%12:state):
-    %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %11:x.eflags, %3:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-    %14:x.gr64<sub_32bit>, %15:x.eflags = x.SUB32rr %3:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+    %13:x.gr64<sub_32bit>, %14:x.eflags = x.SUB32rr %3:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+    %15:x.gr64<sub_32bit> = x.CMOV32rr [$x.below] %11:x.eflags, %3:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
     x.RET64
-    > ^exit %12, %13, %4, %5, %6, %7, %8, %9, %10
+    > ^exit %12, %15, %4, %5, %6, %7, %8, %9, %10
   ^same(%16:state):
     %17:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.RET64
@@ -37,13 +37,13 @@ func @subtraction_before_read {
 }
 func @branch_on_other_flags {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-    %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-    %12:x.eflags = x.CMP32ri [7] %3:x.gr64<sub_32bit>
-    x.JCC_1 [$x.equal] %12:x.eflags
+    %11:x.eflags = x.CMP32ri [7] %3:x.gr64<sub_32bit>
+    %12:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %11:x.eflags
     > ^same %0
     > ^differ %0
   ^differ(%13:state):
-    %14:x.gr64<sub_8bit> = x.SETCCr [$x.above] %11:x.eflags
+    %14:x.gr64<sub_8bit> = x.SETCCr [$x.above] %12:x.eflags
     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %14:x.gr64<sub_8bit>
     x.RET64
     > ^exit %13, %15, %4, %5, %6, %7, %8, %9, %10

@@ -7,21 +7,21 @@ declare i64 @density(i64)
 g = import generic
 func @density {
   ^entry(%0:state, %n:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
     %init:llvm<ptr> = g.global [@init]
-    %3:llvm<i32> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [1]
-    %big:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[40 x i64]>] %4
-    %hot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %3
-    %5:state = g.call [function_type=llvm<"void (ptr, ptr)">] %init, %big, %hot, %0
+    %1:llvm<i32> = g.iconst [1]
+    %big:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[40 x i64]>] %1
+    %2:llvm<i32> = g.iconst [1]
+    %hot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %2
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr)">] %init, %big, %hot, %0
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %5, %1
+    > ^loop %3, %4
   ^loop(%6:state, %i:llvm<i64>):
     %v:llvm<i64>, %7:state = g.load [align=8, volatile=true] %hot, %6
     %lsr.add:llvm<i64> = g.add %i, %v
     %8:state = g.store [align=8, volatile=true] %lsr.add, %hot, %7
-    %i.next:llvm<i64> = g.add %i, %2
+    %i.next:llvm<i64> = g.add %i, %5
     %c:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
     g.br [probabilities=(0x7c000000, 0x04000000)] %c
     > ^loop %8, %i.next

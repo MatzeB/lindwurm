@@ -40,10 +40,10 @@ func @lea32_scaled {
 }
 func @lea32_scaled_offset {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %1:i32 = g.iconst [2]
-    %2:i32 = g.iconst [3]
-    %s:i32 = g.add %b, %2
-    %t:i32 = g.shl %s, %1
+    %1:i32 = g.iconst [3]
+    %s:i32 = g.add %b, %1
+    %2:i32 = g.iconst [2]
+    %t:i32 = g.shl %s, %2
     %r:i32 = g.add %a, %t
     g.return
     > ^exit %0, %r
@@ -96,10 +96,10 @@ func @lea64_scaled {
 }
 func @lea64_scaled_offset {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [2]
-    %2:i64 = g.iconst [3]
-    %s:i64 = g.add %b, %2
-    %t:i64 = g.shl %s, %1
+    %1:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %1
+    %2:i64 = g.iconst [2]
+    %t:i64 = g.shl %s, %2
     %r:i64 = g.add %a, %t
     g.return
     > ^exit %0, %r
@@ -160,10 +160,10 @@ func @load_scaled {
 }
 func @load_scaled_offset {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [2]
-    %2:i64 = g.iconst [3]
-    %s:i64 = g.add %b, %2
-    %t:i64 = g.shl %s, %1
+    %1:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %1
+    %2:i64 = g.iconst [2]
+    %t:i64 = g.shl %s, %2
     %r:i64 = g.add %a, %t
     %p:i64<ptr> = g.inttoptr %r
     %v:i32, %3:state = g.load %p, %0
@@ -184,10 +184,10 @@ func @load_negative {
 }
 func @store_scaled_offset {
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64[x.rsi], %v:i32[x.rdx]):
-    %1:i64 = g.iconst [2]
-    %2:i64 = g.iconst [3]
-    %s:i64 = g.add %b, %2
-    %t:i64 = g.shl %s, %1
+    %1:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %1
+    %2:i64 = g.iconst [2]
+    %t:i64 = g.shl %s, %2
     %p:i64<ptr> = g.ptr_add %a, %t
     %3:state = g.store %v, %p, %0
     g.return
@@ -196,9 +196,9 @@ func @store_scaled_offset {
 }
 func @gep_negative {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [-1]
-    %2:i64 = g.iconst [-4]
-    %r:i64<ptr> = g.ptr_add %p, %2
+    %1:i64 = g.iconst [-4]
+    %r:i64<ptr> = g.ptr_add %p, %1
+    %2:i32 = g.iconst [-1]
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:i64<ptr>[x.rax]):
@@ -206,8 +206,8 @@ func @gep_negative {
 func @gep_large {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64 = g.iconst [2147483648]
+    %r:i64<ptr> = g.ptr_add %p, %1
     %2:i64 = g.iconst [2147483648]
-    %r:i64<ptr> = g.ptr_add %p, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:i64<ptr>[x.rax]):
@@ -249,10 +249,10 @@ func @three_terms {
 }
 func @two_scales {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
-    %1:i64 = g.iconst [3]
-    %2:i64 = g.iconst [2]
-    %s:i64 = g.shl %a, %2
-    %t:i64 = g.shl %b, %1
+    %1:i64 = g.iconst [2]
+    %s:i64 = g.shl %a, %1
+    %2:i64 = g.iconst [3]
+    %t:i64 = g.shl %b, %2
     %r:i64 = g.add %s, %t
     g.return
     > ^exit %0, %r
@@ -281,23 +281,23 @@ func @shared_add {
 }
 func @shared_gep_index {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi]):
-    %1:i64 = g.iconst [7]
-    %s:i64 = g.add %a, %1
-    %2:i64<ptr> = g.ptr_add %p, %a
-    %3:i64 = g.iconst [7]
-    %q:i64<ptr> = g.ptr_add %2, %3
-    %v:i64, %4:state = g.load %q, %0
+    %1:i64<ptr> = g.ptr_add %p, %a
+    %2:i64 = g.iconst [7]
+    %q:i64<ptr> = g.ptr_add %1, %2
+    %v:i64, %3:state = g.load %q, %0
+    %4:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %4
     %r:i64 = g.sub %v, %s
     g.return
-    > ^exit %4, %r
+    > ^exit %3, %r
   ^exit(%5:state, %6:i64[x.rax]):
 }
 func @shared_flags {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [7]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
     %s:i64 = g.sub %a, %1
     %r:i64 = g.add %s, %b
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
     g.br %c
     > ^yes %0
     > ^no %0

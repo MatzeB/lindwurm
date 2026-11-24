@@ -7,49 +7,49 @@ declare void @tails(ptr, ptr)
 g = import generic
 func @tails {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i8> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [4]
-    %3:llvm<i8> = g.iconst [0]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
     %4:llvm<i32> = g.iconst [3]
-    %5:llvm<i32> = g.iconst [2]
-    %6:llvm<i32> = g.iconst [1]
     %f:llvm<ptr> = g.global [@f]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
     %7:llvm<i32> = g.iconst [3]
-    %8:llvm<i32> = g.iconst [2]
-    %9:llvm<i32> = g.iconst [1]
-    %10:llvm<i32> = g.iconst [0]
+    %8:llvm<i8> = g.iconst [0]
+    %9:llvm<i32> = g.iconst [4]
+    %10:llvm<i8> = g.iconst [1]
     g.br
     > ^loop %0
   ^loop(%11:state):
     %v:llvm<i32>, %12:state = g.load [align=4, volatile=true] %q, %11
-    g.switch [probabilities=(0x1fbe76c9, 0x010624dd, 0x1fbe76c9, 0x1fbe76c9, 0x1fbe76c9)] %v, %10, %9, %8, %7
+    g.switch [probabilities=(0x1fbe76c9, 0x010624dd, 0x1fbe76c9, 0x1fbe76c9, 0x1fbe76c9)] %v, %1, %2, %3, %4
     > ^next %12
     > ^done %12
     > ^a %12
     > ^b %12
     > ^c %12
   ^a(%13:state):
-    %14:state = g.call [function_type=llvm<"void (i32)">] %f, %6, %13
+    %14:state = g.call [function_type=llvm<"void (i32)">] %f, %5, %13
     g.br
     > ^tail %14
   ^b(%15:state):
-    %16:state = g.call [function_type=llvm<"void (i32)">] %f, %5, %15
+    %16:state = g.call [function_type=llvm<"void (i32)">] %f, %6, %15
     g.br
     > ^tail %16
   ^c(%17:state):
-    %18:state = g.call [function_type=llvm<"void (i32)">] %f, %4, %17
+    %18:state = g.call [function_type=llvm<"void (i32)">] %f, %7, %17
     g.br
     > ^other %18
   ^tail(%19:state):
-    %20:state = g.store [align=1, volatile=true] %3, %p, %19
+    %20:state = g.store [align=1, volatile=true] %8, %p, %19
     g.br
     > ^loop.backedge %20
   ^next(%21:state):
-    %22:state = g.call [function_type=llvm<"void (i32)">] %f, %2, %21
+    %22:state = g.call [function_type=llvm<"void (i32)">] %f, %9, %21
     g.br
     > ^other %22
   ^other(%23:state):
-    %24:state = g.store [align=1, volatile=true] %1, %p, %23
+    %24:state = g.store [align=1, volatile=true] %10, %p, %23
     g.br
     > ^loop.backedge %24
   ^loop.backedge(%25:state):

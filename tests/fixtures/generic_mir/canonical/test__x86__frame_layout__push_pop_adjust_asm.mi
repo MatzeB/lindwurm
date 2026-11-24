@@ -25,21 +25,21 @@ func @void_return {
 }
 func @int_return {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
     %h:llvm<ptr> = g.global [@h]
-    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %h, %x, %0
-    %s:llvm<i32> = g.add %r, %1
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %h, %x, %0
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %r, %2
     g.return
-    > ^exit %2, %s
+    > ^exit %1, %s
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @pair_return {
   ^entry(%0:state):
     %pair:llvm<ptr> = g.global [@pair]
     %r:llvm<{ i64, i64 }>, %1:state = g.call [function_type=llvm<"{ i64, i64 } ()">] %pair, %0
-    %a:llvm<i64> = g.extract_value [indices=(0)] %r
     %b:llvm<i64> = g.extract_value [indices=(1)] %r
     %s:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %r, %b
+    %a:llvm<i64> = g.extract_value [indices=(0)] %r
     %t:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %s, %a
     g.return
     > ^exit %1, %t
@@ -56,9 +56,9 @@ func @fp_return {
 }
 func @tail_call {
   ^entry(%0:state, %x:llvm<i64>):
-    %k:llvm<ptr> = g.global [@k]
     %g:llvm<ptr> = g.global [@g]
     %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %k:llvm<ptr> = g.global [@k]
     %2:state = g.call [function_type=llvm<"void (i64)">, tail_kind=$g.tail_call.tail] %k, %x, %1
     g.return
     > ^exit %2
@@ -67,8 +67,8 @@ func @tail_call {
 func @after_saves {
   ^entry(%0:state, %a:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
     %h:llvm<ptr> = g.global [@h]
+    %2:llvm<i32> = g.iconst [0]
     g.br
     > ^loop %0, %1
   ^loop(%3:state, %i:llvm<i64>):

@@ -54,11 +54,11 @@ func @_mul32_load_left {
 }
 func @_mul32_load_imm {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [37]
-    %b:i32, %2:state = g.load %p, %0
-    %res:i32 = g.mul %b, %1
+    %b:i32, %1:state = g.load %p, %0
+    %2:i32 = g.iconst [37]
+    %res:i32 = g.mul %b, %2
     g.return
-    > ^exit %2, %res
+    > ^exit %1, %res
   ^exit(%3:state, %4:i32[x.rax]):
 }
 func @_mul64_reg {
@@ -94,11 +94,11 @@ func @_mul64_load {
 }
 func @_mul64_load_imm {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i64 = g.iconst [37]
-    %b:i64, %2:state = g.load %p, %0
-    %res:i64 = g.mul %b, %1
+    %b:i64, %1:state = g.load %p, %0
+    %2:i64 = g.iconst [37]
+    %res:i64 = g.mul %b, %2
     g.return
-    > ^exit %2, %res
+    > ^exit %1, %res
   ^exit(%3:state, %4:i64[x.rax]):
 }
 func @_mul32_by2 {

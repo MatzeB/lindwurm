@@ -8,23 +8,23 @@ g = import generic
 func @count_bits {
   attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
     %4:llvm<i1> = g.iconst [0]
-    %5:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i32>):
-    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %7:state = g.load %scevgep, %6
     %leading:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %4, %7
     %bits:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %x, %8
+    %next:llvm<i64> = g.add %i, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     %both:llvm<i32> = g.xor %leading, %bits
     %add:llvm<i32> = g.add %sum, %both
-    %next:llvm<i64> = g.add %i, %3
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %9
     > ^loop %9, %next, %add

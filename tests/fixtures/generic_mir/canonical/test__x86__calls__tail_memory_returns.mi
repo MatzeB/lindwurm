@@ -13,15 +13,15 @@ g = import generic
 func @tail_memset {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>):
-    %slow:llvm<ptr> = g.global [@slow]
-    %1:llvm<i1> = g.iconst [0]
+    %1:llvm<i8> = g.iconst [0]
     %2:llvm<i64> = g.iconst [24]
-    %3:llvm<i8> = g.iconst [0]
+    %3:llvm<i1> = g.iconst [0]
+    %slow:llvm<ptr> = g.global [@slow]
     g.br [probabilities=(0x40000000, 0x40000000)] %fast
     > ^clear %0
     > ^call %0
   ^clear(%4:state):
-    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), (), ()), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %out, %3, %2, %1, %4
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), (), ()), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %out, %1, %2, %3, %4
     g.br
     > ^done %5
   ^call(%6:state):
@@ -36,23 +36,23 @@ func @tail_memset {
 func @tail_masked_store {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
-    %slow:llvm<ptr> = g.global [@slow]
-    %1:llvm<i32> = g.iconst [4]
-    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [0]
-    %5:llvm<<2 x i1>> = g.poison
-    %6:llvm<i32> = g.iconst [1]
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<2 x i1>> = g.poison
     %first:llvm<i1> = g.trunc %bits
-    %shift:llvm<i32> = g.lshr %bits, %6
+    %4:llvm<i64> = g.iconst [0]
+    %partial:llvm<<2 x i1>> = g.insert_element %3, %first, %4
+    %5:llvm<i32> = g.iconst [1]
+    %shift:llvm<i32> = g.lshr %bits, %5
     %second:llvm<i1> = g.trunc %shift
-    %partial:llvm<<2 x i1>> = g.insert_element %5, %first, %4
-    %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %3
+    %6:llvm<i64> = g.iconst [1]
+    %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %6
+    %slow:llvm<ptr> = g.global [@slow]
     g.br [probabilities=(0x40000000, 0x40000000)] %fast
     > ^store %0
     > ^call %0
   ^store(%7:state):
-    %8:state = g.builtin_call [callee_name="llvm.masked.store.v2i32.p0", function_type=llvm<"void (<2 x i32>, ptr, i32, <2 x i1>)">, tail_kind=$g.tail_call.tail] %2, %out, %1, %mask, %7
+    %8:state = g.builtin_call [callee_name="llvm.masked.store.v2i32.p0", function_type=llvm<"void (<2 x i32>, ptr, i32, <2 x i1>)">, tail_kind=$g.tail_call.tail] %1, %out, %2, %mask, %7
     g.br
     > ^done %8
   ^call(%9:state):
@@ -67,9 +67,9 @@ func @tail_masked_store {
 func @tail_memcmp {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %fast:llvm<i1>):
-    %other_compare:llvm<ptr> = g.global [@other_compare]
-    %1:llvm<i64> = g.iconst [1]
     %memcmp:llvm<ptr> = g.global [@memcmp]
+    %1:llvm<i64> = g.iconst [1]
+    %other_compare:llvm<ptr> = g.global [@other_compare]
     g.br [probabilities=(0x40000000, 0x40000000)] %fast
     > ^compare %0
     > ^call %0

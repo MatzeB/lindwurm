@@ -66,8 +66,8 @@ declare i32 @main()
 g = import generic
 func @low {
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i128> = g.iconst [1]
     %w:llvm<i128> = g.zext %x
+    %1:llvm<i128> = g.iconst [1]
     %n128:llvm<i128> = g.zext %n
     %s:llvm<i128> = g.shl %1, %n128
     %m:llvm<i128> = g.sub %s, %1
@@ -79,78 +79,78 @@ func @low {
 }
 func @expect {
   ^entry(%0:state, %name:llvm<ptr>, %n:llvm<i64>, %x:llvm<i64>, %got:llvm<i64>, %want:llvm<i64>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [0]
-    %fmt:llvm<ptr> = g.global [@fmt]
-    %printf:llvm<ptr> = g.global [@printf]
     %same:llvm<i1> = g.icmp [pred=$g.eq] %got, %want
+    %1:llvm<i32> = g.iconst [0]
+    %printf:llvm<ptr> = g.global [@printf]
+    %fmt:llvm<ptr> = g.global [@fmt]
+    %2:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %same
     > ^ok %0
     > ^bad %0
   ^ok(%3:state):
     g.return
-    > ^exit %3, %2
+    > ^exit %3, %1
   ^bad(%4:state):
     %5:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %fmt, %name, %n, %x, %got, %4
     g.return
-    > ^exit %6, %1
+    > ^exit %6, %2
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @check32 {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %name_count_masked:llvm<ptr> = g.global [@name_count_masked]
-    %2:llvm<i64> = g.iconst [31]
-    %count_masked:llvm<ptr> = g.global [@count_masked]
-    %3:llvm<i32> = g.iconst [-256]
-    %name_a32_guarded:llvm<ptr> = g.global [@name_a32_guarded]
-    %a32_guarded:llvm<ptr> = g.global [@a32_guarded]
-    %name_d32_load:llvm<ptr> = g.global [@name_d32_load]
-    %name_c32_load:llvm<ptr> = g.global [@name_c32_load]
-    %name_d32:llvm<ptr> = g.global [@name_d32]
-    %name_c32:llvm<ptr> = g.global [@name_c32]
-    %d32_load:llvm<ptr> = g.global [@d32_load]
-    %c32_load:llvm<ptr> = g.global [@c32_load]
-    %d32:llvm<ptr> = g.global [@d32]
-    %c32:llvm<ptr> = g.global [@c32]
-    %name_c32_other_amount:llvm<ptr> = g.global [@name_c32_other_amount]
-    %name_a32_of_halfword:llvm<ptr> = g.global [@name_a32_of_halfword]
-    %4:llvm<i64> = g.iconst [65535]
-    %name_a32_volatile:llvm<ptr> = g.global [@name_a32_volatile]
-    %name_count_i4:llvm<ptr> = g.global [@name_count_i4]
-    %name_a32_is_zero:llvm<ptr> = g.global [@name_a32_is_zero]
-    %5:llvm<i64> = g.iconst [0]
-    %name_shared_mask:llvm<ptr> = g.global [@name_shared_mask]
-    %name_a32_without_bmi2:llvm<ptr> = g.global [@name_a32_without_bmi2]
-    %name_e32:llvm<ptr> = g.global [@name_e32]
-    %name_b32:llvm<ptr> = g.global [@name_b32]
-    %name_a32:llvm<ptr> = g.global [@name_a32]
-    %expect:llvm<ptr> = g.global [@expect]
-    %c32_other_amount:llvm<ptr> = g.global [@c32_other_amount]
-    %a32_of_halfword:llvm<ptr> = g.global [@a32_of_halfword]
-    %a32_volatile:llvm<ptr> = g.global [@a32_volatile]
+    %low:llvm<ptr> = g.global [@low]
+    %xz:llvm<i64> = g.zext %x
+    %want:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xz, %n, %0
+    %2:llvm<i64> = g.iconst [4294967295]
+    %ones:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %2, %n, %1
+    %4:llvm<i64> = g.iconst [32]
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %n, %4
+    %5:llvm<i32> = g.iconst [0]
+    %a32:llvm<ptr> = g.global [@a32]
+    %n32:llvm<i32> = g.trunc %n
+    %b32:llvm<ptr> = g.global [@b32]
+    %e32:llvm<ptr> = g.global [@e32]
+    %a32_without_bmi2:llvm<ptr> = g.global [@a32_without_bmi2]
+    %shared_mask:llvm<ptr> = g.global [@shared_mask]
+    %a32_is_zero:llvm<ptr> = g.global [@a32_is_zero]
     %count_i4:llvm<ptr> = g.global [@count_i4]
     %6:llvm<i32> = g.iconst [15]
-    %a32_is_zero:llvm<ptr> = g.global [@a32_is_zero]
-    %shared_mask:llvm<ptr> = g.global [@shared_mask]
-    %a32_without_bmi2:llvm<ptr> = g.global [@a32_without_bmi2]
-    %e32:llvm<ptr> = g.global [@e32]
-    %b32:llvm<ptr> = g.global [@b32]
-    %a32:llvm<ptr> = g.global [@a32]
-    %7:llvm<i64> = g.iconst [32]
-    %8:llvm<i64> = g.iconst [4294967295]
-    %low:llvm<ptr> = g.global [@low]
-    %9:llvm<i32> = g.iconst [1]
-    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %9
-    %n32:llvm<i32> = g.trunc %n
-    %xz:llvm<i64> = g.zext %x
+    %7:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %7
+    %a32_volatile:llvm<ptr> = g.global [@a32_volatile]
+    %a32_of_halfword:llvm<ptr> = g.global [@a32_of_halfword]
+    %c32_other_amount:llvm<ptr> = g.global [@c32_other_amount]
+    %expect:llvm<ptr> = g.global [@expect]
+    %name_a32:llvm<ptr> = g.global [@name_a32]
+    %name_b32:llvm<ptr> = g.global [@name_b32]
+    %name_e32:llvm<ptr> = g.global [@name_e32]
+    %name_a32_without_bmi2:llvm<ptr> = g.global [@name_a32_without_bmi2]
     %yz:llvm<i64> = g.zext %y
-    %want:llvm<i64>, %10:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xz, %n, %0
-    %ones:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %8, %n, %10
-    %below:llvm<i1> = g.icmp [pred=$g.ult] %n, %7
+    %name_shared_mask:llvm<ptr> = g.global [@name_shared_mask]
+    %name_a32_is_zero:llvm<ptr> = g.global [@name_a32_is_zero]
+    %8:llvm<i64> = g.iconst [0]
+    %name_count_i4:llvm<ptr> = g.global [@name_count_i4]
+    %name_a32_volatile:llvm<ptr> = g.global [@name_a32_volatile]
+    %9:llvm<i64> = g.iconst [65535]
+    %name_a32_of_halfword:llvm<ptr> = g.global [@name_a32_of_halfword]
+    %name_c32_other_amount:llvm<ptr> = g.global [@name_c32_other_amount]
+    %c32:llvm<ptr> = g.global [@c32]
+    %d32:llvm<ptr> = g.global [@d32]
+    %c32_load:llvm<ptr> = g.global [@c32_load]
+    %d32_load:llvm<ptr> = g.global [@d32_load]
+    %name_c32:llvm<ptr> = g.global [@name_c32]
+    %name_d32:llvm<ptr> = g.global [@name_d32]
+    %name_c32_load:llvm<ptr> = g.global [@name_c32_load]
+    %name_d32_load:llvm<ptr> = g.global [@name_d32_load]
+    %a32_guarded:llvm<ptr> = g.global [@a32_guarded]
+    %name_a32_guarded:llvm<ptr> = g.global [@name_a32_guarded]
+    %count_masked:llvm<ptr> = g.global [@count_masked]
+    %10:llvm<i32> = g.iconst [-256]
+    %11:llvm<i64> = g.iconst [31]
+    %name_count_masked:llvm<ptr> = g.global [@name_count_masked]
     g.br [probabilities=(0x40000000, 0x40000000)] %below
-    > ^below_width %11
-    > ^at_width %11, %1
+    > ^below_width %3
+    > ^at_width %3, %5
   ^below_width(%12:state):
     %ra:llvm<i32>, %13:state = g.call [function_type=llvm<"i32 (i32, i32)">] %a32, %x, %n32, %12
     %rb:llvm<i32>, %14:state = g.call [function_type=llvm<"i32 (i32, i32)">] %b32, %x, %n32, %13
@@ -166,34 +166,34 @@ func @check32 {
     %rh:llvm<i32>, %22:state = g.call [function_type=llvm<"i32 (ptr, i32)">] %a32_of_halfword, %slot, %n32, %21
     %ro:llvm<i32>, %23:state = g.call [function_type=llvm<"i32 (i32, i32)">] %c32_other_amount, %x, %n32, %22
     %raz:llvm<i64> = g.zext %ra
-    %rbz:llvm<i64> = g.zext %rb
-    %rez:llvm<i64> = g.zext %re
-    %rwz:llvm<i64> = g.zext %rw
-    %rsz:llvm<i64> = g.zext %rs
-    %r4z:llvm<i64> = g.zext %r4
-    %rvz:llvm<i64> = g.zext %rv
-    %rhz:llvm<i64> = g.zext %rh
-    %roz:llvm<i64> = g.zext %ro
     %f0:llvm<i32>, %24:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32, %n, %xz, %raz, %want, %23
+    %rbz:llvm<i64> = g.zext %rb
     %f1:llvm<i32>, %25:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_b32, %n, %xz, %rbz, %want, %24
+    %rez:llvm<i64> = g.zext %re
     %f2:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_e32, %n, %xz, %rez, %ones, %25
+    %rwz:llvm<i64> = g.zext %rw
     %f3:llvm<i32>, %27:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_without_bmi2, %n, %xz, %rwz, %want, %26
     %xy:llvm<i64> = g.xor %xz, %yz
     %want_s:llvm<i64>, %28:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xy, %n, %27
+    %rsz:llvm<i64> = g.zext %rs
     %f4:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_shared_mask, %n, %xz, %rsz, %want_s, %28
-    %want_z:llvm<i1> = g.icmp [pred=$g.eq] %want, %5
+    %want_z:llvm<i1> = g.icmp [pred=$g.eq] %want, %8
     %bad_z:llvm<i1> = g.xor %rz, %want_z
     %bad_zz:llvm<i64> = g.zext %bad_z
-    %f5:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_is_zero, %n, %xz, %bad_zz, %5, %29
+    %f5:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_is_zero, %n, %xz, %bad_zz, %8, %29
     %n4z:llvm<i64> = g.zext %ri4
     %want_4:llvm<i64>, %31:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xz, %n4z, %30
+    %r4z:llvm<i64> = g.zext %r4
     %f6:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_count_i4, %n, %xz, %r4z, %want_4, %31
+    %rvz:llvm<i64> = g.zext %rv
     %f7:llvm<i32>, %33:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_volatile, %n, %xz, %rvz, %want, %32
-    %xh:llvm<i64> = g.and %xz, %4
+    %xh:llvm<i64> = g.and %xz, %9
     %want_h:llvm<i64>, %34:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xh, %n, %33
+    %rhz:llvm<i64> = g.zext %rh
     %f8:llvm<i32>, %35:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_of_halfword, %n, %xz, %rhz, %want_h, %34
-    %keep:llvm<i64> = g.sub %7, %n
-    %ones_o:llvm<i64>, %36:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %8, %keep, %35
+    %keep:llvm<i64> = g.sub %4, %n
+    %ones_o:llvm<i64>, %36:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %2, %keep, %35
+    %roz:llvm<i64> = g.zext %ro
     %want_o:llvm<i64> = g.and %xz, %ones_o
     %f9:llvm<i32>, %37:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_c32_other_amount, %n, %xz, %roz, %want_o, %36
     %s0:llvm<i32> = g.add %f0, %f1
@@ -208,8 +208,8 @@ func @check32 {
     g.br
     > ^at_width %37, %s8
   ^at_width(%38:state, %sb:llvm<i32>):
-    %positive:llvm<i1> = g.icmp [pred=$g.ne] %n, %5
-    %upto:llvm<i1> = g.icmp [pred=$g.ule] %n, %7
+    %positive:llvm<i1> = g.icmp [pred=$g.ne] %n, %8
+    %upto:llvm<i1> = g.icmp [pred=$g.ule] %n, %4
     %valid:llvm<i1> = g.and %positive, %upto
     g.br [probabilities=(0x40000000, 0x40000000)] %valid
     > ^to_width %38
@@ -221,12 +221,12 @@ func @check32 {
     %rcl:llvm<i32>, %43:state = g.call [function_type=llvm<"i32 (ptr, i32)">] %c32_load, %slot, %n32, %42
     %rdl:llvm<i32>, %44:state = g.call [function_type=llvm<"i32 (ptr, i32)">] %d32_load, %slot, %n32, %43
     %rcz:llvm<i64> = g.zext %rc
-    %rdz:llvm<i64> = g.zext %rd
-    %rclz:llvm<i64> = g.zext %rcl
-    %rdlz:llvm<i64> = g.zext %rdl
     %g0:llvm<i32>, %45:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_c32, %n, %xz, %rcz, %want, %44
+    %rdz:llvm<i64> = g.zext %rd
     %g1:llvm<i32>, %46:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_d32, %n, %xz, %rdz, %want, %45
+    %rclz:llvm<i64> = g.zext %rcl
     %g2:llvm<i32>, %47:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_c32_load, %n, %xz, %rclz, %want, %46
+    %rdlz:llvm<i64> = g.zext %rdl
     %g3:llvm<i32>, %48:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_d32_load, %n, %xz, %rdlz, %want, %47
     %t0:llvm<i32> = g.add %sb, %g0
     %t1:llvm<i32> = g.add %t0, %g1
@@ -237,14 +237,14 @@ func @check32 {
   ^any(%49:state, %sc:llvm<i32>):
     %rg:llvm<i32>, %50:state = g.call [function_type=llvm<"i32 (i32, i32)">] %a32_guarded, %x, %n32, %49
     %rgz:llvm<i64> = g.zext %rg
-    %big:llvm<i1> = g.icmp [pred=$g.uge] %n, %7
+    %big:llvm<i1> = g.icmp [pred=$g.uge] %n, %4
     %want_g:llvm<i64> = g.select %big, %xz, %want
     %h0:llvm<i32>, %51:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a32_guarded, %n, %xz, %rgz, %want_g, %50
-    %wide:llvm<i32> = g.add %n32, %3
+    %wide:llvm<i32> = g.add %n32, %10
     %rm:llvm<i32>, %52:state = g.call [function_type=llvm<"i32 (i32, i32)">] %count_masked, %x, %wide, %51
-    %rmz:llvm<i64> = g.zext %rm
-    %nm:llvm<i64> = g.and %n, %2
+    %nm:llvm<i64> = g.and %n, %11
     %want_m:llvm<i64>, %53:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %xz, %nm, %52
+    %rmz:llvm<i64> = g.zext %rm
     %h1:llvm<i32>, %54:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_count_masked, %n, %xz, %rmz, %want_m, %53
     %u0:llvm<i32> = g.add %sc, %h0
     %u1:llvm<i32> = g.add %u0, %h1
@@ -254,42 +254,42 @@ func @check32 {
 }
 func @check64 {
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %name_d64:llvm<ptr> = g.global [@name_d64]
-    %name_c64:llvm<ptr> = g.global [@name_c64]
-    %d64:llvm<ptr> = g.global [@d64]
-    %c64:llvm<ptr> = g.global [@c64]
-    %name_d64_other_amount:llvm<ptr> = g.global [@name_d64_other_amount]
-    %2:llvm<i64> = g.iconst [0]
-    %name_b64_store_between:llvm<ptr> = g.global [@name_b64_store_between]
-    %name_a64_load:llvm<ptr> = g.global [@name_a64_load]
-    %name_count_i32:llvm<ptr> = g.global [@name_count_i32]
-    %name_count_i8:llvm<ptr> = g.global [@name_count_i8]
-    %name_kept_mask:llvm<ptr> = g.global [@name_kept_mask]
-    %name_e64:llvm<ptr> = g.global [@name_e64]
-    %name_b64:llvm<ptr> = g.global [@name_b64]
-    %name_a64:llvm<ptr> = g.global [@name_a64]
-    %expect:llvm<ptr> = g.global [@expect]
-    %d64_other_amount:llvm<ptr> = g.global [@d64_other_amount]
-    %b64_store_between:llvm<ptr> = g.global [@b64_store_between]
-    %a64_load:llvm<ptr> = g.global [@a64_load]
-    %count_i32:llvm<ptr> = g.global [@count_i32]
-    %count_i8:llvm<ptr> = g.global [@count_i8]
-    %kept_mask:llvm<ptr> = g.global [@kept_mask]
-    %e64:llvm<ptr> = g.global [@e64]
-    %b64:llvm<ptr> = g.global [@b64]
-    %a64:llvm<ptr> = g.global [@a64]
-    %3:llvm<i64> = g.iconst [64]
-    %4:llvm<i64> = g.iconst [-1]
     %low:llvm<ptr> = g.global [@low]
-    %5:llvm<i32> = g.iconst [1]
-    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %5
-    %want:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %x, %n, %0
-    %ones:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %4, %n, %6
-    %below:llvm<i1> = g.icmp [pred=$g.ult] %n, %3
+    %want:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %x, %n, %0
+    %2:llvm<i64> = g.iconst [-1]
+    %ones:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %2, %n, %1
+    %4:llvm<i64> = g.iconst [64]
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %n, %4
+    %5:llvm<i32> = g.iconst [0]
+    %a64:llvm<ptr> = g.global [@a64]
+    %b64:llvm<ptr> = g.global [@b64]
+    %e64:llvm<ptr> = g.global [@e64]
+    %kept_mask:llvm<ptr> = g.global [@kept_mask]
+    %6:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %6
+    %count_i8:llvm<ptr> = g.global [@count_i8]
+    %count_i32:llvm<ptr> = g.global [@count_i32]
+    %a64_load:llvm<ptr> = g.global [@a64_load]
+    %b64_store_between:llvm<ptr> = g.global [@b64_store_between]
+    %d64_other_amount:llvm<ptr> = g.global [@d64_other_amount]
+    %expect:llvm<ptr> = g.global [@expect]
+    %name_a64:llvm<ptr> = g.global [@name_a64]
+    %name_b64:llvm<ptr> = g.global [@name_b64]
+    %name_e64:llvm<ptr> = g.global [@name_e64]
+    %name_kept_mask:llvm<ptr> = g.global [@name_kept_mask]
+    %name_count_i8:llvm<ptr> = g.global [@name_count_i8]
+    %name_count_i32:llvm<ptr> = g.global [@name_count_i32]
+    %name_a64_load:llvm<ptr> = g.global [@name_a64_load]
+    %name_b64_store_between:llvm<ptr> = g.global [@name_b64_store_between]
+    %7:llvm<i64> = g.iconst [0]
+    %name_d64_other_amount:llvm<ptr> = g.global [@name_d64_other_amount]
+    %c64:llvm<ptr> = g.global [@c64]
+    %d64:llvm<ptr> = g.global [@d64]
+    %name_c64:llvm<ptr> = g.global [@name_c64]
+    %name_d64:llvm<ptr> = g.global [@name_d64]
     g.br [probabilities=(0x40000000, 0x40000000)] %below
-    > ^below_width %7
-    > ^at_width %7, %1
+    > ^below_width %3
+    > ^at_width %3, %5
   ^below_width(%8:state):
     %ra:llvm<i64>, %9:state = g.call [function_type=llvm<"i64 (i64, i64)">] %a64, %x, %n, %8
     %rb:llvm<i64>, %10:state = g.call [function_type=llvm<"i64 (i64, i64)">] %b64, %x, %n, %9
@@ -314,8 +314,8 @@ func @check64 {
     %f6:llvm<i32>, %27:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_count_i32, %n, %x, %r32, %want, %26
     %f7:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_a64_load, %n, %x, %rl, %want, %27
     %f8:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_b64_store_between, %n, %x, %rsb, %want, %28
-    %f9:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_b64_store_between, %n, %x, %left, %2, %29
-    %keep:llvm<i64> = g.sub %3, %n
+    %f9:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_b64_store_between, %n, %x, %left, %7, %29
+    %keep:llvm<i64> = g.sub %4, %n
     %want_o:llvm<i64>, %31:state = g.call [function_type=llvm<"i64 (i64, i64)">] %low, %x, %keep, %30
     %f10:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (ptr, i64, i64, i64, i64)">] %expect, %name_d64_other_amount, %n, %x, %ro, %want_o, %31
     %s0:llvm<i32> = g.add %f0, %f1
@@ -331,7 +331,7 @@ func @check64 {
     g.br
     > ^at_width %32, %s9
   ^at_width(%33:state, %sb:llvm<i32>):
-    %positive:llvm<i1> = g.icmp [pred=$g.ne] %n, %2
+    %positive:llvm<i1> = g.icmp [pred=$g.ne] %n, %7
     g.br [probabilities=(0x50000000, 0x30000000)] %positive
     > ^to_width %33
     > ^done %33, %sb
@@ -351,50 +351,50 @@ func @check64 {
 }
 func @main {
   ^entry(%0:state):
-    %1:llvm<i32> = g.iconst [8]
+    %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [42]
-    %3:llvm<i64> = g.iconst [0]
-    %4:llvm<i32> = g.iconst [255]
-    %5:llvm<i64> = g.iconst [65]
-    %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [0]
-    %8:llvm<i32> = g.iconst [-1]
-    %check64:llvm<ptr> = g.global [@check64]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [8]
     %check32:llvm<ptr> = g.global [@check32]
-    %9:llvm<i64> = g.iconst [32]
-    %10:llvm<i64> = g.iconst [1442695040888963407]
-    %11:llvm<i64> = g.iconst [6364136223846793005]
+    %5:llvm<i64> = g.iconst [6364136223846793005]
+    %6:llvm<i64> = g.iconst [1442695040888963407]
+    %7:llvm<i64> = g.iconst [32]
+    %check64:llvm<ptr> = g.global [@check64]
+    %8:llvm<i32> = g.iconst [-1]
+    %9:llvm<i64> = g.iconst [1]
+    %10:llvm<i64> = g.iconst [65]
+    %11:llvm<i32> = g.iconst [255]
     g.br
-    > ^counts %0, %3, %2, %7
+    > ^counts %0, %1, %2, %3
   ^counts(%12:state, %n:llvm<i64>, %seed0:llvm<i64>, %fails0:llvm<i32>):
     g.br
-    > ^values %12, %1, %seed0, %fails0
+    > ^values %12, %4, %seed0, %fails0
   ^values(%13:state, %lsr.iv:llvm<i32>, %seed:llvm<i64>, %fails:llvm<i32>):
-    %seed1:llvm<i64> = g.mul %seed, %11
-    %seed1b:llvm<i64> = g.add %seed1, %10
-    %seed2a:llvm<i64> = g.mul %seed1b, %11
-    %seed2:llvm<i64> = g.add %seed2a, %10
+    %seed1:llvm<i64> = g.mul %seed, %5
+    %seed1b:llvm<i64> = g.add %seed1, %6
     %x32:llvm<i32> = g.trunc %seed1b
-    %yh:llvm<i64> = g.lshr %seed2, %9
+    %seed2a:llvm<i64> = g.mul %seed1b, %5
+    %seed2:llvm<i64> = g.add %seed2a, %6
+    %yh:llvm<i64> = g.lshr %seed2, %7
     %y32:llvm<i32> = g.trunc %yh
     %f32:llvm<i32>, %14:state = g.call [function_type=llvm<"i32 (i32, i32, i64)">] %check32, %x32, %y32, %n, %13
     %f64:llvm<i32>, %15:state = g.call [function_type=llvm<"i32 (i64, i64)">] %check64, %seed2, %n, %14
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %8
+    %kdone:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
     %f:llvm<i32> = g.add %f32, %f64
     %fails2:llvm<i32> = g.add %fails, %f
-    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %8
-    %kdone:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %7
     g.br [probabilities=(0x04000000, 0x7c000000)] %kdone
     > ^values_done %15, %seed2, %fails2
     > ^values %15, %lsr.iv.next, %seed2, %fails2
   ^values_done(%16:state, %seed3:llvm<i64>, %fails3:llvm<i32>):
-    %n1:llvm<i64> = g.add %n, %6
-    %ndone:llvm<i1> = g.icmp [pred=$g.eq] %n1, %5
+    %n1:llvm<i64> = g.add %n, %9
+    %ndone:llvm<i1> = g.icmp [pred=$g.eq] %n1, %10
     g.br [probabilities=(0x04000000, 0x7c000000)] %ndone
     > ^exit %16
     > ^counts %16, %n1, %seed3, %fails3
   ^exit(%17:state):
-    %many:llvm<i1> = g.icmp [pred=$g.ugt] %fails3, %4
-    %status:llvm<i32> = g.select %many, %4, %fails3
+    %many:llvm<i1> = g.icmp [pred=$g.ugt] %fails3, %11
+    %status:llvm<i32> = g.select %many, %11, %fails3
     g.return
     > ^abi_exit %17, %status
   ^abi_exit(%18:state, %19:llvm<i32>):

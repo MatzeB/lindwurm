@@ -10,14 +10,14 @@ declare void @weighted_switch(i32)
 g = import generic
 func @weighted_switch {
   ^entry(%0:state, %x:llvm<i32>):
-    %d:llvm<ptr> = g.global [@d]
-    %c:llvm<ptr> = g.global [@c]
-    %b:llvm<ptr> = g.global [@b]
-    %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.iconst [1000]
+    %1:llvm<i32> = g.iconst [1]
     %2:llvm<i32> = g.iconst [100]
-    %3:llvm<i32> = g.iconst [1]
-    g.switch [probabilities=(0x051eb852, 0x0147ae14, 0x73333333, 0x06666666)] %x, %3, %2, %1
+    %3:llvm<i32> = g.iconst [1000]
+    %a:llvm<ptr> = g.global [@a]
+    %b:llvm<ptr> = g.global [@b]
+    %c:llvm<ptr> = g.global [@c]
+    %d:llvm<ptr> = g.global [@d]
+    g.switch [probabilities=(0x051eb852, 0x0147ae14, 0x73333333, 0x06666666)] %x, %1, %2, %3
     > ^other %0
     > ^one %0
     > ^hundred %0

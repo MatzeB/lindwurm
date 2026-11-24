@@ -21,27 +21,27 @@ func @convert_sse2_i32_f32 {
   attributes "target-features"="+sse2,-avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [2]
     %4:llvm<i64> = g.iconst [2]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<float> = g.sitofp %x
     %r:llvm<float> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -58,27 +58,27 @@ func @convert_sse2_i32_f64 {
   attributes "target-features"="+sse2,-avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [3]
-    %4:llvm<i64> = g.iconst [2]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<double> = g.sitofp %x
     %r:llvm<double> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -95,27 +95,27 @@ func @convert_sse2_i64_f32 {
   attributes "target-features"="+sse2,-avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [2]
-    %4:llvm<i64> = g.iconst [3]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<float> = g.sitofp %x
     %r:llvm<float> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -132,27 +132,27 @@ func @convert_sse2_i64_f64 {
   attributes "target-features"="+sse2,-avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [3]
     %4:llvm<i64> = g.iconst [3]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<double> = g.sitofp %x
     %r:llvm<double> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -169,27 +169,27 @@ func @convert_avx_i32_f32 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [2]
     %4:llvm<i64> = g.iconst [2]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<float> = g.sitofp %x
     %r:llvm<float> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -206,27 +206,27 @@ func @convert_avx_i32_f64 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [3]
-    %4:llvm<i64> = g.iconst [2]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<double> = g.sitofp %x
     %r:llvm<double> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -243,27 +243,27 @@ func @convert_avx_i64_f32 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i64> = g.iconst [2]
-    %4:llvm<i64> = g.iconst [3]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<float> = g.sitofp %x
     %r:llvm<float> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9
@@ -280,27 +280,27 @@ func @convert_avx_i64_f64 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [3]
     %4:llvm<i64> = g.iconst [3]
-    %5:llvm<i64> = g.iconst [0]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %1
+    > ^loop %6, %2
   ^loop(%7:state, %i:llvm<i64>):
-    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
     %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
     %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
     %f:llvm<double> = g.sitofp %x
     %r:llvm<double> = g.fadd %f, %bias
-    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
     %9:state = g.store [align=1] %r, %scevgep, %8
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9

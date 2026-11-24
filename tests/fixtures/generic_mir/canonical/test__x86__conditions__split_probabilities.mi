@@ -7,12 +7,12 @@ declare void @split_or(i32, i32)
 g = import generic
 func @split_or {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.iconst [20]
-    %2:llvm<i32> = g.iconst [10]
-    %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+    %1:llvm<i32> = g.iconst [10]
+    %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [20]
+    %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
     %either:llvm<i1> = g.or %ten, %twenty
+    %a:llvm<ptr> = g.global [@a]
     g.br [probabilities=(0x60000000, 0x20000000)] %either
     > ^then %0
     > ^done %0

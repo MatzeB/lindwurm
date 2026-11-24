@@ -7,26 +7,26 @@ g = import generic
 x = import x86
 func @inc_global {
   ^entry(%0:state):
-    %1:i32 = g.iconst [1]
     %g:i64<ptr> = g.global [@g]
-    %v:i32, %2:state = g.load %g, %0
-    %n:i32 = g.add %v, %1
-    %3:state = g.store %n, %g, %2
+    %v:i32, %1:state = g.load %g, %0
+    %2:i32 = g.iconst [1]
+    %n:i32 = g.add %v, %2
+    %3:state = g.store %n, %g, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @or_field {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [4]
-    %2:i64 = g.iconst [24]
-    %3:i64 = g.iconst [24]
-    %a:i64<ptr> = g.ptr_add %p, %3
-    %v:i32, %4:state = g.load %a, %0
-    %n:i32 = g.or %v, %1
-    %5:state = g.store %n, %a, %4
+    %1:i64 = g.iconst [24]
+    %a:i64<ptr> = g.ptr_add %p, %1
+    %v:i32, %2:state = g.load %a, %0
+    %3:i32 = g.iconst [4]
+    %n:i32 = g.or %v, %3
+    %4:state = g.store %n, %a, %2
+    %5:i64 = g.iconst [24]
     g.return
-    > ^exit %5
+    > ^exit %4
   ^exit(%6:state):
 }
 func @sub_reg {
@@ -58,69 +58,69 @@ func @and_byte {
 }
 func @xor_word {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32<i16> = g.iconst [-1]
-    %v:i32<i16>, %2:state = g.load %p, %0
-    %n:i32<i16> = g.xor [bits=32] %v, %1
-    %3:state = g.store %n, %p, %2
+    %v:i32<i16>, %1:state = g.load %p, %0
+    %2:i32<i16> = g.iconst [-1]
+    %n:i32<i16> = g.xor [bits=32] %v, %2
+    %3:state = g.store %n, %p, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @value_used {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [5]
-    %v:i32, %2:state = g.load %p, %0
-    %n:i32 = g.add %v, %1
-    %3:state = g.store %n, %p, %2
+    %v:i32, %1:state = g.load %p, %0
+    %2:i32 = g.iconst [5]
+    %n:i32 = g.add %v, %2
+    %3:state = g.store %n, %p, %1
     g.return
     > ^exit %3, %n
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @call_between {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [5]
+    %v:i32, %1:state = g.load %p, %0
     %f:i64<ptr> = g.global [@f]
-    %v:i32, %2:state = g.load %p, %0
-    %3:state = g.call [function_type=llvm<"void ()">] %f, %2
-    %n:i32 = g.add %v, %1
-    %4:state = g.store %n, %p, %3
+    %2:state = g.call [function_type=llvm<"void ()">] %f, %1
+    %3:i32 = g.iconst [5]
+    %n:i32 = g.add %v, %3
+    %4:state = g.store %n, %p, %2
     g.return
     > ^exit %4
   ^exit(%5:state):
 }
 func @other_address {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
-    %1:i32 = g.iconst [5]
-    %v:i32, %2:state = g.load %p, %0
-    %n:i32 = g.add %v, %1
-    %3:state = g.store %n, %q, %2
+    %v:i32, %1:state = g.load %p, %0
+    %2:i32 = g.iconst [5]
+    %n:i32 = g.add %v, %2
+    %3:state = g.store %n, %q, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @volatile_store {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [5]
-    %v:i32, %2:state = g.load %p, %0
-    %n:i32 = g.add %v, %1
-    %3:state = g.store [volatile=true] %n, %p, %2
+    %v:i32, %1:state = g.load %p, %0
+    %2:i32 = g.iconst [5]
+    %n:i32 = g.add %v, %2
+    %3:state = g.store [volatile=true] %n, %p, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @constant_address {
   ^entry(%0:state):
-    %1:i64<ptr> = g.ptr_add %6, %7
-    %2:i32 = g.iconst [1]
-    %3:i64<ptr> = g.ptr_add %8, %9
+    %1:i64<ptr> = g.global [@array]
+    %2:i64 = g.iconst [12]
+    %3:i64<ptr> = g.ptr_add %1, %2
     %v:i32, %4:state = g.load %3, %0
-    %n:i32 = g.add %v, %2
-    %5:state = g.store %n, %1, %4
+    %5:i32 = g.iconst [1]
+    %n:i32 = g.add %v, %5
     %6:i64<ptr> = g.global [@array]
     %7:i64 = g.iconst [12]
-    %8:i64<ptr> = g.global [@array]
-    %9:i64 = g.iconst [12]
+    %8:i64<ptr> = g.ptr_add %6, %7
+    %9:state = g.store %n, %8, %4
     g.return
-    > ^exit %5
+    > ^exit %9
   ^exit(%10:state):
 }

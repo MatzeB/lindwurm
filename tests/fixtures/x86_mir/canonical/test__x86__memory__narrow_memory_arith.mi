@@ -4,8 +4,8 @@ g = import generic
 x = import x86
 func @add8 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i8> = g.trunc %x
     %b:i32<i8>, %1:state = g.load %p, %0
+    %a:i32<i8> = g.trunc %x
     %r:i32<i8> = g.add [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -14,8 +14,8 @@ func @add8 {
 }
 func @add16 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i16> = g.trunc %x
     %b:i32<i16>, %1:state = g.load %p, %0
+    %a:i32<i16> = g.trunc %x
     %r:i32<i16> = g.add [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -24,8 +24,8 @@ func @add16 {
 }
 func @sub8 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i8> = g.trunc %x
     %b:i32<i8>, %1:state = g.load %p, %0
+    %a:i32<i8> = g.trunc %x
     %r:i32<i8> = g.sub [bits=32] %a, %b
     %z:i32 = g.zext %r
     g.return
@@ -34,8 +34,8 @@ func @sub8 {
 }
 func @sub16 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i16> = g.trunc %x
     %b:i32<i16>, %1:state = g.load %p, %0
+    %a:i32<i16> = g.trunc %x
     %r:i32<i16> = g.sub [bits=32] %a, %b
     %z:i32 = g.zext %r
     g.return
@@ -44,8 +44,8 @@ func @sub16 {
 }
 func @and8 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i8> = g.trunc %x
     %b:i32<i8>, %1:state = g.load %p, %0
+    %a:i32<i8> = g.trunc %x
     %r:i32<i8> = g.and [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -54,8 +54,8 @@ func @and8 {
 }
 func @and16 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i16> = g.trunc %x
     %b:i32<i16>, %1:state = g.load %p, %0
+    %a:i32<i16> = g.trunc %x
     %r:i32<i16> = g.and [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -64,8 +64,8 @@ func @and16 {
 }
 func @or8 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i8> = g.trunc %x
     %b:i32<i8>, %1:state = g.load %p, %0
+    %a:i32<i8> = g.trunc %x
     %r:i32<i8> = g.or [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -74,8 +74,8 @@ func @or8 {
 }
 func @or16 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i16> = g.trunc %x
     %b:i32<i16>, %1:state = g.load %p, %0
+    %a:i32<i16> = g.trunc %x
     %r:i32<i16> = g.or [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -84,8 +84,8 @@ func @or16 {
 }
 func @xor8 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i8> = g.trunc %x
     %b:i32<i8>, %1:state = g.load %p, %0
+    %a:i32<i8> = g.trunc %x
     %r:i32<i8> = g.xor [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return
@@ -94,8 +94,8 @@ func @xor8 {
 }
 func @xor16 {
   ^entry(%0:state, %x:i32[x.rdi], %p:i64<ptr>[x.rsi]):
-    %a:i32<i16> = g.trunc %x
     %b:i32<i16>, %1:state = g.load %p, %0
+    %a:i32<i16> = g.trunc %x
     %r:i32<i16> = g.xor [bits=32] %b, %a
     %z:i32 = g.zext %r
     g.return

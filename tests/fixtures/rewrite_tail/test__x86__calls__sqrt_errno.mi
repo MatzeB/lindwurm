@@ -13,14 +13,14 @@ attributes #0 = { mustprogress nocallback nofree nosync nounwind willreturn memo
 g = import generic
 func @sqrt_double {
   ^entry(%0:state, %x:llvm<double>):
-    %1:state = g.arbitrary_state
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i1> = g.fcmp [pred=$g.oge] %x, %1
+    %3:state = g.arbitrary_state
+    %4:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %3
     %sqrt:llvm<ptr> = g.global [@sqrt]
-    %2:llvm<ptr> = g.global [@llvm.sqrt.f64]
-    %3:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %1
-    %5:llvm<double> = g.fconst [0x0p+0]
-    %6:llvm<i1> = g.fcmp [pred=$g.oge] %x, %5
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %6
-    > ^entry.split %0, %3
+    %6:llvm<ptr> = g.global [@llvm.sqrt.f64]
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %2
+    > ^entry.split %0, %4
     > ^call.sqrt %0
   ^entry.split(%7:state, %8:llvm<double>):
     g.return
@@ -36,18 +36,18 @@ declare float @llvm.sqrt.f32(float)
 }
 func @sqrt_float {
   ^entry(%0:state, %x:llvm<float>):
-    %1:state = g.arbitrary_state
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<i1> = g.fcmp [pred=$g.oge] %x, %1
+    %3:state = g.arbitrary_state
+    %4:llvm<float>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f32", function_type=llvm<"float (float)">] %x, %3
     %sqrtf:llvm<ptr> = g.global [@sqrtf]
-    %2:llvm<ptr> = g.global [@llvm.sqrt.f32]
-    %3:llvm<float>, %4:state = g.builtin_call [callee_name="llvm.sqrt.f32", function_type=llvm<"float (float)">] %x, %1
-    %5:llvm<float> = g.fconst [0x0p+0]
-    %6:llvm<i1> = g.fcmp [pred=$g.oge] %x, %5
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %6
+    %6:llvm<ptr> = g.global [@llvm.sqrt.f32]
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %2
     > ^entry.split %0
     > ^call.sqrt %0
   ^entry.split(%7:state):
     g.return
-    > ^exit %7, %3
+    > ^exit %7, %4
   ^call.sqrt(%8:state):
     %r:llvm<float>, %9:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %x, %8
     g.return
@@ -56,14 +56,14 @@ func @sqrt_float {
 }
 func @sqrt_live {
   ^entry(%0:state, %x:llvm<double>, %a:llvm<double>, %b:llvm<double>):
-    %1:state = g.arbitrary_state
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i1> = g.fcmp [pred=$g.oge] %x, %1
+    %3:state = g.arbitrary_state
+    %4:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %3
     %sqrt:llvm<ptr> = g.global [@sqrt]
-    %2:llvm<ptr> = g.global [@llvm.sqrt.f64]
-    %3:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %1
-    %5:llvm<double> = g.fconst [0x0p+0]
-    %6:llvm<i1> = g.fcmp [pred=$g.oge] %x, %5
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %6
-    > ^entry.split %0, %3
+    %6:llvm<ptr> = g.global [@llvm.sqrt.f64]
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %2
+    > ^entry.split %0, %4
     > ^call.sqrt %0
   ^entry.split(%7:state, %8:llvm<double>):
     %m:llvm<double> = g.fmul %8, %a
@@ -78,34 +78,34 @@ func @sqrt_live {
 }
 func @sqrt_loop {
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:state = g.arbitrary_state
+    %1:llvm<i64> = g.iconst [0]
     %2:llvm<double> = g.fconst [0x0p+0]
-    %3:llvm<i64> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [3]
+    %4:state = g.arbitrary_state
+    %5:llvm<i64> = g.iconst [1]
     %sqrt:llvm<ptr> = g.global [@sqrt]
-    %5:llvm<i64> = g.iconst [3]
     g.br
-    > ^loop %0, %3, %2
+    > ^loop %0, %1, %2
   ^loop(%6:state, %i:llvm<i64>, %sum:llvm<double>):
-    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %v:llvm<double>, %7:state = g.load [align=8] %scevgep, %6
-    %8:llvm<ptr> = g.global [@llvm.sqrt.f64]
-    %9:llvm<double>, %10:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %v, %1
-    %11:llvm<double> = g.fconst [0x0p+0]
-    %12:llvm<i1> = g.fcmp [pred=$g.oge] %v, %11
-    %next:llvm<i64> = g.add %i, %4
+    %8:llvm<double> = g.fconst [0x0p+0]
+    %9:llvm<i1> = g.fcmp [pred=$g.oge] %v, %8
+    %10:llvm<double>, %11:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %v, %4
+    %next:llvm<i64> = g.add %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %12
-    > ^loop.split %7, %9
+    %12:llvm<ptr> = g.global [@llvm.sqrt.f64]
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %9
+    > ^loop.split %7, %10
     > ^call.sqrt %7
   ^loop.split(%13:state, %14:llvm<double>):
-    %15:llvm<ptr> = g.global [@llvm.sqrt.f64]
-    %16:llvm<double>, %17:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %14, %1
-    %18:llvm<double> = g.fconst [0x0p+0]
-    %19:llvm<i1> = g.fcmp [pred=$g.oge] %14, %18
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %19
-    > ^loop.split.split %13, %16
+    %15:llvm<double> = g.fconst [0x0p+0]
+    %16:llvm<i1> = g.fcmp [pred=$g.oge] %14, %15
+    %17:llvm<double>, %18:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %14, %4
+    %19:llvm<ptr> = g.global [@llvm.sqrt.f64]
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %16
+    > ^loop.split.split %13, %17
     > ^call.sqrt.1 %13
   ^loop.split.split(%20:state, %21:llvm<double>):
     %add:llvm<double> = g.fadd %sum, %21

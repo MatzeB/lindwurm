@@ -8,32 +8,32 @@ declare { i64, i64 } @frozen_views(ptr, i1)
 g = import generic
 func @signed_byte_hash {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i8> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [5]
-    %5:llvm<i8> = g.iconst [0]
-    %6:llvm<i64> = g.iconst [-1]
-    %7:llvm<i64> = g.iconst [1]
+    %first:llvm<i8>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %2:llvm<i8> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %2
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [-1]
     %8:llvm<i8> = g.iconst [0]
-    %first:llvm<i8>, %9:state = g.load [align=1, volatile=true] %p, %0
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %8
+    %9:llvm<i64> = g.iconst [5]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
-    > ^done %9, %2
-    > ^loop.preheader %9
+    > ^done %1, %3
+    > ^loop.preheader %1
   ^loop.preheader(%10:state):
-    %scevgep:llvm<ptr> = g.ptr_add %p, %7
+    %scevgep:llvm<ptr> = g.ptr_add %p, %4
     g.br
-    > ^loop %10, %scevgep, %first, %1
+    > ^loop %10, %scevgep, %first, %5
   ^loop(%11:state, %lsr.iv:llvm<ptr>, %c:llvm<i8>, %sum:llvm<i64>):
-    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %6
-    %12:state = g.store [align=1, volatile=true] %5, %scevgep2, %11
-    %signed:llvm<i64> = g.sext %c
-    %times5:llvm<i64> = g.mul %sum, %4
-    %hash:llvm<i64> = g.add %times5, %signed
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %7
+    %12:state = g.store [align=1, volatile=true] %6, %scevgep2, %11
     %next:llvm<i8>, %13:state = g.load [align=1, volatile=true] %lsr.iv, %12
-    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %3
-    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %7
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %4
+    %times5:llvm<i64> = g.mul %sum, %9
+    %signed:llvm<i64> = g.sext %c
+    %hash:llvm<i64> = g.add %times5, %signed
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %13, %scevgep1, %next, %hash
     > ^loop.loopexit %13
@@ -57,23 +57,23 @@ func @both_views {
 }
 func @frozen_views {
   ^entry(%0:state, %p:llvm<ptr>, %choose_load:llvm<i1>):
-    %1:llvm<i8> = g.poison
-    %2:llvm<{ i64, i64 }> = g.poison
-    %v:llvm<i8>, %3:state = g.load [align=1, volatile=true] %p, %0
+    %v:llvm<i8>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %2:llvm<i8> = g.poison
+    %3:llvm<{ i64, i64 }> = g.poison
     g.br [probabilities=(0x40000000, 0x40000000)] %choose_load
-    > ^loaded %3
-    > ^arbitrary %3
+    > ^loaded %1
+    > ^arbitrary %1
   ^loaded(%4:state):
     g.br
     > ^merge %4, %v
   ^arbitrary(%5:state):
     g.br
-    > ^merge %5, %1
+    > ^merge %5, %2
   ^merge(%6:state, %c:llvm<i8>):
     %frozen:llvm<i8> = g.freeze %c
-    %s:llvm<i64> = g.sext %frozen
     %u:llvm<i64> = g.zext %frozen
-    %a:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %2, %u
+    %a:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %3, %u
+    %s:llvm<i64> = g.sext %frozen
     %b:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %a, %s
     g.return
     > ^exit %6, %b

@@ -7,18 +7,18 @@ declare i64 @quotient52774(i64)
 g = import generic
 func @quotient53668 {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [53668]
-    %2:state = g.arbitrary [state]
-    %q:llvm<i64> = g.sdiv %x, %1, %2
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [53668]
+    %q:llvm<i64> = g.sdiv %x, %2, %1
     g.return
     > ^exit %0, %q
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @quotient52774 {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [52774]
-    %2:state = g.arbitrary [state]
-    %q:llvm<i64> = g.sdiv %x, %1, %2
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [52774]
+    %q:llvm<i64> = g.sdiv %x, %2, %1
     g.return
     > ^exit %0, %q
   ^exit(%3:state, %4:llvm<i64>):

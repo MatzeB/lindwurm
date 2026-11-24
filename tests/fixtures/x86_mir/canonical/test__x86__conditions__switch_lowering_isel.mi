@@ -10,20 +10,20 @@ g = import generic
 x = import x86
 func @masks {
   ^entry(%0:state, %state:i32[x.rdi]):
-    %c:i64<ptr> = g.global [@c]
-    %b:i64<ptr> = g.global [@b]
-    %a:i64<ptr> = g.global [@a]
     %1:i32 = g.iconst [7]
-    %2:i32 = g.iconst [6]
-    %3:i32 = g.iconst [5]
-    %4:i32 = g.iconst [4]
-    %5:i32 = g.iconst [2]
-    %6:i32 = g.iconst [1]
-    %7:i32 = g.iconst [0]
-    %8:i32 = g.iconst [3]
-    %9:i32 = g.iconst [7]
-    %10:i32<i1> = g.icmp [pred=$g.ule] %state, %9
-    g.br %10
+    %2:i32<i1> = g.icmp [pred=$g.ule] %state, %1
+    %a:i64<ptr> = g.global [@a]
+    %b:i64<ptr> = g.global [@b]
+    %c:i64<ptr> = g.global [@c]
+    %3:i32 = g.iconst [7]
+    %4:i32 = g.iconst [6]
+    %5:i32 = g.iconst [5]
+    %6:i32 = g.iconst [4]
+    %7:i32 = g.iconst [2]
+    %8:i32 = g.iconst [1]
+    %9:i32 = g.iconst [0]
+    %10:i32 = g.iconst [3]
+    g.br %2
     > ^switch6 %0
     > ^switch7 %0
   ^three(%11:state):
@@ -69,17 +69,17 @@ func @masks {
 }
 func @tree {
   ^entry(%0:state, %x:i32[x.rdi]):
-    %d:i64<ptr> = g.global [@d]
-    %c:i64<ptr> = g.global [@c]
-    %b:i64<ptr> = g.global [@b]
+    %1:i32 = g.iconst [1000000]
+    %2:i32<i1> = g.icmp [pred=$g.slt] %x, %1
     %a:i64<ptr> = g.global [@a]
-    %1:i32 = g.iconst [2000000000]
-    %2:i32 = g.iconst [1000000]
-    %3:i32 = g.iconst [7]
-    %4:i32 = g.iconst [-100000]
-    %5:i32 = g.iconst [1000000]
-    %6:i32<i1> = g.icmp [pred=$g.slt] %x, %5
-    g.br %6
+    %b:i64<ptr> = g.global [@b]
+    %c:i64<ptr> = g.global [@c]
+    %d:i64<ptr> = g.global [@d]
+    %3:i32 = g.iconst [2000000000]
+    %4:i32 = g.iconst [1000000]
+    %5:i32 = g.iconst [7]
+    %6:i32 = g.iconst [-100000]
+    g.br %2
     > ^switch7 %0
     > ^switch8 %0
   ^one(%7:state):
@@ -165,19 +165,19 @@ func @tree {
 }
 func @narrow {
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
-    %c:i64<ptr> = g.global [@c]
-    %b:i64<ptr> = g.global [@b]
+    %1:i32 = g.zext %x
+    %2:i32 = g.iconst [253]
+    %3:i32 = g.sub %1, %2
+    %4:i32 = g.iconst [1]
+    %5:i32<i1> = g.icmp [pred=$g.ule] %3, %4
     %a:i64<ptr> = g.global [@a]
-    %1:i32<i8> = g.iconst [100]
-    %2:i32<i8> = g.iconst [-2]
-    %3:i32<i8> = g.iconst [-3]
-    %4:i32<i8> = g.iconst [-128]
-    %5:i32 = g.zext %x
-    %6:i32 = g.iconst [253]
-    %7:i32 = g.sub %5, %6
-    %8:i32 = g.iconst [1]
-    %9:i32<i1> = g.icmp [pred=$g.ule] %7, %8
-    g.br %9
+    %b:i64<ptr> = g.global [@b]
+    %c:i64<ptr> = g.global [@c]
+    %6:i32<i8> = g.iconst [100]
+    %7:i32<i8> = g.iconst [-2]
+    %8:i32<i8> = g.iconst [-3]
+    %9:i32<i8> = g.iconst [-128]
+    g.br %5
     > ^switch6 %0
     > ^switch7 %0
   ^one(%10:state):
@@ -200,7 +200,7 @@ func @narrow {
     > ^two %17
   ^switch7(%18:state):
     %19:i32 = g.iconst [128]
-    %20:i32<i1> = g.icmp [pred=$g.eq] %5, %19
+    %20:i32<i1> = g.icmp [pred=$g.eq] %1, %19
     g.br %20
     > ^switch8 %18
     > ^switch9 %18
@@ -209,7 +209,7 @@ func @narrow {
     > ^one %21
   ^switch9(%22:state):
     %23:i32 = g.iconst [100]
-    %24:i32<i1> = g.icmp [pred=$g.eq] %5, %23
+    %24:i32<i1> = g.icmp [pred=$g.eq] %1, %23
     g.br %24
     > ^switch10 %22
     > ^switch11 %22

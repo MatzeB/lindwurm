@@ -11,16 +11,16 @@ g = import generic
 func @disjoint {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i32> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %4
-    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %3
-    %5:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %a, %0
-    %6:state = g.store [align=16, volatile=true] %x, %a, %5
-    %av:llvm<i64>, %7:state = g.load [align=16, volatile=true] %a, %6
-    %8:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %7
-    %9:state = g.builtin_call [callee_argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start", function_type=llvm<"void (ptr)">] %b, %8
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %2
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %0
+    %4:state = g.store [align=16, volatile=true] %x, %a, %3
+    %av:llvm<i64>, %5:state = g.load [align=16, volatile=true] %a, %4
+    %6:llvm<i64> = g.iconst [16]
+    %7:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %6, %a, %5
+    %8:llvm<i32> = g.iconst [1]
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %8
+    %9:state = g.builtin_call [callee_argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start", function_type=llvm<"void (ptr)">] %b, %7
     %10:state = g.store [align=16, volatile=true] %y, %b, %9
     %bv:llvm<i64>, %11:state = g.load [align=16, volatile=true] %b, %10
     %12:state = g.builtin_call [callee_argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end", function_type=llvm<"void (ptr)">] %b, %11
@@ -32,21 +32,21 @@ func @disjoint {
 func @overlap {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i64> = g.iconst [16]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %2
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %0
     %4:llvm<i64> = g.iconst [16]
     %5:llvm<i32> = g.iconst [1]
-    %6:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %6
     %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %5
-    %7:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %a, %0
-    %8:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %3, %b, %7
-    %9:state = g.store [align=16, volatile=true] %x, %a, %8
-    %10:state = g.store [align=16, volatile=true] %y, %b, %9
-    %av:llvm<i64>, %11:state = g.load [align=16, volatile=true] %a, %10
-    %bv:llvm<i64>, %12:state = g.load [align=16, volatile=true] %b, %11
-    %13:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %a, %12
-    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %b, %13
+    %6:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %b, %3
+    %7:state = g.store [align=16, volatile=true] %x, %a, %6
+    %8:state = g.store [align=16, volatile=true] %y, %b, %7
+    %av:llvm<i64>, %9:state = g.load [align=16, volatile=true] %a, %8
+    %bv:llvm<i64>, %10:state = g.load [align=16, volatile=true] %b, %9
+    %11:llvm<i64> = g.iconst [16]
+    %12:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %11, %a, %10
+    %13:llvm<i64> = g.iconst [16]
+    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %13, %b, %12
     %sum:llvm<i64> = g.add %av, %bv
     g.return
     > ^exit %14, %sum
@@ -55,21 +55,21 @@ func @overlap {
 func @partial_extent {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.iconst [8]
-    %2:llvm<i64> = g.iconst [8]
-    %3:llvm<i64> = g.iconst [8]
-    %4:llvm<i64> = g.iconst [8]
-    %5:llvm<i32> = g.iconst [1]
-    %6:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %6
-    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %5
-    %7:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %a, %0
-    %8:state = g.store [align=16, volatile=true] %x, %a, %7
-    %av:llvm<i64>, %9:state = g.load [align=16, volatile=true] %a, %8
-    %10:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %3, %a, %9
-    %11:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %b, %10
-    %12:state = g.store [align=16, volatile=true] %y, %b, %11
-    %bv:llvm<i64>, %13:state = g.load [align=16, volatile=true] %b, %12
-    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %b, %13
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %2
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %0
+    %4:state = g.store [align=16, volatile=true] %x, %a, %3
+    %av:llvm<i64>, %5:state = g.load [align=16, volatile=true] %a, %4
+    %6:llvm<i64> = g.iconst [8]
+    %7:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %6, %a, %5
+    %8:llvm<i64> = g.iconst [8]
+    %9:llvm<i32> = g.iconst [1]
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %9
+    %10:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %8, %b, %7
+    %11:state = g.store [align=16, volatile=true] %y, %b, %10
+    %bv:llvm<i64>, %12:state = g.load [align=16, volatile=true] %b, %11
+    %13:llvm<i64> = g.iconst [8]
+    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %13, %b, %12
     %sum:llvm<i64> = g.add %av, %bv
     g.return
     > ^exit %14, %sum
@@ -78,54 +78,54 @@ func @partial_extent {
 func @unused {
   ^entry(%0:state):
     %1:llvm<i64> = g.iconst [128]
-    %2:llvm<i64> = g.iconst [128]
-    %3:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[128 x i8]>] %3
-    %4:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %a, %0
-    %5:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %4
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[128 x i8]>] %2
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %0
+    %4:llvm<i64> = g.iconst [128]
+    %5:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %a, %3
     g.return
     > ^exit %5
   ^exit(%6:state):
 }
 func @regions {
   ^entry(%0:state, %choose:llvm<i1>, %count:llvm<i32>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %3:llvm<i32> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [-1]
-    %5:llvm<i64> = g.iconst [13]
-    %6:llvm<i64> = g.iconst [-1]
-    %7:llvm<i64> = g.iconst [16]
-    %8:llvm<i64> = g.iconst [11]
-    %9:llvm<i64> = g.iconst [16]
-    %10:llvm<i32> = g.iconst [1]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %4
+    %5:llvm<i64> = g.iconst [11]
+    %6:llvm<i64> = g.iconst [16]
+    %7:llvm<i64> = g.iconst [-1]
+    %8:llvm<i32> = g.iconst [1]
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %8
+    %9:llvm<i64> = g.iconst [13]
+    %10:llvm<i64> = g.iconst [-1]
     %11:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %11
-    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %10
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%12:state, %n:llvm<i32>, %total:llvm<i64>):
     g.br [probabilities=(0x40000000, 0x40000000)] %choose
     > ^left %12
     > ^right %12
   ^left(%13:state):
-    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %9, %a, %13
-    %15:state = g.store [align=16, volatile=true] %8, %a, %14
+    %14:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %3, %a, %13
+    %15:state = g.store [align=16, volatile=true] %5, %a, %14
     %av:llvm<i64>, %16:state = g.load [align=16, volatile=true] %a, %15
-    %17:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %7, %a, %16
+    %17:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %6, %a, %16
     g.br
     > ^join %17, %av
   ^right(%18:state):
-    %19:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %6, %b, %18
-    %20:state = g.store [align=16, volatile=true] %5, %b, %19
+    %19:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %7, %b, %18
+    %20:state = g.store [align=16, volatile=true] %9, %b, %19
     %bv:llvm<i64>, %21:state = g.load [align=16, volatile=true] %b, %20
-    %22:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %b, %21
+    %22:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %10, %b, %21
     g.br
     > ^join %22, %bv
   ^join(%23:state, %v:llvm<i64>):
-    %sum:llvm<i64> = g.add %total, %v
-    %next:llvm<i32> = g.add %n, %3
+    %next:llvm<i32> = g.add %n, %11
     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    %sum:llvm<i64> = g.add %total, %v
     g.br [probabilities=(0x7c000000, 0x04000000)] %again
     > ^loop %23, %next, %sum
     > ^exit %23

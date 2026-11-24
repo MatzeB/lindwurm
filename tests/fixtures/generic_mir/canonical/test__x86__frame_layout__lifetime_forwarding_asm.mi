@@ -9,20 +9,20 @@ g = import generic
 func @forward {
   ^entry(%0:state, %c:llvm<i1>):
     %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i64> = g.iconst [16]
-    %g:llvm<ptr> = g.global [@g]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i8]>] %2
     %use:llvm<ptr> = g.global [@use]
+    %g:llvm<ptr> = g.global [@g]
+    %3:llvm<i64> = g.iconst [16]
     %4:llvm<i64> = g.iconst [16]
     %5:llvm<i32> = g.iconst [1]
-    %6:llvm<i32> = g.iconst [1]
-    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i8]>] %6
     %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i8]>] %5
+    %6:llvm<i64> = g.iconst [16]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^first %0
     > ^second %0
   ^first(%7:state):
-    %8:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %a, %7
+    %8:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %a, %7
     %x:llvm<i1>, %9:state = g.call [function_type=llvm<"i1 (ptr)">] %use, %a, %8
     g.br [probabilities=(0x40000000, 0x40000000)] %x
     > ^first.end %9
@@ -36,7 +36,7 @@ func @forward {
     g.br
     > ^join %13
   ^second(%14:state):
-    %15:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %b, %14
+    %15:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %b, %14
     %y:llvm<i1>, %16:state = g.call [function_type=llvm<"i1 (ptr)">] %use, %b, %15
     g.br [probabilities=(0x40000000, 0x40000000)] %y
     > ^second.end %16
@@ -46,7 +46,7 @@ func @forward {
     g.br
     > ^second.end %18
   ^second.end(%19:state):
-    %20:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %b, %19
+    %20:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="nocapture", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %6, %b, %19
     g.br
     > ^join %20
   ^join(%21:state):

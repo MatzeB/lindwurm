@@ -40,13 +40,13 @@ func @_l4 {
 }
 func @_l10 {
   ^entry(%0:state):
-    %1:i32 = g.iconst [7]
     %arr:i64<ptr> = g.global [@arr, linkage=$g.linkage.internal, dso_local=true]
-    %2:i64 = g.iconst [28]
-    %addr:i64<ptr> = g.ptr_add %arr, %2
-    %res:i32, %3:state = g.load %addr, %0
+    %1:i64 = g.iconst [28]
+    %addr:i64<ptr> = g.ptr_add %arr, %1
+    %res:i32, %2:state = g.load %addr, %0
+    %3:i32 = g.iconst [7]
     g.return
-    > ^exit %3, %res
+    > ^exit %2, %res
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @_l11 {
@@ -81,10 +81,10 @@ func @_l21 {
 }
 func @_l22 {
   ^entry(%0:state, %x:i64[x.rdi]):
-    %1:i64 = g.iconst [12345]
-    %2:i64 = g.iconst [2]
-    %xs:i64 = g.shl %x, %2
-    %add:i64 = g.add %xs, %1
+    %1:i64 = g.iconst [2]
+    %xs:i64 = g.shl %x, %1
+    %2:i64 = g.iconst [12345]
+    %add:i64 = g.add %xs, %2
     %addr:i64<ptr> = g.inttoptr %add
     %res:i32, %3:state = g.load %addr, %0
     g.return
@@ -93,10 +93,10 @@ func @_l22 {
 }
 func @_l23 {
   ^entry(%0:state, %b:i64[x.rdi], %x:i64[x.rsi]):
-    %1:i64 = g.iconst [12345]
-    %2:i64 = g.iconst [2]
-    %xs:i64 = g.shl %x, %2
-    %addx:i64 = g.add %xs, %1
+    %1:i64 = g.iconst [2]
+    %xs:i64 = g.shl %x, %1
+    %2:i64 = g.iconst [12345]
+    %addx:i64 = g.add %xs, %2
     %add:i64 = g.add %b, %addx
     %addr:i64<ptr> = g.inttoptr %add
     %res:i32, %3:state = g.load %addr, %0

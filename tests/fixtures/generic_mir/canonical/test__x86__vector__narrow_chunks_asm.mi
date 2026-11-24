@@ -16,12 +16,12 @@ attributes #1 = { "target-features"="+sse4.1" }
 g = import generic
 func @zext_5xi16 {
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
-    %2:llvm<<5 x i32>> = g.poison
-    %v:llvm<<5 x i16>>, %3:state = g.load [align=2] %in, %0
+    %v:llvm<<5 x i16>>, %1:state = g.load [align=2] %in, %0
     %z:llvm<<5 x i32>> = g.zext %v
-    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %1
-    %4:state = g.store [align=4] %s, %out, %3
+    %2:llvm<<5 x i32>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
+    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %3
+    %4:state = g.store [align=4] %s, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -29,12 +29,12 @@ func @zext_5xi16 {
 func @zext_5xi16_avx2 {
   attributes "target-cpu"="znver2"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
-    %2:llvm<<5 x i32>> = g.poison
-    %v:llvm<<5 x i16>>, %3:state = g.load [align=2] %in, %0
+    %v:llvm<<5 x i16>>, %1:state = g.load [align=2] %in, %0
     %z:llvm<<5 x i32>> = g.zext %v
-    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %1
-    %4:state = g.store [align=4] %s, %out, %3
+    %2:llvm<<5 x i32>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
+    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %3
+    %4:state = g.store [align=4] %s, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):
@@ -59,11 +59,11 @@ func @zext_9xi8 {
 }
 func @sext_xor_5xi8 {
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
-    %v:llvm<<5 x i8>>, %2:state = g.load [align=1] %in, %0
-    %x:llvm<<5 x i8>> = g.xor %v, %1
+    %v:llvm<<5 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %x:llvm<<5 x i8>> = g.xor %v, %2
     %z:llvm<<5 x i64>> = g.sext %x
-    %3:state = g.store [align=1] %z, %out, %2
+    %3:state = g.store [align=1] %z, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -71,33 +71,33 @@ func @sext_xor_5xi8 {
 func @sext_xor_5xi8_sse41 {
   attributes "target-features"="+sse4.1"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
-    %v:llvm<<5 x i8>>, %2:state = g.load [align=1] %in, %0
-    %x:llvm<<5 x i8>> = g.xor %v, %1
+    %v:llvm<<5 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %x:llvm<<5 x i8>> = g.xor %v, %2
     %z:llvm<<5 x i64>> = g.sext %x
-    %3:state = g.store [align=1] %z, %out, %2
+    %3:state = g.store [align=1] %z, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @zext_xor_5xi16 {
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<5 x i16>> = g.constant [constant="<5 x i16> <i16 4660, i16 4660, i16 4660, i16 4660, i16 4660>"]
-    %v:llvm<<5 x i16>>, %2:state = g.load [align=1] %in, %0
-    %x:llvm<<5 x i16>> = g.xor %v, %1
+    %v:llvm<<5 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<5 x i16>> = g.constant [constant="<5 x i16> <i16 4660, i16 4660, i16 4660, i16 4660, i16 4660>"]
+    %x:llvm<<5 x i16>> = g.xor %v, %2
     %z:llvm<<5 x i32>> = g.zext %x
-    %3:state = g.store [align=1] %z, %out, %2
+    %3:state = g.store [align=1] %z, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
 }
 func @zext_xor_9xi8 {
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<9 x i8>> = g.constant [constant="<9 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21>"]
-    %v:llvm<<9 x i8>>, %2:state = g.load [align=1] %in, %0
-    %x:llvm<<9 x i8>> = g.xor %v, %1
+    %v:llvm<<9 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<9 x i8>> = g.constant [constant="<9 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %x:llvm<<9 x i8>> = g.xor %v, %2
     %z:llvm<<9 x i16>> = g.zext %x
-    %3:state = g.store [align=1] %z, %out, %2
+    %3:state = g.store [align=1] %z, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -105,11 +105,11 @@ func @zext_xor_9xi8 {
 func @sext_xor_3xi8 {
   attributes "target-features"="+sse4.1"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<<3 x i8>> = g.constant [constant="<3 x i8> <i8 21, i8 21, i8 21>"]
-    %v:llvm<<3 x i8>>, %2:state = g.load [align=1] %in, %0
-    %x:llvm<<3 x i8>> = g.xor %v, %1
+    %v:llvm<<3 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<3 x i8>> = g.constant [constant="<3 x i8> <i8 21, i8 21, i8 21>"]
+    %x:llvm<<3 x i8>> = g.xor %v, %2
     %z:llvm<<3 x i32>> = g.sext %x
-    %3:state = g.store [align=1] %z, %out, %2
+    %3:state = g.store [align=1] %z, %out, %1
     g.return
     > ^exit %3
   ^exit(%4:state):

@@ -7,24 +7,24 @@ declare i64 @compared_lea64(i64)
 g = import generic
 func @compared_lea32 {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [24]
+    %1:llvm<i32> = g.iconst [24]
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %1
+    %2:llvm<i32> = g.iconst [0]
     %3:llvm<i32> = g.iconst [-24]
     %difference:llvm<i32> = g.add %x, %3
-    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
-    %result:llvm<i32> = g.select %below, %1, %difference
+    %result:llvm<i32> = g.select %below, %2, %difference
     g.return
     > ^exit %0, %result
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @compared_lea64 {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [24]
+    %1:llvm<i64> = g.iconst [24]
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %1
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [-24]
     %difference:llvm<i64> = g.add %x, %3
-    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
-    %result:llvm<i64> = g.select %below, %1, %difference
+    %result:llvm<i64> = g.select %below, %2, %difference
     g.return
     > ^exit %0, %result
   ^exit(%4:state, %5:llvm<i64>):

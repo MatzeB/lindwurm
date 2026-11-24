@@ -105,8 +105,8 @@ func @both_v16i16_i64_avx2 {
   ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>, %e:llvm<ptr>):
     %a:llvm<<16 x i16>>, %1:state = g.load [align=2] %s, %0
     %w:llvm<<16 x i64>> = g.sext %a
-    %z:llvm<<16 x i64>> = g.zext %a
     %2:state = g.store [align=8] %w, %d, %1
+    %z:llvm<<16 x i64>> = g.zext %a
     %3:state = g.store [align=8] %z, %e, %2
     g.return
     > ^exit %3
@@ -126,27 +126,27 @@ func @copy_v16i16_i64_avx2 {
 func @dot40_avx2 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %wt:llvm<ptr>, %dp:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [64]
-    %2:llvm<i64> = g.iconst [64]
-    %a:llvm<<32 x i16>>, %3:state = g.load [align=2] %wt, %0
-    %b:llvm<<32 x i16>>, %4:state = g.load [align=2] %dp, %0
+    %a:llvm<<32 x i16>>, %1:state = g.load [align=2] %wt, %0
+    %b:llvm<<32 x i16>>, %2:state = g.load [align=2] %dp, %0
+    %3:state = g.state_join %1:state, %2:state
     %sa:llvm<<32 x i64>> = g.sext %a
     %sb:llvm<<32 x i64>> = g.sext %b
     %m:llvm<<32 x i64>> = g.mul [flags=("nsw")] %sa, %sb
-    %r:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i64", function_type=llvm<"i64 (<32 x i64>)">] %m, %9
-    %wt8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %wt, %2
-    %dp8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %dp, %1
-    %c:llvm<<8 x i16>>, %6:state = g.load [align=2] %wt8, %5
-    %d:llvm<<8 x i16>>, %7:state = g.load [align=2] %dp8, %5
+    %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i64", function_type=llvm<"i64 (<32 x i64>)">] %m, %3
+    %5:llvm<i64> = g.iconst [64]
+    %wt8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %wt, %5
+    %c:llvm<<8 x i16>>, %6:state = g.load [align=2] %wt8, %4
+    %7:llvm<i64> = g.iconst [64]
+    %dp8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %dp, %7
+    %d:llvm<<8 x i16>>, %8:state = g.load [align=2] %dp8, %4
+    %9:state = g.state_join %6:state, %8:state
     %sc:llvm<<8 x i64>> = g.sext %c
     %sd:llvm<<8 x i64>> = g.sext %d
     %n:llvm<<8 x i64>> = g.mul [flags=("nsw")] %sc, %sd
-    %q:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %n, %10
+    %q:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %n, %9
     %t:llvm<i64> = g.add %r, %q
-    %9:state = g.state_join %3:state, %4:state
-    %10:state = g.state_join %6:state, %7:state
     g.return
-    > ^exit %8, %t
+    > ^exit %10, %t
   ^exit(%11:state, %12:llvm<i64>):
 }
 func @sext_v16i16_i64_sse41 {

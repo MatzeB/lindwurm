@@ -9,20 +9,20 @@ declare i32 @wrapping_index(ptr, i32)
 g = import generic
 func @upper_left {
   ^entry(%0:state, %cell:llvm<ptr>, %grid:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [12]
-    %3:llvm<i64> = g.iconst [8]
-    %row.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %3
-    %col.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %2
-    %row:llvm<i32>, %4:state = g.load [align=4] %row.p, %0
-    %row.up:llvm<i32> = g.add [flags=("nsw")] %row, %1
+    %1:llvm<i64> = g.iconst [8]
+    %row.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %1
+    %row:llvm<i32>, %2:state = g.load [align=4] %row.p, %0
+    %3:llvm<i64> = g.iconst [12]
+    %col.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %3
+    %col:llvm<i32>, %4:state = g.load [align=4] %col.p, %0
+    %5:llvm<i32> = g.iconst [-1]
+    %row.up:llvm<i32> = g.add [flags=("nsw")] %row, %5
     %r:llvm<i64> = g.sext %row.up
-    %col:llvm<i32>, %5:state = g.load [align=4] %col.p, %0
-    %col.left:llvm<i32> = g.add [flags=("nsw")] %col, %1
+    %col.left:llvm<i32> = g.add [flags=("nsw")] %col, %5
     %c:llvm<i64> = g.sext %col.left
     %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[40 x ptr]>] %grid, %r, %c
     %v:llvm<ptr>, %6:state = g.load [align=8] %p, %0
-    %7:state = g.state_join %4:state, %5:state, %6:state
+    %7:state = g.state_join %2:state, %4:state, %6:state
     g.return
     > ^exit %7, %v
   ^exit(%8:state, %9:llvm<ptr>):

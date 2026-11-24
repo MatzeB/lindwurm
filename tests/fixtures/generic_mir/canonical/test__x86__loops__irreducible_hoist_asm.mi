@@ -7,10 +7,10 @@ g = import generic
 func @fill {
   ^entry(%0:state, %base:llvm<ptr>, %n:llvm<i64>, %c:llvm<i1>, %more:llvm<ptr>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [64]
     %4:llvm<i64> = g.iconst [2]
-    %5:llvm<i64> = g.iconst [64]
+    %5:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^pre %0
     > ^back %0
@@ -18,14 +18,14 @@ func @fill {
     g.br
     > ^outer %6
   ^outer(%7:state):
-    %scevgep:llvm<ptr> = g.ptr_add %base, %5
+    %scevgep:llvm<ptr> = g.ptr_add %base, %3
     g.br
     > ^loop %7, %1
   ^loop(%8:state, %i:llvm<i64>):
     %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
-    %9:state = g.store [align=4] %3, %scevgep1, %8
-    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %2
+    %9:state = g.store [align=4] %2, %scevgep1, %8
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %9

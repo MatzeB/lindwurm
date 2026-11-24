@@ -114,11 +114,11 @@ func @wide_div_effects {
 }
 func @wide_unused_div {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [2]
-    %2:llvm<i64> = g.iconst [1]
-    %3:state = g.store %2, %p, %0
-    %ignored:llvm<i128>, %4:state = g.udiv %a, %b, %3
-    %5:state = g.store %1, %p, %4
+    %1:llvm<i64> = g.iconst [1]
+    %2:state = g.store %1, %p, %0
+    %ignored:llvm<i128>, %3:state = g.udiv %a, %b, %2
+    %4:llvm<i64> = g.iconst [2]
+    %5:state = g.store %4, %p, %3
     g.return
     > ^exit %5
   ^exit(%6:state):

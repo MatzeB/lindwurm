@@ -118,10 +118,10 @@ func @sum_bytes {
 }
 func @reverse_ints {
   ^entry(%0:state, %x:llvm<i128>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
-    %2:llvm<<4 x i32>> = g.poison
     %v:llvm<<4 x i32>> = g.bitcast %x
-    %reversed:llvm<<4 x i32>> = g.shuffle_vector %v, %2, %1
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
+    %reversed:llvm<<4 x i32>> = g.shuffle_vector %v, %1, %2
     %r:llvm<i128> = g.bitcast %reversed
     g.return
     > ^exit %0, %r
@@ -138,10 +138,10 @@ func @single_lane {
 }
 func @clear_mask_bit {
   ^entry(%0:state, %x:llvm<i128>):
-    %1:llvm<i32> = g.iconst [63]
-    %2:llvm<i1> = g.iconst [0]
     %v:llvm<<128 x i1>> = g.bitcast %x
-    %changed:llvm<<128 x i1>> = g.insert_element %v, %2, %1
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [63]
+    %changed:llvm<<128 x i1>> = g.insert_element %v, %1, %2
     %r:llvm<i128> = g.bitcast %changed
     g.return
     > ^exit %0, %r

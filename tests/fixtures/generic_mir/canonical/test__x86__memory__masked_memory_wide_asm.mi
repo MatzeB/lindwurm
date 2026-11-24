@@ -8,15 +8,15 @@ g = import generic
 func @add_where_positive_v8f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<<8 x double>> = g.poison
-    %3:llvm<i32> = g.iconst [8]
-    %4:llvm<<8 x double>> = g.constant [constant="<8 x double> zeroinitializer"]
-    %k:llvm<<8 x double>>, %5:state = g.load [align=8] %b, %0
-    %m:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %k, %4
-    %v:llvm<<8 x double>>, %6:state = g.builtin_call [callee_name="llvm.masked.load.v8f64.p0", function_type=llvm<"<8 x double> (ptr, i32, <8 x i1>, <8 x double>)">] %a, %3, %m, %2, %5
+    %k:llvm<<8 x double>>, %1:state = g.load [align=8] %b, %0
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<<8 x double>> = g.constant [constant="<8 x double> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %k, %3
+    %4:llvm<<8 x double>> = g.poison
+    %v:llvm<<8 x double>>, %5:state = g.builtin_call [callee_name="llvm.masked.load.v8f64.p0", function_type=llvm<"<8 x double> (ptr, i32, <8 x i1>, <8 x double>)">] %a, %2, %m, %4, %1
     %r:llvm<<8 x double>> = g.fadd %v, %k
-    %7:state = g.builtin_call [callee_name="llvm.masked.store.v8f64.p0", function_type=llvm<"void (<8 x double>, ptr, i32, <8 x i1>)">] %r, %a, %1, %m, %6
+    %6:llvm<i32> = g.iconst [8]
+    %7:state = g.builtin_call [callee_name="llvm.masked.store.v8f64.p0", function_type=llvm<"void (<8 x double>, ptr, i32, <8 x i1>)">] %r, %a, %6, %m, %5
     g.return
     > ^exit %7
   ^exit(%8:state):

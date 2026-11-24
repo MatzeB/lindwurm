@@ -27,32 +27,32 @@ func @sums {
 }
 func @grow {
   ^entry(%0:state, %mem:llvm<ptr>, %flags:llvm<i32>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [8]
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %null:llvm<i1> = g.icmp [pred=$g.eq] %mem, %1
+    %2:llvm<i32> = g.iconst [1]
     %3:llvm<i32> = g.iconst [0]
     %check:llvm<ptr> = g.global [@check]
     %4:llvm<i32> = g.iconst [0]
-    %5:llvm<i32> = g.iconst [1]
-    %6:llvm<ptr> = g.constant [constant="ptr null"]
-    %null:llvm<i1> = g.icmp [pred=$g.eq] %mem, %6
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [0]
     g.br [probabilities=(0x30000000, 0x50000000)] %null
     > ^none %0
     > ^start %0
   ^start(%7:state):
-    %bit:llvm<i32> = g.and %flags, %5
-    %slow:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    %bit:llvm<i32> = g.and %flags, %2
+    %slow:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
     g.br [probabilities=(0x40000000, 0x40000000)] %slow
     > ^grow1 %7
     > ^join %7
   ^grow1(%8:state):
     %g:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %8
-    %failed:llvm<i1> = g.icmp [pred=$g.eq] %g, %3
+    %failed:llvm<i1> = g.icmp [pred=$g.eq] %g, %4
     g.br [probabilities=(0x30000000, 0x50000000)] %failed
     > ^none %9
     > ^join %9
   ^join(%10:state):
     %e:llvm<i32>, %11:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %10
-    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %mem, %2
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %mem, %5
     %x:llvm<i64>, %12:state = g.load %field, %11
     %f:llvm<i32>, %13:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %12
     %y:llvm<i64>, %14:state = g.load %mem, %13
@@ -61,6 +61,6 @@ func @grow {
     > ^exit %14, %xy
   ^none(%15:state):
     g.return
-    > ^exit %15, %1
+    > ^exit %15, %6
   ^exit(%16:state, %17:llvm<i64>):
 }

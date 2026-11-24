@@ -9,39 +9,39 @@ declare void @sine(ptr, ptr, ptr)
 g = import generic
 func @gather_any {
   ^entry(%0:state, %pointers:llvm<ptr>):
-    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %2:llvm<<4 x i32>> = g.poison
-    %3:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %4:llvm<i32> = g.iconst [4]
-    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
-    %p:llvm<<4 x ptr>>, %5:state = g.load [align=8] %pointers, %0
-    %6:llvm<i32> = g.iconst [0]
+    %p:llvm<<4 x ptr>>, %1:state = g.load [align=8] %pointers, %0
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<ptr> = g.extract_element %p, %2
+    %4:llvm<i32>, %5:state = g.load [align=4] %3, %1
+    %6:llvm<i32> = g.iconst [1]
     %7:llvm<ptr> = g.extract_element %p, %6
-    %8:llvm<i32>, %9:state = g.load [align=4] %7, %5
-    %10:llvm<i32> = g.iconst [1]
+    %8:llvm<i32>, %9:state = g.load [align=4] %7, %1
+    %10:llvm<i32> = g.iconst [2]
     %11:llvm<ptr> = g.extract_element %p, %10
-    %12:llvm<i32>, %13:state = g.load [align=4] %11, %5
-    %14:llvm<i32> = g.iconst [2]
+    %12:llvm<i32>, %13:state = g.load [align=4] %11, %1
+    %14:llvm<i32> = g.iconst [3]
     %15:llvm<ptr> = g.extract_element %p, %14
-    %16:llvm<i32>, %17:state = g.load [align=4] %15, %5
-    %18:llvm<i32> = g.iconst [3]
-    %19:llvm<ptr> = g.extract_element %p, %18
-    %20:llvm<i32>, %21:state = g.load [align=4] %19, %5
-    %22:llvm<<4 x i32>> = g.poison
-    %23:llvm<i32> = g.iconst [0]
-    %24:llvm<<4 x i32>> = g.insert_element %22, %8, %23
-    %25:llvm<i32> = g.iconst [1]
-    %26:llvm<<4 x i32>> = g.insert_element %24, %12, %25
-    %27:llvm<i32> = g.iconst [2]
-    %28:llvm<<4 x i32>> = g.insert_element %26, %16, %27
-    %29:llvm<i32> = g.iconst [3]
-    %30:llvm<<4 x i32>> = g.insert_element %28, %20, %29
-    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %30, %1
-    %any:llvm<i1>, %31:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %c, %32
+    %16:llvm<i32>, %17:state = g.load [align=4] %15, %1
+    %18:state = g.state_join %5:state, %9:state, %13:state, %17:state
+    %19:llvm<<4 x i32>> = g.poison
+    %20:llvm<i32> = g.iconst [0]
+    %21:llvm<<4 x i32>> = g.insert_element %19, %4, %20
+    %22:llvm<i32> = g.iconst [1]
+    %23:llvm<<4 x i32>> = g.insert_element %21, %8, %22
+    %24:llvm<i32> = g.iconst [2]
+    %25:llvm<<4 x i32>> = g.insert_element %23, %12, %24
+    %26:llvm<i32> = g.iconst [3]
+    %27:llvm<<4 x i32>> = g.insert_element %25, %16, %26
+    %28:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %27, %28
+    %any:llvm<i1>, %29:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %c, %18
     %r:llvm<i32> = g.zext %any
-    %32:state = g.state_join %9:state, %13:state, %17:state, %21:state
+    %30:llvm<<4 x i32>> = g.poison
+    %31:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %32:llvm<i32> = g.iconst [4]
+    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     g.return
-    > ^exit %31, %r
+    > ^exit %29, %r
   ^exit(%33:state, %34:llvm<i32>):
 }
 func @divide_add {
@@ -49,29 +49,29 @@ func @divide_add {
     %x:llvm<<4 x i32>>, %1:state = g.load [align=4] %a, %0
     %y:llvm<<4 x i32>>, %2:state = g.load [align=4] %b, %0
     %z:llvm<<4 x i32>>, %3:state = g.load [align=4] %c, %0
-    %q:llvm<<4 x i32>>, %4:state = g.udiv %x, %y, %6
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %q:llvm<<4 x i32>>, %5:state = g.udiv %x, %y, %4
     %s:llvm<<4 x i32>> = g.add %q, %z
-    %5:state = g.store [align=4] %s, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %6:state = g.store [align=4] %s, %out, %5
     g.return
-    > ^exit %5
+    > ^exit %6
   ^exit(%7:state):
 }
 func @sine {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %x:llvm<<4 x float>>, %1:state = g.load [align=4] %a, %0
     %y:llvm<<4 x float>>, %2:state = g.load [align=4] %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %m:llvm<<4 x float>> = g.fmul %x, %y
     %n:llvm<<4 x float>> = g.fadd %m, %x
     %o:llvm<<4 x float>> = g.fmul %n, %y
-    %s:llvm<<4 x float>>, %3:state = g.builtin_call [callee_name="llvm.sin.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %o, %5
+    %s:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.sin.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %o, %3
     %t:llvm<<4 x float>> = g.fadd %s, %x
     %u:llvm<<4 x float>> = g.fmul %t, %y
     %v:llvm<<4 x float>> = g.fadd %u, %m
     %w:llvm<<4 x float>> = g.fmul %v, %n
-    %4:state = g.store [align=4] %w, %out, %3
-    %5:state = g.state_join %1:state, %2:state
+    %5:state = g.store [align=4] %w, %out, %4
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }

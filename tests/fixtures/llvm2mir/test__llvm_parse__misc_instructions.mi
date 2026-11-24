@@ -11,8 +11,8 @@ declare i64 @address(ptr, <2 x ptr>)
 g = import generic
 func @extract {
   ^entry(%0:state, %agg:llvm<%pair>, %array:llvm<[3 x { i16, ptr }]>):
-    %first:llvm<i32> = g.extract_value [indices=(0)] %agg
     %byte:llvm<i8> = g.extract_value [indices=(1, 1)] %agg
+    %first:llvm<i32> = g.extract_value [indices=(0)] %agg
     %whole:llvm<[2 x i8]> = g.extract_value [indices=(1)] %agg
     %pointer:llvm<ptr> = g.extract_value [indices=(2, 1)] %array
     %noted:llvm<i32> = g.extract_value [indices=(0)] %agg
@@ -22,24 +22,24 @@ func @extract {
 }
 func @insert {
   ^entry(%0:state, %agg:llvm<%pair>, %x:llvm<i32>, %b:llvm<i8>):
-    %1:llvm<{ i32, ptr }> = g.poison
-    %2:llvm<[2 x i8]> = g.constant [constant="[2 x i8] zeroinitializer"]
     %a:llvm<%pair> = g.insert_value [indices=(0)] %agg, %x
     %c:llvm<%pair> = g.insert_value [indices=(1, 0)] %a, %b
-    %d:llvm<%pair> = g.insert_value [indices=(1)] %c, %2
-    %built:llvm<{ i32, ptr }> = g.insert_value [indices=(0)] %1, %x
+    %1:llvm<[2 x i8]> = g.constant [constant="[2 x i8] zeroinitializer"]
+    %d:llvm<%pair> = g.insert_value [indices=(1)] %c, %1
+    %2:llvm<{ i32, ptr }> = g.poison
+    %built:llvm<{ i32, ptr }> = g.insert_value [indices=(0)] %2, %x
     g.return
     > ^exit %0, %d
   ^exit(%3:state, %4:llvm<%pair>):
 }
 func @frozen {
   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>, %mask:llvm<<2 x i1>>):
-    %1:llvm<i32> = g.poison
     %a:llvm<i32> = g.freeze %x
-    %b:llvm<ptr> = g.freeze %p
-    %c:llvm<<2 x i1>> = g.freeze %mask
+    %1:llvm<i32> = g.poison
     %d:llvm<i32> = g.freeze %1
     %sum:llvm<i32> = g.add %a, %d
+    %b:llvm<ptr> = g.freeze %p
+    %c:llvm<<2 x i1>> = g.freeze %mask
     g.return
     > ^exit %0, %sum
   ^exit(%2:state, %3:llvm<i32>):

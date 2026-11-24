@@ -51,447 +51,447 @@ declare i32 @not_positive(i32)
 g = import generic
 func @one_zero {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [1]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @one_zero_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %1, %2
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [1]
+    %r:llvm<i32> = g.select %c, %2, %1
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @zero_one {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @zero_one_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %2, %1
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [1]
+    %r:llvm<i32> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @minus_one_zero {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [-1]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [0]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @minus_one_zero_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %1, %2
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select %c, %2, %1
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @zero_minus_one {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @zero_minus_one_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %2, %1
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @plus_one {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [43]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [43]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @plus_one_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [43]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @minus_one {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [41]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [41]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @minus_one_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [41]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @pow2_zero {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [16]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i64> = g.iconst [0]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @pow2_zero_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [16]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %1, %2
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [16]
+    %r:llvm<i32> = g.select %c, %2, %1
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @zero_pow2 {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @zero_pow2_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [16]
-    %2:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    %r:llvm<i32> = g.select %c, %2, %1
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [16]
+    %r:llvm<i32> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @diff_pow2 {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [9437184]
-    %2:llvm<i64> = g.iconst [8388608]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [8388608]
+    %2:llvm<i64> = g.iconst [9437184]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @diff_pow2_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9437184]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [8388608]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [9437184]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @diff_8 {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [50]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [50]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @diff_8_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [50]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @diff_3 {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [45]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [45]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @diff_3_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [45]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @diff_5_neg {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [37]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [37]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @diff_5_neg_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [37]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @diff_45 {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [42]
-    %2:llvm<i64> = g.iconst [87]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [87]
+    %2:llvm<i64> = g.iconst [42]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @diff_45_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [42]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [87]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [42]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @other {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [3]
-    %2:llvm<i64> = g.iconst [131]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [131]
+    %2:llvm<i64> = g.iconst [3]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @other_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [3]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [131]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [3]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @big {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [-9223372036854775808]
-    %2:llvm<i64> = g.iconst [4]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [-9223372036854775808]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @big_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [9]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [4]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [9]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @no_form {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [100]
-    %2:llvm<i64> = g.iconst [7]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [100]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @no_form_eq {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [100]
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
     %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i32> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
-    %r:llvm<i32> = g.select %c, %2, %1
+    %3:llvm<i32> = g.iconst [100]
+    %r:llvm<i32> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i32>):
 }
 func @below {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [-1]
     %c:llvm<i1> = g.icmp [pred=$g.ult] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [0]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @above_plus {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
-    %1:llvm<i64> = g.iconst [10]
-    %2:llvm<i64> = g.iconst [9]
     %c:llvm<i1> = g.icmp [pred=$g.ugt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [9]
+    %2:llvm<i64> = g.iconst [10]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @nonzero {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [0]
-    %c:llvm<i1> = g.icmp [pred=$g.ne] %x, %2
-    %r:llvm<i64> = g.select %c, %1, %2
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    %2:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64> = g.select %c, %2, %1
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @float_less {
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
-    %1:llvm<i64> = g.iconst [10]
-    %2:llvm<i64> = g.iconst [2]
     %c:llvm<i1> = g.fcmp [pred=$g.olt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [10]
+    %r:llvm<i64> = g.select %c, %1, %2
     g.return
     > ^exit %0, %r
   ^exit(%3:state, %4:llvm<i64>):
 }
 func @loaded {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [0]
+    %b:llvm<i1>, %1:state = g.load %p, %0
     %2:llvm<i64> = g.iconst [-1]
-    %b:llvm<i1>, %3:state = g.load %p, %0
-    %r:llvm<i64> = g.select %b, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %r:llvm<i64> = g.select %b, %2, %3
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:llvm<i64>):
 }
 func @loaded_kept {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [48]
+    %b:llvm<i1>, %1:state = g.load %p, %0
     %2:llvm<i64> = g.iconst [32]
-    %b:llvm<i1>, %3:state = g.load %p, %0
-    %r:llvm<i64> = g.select %b, %2, %1
+    %3:llvm<i64> = g.iconst [48]
+    %r:llvm<i64> = g.select %b, %2, %3
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:llvm<i64>):
 }
 func @shared {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [48]
-    %2:llvm<i64> = g.iconst [32]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
-    %r:llvm<i64> = g.select %c, %2, %1
     %z:llvm<i8> = g.zext %c
-    %3:state = g.store %z, %q, %0
+    %1:state = g.store %z, %q, %0
+    %2:llvm<i64> = g.iconst [32]
+    %3:llvm<i64> = g.iconst [48]
+    %r:llvm<i64> = g.select %c, %2, %3
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:llvm<i64>):
 }
 func @narrow {
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i8> = g.iconst [127]
+    %1:llvm<i8> = g.iconst [3]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %x, %1
     %2:llvm<i8> = g.iconst [-128]
-    %3:llvm<i8> = g.iconst [3]
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %x, %3
-    %r:llvm<i8> = g.select %c, %2, %1
+    %3:llvm<i8> = g.iconst [127]
+    %r:llvm<i8> = g.select %c, %2, %3
     g.return
     > ^exit %0, %r
   ^exit(%4:state, %5:llvm<i8>):
 }
 func @at_least_one {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [1]
-    %llvm.umax.i64:llvm<ptr> = g.global [@llvm.umax.i64]
-    %2:llvm<i64> = g.freeze %x
-    %3:llvm<i1> = g.icmp [pred=$g.ugt] %2, %1
-    %4:llvm<i64> = g.select %3, %2, %1
+    %1:llvm<i64> = g.freeze %x
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i1> = g.icmp [pred=$g.ugt] %1, %2
+    %4:llvm<i64> = g.select %3, %1, %2
     %r:llvm<i64> = g.add %4, %x
+    %llvm.umax.i64:llvm<ptr> = g.global [@llvm.umax.i64]
     g.return
     > ^exit %0, %r
   ^exit(%5:state, %6:llvm<i64>):
 }
 func @not_negative {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
+    %1:llvm<i32> = g.freeze %x
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i1> = g.icmp [pred=$g.sgt] %1, %2
+    %4:llvm<i32> = g.select %3, %1, %2
     %llvm.smax.i32:llvm<ptr> = g.global [@llvm.smax.i32]
-    %2:llvm<i32> = g.freeze %x
-    %3:llvm<i1> = g.icmp [pred=$g.sgt] %2, %1
-    %4:llvm<i32> = g.select %3, %2, %1
     g.return
     > ^exit %0, %4
   ^exit(%5:state, %6:llvm<i32>):
 }
 func @not_positive {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
+    %1:llvm<i32> = g.freeze %x
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i1> = g.icmp [pred=$g.slt] %1, %2
+    %4:llvm<i32> = g.select %3, %1, %2
     %llvm.smin.i32:llvm<ptr> = g.global [@llvm.smin.i32]
-    %2:llvm<i32> = g.freeze %x
-    %3:llvm<i1> = g.icmp [pred=$g.slt] %2, %1
-    %4:llvm<i32> = g.select %3, %2, %1
     g.return
     > ^exit %0, %4
   ^exit(%5:state, %6:llvm<i32>):

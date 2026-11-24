@@ -25,10 +25,10 @@ declare i32 @main()
 g = import generic
 func @check {
   ^entry(%0:state, %ok:llvm<i1>):
-    %1:llvm<i32> = g.iconst [1]
-    %failures:llvm<ptr> = g.global [@failures]
-    %name:llvm<ptr> = g.global [@name]
     %puts:llvm<ptr> = g.global [@puts]
+    %name:llvm<ptr> = g.global [@name]
+    %failures:llvm<ptr> = g.global [@failures]
+    %1:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %ok
     > ^done %0
     > ^failed %0
@@ -46,200 +46,200 @@ func @check {
 }
 func @pattern {
   ^entry(%0:state, %mantissa:llvm<i64>, %exponent:llvm<i16>):
-    %1:llvm<i16> = g.iconst [-21846]
-    %volatile80:llvm<ptr> = g.global [@volatile80]
-    %check:llvm<ptr> = g.global [@check]
-    %copy80:llvm<ptr> = g.global [@copy80]
-    %2:llvm<i64> = g.iconst [10]
-    %destination:llvm<ptr> = g.global [@destination]
-    %3:llvm<i64> = g.iconst [8]
     %source:llvm<ptr> = g.global [@source]
-    %inhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %3
-    %outhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %3
-    %padding:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %2
-    %4:state = g.store [align=1] %mantissa, %source, %0
-    %5:state = g.store [align=1] %exponent, %inhi, %4
-    %6:state = g.call [function_type=llvm<"void (ptr, ptr)">] %copy80, %source, %destination, %5
-    %m0:llvm<i64>, %7:state = g.load [align=1] %destination, %6
-    %e0:llvm<i16>, %8:state = g.load [align=1] %outhi, %6
+    %1:state = g.store [align=1] %mantissa, %source, %0
+    %2:llvm<i64> = g.iconst [8]
+    %inhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %2
+    %3:state = g.store [align=1] %exponent, %inhi, %1
+    %copy80:llvm<ptr> = g.global [@copy80]
+    %destination:llvm<ptr> = g.global [@destination]
+    %4:state = g.call [function_type=llvm<"void (ptr, ptr)">] %copy80, %source, %destination, %3
+    %m0:llvm<i64>, %5:state = g.load [align=1] %destination, %4
+    %outhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %2
+    %e0:llvm<i16>, %6:state = g.load [align=1] %outhi, %4
+    %7:state = g.state_join %5:state, %6:state
+    %check:llvm<ptr> = g.global [@check]
     %mok:llvm<i1> = g.icmp [pred=$g.eq] %m0, %mantissa
     %eok:llvm<i1> = g.icmp [pred=$g.eq] %e0, %exponent
     %ok:llvm<i1> = g.and %mok, %eok
-    %9:state = g.call [function_type=llvm<"void (i1)">] %check, %ok, %16
-    %10:state = g.call [function_type=llvm<"void (ptr, ptr)">] %volatile80, %source, %destination, %9
-    %m1:llvm<i64>, %11:state = g.load [align=1] %destination, %10
-    %e1:llvm<i16>, %12:state = g.load [align=1] %outhi, %10
+    %8:state = g.call [function_type=llvm<"void (i1)">] %check, %ok, %7
+    %volatile80:llvm<ptr> = g.global [@volatile80]
+    %9:state = g.call [function_type=llvm<"void (ptr, ptr)">] %volatile80, %source, %destination, %8
+    %m1:llvm<i64>, %10:state = g.load [align=1] %destination, %9
+    %e1:llvm<i16>, %11:state = g.load [align=1] %outhi, %9
+    %12:state = g.state_join %10:state, %11:state
     %mok1:llvm<i1> = g.icmp [pred=$g.eq] %m1, %mantissa
     %eok1:llvm<i1> = g.icmp [pred=$g.eq] %e1, %exponent
     %ok1:llvm<i1> = g.and %mok1, %eok1
-    %13:state = g.call [function_type=llvm<"void (i1)">] %check, %ok1, %17
-    %pad:llvm<i16>, %14:state = g.load [align=1] %padding, %13
-    %padok:llvm<i1> = g.icmp [pred=$g.eq] %pad, %1
-    %15:state = g.call [function_type=llvm<"void (i1)">] %check, %padok, %14
-    %16:state = g.state_join %7:state, %8:state
-    %17:state = g.state_join %11:state, %12:state
+    %13:state = g.call [function_type=llvm<"void (i1)">] %check, %ok1, %12
+    %14:llvm<i64> = g.iconst [10]
+    %padding:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %14
+    %pad:llvm<i16>, %15:state = g.load [align=1] %padding, %13
+    %16:llvm<i16> = g.iconst [-21846]
+    %padok:llvm<i1> = g.icmp [pred=$g.eq] %pad, %16
+    %17:state = g.call [function_type=llvm<"void (i1)">] %check, %padok, %15
     g.return
-    > ^exit %15
+    > ^exit %17
   ^exit(%18:state):
 }
 func @guarded {
   ^entry(%0:state):
-    %munmap:llvm<ptr> = g.global [@munmap]
-    %volatile80:llvm<ptr> = g.global [@volatile80]
-    %destination:llvm<ptr> = g.global [@destination]
-    %copy80:llvm<ptr> = g.global [@copy80]
-    %1:llvm<i16> = g.iconst [16383]
-    %2:llvm<i64> = g.iconst [-9223372036854775808]
-    %3:llvm<i64> = g.iconst [8]
-    %4:llvm<i64> = g.iconst [-10]
-    %5:llvm<i32> = g.iconst [0]
-    %mprotect:llvm<ptr> = g.global [@mprotect]
-    %6:llvm<i1> = g.iconst [0]
-    %check:llvm<ptr> = g.global [@check]
-    %7:llvm<ptr> = g.constant [constant="ptr inttoptr (i64 -1 to ptr)"]
-    %8:llvm<i64> = g.iconst [0]
-    %9:llvm<i32> = g.iconst [-1]
-    %10:llvm<i32> = g.iconst [34]
-    %11:llvm<i32> = g.iconst [3]
-    %12:llvm<ptr> = g.constant [constant="ptr null"]
-    %mmap:llvm<ptr> = g.global [@mmap]
-    %13:llvm<i64> = g.iconst [1]
     %getpagesize:llvm<ptr> = g.global [@getpagesize]
-    %ps:llvm<i32>, %14:state = g.call [function_type=llvm<"i32 ()">] %getpagesize, %0
+    %ps:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 ()">] %getpagesize, %0
+    %mmap:llvm<ptr> = g.global [@mmap]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
     %page:llvm<i64> = g.zext %ps
-    %total:llvm<i64> = g.shl %page, %13
-    %memory:llvm<ptr>, %15:state = g.call [function_type=llvm<"ptr (ptr, i64, i32, i32, i32, i64)">] %mmap, %12, %total, %11, %10, %9, %8, %14
-    %bad:llvm<i1> = g.icmp [pred=$g.eq] %memory, %7
+    %3:llvm<i64> = g.iconst [1]
+    %total:llvm<i64> = g.shl %page, %3
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [34]
+    %6:llvm<i32> = g.iconst [-1]
+    %7:llvm<i64> = g.iconst [0]
+    %memory:llvm<ptr>, %8:state = g.call [function_type=llvm<"ptr (ptr, i64, i32, i32, i32, i64)">] %mmap, %2, %total, %4, %5, %6, %7, %1
+    %9:llvm<ptr> = g.constant [constant="ptr inttoptr (i64 -1 to ptr)"]
+    %bad:llvm<i1> = g.icmp [pred=$g.eq] %memory, %9
+    %check:llvm<ptr> = g.global [@check]
+    %10:llvm<i1> = g.iconst [0]
+    %mprotect:llvm<ptr> = g.global [@mprotect]
+    %11:llvm<i32> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [-9223372036854775808]
+    %13:llvm<i64> = g.iconst [-10]
+    %14:llvm<i16> = g.iconst [16383]
+    %15:llvm<i64> = g.iconst [8]
+    %copy80:llvm<ptr> = g.global [@copy80]
+    %destination:llvm<ptr> = g.global [@destination]
+    %volatile80:llvm<ptr> = g.global [@volatile80]
+    %munmap:llvm<ptr> = g.global [@munmap]
     g.br [probabilities=(0x30000000, 0x50000000)] %bad
-    > ^failed %15
-    > ^mapped %15
+    > ^failed %8
+    > ^mapped %8
   ^failed(%16:state):
-    %17:state = g.call [function_type=llvm<"void (i1)">] %check, %6, %16
+    %17:state = g.call [function_type=llvm<"void (i1)">] %check, %10, %16
     g.return
     > ^exit %17
   ^mapped(%18:state):
     %guard:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %memory, %page
-    %status:llvm<i32>, %19:state = g.call [function_type=llvm<"i32 (ptr, i64, i32)">] %mprotect, %guard, %page, %5, %18
-    %protected:llvm<i1> = g.icmp [pred=$g.eq] %status, %5
+    %status:llvm<i32>, %19:state = g.call [function_type=llvm<"i32 (ptr, i64, i32)">] %mprotect, %guard, %page, %11, %18
+    %protected:llvm<i1> = g.icmp [pred=$g.eq] %status, %11
     %20:state = g.call [function_type=llvm<"void (i1)">] %check, %protected, %19
-    %edge:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %guard, %4
-    %hi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %edge, %3
-    %21:state = g.store [align=1] %2, %edge, %20
-    %22:state = g.store [align=1] %1, %hi, %21
+    %edge:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %guard, %13
+    %21:state = g.store [align=1] %12, %edge, %20
+    %hi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %edge, %15
+    %22:state = g.store [align=1] %14, %hi, %21
     %23:state = g.call [function_type=llvm<"void (ptr, ptr)">] %copy80, %edge, %destination, %22
     %24:state = g.call [function_type=llvm<"void (ptr, ptr)">] %volatile80, %destination, %edge, %23
     %m:llvm<i64>, %25:state = g.load [align=1] %edge, %24
     %e:llvm<i16>, %26:state = g.load [align=1] %hi, %24
-    %m_ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %2
-    %e_ok:llvm<i1> = g.icmp [pred=$g.eq] %e, %1
+    %27:state = g.state_join %25:state, %26:state
+    %m_ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %12
+    %e_ok:llvm<i1> = g.icmp [pred=$g.eq] %e, %14
     %both:llvm<i1> = g.and %m_ok, %e_ok
-    %27:state = g.call [function_type=llvm<"void (i1)">] %check, %both, %29
-    %unmap:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (ptr, i64)">] %munmap, %memory, %total, %27
-    %29:state = g.state_join %25:state, %26:state
+    %28:state = g.call [function_type=llvm<"void (i1)">] %check, %both, %27
+    %unmap:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (ptr, i64)">] %munmap, %memory, %total, %28
     g.return
-    > ^exit %28
+    > ^exit %29
   ^exit(%30:state):
 }
 func @intrinsics {
   ^entry(%0:state):
-    %1:llvm<i16> = g.iconst [-32768]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i16> = g.iconst [22383]
-    %sqrt80:llvm<ptr> = g.global [@sqrt80]
-    %4:llvm<i16> = g.iconst [28383]
-    %5:llvm<i64> = g.iconst [-9223372036854775808]
-    %sign80:llvm<ptr> = g.global [@sign80]
-    %check:llvm<ptr> = g.global [@check]
-    %6:llvm<i16> = g.iconst [32767]
-    %absolute80:llvm<ptr> = g.global [@absolute80]
-    %7:llvm<i16> = g.iconst [-1]
-    %8:llvm<i64> = g.iconst [-4611686018427387781]
-    %destination:llvm<ptr> = g.global [@destination]
-    %9:llvm<i64> = g.iconst [8]
+    %1:llvm<i64> = g.iconst [-4611686018427387781]
     %source:llvm<ptr> = g.global [@source]
-    %inhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %9
-    %outhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %9
-    %10:state = g.store [align=1] %8, %source, %0
-    %11:state = g.store [align=1] %7, %inhi, %10
-    %12:state = g.call [function_type=llvm<"void (ptr, ptr)">] %absolute80, %source, %destination, %11
-    %m:llvm<i64>, %13:state = g.load [align=1] %destination, %12
-    %e:llvm<i16>, %14:state = g.load [align=1] %outhi, %12
-    %m_ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %8
-    %e_ok:llvm<i1> = g.icmp [pred=$g.eq] %e, %6
+    %2:state = g.store [align=1] %1, %source, %0
+    %3:llvm<i16> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [8]
+    %inhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %4
+    %5:state = g.store [align=1] %3, %inhi, %2
+    %absolute80:llvm<ptr> = g.global [@absolute80]
+    %destination:llvm<ptr> = g.global [@destination]
+    %6:state = g.call [function_type=llvm<"void (ptr, ptr)">] %absolute80, %source, %destination, %5
+    %m:llvm<i64>, %7:state = g.load [align=1] %destination, %6
+    %outhi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %destination, %4
+    %e:llvm<i16>, %8:state = g.load [align=1] %outhi, %6
+    %9:state = g.state_join %7:state, %8:state
+    %check:llvm<ptr> = g.global [@check]
+    %m_ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    %10:llvm<i16> = g.iconst [32767]
+    %e_ok:llvm<i1> = g.icmp [pred=$g.eq] %e, %10
     %both:llvm<i1> = g.and %m_ok, %e_ok
-    %15:state = g.call [function_type=llvm<"void (i1)">] %check, %both, %31
-    %16:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %sign80, %destination, %source, %destination, %15
-    %signed:llvm<i16>, %17:state = g.load [align=1] %outhi, %16
-    %signok:llvm<i1> = g.icmp [pred=$g.eq] %signed, %7
-    %18:state = g.call [function_type=llvm<"void (i1)">] %check, %signok, %17
-    %19:state = g.store [align=1] %5, %source, %18
-    %20:state = g.store [align=1] %4, %inhi, %19
-    %21:state = g.call [function_type=llvm<"void (ptr, ptr)">] %sqrt80, %source, %destination, %20
-    %root_m:llvm<i64>, %22:state = g.load [align=1] %destination, %21
-    %root_e:llvm<i16>, %23:state = g.load [align=1] %outhi, %21
-    %root_mok:llvm<i1> = g.icmp [pred=$g.eq] %root_m, %5
-    %root_eok:llvm<i1> = g.icmp [pred=$g.eq] %root_e, %3
+    %11:state = g.call [function_type=llvm<"void (i1)">] %check, %both, %9
+    %sign80:llvm<ptr> = g.global [@sign80]
+    %12:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %sign80, %destination, %source, %destination, %11
+    %signed:llvm<i16>, %13:state = g.load [align=1] %outhi, %12
+    %signok:llvm<i1> = g.icmp [pred=$g.eq] %signed, %3
+    %14:state = g.call [function_type=llvm<"void (i1)">] %check, %signok, %13
+    %15:llvm<i64> = g.iconst [-9223372036854775808]
+    %16:state = g.store [align=1] %15, %source, %14
+    %17:llvm<i16> = g.iconst [28383]
+    %18:state = g.store [align=1] %17, %inhi, %16
+    %sqrt80:llvm<ptr> = g.global [@sqrt80]
+    %19:state = g.call [function_type=llvm<"void (ptr, ptr)">] %sqrt80, %source, %destination, %18
+    %root_m:llvm<i64>, %20:state = g.load [align=1] %destination, %19
+    %root_e:llvm<i16>, %21:state = g.load [align=1] %outhi, %19
+    %22:state = g.state_join %20:state, %21:state
+    %root_mok:llvm<i1> = g.icmp [pred=$g.eq] %root_m, %15
+    %23:llvm<i16> = g.iconst [22383]
+    %root_eok:llvm<i1> = g.icmp [pred=$g.eq] %root_e, %23
     %root_ok:llvm<i1> = g.and %root_mok, %root_eok
-    %24:state = g.call [function_type=llvm<"void (i1)">] %check, %root_ok, %32
-    %25:state = g.store [align=1] %2, %source, %24
-    %26:state = g.store [align=1] %1, %inhi, %25
-    %27:state = g.call [function_type=llvm<"void (ptr, ptr)">] %sqrt80, %source, %destination, %26
-    %zero_m:llvm<i64>, %28:state = g.load [align=1] %destination, %27
-    %zero_e:llvm<i16>, %29:state = g.load [align=1] %outhi, %27
-    %zero_mok:llvm<i1> = g.icmp [pred=$g.eq] %zero_m, %2
-    %zero_eok:llvm<i1> = g.icmp [pred=$g.eq] %zero_e, %1
+    %24:state = g.call [function_type=llvm<"void (i1)">] %check, %root_ok, %22
+    %25:llvm<i64> = g.iconst [0]
+    %26:state = g.store [align=1] %25, %source, %24
+    %27:llvm<i16> = g.iconst [-32768]
+    %28:state = g.store [align=1] %27, %inhi, %26
+    %29:state = g.call [function_type=llvm<"void (ptr, ptr)">] %sqrt80, %source, %destination, %28
+    %zero_m:llvm<i64>, %30:state = g.load [align=1] %destination, %29
+    %zero_e:llvm<i16>, %31:state = g.load [align=1] %outhi, %29
+    %32:state = g.state_join %30:state, %31:state
+    %zero_mok:llvm<i1> = g.icmp [pred=$g.eq] %zero_m, %25
+    %zero_eok:llvm<i1> = g.icmp [pred=$g.eq] %zero_e, %27
     %zero_ok:llvm<i1> = g.and %zero_mok, %zero_eok
-    %30:state = g.call [function_type=llvm<"void (i1)">] %check, %zero_ok, %33
-    %31:state = g.state_join %13:state, %14:state
-    %32:state = g.state_join %22:state, %23:state
-    %33:state = g.state_join %28:state, %29:state
+    %33:state = g.call [function_type=llvm<"void (i1)">] %check, %zero_ok, %32
     g.return
-    > ^exit %30
+    > ^exit %33
   ^exit(%34:state):
 }
 func @main {
   ^entry(%0:state):
-    %failures:llvm<ptr> = g.global [@failures]
-    %guarded:llvm<ptr> = g.global [@guarded]
-    %intrinsics:llvm<ptr> = g.global [@intrinsics]
-    %check:llvm<ptr> = g.global [@check]
-    %destination:llvm<ptr> = g.global [@destination]
-    %add80:llvm<ptr> = g.global [@add80]
-    %1:llvm<i64> = g.iconst [8]
-    %source:llvm<ptr> = g.global [@source]
-    %2:llvm<i16> = g.iconst [-1]
-    %3:llvm<i64> = g.iconst [-9223372036854775685]
-    %4:llvm<i64> = g.iconst [-4611686018427387781]
-    %5:llvm<i16> = g.iconst [32767]
-    %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i16> = g.iconst [32766]
-    %8:llvm<i64> = g.iconst [-1]
-    %9:llvm<i16> = g.iconst [16446]
-    %10:llvm<i64> = g.iconst [-9223372036854775807]
-    %11:llvm<i16> = g.iconst [16383]
-    %12:llvm<i64> = g.iconst [-9223372036854775808]
-    %13:llvm<i16> = g.iconst [-32768]
-    %14:llvm<i16> = g.iconst [0]
-    %15:llvm<i64> = g.iconst [0]
     %pattern:llvm<ptr> = g.global [@pattern]
-    %16:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %15, %14, %0
-    %17:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %15, %13, %16
-    %18:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %12, %11, %17
-    %19:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %10, %9, %18
-    %20:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %8, %7, %19
-    %21:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %6, %14, %20
-    %22:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %12, %5, %21
-    %23:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %4, %5, %22
-    %24:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %3, %2, %23
-    %hi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %1
-    %25:state = g.store [align=1] %12, %source, %24
-    %26:state = g.store [align=1] %9, %hi, %25
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i16> = g.iconst [0]
+    %3:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %1, %2, %0
+    %4:llvm<i16> = g.iconst [-32768]
+    %5:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %1, %4, %3
+    %6:llvm<i64> = g.iconst [-9223372036854775808]
+    %7:llvm<i16> = g.iconst [16383]
+    %8:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %6, %7, %5
+    %9:llvm<i64> = g.iconst [-9223372036854775807]
+    %10:llvm<i16> = g.iconst [16446]
+    %11:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %9, %10, %8
+    %12:llvm<i64> = g.iconst [-1]
+    %13:llvm<i16> = g.iconst [32766]
+    %14:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %12, %13, %11
+    %15:llvm<i64> = g.iconst [1]
+    %16:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %15, %2, %14
+    %17:llvm<i16> = g.iconst [32767]
+    %18:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %6, %17, %16
+    %19:llvm<i64> = g.iconst [-4611686018427387781]
+    %20:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %19, %17, %18
+    %21:llvm<i64> = g.iconst [-9223372036854775685]
+    %22:llvm<i16> = g.iconst [-1]
+    %23:state = g.call [function_type=llvm<"void (i64, i16)">] %pattern, %21, %22, %20
+    %source:llvm<ptr> = g.global [@source]
+    %24:state = g.store [align=1] %6, %source, %23
+    %25:llvm<i64> = g.iconst [8]
+    %hi:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %source, %25
+    %26:state = g.store [align=1] %10, %hi, %24
+    %add80:llvm<ptr> = g.global [@add80]
+    %destination:llvm<ptr> = g.global [@destination]
     %27:state = g.call [function_type=llvm<"void (ptr, ptr)">] %add80, %source, %destination, %26
     %m:llvm<i64>, %28:state = g.load [align=1] %destination, %27
-    %ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %10
+    %check:llvm<ptr> = g.global [@check]
+    %ok:llvm<i1> = g.icmp [pred=$g.eq] %m, %9
     %29:state = g.call [function_type=llvm<"void (i1)">] %check, %ok, %28
+    %intrinsics:llvm<ptr> = g.global [@intrinsics]
     %30:state = g.call [function_type=llvm<"void ()">] %intrinsics, %29
+    %guarded:llvm<ptr> = g.global [@guarded]
     %31:state = g.call [function_type=llvm<"void ()">] %guarded, %30
+    %failures:llvm<ptr> = g.global [@failures]
     %result:llvm<i32>, %32:state = g.load %failures, %31
     g.return
     > ^exit %32, %result

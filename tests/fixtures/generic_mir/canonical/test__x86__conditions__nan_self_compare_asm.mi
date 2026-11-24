@@ -86,13 +86,13 @@ func @two_inputs_f32 {
 }
 func @volatile_nan_f32 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<float> = g.fconst [0x0p+0]
+    %x:llvm<float>, %1:state = g.load [volatile=true] %p, %0
     %2:llvm<float> = g.fconst [0x1p+0]
-    %x:llvm<float>, %3:state = g.load [volatile=true] %p, %0
-    %4:state = g.store [volatile=true] %2, %p, %3
-    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    %3:state = g.store [volatile=true] %2, %p, %1
+    %4:llvm<float> = g.fconst [0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %4
     g.return
-    > ^exit %4, %r
+    > ^exit %3, %r
   ^exit(%5:state, %6:llvm<i1>):
 }
 func @uno_zero_f64 {
@@ -160,12 +160,12 @@ func @two_inputs_f64 {
 }
 func @volatile_nan_f64 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<double> = g.fconst [0x0p+0]
+    %x:llvm<double>, %1:state = g.load [volatile=true] %p, %0
     %2:llvm<double> = g.fconst [0x1p+0]
-    %x:llvm<double>, %3:state = g.load [volatile=true] %p, %0
-    %4:state = g.store [volatile=true] %2, %p, %3
-    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    %3:state = g.store [volatile=true] %2, %p, %1
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %4
     g.return
-    > ^exit %4, %r
+    > ^exit %3, %r
   ^exit(%5:state, %6:llvm<i1>):
 }

@@ -3,21 +3,21 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 x = import x86
 func @byte_and_flags_in_successor {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-    %11:x.eflags = x.CMP32ri [15] %1:x.gr64<sub_32bit>
-    %12:x.gr64<sub_8bit> = x.SETCCr [$x.above] %11:x.eflags
-    %13:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
-    %14:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %13:x.eflags
-    %15:x.gr64<sub_8bit>, %16:x.eflags = x.AND8rr %12:x.gr64<sub_8bit>, %14:x.gr64<sub_8bit>
-    %17:x.eflags = x.TEST32rr %3:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-    x.JCC_1 [$x.equal] %17:x.eflags
+    %11:x.eflags = x.TEST32rr %3:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+    %12:x.eflags = x.CMP32ri [15] %1:x.gr64<sub_32bit>
+    %13:x.gr64<sub_8bit> = x.SETCCr [$x.above] %12:x.eflags
+    %14:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
+    %15:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %14:x.eflags
+    %16:x.gr64<sub_8bit>, %17:x.eflags = x.AND8rr %13:x.gr64<sub_8bit>, %15:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal] %11:x.eflags
     > ^next %0
     > ^no %0
   ^next(%18:state):
-    x.JCC_1 [$x.not_equal] %16:x.eflags
+    x.JCC_1 [$x.not_equal] %17:x.eflags
     > ^yes %18
     > ^no %18
   ^yes(%19:state):
-    %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %15:x.gr64<sub_8bit>
+    %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
     x.RET64
     > ^exit %19, %20, %4, %5, %6, %7, %8, %9, %10
   ^no(%21:state):

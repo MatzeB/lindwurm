@@ -13,18 +13,18 @@ declare void @selector(i32)
 g = import generic
 func @masks {
   ^entry(%0:state, %state:llvm<i32>):
-    %c:llvm<ptr> = g.global [@c]
-    %b:llvm<ptr> = g.global [@b]
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [6]
+    %8:llvm<i32> = g.iconst [7]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.iconst [7]
-    %2:llvm<i32> = g.iconst [6]
-    %3:llvm<i32> = g.iconst [5]
-    %4:llvm<i32> = g.iconst [4]
-    %5:llvm<i32> = g.iconst [2]
-    %6:llvm<i32> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [0]
-    %8:llvm<i32> = g.iconst [3]
-    g.switch %state, %8, %7, %6, %5, %4, %3, %2, %1
+    %b:llvm<ptr> = g.global [@b]
+    %c:llvm<ptr> = g.global [@c]
+    g.switch %state, %1, %2, %3, %4, %5, %6, %7, %8
     > ^out %0
     > ^three %0
     > ^low %0
@@ -53,15 +53,15 @@ func @masks {
 }
 func @tree {
   ^entry(%0:state, %x:llvm<i32>):
-    %d:llvm<ptr> = g.global [@d]
-    %c:llvm<ptr> = g.global [@c]
-    %b:llvm<ptr> = g.global [@b]
+    %1:llvm<i32> = g.iconst [-100000]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [1000000]
+    %4:llvm<i32> = g.iconst [2000000000]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.iconst [2000000000]
-    %2:llvm<i32> = g.iconst [1000000]
-    %3:llvm<i32> = g.iconst [7]
-    %4:llvm<i32> = g.iconst [-100000]
-    g.switch %x, %4, %3, %2, %1
+    %b:llvm<ptr> = g.global [@b]
+    %c:llvm<ptr> = g.global [@c]
+    %d:llvm<ptr> = g.global [@d]
+    g.switch %x, %1, %2, %3, %4
     > ^out %0
     > ^one %0
     > ^two %0
@@ -90,14 +90,14 @@ func @tree {
 }
 func @narrow {
   ^entry(%0:state, %x:llvm<i8>):
-    %c:llvm<ptr> = g.global [@c]
-    %b:llvm<ptr> = g.global [@b]
+    %1:llvm<i8> = g.iconst [-128]
+    %2:llvm<i8> = g.iconst [-3]
+    %3:llvm<i8> = g.iconst [-2]
+    %4:llvm<i8> = g.iconst [100]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i8> = g.iconst [100]
-    %2:llvm<i8> = g.iconst [-2]
-    %3:llvm<i8> = g.iconst [-3]
-    %4:llvm<i8> = g.iconst [-128]
-    g.switch %x, %4, %3, %2, %1
+    %b:llvm<ptr> = g.global [@b]
+    %c:llvm<ptr> = g.global [@c]
+    g.switch %x, %1, %2, %3, %4
     > ^out %0
     > ^one %0
     > ^two %0
@@ -122,12 +122,12 @@ func @narrow {
 }
 func @selector {
   ^entry(%0:state, %x:llvm<i32>):
-    %c:llvm<ptr> = g.global [@c]
-    %b:llvm<ptr> = g.global [@b]
-    %a:llvm<ptr> = g.global [@a]
     %1:llvm<i32> = g.iconst [4]
     %2:llvm<i32> = g.iconst [5]
     %3:llvm<i32> = g.iconst [6]
+    %a:llvm<ptr> = g.global [@a]
+    %b:llvm<ptr> = g.global [@b]
+    %c:llvm<ptr> = g.global [@c]
     g.switch %x, %1, %2, %3
     > ^none %0
     > ^four %0

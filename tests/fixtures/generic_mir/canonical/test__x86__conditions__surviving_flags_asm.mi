@@ -8,25 +8,25 @@ g = import generic
 func @search_unsigned {
   ^entry(%0:state, %p:llvm<ptr>, %needle:llvm<i64>):
     %1:llvm<i64> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [-1]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [8]
-    %5:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [-1]
     g.br
     > ^loop %0, %1
   ^loop(%6:state, %lsr.iv:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %5
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %2
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
-    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %3
     %v:llvm<i64>, %7:state = g.load [align=8, volatile=true] %scevgep1, %6
     %less:llvm<i1> = g.icmp [pred=$g.ult] %v, %needle
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
     g.br [probabilities=(0x7c000000, 0x04000000)] %less
     > ^loop %7, %lsr.iv.next
     > ^done %7
   ^done(%8:state):
     %eq:llvm<i1> = g.icmp [pred=$g.eq] %v, %needle
-    %result:llvm<i64> = g.select %eq, %lsr.iv.next, %2
+    %result:llvm<i64> = g.select %eq, %lsr.iv.next, %5
     g.return
     > ^exit %8, %result
   ^exit(%9:state, %10:llvm<i64>):
@@ -34,25 +34,25 @@ func @search_unsigned {
 func @search_signed {
   ^entry(%0:state, %p:llvm<ptr>, %needle:llvm<i64>):
     %1:llvm<i64> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [-1]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [8]
-    %5:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [-1]
     g.br
     > ^loop %0, %1
   ^loop(%6:state, %lsr.iv:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %5
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %2
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
-    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %3
     %v:llvm<i64>, %7:state = g.load [align=8, volatile=true] %scevgep1, %6
     %less:llvm<i1> = g.icmp [pred=$g.slt] %v, %needle
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
     g.br [probabilities=(0x7c000000, 0x04000000)] %less
     > ^loop %7, %lsr.iv.next
     > ^done %7
   ^done(%8:state):
     %eq:llvm<i1> = g.icmp [pred=$g.eq] %v, %needle
-    %result:llvm<i64> = g.select %eq, %lsr.iv.next, %2
+    %result:llvm<i64> = g.select %eq, %lsr.iv.next, %5
     g.return
     > ^exit %8, %result
   ^exit(%9:state, %10:llvm<i64>):

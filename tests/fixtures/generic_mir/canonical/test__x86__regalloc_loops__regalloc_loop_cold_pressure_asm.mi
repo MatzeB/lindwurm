@@ -8,121 +8,121 @@ func @loop_cold_pressure {
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [888]
-    %5:llvm<i64> = g.iconst [880]
-    %6:llvm<i64> = g.iconst [872]
-    %7:llvm<i64> = g.iconst [864]
-    %8:llvm<i64> = g.iconst [856]
-    %9:llvm<i64> = g.iconst [848]
-    %10:llvm<i64> = g.iconst [840]
-    %11:llvm<i64> = g.iconst [832]
-    %12:llvm<i64> = g.iconst [824]
-    %13:llvm<i64> = g.iconst [816]
-    %14:llvm<i64> = g.iconst [808]
-    %15:llvm<i64> = g.iconst [800]
-    %16:llvm<i64> = g.iconst [88]
-    %17:llvm<i64> = g.iconst [80]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [12345]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [8]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [16]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [8]
+    %11:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [24]
+    %13:llvm<i64> = g.iconst [32]
+    %14:llvm<i64> = g.iconst [40]
+    %15:llvm<i64> = g.iconst [48]
+    %16:llvm<i64> = g.iconst [56]
+    %17:llvm<i64> = g.iconst [64]
     %18:llvm<i64> = g.iconst [72]
-    %19:llvm<i64> = g.iconst [64]
-    %20:llvm<i64> = g.iconst [56]
-    %21:llvm<i64> = g.iconst [48]
-    %22:llvm<i64> = g.iconst [40]
-    %23:llvm<i64> = g.iconst [32]
-    %24:llvm<i64> = g.iconst [24]
-    %25:llvm<i64> = g.iconst [16]
-    %26:llvm<i64> = g.iconst [8]
-    %27:llvm<i64> = g.iconst [3]
-    %28:llvm<i64> = g.iconst [16]
-    %29:llvm<i64> = g.iconst [2]
-    %30:llvm<i64> = g.iconst [8]
-    %31:llvm<i64> = g.iconst [1]
-    %32:llvm<i64> = g.iconst [12345]
-    %33:llvm<i64> = g.iconst [3]
+    %19:llvm<i64> = g.iconst [80]
+    %20:llvm<i64> = g.iconst [88]
+    %21:llvm<i64> = g.iconst [800]
+    %22:llvm<i64> = g.iconst [808]
+    %23:llvm<i64> = g.iconst [816]
+    %24:llvm<i64> = g.iconst [824]
+    %25:llvm<i64> = g.iconst [832]
+    %26:llvm<i64> = g.iconst [840]
+    %27:llvm<i64> = g.iconst [848]
+    %28:llvm<i64> = g.iconst [856]
+    %29:llvm<i64> = g.iconst [864]
+    %30:llvm<i64> = g.iconst [872]
+    %31:llvm<i64> = g.iconst [880]
+    %32:llvm<i64> = g.iconst [888]
+    %33:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %0, %2, %1
+    > ^loop %0, %1, %2
   ^loop(%34:state, %i:llvm<i64>, %acc:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %i, %33
+    %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %v:llvm<i64>, %35:state = g.load %scevgep, %34
+    %rare1:llvm<i1> = g.icmp [pred=$g.eq] %v, %4
     %acc.next:llvm<i64> = g.add %acc, %v
-    %rare1:llvm<i1> = g.icmp [pred=$g.eq] %v, %32
     g.br [probabilities=(0x00106035, 0x7fef9fcb)] %rare1
     > ^check2 %35
     > ^latch %35
   ^check2(%36:state):
     %w:llvm<i64>, %37:state = g.load %p, %36
-    %rare2:llvm<i1> = g.icmp [pred=$g.eq] %w, %31
+    %rare2:llvm<i1> = g.icmp [pred=$g.eq] %w, %5
     g.br [probabilities=(0x00106035, 0x7fef9fcb)] %rare2
     > ^check3 %37
     > ^latch %37
   ^check3(%38:state):
-    %c3p:llvm<ptr> = g.ptr_add %p, %30
+    %c3p:llvm<ptr> = g.ptr_add %p, %6
     %x:llvm<i64>, %39:state = g.load %c3p, %38
-    %rare3:llvm<i1> = g.icmp [pred=$g.eq] %x, %29
+    %rare3:llvm<i1> = g.icmp [pred=$g.eq] %x, %7
     g.br [probabilities=(0x00106035, 0x7fef9fcb)] %rare3
     > ^check4 %39
     > ^latch %39
   ^check4(%40:state):
-    %c4p:llvm<ptr> = g.ptr_add %p, %28
+    %c4p:llvm<ptr> = g.ptr_add %p, %8
     %y:llvm<i64>, %41:state = g.load %c4p, %40
-    %rare4:llvm<i1> = g.icmp [pred=$g.eq] %y, %27
+    %rare4:llvm<i1> = g.icmp [pred=$g.eq] %y, %9
     g.br [probabilities=(0x00106035, 0x7fef9fcb)] %rare4
     > ^cold %41
     > ^latch %41
   ^cold(%42:state):
     %a0:llvm<i64>, %43:state = g.load %p, %42
-    %p1:llvm<ptr> = g.ptr_add %p, %26
+    %p1:llvm<ptr> = g.ptr_add %p, %10
     %a1:llvm<i64>, %44:state = g.load %p1, %42
-    %p2:llvm<ptr> = g.ptr_add %p, %25
+    %p2:llvm<ptr> = g.ptr_add %p, %11
     %a2:llvm<i64>, %45:state = g.load %p2, %42
-    %p3:llvm<ptr> = g.ptr_add %p, %24
+    %p3:llvm<ptr> = g.ptr_add %p, %12
     %a3:llvm<i64>, %46:state = g.load %p3, %42
-    %p4:llvm<ptr> = g.ptr_add %p, %23
+    %p4:llvm<ptr> = g.ptr_add %p, %13
     %a4:llvm<i64>, %47:state = g.load %p4, %42
-    %p5:llvm<ptr> = g.ptr_add %p, %22
+    %p5:llvm<ptr> = g.ptr_add %p, %14
     %a5:llvm<i64>, %48:state = g.load %p5, %42
-    %p6:llvm<ptr> = g.ptr_add %p, %21
+    %p6:llvm<ptr> = g.ptr_add %p, %15
     %a6:llvm<i64>, %49:state = g.load %p6, %42
-    %p7:llvm<ptr> = g.ptr_add %p, %20
+    %p7:llvm<ptr> = g.ptr_add %p, %16
     %a7:llvm<i64>, %50:state = g.load %p7, %42
-    %p8:llvm<ptr> = g.ptr_add %p, %19
+    %p8:llvm<ptr> = g.ptr_add %p, %17
     %a8:llvm<i64>, %51:state = g.load %p8, %42
     %p9:llvm<ptr> = g.ptr_add %p, %18
     %a9:llvm<i64>, %52:state = g.load %p9, %42
-    %p10:llvm<ptr> = g.ptr_add %p, %17
+    %p10:llvm<ptr> = g.ptr_add %p, %19
     %a10:llvm<i64>, %53:state = g.load %p10, %42
-    %p11:llvm<ptr> = g.ptr_add %p, %16
+    %p11:llvm<ptr> = g.ptr_add %p, %20
     %a11:llvm<i64>, %54:state = g.load %p11, %42
-    %o0:llvm<ptr> = g.ptr_add %p, %15
-    %55:state = g.store %a11, %o0, %67
-    %o1:llvm<ptr> = g.ptr_add %p, %14
-    %56:state = g.store %a10, %o1, %55
-    %o2:llvm<ptr> = g.ptr_add %p, %13
-    %57:state = g.store %a9, %o2, %56
-    %o3:llvm<ptr> = g.ptr_add %p, %12
-    %58:state = g.store %a8, %o3, %57
-    %o4:llvm<ptr> = g.ptr_add %p, %11
-    %59:state = g.store %a7, %o4, %58
-    %o5:llvm<ptr> = g.ptr_add %p, %10
-    %60:state = g.store %a6, %o5, %59
-    %o6:llvm<ptr> = g.ptr_add %p, %9
-    %61:state = g.store %a5, %o6, %60
-    %o7:llvm<ptr> = g.ptr_add %p, %8
-    %62:state = g.store %a4, %o7, %61
-    %o8:llvm<ptr> = g.ptr_add %p, %7
-    %63:state = g.store %a3, %o8, %62
-    %o9:llvm<ptr> = g.ptr_add %p, %6
-    %64:state = g.store %a2, %o9, %63
-    %o10:llvm<ptr> = g.ptr_add %p, %5
-    %65:state = g.store %a1, %o10, %64
-    %o11:llvm<ptr> = g.ptr_add %p, %4
-    %66:state = g.store %a0, %o11, %65
-    %67:state = g.state_join %43:state, %44:state, %45:state, %46:state, %47:state, %48:state, %49:state, %50:state, %51:state, %52:state, %53:state, %54:state
+    %55:state = g.state_join %43:state, %44:state, %45:state, %46:state, %47:state, %48:state, %49:state, %50:state, %51:state, %52:state, %53:state, %54:state
+    %o0:llvm<ptr> = g.ptr_add %p, %21
+    %56:state = g.store %a11, %o0, %55
+    %o1:llvm<ptr> = g.ptr_add %p, %22
+    %57:state = g.store %a10, %o1, %56
+    %o2:llvm<ptr> = g.ptr_add %p, %23
+    %58:state = g.store %a9, %o2, %57
+    %o3:llvm<ptr> = g.ptr_add %p, %24
+    %59:state = g.store %a8, %o3, %58
+    %o4:llvm<ptr> = g.ptr_add %p, %25
+    %60:state = g.store %a7, %o4, %59
+    %o5:llvm<ptr> = g.ptr_add %p, %26
+    %61:state = g.store %a6, %o5, %60
+    %o6:llvm<ptr> = g.ptr_add %p, %27
+    %62:state = g.store %a5, %o6, %61
+    %o7:llvm<ptr> = g.ptr_add %p, %28
+    %63:state = g.store %a4, %o7, %62
+    %o8:llvm<ptr> = g.ptr_add %p, %29
+    %64:state = g.store %a3, %o8, %63
+    %o9:llvm<ptr> = g.ptr_add %p, %30
+    %65:state = g.store %a2, %o9, %64
+    %o10:llvm<ptr> = g.ptr_add %p, %31
+    %66:state = g.store %a1, %o10, %65
+    %o11:llvm<ptr> = g.ptr_add %p, %32
+    %67:state = g.store %a0, %o11, %66
     g.br
-    > ^latch %66
+    > ^latch %67
   ^latch(%68:state):
-    %i.next:llvm<i64> = g.add %i, %3
+    %i.next:llvm<i64> = g.add %i, %33
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %68

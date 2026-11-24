@@ -24,28 +24,28 @@ declare i32 @call_array(i32)
 g = import generic
 func @pair_args {
   ^entry(%0:state, %s:llvm<%Pair>, %a:llvm<[2 x i32]>, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>, %t:llvm<%Pair>):
-    %1:llvm<i64> = g.iconst [100000]
-    %2:llvm<i64> = g.iconst [10000]
-    %3:llvm<i64> = g.iconst [1000]
-    %4:llvm<i64> = g.iconst [100]
-    %5:llvm<i64> = g.iconst [10]
     %s0:llvm<i64> = g.extract_value [indices=(0)] %s
     %s1:llvm<i64> = g.extract_value [indices=(1)] %s
-    %a0:llvm<i32> = g.extract_value [indices=(0)] %a
-    %a1:llvm<i32> = g.extract_value [indices=(1)] %a
-    %t0:llvm<i64> = g.extract_value [indices=(0)] %t
-    %t1:llvm<i64> = g.extract_value [indices=(1)] %t
-    %w0:llvm<i64> = g.sext %a0
-    %w1:llvm<i64> = g.sext %a1
-    %m1:llvm<i64> = g.mul %s1, %5
-    %m2:llvm<i64> = g.mul %w0, %4
-    %m3:llvm<i64> = g.mul %w1, %3
-    %m4:llvm<i64> = g.mul %t0, %2
-    %m5:llvm<i64> = g.mul %t1, %1
+    %1:llvm<i64> = g.iconst [10]
+    %m1:llvm<i64> = g.mul %s1, %1
     %r1:llvm<i64> = g.add %s0, %m1
+    %a0:llvm<i32> = g.extract_value [indices=(0)] %a
+    %w0:llvm<i64> = g.sext %a0
+    %2:llvm<i64> = g.iconst [100]
+    %m2:llvm<i64> = g.mul %w0, %2
     %r2:llvm<i64> = g.add %r1, %m2
+    %a1:llvm<i32> = g.extract_value [indices=(1)] %a
+    %w1:llvm<i64> = g.sext %a1
+    %3:llvm<i64> = g.iconst [1000]
+    %m3:llvm<i64> = g.mul %w1, %3
     %r3:llvm<i64> = g.add %r2, %m3
+    %t0:llvm<i64> = g.extract_value [indices=(0)] %t
+    %4:llvm<i64> = g.iconst [10000]
+    %m4:llvm<i64> = g.mul %t0, %4
     %r4:llvm<i64> = g.add %r3, %m4
+    %t1:llvm<i64> = g.extract_value [indices=(1)] %t
+    %5:llvm<i64> = g.iconst [100000]
+    %m5:llvm<i64> = g.mul %t1, %5
     %r5:llvm<i64> = g.add %r4, %m5
     g.return
     > ^exit %0, %r5
@@ -54,11 +54,11 @@ func @pair_args {
 func @mixed {
   ^entry(%0:state, %m:llvm<%Mixed>, %d:llvm<double>):
     %m0:llvm<i64> = g.extract_value [indices=(0)] %m
-    %m1:llvm<double> = g.extract_value [indices=(1)] %m
-    %m2:llvm<i32> = g.extract_value [indices=(2)] %m
     %f0:llvm<double> = g.sitofp %m0
-    %f2:llvm<double> = g.sitofp %m2
+    %m1:llvm<double> = g.extract_value [indices=(1)] %m
     %s0:llvm<double> = g.fadd %f0, %m1
+    %m2:llvm<i32> = g.extract_value [indices=(2)] %m
+    %f2:llvm<double> = g.sitofp %m2
     %s1:llvm<double> = g.fadd %s0, %f2
     %s2:llvm<double> = g.fadd %s1, %d
     g.return
@@ -68,15 +68,15 @@ func @mixed {
 func @four {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<%Four> = g.poison
-    %2:llvm<i64> = g.iconst [3]
-    %3:llvm<i64> = g.iconst [2]
-    %4:llvm<i64> = g.iconst [1]
-    %x1:llvm<i64> = g.add %x, %4
-    %x2:llvm<i64> = g.add %x, %3
-    %x3:llvm<i64> = g.add %x, %2
     %a:llvm<%Four> = g.insert_value [indices=(0)] %1, %x
+    %2:llvm<i64> = g.iconst [1]
+    %x1:llvm<i64> = g.add %x, %2
     %b:llvm<%Four> = g.insert_value [indices=(1)] %a, %x1
+    %3:llvm<i64> = g.iconst [2]
+    %x2:llvm<i64> = g.add %x, %3
     %c:llvm<%Four> = g.insert_value [indices=(2)] %b, %x2
+    %4:llvm<i64> = g.iconst [3]
+    %x3:llvm<i64> = g.add %x, %4
     %e:llvm<%Four> = g.insert_value [indices=(3)] %c, %x3
     g.return
     > ^exit %0, %e
@@ -85,18 +85,18 @@ func @four {
 func @doubles {
   ^entry(%0:state, %d:llvm<double>):
     %1:llvm<%Doubles> = g.poison
-    %2:llvm<double> = g.fconst [0x1.4p+2]
-    %3:llvm<double> = g.fconst [0x1p+2]
-    %4:llvm<double> = g.fconst [0x1.8p+1]
-    %5:llvm<double> = g.fconst [0x1p+1]
-    %d2:llvm<double> = g.fmul %d, %5
-    %d3:llvm<double> = g.fmul %d, %4
-    %d4:llvm<double> = g.fmul %d, %3
-    %d5:llvm<double> = g.fmul %d, %2
     %a:llvm<%Doubles> = g.insert_value [indices=(0)] %1, %d
+    %2:llvm<double> = g.fconst [0x1p+1]
+    %d2:llvm<double> = g.fmul %d, %2
     %b:llvm<%Doubles> = g.insert_value [indices=(1)] %a, %d2
+    %3:llvm<double> = g.fconst [0x1.8p+1]
+    %d3:llvm<double> = g.fmul %d, %3
     %c:llvm<%Doubles> = g.insert_value [indices=(2)] %b, %d3
+    %4:llvm<double> = g.fconst [0x1p+2]
+    %d4:llvm<double> = g.fmul %d, %4
     %e:llvm<%Doubles> = g.insert_value [indices=(3)] %c, %d4
+    %5:llvm<double> = g.fconst [0x1.4p+2]
+    %d5:llvm<double> = g.fmul %d, %5
     %f:llvm<%Doubles> = g.insert_value [indices=(4)] %e, %d5
     g.return
     > ^exit %0, %f
@@ -104,16 +104,16 @@ func @doubles {
 }
 func @array {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [4]
-    %2:llvm<i32> = g.iconst [3]
-    %3:llvm<i32> = g.iconst [2]
-    %4:llvm<[5 x i32]> = g.poison
+    %1:llvm<[5 x i32]> = g.poison
+    %a:llvm<[5 x i32]> = g.insert_value [indices=(0)] %1, %x
+    %2:llvm<i32> = g.iconst [2]
+    %b:llvm<[5 x i32]> = g.insert_value [indices=(1)] %a, %2
+    %3:llvm<i32> = g.iconst [3]
+    %c:llvm<[5 x i32]> = g.insert_value [indices=(2)] %b, %3
+    %4:llvm<i32> = g.iconst [4]
+    %e:llvm<[5 x i32]> = g.insert_value [indices=(3)] %c, %4
     %5:llvm<i32> = g.iconst [5]
     %x5:llvm<i32> = g.add %x, %5
-    %a:llvm<[5 x i32]> = g.insert_value [indices=(0)] %4, %x
-    %b:llvm<[5 x i32]> = g.insert_value [indices=(1)] %a, %3
-    %c:llvm<[5 x i32]> = g.insert_value [indices=(2)] %b, %2
-    %e:llvm<[5 x i32]> = g.insert_value [indices=(3)] %c, %1
     %f:llvm<[5 x i32]> = g.insert_value [indices=(4)] %e, %x5
     g.return
     > ^exit %0, %f
@@ -121,42 +121,42 @@ func @array {
 }
 func @call_pair_args {
   ^entry(%0:state):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
     %check_pair_args:llvm<ptr> = g.global [@check_pair_args]
-    %4:llvm<i64> = g.iconst [6]
-    %5:llvm<i64> = g.iconst [5]
-    %6:llvm<%Pair> = g.poison
-    %7:llvm<i32> = g.iconst [4]
-    %8:llvm<i32> = g.iconst [3]
-    %9:llvm<[2 x i32]> = g.poison
-    %10:llvm<i64> = g.iconst [2]
-    %11:llvm<i64> = g.iconst [1]
-    %12:llvm<%Pair> = g.poison
-    %s0:llvm<%Pair> = g.insert_value [indices=(0)] %12, %11
-    %s:llvm<%Pair> = g.insert_value [indices=(1)] %s0, %10
-    %a0:llvm<[2 x i32]> = g.insert_value [indices=(0)] %9, %8
-    %a:llvm<[2 x i32]> = g.insert_value [indices=(1)] %a0, %7
-    %t0:llvm<%Pair> = g.insert_value [indices=(0)] %6, %5
-    %t:llvm<%Pair> = g.insert_value [indices=(1)] %t0, %4
-    %r:llvm<i64>, %13:state = g.call [function_type=llvm<"i64 (%Pair, [2 x i32], i64, i64, i64, %Pair)">] %check_pair_args, %s, %a, %3, %2, %1, %t, %0
+    %1:llvm<%Pair> = g.poison
+    %2:llvm<i64> = g.iconst [1]
+    %s0:llvm<%Pair> = g.insert_value [indices=(0)] %1, %2
+    %3:llvm<i64> = g.iconst [2]
+    %s:llvm<%Pair> = g.insert_value [indices=(1)] %s0, %3
+    %4:llvm<[2 x i32]> = g.poison
+    %5:llvm<i32> = g.iconst [3]
+    %a0:llvm<[2 x i32]> = g.insert_value [indices=(0)] %4, %5
+    %6:llvm<i32> = g.iconst [4]
+    %a:llvm<[2 x i32]> = g.insert_value [indices=(1)] %a0, %6
+    %7:llvm<i64> = g.iconst [0]
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<i64> = g.iconst [0]
+    %10:llvm<%Pair> = g.poison
+    %11:llvm<i64> = g.iconst [5]
+    %t0:llvm<%Pair> = g.insert_value [indices=(0)] %10, %11
+    %12:llvm<i64> = g.iconst [6]
+    %t:llvm<%Pair> = g.insert_value [indices=(1)] %t0, %12
+    %r:llvm<i64>, %13:state = g.call [function_type=llvm<"i64 (%Pair, [2 x i32], i64, i64, i64, %Pair)">] %check_pair_args, %s, %a, %7, %8, %9, %t, %0
     g.return
     > ^exit %13, %r
   ^exit(%14:state, %15:llvm<i64>):
 }
 func @call_mixed {
   ^entry(%0:state):
-    %1:llvm<double> = g.fconst [0x1p+2]
     %check_mixed:llvm<ptr> = g.global [@check_mixed]
-    %2:llvm<i32> = g.iconst [3]
+    %1:llvm<%Mixed> = g.poison
+    %2:llvm<i64> = g.iconst [1]
+    %m0:llvm<%Mixed> = g.insert_value [indices=(0)] %1, %2
     %3:llvm<double> = g.fconst [0x1.4p+1]
-    %4:llvm<i64> = g.iconst [1]
-    %5:llvm<%Mixed> = g.poison
-    %m0:llvm<%Mixed> = g.insert_value [indices=(0)] %5, %4
     %m1:llvm<%Mixed> = g.insert_value [indices=(1)] %m0, %3
-    %m:llvm<%Mixed> = g.insert_value [indices=(2)] %m1, %2
-    %r:llvm<double>, %6:state = g.call [function_type=llvm<"double (%Mixed, double)">] %check_mixed, %m, %1, %0
+    %4:llvm<i32> = g.iconst [3]
+    %m:llvm<%Mixed> = g.insert_value [indices=(2)] %m1, %4
+    %5:llvm<double> = g.fconst [0x1p+2]
+    %r:llvm<double>, %6:state = g.call [function_type=llvm<"double (%Mixed, double)">] %check_mixed, %m, %5, %0
     g.return
     > ^exit %6, %r
   ^exit(%7:state, %8:llvm<double>):
@@ -167,10 +167,10 @@ func @call_four {
     %r:llvm<%Four>, %1:state = g.call [function_type=llvm<"%Four (i64)">] %check_four, %x, %0
     %r0:llvm<i64> = g.extract_value [indices=(0)] %r
     %r1:llvm<i64> = g.extract_value [indices=(1)] %r
-    %r2:llvm<i64> = g.extract_value [indices=(2)] %r
-    %r3:llvm<i64> = g.extract_value [indices=(3)] %r
     %s0:llvm<i64> = g.add %r0, %r1
+    %r2:llvm<i64> = g.extract_value [indices=(2)] %r
     %s1:llvm<i64> = g.add %s0, %r2
+    %r3:llvm<i64> = g.extract_value [indices=(3)] %r
     %s2:llvm<i64> = g.add %s1, %r3
     g.return
     > ^exit %1, %s2
@@ -182,12 +182,12 @@ func @call_doubles {
     %r:llvm<%Doubles>, %1:state = g.call [function_type=llvm<"%Doubles (double)">] %check_doubles, %d, %0
     %r0:llvm<double> = g.extract_value [indices=(0)] %r
     %r1:llvm<double> = g.extract_value [indices=(1)] %r
-    %r2:llvm<double> = g.extract_value [indices=(2)] %r
-    %r3:llvm<double> = g.extract_value [indices=(3)] %r
-    %r4:llvm<double> = g.extract_value [indices=(4)] %r
     %s0:llvm<double> = g.fadd %r0, %r1
+    %r2:llvm<double> = g.extract_value [indices=(2)] %r
     %s1:llvm<double> = g.fadd %s0, %r2
+    %r3:llvm<double> = g.extract_value [indices=(3)] %r
     %s2:llvm<double> = g.fadd %s1, %r3
+    %r4:llvm<double> = g.extract_value [indices=(4)] %r
     %s3:llvm<double> = g.fadd %s2, %r4
     g.return
     > ^exit %1, %s3
@@ -195,26 +195,26 @@ func @call_doubles {
 }
 func @call_array {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [10000]
-    %2:llvm<i32> = g.iconst [1000]
-    %3:llvm<i32> = g.iconst [100]
-    %4:llvm<i32> = g.iconst [10]
     %check_array:llvm<ptr> = g.global [@check_array]
-    %r:llvm<[5 x i32]>, %5:state = g.call [function_type=llvm<"[5 x i32] (i32)">] %check_array, %x, %0
+    %r:llvm<[5 x i32]>, %1:state = g.call [function_type=llvm<"[5 x i32] (i32)">] %check_array, %x, %0
     %r0:llvm<i32> = g.extract_value [indices=(0)] %r
     %r1:llvm<i32> = g.extract_value [indices=(1)] %r
-    %r2:llvm<i32> = g.extract_value [indices=(2)] %r
-    %r3:llvm<i32> = g.extract_value [indices=(3)] %r
-    %r4:llvm<i32> = g.extract_value [indices=(4)] %r
-    %m1:llvm<i32> = g.mul %r1, %4
-    %m2:llvm<i32> = g.mul %r2, %3
-    %m3:llvm<i32> = g.mul %r3, %2
-    %m4:llvm<i32> = g.mul %r4, %1
+    %2:llvm<i32> = g.iconst [10]
+    %m1:llvm<i32> = g.mul %r1, %2
     %s1:llvm<i32> = g.add %r0, %m1
+    %r2:llvm<i32> = g.extract_value [indices=(2)] %r
+    %3:llvm<i32> = g.iconst [100]
+    %m2:llvm<i32> = g.mul %r2, %3
     %s2:llvm<i32> = g.add %s1, %m2
+    %r3:llvm<i32> = g.extract_value [indices=(3)] %r
+    %4:llvm<i32> = g.iconst [1000]
+    %m3:llvm<i32> = g.mul %r3, %4
     %s3:llvm<i32> = g.add %s2, %m3
+    %r4:llvm<i32> = g.extract_value [indices=(4)] %r
+    %5:llvm<i32> = g.iconst [10000]
+    %m4:llvm<i32> = g.mul %r4, %5
     %s4:llvm<i32> = g.add %s3, %m4
     g.return
-    > ^exit %5, %s4
+    > ^exit %1, %s4
   ^exit(%6:state, %7:llvm<i32>):
 }

@@ -53,9 +53,9 @@ func @index32_loop {
     g.br
     > ^loop %0, %1, %p
   ^loop(%4:state, %i:llvm<i32>, %address:llvm<ptr>):
-    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %address, %3
     %next:llvm<i32> = g.add %i, %2
     %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %address, %3
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %4, %next, %q
     > ^exit %4
@@ -66,14 +66,14 @@ func @index32_loop {
 }
 func @index32_symbolic {
   ^entry(%0:state):
-    %1:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %2, %3
-    %2:llvm<ptr> = g.inttoptr %4
-    %3:llvm<i64> = g.ptrtoint %5
-    %4:llvm<i64> = g.iconst [1311768469162688511]
-    %5:llvm<ptr> = g.inttoptr %6
-    %6:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [1311768469162688511]
+    %2:llvm<ptr> = g.inttoptr %1
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<ptr> = g.inttoptr %3
+    %5:llvm<i64> = g.ptrtoint %4
+    %6:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %2, %5
     g.return
-    > ^exit %0, %1
+    > ^exit %0, %6
   ^exit(%7:state, %8:llvm<ptr>):
 }
 func @index24 {

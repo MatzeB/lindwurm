@@ -14,48 +14,48 @@ declare void @different_sizes(ptr)
 g = import generic
 func @pair {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [4]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %4:state = g.store %2, %p, %0
-    %5:state = g.store %1, %b, %4
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i32> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %3, %b, %2
     g.return
     > ^exit %5
   ^exit(%6:state):
 }
 func @pair_reversed {
   ^entry(%0:state):
-    %1:llvm<ptr> = g.ptr_add %7, %8
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<ptr> = g.ptr_add %9, %10
-    %4:llvm<i32> = g.iconst [8]
-    %5:state = g.store %4, %3, %0
-    %6:state = g.store %2, %1, %5
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<ptr> = g.global [@g]
+    %3:llvm<i64> = g.iconst [36]
+    %4:llvm<ptr> = g.ptr_add %2, %3
+    %5:state = g.store %1, %4, %0
+    %6:llvm<i32> = g.iconst [7]
     %7:llvm<ptr> = g.global [@g]
     %8:llvm<i64> = g.iconst [32]
-    %9:llvm<ptr> = g.global [@g]
-    %10:llvm<i64> = g.iconst [36]
+    %9:llvm<ptr> = g.ptr_add %7, %8
+    %10:state = g.store %6, %9, %5
     g.return
-    > ^exit %6
+    > ^exit %10
   ^exit(%11:state):
 }
 func @four_halves {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i16> = g.iconst [4]
-    %2:llvm<i16> = g.iconst [3]
+    %1:llvm<i16> = g.iconst [1]
+    %2:state = g.store %1, %p, %0
     %3:llvm<i16> = g.iconst [2]
-    %4:llvm<i16> = g.iconst [1]
-    %5:llvm<i64> = g.iconst [6]
-    %6:llvm<i64> = g.iconst [4]
-    %7:llvm<i64> = g.iconst [2]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
-    %c:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %6
-    %d:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
-    %8:state = g.store %4, %p, %0
-    %9:state = g.store %3, %b, %8
-    %10:state = g.store %2, %c, %9
-    %11:state = g.store %1, %d, %10
+    %4:llvm<i64> = g.iconst [2]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %3, %b, %2
+    %6:llvm<i16> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [4]
+    %c:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %8:state = g.store %6, %c, %5
+    %9:llvm<i16> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [6]
+    %d:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %10
+    %11:state = g.store %9, %d, %8
     g.return
     > ^exit %11
   ^exit(%12:state):
@@ -63,71 +63,71 @@ func @four_halves {
 func @bytes_all_ones {
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i8> = g.iconst [-1]
-    %2:llvm<i64> = g.iconst [1]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
-    %3:state = g.store %1, %p, %0
-    %4:state = g.store %1, %b, %3
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i64> = g.iconst [1]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %1, %b, %2
     g.return
     > ^exit %4
   ^exit(%5:state):
 }
 func @load_between {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [4]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %4:state = g.store %2, %p, %0
-    %v:llvm<i32>, %5:state = g.load %p, %4
-    %6:state = g.store %1, %b, %5
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %v:llvm<i32>, %3:state = g.load %p, %2
+    %4:llvm<i32> = g.iconst [8]
+    %5:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store %4, %b, %3
     g.return
     > ^exit %6, %v
   ^exit(%7:state, %8:llvm<i32>):
 }
 func @different_bases {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [4]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %3
-    %4:state = g.store %2, %p, %0
-    %5:state = g.store %1, %b, %4
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i32> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %4
+    %5:state = g.store %3, %b, %2
     g.return
     > ^exit %5
   ^exit(%6:state):
 }
 func @gap {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [8]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %4:state = g.store %2, %p, %0
-    %5:state = g.store %1, %b, %4
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i32> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [8]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %3, %b, %2
     g.return
     > ^exit %5
   ^exit(%6:state):
 }
 func @volatile_second {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [4]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %4:state = g.store %2, %p, %0
-    %5:state = g.store [volatile=true] %1, %b, %4
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i32> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store [volatile=true] %3, %b, %2
     g.return
     > ^exit %5
   ^exit(%6:state):
 }
 func @different_sizes {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i16> = g.iconst [8]
-    %2:llvm<i32> = g.iconst [7]
-    %3:llvm<i64> = g.iconst [4]
-    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
-    %4:state = g.store %2, %p, %0
-    %5:state = g.store %1, %b, %4
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i16> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %3, %b, %2
     g.return
     > ^exit %5
   ^exit(%6:state):

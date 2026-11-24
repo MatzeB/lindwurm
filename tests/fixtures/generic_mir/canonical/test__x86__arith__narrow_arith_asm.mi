@@ -36,8 +36,8 @@ func @add_sext {
 }
 func @add_is_zero {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.iconst [0]
     %s:llvm<i8> = g.add %a, %b
+    %1:llvm<i8> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
     %r:llvm<i32> = g.zext %c
     g.return
@@ -46,8 +46,8 @@ func @add_is_zero {
 }
 func @sub_slt {
   ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
-    %1:llvm<i16> = g.iconst [0]
     %d:llvm<i16> = g.sub %a, %b
+    %1:llvm<i16> = g.iconst [0]
     %c:llvm<i1> = g.icmp [pred=$g.slt] %d, %1
     %r:llvm<i32> = g.zext %c
     g.return
@@ -65,11 +65,11 @@ func @sub_immediate {
 }
 func @bitwise {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.iconst [-16]
-    %2:llvm<i8> = g.iconst [3]
     %x:llvm<i8> = g.xor %a, %b
-    %o:llvm<i8> = g.or %x, %2
-    %n:llvm<i8> = g.and %o, %1
+    %1:llvm<i8> = g.iconst [3]
+    %o:llvm<i8> = g.or %x, %1
+    %2:llvm<i8> = g.iconst [-16]
+    %n:llvm<i8> = g.and %o, %2
     %z:llvm<i32> = g.zext %n
     g.return
     > ^exit %0, %z
@@ -77,10 +77,10 @@ func @bitwise {
 }
 func @add_udiv {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.iconst [7]
-    %2:state = g.arbitrary [state]
+    %1:state = g.arbitrary [state]
     %s:llvm<i8> = g.add %a, %b
-    %q:llvm<i8> = g.udiv %s, %1, %2
+    %2:llvm<i8> = g.iconst [7]
+    %q:llvm<i8> = g.udiv %s, %2, %1
     %z:llvm<i32> = g.zext %q
     g.return
     > ^exit %0, %z
@@ -88,8 +88,8 @@ func @add_udiv {
 }
 func @add_lshr {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.iconst [3]
     %s:llvm<i8> = g.add %a, %b
+    %1:llvm<i8> = g.iconst [3]
     %q:llvm<i8> = g.lshr %s, %1
     %z:llvm<i32> = g.zext %q
     g.return
@@ -115,10 +115,10 @@ func @add_return {
 }
 func @not_i1 {
   ^entry(%0:state, %a:llvm<i32>):
-    %1:llvm<i1> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [5]
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %2
-    %n:llvm<i1> = g.xor %c, %1
+    %1:llvm<i32> = g.iconst [5]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %1
+    %2:llvm<i1> = g.iconst [1]
+    %n:llvm<i1> = g.xor %c, %2
     %r:llvm<i32> = g.zext %n
     g.return
     > ^exit %0, %r
@@ -127,27 +127,27 @@ func @not_i1 {
 func @count_i8 {
   ^entry(%0:state, %n:llvm<i8>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [1000]
-    %3:llvm<i32> = g.iconst [119]
-    %4:llvm<i32> = g.iconst [1]
-    %5:llvm<i8> = g.iconst [-119]
-    %lsr.add1:llvm<i8> = g.add %n, %5
+    %2:llvm<i8> = g.iconst [-119]
+    %lsr.add1:llvm<i8> = g.add %n, %2
     %lsr.cast1:llvm<i32> = g.zext %lsr.add1
     %lsr.cast3:llvm<i8> = g.trunc %lsr.cast1
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [119]
+    %5:llvm<i32> = g.iconst [1000]
     g.br
     > ^loop %0, %1
   ^loop(%6:state, %count:llvm<i32>):
-    %count.next:llvm<i32> = g.add %count, %4
+    %count.next:llvm<i32> = g.add %count, %3
     %lsr.cast2:llvm<i8> = g.trunc %count.next
     %stop:llvm<i1> = g.icmp [pred=$g.eq] %lsr.cast3, %lsr.cast2
-    %lsr.add:llvm<i32> = g.add %count.next, %3
+    %lsr.add:llvm<i32> = g.add %count.next, %4
     %lsr.cast:llvm<i8> = g.trunc %lsr.add
     g.br [probabilities=(0x04000000, 0x7c000000)] %stop
     > ^exit %6
     > ^loop %6, %count.next
   ^exit(%7:state):
     %wide:llvm<i32> = g.sext %lsr.cast
-    %mixed:llvm<i32> = g.mul %wide, %2
+    %mixed:llvm<i32> = g.mul %wide, %5
     %result:llvm<i32> = g.add %mixed, %count.next
     g.return
     > ^abi_exit %7, %result
@@ -155,66 +155,66 @@ func @count_i8 {
 }
 func @main {
   ^entry(%0:state):
-    %1:llvm<i32> = g.iconst [0]
-    %.fmt:llvm<ptr> = g.global [@.fmt]
-    %printf:llvm<ptr> = g.global [@printf]
-    %2:llvm<i8> = g.iconst [125]
-    %3:llvm<i8> = g.iconst [-126]
-    %count_i8:llvm<ptr> = g.global [@count_i8]
-    %4:llvm<i32> = g.iconst [9]
-    %5:llvm<i32> = g.iconst [3]
-    %not_i1:llvm<ptr> = g.global [@not_i1]
-    %6:llvm<i8> = g.iconst [1]
-    %7:llvm<i8> = g.iconst [127]
-    %add_return:llvm<ptr> = g.global [@add_return]
-    %8:llvm<i8> = g.iconst [100]
-    %9:llvm<i8> = g.iconst [-56]
-    %add_store:llvm<ptr> = g.global [@add_store]
-    %10:llvm<i8> = g.iconst [10]
-    %11:llvm<i8> = g.iconst [-6]
-    %add_lshr:llvm<ptr> = g.global [@add_lshr]
-    %12:llvm<i8> = g.iconst [10]
-    %13:llvm<i8> = g.iconst [-6]
-    %add_udiv:llvm<ptr> = g.global [@add_udiv]
-    %14:llvm<i8> = g.iconst [15]
-    %15:llvm<i8> = g.iconst [-86]
-    %bitwise:llvm<ptr> = g.global [@bitwise]
-    %16:llvm<i16> = g.iconst [500]
-    %sub_immediate:llvm<ptr> = g.global [@sub_immediate]
-    %17:llvm<i16> = g.iconst [10000]
-    %18:llvm<i16> = g.iconst [-30000]
-    %sub_slt:llvm<ptr> = g.global [@sub_slt]
-    %19:llvm<i8> = g.iconst [1]
-    %20:llvm<i8> = g.iconst [-2]
-    %21:llvm<i8> = g.iconst [1]
-    %22:llvm<i8> = g.iconst [-1]
-    %add_is_zero:llvm<ptr> = g.global [@add_is_zero]
-    %23:llvm<i8> = g.iconst [100]
-    %24:llvm<i8> = g.iconst [100]
-    %add_sext:llvm<ptr> = g.global [@add_sext]
-    %25:llvm<i8> = g.iconst [100]
-    %26:llvm<i8> = g.iconst [-56]
     %add_zext:llvm<ptr> = g.global [@add_zext]
+    %1:llvm<i8> = g.iconst [-56]
+    %2:llvm<i8> = g.iconst [100]
+    %r1:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_zext, %1, %2, %0
+    %add_sext:llvm<ptr> = g.global [@add_sext]
+    %4:llvm<i8> = g.iconst [100]
+    %5:llvm<i8> = g.iconst [100]
+    %r2:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_sext, %4, %5, %3
+    %add_is_zero:llvm<ptr> = g.global [@add_is_zero]
+    %7:llvm<i8> = g.iconst [-1]
+    %8:llvm<i8> = g.iconst [1]
+    %r3:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_is_zero, %7, %8, %6
+    %10:llvm<i8> = g.iconst [-2]
+    %11:llvm<i8> = g.iconst [1]
+    %r4:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_is_zero, %10, %11, %9
+    %sub_slt:llvm<ptr> = g.global [@sub_slt]
+    %13:llvm<i16> = g.iconst [-30000]
+    %14:llvm<i16> = g.iconst [10000]
+    %r5:llvm<i32>, %15:state = g.call [function_type=llvm<"i32 (i16, i16)">] %sub_slt, %13, %14, %12
+    %sub_immediate:llvm<ptr> = g.global [@sub_immediate]
+    %16:llvm<i16> = g.iconst [500]
+    %r6:llvm<i32>, %17:state = g.call [function_type=llvm<"i32 (i16)">] %sub_immediate, %16, %15
+    %bitwise:llvm<ptr> = g.global [@bitwise]
+    %18:llvm<i8> = g.iconst [-86]
+    %19:llvm<i8> = g.iconst [15]
+    %r7:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (i8, i8)">] %bitwise, %18, %19, %17
+    %add_udiv:llvm<ptr> = g.global [@add_udiv]
+    %21:llvm<i8> = g.iconst [-6]
+    %22:llvm<i8> = g.iconst [10]
+    %r8:llvm<i32>, %23:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_udiv, %21, %22, %20
+    %add_lshr:llvm<ptr> = g.global [@add_lshr]
+    %24:llvm<i8> = g.iconst [-6]
+    %25:llvm<i8> = g.iconst [10]
+    %r9:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_lshr, %24, %25, %23
+    %add_store:llvm<ptr> = g.global [@add_store]
     %27:llvm<i32> = g.iconst [1]
     %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i8>] %27
-    %r1:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_zext, %26, %25, %0
-    %r2:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_sext, %24, %23, %28
-    %r3:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_is_zero, %22, %21, %29
-    %r4:llvm<i32>, %31:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_is_zero, %20, %19, %30
-    %r5:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (i16, i16)">] %sub_slt, %18, %17, %31
-    %r6:llvm<i32>, %33:state = g.call [function_type=llvm<"i32 (i16)">] %sub_immediate, %16, %32
-    %r7:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (i8, i8)">] %bitwise, %15, %14, %33
-    %r8:llvm<i32>, %35:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_udiv, %13, %12, %34
-    %r9:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_lshr, %11, %10, %35
-    %r10:llvm<i32>, %37:state = g.call [function_type=llvm<"i32 (ptr, i8, i8)">] %add_store, %slot, %9, %8, %36
-    %s11:llvm<i8>, %38:state = g.call [function_type=llvm<"i8 (i8, i8)">] %add_return, %7, %6, %37
+    %28:llvm<i8> = g.iconst [-56]
+    %29:llvm<i8> = g.iconst [100]
+    %r10:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, i8, i8)">] %add_store, %slot, %28, %29, %26
+    %add_return:llvm<ptr> = g.global [@add_return]
+    %31:llvm<i8> = g.iconst [127]
+    %32:llvm<i8> = g.iconst [1]
+    %s11:llvm<i8>, %33:state = g.call [function_type=llvm<"i8 (i8, i8)">] %add_return, %31, %32, %30
+    %not_i1:llvm<ptr> = g.global [@not_i1]
+    %34:llvm<i32> = g.iconst [3]
+    %r12:llvm<i32>, %35:state = g.call [function_type=llvm<"i32 (i32)">] %not_i1, %34, %33
+    %36:llvm<i32> = g.iconst [9]
+    %r13:llvm<i32>, %37:state = g.call [function_type=llvm<"i32 (i32)">] %not_i1, %36, %35
+    %count_i8:llvm<ptr> = g.global [@count_i8]
+    %38:llvm<i8> = g.iconst [-126]
+    %r14:llvm<i32>, %39:state = g.call [function_type=llvm<"i32 (i8)">] %count_i8, %38, %37
+    %40:llvm<i8> = g.iconst [125]
+    %r15:llvm<i32>, %41:state = g.call [function_type=llvm<"i32 (i8)">] %count_i8, %40, %39
+    %printf:llvm<ptr> = g.global [@printf]
+    %.fmt:llvm<ptr> = g.global [@.fmt]
     %r11:llvm<i32> = g.sext %s11
-    %r12:llvm<i32>, %39:state = g.call [function_type=llvm<"i32 (i32)">] %not_i1, %5, %38
-    %r13:llvm<i32>, %40:state = g.call [function_type=llvm<"i32 (i32)">] %not_i1, %4, %39
-    %r14:llvm<i32>, %41:state = g.call [function_type=llvm<"i32 (i8)">] %count_i8, %3, %40
-    %r15:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i8)">] %count_i8, %2, %41
-    %p:llvm<i32>, %43:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %.fmt, %r1, %r2, %r3, %r4, %r5, %r6, %r7, %r8, %r9, %r10, %r11, %r12, %r13, %r14, %r15, %42
+    %p:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %.fmt, %r1, %r2, %r3, %r4, %r5, %r6, %r7, %r8, %r9, %r10, %r11, %r12, %r13, %r14, %r15, %41
+    %43:llvm<i32> = g.iconst [0]
     g.return
-    > ^exit %43, %1
+    > ^exit %42, %43
   ^exit(%44:state, %45:llvm<i32>):
 }

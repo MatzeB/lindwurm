@@ -18,9 +18,9 @@ func @shift_returned {
 func @shift_then_call {
   attributes "target-features"="+avx2,+avx512f,+avx512vl"
   ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
-    %external:llvm<ptr> = g.global [@external]
     %r:llvm<<4 x i64>> = g.ashr %a, %b
     %1:state = g.store %r, %p, %0
+    %external:llvm<ptr> = g.global [@external]
     %2:state = g.call [function_type=llvm<"void ()">] %external, %1
     g.return
     > ^exit %2

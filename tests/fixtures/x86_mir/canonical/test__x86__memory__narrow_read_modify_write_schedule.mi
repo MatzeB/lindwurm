@@ -4,10 +4,10 @@ g = import generic
 x = import x86
 func @decrement_word_call {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-    %10:state = g.frame_setup %0:state
-    %11:state, %12:x.eflags = x.ADD16mi [(#1), 65535] %0:state, %1:x.gr64
-    %13:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %1:x.rdi, %10:state
-    x.JCC_1 [$x.equal] %12:x.eflags
+    %10:state, %11:x.eflags = x.ADD16mi [(#1), 65535] %0:state, %1:x.gr64
+    %12:state = g.frame_setup %0:state
+    %13:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %1:x.rdi, %12:state
+    x.JCC_1 [$x.equal] %11:x.eflags
     > ^yes %13
     > ^no %13
   ^yes(%14:state):

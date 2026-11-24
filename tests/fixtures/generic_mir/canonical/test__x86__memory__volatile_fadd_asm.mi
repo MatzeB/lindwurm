@@ -26,18 +26,18 @@ func @volatile_add_f32 {
 }
 func @volatile_add_constant_f32 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<float> = g.fconst [0x1.8p+0]
-    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
-    %r:llvm<float> = g.fadd %1, %v
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<float> = g.fconst [0x1.8p+0]
+    %r:llvm<float> = g.fadd %2, %v
     g.return
-    > ^exit %2, %r
+    > ^exit %1, %r
   ^exit(%3:state, %4:llvm<float>):
 }
 func @volatile_add_overwrite_f32 {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>):
-    %1:llvm<float> = g.fconst [0x1.8cp+6]
-    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
-    %3:state = g.store [volatile=true] %1, %p, %2
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<float> = g.fconst [0x1.8cp+6]
+    %3:state = g.store [volatile=true] %2, %p, %1
     %r:llvm<float> = g.fadd %v, %x
     g.return
     > ^exit %3, %r
@@ -45,9 +45,9 @@ func @volatile_add_overwrite_f32 {
 }
 func @volatile_add_dependent_f32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<float> = g.fconst [0x1.8cp+6]
-    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
-    %3:state = g.store [volatile=true] %1, %p, %2
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<float> = g.fconst [0x1.8cp+6]
+    %3:state = g.store [volatile=true] %2, %p, %1
     %w:llvm<float>, %4:state = g.load [volatile=true] %q, %3
     %r:llvm<float> = g.fadd %v, %w
     g.return
@@ -57,8 +57,8 @@ func @volatile_add_dependent_f32 {
 func @volatile_add_shared_f32 {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>, %out:llvm<ptr>):
     %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
-    %r:llvm<float> = g.fadd %x, %v
     %2:state = g.store [volatile=true] %v, %out, %1
+    %r:llvm<float> = g.fadd %x, %v
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<float>):
@@ -88,18 +88,18 @@ func @volatile_add_f64 {
 }
 func @volatile_add_constant_f64 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<double> = g.fconst [0x1.8p+0]
-    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
-    %r:llvm<double> = g.fadd %1, %v
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<double> = g.fconst [0x1.8p+0]
+    %r:llvm<double> = g.fadd %2, %v
     g.return
-    > ^exit %2, %r
+    > ^exit %1, %r
   ^exit(%3:state, %4:llvm<double>):
 }
 func @volatile_add_overwrite_f64 {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>):
-    %1:llvm<double> = g.fconst [0x1.8cp+6]
-    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
-    %3:state = g.store [volatile=true] %1, %p, %2
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<double> = g.fconst [0x1.8cp+6]
+    %3:state = g.store [volatile=true] %2, %p, %1
     %r:llvm<double> = g.fadd %v, %x
     g.return
     > ^exit %3, %r
@@ -107,9 +107,9 @@ func @volatile_add_overwrite_f64 {
 }
 func @volatile_add_dependent_f64 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<double> = g.fconst [0x1.8cp+6]
-    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
-    %3:state = g.store [volatile=true] %1, %p, %2
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<double> = g.fconst [0x1.8cp+6]
+    %3:state = g.store [volatile=true] %2, %p, %1
     %w:llvm<double>, %4:state = g.load [volatile=true] %q, %3
     %r:llvm<double> = g.fadd %v, %w
     g.return
@@ -119,8 +119,8 @@ func @volatile_add_dependent_f64 {
 func @volatile_add_shared_f64 {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>, %out:llvm<ptr>):
     %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
-    %r:llvm<double> = g.fadd %x, %v
     %2:state = g.store [volatile=true] %v, %out, %1
+    %r:llvm<double> = g.fadd %x, %v
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<double>):

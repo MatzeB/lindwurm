@@ -7,8 +7,8 @@ declare i64 @mask_byte_keep_source(i64)
 g = import generic
 func @mask_word_shift {
   ^entry(%0:state, %x:llvm<i64>, %shift:llvm<i32>):
-    %1:llvm<i32> = g.iconst [65535]
     %narrow:llvm<i32> = g.trunc %x
+    %1:llvm<i32> = g.iconst [65535]
     %masked:llvm<i32> = g.and %narrow, %1
     %result:llvm<i32> = g.lshr %masked, %shift
     g.return
@@ -17,10 +17,10 @@ func @mask_word_shift {
 }
 func @mask_byte_keep_source {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [255]
-    %masked:llvm<i64> = g.and %x, %2
-    %shifted:llvm<i64> = g.shl %masked, %1
+    %1:llvm<i64> = g.iconst [255]
+    %masked:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [16]
+    %shifted:llvm<i64> = g.shl %masked, %2
     %result:llvm<i64> = g.xor %shifted, %x
     g.return
     > ^exit %0, %result

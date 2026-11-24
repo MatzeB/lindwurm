@@ -11,21 +11,21 @@ declare i32 @consume(i32)
 g = import generic
 func @first_greater {
   ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i32>, %j:llvm<i32>):
-    %1:llvm<i64> = g.iconst [2]
-    %2:llvm<i64> = g.iconst [2]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i64> = g.iconst [1]
     %ii:llvm<i64> = g.zext %i
-    %jj:llvm<i64> = g.zext %j
     %pa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %ii
+    %a0:llvm<i8>, %1:state = g.load [align=1] %pa, %0
+    %jj:llvm<i64> = g.zext %j
     %pb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %jj
-    %a0:llvm<i8>, %5:state = g.load [align=1] %pa, %0
-    %b0:llvm<i8>, %6:state = g.load [align=1] %pb, %0
+    %b0:llvm<i8>, %2:state = g.load [align=1] %pb, %0
+    %3:state = g.state_join %1:state, %2:state
     %e0:llvm<i1> = g.icmp [pred=$g.eq] %a0, %b0
-    %7:state = g.state_join %5:state, %6:state
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [2]
     g.br [probabilities=(0x40000000, 0x40000000)] %e0
-    > ^next1 %7
-    > ^differ0 %7
+    > ^next1 %3
+    > ^differ0 %3
   ^differ0(%8:state):
     %g0:llvm<i1> = g.icmp [pred=$g.ugt] %a0, %b0
     %r0:llvm<i32> = g.zext %g0
@@ -33,11 +33,11 @@ func @first_greater {
     > ^exit %8, %r0
   ^next1(%9:state):
     %pa1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %4
-    %pb1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %3
     %a1:llvm<i8>, %10:state = g.load [align=1] %pa1, %9
+    %pb1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %5
     %b1:llvm<i8>, %11:state = g.load [align=1] %pb1, %9
-    %e1:llvm<i1> = g.icmp [pred=$g.eq] %a1, %b1
     %12:state = g.state_join %10:state, %11:state
+    %e1:llvm<i1> = g.icmp [pred=$g.eq] %a1, %b1
     g.br [probabilities=(0x40000000, 0x40000000)] %e1
     > ^next2 %12
     > ^differ1 %12
@@ -47,55 +47,55 @@ func @first_greater {
     g.return
     > ^exit %13, %r1
   ^next2(%14:state):
-    %pa2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %2
-    %pb2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %1
+    %pa2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %6
     %a2:llvm<i8>, %15:state = g.load [align=1] %pa2, %14
+    %pb2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %7
     %b2:llvm<i8>, %16:state = g.load [align=1] %pb2, %14
+    %17:state = g.state_join %15:state, %16:state
     %g2:llvm<i1> = g.icmp [pred=$g.ugt] %a2, %b2
     %r2:llvm<i32> = g.zext %g2
-    %17:state = g.state_join %15:state, %16:state
     g.return
     > ^exit %17, %r2
   ^exit(%18:state, %19:llvm<i32>):
 }
 func @first_less {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [1]
-    %3:llvm<i32> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [-1]
-    %a0:llvm<i32>, %5:state = g.load [align=4] %p, %0
-    %b0:llvm<i32>, %6:state = g.load [align=4] %q, %0
+    %a0:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %b0:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %e0:llvm<i1> = g.icmp [pred=$g.eq] %a0, %b0
-    %7:state = g.state_join %5:state, %6:state
+    %4:llvm<i32> = g.iconst [-1]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %e0
-    > ^next %7
-    > ^differ %7
+    > ^next %3
+    > ^differ %3
   ^differ(%8:state):
     %l0:llvm<i1> = g.icmp [pred=$g.slt] %a0, %b0
-    %r0:llvm<i32> = g.select %l0, %4, %3
+    %r0:llvm<i32> = g.select %l0, %4, %5
     g.return
     > ^exit %8, %r0
   ^next(%9:state):
-    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %2
-    %q1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %q, %1
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %6
     %a1:llvm<i32>, %10:state = g.load [align=4] %p1, %9
+    %q1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %q, %7
     %b1:llvm<i32>, %11:state = g.load [align=4] %q1, %9
+    %12:state = g.state_join %10:state, %11:state
     %l1:llvm<i1> = g.icmp [pred=$g.slt] %a1, %b1
     %r1:llvm<i32> = g.zext %l1
-    %12:state = g.state_join %10:state, %11:state
     g.return
     > ^exit %12, %r1
   ^exit(%13:state, %14:llvm<i32>):
 }
 func @stored_too {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [2]
-    %a:llvm<i32>, %2:state = g.load [align=4] %p, %0
-    %b:llvm<i32>, %3:state = g.load [align=4] %q, %0
-    %4:state = g.store [align=4] %a, %out, %5
+    %a:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=4] %a, %out, %3
     %e:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
-    %5:state = g.state_join %2:state, %3:state
+    %5:llvm<i32> = g.iconst [2]
     g.br [probabilities=(0x40000000, 0x40000000)] %e
     > ^same %4
     > ^differ %4
@@ -106,19 +106,19 @@ func @stored_too {
     > ^exit %6, %r
   ^same(%7:state):
     g.return
-    > ^exit %7, %1
+    > ^exit %7, %5
   ^exit(%8:state, %9:llvm<i32>):
 }
 func @sub_in_between {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
     %e:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %1:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x40000000, 0x40000000)] %e
     > ^same %0
     > ^differ %0
   ^differ(%2:state):
-    %difference:llvm<i32> = g.sub %c, %a
     %u:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %difference:llvm<i32> = g.sub %c, %a
     %r:llvm<i32> = g.select %u, %difference, %c
     g.return
     > ^exit %2, %r
@@ -129,9 +129,9 @@ func @sub_in_between {
 }
 func @call_or_compare {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [2]
-    %consume:llvm<ptr> = g.global [@consume]
     %e:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %consume:llvm<ptr> = g.global [@consume]
+    %1:llvm<i32> = g.iconst [2]
     g.br [probabilities=(0x40000000, 0x40000000)] %e
     > ^call %0
     > ^differ %0

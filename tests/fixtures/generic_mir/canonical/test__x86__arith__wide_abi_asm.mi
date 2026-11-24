@@ -39,8 +39,8 @@ func @argument160 {
 }
 func @call257 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %callee257:llvm<ptr> = g.global [@callee257]
     %x:llvm<i257>, %1:state = g.load %p, %0
+    %callee257:llvm<ptr> = g.global [@callee257]
     %y:llvm<i257>, %2:state = g.call [function_type=llvm<"i257 (i257)">] %callee257, %x, %1
     %3:state = g.store %y, %p, %2
     g.return

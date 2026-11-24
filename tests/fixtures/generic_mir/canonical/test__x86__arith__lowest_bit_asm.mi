@@ -61,10 +61,10 @@ func @lowest_zero32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %n:llvm<i32> = g.sub %2, %x
+    %n:llvm<i32> = g.sub %1, %x
     %r:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -73,10 +73,10 @@ func @lowest_sign32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %n:llvm<i32> = g.sub %2, %x
+    %n:llvm<i32> = g.sub %1, %x
     %r:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -85,10 +85,10 @@ func @lowest_positive32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %n:llvm<i32> = g.sub %2, %x
+    %n:llvm<i32> = g.sub %1, %x
     %r:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -97,10 +97,10 @@ func @lowest_select32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %n:llvm<i32> = g.sub %2, %x
+    %n:llvm<i32> = g.sub %1, %x
     %r:llvm<i32> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     %s:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %y, %r
     g.return
     > ^exit %0, %s
@@ -160,11 +160,11 @@ func @mask_sub32 {
 func @mask_small32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [16]
-    %2:llvm<i32> = g.iconst [-1]
-    %d:llvm<i32> = g.add %x, %2
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
     %r:llvm<i32> = g.xor %x, %d
-    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %1
+    %2:llvm<i32> = g.iconst [16]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -172,11 +172,11 @@ func @mask_small32 {
 func @mask_zero32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [-1]
-    %d:llvm<i32> = g.add %x, %2
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
     %r:llvm<i32> = g.xor %x, %d
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -226,10 +226,10 @@ func @lowest_zero64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %n:llvm<i64> = g.sub %2, %x
+    %n:llvm<i64> = g.sub %1, %x
     %r:llvm<i64> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -238,10 +238,10 @@ func @lowest_sign64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %n:llvm<i64> = g.sub %2, %x
+    %n:llvm<i64> = g.sub %1, %x
     %r:llvm<i64> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -250,10 +250,10 @@ func @lowest_positive64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %n:llvm<i64> = g.sub %2, %x
+    %n:llvm<i64> = g.sub %1, %x
     %r:llvm<i64> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -262,10 +262,10 @@ func @lowest_select64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %n:llvm<i64> = g.sub %2, %x
+    %n:llvm<i64> = g.sub %1, %x
     %r:llvm<i64> = g.and %x, %n
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     %s:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %y, %r
     g.return
     > ^exit %0, %s
@@ -325,11 +325,11 @@ func @mask_sub64 {
 func @mask_small64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [16]
-    %2:llvm<i64> = g.iconst [-1]
-    %d:llvm<i64> = g.add %x, %2
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
     %r:llvm<i64> = g.xor %x, %d
-    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %1
+    %2:llvm<i64> = g.iconst [16]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):
@@ -337,11 +337,11 @@ func @mask_small64 {
 func @mask_zero64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [-1]
-    %d:llvm<i64> = g.add %x, %2
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
     %r:llvm<i64> = g.xor %x, %d
-    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
     g.return
     > ^exit %0, %c
   ^exit(%3:state, %4:llvm<i1>):

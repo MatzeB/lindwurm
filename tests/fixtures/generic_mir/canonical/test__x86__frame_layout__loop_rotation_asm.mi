@@ -10,23 +10,23 @@ declare void @place(ptr, i32, i32)
 g = import generic
 func @clear_bits {
   ^entry(%0:state, %bits:llvm<ptr>, %step:llvm<i32>, %limit:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [1]
-    %3:llvm<i32> = g.iconst [31]
-    %4:llvm<i64> = g.iconst [4]
-    %5:llvm<i32> = g.iconst [5]
+    %1:llvm<i32> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [31]
+    %5:llvm<i32> = g.iconst [0]
     g.br
     > ^body %0, %step
   ^body(%6:state, %index:llvm<i32>):
-    %word:llvm<i32> = g.lshr %index, %5
+    %word:llvm<i32> = g.lshr %index, %1
     %wordext:llvm<i64> = g.zext %word
-    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %wordext, %4
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %wordext, %2
     %address:llvm<ptr> = g.ptr_add %bits, %gep.prep.0
     %value:llvm<i32>, %7:state = g.load [align=4] %address, %6
-    %bit:llvm<i32> = g.and %index, %3
-    %mask:llvm<i32> = g.shl [flags=("nuw")] %2, %bit
+    %bit:llvm<i32> = g.and %index, %4
+    %mask:llvm<i32> = g.shl [flags=("nuw")] %3, %bit
     %set:llvm<i32> = g.and %value, %mask
-    %clear:llvm<i1> = g.icmp [pred=$g.eq] %set, %1
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %set, %5
     g.br [probabilities=(0x30000000, 0x50000000)] %clear
     > ^latch %7
     > ^then %7
@@ -48,35 +48,35 @@ func @clear_bits {
 }
 func @sum_matching {
   ^entry(%0:state, %list:llvm<ptr>, %key:llvm<i64>):
-    %1:llvm<float> = g.fconst [0x0p+0]
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %list, %1
     %2:llvm<float> = g.fconst [0x0p+0]
-    %3:llvm<ptr> = g.constant [constant="ptr null"]
-    %4:llvm<i64> = g.iconst [16]
-    %5:llvm<i64> = g.iconst [8]
+    %3:llvm<float> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<i64> = g.iconst [16]
     %6:llvm<ptr> = g.constant [constant="ptr null"]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %list, %6
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0, %2
     > ^body.preheader %0
   ^body.preheader(%7:state):
     g.br
-    > ^body %7, %list, %1
+    > ^body %7, %list, %3
   ^body(%8:state, %node:llvm<ptr>, %sum:llvm<float>):
-    %keyaddress:llvm<ptr> = g.ptr_add %node, %5
+    %keyaddress:llvm<ptr> = g.ptr_add %node, %4
     %nodekey:llvm<i64>, %9:state = g.load [align=8] %keyaddress, %8
     %match:llvm<i1> = g.icmp [pred=$g.eq] %nodekey, %key
     g.br [probabilities=(0x40000000, 0x40000000)] %match
     > ^then %9
     > ^latch %9, %sum
   ^then(%10:state):
-    %weightaddress:llvm<ptr> = g.ptr_add %node, %4
+    %weightaddress:llvm<ptr> = g.ptr_add %node, %5
     %weight:llvm<float>, %11:state = g.load [align=4] %weightaddress, %10
     %added:llvm<float> = g.fadd %sum, %weight
     g.br
     > ^latch %11, %added
   ^latch(%12:state, %sum.next:llvm<float>):
     %next:llvm<ptr>, %13:state = g.load [align=8] %node, %12
-    %end:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %next, %6
     g.br [probabilities=(0x04000000, 0x7c000000)] %end
     > ^body.loopexit %13
     > ^body %13, %next, %sum.next
@@ -90,24 +90,24 @@ func @sum_matching {
 }
 func @sieve {
   ^entry(%0:state, %flags:llvm<ptr>, %size:llvm<i64>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [2]
-    %3:llvm<i64> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<i8> = g.iconst [0]
-    %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i8> = g.iconst [0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [1]
     g.br
-    > ^body %0, %2, %1
+    > ^body %0, %1, %2
   ^body(%8:state, %i:llvm<i64>, %count:llvm<i32>):
     %flagaddress:llvm<ptr> = g.ptr_add %flags, %i
     %flag:llvm<i8>, %9:state = g.load [align=1] %flagaddress, %8
-    %prime:llvm<i1> = g.icmp [pred=$g.ne] %flag, %7
+    %prime:llvm<i1> = g.icmp [pred=$g.ne] %flag, %3
     g.br [probabilities=(0x50000000, 0x30000000)] %prime
     > ^then %9
     > ^latch %9, %count
   ^then(%10:state):
-    %first:llvm<i64> = g.shl [flags=("nuw", "nsw")] %i, %6
+    %first:llvm<i64> = g.shl [flags=("nuw", "nsw")] %i, %4
     %inside:llvm<i1> = g.icmp [pred=$g.ult] %first, %size
     g.br [probabilities=(0x40000000, 0x40000000)] %inside
     > ^clear.preheader %10
@@ -127,11 +127,11 @@ func @sieve {
     g.br
     > ^counted %14
   ^counted(%15:state):
-    %increment:llvm<i32> = g.add [flags=("nsw")] %count, %4
+    %increment:llvm<i32> = g.add [flags=("nsw")] %count, %6
     g.br
     > ^latch %15, %increment
   ^latch(%16:state, %count.next:llvm<i32>):
-    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %3
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %7
     %end:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %size
     g.br [probabilities=(0x04000000, 0x7c000000)] %end
     > ^exit %16
@@ -143,14 +143,14 @@ func @sieve {
 }
 func @place {
   ^entry(%0:state, %free:llvm<ptr>, %row:llvm<i32>, %size:llvm<i32>):
+    %last:llvm<i1> = g.icmp [pred=$g.eq] %row, %size
     %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [1]
-    %3:llvm<i8> = g.iconst [1]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [0]
     %place:llvm<ptr> = g.global [@place]
     %4:llvm<i32> = g.iconst [1]
-    %5:llvm<i8> = g.iconst [0]
-    %6:llvm<i8> = g.iconst [0]
-    %last:llvm<i1> = g.icmp [pred=$g.eq] %row, %size
+    %5:llvm<i8> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %last
     > ^exit %0
     > ^body.preheader %0
@@ -161,19 +161,19 @@ func @place {
     %columnext:llvm<i64> = g.zext %column
     %address:llvm<ptr> = g.ptr_add %free, %columnext
     %flag:llvm<i8>, %9:state = g.load [align=1] %address, %8
-    %taken:llvm<i1> = g.icmp [pred=$g.eq] %flag, %6
+    %taken:llvm<i1> = g.icmp [pred=$g.eq] %flag, %2
     g.br [probabilities=(0x30000000, 0x50000000)] %taken
     > ^latch %9
     > ^then %9
   ^then(%10:state):
-    %11:state = g.store [align=1] %5, %address, %10
+    %11:state = g.store [align=1] %3, %address, %10
     %deeper:llvm<i32> = g.add %row, %4
     %12:state = g.call [function_type=llvm<"void (ptr, i32, i32)">] %place, %free, %deeper, %size, %11
-    %13:state = g.store [align=1] %3, %address, %12
+    %13:state = g.store [align=1] %5, %address, %12
     g.br
     > ^latch %13
   ^latch(%14:state):
-    %next:llvm<i32> = g.add %column, %2
+    %next:llvm<i32> = g.add %column, %6
     %done:llvm<i1> = g.icmp [pred=$g.eq] %size, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^body.loopexit %14

@@ -19,11 +19,11 @@ func @loop {
     > ^body %0, %1
   ^body(%4:state, %i:llvm<i64>):
     %sp:llvm<ptr>, %5:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %4
-    %lsr.add:llvm<i64> = g.add %i, %3
+    %lsr.add:llvm<i64> = g.add %i, %2
     %a:llvm<ptr>, %6:state = g.alloca [align=4, allocated_type=llvm<i32>] %lsr.add, %5
     %7:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %6
     %8:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %7
-    %next:llvm<i64> = g.add %i, %2
+    %next:llvm<i64> = g.add %i, %3
     %c:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
     g.br [probabilities=(0x7c000000, 0x04000000)] %c
     > ^body %8, %next
@@ -35,8 +35,8 @@ func @loop {
 }
 func @no_alloca {
   ^entry(%0:state):
-    %other:llvm<ptr> = g.global [@other]
     %sp:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %0
+    %other:llvm<ptr> = g.global [@other]
     %2:state = g.call [function_type=llvm<"void ()">] %other, %1
     %3:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %2
     g.return
@@ -45,12 +45,11 @@ func @no_alloca {
 }
 func @nested {
   ^entry(%0:state, %n:llvm<i64>):
-    %other:llvm<ptr> = g.global [@other]
-    %use:llvm<ptr> = g.global [@use]
     %outer:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %0
     %a:llvm<ptr>, %2:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %1
     %inner:llvm<ptr>, %3:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %2
     %b:llvm<ptr>, %4:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %3
+    %use:llvm<ptr> = g.global [@use]
     %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %b, %4
     %6:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %inner, %5
     %c:llvm<ptr>, %7:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %6
@@ -58,6 +57,7 @@ func @nested {
     %9:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %8
     %x:llvm<i32>, %10:state = g.load %a, %9
     %11:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %outer, %10
+    %other:llvm<ptr> = g.global [@other]
     %12:state = g.call [function_type=llvm<"void ()">] %other, %11
     g.return
     > ^exit %12, %x
@@ -65,13 +65,13 @@ func @nested {
 }
 func @elsewhere {
   ^entry(%0:state, %n:llvm<i64>, %c:llvm<i1>):
-    %1:llvm<i32> = g.iconst [0]
-    %other:llvm<ptr> = g.global [@other]
+    %sp:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.stacksave", function_type=llvm<"ptr ()">] %0
+    %2:llvm<i32> = g.iconst [0]
     %use:llvm<ptr> = g.global [@use]
-    %sp:llvm<ptr>, %2:state = g.builtin_call [callee_name="llvm.stacksave", function_type=llvm<"ptr ()">] %0
+    %other:llvm<ptr> = g.global [@other]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
-    > ^array %2
-    > ^done %2, %1
+    > ^array %1
+    > ^done %1, %2
   ^array(%3:state):
     %a:llvm<ptr>, %4:state = g.alloca [align=4, allocated_type=llvm<i32>] %n, %3
     %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %4

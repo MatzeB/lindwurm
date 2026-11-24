@@ -6,15 +6,15 @@ declare ptr @loop_pointer_join(ptr, ptr)
 g = import generic
 func @loop_pointer_join {
   ^entry(%0:state, %start:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i8> = g.iconst [0]
-    %2:llvm<i8> = g.iconst [-65]
-    %3:llvm<i64> = g.iconst [1]
+    %1:llvm<i8> = g.iconst [-65]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i8> = g.iconst [0]
     g.br
     > ^loop %0, %start
   ^loop(%4:state, %p:llvm<ptr>):
     %ch:llvm<i8>, %5:state = g.load %p, %4
-    %next:llvm<ptr> = g.ptr_add %p, %3
-    %cold:llvm<i1> = g.icmp [pred=$g.ugt] %ch, %2
+    %cold:llvm<i1> = g.icmp [pred=$g.ugt] %ch, %1
+    %next:llvm<ptr> = g.ptr_add %p, %2
     g.br [probabilities=(0x40000000, 0x40000000)] %cold
     > ^decode %5
     > ^join %5, %next
@@ -27,7 +27,7 @@ func @loop_pointer_join {
     > ^join %8, %decoded
   ^join(%9:state, %joined:llvm<ptr>):
     %10:state = g.store [volatile=true] %joined, %out, %9
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %ch, %1
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %ch, %3
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %10
     > ^loop %10, %joined

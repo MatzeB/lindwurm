@@ -18,20 +18,20 @@ declare i32 @main()
 g = import generic
 func @check {
   ^entry(%0:state, %name:llvm<ptr>, %n:llvm<i64>, %expected:llvm<i64>):
-    %1:llvm<i32> = g.iconst [1]
-    %2:llvm<i32> = g.iconst [0]
-    %puts:llvm<ptr> = g.global [@puts]
-    %3:llvm<i64> = g.iconst [2]
-    %out:llvm<ptr> = g.global [@out]
-    %p:llvm<ptr> = g.global [@p]
     %interleaved:llvm<ptr> = g.global [@interleaved]
-    %result:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, ptr, i64, i64)">] %interleaved, %p, %out, %n, %3, %0
-    %stored:llvm<i64>, %5:state = g.load %out, %4
+    %p:llvm<ptr> = g.global [@p]
+    %out:llvm<ptr> = g.global [@out]
+    %1:llvm<i64> = g.iconst [2]
+    %result:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr, i64, i64)">] %interleaved, %p, %out, %n, %1, %0
+    %stored:llvm<i64>, %3:state = g.load %out, %2
     %ok.result:llvm<i1> = g.icmp [pred=$g.eq] %result, %expected
-    %6:llvm<i1> = g.freeze %ok.result
-    g.br [probabilities=(0x60000000, 0x20000000)] %6
-    > ^entry.cond.split %5
-    > ^fail %5
+    %4:llvm<i1> = g.freeze %ok.result
+    %5:llvm<i32> = g.iconst [0]
+    %puts:llvm<ptr> = g.global [@puts]
+    %6:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x60000000, 0x20000000)] %4
+    > ^entry.cond.split %3
+    > ^fail %3
   ^entry.cond.split(%7:state):
     %ok.stored:llvm<i1> = g.icmp [pred=$g.eq] %stored, %expected
     %8:llvm<i1> = g.freeze %ok.stored
@@ -40,29 +40,29 @@ func @check {
     > ^fail %7
   ^pass(%9:state):
     g.return
-    > ^exit %9, %2
+    > ^exit %9, %5
   ^fail(%10:state):
     %11:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr)">] %puts, %name, %10
     g.return
-    > ^exit %12, %1
+    > ^exit %12, %6
   ^exit(%13:state, %14:llvm<i32>):
 }
 func @main {
   ^entry(%0:state):
-    %1:llvm<i64> = g.iconst [7]
-    %false:llvm<ptr> = g.global [@false]
-    %key:llvm<ptr> = g.global [@key]
-    %2:llvm<i64> = g.iconst [10]
-    %3:llvm<i64> = g.iconst [20]
-    %4:llvm<i64> = g.iconst [8]
-    %large:llvm<ptr> = g.global [@large]
-    %5:llvm<i64> = g.iconst [4]
-    %small:llvm<ptr> = g.global [@small]
     %check:llvm<ptr> = g.global [@check]
-    %a:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %small, %5, %5, %0
-    %b:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %large, %4, %3, %6
-    %8:state = g.store %2, %key, %7
-    %c:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %false, %4, %1, %8
+    %small:llvm<ptr> = g.global [@small]
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %small, %1, %1, %0
+    %large:llvm<ptr> = g.global [@large]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [20]
+    %b:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %large, %3, %4, %2
+    %6:llvm<i64> = g.iconst [10]
+    %key:llvm<ptr> = g.global [@key]
+    %7:state = g.store %6, %key, %5
+    %false:llvm<ptr> = g.global [@false]
+    %8:llvm<i64> = g.iconst [7]
+    %c:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr, i64, i64)">] %check, %false, %3, %8, %7
     %ab:llvm<i32> = g.add %a, %b
     %abc:llvm<i32> = g.add %ab, %c
     g.return

@@ -9,14 +9,14 @@ g = import generic
 func @neighbours {
   ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
     %1:llvm<i32> = g.iconst [20]
-    %2:llvm<i64> = g.iconst [4]
     %up:llvm<i32> = g.add [flags=("nsw")] %pos, %1
     %index:llvm<i64> = g.sext %up
     %square.p:llvm<ptr> = g.ptr_add %board, %index
-    %square:llvm<i8>, %3:state = g.load [align=1] %square.p, %0
-    %offset:llvm<i64> = g.mul [flags=("nsw")] %index, %2
+    %square:llvm<i8>, %2:state = g.load [align=1] %square.p, %0
+    %3:llvm<i64> = g.iconst [4]
+    %offset:llvm<i64> = g.mul [flags=("nsw")] %index, %3
     %number.p:llvm<ptr> = g.ptr_add %numbers, %offset
-    %number:llvm<i32>, %4:state = g.load [align=4] %number.p, %3
+    %number:llvm<i32>, %4:state = g.load [align=4] %number.p, %2
     g.return
     > ^exit %4, %number
   ^exit(%5:state, %6:llvm<i32>):

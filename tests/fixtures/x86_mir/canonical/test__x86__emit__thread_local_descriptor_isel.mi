@@ -27,37 +27,37 @@ func @gd_address {
 }
 func @ld_sum {
   ^entry(%0:state, %i:i64[x.rdi]):
-    %1:i64 = g.iconst [0]
-    %2:i64<ptr> = x.thread_pointer [segment=true]
-    %3:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
-    %4:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-    %5:i64 = g.add %4, %3
-    %6:i64<ptr> = g.ptr_add %2, %5
-    %7:i64 = g.iconst [3]
-    %8:i64<ptr> = x.thread_pointer [segment=true]
-    %9:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
-    %10:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-    %11:i64 = g.add %10, %9
-    %12:i64<ptr> = g.ptr_add %8, %11
-    %a:i64, %13:state = g.load %12, %0
-    %j:i64 = g.and %i, %7
-    %14:i64 = g.iconst [4]
-    %15:i64 = g.mul %j, %14
-    %slot:i64<ptr> = g.ptr_add %6, %15
-    %b:i32, %16:state = g.load %slot, %0
+    %1:i64<ptr> = x.thread_pointer [segment=true]
+    %2:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+    %3:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
+    %4:i64 = g.add %2, %3
+    %5:i64<ptr> = g.ptr_add %1, %4
+    %a:i64, %6:state = g.load %5, %0
+    %7:i64<ptr> = x.thread_pointer [segment=true]
+    %8:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+    %9:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
+    %10:i64 = g.add %8, %9
+    %11:i64<ptr> = g.ptr_add %7, %10
+    %12:i64 = g.iconst [3]
+    %j:i64 = g.and %i, %12
+    %13:i64 = g.iconst [4]
+    %14:i64 = g.mul %j, %13
+    %slot:i64<ptr> = g.ptr_add %11, %14
+    %b:i32, %15:state = g.load %slot, %0
+    %16:state = g.state_join %6:state, %15:state
     %b.64:i64 = g.sext %b
     %s:i64 = g.add %a, %b.64
-    %17:state = g.state_join %13:state, %16:state
+    %17:i64 = g.iconst [0]
     g.return
-    > ^exit %17, %s
+    > ^exit %16, %s
   ^exit(%18:state, %19:i64[x.rax]):
 }
 func @ld_address {
   ^entry(%0:state):
     %1:i64<ptr> = x.thread_pointer [segment=true]
-    %2:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
-    %3:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-    %4:i64 = g.add %3, %2
+    %2:i64 = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+    %3:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
+    %4:i64 = g.add %2, %3
     %5:i64<ptr> = g.ptr_add %1, %4
     g.return
     > ^exit %0, %5

@@ -13,12 +13,12 @@ g = import generic
 x = import x86
 func @tail_void {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [1]
     %record:i64<ptr> = g.global [@record]
-    %2:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %a:x.rdi, %a:x.rsi, %a:x.rdx, %a:x.rcx, %a:x.r8, %a:x.r9, %0
-    %dead:i64 = g.add %a, %1
+    %1:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %a:x.rdi, %a:x.rsi, %a:x.rdx, %a:x.rcx, %a:x.r8, %a:x.r9, %0
+    %2:i64 = g.iconst [1]
+    %dead:i64 = g.add %a, %2
     g.return
-    > ^exit %2
+    > ^exit %1
   ^exit(%3:state):
 }
 func @tail_integer {
@@ -63,13 +63,13 @@ func @tail_variadic {
 }
 func @tail_after_call {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx], %d:i64[x.rcx], %e:i64[x.r8], %f:i64[x.r9]):
-    %variadic_sink:i64<ptr> = g.global [@variadic_sink]
     %touch:i64<ptr> = g.global [@touch]
     %1:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %variadic_sink:i64<ptr> = g.global [@variadic_sink]
     %ab:i64 = g.add %a, %b
     %cd:i64 = g.add %c, %d
-    %ef:i64 = g.add %e, %f
     %abcd:i64 = g.add %ab, %cd
+    %ef:i64 = g.add %e, %f
     %sum:i64 = g.add %abcd, %ef
     %r:i64, %2:state = g.call [function_type=llvm<"i64 (i64, ...)">] %variadic_sink, %sum, %a, %1
     g.return
@@ -78,21 +78,21 @@ func @tail_after_call {
 }
 func @ordinary_modified {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [1]
     %integer_sink:i64<ptr> = g.global [@integer_sink]
-    %r:i64[x.rax], %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
-    %s:i64 = g.add %r, %1
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
+    %2:i64 = g.iconst [1]
+    %s:i64 = g.add %r, %2
     g.return
-    > ^exit %2, %s
+    > ^exit %1, %s
   ^exit(%3:state, %4:i64[x.rax]):
 }
 func @ordinary_different {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [42]
     %integer_sink:i64<ptr> = g.global [@integer_sink]
-    %r:i64[x.rax], %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
+    %2:i64 = g.iconst [42]
     g.return
-    > ^exit %2, %1
+    > ^exit %1, %2
   ^exit(%3:state, %4:i64[x.rax]):
 }
 func @ordinary_store {
@@ -115,11 +115,11 @@ func @ordinary_load {
 }
 func @ordinary_alloca {
   ^entry(%0:state):
-    %touch:i64<ptr> = g.global [@touch]
     %1:i64 = g.iconst [0]
     %2:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
     %3:state = g.store [volatile=true] %1, %slot, %0
+    %touch:i64<ptr> = g.global [@touch]
     %4:state = g.call [function_type=llvm<"void ()">] %touch, %3
     g.return
     > ^exit %4
@@ -135,10 +135,10 @@ func @ordinary_byval {
 }
 func @tail_count {
   ^entry(%0:state, %n:i64[x.rdi], %acc:i64[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %done:i32<i1> = g.icmp [pred=$g.eq] %n, %1
     %tail_count:i64<ptr> = g.global [@tail_count, dso_local=true]
-    %1:i64 = g.iconst [1]
-    %2:i64 = g.iconst [0]
-    %done:i32<i1> = g.icmp [pred=$g.eq] %n, %2
+    %2:i64 = g.iconst [1]
     g.br %done
     > ^base %0
     > ^recurse %0
@@ -146,7 +146,7 @@ func @tail_count {
     g.return
     > ^exit %3, %acc
   ^recurse(%4:state):
-    %next:i64 = g.sub %n, %1
+    %next:i64 = g.sub %n, %2
     %sum:i64 = g.add %acc, %n
     %r:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (i64, i64)">] %tail_count, %next:x.rdi, %sum:x.rsi, %4
     g.return

@@ -57,14 +57,14 @@ func @low_byte {
 }
 func @two_outputs {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.iconst [10]
-    %pair:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c2024322c2024300a096d6f766c2024332c202431"), constraints=bytes("3d722c3d722c722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
+    %pair:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c2024322c2024300a096d6f766c2024332c202431"), constraints=bytes("3d722c3d722c722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
     %first:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %2:llvm<i32> = g.iconst [10]
+    %scaled:llvm<i32> = g.mul %first, %2
     %second:llvm<i32> = g.extract_value [indices=(1)] %pair
-    %scaled:llvm<i32> = g.mul %first, %1
     %result:llvm<i32> = g.add %scaled, %second
     g.return
-    > ^exit %2, %result
+    > ^exit %1, %result
   ^exit(%3:state, %4:llvm<i32>):
 }
 func @dollars {

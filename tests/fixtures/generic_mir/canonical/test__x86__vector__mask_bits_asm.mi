@@ -20,9 +20,9 @@ func @eq_8i32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %b
     %m:llvm<i8> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i8>):
@@ -32,9 +32,9 @@ func @sgt_8i32_sse2 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %a, %b
     %m:llvm<i8> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i8>):
@@ -44,9 +44,9 @@ func @eq_32i8 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<32 x i1>> = g.icmp [pred=$g.eq] %a, %b
     %m:llvm<i32> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i32>):
@@ -56,9 +56,9 @@ func @ult_16i16 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %a, %b
     %m:llvm<i16> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i16>):
@@ -68,9 +68,9 @@ func @olt_4f64 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<4 x double>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %a, %b
     %m:llvm<i4> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i4>):
@@ -80,9 +80,9 @@ func @ogt_8f32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
     %m:llvm<i8> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i8>):
@@ -92,9 +92,9 @@ func @sgt_16i32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<16 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %a, %b
     %m:llvm<i16> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i16>):
@@ -104,9 +104,9 @@ func @eq_64i8 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<64 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<64 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<64 x i1>> = g.icmp [pred=$g.eq] %a, %b
     %m:llvm<i64> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i64>):
@@ -116,9 +116,9 @@ func @slt_8i64 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %b
     %m:llvm<i8> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i8>):
@@ -128,9 +128,9 @@ func @ne_24i32 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %a:llvm<<24 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<24 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
     %c:llvm<<24 x i1>> = g.icmp [pred=$g.ne] %a, %b
     %m:llvm<i24> = g.bitcast %c
-    %3:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %m
   ^exit(%4:state, %5:llvm<i24>):

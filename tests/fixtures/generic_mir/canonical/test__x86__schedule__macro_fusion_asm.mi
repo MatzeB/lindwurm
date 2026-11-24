@@ -9,27 +9,27 @@ g = import generic
 func @list_sum {
   attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-    %1:llvm<float> = g.fconst [0x0p+0]
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %1
     %2:llvm<float> = g.fconst [0x0p+0]
-    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<float> = g.fconst [0x0p+0]
     %4:llvm<i64> = g.iconst [8]
     %5:llvm<ptr> = g.constant [constant="ptr null"]
-    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %5
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0, %2
     > ^loop.preheader %0
   ^loop.preheader(%6:state):
     g.br
-    > ^loop %6, %start, %1
+    > ^loop %6, %start, %3
   ^loop(%7:state, %p:llvm<ptr>, %sum:llvm<float>):
     %field:llvm<ptr> = g.ptr_add %p, %4
     %value:llvm<i64>, %8:state = g.load %field, %7
+    %next:llvm<ptr>, %9:state = g.load %p, %7
+    %10:state = g.state_join %8:state, %9:state
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %5
     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
     %added:llvm<float> = g.fadd %sum, %weight
     %chosen:llvm<float> = g.select %matches, %added, %sum
-    %next:llvm<ptr>, %9:state = g.load %p, %7
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
-    %10:state = g.state_join %8:state, %9:state
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^loop.loopexit %10
     > ^loop %10, %next, %chosen
@@ -44,18 +44,18 @@ func @list_sum {
 func @byte_flags {
   attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
   ^entry(%0:state, %start:llvm<ptr>, %count:llvm<i64>, %initial:llvm<i32>):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [1]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
     %4:llvm<i32> = g.iconst [0]
-    %5:llvm<i32> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [1]
     g.br
-    > ^loop %0, %2, %initial, %1
+    > ^loop %0, %1, %initial, %2
   ^loop(%6:state, %lsr.iv:llvm<i64>, %old:llvm<i32>, %sum:llvm<i32>):
-    %bit:llvm<i32> = g.and %old, %5
-    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
     %scevgep:llvm<ptr> = g.ptr_add %start, %lsr.iv
     %byte:llvm<i8>, %7:state = g.load %scevgep, %6
+    %bit:llvm<i32> = g.and %old, %3
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
     %new:llvm<i32> = g.zext %byte
     g.br [probabilities=(0x40000000, 0x40000000)] %set
     > ^yes %7
@@ -68,7 +68,7 @@ func @byte_flags {
     g.br
     > ^latch %9, %sum
   ^latch(%10:state, %chosen:llvm<i32>):
-    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
     %done:llvm<i1> = g.icmp [pred=$g.eq] %count, %lsr.iv.next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
     > ^exit %10

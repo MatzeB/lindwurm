@@ -9,64 +9,64 @@ g = import generic
 func @xxh64_rounds {
   attributes nounwind "target-cpu"="raptorlake"
   ^entry(%0:state, %state:llvm<ptr>, %p:llvm<ptr>, %limit:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [32]
-    %2:llvm<i64> = g.iconst [-7046029288634856825]
-    %3:llvm<i64> = g.iconst [31]
-    %4:llvm<i64> = g.iconst [-4417276706812531889]
-    %5:llvm<i64> = g.iconst [24]
-    %6:llvm<i64> = g.iconst [-7046029288634856825]
-    %7:llvm<i64> = g.iconst [31]
-    %8:llvm<i64> = g.iconst [-4417276706812531889]
-    %9:llvm<i64> = g.iconst [16]
-    %10:llvm<i64> = g.iconst [-7046029288634856825]
-    %11:llvm<i64> = g.iconst [31]
-    %12:llvm<i64> = g.iconst [-4417276706812531889]
-    %13:llvm<i64> = g.iconst [8]
-    %14:llvm<i64> = g.iconst [-7046029288634856825]
-    %15:llvm<i64> = g.iconst [31]
-    %16:llvm<i64> = g.iconst [-4417276706812531889]
-    %17:llvm<i64> = g.iconst [24]
-    %18:llvm<i64> = g.iconst [16]
-    %19:llvm<i64> = g.iconst [8]
-    %s1:llvm<ptr> = g.ptr_add %state, %19
-    %s2:llvm<ptr> = g.ptr_add %state, %18
-    %s3:llvm<ptr> = g.ptr_add %state, %17
-    %v1.0:llvm<i64>, %20:state = g.load [align=8] %state, %0
-    %v2.0:llvm<i64>, %21:state = g.load [align=8] %s1, %0
-    %v3.0:llvm<i64>, %22:state = g.load [align=8] %s2, %0
-    %v4.0:llvm<i64>, %23:state = g.load [align=8] %s3, %0
-    %24:state = g.state_join %20:state, %21:state, %22:state, %23:state
+    %v1.0:llvm<i64>, %1:state = g.load [align=8] %state, %0
+    %2:llvm<i64> = g.iconst [8]
+    %s1:llvm<ptr> = g.ptr_add %state, %2
+    %v2.0:llvm<i64>, %3:state = g.load [align=8] %s1, %0
+    %4:llvm<i64> = g.iconst [16]
+    %s2:llvm<ptr> = g.ptr_add %state, %4
+    %v3.0:llvm<i64>, %5:state = g.load [align=8] %s2, %0
+    %6:llvm<i64> = g.iconst [24]
+    %s3:llvm<ptr> = g.ptr_add %state, %6
+    %v4.0:llvm<i64>, %7:state = g.load [align=8] %s3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<i64> = g.iconst [-4417276706812531889]
+    %10:llvm<i64> = g.iconst [31]
+    %11:llvm<i64> = g.iconst [-7046029288634856825]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [-4417276706812531889]
+    %14:llvm<i64> = g.iconst [31]
+    %15:llvm<i64> = g.iconst [-7046029288634856825]
+    %16:llvm<i64> = g.iconst [16]
+    %17:llvm<i64> = g.iconst [-4417276706812531889]
+    %18:llvm<i64> = g.iconst [31]
+    %19:llvm<i64> = g.iconst [-7046029288634856825]
+    %20:llvm<i64> = g.iconst [24]
+    %21:llvm<i64> = g.iconst [-4417276706812531889]
+    %22:llvm<i64> = g.iconst [31]
+    %23:llvm<i64> = g.iconst [-7046029288634856825]
+    %24:llvm<i64> = g.iconst [32]
     g.br
-    > ^loop %24, %p, %v1.0, %v2.0, %v3.0, %v4.0
+    > ^loop %8, %p, %v1.0, %v2.0, %v3.0, %v4.0
   ^loop(%25:state, %at:llvm<ptr>, %v1:llvm<i64>, %v2:llvm<i64>, %v3:llvm<i64>, %v4:llvm<i64>):
     %w1:llvm<i64>, %26:state = g.load [align=1] %at, %25
-    %m1:llvm<i64> = g.mul %w1, %16
+    %m1:llvm<i64> = g.mul %w1, %9
     %x1:llvm<i64> = g.add %m1, %v1
-    %o1:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x1, %x1, %15, %26
-    %r1:llvm<i64> = g.mul %o1, %14
+    %o1:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x1, %x1, %10, %26
+    %r1:llvm<i64> = g.mul %o1, %11
     %28:state = g.store [align=8] %r1, %state, %27
-    %scevgep:llvm<ptr> = g.ptr_add %at, %13
+    %scevgep:llvm<ptr> = g.ptr_add %at, %12
     %w2:llvm<i64>, %29:state = g.load [align=1] %scevgep, %28
-    %m2:llvm<i64> = g.mul %w2, %12
+    %m2:llvm<i64> = g.mul %w2, %13
     %x2:llvm<i64> = g.add %m2, %v2
-    %o2:llvm<i64>, %30:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x2, %x2, %11, %29
-    %r2:llvm<i64> = g.mul %o2, %10
+    %o2:llvm<i64>, %30:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x2, %x2, %14, %29
+    %r2:llvm<i64> = g.mul %o2, %15
     %31:state = g.store [align=8] %r2, %s1, %30
-    %scevgep1:llvm<ptr> = g.ptr_add %at, %9
+    %scevgep1:llvm<ptr> = g.ptr_add %at, %16
     %w3:llvm<i64>, %32:state = g.load [align=1] %scevgep1, %31
-    %m3:llvm<i64> = g.mul %w3, %8
+    %m3:llvm<i64> = g.mul %w3, %17
     %x3:llvm<i64> = g.add %m3, %v3
-    %o3:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x3, %x3, %7, %32
-    %r3:llvm<i64> = g.mul %o3, %6
+    %o3:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x3, %x3, %18, %32
+    %r3:llvm<i64> = g.mul %o3, %19
     %34:state = g.store [align=8] %r3, %s2, %33
-    %scevgep2:llvm<ptr> = g.ptr_add %at, %5
+    %scevgep2:llvm<ptr> = g.ptr_add %at, %20
     %w4:llvm<i64>, %35:state = g.load [align=1] %scevgep2, %34
-    %m4:llvm<i64> = g.mul %w4, %4
+    %m4:llvm<i64> = g.mul %w4, %21
     %x4:llvm<i64> = g.add %m4, %v4
-    %o4:llvm<i64>, %36:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x4, %x4, %3, %35
-    %r4:llvm<i64> = g.mul %o4, %2
+    %o4:llvm<i64>, %36:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x4, %x4, %22, %35
+    %r4:llvm<i64> = g.mul %o4, %23
     %37:state = g.store [align=8] %r4, %s3, %36
-    %next:llvm<ptr> = g.ptr_add %at, %1
+    %next:llvm<ptr> = g.ptr_add %at, %24
     %more:llvm<i1> = g.icmp [pred=$g.ule] %next, %limit
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %37, %next, %r1, %r2, %r3, %r4
@@ -79,48 +79,50 @@ func @xxh64_rounds {
 func @best_row {
   attributes nounwind "target-cpu"="raptorlake"
   ^entry(%0:state, %rows:llvm<ptr>, %n:llvm<i64>, %len:llvm<i64>, %params:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<i64> = g.iconst [0]
-    %4:llvm<i64> = g.iconst [0]
-    %5:llvm<i64> = g.iconst [1]
-    %6:llvm<i64> = g.iconst [1]
-    %7:llvm<i64> = g.iconst [-4417276706812531889]
-    %8:llvm<i64> = g.iconst [3]
-    %9:llvm<i64> = g.iconst [8]
-    %10:llvm<i64> = g.iconst [48]
-    %11:llvm<i64> = g.iconst [40]
-    %12:llvm<i64> = g.iconst [32]
-    %13:llvm<i64> = g.iconst [24]
-    %14:llvm<i64> = g.iconst [16]
-    %15:llvm<i64> = g.iconst [8]
-    %p1:llvm<ptr> = g.ptr_add %params, %15
-    %p2:llvm<ptr> = g.ptr_add %params, %14
-    %p3:llvm<ptr> = g.ptr_add %params, %13
-    %p4:llvm<ptr> = g.ptr_add %params, %12
-    %p5:llvm<ptr> = g.ptr_add %params, %11
-    %c0:llvm<i64>, %16:state = g.load [align=8] %params, %0
-    %c1:llvm<i64>, %17:state = g.load [align=8] %p1, %0
-    %c2:llvm<i64>, %18:state = g.load [align=8] %p2, %0
-    %c3:llvm<i64>, %19:state = g.load [align=8] %p3, %0
-    %c4:llvm<i64>, %20:state = g.load [align=8] %p4, %0
-    %c5:llvm<i64>, %21:state = g.load [align=8] %p5, %0
-    %p6:llvm<ptr> = g.ptr_add %params, %10
-    %c6:llvm<i64>, %22:state = g.load [align=8] %p6, %0
-    %23:state = g.state_join %16:state, %17:state, %18:state, %19:state, %20:state, %21:state, %22:state
+    %c0:llvm<i64>, %1:state = g.load [align=8] %params, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %params, %2
+    %c1:llvm<i64>, %3:state = g.load [align=8] %p1, %0
+    %4:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.ptr_add %params, %4
+    %c2:llvm<i64>, %5:state = g.load [align=8] %p2, %0
+    %6:llvm<i64> = g.iconst [24]
+    %p3:llvm<ptr> = g.ptr_add %params, %6
+    %c3:llvm<i64>, %7:state = g.load [align=8] %p3, %0
+    %8:llvm<i64> = g.iconst [32]
+    %p4:llvm<ptr> = g.ptr_add %params, %8
+    %c4:llvm<i64>, %9:state = g.load [align=8] %p4, %0
+    %10:llvm<i64> = g.iconst [40]
+    %p5:llvm<ptr> = g.ptr_add %params, %10
+    %c5:llvm<i64>, %11:state = g.load [align=8] %p5, %0
+    %12:llvm<i64> = g.iconst [48]
+    %p6:llvm<ptr> = g.ptr_add %params, %12
+    %c6:llvm<i64>, %13:state = g.load [align=8] %p6, %0
+    %14:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state
+    %15:llvm<i64> = g.iconst [0]
+    %16:llvm<i64> = g.iconst [0]
+    %17:llvm<i64> = g.iconst [8]
+    %18:llvm<i64> = g.iconst [0]
+    %19:llvm<i64> = g.iconst [0]
+    %20:llvm<i64> = g.iconst [3]
+    %21:llvm<i64> = g.iconst [1]
+    %22:llvm<i64> = g.iconst [-4417276706812531889]
+    %23:llvm<i64> = g.iconst [1]
     g.br
-    > ^outer %23, %4, %3
+    > ^outer %14, %15, %16
   ^outer(%24:state, %i:llvm<i64>, %best:llvm<i64>):
-    %gep.prep.6:llvm<i64> = g.mul [flags=("nsw")] %i, %9
+    %gep.prep.6:llvm<i64> = g.mul [flags=("nsw")] %i, %17
     %slot:llvm<ptr> = g.ptr_add %rows, %gep.prep.6
     %row:llvm<ptr>, %25:state = g.load [align=8] %slot, %24
     g.br
-    > ^inner %25, %2, %1
+    > ^inner %25, %18, %19
   ^inner(%26:state, %j:llvm<i64>, %acc:llvm<i64>):
-    %lsr.shl:llvm<i64> = g.shl %j, %8
+    %lsr.shl:llvm<i64> = g.shl %j, %20
     %scevgep:llvm<ptr> = g.ptr_add %row, %lsr.shl
     %w:llvm<i64>, %27:state = g.load [align=8] %scevgep, %26
-    %m:llvm<i64> = g.mul %w, %7
+    %j.next:llvm<i64> = g.add %j, %21
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %j.next, %len
+    %m:llvm<i64> = g.mul %w, %22
     %t0:llvm<i64> = g.add %m, %c0
     %t1:llvm<i64> = g.xor %t0, %c1
     %t2:llvm<i64> = g.add %t1, %c2
@@ -129,16 +131,14 @@ func @best_row {
     %t5:llvm<i64> = g.xor %t4, %c5
     %t6:llvm<i64> = g.add %t5, %c6
     %acc.next:llvm<i64> = g.add %acc, %t6
-    %j.next:llvm<i64> = g.add %j, %6
-    %more:llvm<i1> = g.icmp [pred=$g.ult] %j.next, %len
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^inner %27, %j.next, %acc.next
     > ^row.done %27
   ^row.done(%28:state):
+    %i.next:llvm<i64> = g.add [flags=("nuw")] %i, %23
+    %rows.more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
     %higher:llvm<i1> = g.icmp [pred=$g.ugt] %acc.next, %best
     %best.next:llvm<i64> = g.select %higher, %acc.next, %best
-    %i.next:llvm<i64> = g.add [flags=("nuw")] %i, %5
-    %rows.more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
     g.br [probabilities=(0x7c000000, 0x04000000)] %rows.more
     > ^outer %28, %i.next, %best.next
     > ^exit %28

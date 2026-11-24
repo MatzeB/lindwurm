@@ -15,24 +15,24 @@ g = import generic
 func @uniform_sse2_16 {
   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [32]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
-    %4:llvm<<8 x i16>> = g.poison
-    %5:llvm<i64> = g.iconst [0]
-    %6:llvm<<8 x i16>> = g.poison
-    %x:llvm<<8 x i16>>, %7:state = g.load [align=1] %in, %0
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i16>> = g.poison
     %scalar:llvm<i16> = g.trunc %raw_count
-    %insert:llvm<<8 x i16>> = g.insert_element %6, %scalar, %5
-    %counts:llvm<<8 x i16>> = g.shuffle_vector %insert, %4, %3
+    %3:llvm<i64> = g.iconst [0]
+    %insert:llvm<<8 x i16>> = g.insert_element %2, %scalar, %3
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %counts:llvm<<8 x i16>> = g.shuffle_vector %insert, %4, %5
     %left:llvm<<8 x i16>> = g.shl %x, %counts
+    %6:state = g.store [align=1] %left, %out, %1
     %logical:llvm<<8 x i16>> = g.lshr %x, %counts
+    %7:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %logical, %p1, %6
     %signed:llvm<<8 x i16>> = g.ashr %x, %counts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %8:state = g.store [align=1] %left, %out, %7
-    %9:state = g.store [align=1] %logical, %p1, %8
-    %10:state = g.store [align=1] %signed, %p2, %9
+    %9:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %9
+    %10:state = g.store [align=1] %signed, %p2, %8
     g.return
     > ^exit %10
   ^exit(%11:state):
@@ -40,24 +40,24 @@ func @uniform_sse2_16 {
 func @uniform_sse2_32 {
   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [32]
-    %2:llvm<i64> = g.iconst [16]
-    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %4:llvm<<4 x i32>> = g.poison
-    %5:llvm<i64> = g.iconst [0]
-    %6:llvm<<4 x i32>> = g.poison
-    %x:llvm<<4 x i32>>, %7:state = g.load [align=1] %in, %0
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i32>> = g.poison
     %scalar:llvm<i32> = g.trunc %raw_count
-    %insert:llvm<<4 x i32>> = g.insert_element %6, %scalar, %5
-    %counts:llvm<<4 x i32>> = g.shuffle_vector %insert, %4, %3
+    %3:llvm<i64> = g.iconst [0]
+    %insert:llvm<<4 x i32>> = g.insert_element %2, %scalar, %3
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %counts:llvm<<4 x i32>> = g.shuffle_vector %insert, %4, %5
     %left:llvm<<4 x i32>> = g.shl %x, %counts
+    %6:state = g.store [align=1] %left, %out, %1
     %logical:llvm<<4 x i32>> = g.lshr %x, %counts
+    %7:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %logical, %p1, %6
     %signed:llvm<<4 x i32>> = g.ashr %x, %counts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %8:state = g.store [align=1] %left, %out, %7
-    %9:state = g.store [align=1] %logical, %p1, %8
-    %10:state = g.store [align=1] %signed, %p2, %9
+    %9:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %9
+    %10:state = g.store [align=1] %signed, %p2, %8
     g.return
     > ^exit %10
   ^exit(%11:state):
@@ -65,24 +65,24 @@ func @uniform_sse2_32 {
 func @uniform_avx2_32 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [64]
-    %2:llvm<i64> = g.iconst [32]
-    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
-    %4:llvm<<8 x i32>> = g.poison
-    %5:llvm<i64> = g.iconst [0]
-    %6:llvm<<8 x i32>> = g.poison
-    %x:llvm<<8 x i32>>, %7:state = g.load [align=1] %in, %0
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i32>> = g.poison
     %scalar:llvm<i32> = g.trunc %raw_count
-    %insert:llvm<<8 x i32>> = g.insert_element %6, %scalar, %5
-    %counts:llvm<<8 x i32>> = g.shuffle_vector %insert, %4, %3
+    %3:llvm<i64> = g.iconst [0]
+    %insert:llvm<<8 x i32>> = g.insert_element %2, %scalar, %3
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %counts:llvm<<8 x i32>> = g.shuffle_vector %insert, %4, %5
     %left:llvm<<8 x i32>> = g.shl %x, %counts
+    %6:state = g.store [align=1] %left, %out, %1
     %logical:llvm<<8 x i32>> = g.lshr %x, %counts
+    %7:llvm<i64> = g.iconst [32]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %logical, %p1, %6
     %signed:llvm<<8 x i32>> = g.ashr %x, %counts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %8:state = g.store [align=1] %left, %out, %7
-    %9:state = g.store [align=1] %logical, %p1, %8
-    %10:state = g.store [align=1] %signed, %p2, %9
+    %9:llvm<i64> = g.iconst [64]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %9
+    %10:state = g.store [align=1] %signed, %p2, %8
     g.return
     > ^exit %10
   ^exit(%11:state):
@@ -90,81 +90,81 @@ func @uniform_avx2_32 {
 func @lanes_avx2_32 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [64]
-    %2:llvm<i64> = g.iconst [32]
-    %x:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
-    %amounts:llvm<<8 x i32>>, %4:state = g.load [align=1] %counts, %0
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %amounts:llvm<<8 x i32>>, %2:state = g.load [align=1] %counts, %0
+    %3:state = g.state_join %1:state, %2:state
     %left:llvm<<8 x i32>> = g.shl %x, %amounts
+    %4:state = g.store [align=1] %left, %out, %3
     %logical:llvm<<8 x i32>> = g.lshr %x, %amounts
+    %5:llvm<i64> = g.iconst [32]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=1] %logical, %p1, %4
     %signed:llvm<<8 x i32>> = g.ashr %x, %amounts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %5:state = g.store [align=1] %left, %out, %8
-    %6:state = g.store [align=1] %logical, %p1, %5
-    %7:state = g.store [align=1] %signed, %p2, %6
-    %8:state = g.state_join %3:state, %4:state
+    %7:llvm<i64> = g.iconst [64]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %signed, %p2, %6
     g.return
-    > ^exit %7
+    > ^exit %8
   ^exit(%9:state):
 }
 func @lanes_avx2_64 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [64]
-    %2:llvm<i64> = g.iconst [32]
-    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
-    %amounts:llvm<<4 x i64>>, %4:state = g.load [align=1] %counts, %0
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
+    %amounts:llvm<<4 x i64>>, %2:state = g.load [align=1] %counts, %0
+    %3:state = g.state_join %1:state, %2:state
     %left:llvm<<4 x i64>> = g.shl %x, %amounts
+    %4:state = g.store [align=1] %left, %out, %3
     %logical:llvm<<4 x i64>> = g.lshr %x, %amounts
+    %5:llvm<i64> = g.iconst [32]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=1] %logical, %p1, %4
     %signed:llvm<<4 x i64>> = g.ashr %x, %amounts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %5:state = g.store [align=1] %left, %out, %8
-    %6:state = g.store [align=1] %logical, %p1, %5
-    %7:state = g.store [align=1] %signed, %p2, %6
-    %8:state = g.state_join %3:state, %4:state
+    %7:llvm<i64> = g.iconst [64]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %signed, %p2, %6
     g.return
-    > ^exit %7
+    > ^exit %8
   ^exit(%9:state):
 }
 func @lanes_avx512_16 {
   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [128]
-    %2:llvm<i64> = g.iconst [64]
-    %x:llvm<<32 x i16>>, %3:state = g.load [align=1] %in, %0
-    %amounts:llvm<<32 x i16>>, %4:state = g.load [align=1] %counts, %0
+    %x:llvm<<32 x i16>>, %1:state = g.load [align=1] %in, %0
+    %amounts:llvm<<32 x i16>>, %2:state = g.load [align=1] %counts, %0
+    %3:state = g.state_join %1:state, %2:state
     %left:llvm<<32 x i16>> = g.shl %x, %amounts
+    %4:state = g.store [align=1] %left, %out, %3
     %logical:llvm<<32 x i16>> = g.lshr %x, %amounts
+    %5:llvm<i64> = g.iconst [64]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=1] %logical, %p1, %4
     %signed:llvm<<32 x i16>> = g.ashr %x, %amounts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %5:state = g.store [align=1] %left, %out, %8
-    %6:state = g.store [align=1] %logical, %p1, %5
-    %7:state = g.store [align=1] %signed, %p2, %6
-    %8:state = g.state_join %3:state, %4:state
+    %7:llvm<i64> = g.iconst [128]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %signed, %p2, %6
     g.return
-    > ^exit %7
+    > ^exit %8
   ^exit(%9:state):
 }
 func @lanes_avx512_64 {
   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [128]
-    %2:llvm<i64> = g.iconst [64]
-    %x:llvm<<8 x i64>>, %3:state = g.load [align=1] %in, %0
-    %amounts:llvm<<8 x i64>>, %4:state = g.load [align=1] %counts, %0
+    %x:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %amounts:llvm<<8 x i64>>, %2:state = g.load [align=1] %counts, %0
+    %3:state = g.state_join %1:state, %2:state
     %left:llvm<<8 x i64>> = g.shl %x, %amounts
+    %4:state = g.store [align=1] %left, %out, %3
     %logical:llvm<<8 x i64>> = g.lshr %x, %amounts
+    %5:llvm<i64> = g.iconst [64]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=1] %logical, %p1, %4
     %signed:llvm<<8 x i64>> = g.ashr %x, %amounts
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-    %5:state = g.store [align=1] %left, %out, %8
-    %6:state = g.store [align=1] %logical, %p1, %5
-    %7:state = g.store [align=1] %signed, %p2, %6
-    %8:state = g.state_join %3:state, %4:state
+    %7:llvm<i64> = g.iconst [128]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %signed, %p2, %6
     g.return
-    > ^exit %7
+    > ^exit %8
   ^exit(%9:state):
 }
 func @only_ashr_avx2 {
@@ -172,11 +172,11 @@ func @only_ashr_avx2 {
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
     %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
     %n:llvm<<8 x i32>>, %2:state = g.load [align=1] %counts, %0
+    %3:state = g.state_join %1:state, %2:state
     %r:llvm<<8 x i32>> = g.ashr %x, %n
-    %3:state = g.store [align=1] %r, %out, %4
-    %4:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %3
+    > ^exit %4
   ^exit(%5:state):
 }
 func @volatile_ashr_avx2 {

@@ -9,37 +9,37 @@ declare double @takes(<2 x double>)
 g = import generic
 func @pair {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
-    %1:llvm<i64> = g.iconst [1]
+    %1:llvm<<2 x double>> = g.poison
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<<2 x double>> = g.poison
-    %x:llvm<<2 x double>> = g.insert_element %3, %a, %2
-    %y:llvm<<2 x double>> = g.insert_element %x, %b, %1
+    %x:llvm<<2 x double>> = g.insert_element %1, %a, %2
+    %3:llvm<i64> = g.iconst [1]
+    %y:llvm<<2 x double>> = g.insert_element %x, %b, %3
     g.return
     > ^exit %0, %y
   ^exit(%4:state, %5:llvm<<2 x double>>):
 }
 func @sum {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
-    %2:llvm<i64> = g.iconst [0]
-    %3:llvm<double> = g.fconst [0x1p+1]
-    %4:llvm<double> = g.fconst [0x1p+0]
     %pair:llvm<ptr> = g.global [@pair]
-    %v:llvm<<2 x double>>, %5:state = g.call [function_type=llvm<"<2 x double> (double, double)">] %pair, %4, %3, %0
-    %a:llvm<double> = g.extract_element %v, %2
-    %b:llvm<double> = g.extract_element %v, %1
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:llvm<double> = g.fconst [0x1p+1]
+    %v:llvm<<2 x double>>, %3:state = g.call [function_type=llvm<"<2 x double> (double, double)">] %pair, %1, %2, %0
+    %4:llvm<i64> = g.iconst [0]
+    %a:llvm<double> = g.extract_element %v, %4
+    %5:llvm<i64> = g.iconst [1]
+    %b:llvm<double> = g.extract_element %v, %5
     %s:llvm<double> = g.fadd %a, %b
     g.return
-    > ^exit %5, %s
+    > ^exit %3, %s
   ^exit(%6:state, %7:llvm<double>):
 }
 func @fpair {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
-    %1:llvm<i64> = g.iconst [1]
+    %1:llvm<<2 x float>> = g.poison
     %2:llvm<i64> = g.iconst [0]
-    %3:llvm<<2 x float>> = g.poison
-    %x:llvm<<2 x float>> = g.insert_element %3, %a, %2
-    %y:llvm<<2 x float>> = g.insert_element %x, %b, %1
+    %x:llvm<<2 x float>> = g.insert_element %1, %a, %2
+    %3:llvm<i64> = g.iconst [1]
+    %y:llvm<<2 x float>> = g.insert_element %x, %b, %3
     g.return
     > ^exit %0, %y
   ^exit(%4:state, %5:llvm<<2 x float>>):

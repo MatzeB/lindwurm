@@ -12,80 +12,80 @@ g = import generic
 func @masks {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4294967295, i64 4294967295, i64 4294967295, i64 4294967295>"]
-    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
-    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
-    %y:llvm<<4 x i64>>, %4:state = g.load [align=1] %b, %0
-    %xm:llvm<<4 x i64>> = g.and %x, %2
-    %ym:llvm<<4 x i64>> = g.and %y, %1
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
+    %xm:llvm<<4 x i64>> = g.and %x, %4
+    %5:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4294967295, i64 4294967295, i64 4294967295, i64 4294967295>"]
+    %ym:llvm<<4 x i64>> = g.and %y, %5
     %r:llvm<<4 x i64>> = g.mul %xm, %ym
-    %5:state = g.store [align=1] %r, %out, %6
-    %6:state = g.state_join %3:state, %4:state
+    %6:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %5
+    > ^exit %6
   ^exit(%7:state):
 }
 func @wide_mask {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
-    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8589934591, i64 8589934591, i64 8589934591, i64 8589934591>"]
-    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
-    %y:llvm<<4 x i64>>, %4:state = g.load [align=1] %b, %0
-    %xm:llvm<<4 x i64>> = g.and %x, %2
-    %ym:llvm<<4 x i64>> = g.and %y, %1
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8589934591, i64 8589934591, i64 8589934591, i64 8589934591>"]
+    %xm:llvm<<4 x i64>> = g.and %x, %4
+    %5:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
+    %ym:llvm<<4 x i64>> = g.and %y, %5
     %r:llvm<<4 x i64>> = g.mul %xm, %ym
-    %5:state = g.store [align=1] %r, %out, %6
-    %6:state = g.state_join %3:state, %4:state
+    %6:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %5
+    > ^exit %6
   ^exit(%7:state):
 }
 func @sum_constant {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -374, i64 -374, i64 -374, i64 -374>"]
-    %x:llvm<<4 x i64>>, %2:state = g.load [align=1] %a, %0
-    %y:llvm<<4 x i64>>, %3:state = g.load [align=1] %b, %0
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
     %xw:llvm<<4 x i16>> = g.trunc %x
-    %yw:llvm<<4 x i16>> = g.trunc %y
     %xs:llvm<<4 x i64>> = g.sext %xw
+    %yw:llvm<<4 x i16>> = g.trunc %y
     %ys:llvm<<4 x i64>> = g.sext %yw
     %s:llvm<<4 x i64>> = g.add %xs, %ys
-    %r:llvm<<4 x i64>> = g.mul %s, %1
-    %4:state = g.store [align=1] %r, %out, %5
-    %5:state = g.state_join %2:state, %3:state
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -374, i64 -374, i64 -374, i64 -374>"]
+    %r:llvm<<4 x i64>> = g.mul %s, %4
+    %5:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %4
+    > ^exit %5
   ^exit(%6:state):
 }
 func @shifts {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 33, i64 33, i64 33, i64 33>"]
-    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
-    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
-    %x:llvm<<4 x i64>>, %4:state = g.load [align=1] %a, %0
-    %y:llvm<<4 x i64>>, %5:state = g.load [align=1] %b, %0
-    %xl:llvm<<4 x i64>> = g.shl %x, %3
-    %xs:llvm<<4 x i64>> = g.ashr %xl, %2
-    %ys:llvm<<4 x i64>> = g.lshr %y, %1
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
+    %xl:llvm<<4 x i64>> = g.shl %x, %4
+    %5:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
+    %xs:llvm<<4 x i64>> = g.ashr %xl, %5
+    %6:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 33, i64 33, i64 33, i64 33>"]
+    %ys:llvm<<4 x i64>> = g.lshr %y, %6
     %r:llvm<<4 x i64>> = g.mul %xs, %ys
-    %6:state = g.store [align=1] %r, %out, %7
-    %7:state = g.state_join %4:state, %5:state
+    %7:state = g.store [align=1] %r, %out, %3
     g.return
-    > ^exit %6
+    > ^exit %7
   ^exit(%8:state):
 }
 func @mask_constant {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 70000, i64 70000, i64 70000, i64 70000>"]
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
     %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 65535, i64 65535, i64 65535, i64 65535>"]
-    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
     %xm:llvm<<4 x i64>> = g.and %x, %2
-    %r:llvm<<4 x i64>> = g.mul %xm, %1
-    %4:state = g.store [align=1] %r, %out, %3
+    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 70000, i64 70000, i64 70000, i64 70000>"]
+    %r:llvm<<4 x i64>> = g.mul %xm, %3
+    %4:state = g.store [align=1] %r, %out, %1
     g.return
     > ^exit %4
   ^exit(%5:state):

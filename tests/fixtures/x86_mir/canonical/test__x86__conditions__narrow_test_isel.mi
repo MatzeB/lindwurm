@@ -20,10 +20,10 @@ g = import generic
 x = import x86
 func @low_byte_32 {
   ^entry(%0:state, %x:i32[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [2]
-    %a:i32 = g.and %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:i32 = g.iconst [2]
+    %a:i32 = g.and %x, %1
+    %2:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -31,10 +31,10 @@ func @low_byte_32 {
 }
 func @low_byte_16 {
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
-    %1:i32<i16> = g.iconst [0]
-    %2:i32<i16> = g.iconst [64]
-    %a:i32<i16> = g.and [bits=32] %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %1:i32<i16> = g.iconst [64]
+    %a:i32<i16> = g.and [bits=32] %x, %1
+    %2:i32<i16> = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -42,10 +42,10 @@ func @low_byte_16 {
 }
 func @high_byte_16 {
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
-    %1:i32<i16> = g.iconst [0]
-    %2:i32<i16> = g.iconst [2048]
-    %a:i32<i16> = g.and [bits=32] %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %1:i32<i16> = g.iconst [2048]
+    %a:i32<i16> = g.and [bits=32] %x, %1
+    %2:i32<i16> = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -53,10 +53,10 @@ func @high_byte_16 {
 }
 func @sign_16 {
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
-    %1:i32<i16> = g.iconst [0]
-    %2:i32<i16> = g.iconst [-32768]
-    %a:i32<i16> = g.and [bits=32] %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %1:i32<i16> = g.iconst [-32768]
+    %a:i32<i16> = g.and [bits=32] %x, %1
+    %2:i32<i16> = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -64,10 +64,10 @@ func @sign_16 {
 }
 func @low_32_of_64 {
   ^entry(%0:state, %x:i64[x.rdi]):
-    %1:i64 = g.iconst [0]
-    %2:i64 = g.iconst [4096]
-    %a:i64 = g.and %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %1:i64 = g.iconst [4096]
+    %a:i64 = g.and %x, %1
+    %2:i64 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -75,10 +75,10 @@ func @low_32_of_64 {
 }
 func @sign_byte_32 {
   ^entry(%0:state, %x:i32[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [128]
-    %a:i32 = g.and %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %1:i32 = g.iconst [128]
+    %a:i32 = g.and %x, %1
+    %2:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -86,72 +86,72 @@ func @sign_byte_32 {
 }
 func @memory_high_byte_16 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32<i16> = g.iconst [0]
+    %x:i32<i16>, %1:state = g.load %p, %0
     %2:i32<i16> = g.iconst [2048]
-    %x:i32<i16>, %3:state = g.load %p, %0
     %a:i32<i16> = g.and [bits=32] %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %3:i32<i16> = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %3
     %r:i32 = g.zext %c
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @memory_sign_16 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32<i16> = g.iconst [0]
+    %x:i32<i16>, %1:state = g.load %p, %0
     %2:i32<i16> = g.iconst [-32768]
-    %x:i32<i16>, %3:state = g.load %p, %0
     %a:i32<i16> = g.and [bits=32] %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %3:i32<i16> = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %3
     %r:i32 = g.zext %c
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @memory_byte_2_of_64 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i64 = g.iconst [0]
-    %2:i64 = g.iconst [196608]
-    %3:i32, %4:state = g.load %p, %0
-    %5:i64 = g.zext %3
-    %a:i64 = g.and %5, %2
-    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:i32, %2:state = g.load %p, %0
+    %3:i64 = g.zext %1
+    %4:i64 = g.iconst [196608]
+    %a:i64 = g.and %3, %4
+    %5:i64 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %5
     %r:i32 = g.zext %c
     g.return
-    > ^exit %4, %r
+    > ^exit %2, %r
   ^exit(%6:state, %7:i32[x.rax]):
 }
 func @memory_narrowed_load {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [12]
-    %3:i32<i8>, %4:state = g.load %p, %0
-    %5:i32 = g.zext %3
-    %a:i32 = g.and %5, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %1:i32<i8>, %2:state = g.load %p, %0
+    %3:i32 = g.zext %1
+    %4:i32 = g.iconst [12]
+    %a:i32 = g.and %3, %4
+    %5:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %5
     %r:i32 = g.zext %c
     g.return
-    > ^exit %4, %r
+    > ^exit %2, %r
   ^exit(%6:state, %7:i32[x.rax]):
 }
 func @memory_volatile {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [0]
+    %x:i32, %1:state = g.load [volatile=true] %p, %0
     %2:i32 = g.iconst [2048]
-    %x:i32, %3:state = g.load [volatile=true] %p, %0
     %a:i32 = g.and %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %3:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %3
     %r:i32 = g.zext %c
     g.return
-    > ^exit %3, %r
+    > ^exit %1, %r
   ^exit(%4:state, %5:i32[x.rax]):
 }
 func @whole_byte_32 {
   ^entry(%0:state, %x:i32[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [255]
-    %a:i32 = g.and %x, %2
-    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:i32 = g.iconst [255]
+    %a:i32 = g.and %x, %1
+    %2:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -159,11 +159,11 @@ func @whole_byte_32 {
 }
 func @extended_register {
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [4]
     %e:i32 = g.zext %x
-    %a:i32 = g.and %e, %2
-    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %1:i32 = g.iconst [4]
+    %a:i32 = g.and %e, %1
+    %2:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %2
     %r:i32 = g.zext %c
     g.return
     > ^exit %0, %r
@@ -171,15 +171,15 @@ func @extended_register {
 }
 func @memory_extension_elsewhere {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [0]
-    %2:i32 = g.iconst [12]
-    %3:i32<i8>, %4:state = g.load %p, %0
-    %5:i32 = g.zext %3
+    %1:i32<i8>, %2:state = g.load %p, %0
+    %3:i32 = g.zext %1
+    %4:i32 = g.iconst [12]
+    %5:i32 = g.iconst [0]
     g.br
-    > ^next %4
+    > ^next %2
   ^next(%6:state):
-    %a:i32 = g.and %5, %2
-    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %a:i32 = g.and %3, %4
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %5
     %r:i32 = g.zext %c
     g.return
     > ^exit %6, %r

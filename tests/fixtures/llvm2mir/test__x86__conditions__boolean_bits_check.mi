@@ -67,11 +67,11 @@ declare i32 @main()
 g = import generic
 func @check {
   ^entry(%0:state, %name:llvm<ptr>, %got:llvm<i32>, %want:llvm<i32>, %x:llvm<i32>, %y:llvm<i32>):
-    %1:llvm<i32> = g.iconst [1]
-    %failures:llvm<ptr> = g.global [@failures]
-    %format:llvm<ptr> = g.global [@format]
-    %printf:llvm<ptr> = g.global [@printf]
     %ok:llvm<i1> = g.icmp [pred=$g.eq] %got, %want
+    %printf:llvm<ptr> = g.global [@printf]
+    %format:llvm<ptr> = g.global [@format]
+    %failures:llvm<ptr> = g.global [@failures]
+    %1:llvm<i32> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %ok
     > ^done %0
     > ^failed %0
@@ -89,135 +89,109 @@ func @check {
 }
 func @main {
   ^entry(%0:state):
-    %failures:llvm<ptr> = g.global [@failures]
-    %1:llvm<i32> = g.iconst [2048]
-    %name.logical_and_branch:llvm<ptr> = g.global [@name.logical_and_branch]
-    %logical_and_branch:llvm<ptr> = g.global [@logical_and_branch]
-    %name.logical_or_branch:llvm<ptr> = g.global [@name.logical_or_branch]
-    %logical_or_branch:llvm<ptr> = g.global [@logical_or_branch]
-    %name.to_double:llvm<ptr> = g.global [@name.to_double]
-    %to_double:llvm<ptr> = g.global [@to_double]
-    %name.sign_of_extension:llvm<ptr> = g.global [@name.sign_of_extension]
-    %sign_of_extension:llvm<ptr> = g.global [@sign_of_extension]
-    %name.byte_mask_test:llvm<ptr> = g.global [@name.byte_mask_test]
-    %byte_mask_test:llvm<ptr> = g.global [@byte_mask_test]
-    %name.and_select:llvm<ptr> = g.global [@name.and_select]
-    %and_select:llvm<ptr> = g.global [@and_select]
-    %name.and_next_block:llvm<ptr> = g.global [@name.and_next_block]
-    %and_next_block:llvm<ptr> = g.global [@and_next_block]
-    %name.not_and_branch:llvm<ptr> = g.global [@name.not_and_branch]
-    %not_and_branch:llvm<ptr> = g.global [@not_and_branch]
-    %name.logical_and_arm:llvm<ptr> = g.global [@name.logical_and_arm]
-    %logical_and_arm:llvm<ptr> = g.global [@logical_and_arm]
-    %name.logical_or_arm:llvm<ptr> = g.global [@name.logical_or_arm]
-    %logical_or_arm:llvm<ptr> = g.global [@logical_or_arm]
-    %name.and_branch:llvm<ptr> = g.global [@name.and_branch]
-    %and_branch:llvm<ptr> = g.global [@and_branch]
-    %name.or_branch:llvm<ptr> = g.global [@name.or_branch]
-    %or_branch:llvm<ptr> = g.global [@or_branch]
-    %name.byte_extension:llvm<ptr> = g.global [@name.byte_extension]
-    %byte_extension:llvm<ptr> = g.global [@byte_extension]
-    %name.masked_extension:llvm<ptr> = g.global [@name.masked_extension]
-    %masked_extension:llvm<ptr> = g.global [@masked_extension]
-    %name.compare_lane:llvm<ptr> = g.global [@name.compare_lane]
-    %compare_lane:llvm<ptr> = g.global [@compare_lane]
-    %name.mask_insert:llvm<ptr> = g.global [@name.mask_insert]
-    %mask_insert:llvm<ptr> = g.global [@mask_insert]
-    %name.mask_lane:llvm<ptr> = g.global [@name.mask_lane]
-    %mask_lane:llvm<ptr> = g.global [@mask_lane]
-    %name.high_byte_load:llvm<ptr> = g.global [@name.high_byte_load]
-    %high_byte_load:llvm<ptr> = g.global [@high_byte_load]
-    %name.high_byte:llvm<ptr> = g.global [@name.high_byte]
-    %high_byte:llvm<ptr> = g.global [@high_byte]
-    %name.call_result:llvm<ptr> = g.global [@name.call_result]
-    %call_result:llvm<ptr> = g.global [@call_result]
-    %name.argument:llvm<ptr> = g.global [@name.argument]
-    %argument:llvm<ptr> = g.global [@argument]
-    %name.zeroext_argument:llvm<ptr> = g.global [@name.zeroext_argument]
-    %zeroext_argument:llvm<ptr> = g.global [@zeroext_argument]
-    %name.load_stored:llvm<ptr> = g.global [@name.load_stored]
-    %load_stored:llvm<ptr> = g.global [@load_stored]
-    %name.store_trunc:llvm<ptr> = g.global [@name.store_trunc]
-    %store_trunc:llvm<ptr> = g.global [@store_trunc]
-    %name.select_trunc:llvm<ptr> = g.global [@name.select_trunc]
-    %select_trunc:llvm<ptr> = g.global [@select_trunc]
-    %name.branch_trunc:llvm<ptr> = g.global [@name.branch_trunc]
-    %branch_trunc:llvm<ptr> = g.global [@branch_trunc]
-    %name.sext_trunc:llvm<ptr> = g.global [@name.sext_trunc]
-    %sext_trunc:llvm<ptr> = g.global [@sext_trunc]
-    %name.zext_trunc:llvm<ptr> = g.global [@name.zext_trunc]
-    %check:llvm<ptr> = g.global [@check]
-    %zext_trunc:llvm<ptr> = g.global [@zext_trunc]
-    %2:llvm<i32> = g.iconst [-9]
-    %3:llvm<i32> = g.iconst [22]
-    %4:llvm<i32> = g.iconst [9]
-    %5:llvm<i32> = g.iconst [0]
-    %6:llvm<i32> = g.iconst [1]
-    %7:llvm<i32> = g.iconst [2]
-    %8:llvm<i32> = g.iconst [7]
-    %9:llvm<i32> = g.iconst [10]
+    %1:llvm<i32> = g.iconst [0]
     %high.0:llvm<ptr> = g.global [@high]
-    %10:llvm<i64> = g.iconst [4]
-    %11:llvm<i32> = g.iconst [3]
-    %12:llvm<i32> = g.iconst [8]
-    %13:llvm<i32> = g.iconst [255]
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %zext_trunc:llvm<ptr> = g.global [@zext_trunc]
+    %5:llvm<i32> = g.iconst [255]
+    %check:llvm<ptr> = g.global [@check]
+    %name.zext_trunc:llvm<ptr> = g.global [@name.zext_trunc]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [10]
+    %8:llvm<i32> = g.iconst [7]
+    %sext_trunc:llvm<ptr> = g.global [@sext_trunc]
+    %name.sext_trunc:llvm<ptr> = g.global [@name.sext_trunc]
+    %branch_trunc:llvm<ptr> = g.global [@branch_trunc]
+    %name.branch_trunc:llvm<ptr> = g.global [@name.branch_trunc]
+    %9:llvm<i32> = g.iconst [9]
+    %select_trunc:llvm<ptr> = g.global [@select_trunc]
+    %name.select_trunc:llvm<ptr> = g.global [@name.select_trunc]
+    %10:llvm<i32> = g.iconst [22]
+    %store_trunc:llvm<ptr> = g.global [@store_trunc]
+    %name.store_trunc:llvm<ptr> = g.global [@name.store_trunc]
+    %load_stored:llvm<ptr> = g.global [@load_stored]
+    %name.load_stored:llvm<ptr> = g.global [@name.load_stored]
+    %zeroext_argument:llvm<ptr> = g.global [@zeroext_argument]
+    %name.zeroext_argument:llvm<ptr> = g.global [@name.zeroext_argument]
+    %argument:llvm<ptr> = g.global [@argument]
+    %name.argument:llvm<ptr> = g.global [@name.argument]
+    %call_result:llvm<ptr> = g.global [@call_result]
+    %name.call_result:llvm<ptr> = g.global [@name.call_result]
+    %high_byte:llvm<ptr> = g.global [@high_byte]
+    %name.high_byte:llvm<ptr> = g.global [@name.high_byte]
+    %high_byte_load:llvm<ptr> = g.global [@high_byte_load]
+    %name.high_byte_load:llvm<ptr> = g.global [@name.high_byte_load]
+    %mask_lane:llvm<ptr> = g.global [@mask_lane]
+    %name.mask_lane:llvm<ptr> = g.global [@name.mask_lane]
+    %mask_insert:llvm<ptr> = g.global [@mask_insert]
+    %name.mask_insert:llvm<ptr> = g.global [@name.mask_insert]
+    %compare_lane:llvm<ptr> = g.global [@compare_lane]
+    %name.compare_lane:llvm<ptr> = g.global [@name.compare_lane]
+    %masked_extension:llvm<ptr> = g.global [@masked_extension]
+    %name.masked_extension:llvm<ptr> = g.global [@name.masked_extension]
+    %byte_extension:llvm<ptr> = g.global [@byte_extension]
+    %name.byte_extension:llvm<ptr> = g.global [@name.byte_extension]
+    %or_branch:llvm<ptr> = g.global [@or_branch]
+    %name.or_branch:llvm<ptr> = g.global [@name.or_branch]
+    %11:llvm<i32> = g.iconst [2]
+    %and_branch:llvm<ptr> = g.global [@and_branch]
+    %name.and_branch:llvm<ptr> = g.global [@name.and_branch]
+    %logical_or_arm:llvm<ptr> = g.global [@logical_or_arm]
+    %name.logical_or_arm:llvm<ptr> = g.global [@name.logical_or_arm]
+    %logical_and_arm:llvm<ptr> = g.global [@logical_and_arm]
+    %name.logical_and_arm:llvm<ptr> = g.global [@name.logical_and_arm]
+    %not_and_branch:llvm<ptr> = g.global [@not_and_branch]
+    %name.not_and_branch:llvm<ptr> = g.global [@name.not_and_branch]
+    %and_next_block:llvm<ptr> = g.global [@and_next_block]
+    %name.and_next_block:llvm<ptr> = g.global [@name.and_next_block]
+    %and_select:llvm<ptr> = g.global [@and_select]
+    %name.and_select:llvm<ptr> = g.global [@name.and_select]
+    %12:llvm<i32> = g.iconst [-9]
+    %byte_mask_test:llvm<ptr> = g.global [@byte_mask_test]
+    %name.byte_mask_test:llvm<ptr> = g.global [@name.byte_mask_test]
+    %sign_of_extension:llvm<ptr> = g.global [@sign_of_extension]
+    %name.sign_of_extension:llvm<ptr> = g.global [@name.sign_of_extension]
+    %to_double:llvm<ptr> = g.global [@to_double]
+    %name.to_double:llvm<ptr> = g.global [@name.to_double]
+    %logical_or_branch:llvm<ptr> = g.global [@logical_or_branch]
+    %name.logical_or_branch:llvm<ptr> = g.global [@name.logical_or_branch]
+    %logical_and_branch:llvm<ptr> = g.global [@logical_and_branch]
+    %name.logical_and_branch:llvm<ptr> = g.global [@name.logical_and_branch]
+    %13:llvm<i32> = g.iconst [2048]
+    %failures:llvm<ptr> = g.global [@failures]
     g.br
-    > ^loop %0, %5
+    > ^loop %0, %1
   ^loop(%14:state, %i:llvm<i32>):
-    %byte:llvm<i32> = g.and %i, %13
-    %pattern:llvm<i32> = g.lshr %i, %12
-    %slot:llvm<i32> = g.and %pattern, %11
+    %pattern:llvm<i32> = g.lshr %i, %2
+    %slot:llvm<i32> = g.and %pattern, %3
     %index:llvm<i64> = g.zext %slot
-    %gep.prep.0:llvm<i64> = g.mul %index, %10
+    %gep.prep.0:llvm<i64> = g.mul %index, %4
     %high.address:llvm<ptr> = g.ptr_add %high.0, %gep.prep.0
     %high:llvm<i32>, %15:state = g.load %high.address, %14
+    %byte:llvm<i32> = g.and %i, %5
     %x:llvm<i32> = g.or %high, %byte
-    %y.true:llvm<i32> = g.lshr %i, %9
-    %y:llvm<i32> = g.mul %y.true, %8
-    %k:llvm<i32> = g.lshr %y, %7
-    %lo:llvm<i32> = g.and %x, %6
-    %neg:llvm<i32> = g.sub %5, %lo
-    %lo.1:llvm<i32> = g.shl %lo, %6
-    %lo.3:llvm<i32> = g.shl %lo, %11
-    %branch.lo:llvm<i32> = g.sub %4, %lo.1
-    %branch.not.lo:llvm<i32> = g.add %8, %lo.1
-    %x.1:llvm<i32> = g.lshr %x, %6
-    %b1:llvm<i32> = g.and %x.1, %6
-    %x.3:llvm<i32> = g.lshr %x, %11
-    %b3:llvm<i32> = g.and %x.3, %6
-    %x.7:llvm<i32> = g.lshr %x, %8
-    %b7:llvm<i32> = g.and %x.7, %6
-    %x.8:llvm<i32> = g.lshr %x, %12
-    %b8:llvm<i32> = g.and %x.8, %6
-    %b1.1:llvm<i32> = g.shl %b1, %6
-    %branch.b1:llvm<i32> = g.sub %4, %b1.1
-    %b8.1:llvm<i32> = g.shl %b8, %6
-    %branch.b8:llvm<i32> = g.sub %4, %b8.1
-    %lo.set:llvm<i1> = g.icmp [pred=$g.ne] %lo, %5
-    %select.lo:llvm<i32> = g.select %lo.set, %y, %3
-    %or:llvm<i32> = g.or %lo, %k
-    %or.1:llvm<i32> = g.shl %or, %6
-    %branch.or:llvm<i32> = g.sub %4, %or.1
-    %and:llvm<i32> = g.and %lo, %k
-    %and.1:llvm<i32> = g.shl %and, %6
-    %branch.and:llvm<i32> = g.sub %4, %and.1
-    %and.set:llvm<i1> = g.icmp [pred=$g.ne] %and, %5
-    %select.and:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %and.set, %y, %2
-    %not.lo:llvm<i32> = g.xor %lo, %6
-    %not.and:llvm<i32> = g.and %not.lo, %k
-    %not.and.1:llvm<i32> = g.shl %not.and, %6
-    %branch.not.and:llvm<i32> = g.sub %4, %not.and.1
     %r0:llvm<i32>, %16:state = g.call [function_type=llvm<"i32 (i32)">] %zext_trunc, %x, %15
+    %lo:llvm<i32> = g.and %x, %6
+    %y.true:llvm<i32> = g.lshr %i, %7
+    %y:llvm<i32> = g.mul %y.true, %8
     %17:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zext_trunc, %r0, %lo, %x, %y, %16
     %r1:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (i32)">] %sext_trunc, %x, %17
+    %neg:llvm<i32> = g.sub %1, %lo
     %19:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sext_trunc, %r1, %neg, %x, %y, %18
     %r2:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (i32)">] %branch_trunc, %x, %19
+    %lo.1:llvm<i32> = g.shl %lo, %6
+    %branch.lo:llvm<i32> = g.sub %9, %lo.1
     %21:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.branch_trunc, %r2, %branch.lo, %x, %y, %20
     %r3:llvm<i32>, %22:state = g.call [function_type=llvm<"i32 (i32, i32)">] %select_trunc, %x, %y, %21
+    %lo.set:llvm<i1> = g.icmp [pred=$g.ne] %lo, %1
+    %select.lo:llvm<i32> = g.select %lo.set, %y, %10
     %23:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.select_trunc, %r3, %select.lo, %x, %y, %22
     %r4:llvm<i32>, %24:state = g.call [function_type=llvm<"i32 (i32)">] %store_trunc, %x, %23
     %25:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.store_trunc, %r4, %lo, %x, %y, %24
     %r5:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (i32)">] %load_stored, %x, %25
+    %branch.not.lo:llvm<i32> = g.add %8, %lo.1
     %27:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.load_stored, %r5, %branch.not.lo, %x, %y, %26
     %r6:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (i32)">] %zeroext_argument, %x, %27
     %29:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zeroext_argument, %r6, %lo, %x, %y, %28
@@ -226,34 +200,60 @@ func @main {
     %r8:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (i32)">] %call_result, %x, %31
     %33:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.call_result, %r8, %lo, %x, %y, %32
     %r9:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte, %x, %33
+    %x.8:llvm<i32> = g.lshr %x, %2
+    %b8:llvm<i32> = g.and %x.8, %6
+    %b8.1:llvm<i32> = g.shl %b8, %6
+    %branch.b8:llvm<i32> = g.sub %9, %b8.1
     %35:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte, %r9, %branch.b8, %x, %y, %34
     %r10:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte_load, %x, %35
     %37:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte_load, %r10, %b8, %x, %y, %36
     %r11:llvm<i32>, %38:state = g.call [function_type=llvm<"i32 (i32)">] %mask_lane, %x, %37
+    %x.3:llvm<i32> = g.lshr %x, %3
+    %b3:llvm<i32> = g.and %x.3, %6
     %39:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_lane, %r11, %b3, %x, %y, %38
     %r12:llvm<i32>, %40:state = g.call [function_type=llvm<"i32 (i32)">] %mask_insert, %x, %39
+    %lo.3:llvm<i32> = g.shl %lo, %3
     %41:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_insert, %r12, %lo.3, %x, %y, %40
     %r13:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i32)">] %compare_lane, %x, %41
+    %x.1:llvm<i32> = g.lshr %x, %6
+    %b1:llvm<i32> = g.and %x.1, %6
+    %b1.1:llvm<i32> = g.shl %b1, %6
+    %branch.b1:llvm<i32> = g.sub %9, %b1.1
     %43:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.compare_lane, %r13, %branch.b1, %x, %y, %42
     %r14:llvm<i32>, %44:state = g.call [function_type=llvm<"i32 (i32)">] %masked_extension, %x, %43
-    %45:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.masked_extension, %r14, %5, %x, %y, %44
+    %45:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.masked_extension, %r14, %1, %x, %y, %44
     %r15:llvm<i32>, %46:state = g.call [function_type=llvm<"i32 (i32)">] %byte_extension, %x, %45
     %47:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_extension, %r15, %lo, %x, %y, %46
     %r16:llvm<i32>, %48:state = g.call [function_type=llvm<"i32 (i32, i32)">] %or_branch, %x, %y, %47
+    %k:llvm<i32> = g.lshr %y, %11
+    %or:llvm<i32> = g.or %lo, %k
+    %or.1:llvm<i32> = g.shl %or, %6
+    %branch.or:llvm<i32> = g.sub %9, %or.1
     %49:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.or_branch, %r16, %branch.or, %x, %y, %48
     %r17:llvm<i32>, %50:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_branch, %x, %y, %49
+    %and:llvm<i32> = g.and %lo, %k
+    %and.1:llvm<i32> = g.shl %and, %6
+    %branch.and:llvm<i32> = g.sub %9, %and.1
     %51:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_branch, %r17, %branch.and, %x, %y, %50
     %r18:llvm<i32>, %52:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_or_arm, %x, %y, %51
     %53:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_or_arm, %r18, %or, %x, %y, %52
     %r19:llvm<i32>, %54:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_arm, %x, %y, %53
     %55:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_arm, %r19, %branch.and, %x, %y, %54
     %r20:llvm<i32>, %56:state = g.call [function_type=llvm<"i32 (i32, i32)">] %not_and_branch, %x, %y, %55
+    %not.lo:llvm<i32> = g.xor %lo, %6
+    %not.and:llvm<i32> = g.and %not.lo, %k
+    %not.and.1:llvm<i32> = g.shl %not.and, %6
+    %branch.not.and:llvm<i32> = g.sub %9, %not.and.1
     %57:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.not_and_branch, %r20, %branch.not.and, %x, %y, %56
     %r21:llvm<i32>, %58:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_next_block, %x, %y, %57
     %59:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_next_block, %r21, %branch.and, %x, %y, %58
     %r22:llvm<i32>, %60:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_select, %x, %y, %59
+    %and.set:llvm<i1> = g.icmp [pred=$g.ne] %and, %1
+    %select.and:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %and.set, %y, %12
     %61:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_select, %r22, %select.and, %x, %y, %60
     %r23:llvm<i32>, %62:state = g.call [function_type=llvm<"i32 (i32)">] %byte_mask_test, %x, %61
+    %x.7:llvm<i32> = g.lshr %x, %8
+    %b7:llvm<i32> = g.and %x.7, %6
     %63:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_mask_test, %r23, %b7, %x, %y, %62
     %r24:llvm<i32>, %64:state = g.call [function_type=llvm<"i32 (i32)">] %sign_of_extension, %x, %63
     %65:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sign_of_extension, %r24, %lo, %x, %y, %64
@@ -264,14 +264,14 @@ func @main {
     %r27:llvm<i32>, %70:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_branch, %x, %y, %69
     %71:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_branch, %r27, %branch.and, %x, %y, %70
     %i.next:llvm<i32> = g.add %i, %6
-    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %1
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %13
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
     > ^loop %71, %i.next
     > ^done %71
   ^done(%72:state):
     %result:llvm<i32>, %73:state = g.load %failures, %72
-    %many:llvm<i1> = g.icmp [pred=$g.ugt] %result, %13
-    %status:llvm<i32> = g.select %many, %13, %result
+    %many:llvm<i1> = g.icmp [pred=$g.ugt] %result, %5
+    %status:llvm<i32> = g.select %many, %5, %result
     g.return
     > ^exit %73, %status
   ^exit(%74:state, %75:llvm<i32>):
