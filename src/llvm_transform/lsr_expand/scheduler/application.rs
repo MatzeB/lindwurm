@@ -66,6 +66,10 @@ struct SelectedGroup {
 /// expression; preparation checks representation, legality and native slots.
 /// Capture ExpansionInputs from that same analysis after preparing this plan.
 /// Source operands/CFG must remain unchanged before application.
+///
+/// Python computes the same per fixup while it rewrites (`_rewrite`, `_expand_fixup`,
+/// `_compared_invariant`); it is prepared ahead here because the analysis cannot be asked
+/// once the expander holds the module (see `strength_reduction`).
 pub struct ApplicationPlan {
     function: FunctionId,
     header: BlockId,

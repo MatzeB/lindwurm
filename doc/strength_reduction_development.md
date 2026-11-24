@@ -4,6 +4,25 @@ Use this page for the current work queue and iteration procedure. Historical
 results belong in [log.md](log.md); individual comparison findings belong in
 [strength_reduction_differences.md](strength_reduction_differences.md).
 
+## State on 2026-11-24
+
+Strength reduction is a port of Python's `llvm_transform/strength_reduction.py` that follows
+it step by step (`src/llvm_transform/strength_reduction.rs`: `prepare`, `Instance::plan`,
+`Instance::implement`). Against the pinned Python (eeb7f74b):
+
+- The IR after `x86.strength_reduction.x86_strength_reduce` equals Python's on all 400 corpus
+  files of seeds 2026-2033 and on 664 of the 668 test inputs. The four that differ do so in
+  the print or in GEP lowering: `uselistorder` directives, an empty phi, a
+  `getelementptr ..., 0` constant Python keeps.
+- `LLPARSE_LSR_DEBUG=1 cg_test` prints the plan of each loop in the format of
+  `scripts/lsr_debug_python.py`; the two differ on two corpus files, in the order of a sum's
+  terms (one of them varies from run to run in Python itself, see `TODO_PYTHON.md`).
+
+Where the Rust code is built differently from Python's is listed in the module documentation
+of `src/llvm_transform/strength_reduction.rs`. The sections below and the
+[case ledger](strength_reduction_cases.json) describe the earlier, independent implementation
+and its comparison against Python at an older revision; they are kept for their history.
+
 ## Completion criteria
 
 | Area | State | Remaining work |

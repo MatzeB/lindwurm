@@ -1,4 +1,5 @@
 {
+  "note": "Dated record, kept for its history: the reviews of the comparison against Python at python_revision, before the port followed Python step by step. The source_sha256 entries name files as they were then (src/llvm_passes/, since renamed src/llvm_transform/; linked_pipeline.rs and linked_congruent_ivs/modular.rs no longer exist) and no hash matches a current file. No script regenerates this file. Current state: doc/strength_reduction_development.md.",
   "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
   "comparison_artifacts": "/private/tmp/llparse-lsr-guarded-counter-bench-01",
   "baseline_rust_revision": "549b8446",
@@ -23247,9 +23248,9 @@
     "open_cases_checked": 77,
     "new_full_matches": [],
     "source_sha256": {
-      "src/llvm_transform/linked_congruent_ivs.rs": "306d3c020d14ef26267923676bbc713384dd42682b237d06606d4889ae533119",
-      "src/llvm_transform/linked_pipeline.rs": "ba1cd76741cd50d0a17373148194f5adeba098edd7f5ae1c7fa0f247c2112861",
-      "src/llvm_transform/lsr_expand/reuse.rs": "50f9bd831b721ae509bdd2e1b7d7ba709c9d74890507fb76063974145b3a7e33",
+      "src/llvm_passes/linked_congruent_ivs.rs": "306d3c020d14ef26267923676bbc713384dd42682b237d06606d4889ae533119",
+      "src/llvm_passes/linked_pipeline.rs": "ba1cd76741cd50d0a17373148194f5adeba098edd7f5ae1c7fa0f247c2112861",
+      "src/llvm_passes/lsr_expand/reuse.rs": "50f9bd831b721ae509bdd2e1b7d7ba709c9d74890507fb76063974145b3a7e33",
       "examples/lsr_promise_provenance.rs": "459753740e41b59285c8d69f1845c53cded760e4ccfe1bf8f3973e5528432ac1",
       "tests/llvm_congruent_ivs.rs": "df0ed29922b2b8bae871bd01faaf828c152859cfb53578da375f56b456070ea3",
       "tests/llvm_lsr_application.rs": "807f382d77297340147ec8ca1b579fd666e0fc4689aa38387046f785453d5692"
@@ -23324,9 +23325,9 @@
     "cholesky_controls": 4,
     "unchanged_dependency_promise_cases": 14,
     "source_sha256": {
-      "src/llvm_transform/linked_congruent_ivs.rs": "8dc4d52d8f03de1a309812458b16ceb5b6865e5a8a886058e5d12543e1c326eb",
-      "src/llvm_transform/linked_congruent_ivs/modular.rs": "da06a31f38aed38bd698edeb0945848d5e388c4d343b0ca4865f8ba9b8bb6422",
-      "src/llvm_transform/lsr_expand.rs": "2852a52646580cd997179abb34920d57d32e7430e76712a3463202ade241631d",
+      "src/llvm_passes/linked_congruent_ivs.rs": "8dc4d52d8f03de1a309812458b16ceb5b6865e5a8a886058e5d12543e1c326eb",
+      "src/llvm_passes/linked_congruent_ivs/modular.rs": "da06a31f38aed38bd698edeb0945848d5e388c4d343b0ca4865f8ba9b8bb6422",
+      "src/llvm_passes/lsr_expand.rs": "2852a52646580cd997179abb34920d57d32e7430e76712a3463202ade241631d",
       "tests/llvm_congruent_ivs.rs": "d2ab1ff205d40497f5732fffa299cfc1120720da693f4c74d25ab55c0018fb23",
       "tests/fixtures/lsr_low_observed_counter.ll": "c9ed27dcee4f74b52fe08028d15c59e6c8671ba107e2c88b799cf5c9cec7a1a3"
     },
@@ -23544,7 +23545,7 @@
     ],
     "remaining_open": 76,
     "source_sha256": {
-      "src/llvm_transform/lsr_expand.rs": "2a9e8401272c8a5bee49fef524d64b4cda4ff023d1405e8f5a4be531be3e9cea",
+      "src/llvm_passes/lsr_expand.rs": "2a9e8401272c8a5bee49fef524d64b4cda4ff023d1405e8f5a4be531be3e9cea",
       "tests/llvm_lsr_emitter.rs": "747e5f83891ba3803cde65b78279b9b72d63752b7528a9790b64ba0804d7dd76",
       "scripts/lsr_cleanup_review.py": "68c5ea1cb9270ad1bf5a9a276d6e867dd06b6337fff17af9244f3d94c2cd7ed3",
       "scripts/review_lsr_pointer_phases.py": "61c68cb4ed6a257b9c59ad42abad03c5a74e8e3668765d1b5c5e301ad7d1e5ae",

@@ -19,6 +19,9 @@ pub(crate) struct ExistingCounter {
 /// Dominating branches also contribute tested invariant source values. Their
 /// reuse is checked at the actual insertion point, after loop hoisting.
 /// Do not mutate the described graph before constructing the expander.
+///
+/// Python's expander asks the live analysis instead; this snapshot exists because the
+/// analysis borrows the module the expander changes (see `strength_reduction`).
 pub struct ExpansionInputs {
     pub(super) data: ExpressionData,
     pub(super) tested: Vec<super::tested::TestedInvariant>,

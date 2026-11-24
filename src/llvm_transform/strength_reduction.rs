@@ -3,9 +3,37 @@
 //! loop LoopSimplify form, LCSSA phis and its analysis, [`Instance::plan`] decides and
 //! [`Instance::implement`] carries the decision out.
 //!
-//! The steps are still those of the staged implementation (`linked_*`); they move into the
-//! instance one by one. A loop for which no formulas are found has a plan here, where Python
-//! has none: `implement` then only cleans up, as Python does for a loop without a plan.
+//! The steps keep the files of the staged implementation they came from (`linked_*`,
+//! `lsr_expand`); the output after the pass is Python's.
+//!
+//! # Where the Rust code is built differently from Python's
+//!
+//! These are adaptations to Rust, not behaviour of their own. A change in Python that touches
+//! one of them is ported with the adaptation in mind.
+//!
+//! - **The analysis is put down while the module changes.** Python's `LoopRecurrences`
+//!   holds references into the IR and lives through plan and rewrite. Here the analysis
+//!   borrows the module, so it is suspended before each change and taken up again
+//!   ([`super::loop_analysis`]); its descriptions and term ranks carry over as Python's do.
+//! - **The rewrite works from a snapshot.** The expander needs the module mutably, so what
+//!   it needs from the analysis is taken right before it runs: `ApplicationPlan` (per fixup:
+//!   where to expand, the compare's existing value, the counter it may reuse) and
+//!   `ExpansionInputs` (the expression table, the existing counters, the tested values).
+//!   Python asks its analysis during the rewrite instead. One consequence is handled
+//!   explicitly: a reused counter's update loses its wrap flags only when the expansion is
+//!   done, and until then counts as the plain instruction it will be (`plain_soon`).
+//! - **Critical edges are split before the fixups are expanded**, all of them, once the
+//!   formulas are chosen. Python splits each when `_rewrite_phi` reaches its entry.
+//! - **Names are given at sync points, not at creation** (`python_names`). Python's `Namer`
+//!   makes a name unique when a value is made; here the new values are named in creation
+//!   order by `name_new_values`, which must run before any of them can be deleted.
+//! - **What is deleted is found, not listed.** Python collects the operands its rewrite
+//!   replaced (`dead`) and deletes from them. `dce::delete_dead` starts from every unused
+//!   instruction except those that were unused before the plan (`Plan::unused`).
+//! - **Unreachable counter uses are poisoned at the start of the plan**
+//!   (`plan_lsr_solution`); Python does it first thing in `implement()`.
+//! - **A loop for which no formulas are found has a plan here**, where Python has none:
+//!   `implement` then only cleans up, as Python does for a loop without a plan.
 use std::collections::HashSet;
 
 use super::{

@@ -2,6 +2,11 @@
 //! way Python's `Namer` does: `base`, then `base1`, `base2`, ... in creation order.
 //!
 //! The passes give the names of the sites that make the values; several may repeat one.
+//!
+//! Python's `Namer` is called where a value is made. Here the passes make their values with
+//! the base names and `name_new_values` makes them unique afterwards, in creation order: the
+//! same names as long as it runs before a pass deletes any of the new values (see the list
+//! of adaptations in `strength_reduction`).
 use crate::llvm_ir::{FunctionId, IrError, Module, ValueId, ValueName};
 use std::collections::{HashMap, HashSet};
 
