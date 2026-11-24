@@ -888,7 +888,7 @@ pub fn join_model_edge(
 }
 
 /// Whether a call or a loop is reachable from the start of `block`: in it or in a block after
-/// it. Tail calls count.
+/// it. Tail calls count; unreachable blocks, which the loop forest leaves out, do not.
 fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
     let flow = ctx.flow.as_ref().expect("flow");
     let mut cache = ctx.reaching_calls.borrow_mut();
@@ -900,14 +900,17 @@ fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> 
             .iter()
             .copied()
             .filter(|&candidate| {
-                flow.loops.loops[flow.loops.node_to_loop[&candidate].0].depth > 0
-                    || cx.block(candidate).operations().iter().any(|&operation| {
-                        crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
-                            opcode
-                                .info()
-                                .has_trait(crate::x86::instructions::traits::IS_CALL)
+                // The loop forest holds only the reachable blocks.
+                flow.loops.node_to_loop.get(&candidate).is_some_and(|l| {
+                    flow.loops.loops[l.0].depth > 0
+                        || cx.block(candidate).operations().iter().any(|&operation| {
+                            crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
+                                opcode
+                                    .info()
+                                    .has_trait(crate::x86::instructions::traits::IS_CALL)
+                            })
                         })
-                    })
+                })
             })
             .collect();
         let mut work: Vec<BlockId> = reaching.iter().copied().collect();
