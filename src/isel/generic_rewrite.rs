@@ -2044,7 +2044,9 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     {
         return false;
     }
-    let demanded = super::demanded_bits::demanded_low_bits(cx.context, loaded, 1);
+    let mut flagged = Vec::new();
+    let demanded =
+        super::demanded_bits::demanded_low_bits_through(cx.context, loaded, 1, Some(&mut flagged));
     let Some(bits) = [8, 16, 32]
         .into_iter()
         .find(|&n| demanded <= n && n < width)
@@ -2057,17 +2059,7 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     // Restoring the original type with zext changes the high bits; a signed truncation of an
     // originally negative, representable value must not become poison. Dropping the truncation's
     // wrap promises is a valid refinement.
-    for &user in &user_ops {
-        if cx.context.opcode(user) == GenericOp::Trunc.id() {
-            if let Some(props) = cx
-                .context
-                .properties_mut::<crate::mir::OperationProperties>(user)
-                && let GenericProps::Cast(cast) = &mut props.generic
-            {
-                cast.flags = crate::mir::generic::Flags(cast.flags.0 & !(FLAG_NSW | FLAG_NUW));
-            }
-        }
-    }
+    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
     let operands = cx.context.operation(operation).operands().to_vec();
     let address = matchers::operand_value(cx.context, operands[0]);
     let state = matchers::operand_value(cx.context, operands[1]);
@@ -2875,10 +2867,12 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         number = matchers::int_constant(cx.context, amount).cloned();
     }
     let Some(number) = number else { return false };
-    let demanded = super::demanded_bits::demanded_low_bits(
+    let mut flagged = Vec::new();
+    let demanded = super::demanded_bits::demanded_low_bits_through(
         cx.context,
         cx.result(operation),
         super::demanded_bits::DEMAND_DEPTH,
+        Some(&mut flagged),
     );
     if demanded == 0 || demanded >= bits {
         return false;
@@ -2888,19 +2882,182 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     {
         return false;
     }
+    // The poison flags of the users the demand passes through go: the product changes above the
+    // bits they pass on.
+    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
     let ty = LlvmType::Integer(bits);
-    let factor = constant(cx, operation, &ty, narrow);
+    let product = if narrow == BigInt::from(1) {
+        value
+    } else if narrow == BigInt::from(0) {
+        constant(cx, operation, &ty, 0)
+    } else {
+        let factor = constant(cx, operation, &ty, narrow);
+        emit(
+            cx,
+            operation,
+            GenericOp::Mul,
+            &[value, factor],
+            &ty,
+            0,
+            None,
+        )
+    };
+    replace(cx, operation, product);
+    true
+}
+
+/// A remainder by a constant `c` read only in its low n bits, where c's n-bit signed value is
+/// smaller, is `x - (x / c) * c`: the multiplication then narrows as above, and `x % 255` read as
+/// a byte is `x + x / 255`, as LLVM's DAG expands the remainder and shrinks the factor. The
+/// poison flags of the users the demand passes through go, `trunc nuw` of the remainder among
+/// them, here rather than in instruction selection. A multiple of 2**n leaves the dividend
+/// itself. The dividend is read twice, so it is frozen unless known defined, by a freeze already
+/// there if there is one. The quotient keeps the full width and the original divisor; only the
+/// multiplication and subtraction narrow. Otherwise the remainder stays as it is.
+fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    use num_traits::Signed;
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
+    if bits > 64 {
+        return false;
+    }
+    let ty = LlvmType::Integer(bits);
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut value, amount) = (inputs[0], inputs[1]);
+    let Some(number) = matchers::int_constant(cx.context, amount).cloned() else {
+        return false;
+    };
+    let signed = cx.context.opcode(operation) == GenericOp::Srem.id();
+    let divisor = if signed {
+        signed_low_bits(&number, bits)
+    } else {
+        &number & ((BigInt::from(1) << bits) - 1)
+    };
+    if divisor.abs() <= BigInt::from(1) {
+        return false;
+    }
+    let mut flagged = Vec::new();
+    let demanded = super::demanded_bits::demanded_low_bits_through(
+        cx.context,
+        cx.result(operation),
+        super::demanded_bits::DEMAND_DEPTH,
+        Some(&mut flagged),
+    );
+    if demanded == 0 || demanded >= bits {
+        return false;
+    }
+    let low = signed_low_bits(&divisor, demanded);
+    if low.abs() >= divisor.abs() {
+        return false;
+    }
+    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
+    if low == BigInt::from(0) {
+        // A multiple of 2**n: the remainder agrees with the dividend in the low n bits, and no
+        // division is needed.
+        replace(cx, operation, value);
+        return true;
+    }
+    let division = if signed {
+        GenericOp::Sdiv
+    } else {
+        GenericOp::Udiv
+    };
+    let states: Vec<ValueId> = cx
+        .context
+        .operation(operation)
+        .operands()
+        .iter()
+        .filter_map(|&operand| cx.context.operand(operand).value)
+        .filter(|&state| cx.context.value(state).ty == Type::State)
+        .collect();
+    let block = cx.context.operation(operation).block;
+    let position = |cx: &RewriteContext<'_, GenericExtra>, wanted: OperationId| {
+        cx.context
+            .block(block.expect("a placed operation"))
+            .operations()
+            .iter()
+            .position(|&candidate| candidate == wanted)
+    };
+    // The users of `value` of opcode `name` in the remainder's block, before it.
+    let earlier_users = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp| {
+        let here = position(cx, operation);
+        cx.context
+            .value(value)
+            .uses()
+            .iter()
+            .filter_map(|&use_| match cx.context.operand(use_).owner {
+                crate::ir::OperandOwner::Operation(user) => Some((use_, user)),
+                _ => None,
+            })
+            .filter(|&(_, user)| {
+                cx.context.opcode(user) == name.id()
+                    && cx.context.operation(user).block == block
+                    && position(cx, user) < here
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut quotient = None;
+    if known_defined(cx, value) {
+        // An existing quotient of the same division serves, unless `exact`: that one may be
+        // poison where the remainder is defined.
+        quotient = earlier_users(cx, value, division)
+            .into_iter()
+            .find(|&(use_, user)| {
+                cx.context.operation(user).operands()[0] == use_
+                    && matches!(
+                        matchers::generic(cx.context, user),
+                        GenericProps::BinOp(record) if record.flags.0 == 0
+                    )
+                    && matchers::int_constant(
+                        cx.context,
+                        matchers::data_inputs(cx.context, user)[1],
+                    ) == Some(&number)
+            })
+            .map(|(_, user)| cx.result(user));
+    } else {
+        // The division and the subtraction read `value` both: an undef one could be two values,
+        // so they read one freeze of it, an existing one where there is.
+        value = match earlier_users(cx, value, GenericOp::Freeze).first() {
+            Some(&(_, user)) => cx.result(user),
+            None => emit(cx, operation, GenericOp::Freeze, &[value], &ty, 0, None),
+        };
+    }
+    let quotient = match quotient {
+        Some(quotient) => quotient,
+        None => {
+            let mut operands = vec![value, amount];
+            operands.extend(states);
+            emit(cx, operation, division, &operands, &ty, 0, None)
+        }
+    };
     let product = emit(
         cx,
         operation,
         GenericOp::Mul,
-        &[value, factor],
+        &[quotient, amount],
         &ty,
         0,
         None,
     );
-    replace(cx, operation, product);
+    let difference = emit(
+        cx,
+        operation,
+        GenericOp::Sub,
+        &[value, product],
+        &ty,
+        0,
+        None,
+    );
+    replace(cx, operation, difference);
     true
+}
+
+/// Python's `R_NARROW_DEMANDED_REMAINDER` (combinespec: combine.rem.demanded-low-bits; backend,
+/// target-dependent). A target opts in by registering it, as x86 does.
+pub fn rule_narrow_demanded_remainder() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_demanded_remainder(cx, op))
+        .on_operations(&[GenericOp::Urem, GenericOp::Srem])
 }
 
 pub fn rule_narrow_demanded_multiply() -> RewriteRule<GenericExtra> {

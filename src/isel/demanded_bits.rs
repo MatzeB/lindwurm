@@ -3,14 +3,24 @@
 //! [`demanded_low_bits`] follows a value's users through arithmetic and logic whose low result
 //! bits depend on the low operand bits alone, up to a mask, a truncation or a constant shift that
 //! bounds the input bits; a narrow form of LLVM's SimplifyDemandedBits.
+//!
+//! A user with poison flags (`trunc nuw`, `add nsw`, `lshr exact`, `or disjoint`) can observe the
+//! bits above: by default it reads them all. A rewrite that passes a `flagged` list walks through
+//! such users as through unflagged ones and receives them in the list; if it then changes the
+//! value, it has to clear their flags with [`drop_poison_flags`], as LLVM's SimplifyDemandedBits
+//! drops the poison-generating flags of the instructions it simplifies through.
 use super::rewrite::matchers;
-use crate::ir::{OperandOwner, ValueId};
+use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::generic::GenericProps;
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 
 /// How far [`demanded_low_bits`] follows a value's users.
 pub const DEMAND_DEPTH: u32 = 4;
+
+/// The integer flags that make a result poison where they do not hold: nsw, nuw, exact and
+/// disjoint.
+pub const POISON_FLAGS: u32 = 1 | 2 | 4 | 8;
 
 /// Logical integer width, or the legalized carrier width.
 fn value_bits(context: &Context, value: ValueId) -> u32 {
@@ -34,6 +44,19 @@ fn constant(context: &Context, value: ValueId) -> Option<BigInt> {
 /// How many low bits of integer `value` its users can tell apart, at most its width. Any user
 /// but those of the module description reads all.
 pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
+    demanded_low_bits_through(context, value, depth, None)
+}
+
+/// [`demanded_low_bits`] that, with `flagged`, counts users with poison flags by their operation
+/// alone and appends them to the list, which a rewrite that changes the bits above the result
+/// has to pass to [`drop_poison_flags`]. Its contents mean nothing when the result is the full
+/// width. Without `flagged`, such a user reads all bits.
+pub fn demanded_low_bits_through(
+    context: &Context,
+    value: ValueId,
+    depth: u32,
+    mut flagged: Option<&mut Vec<OperationId>>,
+) -> u32 {
     let width = value_bits(context, value);
     let mut demanded = 0;
     for &use_ in context.value(value).uses() {
@@ -50,12 +73,15 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
         // sub nuw observes unsigned underflow.
         if matches!(
             matchers::generic(context, user),
-            GenericProps::BinOp(record) if record.flags.0 != 0
+            GenericProps::BinOp(record) if record.flags.0 & POISON_FLAGS != 0
         ) || matches!(
             matchers::generic(context, user),
-            GenericProps::Cast(record) if record.flags.0 != 0
+            GenericProps::Cast(record) if record.flags.0 & POISON_FLAGS != 0
         ) {
-            return width;
+            match flagged.as_deref_mut() {
+                None => return width,
+                Some(flagged) => flagged.push(user),
+            }
         }
         let result = context.operation(user).results().first().copied();
         let read = match name {
@@ -66,7 +92,12 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
             | GenericOp::And
             | GenericOp::Or
             | GenericOp::Xor => {
-                let mut read = demanded_low_bits(context, result.expect("a result"), depth - 1);
+                let mut read = demanded_low_bits_through(
+                    context,
+                    result.expect("a result"),
+                    depth - 1,
+                    flagged.as_deref_mut(),
+                );
                 if name == GenericOp::And {
                     let inputs = matchers::data_inputs(context, user);
                     let other = if inputs[0] == value {
@@ -89,7 +120,12 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
                 else {
                     return width;
                 };
-                let output = demanded_low_bits(context, result.expect("a result"), depth - 1);
+                let output = demanded_low_bits_through(
+                    context,
+                    result.expect("a result"),
+                    depth - 1,
+                    flagged.as_deref_mut(),
+                );
                 if name == GenericOp::Shl {
                     output.saturating_sub(count)
                 } else {
@@ -104,4 +140,20 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
         }
     }
     demanded
+}
+
+/// Clear the poison flags of the users [`demanded_low_bits_through`] walked through: the value
+/// they read changes above the bits they pass on, and `trunc nuw` of `x - q * 255` rewritten to
+/// `x + q` would be poison.
+pub fn drop_poison_flags(context: &mut Context, users: &[OperationId]) {
+    for &user in users {
+        let properties = context
+            .properties_mut::<crate::mir::OperationProperties>(user)
+            .expect("MIR properties");
+        match &mut properties.generic {
+            GenericProps::BinOp(record) => record.flags.0 &= !POISON_FLAGS,
+            GenericProps::Cast(record) => record.flags.0 &= !POISON_FLAGS,
+            _ => unreachable!("a flagged binary operation or cast"),
+        }
+    }
 }
