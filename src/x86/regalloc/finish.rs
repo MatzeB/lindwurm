@@ -1546,6 +1546,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         && env.ctx.carry_loop_invariants
     {
         let moves = &env.ctx.moves;
+        let function = &*env.function;
         let (carried, changed) = carry_loop_invariants(
             env.cx,
             env.function,
@@ -1557,7 +1558,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             &|cx, v| is_rematerializable(cx, v),
             &mut |cx, before, v| hooks::rematerialize(cx, before, v),
             Some(&|cx, operation, index, v| {
-                hooks::fold_constant(cx, operation, index, v).is_some()
+                hooks::fold_constant(cx, function, operation, index, v).is_some()
             }),
         );
         env.ctx.carried = carried;
@@ -1716,7 +1717,8 @@ fn fold_allocated_constants(env: &mut Env) -> bool {
                 Some(Some(Type::Class(_)))
             ) && tied_result_of(env.cx, reader, number).is_none()
             {
-                folded |= hooks::fold_constant(env.cx, reader, number, value).is_some();
+                folded |=
+                    hooks::fold_constant(env.cx, env.function, reader, number, value).is_some();
             }
         }
     }

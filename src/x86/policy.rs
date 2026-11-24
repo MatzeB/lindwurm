@@ -40,6 +40,10 @@ pub struct X86Policy {
     /// Keep pointer sums that must be materialized from being folded into addresses (the
     /// `--no-isel-am-protect` option turns it off).
     pub isel_am_protect: bool,
+    /// Load an argument from its incoming stack slot wherever it is needed, rather than once in
+    /// the entry in the order of its memory state: the allocator then recreates the value from
+    /// that slot and stores it nowhere (`--x86-stack-argument-homes`).
+    pub stack_argument_homes: bool,
     /// A comparison against zero may use the flags of the instruction that computed its operand
     /// (`--no-flag-reuse` turns it off).
     pub reuse_flags: bool,
@@ -105,6 +109,8 @@ pub struct PolicyOverrides {
     pub stack_coloring: Option<bool>,
     /// `--no-x86-isel-am-protect`: Some(false) turns off address-mode protection in selection.
     pub isel_am_protect: Option<bool>,
+    /// `--x86-stack-argument-homes` / `--no-x86-stack-argument-homes` (default off).
+    pub stack_argument_homes: Option<bool>,
     /// `--no-flag-reuse`: Some(false) compares against zero with `test` always.
     pub reuse_flags: Option<bool>,
     /// `--disambiguation`: the memory queries' proofs.
@@ -146,6 +152,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.isel_am_protect {
             policy.isel_am_protect = on;
+        }
+        if let Some(on) = self.stack_argument_homes {
+            policy.stack_argument_homes = on;
         }
         if let Some(on) = self.reuse_flags {
             policy.reuse_flags = on;
@@ -286,6 +295,7 @@ impl X86Policy {
             thread_pointer_segment: true,
             tls_descriptors: false,
             isel_am_protect: true,
+            stack_argument_homes: false,
             reuse_flags: true,
             promote_imm16_compares: !minsize && !features_fast_imm16,
             rtlib_use_got: false,

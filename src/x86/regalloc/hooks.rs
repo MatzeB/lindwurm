@@ -34,7 +34,7 @@ use crate::mir::{
     ClassConstraint, Context, MIFunction, OperationProperties, StackModel, StackObject, Type,
     add_mi_operand,
 };
-use crate::x86::access::{block_of, operand_value, owner_of};
+use crate::x86::access::{block_of, operand_value, operand_values, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint, result_constraint};
 use crate::x86::extension::{memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{COMMUTATIONS, CONDITIONAL_MOVES, FMA_COMMUTED, RELOAD_FOLDS};
@@ -42,7 +42,7 @@ use crate::x86::instructions::*;
 use crate::x86::operands::{
     AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation,
 };
-use crate::x86::placement::can_invert_ccode_uses;
+use crate::x86::placement::{can_invert_ccode_uses, is_frame_ready};
 use crate::x86::registers::{
     CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, R_EFLAGS, Register, RegisterClass,
     SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
@@ -1009,6 +1009,57 @@ fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, V
     Some((address, size, state))
 }
 
+/// The address, access size and frame-ready state of a load of an argument from its incoming
+/// stack slot that depends on the frame alone (`X86Policy::stack_argument_homes`); none for any
+/// other operation (Python `_argument_read`).
+fn argument_read(
+    cx: &Context,
+    function: &MIFunction,
+    load: OperationId,
+) -> Option<(ConstantAddress, i16, ValueId)> {
+    let opcode = opcode_of(cx, load)?;
+    // The loads of an argument from its incoming stack slot, VEX forms included.
+    if !matches!(
+        opcode,
+        MOV64rm | MOVSSrm | MOVSDrm | VMOVSSrm | VMOVSDrm | MOVUPSrm | VMOVUPSrm
+    ) || cx.operation(load).operands().is_empty()
+    {
+        return None;
+    }
+    // The frame-ready state, also as the state of the address.
+    if !operand_values(cx, load)
+        .into_iter()
+        .all(|value| is_frame_ready(cx, value))
+    {
+        return None;
+    }
+    let state = operand_value(cx, load, 0);
+    let size = opcode.info().operands().iter().find_map(|s| match *s {
+        OperandSpec::Address {
+            name: "src", bits, ..
+        } => Some(bits),
+        _ => None,
+    })?;
+    let memory = memory_property(cx, load, "src")?;
+    let address = memory.address.clone()?;
+    if address.relocation != Relocation::StackAddress
+        || address.offset != 0
+        || memory.base != -1
+        || memory.index != -1
+    {
+        return None;
+    }
+    let AddressTarget::FrameSlot(name) = &address.target else {
+        return None;
+    };
+    function
+        .stack_objects
+        .iter()
+        .find(|slot| slot.name == *name)?
+        .incoming_offset?;
+    Some((address, size, state))
+}
+
 /// Whether `fold_reload` has a memory form reading operand `index` of `operation` from a stack
 /// slot, without building it: `RELOAD_FOLDS`'s form, a self-test's comparison with zero, or an
 /// integer comparison's with its operands swapped. A LEA, whose fold depends on what dies there,
@@ -1049,8 +1100,15 @@ pub fn folds_reload(cx: &Context, operation: OperationId, index: usize) -> bool 
 }
 
 /// The access size in bits of the memory form `RELOAD_FOLDS` has for operand `index` of
-/// `operation`, read alone; none where there is none (Python `_memory_form_size`).
-fn memory_form_size(cx: &Context, operation: OperationId, index: usize) -> Option<i16> {
+/// `operation`, read alone; none where there is none (Python `_memory_form_size`). With
+/// `low_part`, also for an operand that reads the low part of its value, which is at the start
+/// of the value's bytes.
+fn memory_form_size(
+    cx: &Context,
+    operation: OperationId,
+    index: usize,
+    low_part: bool,
+) -> Option<i16> {
     let opcode = opcode_of(cx, operation)?;
     let value = operand_value(cx, operation, index);
     if cx
@@ -1071,7 +1129,11 @@ fn memory_form_size(cx: &Context, operation: OperationId, index: usize) -> Optio
     let Some(Type::Class(constraint)) = operand_constraint_of(cx, operation, index) else {
         return None;
     };
-    if constraint.outer.is_some() || constraint.subregister.is_some() {
+    if constraint.outer.is_some()
+        || constraint
+            .subregister
+            .is_some_and(|sub| !low_part || sub == sub_8bit_hi)
+    {
         return None;
     }
     memory.info().operands().iter().find_map(|s| match *s {
@@ -1082,9 +1144,12 @@ fn memory_form_size(cx: &Context, operation: OperationId, index: usize) -> Optio
 
 /// Read operand `index` of `operation` from the constant pool entry that `definition` loads, in
 /// place of rematerializing the load: the memory form, as [`fold_reload`] gives it, where it reads
-/// exactly the entry (Python `fold_constant`).
+/// exactly the entry (Python `fold_constant`). The same for an argument that `definition` loads
+/// from its incoming stack slot (`argument_read`), where the form reads no more than the load: a
+/// read of fewer bits reads the low part, as it does of a spill slot.
 pub fn fold_constant(
     cx: &mut Context,
+    function: &MIFunction,
     operation: OperationId,
     index: usize,
     definition: ValueId,
@@ -1092,8 +1157,15 @@ pub fn fold_constant(
     let ValueProducer::Operation(load) = cx.value(definition).owner else {
         return None;
     };
-    let (address, size, state) = pool_read(cx, load)?;
-    if memory_form_size(cx, operation, index) != Some(size) {
+    if let Some((address, size, state)) = pool_read(cx, load) {
+        if memory_form_size(cx, operation, index, false) != Some(size) {
+            return None;
+        }
+        return fold_operand(cx, operation, index, &address, state, None);
+    }
+    let (address, size, state) = argument_read(cx, function, load)?;
+    let form = memory_form_size(cx, operation, index, true)?;
+    if form > size {
         return None;
     }
     fold_operand(cx, operation, index, &address, state, None)

@@ -235,6 +235,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 selection.policy.tail_duplication = Some(limit);
             }
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
+            "--x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(true),
+            "--no-x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(false),
             "--demand-placement" => selection.policy.demand_placement = true,
             "--no-demand-placement" => selection.policy.demand_placement = false,
             "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),

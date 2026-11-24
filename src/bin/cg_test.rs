@@ -63,6 +63,8 @@ fn parse_arguments(
             | "--stack-coloring"
             | "--no-stack-coloring"
             | "--no-x86-isel-am-protect"
+            | "--x86-stack-argument-homes"
+            | "--no-x86-stack-argument-homes"
             | "--no-carry-loop-invariants"
             | "--no-flag-reuse"
             | "--demand-placement"
@@ -170,6 +172,9 @@ fn parse_arguments(
     if !explicit_policy.regalloc_experiments.is_empty() {
         options.selection.policy.regalloc_experiments =
             explicit_policy.regalloc_experiments.clone();
+    }
+    if explicit_policy.stack_argument_homes.is_some() {
+        options.selection.policy.stack_argument_homes = explicit_policy.stack_argument_homes;
     }
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;

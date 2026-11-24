@@ -194,6 +194,18 @@ impl Selector<'_> {
         let entry = self.entry;
         let address = Address::constant(self.stack_address(slot, 0));
         let frame = self.frame_setup();
+        if self.policy.stack_argument_homes {
+            // Nothing writes the slot: no tail call passes stack arguments, and only a memory
+            // argument's block has its address taken. So the load depends on the frame alone,
+            // like a reload, and may run anywhere and again.
+            let built = self.build(
+                MachineBuilder::new(opcode, entry)
+                    .state(Input::Now(frame))
+                    .address("src", address)
+                    .frame_state(frame),
+            )?;
+            return Ok(built.result("dst"));
+        }
         let built = self.build(
             MachineBuilder::new(opcode, entry)
                 .state(Input::Now(self.entry_state))
