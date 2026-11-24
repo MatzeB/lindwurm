@@ -62,18 +62,75 @@ pub trait VectorPolicy {
     }
 }
 
-/// How often each block runs, in whole multiples of the entry, and the loops' headers: computed
-/// for a function the first time `decide` needs them, shared by the function's graphs.
+/// How often each block runs, in whole multiples of the entry, the loops' headers and the loop
+/// each block is a direct member of: computed for a function the first time `decide` needs them,
+/// shared by the function's graphs.
 #[derive(Default)]
 pub struct LoopFacts {
     weights: HashMap<BlockId, u64>,
     headers: HashSet<BlockId>,
+    loop_of: HashMap<BlockId, crate::graph::loops::LoopId>,
+    /// The parent of each loop, by index.
+    parents: Vec<Option<crate::graph::loops::LoopId>>,
 }
 
 pub type SharedLoopFacts = std::rc::Rc<std::cell::RefCell<Option<LoopFacts>>>;
 
 /// Cost beyond any real one.
 pub const INFINITE: u64 = 1 << 20;
+
+/// Whether a loop header's argument is a counter: every edge from inside its loop passes the
+/// argument plus a constant (Python `_counts_by_constant`).
+///
+/// Lane by lane those are counters that step by constants. Where they start from constants too,
+/// each is another one plus a constant, which folds into the addresses that read it, and one
+/// register carries them; else each costs an addition a round, in a register or in its slot. Kept
+/// whole, every reader that goes lane by lane, the addresses of a scatter for one, takes all the
+/// lanes out of the vector on every round.
+fn counts_by_constant(cx: &RewriteContext<'_, ()>, facts: &LoopFacts, argument: ValueId) -> bool {
+    let ValueProducer::Block(header) = cx.context.value(argument).owner else {
+        unreachable!("a block argument")
+    };
+    let number = cx.context.value(argument).number;
+    let the_loop = facts.loop_of[&header];
+    let constant = |value: ValueId| {
+        matchers::defining_op(cx.context, value)
+            .is_some_and(|o| cx.context.opcode(o) == GenericOp::Constant.id())
+    };
+    let mut counts = false;
+    for &edge in cx.context.block(header).incoming() {
+        let mut inside = facts.loop_of.get(&cx.context.edge(edge).source).copied();
+        while let Some(id) = inside
+            && id != the_loop
+        {
+            inside = facts.parents[id.0];
+        }
+        if inside.is_none() {
+            continue;
+        }
+        let value = matchers::operand_value(cx.context, cx.context.edge(edge).operands()[number]);
+        let Some(add) = matchers::defining_op(cx.context, value)
+            .filter(|&o| cx.context.opcode(o) == GenericOp::Add.id())
+        else {
+            return false;
+        };
+        let operands: Vec<ValueId> = cx
+            .context
+            .operation(add)
+            .operands()
+            .iter()
+            .map(|&o| matchers::operand_value(cx.context, o))
+            .collect();
+        let [left, right] = operands[..] else {
+            return false;
+        };
+        if !((left == argument && constant(right)) || (right == argument && constant(left))) {
+            return false;
+        }
+        counts = true;
+    }
+    counts
+}
 
 fn weighted(cost: u64, weight: u64) -> u64 {
     INFINITE.min(cost.saturating_mul(weight))
@@ -343,16 +400,20 @@ impl<'p> Legalizer<'p> {
                     cx.context, function, &loops,
                 ),
             );
-            let mut result = LoopFacts::default();
+            let mut result = LoopFacts {
+                parents: loops.loops.iter().map(|l| l.parent).collect(),
+                ..LoopFacts::default()
+            };
             for &block in function.blocks(cx.context) {
                 let weight = crate::x86::regalloc::support::bounded_weight(&frequencies, block)
                     .round_ties_even()
                     .max(1.0);
                 result.weights.insert(block, weight as u64);
-                if let Some(&id) = loops.node_to_loop.get(&block)
-                    && loops.loops[id.0].depth > 0
-                    && loops.header(id) == block
-                {
+                let Some(&id) = loops.node_to_loop.get(&block) else {
+                    continue;
+                };
+                result.loop_of.insert(block, id);
+                if loops.loops[id.0].depth > 0 && loops.header(id) == block {
                     result.headers.insert(block);
                 }
             }
@@ -777,14 +838,12 @@ impl<'p> Legalizer<'p> {
         }
         let mut lanes = crate::graph::min_cut::second_side(&costs, &pairs);
         // The arguments of loop headers among `lanes` whose lanes of one kind exceed what the
-        // policy lets a loop carry apart (`carried_lanes`).
+        // policy lets a loop carry apart (`carried_lanes`). A counter (`counts_by_constant`)
+        // counts as one lane, whatever it has.
         let crowded: Vec<usize> = {
-            let headers: HashSet<BlockId> = self
-                .loop_facts(cx)
-                .as_ref()
-                .map(|f| f.headers.clone())
-                .unwrap_or_default();
-            let mut groups: Vec<((BlockId, bool), Vec<(usize, LlvmType)>)> = Vec::new();
+            let facts = self.loop_facts(cx);
+            let facts = facts.as_ref().expect("loop facts");
+            let mut groups: Vec<((BlockId, bool), Vec<(usize, u64, LlvmType)>)> = Vec::new();
             for &n in &lanes {
                 let Node::Argument(a) = &nodes[n] else {
                     continue;
@@ -792,22 +851,27 @@ impl<'p> Legalizer<'p> {
                 let ValueProducer::Block(owner) = cx.context.value(*a).owner else {
                     continue;
                 };
-                if !headers.contains(&owner) {
+                if !facts.headers.contains(&owner) {
                     continue;
                 }
                 let ty = cx.value_type(*a);
-                let key = (owner, is_floating(&element_type_of(&ty)));
+                let carried = if counts_by_constant(cx, facts, *a) {
+                    1
+                } else {
+                    lanes_of_vector(&ty)
+                };
+                let element = element_type_of(&ty);
+                let key = (owner, is_floating(&element));
                 match groups.iter_mut().find(|(k, _)| *k == key) {
-                    Some((_, members)) => members.push((n, ty)),
-                    None => groups.push((key, vec![(n, ty)])),
+                    Some((_, members)) => members.push((n, carried, element)),
+                    None => groups.push((key, vec![(n, carried, element)])),
                 }
             }
             let mut crowded = Vec::new();
             for (_, members) in groups {
-                let element = element_type_of(&members[0].1);
-                let carried: u64 = members.iter().map(|(_, ty)| lanes_of_vector(ty)).sum();
-                if carried > self.policy.carried_lanes(&element) {
-                    crowded.extend(members.iter().map(|(n, _)| *n));
+                let carried: u64 = members.iter().map(|(_, carried, _)| carried).sum();
+                if carried > self.policy.carried_lanes(&members[0].2) {
+                    crowded.extend(members.iter().map(|(n, _, _)| *n));
                 }
             }
             crowded
