@@ -4,6 +4,7 @@
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use super::vector_masks::{element_type_of, lanes_of_vector};
+use crate::ir::BlockId;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -53,10 +54,43 @@ pub trait VectorPolicy {
     fn lane_costs(&self, _ty: &LlvmType) -> (u64, u64) {
         (2, 2)
     }
+    /// How many lanes of type `element` the vector arguments of a loop's header may take apart:
+    /// those stay in registers through the loop, as many as there are of their kind, while the
+    /// loop needs some for the rest of its values.
+    fn carried_lanes(&self, _element: &LlvmType) -> u64 {
+        8
+    }
 }
+
+/// How often each block runs, in whole multiples of the entry, and the loops' headers: computed
+/// for a function the first time `decide` needs them, shared by the function's graphs.
+#[derive(Default)]
+pub struct LoopFacts {
+    weights: HashMap<BlockId, u64>,
+    headers: HashSet<BlockId>,
+}
+
+pub type SharedLoopFacts = std::rc::Rc<std::cell::RefCell<Option<LoopFacts>>>;
 
 /// Cost beyond any real one.
 pub const INFINITE: u64 = 1 << 20;
+
+fn weighted(cost: u64, weight: u64) -> u64 {
+    INFINITE.min(cost.saturating_mul(weight))
+}
+
+fn is_floating(ty: &LlvmType) -> bool {
+    matches!(
+        ty,
+        LlvmType::Half
+            | LlvmType::BFloat
+            | LlvmType::Float
+            | LlvmType::Double
+            | LlvmType::X86Fp80
+            | LlvmType::Fp128
+            | LlvmType::PpcFp128
+    )
+}
 
 pub fn is_constant(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     super::vector_components::is_constant_operation(cx.context.opcode(operation))
@@ -267,6 +301,8 @@ pub struct Legalizer<'p> {
     pub narrowed: Vec<OperationId>,
     /// The parts an insert at a variable index loads back, by insert.
     pub stack_parts: HashMap<OperationId, Vec<ValueId>>,
+    /// How often blocks run and which head loops (`block_weight`).
+    pub loops: SharedLoopFacts,
 }
 
 impl<'p> Legalizer<'p> {
@@ -284,7 +320,54 @@ impl<'p> Legalizer<'p> {
             narrowed_chunks: HashMap::new(),
             narrowed: Vec::new(),
             stack_parts: HashMap::new(),
+            loops: SharedLoopFacts::default(),
         }
+    }
+
+    fn loop_facts<'a>(
+        &'a self,
+        cx: &RewriteContext<'_, ()>,
+    ) -> std::cell::RefMut<'a, Option<LoopFacts>> {
+        let mut facts = self.loops.borrow_mut();
+        if facts.is_none() {
+            let function = cx.function;
+            let entry = function.entry(cx.context).expect("an entry block");
+            let loops = crate::graph::loops::compute_loopinfo(
+                entry,
+                |b| cx.context.predecessors(b),
+                |b| cx.context.successors(b),
+            );
+            let frequencies = crate::graph::block_frequency::compute_block_frequencies(
+                &loops,
+                &crate::mir::branch_probability::mir_branch_probabilities(
+                    cx.context, function, &loops,
+                ),
+            );
+            let mut result = LoopFacts::default();
+            for &block in function.blocks(cx.context) {
+                let weight = crate::x86::regalloc::support::bounded_weight(&frequencies, block)
+                    .round_ties_even()
+                    .max(1.0);
+                result.weights.insert(block, weight as u64);
+                if let Some(&id) = loops.node_to_loop.get(&block)
+                    && loops.loops[id.0].depth > 0
+                    && loops.header(id) == block
+                {
+                    result.headers.insert(block);
+                }
+            }
+            *facts = Some(result);
+        }
+        facts
+    }
+
+    /// How often `block` runs, as a whole multiple of the entry, at least one: the static
+    /// estimate of `mir::branch_probability`, which takes a loop to run some rounds.
+    fn block_weight(&self, cx: &RewriteContext<'_, ()>, block: BlockId) -> u64 {
+        self.loop_facts(cx)
+            .as_ref()
+            .and_then(|f| f.weights.get(&block).copied())
+            .unwrap_or(1)
     }
 
     /// Whether `value` has a vector type the policy splits into pieces.
@@ -602,7 +685,12 @@ impl<'p> Legalizer<'p> {
                     } else {
                         self.piece_count(cx, *op)
                     };
-                    costs.push((packed, self.unrolled_cost(cx, *op)));
+                    let block = cx.context.operation(*op).block.expect("a placed operation");
+                    let weight = self.block_weight(cx, block);
+                    costs.push((
+                        weighted(packed, weight),
+                        weighted(self.unrolled_cost(cx, *op), weight),
+                    ));
                 }
                 Node::Argument(a) => {
                     let ValueProducer::Block(b) = cx.context.value(*a).owner else {
@@ -614,8 +702,14 @@ impl<'p> Legalizer<'p> {
         }
         let mut pairs: Vec<(usize, usize, u64)> = Vec::new();
         for (n, node) in nodes.iter().enumerate() {
-            let reads: Vec<ValueId> = match node {
-                Node::Operation(op) => inputs(cx, *op),
+            // A conversion runs where the reader is: an operation's block, or for a block
+            // argument, the end of each block that passes it. An argument of a loop's exit taken
+            // apart into lanes would take them apart on every round.
+            let reads: Vec<(ValueId, BlockId)> = match node {
+                Node::Operation(op) => {
+                    let block = cx.context.operation(*op).block.expect("a placed operation");
+                    inputs(cx, *op).into_iter().map(|v| (v, block)).collect()
+                }
                 Node::Argument(a) => {
                     let ValueProducer::Block(b) = cx.context.value(*a).owner else {
                         unreachable!()
@@ -626,15 +720,18 @@ impl<'p> Legalizer<'p> {
                         .incoming()
                         .iter()
                         .map(|&e| {
-                            matchers::operand_value(
-                                cx.context,
-                                cx.context.edge(e).operands()[index],
+                            (
+                                matchers::operand_value(
+                                    cx.context,
+                                    cx.context.edge(e).operands()[index],
+                                ),
+                                cx.context.edge(e).source,
                             )
                         })
                         .collect()
                 }
             };
-            for value in reads {
+            for (value, at) in reads {
                 let Some(ty) = vector_type(cx, value) else {
                     continue;
                 };
@@ -653,8 +750,9 @@ impl<'p> Legalizer<'p> {
                 };
                 // Read whole from lanes: an insert per lane; read as lanes from a whole vector:
                 // an extract per lane.
-                pairs.push((n, other, insert));
-                pairs.push((other, n, extract));
+                let weight = self.block_weight(cx, at);
+                pairs.push((n, other, weighted(insert, weight)));
+                pairs.push((other, n, weighted(extract, weight)));
             }
         }
         // A constant-index extract takes one lane out where what it reads stays whole.
@@ -672,11 +770,57 @@ impl<'p> Legalizer<'p> {
             };
             if let Some(other) = number(&producer) {
                 let (packed, unrolled) = costs[other];
-                let extract = self.policy.lane_costs(&ty).1;
+                let block = cx.context.operation(op).block.expect("a placed operation");
+                let extract = weighted(self.policy.lane_costs(&ty).1, self.block_weight(cx, block));
                 costs[other] = (INFINITE.min(packed + extract), unrolled);
             }
         }
         let mut lanes = crate::graph::min_cut::second_side(&costs, &pairs);
+        // The arguments of loop headers among `lanes` whose lanes of one kind exceed what the
+        // policy lets a loop carry apart (`carried_lanes`).
+        let crowded: Vec<usize> = {
+            let headers: HashSet<BlockId> = self
+                .loop_facts(cx)
+                .as_ref()
+                .map(|f| f.headers.clone())
+                .unwrap_or_default();
+            let mut groups: Vec<((BlockId, bool), Vec<(usize, LlvmType)>)> = Vec::new();
+            for &n in &lanes {
+                let Node::Argument(a) = &nodes[n] else {
+                    continue;
+                };
+                let ValueProducer::Block(owner) = cx.context.value(*a).owner else {
+                    continue;
+                };
+                if !headers.contains(&owner) {
+                    continue;
+                }
+                let ty = cx.value_type(*a);
+                let key = (owner, is_floating(&element_type_of(&ty)));
+                match groups.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, members)) => members.push((n, ty)),
+                    None => groups.push((key, vec![(n, ty)])),
+                }
+            }
+            let mut crowded = Vec::new();
+            for (_, members) in groups {
+                let element = element_type_of(&members[0].1);
+                let carried: u64 = members.iter().map(|(_, ty)| lanes_of_vector(ty)).sum();
+                if carried > self.policy.carried_lanes(&element) {
+                    crowded.extend(members.iter().map(|(n, _)| *n));
+                }
+            }
+            crowded
+        };
+        if !crowded.is_empty() {
+            // Weighted by frequency, lanes that a loop's operations take without a conversion
+            // every round win easily; more of them than registers would be spilled every round
+            // instead. Such loops keep their arguments whole.
+            for n in crowded {
+                costs[n] = (costs[n].0, INFINITE);
+            }
+            lanes = crate::graph::min_cut::second_side(&costs, &pairs);
+        }
         // An operation that can go neither way goes lane by lane, where the rewriting reports why
         // it cannot.
         lanes.extend(

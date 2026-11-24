@@ -646,6 +646,30 @@ impl VectorPolicy for X86VectorLegalization {
         name.starts_with("llvm.x86.")
     }
 
+    /// Half the registers lanes of `element` take: 15 general purpose ones for integers, 16 XMM
+    /// registers for floating-point lanes, 32 where AVX-512 gives xmm16 to xmm31.
+    fn carried_lanes(&self, element: &LlvmType) -> u64 {
+        let floating = matches!(
+            element,
+            LlvmType::Half
+                | LlvmType::BFloat
+                | LlvmType::Float
+                | LlvmType::Double
+                | LlvmType::X86Fp80
+                | LlvmType::Fp128
+                | LlvmType::PpcFp128
+        );
+        if !floating {
+            return 15 / 2;
+        }
+        if self.features.contains(super::features::FeatureAVX512)
+            && self.features.contains(super::features::FeatureVLX)
+        {
+            return 32 / 2;
+        }
+        16 / 2
+    }
+
     fn lane_costs(&self, ty: &LlvmType) -> (u64, u64) {
         if matches!(vector(ty), Some((_, LlvmType::Integer(1)))) || lane_only(ty) {
             return (3, 2);

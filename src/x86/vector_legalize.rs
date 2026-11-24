@@ -104,9 +104,11 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         policy: X86VectorPolicy::default(),
     };
     let components = crate::isel::vector_components::vector_components(&cx);
+    let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
     for (component, arguments) in components {
         let chosen = legalization.component_policy(&cx, &component);
         let mut legalizer = Legalizer::new(&chosen);
+        legalizer.loops = loops.clone();
         legalizer.stacked = component
             .iter()
             .copied()
