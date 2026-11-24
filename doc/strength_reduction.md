@@ -180,7 +180,8 @@ It mirrors the parts of SCEV that LSR relies on:
 
 - header phis whose back-edge values add an invariant to the phi;
 - `add`, `sub`, `or disjoint`, `PtrAdd`, `mul`/`shl` by a constant, `trunc`,
-  `ptrtoint`, `xor -1`;
+  `ptrtoint`, `xor` with all ones (`-1`, and `true` for `i1`, which a
+  `ConstantInt` holds as 1) as a complement `-1 - x`;
 - `sext`/`zext` where `nsw`/`nuw` rule out wrapping (a wrapped value is
   poison, and anything may replace poison), or where the value's range over
   the loop's constant maximum trip count fits the narrow type;
@@ -382,7 +383,10 @@ expansions and nearby identical instructions are reused. One deliberate
 difference: LLVM hoists each fixup's expansion as far as its inputs allow and
 relies on CodeGenPrepare to sink address computations back to their users;
 our selector folds an address only if it is computed in its user's block, so
-expansions go right before the user.
+expansions go right before the user. A complement `-1 - x` becomes
+`xor x, -1`, the program's own form, where SCEVExpander writes `sub -1, x`
+and leaves the `xor` to the DAG combiner; our selection has no such fold,
+and `sub i1 true, x` would select as a move, a subtraction and a mask.
 
 An invariant already consumed by an `icmp` and a dominating branch is
 reused by its expression, including a low-bit remainder whose expanded

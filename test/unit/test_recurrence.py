@@ -1082,3 +1082,32 @@ exit:
     assert manager.invariant_in(linear.terms[0][0], loop.header)
     assert counts["range"] <= 3 * levels
     assert counts["invariant"] <= 3 * levels
+
+
+def test_complement_of_i1() -> None:
+    # `xor i1 %c, true` is -1 - %c as `xor i64 %m, -1` is -1 - %m: `true`
+    # is all ones, though a ConstantInt holds it as 1. In one bit a term
+    # times 1 prints as times -1, and the flag toggled each iteration is a
+    # recurrence of step 1.
+    source = """
+define void @f(i64 %n, i1 %c, i64 %m) {
+entry:
+  %not.c = xor i1 %c, true
+  %not.m = xor i64 %m, -1
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %b = phi i1 [ %c, %entry ], [ %b.next, %loop ]
+  %b.next = xor i1 %b, true
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    described = _describe(source, {"loop"})
+    assert described["not.c"] == "-1 * %c + -1"
+    assert described["not.m"] == "-1 * %m + -1"
+    assert described["b"] == "{-1 * %c,+,-1}"
+    assert described["b.next"] == "{-1 * %c + -1,+,-1}"

@@ -50,6 +50,20 @@ def test_scalar_literals_are_module_local_and_normalized() -> None:
     assert a.undef(i64) is not a.poison(i64)
 
 
+def test_all_ones_in_every_width() -> None:
+    # `i1 true` stays 1, the signed value of every other width; all ones
+    # either way.
+    pool = Module("a").constants
+    i1 = IntegerType(1)
+    assert pool.integer(i1, -1).value == 1
+    for bits in (1, 8, 64):
+        typ = IntegerType(bits)
+        assert pool.integer(typ, -1).is_all_ones()
+        assert pool.integer(typ, (1 << bits) - 1).is_all_ones()
+        assert not pool.integer(typ, 0).is_all_ones()
+    assert not pool.integer(IntegerType(8), 1).is_all_ones()
+
+
 def test_floating_point_identity_uses_encoding_not_float_equality() -> None:
     pool = ConstantPool()
     assert pool.floating(typ_double, 0) is pool.floating(typ_double, 0)

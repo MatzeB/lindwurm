@@ -23,7 +23,8 @@ the value. `node_of()` builds the tree of an `Expression`.
   pointer, constant products `shl` for powers of two and `mul` otherwise,
   other products `mul`s of their factors, a minimum or maximum a compare
   and a `select` for each operand after the first,
-  quotients `lshr` or `udiv`, negated summands a `sub`.
+  quotients `lshr` or `udiv`, negated summands a `sub`, a complement
+  -1 - x an `xor` with -1.
 - An expansion at one place is remembered and reused, and so are identical
   instructions among the six before the insertion point.
 - Invariants consumed by a dominating branch are reused when their
@@ -70,6 +71,7 @@ from llvm_ir.instructions import (
     Sub,
     Trunc,
     UDiv,
+    Xor,
     ZExt,
 )
 from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with
@@ -303,6 +305,24 @@ def node_of(
 def _is_negative(node: Node) -> bool:
     """SCEV's `isNonConstantNegative`: a product by a negative constant."""
     return isinstance(node, MulNode) and node.factor < 0
+
+
+def _complemented(node: AddNode) -> Node | None:
+    """`x` if `node` is -1 - x of an integer `x`."""
+    if len(node.operands) != 2 or not isinstance(node.type, IntegerType):
+        return None
+    bits = node.type.bits
+    constant, negated = sorted(
+        node.operands, key=lambda op: not isinstance(op, ConstantNode)
+    )
+    if (
+        isinstance(constant, ConstantNode)
+        and wrap(constant.value, bits) == -1
+        and isinstance(negated, MulNode)
+        and wrap(negated.factor, bits) == -1
+    ):
+        return negated.operand
+    return None
 
 
 def _negate(node: MulNode) -> Node:
@@ -630,7 +650,14 @@ class Expander:
     def _add(self, node: AddNode, before: Instruction) -> Value:
         """`visitAddExpr`: pointers first, then outer loops before inner ones,
         negated summands last, constants last; a pointer takes the rest of
-        its loop level as one byte offset."""
+        its loop level as one byte offset. A complement, -1 - x, is
+        `xor x, -1`, as the program wrote it and as the DAG combiner makes
+        SCEVExpander's `sub -1, x`."""
+        complement = _complemented(node)
+        if complement is not None:
+            operand = self.expand(complement, before)
+            all_ones = self.constants.integer(node.type, -1)
+            return self._binop(Xor, operand, all_ones, before, "lsr.not")
         operands = list(reversed(node.operands))
         operands.sort(
             key=lambda op: (
@@ -941,7 +968,9 @@ def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
         return wrap((lhs & unsigned) >> rhs, bits) if 0 <= rhs < bits else None
     if kind is UDiv:
         return wrap((lhs & unsigned) // (rhs & unsigned), bits) if rhs else None
+    if kind is Xor:
+        return wrap(lhs ^ rhs, bits)
     return None
 
 
-_COMMUTATIVE = (Add, Mul)
+_COMMUTATIVE = (Add, Mul, Xor)

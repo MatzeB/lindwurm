@@ -6,10 +6,18 @@ from pathlib import Path
 from graph.dominance import compute_dominator_tree
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
+from llvm_ir.instructions import Xor
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
-from llvm_transform.lsr_expand import Expander, MulNode, UnknownNode
+from llvm_transform.lsr_expand import (
+    AddNode,
+    ConstantNode,
+    Expander,
+    MulNode,
+    UnknownNode,
+)
 from test.unit.test_strength_reduction import _reduced
 
 _FIXTURE = Path(__file__).parents[1] / "x86/loops/lsr_tested_remainder.ll"
@@ -73,3 +81,39 @@ entry:
     assert result is not fits
     assert isinstance(result, Instruction)
     assert result.flags == 0
+
+
+def test_complement_expands_to_xor() -> None:
+    # -1 - x is `xor x, -1` in every width, `xor i1 %c, true` in one bit,
+    # and reuses the program's complement just before.
+    source = """
+define i64 @f(i64 %x, i1 %c) {
+entry:
+  %not.x = xor i64 %x, -1
+  ret i64 0
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    (entry,) = function.basic_blocks
+    dominators = compute_dominator_tree(
+        entry, BasicBlock.predecessors, BasicBlock.successors
+    )
+    expander = Expander(LoopRecurrences([]), dominators, Namer(function))
+    not_x, ret = entry.instructions
+    x, c = function.arguments
+    for value, existing in ((x, not_x), (c, None)):
+        typ = value.type
+        node = AddNode(
+            typ, (ConstantNode(typ, -1), MulNode(typ, -1, UnknownNode(typ, value)))
+        )
+        result = expander.expand(node, ret)
+        if existing is not None:
+            assert result is existing
+            continue
+        assert isinstance(result, Xor)
+        assert result.operands[0] is value
+        all_ones = result.operands[1]
+        assert isinstance(all_ones, ConstantInt) and all_ones.is_all_ones()

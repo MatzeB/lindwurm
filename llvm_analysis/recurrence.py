@@ -27,8 +27,8 @@ exact for every input without reasoning about overflow. The analysis opens:
   take common factors out of products as SCEV's do;
 - a phi that is no header phi, where all its incoming values have the
   same description;
-- `trunc`, and `ptrtoint` unless the pointer is non-integral; `xor` with -1
-  as a negation;
+- `trunc`, and `ptrtoint` unless the pointer is non-integral; `xor` with all
+  ones (-1, `true` for `i1`) as a negation;
 - `udiv` and `lshr` by a constant and `and` with a run of ones, of
   invariants, as `Quotient` terms the way SCEV builds them;
 - `sext`/`zext` where the operand is computed with `nsw`/`nuw` arithmetic
@@ -101,7 +101,8 @@ POINTER_BITS = 64
 
 
 def wrap(value: int, bits: int) -> int:
-    """`value` modulo 2^bits as a signed number, as `ConstantInt` holds it."""
+    """`value` modulo 2^bits as a signed number, as `ConstantInt` holds it
+    for widths above 1; `i1 true` is -1 here and 1 in a `ConstantInt`."""
     mask = (1 << bits) - 1
     value &= mask
     return value - (1 << bits) if value >> (bits - 1) else value
@@ -264,7 +265,7 @@ class Expression:
 
 
 def _all_ones(value: Value) -> bool:
-    return isinstance(value, ConstantInt) and value.value == -1
+    return isinstance(value, ConstantInt) and value.is_all_ones()
 
 
 type Guards = dict[Value, tuple[int, int]]

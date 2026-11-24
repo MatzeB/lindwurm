@@ -27,7 +27,10 @@ them. This keeps printed LLVM IR independent of the allocation policy.
 ## What the parser normalizes
 
 A `ConstantInt` holds the signed value of its width (`i8 255` is -1; `i1`
-stays 0 or 1). A `ConstantFP` holds the encoding of its value in its own
+stays 0 or 1, as `br i1 true` and the printer read it). All ones is
+therefore -1 in every width but `i1`, where it is 1: a test for all ones
+asks `ConstantInt.is_all_ones()` or compares the bits under the width's
+mask, never the value with -1, or `xor i1 %x, true` is no complement. A `ConstantFP` holds the encoding of its value in its own
 type's format rather than a Python `float`. `zeroinitializer` of a scalar
 becomes that scalar's zero (`ConstantInt` 0, `ConstantPointerNull`,
 `ConstantFP` +0.0), so only aggregates yield `ConstantAggregateZero`.

@@ -18,10 +18,21 @@ class ConstantData(Constant):
 
 @dataclass(slots=True)
 class ConstantInt(ConstantData):
+    """An integer of its type's width, as the signed value of that width
+    (`i8 255` is -1), except that `i1 true` is 1 (doc/llvm_constants.md)."""
+
     value: int
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+    def is_all_ones(self) -> bool:
+        """Whether every bit is set, as LLVM's `isAllOnes()`: -1, and `true`
+        for `i1`, which holds 1."""
+        typ = self.type
+        return self.value == -1 or (
+            self.value == 1 and isinstance(typ, IntegerType) and typ.bits == 1
+        )
 
 
 @dataclass(slots=True)
