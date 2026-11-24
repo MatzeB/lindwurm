@@ -112,7 +112,7 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
   recurrence analysis, countdown and scaled-address transformations, scalar GEP
   lowering, general formula generation/selection/application, DCE and a Python
   comparison driver. Detailed costs, remaining preparation and final-pass
-  parity remain incomplete. See [the prioritized plan](doc/textual_removal_plan.md).
+  parity remain incomplete.
 
 - [x] Replace retained instruction text in the primary LLVM model with typed
   opcodes/properties, linked operands, reciprocal use lists, and graph printing.

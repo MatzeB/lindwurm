@@ -1,5 +1,4 @@
-//! Instruction selection stages. `llvm2mir` transfers LLVM SSA into generic MIR
-//! (doc/llvm2mir_port_plan.md).
+//! Instruction selection stages. `llvm2mir` transfers LLVM SSA into generic MIR.
 pub mod address_arguments;
 pub mod alias_metadata;
 pub mod block_arguments;

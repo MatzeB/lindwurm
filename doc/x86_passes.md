@@ -1,8 +1,8 @@
 # The x86 passes after selection
 
-The Rust pipeline continues past `x86_select_instructions` one pass at a time, in the order of
-Python's `x86/passes.py`. Each pass is checked against Python twice: on its own, running it on
-Python's output of the previous pass (`--from-stage`), and as part of the whole pipeline.
+After `x86_select_instructions` the pipeline runs the passes below, in the order of Python's
+`x86/passes.py`. A pass is checked against Python in two ways: on its own, running it on Python's
+output of the previous pass (`--from-stage`), and as part of the whole pipeline.
 
 ```
 python3 scripts/llvm2mir_compare.py WORKDIR --stop-after=STAGE --from-stage=PREVIOUS --per-function
@@ -10,14 +10,14 @@ python3 scripts/llvm2mir_compare.py WORKDIR --stop-after=STAGE --per-function
 ```
 
 `--extra-args="--scheduler=current"` passes options to both implementations. Both runs print a
-count per file and per function; `exact` for every function is the bar for a pass to be done.
+count per file and per function; a pass is right when every function is `exact`.
 
 | Stage | Module | Notes |
 | --- | --- | --- |
 | `x86.combine.x86_combine` | `x86/combine.rs`, `x86/extension.rs`, `isel/extension.rs` | three rounds per block |
 | `x86.passes.x86_split_critical_edges` | `x86/passes.rs` | |
 | `x86.passes.x86_duplicate_return_blocks` | `x86/passes.rs` | limit from `early_tail_duplication`; the frame-frequency threshold is not ported (0 copies regardless) |
-| `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads; `--demand-placement` is not ported |
+| `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads |
 | `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
 | `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
 | `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
@@ -33,9 +33,9 @@ count per file and per function; `exact` for every function is the bar for a pas
 | `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
-| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `format`, `data`, `unwind`, `lsda`, `mod` = writer and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm` (512 exact, 13 Python fails, 2 Rust parse errors). `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
+| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `format`, `data`, `unwind`, `lsda`, `mod` = writer and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
 
-All stages are ported. Known gaps: jump-table numbers are those of selection time (stale if layout reorders two or more table blocks; not hit by the corpus); COFF is rejected as in Python; `X87_CALL__*` result specs are patched in the emitter.
+Known gaps: jump-table numbers are those of selection time (stale if layout reorders two or more table blocks; not hit by the corpus); COFF is rejected as in Python; `X87_CALL__*` result specs are patched in the emitter.
 
 ## Shared pieces
 
@@ -50,8 +50,7 @@ All stages are ported. Known gaps: jump-table numbers are those of selection tim
 
 ## Timing
 
-`LLPARSE_TIMING=1` prints the time per stage. Over the corpus in a release build with
-`LLPARSE_VERIFY=0` the scheduler takes 0.9 s, placement 0.33 s, selection 0.32 s.
+`LLPARSE_TIMING=1` prints the time per stage (`doc/rust_build.md`).
 
 ## Analysis output (`--print-analysis`)
 
@@ -60,11 +59,10 @@ Python's `cg_test.py --print-analysis=NAME[,NAME]` prints what analyses say abou
 `.mi` test checks them like the rest of the output. Rust has the same mechanism
 (`mir/notes.rs`, `x86/analyses.rs`). The register allocator's analyses are named
 `regalloc.liveness` (live-in/out per block, in the order liveness found them) and
-`regalloc.pressure` (GPR/XMM demand at each instruction), `regalloc.loops` (loop depth, header, block frequency), `regalloc.flow` (the allocator's lookahead for each argument and register result) and `regalloc.state` (the registers of arguments and of the values live at block boundaries, on allocated MIR). They exist in Python on the branch
-`regalloc-analyses` (worktree `~/dev/llparse_analyses`, `regalloc/analyses.py`), not yet on main.
+`regalloc.pressure` (GPR/XMM demand at each instruction), `regalloc.loops` (loop depth, header, block frequency), `regalloc.flow` (the allocator's lookahead for each argument and register result) and `regalloc.state` (the registers of arguments and of the values live at block boundaries, on allocated MIR).
 
 ```
-python3 scripts/llvm2mir_compare.py WORKDIR --python-repo ~/dev/llparse_analyses --stop-after= \
+python3 scripts/llvm2mir_compare.py WORKDIR --stop-after= \
     --from-stage=x86.setcc.widen_setcc --extra-args="--print-analysis=regalloc.liveness,regalloc.pressure" --per-function
 ```
 

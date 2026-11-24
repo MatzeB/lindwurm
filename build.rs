@@ -1,7 +1,7 @@
 //! Generates the x86 tables (src/x86/gen_tables/mod.rs includes them from OUT_DIR).
 //!
 //! The tables come from LLVM's TableGen dump of X86.td and from the Python repository, the
-//! pinned submodule `python/` (doc/x86_tables_plan.md). Three steps:
+//! pinned submodule `python/` (doc/x86_tables.md). Three steps:
 //!
 //! 1. The dump: `LLPARSE_X86_DUMP` names a directory with `x86.json` and `X86GenInstrInfo.inc`;
 //!    otherwise `build/gen`, which `nix build .#tablegen --out-link build/gen` makes and this

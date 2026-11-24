@@ -1,5 +1,5 @@
 //! Tables generated from LLVM's X86.td by `scripts/generate_x86_tables.py`, run by `build.rs` into
-//! `OUT_DIR` (doc/x86_tables_plan.md). They are not in git.
+//! `OUT_DIR` (doc/x86_tables.md). They are not in git.
 
 macro_rules! generated {
     ($($(#[$attr:meta])* $name:ident),*) => {

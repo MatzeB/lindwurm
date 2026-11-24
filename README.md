@@ -2,8 +2,7 @@
 
 A dependency-free Rust port of the target-independent foundations in
 `python/{ir,mir,graph}` (the pinned submodule). See [TODO.md](TODO.md) for remaining port work
-and scope boundaries, [doc/log.md](doc/log.md) for completed work and
-comparison results, and [doc/rust_build.md](doc/rust_build.md) for build modes, the
+and scope boundaries, and [doc/rust_build.md](doc/rust_build.md) for build modes, the
 verifier switch and profiling.
 
 Enter the pinned Rust environment and run the example:
@@ -15,7 +14,7 @@ cargo run --example graph -- examples/count.mi
 ```
 
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
-repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables_plan.md](doc/x86_tables_plan.md).
+repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
 
 Use plain `nix develop`, not `nix develop path:.`: the `path:` form copies the whole
 directory, including `target/` and the `python/` submodule, into the Nix store, which can fill the disk.

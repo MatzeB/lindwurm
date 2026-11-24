@@ -2,22 +2,6 @@
 
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent.
 
-## The register allocator analyses
-
-`regalloc/analyses.py` and its registration in `cg_test.py` (`regalloc.liveness`,
-`regalloc.pressure`, `regalloc.loops`, `regalloc.flow`, `regalloc.state`, used as
-`--print-analysis=NAME`) exist only on the Python branch `regalloc-analyses`, in the worktree
-`~/dev/llparse_analyses` (made with `git worktree add -b regalloc-analyses ../llparse_analyses main`,
-plus symlinks to the generated `.venv`, `asm2mir/gen` and `x86/gen` of `~/dev/llparse`).
-
-- [ ] Have the Python agent review and merge them into `main`, with `.mi` tests of their own (as
-  `cfi_rows` and `exception_table` have).
-- [ ] Then point `scripts/llvm2mir_compare.py` at `~/dev/llparse` again: today the comparison of
-  analyses needs `--python-repo ~/dev/llparse_analyses`.
-
-The Rust side is `src/x86/analyses.rs`, with fixtures in `tests/fixtures/mir_passes/analyses*`.
-The same branch has a one-line pointer in the Python repo's `TODO.md`.
-
 ## Assembly trimming (`--asm=body`)
 
 `cg_test.py` drops the framing lines (`.text`, `.globl`, `.p2align`, `.type`, `.size`,
@@ -72,11 +56,11 @@ kept in the code and can be switched on once Python has it.
   its three users, and see what the fixed Python does with the GEPs of a function whose only
   cycles are irreducible; Rust's pipeline lowered them through a `has_cycle` check before).
 - [ ] Congruent phis in the loops around a reduced loop. Python merges congruent header phis
-  only in the innermost loop it reduces (`_replace_congruent_phis()`). Rust also did it for every
-  loop around a reduced one (`replace_congruent_ivs` on the enclosing headers in
-  `src/llvm_transform/linked_pipeline.rs`, removed for parity): in Ooura's `bitrv2` the outer loop
-  keeps two counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its
-  increment would do. The function `replace_congruent_ivs` is still there and tested.
+  only in the innermost loop it reduces (`_replace_congruent_phis()`). Doing it for every
+  loop around a reduced one as well would help: in Ooura's `bitrv2` the outer loop keeps two
+  counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its increment
+  would do. Rust's `replace_congruent_ivs` (`src/llvm_transform/linked_congruent_ivs.rs`) takes any
+  header; the pipeline calls it for the reduced loop only, as Python does.
 
 ## Breaking false dependencies ignores the operand's register class
 
@@ -126,3 +110,41 @@ all of them, which no order changes.
 Rust's order is fixed; its dump for this function equals one of the three variants.
 
 - [ ] Walk the blocks in function order (`[b for b in function.basic_blocks if b in self.blocks]`).
+
+## Strength reduction: poison and wrong-code findings to check again
+
+Found on Python `af583f58` (2026-10-17/18) with reproducers that drove Python's functions
+directly. Python's modules have moved since (`isel/strength_reduction.py` is now
+`llvm_transform/strength_reduction.py`), so the reproducers (`scripts/reproduce_python_*.py`) no
+longer run against the pin and none of these was re-checked at `eeb7f74b`. The fixtures are in
+`tests/fixtures/`. Rust copies Python in all of them.
+
+- [ ] Post-increment normalization makes the first value depend on a poison stride
+  (`_normalized`, `Expander._add_rec`). `lsr_poison_exit.ll`: the phi is `{0,+,step}` and its first
+  value is zero whatever `step` is; a use marked post-increment makes the recurrence
+  `{-step,+,step}`, whose start `sub 0, step` is poison where `step` is.
+- [ ] `_optimize_max` does not look at which edge of the equality leaves the loop.
+  `lsr_maximum_bounds.ll`, `wrong_edge`: `i == smax(1, n)` continues the loop there; rewritten to
+  `i >= n` on the continuing edge the loop runs until the counter wraps (n = 1: two iterations and
+  result 1 become result -64).
+- [ ] `_replace_congruent_phis` picks the first of two phis with equal descriptions as the one
+  that stays. `lsr_congruent_poison_initial.ll`: `a` starts at `(x - x) - 1`, `b` at -1; with `x`
+  poison `a` is poison and `b` is not, and replacing `b` by `a` turns a defined result into poison.
+- [ ] `_rewrite_phi` expands in front of an invoke for a single-entry phi in its normal
+  destination. `lsr_invoke_phi_edge.ll`: a formula that reads the invoke's own result is expanded
+  before the invoke, so the value is used before it is defined (LLVM's verifier rejects it).
+- [ ] `_generate_chain` takes a chain head with poison-generating flags. `lsr_chain_poison.ll`:
+  the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
+  the links rewritten as head + 4 and + 4 are poison where the original stores were defined.
+
+## One file for the adjustments of the TableGen dump
+
+`scripts/generate_x86_tables.py` imports Python's patching of the dump
+(`x86/llvmtables/make_instruction_defs.py`: `adjust`, `model_evex_like_vex`, `evex_pairs`,
+`control_flow_shape`; `instruction_flags.py`) from the pinned `python/`, together with whatever
+those modules import.
+
+- [ ] Optional: move that patching into one self-contained module (standard library only, working
+  on the dicts of `llvm-tblgen --dump-json`), so that the generator depends on one file instead of
+  the repository's modules. Less pressing since `python/` is a pinned submodule and the build
+  generates the tables from it.

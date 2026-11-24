@@ -4,7 +4,7 @@
     nix build .#tablegen --out-link build/gen
     scripts/generate_x86_tables.py features registers [--dump build/gen] [--check-python REPO]
 
-Tables (doc/x86_tables_plan.md): `features`, `registers`, `instructions`. `--check-python` compares the
+Tables (doc/x86_tables.md): `features`, `registers`, `instructions`. `--check-python` compares the
 models with the Python repository's generated x86/gen/registers.py and its operand processing.
 `instructions` needs the Python repository (`--check-python REPO`): until its adjustments of the
 dump (make_instruction_defs.adjust) are ported, they are imported from there. The records are filtered here by their

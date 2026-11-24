@@ -1,6 +1,5 @@
 //! x86 instruction selection, compared with Python's output (`cg_test.py
-//! --stop-after=x86.isel.x86_select_instructions`) for the inputs of each work item of
-//! doc/x86_isel_goal.md.
+//! --stop-after=x86.isel.x86_select_instructions`).
 use llparse::driver::{self, Options, Selection};
 
 fn select(path: &str) -> String {
