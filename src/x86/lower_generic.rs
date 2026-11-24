@@ -1918,6 +1918,10 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(|cx, op| retag_thread_local(cx, op)).on_operations(&[GenericOp::Global]),
         RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
             .on_operations(&[GenericOp::ThreadLocal]),
+        super::shared_vector_rewrites::rule_shared_packed_signed_extracts(),
+        super::shared_vector_rewrites::rule_shared_ymm_interleaves(
+            policy.features.contains(super::features::FeatureAVX2),
+        ),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),
