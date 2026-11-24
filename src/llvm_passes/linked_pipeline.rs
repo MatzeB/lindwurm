@@ -2,7 +2,7 @@
 use super::{
     CongruentIvReport, ExitConditionPreparation, ExitValueReport, GepPreparationError,
     IncrementPlacementReport, LsrSolutionReport, ShadowInduction, SolutionOutcome,
-    StrengthReduceError, form_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop,
+    StrengthReduceError, form_direct_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop,
     lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
     reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
     reduce_simple_countdown_in_loop, remove_trivial_phis, replace_congruent_ivs,
@@ -314,7 +314,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             continue;
         };
         entry.added_blocks = added;
-        let Some(temporary) = form_lcssa(module, header)? else {
+        let Some(temporary) = form_direct_lcssa(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedLcssa;
             report.loops.push(entry);
             continue;

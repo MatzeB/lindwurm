@@ -121,3 +121,20 @@ fn cmov_arms_of_pooled_hex_doubles_are_immediates() {
     );
     assert!(!asm.contains(".Lconst"), "{asm}");
 }
+
+#[test]
+fn loop_value_merged_behind_two_exits_is_not_strength_reduced() {
+    // `%c` is read behind the join of both exits, which neither exit dominates: Python's
+    // `form_lcssa` declines there and strength reduction leaves the loop alone (the exit
+    // test stays `icmp eq %next, %n`).
+    let llvm = "declare i32 @getc(ptr)\n\
+define i32 @f(ptr %p, ptr %base, i64 %off, i64 %n) {\n\
+entry:\n  br label %loop\n\
+loop:\n  %i = phi i64 [ 0, %entry ], [ %next, %body ]\n  %c = call i32 @getc(ptr %p)\n  %stop = icmp eq i32 %c, 10\n  br i1 %stop, label %early, label %body\n\
+body:\n  %b = trunc i32 %c to i8\n  %q = load ptr, ptr %base, align 8\n  %a = getelementptr i8, ptr %q, i64 %off\n  %e = getelementptr i8, ptr %a, i64 %i\n  store i8 %b, ptr %e, align 1\n  %next = add nuw nsw i64 %i, 1\n  %done = icmp eq i64 %next, %n\n  br i1 %done, label %full, label %loop\n\
+early:\n  %t = trunc i64 %i to i32\n  br label %join\n\
+full:\n  br label %join\n\
+join:\n  %r = phi i32 [ %t, %early ], [ 0, %full ]\n  %s = add i32 %r, %c\n  ret i32 %s\n}\n";
+    let asm = assembly_of(llvm, "f");
+    assert!(asm.contains("cmpq\t%rbp, %r12\n\tjne"), "{asm}");
+}

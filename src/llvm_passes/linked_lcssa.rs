@@ -62,6 +62,25 @@ pub fn form_lcssa(
     module: &mut Module,
     header: BlockId,
 ) -> Result<Option<Vec<InstructionId>>, IrError> {
+    form_lcssa_with(module, header, true)
+}
+
+/// `form_lcssa` restricted to what Python's `form_lcssa` does: one PHI per
+/// value in a dedicated exit dominating its uses. A use that would need a
+/// merge of several exits declines, so strength reduction leaves such a loop
+/// alone as Python does.
+pub fn form_direct_lcssa(
+    module: &mut Module,
+    header: BlockId,
+) -> Result<Option<Vec<InstructionId>>, IrError> {
+    form_lcssa_with(module, header, false)
+}
+
+fn form_lcssa_with(
+    module: &mut Module,
+    header: BlockId,
+    reconstruct: bool,
+) -> Result<Option<Vec<InstructionId>>, IrError> {
     let function = module.block(header)?.parent;
     crate::llvm_passes::verify_between_passes(module)?;
     let loops = module.loop_info(function)?;
@@ -167,7 +186,7 @@ pub fn form_lcssa(
                     exits: direct,
                 });
             } else {
-                if boundaries.is_empty() {
+                if !reconstruct || boundaries.is_empty() {
                     return Ok(None);
                 }
                 let exits = boundaries

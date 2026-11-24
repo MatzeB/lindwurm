@@ -160,9 +160,10 @@ fn unsupported_preparation_and_supported_noops_have_explicit_reports() {
     let f = function(&module);
     let before = stable(&module);
     let report = run_lsr_stages(&mut module, f, &layout()).unwrap();
-    assert_eq!(report.loops[0].outcome, LoopStageOutcome::PreparedOnly);
-    assert_eq!(report.loops[0].temporary_phis, 3);
-    assert_eq!(report.loops[0].removed_phis, 3);
+    // `%next` is read behind the join of two exits: as in Python, LCSSA declines there.
+    assert_eq!(report.loops[0].outcome, LoopStageOutcome::UnsupportedLcssa);
+    assert_eq!(report.loops[0].temporary_phis, 0);
+    assert_eq!(report.loops[0].removed_phis, 0);
     assert_eq!(stable(&module), before);
 }
 
@@ -185,7 +186,7 @@ fn traversal_selects_innermost_loops_and_checks_function_ownership() {
 }
 
 #[test]
-fn successful_preparation_and_reconstructed_lcssa_are_reported_together() {
+fn successful_preparation_and_declined_lcssa_are_reported_together() {
     let source = "define i32 @f(i1 %c, i32 %which) {\nentry:\n br i1 %c, label %left, label %right\nleft:\n br label %loop\nright:\n br label %loop\nloop:\n %i = phi i32 [0, %left], [1, %right], [%next, %loop]\n %next = add i32 %i, 1\n switch i32 %which, label %loop [i32 0, label %a i32 1, label %b]\na:\n br label %join\nb:\n br label %join\njoin:\n ret i32 %next\n}\n";
     let source = format!(
         "declare token @llvm.test.token()\ndeclare void @llvm.test.use(token)\n{}",
@@ -202,17 +203,18 @@ fn successful_preparation_and_reconstructed_lcssa_are_reported_together() {
     let mut module = llvm_parse::parse_module(&source).unwrap();
     let f = function(&module);
     let report = run_lsr_stages(&mut module, f, &layout()).unwrap();
+    // The preheader stays; the merge behind two exits declines LCSSA as in Python.
     assert!(report.changed());
-    assert_eq!(report.loops[0].outcome, LoopStageOutcome::PreparedOnly);
+    assert_eq!(report.loops[0].outcome, LoopStageOutcome::UnsupportedLcssa);
     assert_eq!(report.loops[0].added_blocks.len(), 1);
-    assert_eq!(report.loops[0].temporary_phis, 3);
-    assert_eq!(report.loops[0].removed_phis, 3);
+    assert_eq!(report.loops[0].temporary_phis, 0);
+    assert_eq!(report.loops[0].removed_phis, 0);
     let prepared = stable(&module);
     let repeat = run_lsr_stages(&mut module, f, &layout()).unwrap();
-    assert!(repeat.changed());
-    assert_eq!(repeat.loops[0].outcome, LoopStageOutcome::PreparedOnly);
+    assert!(!repeat.changed());
+    assert_eq!(repeat.loops[0].outcome, LoopStageOutcome::UnsupportedLcssa);
     assert!(repeat.loops[0].added_blocks.is_empty());
-    assert_eq!(repeat.loops[0].temporary_phis, 3);
-    assert_eq!(repeat.loops[0].removed_phis, 3);
+    assert_eq!(repeat.loops[0].temporary_phis, 0);
+    assert_eq!(repeat.loops[0].removed_phis, 0);
     assert_eq!(stable(&module), prepared);
 }
