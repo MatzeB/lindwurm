@@ -405,3 +405,22 @@ fn steps_of_a_sum_are_looked_up_where_the_sum_goes() {
     assert_eq!(ir.matches("shl i32 %3, 1").count(), 1, "{ir}");
     assert!(ir.contains("%lsr.add17 = add i32 %3, %26"), "{ir}");
 }
+
+#[test]
+fn a_loop_with_too_many_counter_uses_is_left_alone() {
+    // Python's MAX_IV_USERS: 200 uses are reduced, 201 are not.
+    let many = |stores: usize| {
+        let mut body = String::new();
+        for k in 1..=stores {
+            body.push_str(&format!(
+                "  %o{k} = add i64 %i, {k}\n  %a{k} = getelementptr i8, ptr %p, i64 %o{k}\n  store i8 0, ptr %a{k}, align 1\n"
+            ));
+        }
+        format!(
+            "define void @many(ptr %p, i64 %n) {{\nentry:\n  br label %loop\nloop:\n  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]\n{body}  %i.next = add nuw nsw i64 %i, 4\n  %c = icmp eq i64 %i.next, %n\n  br i1 %c, label %exit, label %loop\nexit:\n  ret void\n}}\n"
+        )
+    };
+    // The exit test is a use too.
+    assert!(strength_reduced(&many(199)).contains("scevgep"));
+    assert!(!strength_reduced(&many(200)).contains("scevgep"));
+}

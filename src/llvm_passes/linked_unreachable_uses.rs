@@ -45,3 +45,34 @@ pub fn poison_unreachable_counter_uses(
     }
     Ok(assignments.len())
 }
+
+/// Python's `MAX_IV_USERS`: a loop with more counter uses than this is left alone.
+pub(super) const MAX_IV_USERS: usize = 200;
+
+/// The counter uses of the loop that can run, as Python's `plan` counts them before it does
+/// anything else: a use in an unreachable block does not count, nor a phi that reads the
+/// counter only from unreachable blocks.
+pub(super) fn reachable_counter_use_count(
+    module: &Module,
+    header: BlockId,
+    layout: &DataLayout,
+) -> Result<usize, RecurrenceError> {
+    let function = module.block(header)?.parent;
+    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let uses = collect_counter_uses(&mut analysis, header)?;
+    let dominance = analysis.loop_info().dominance_info();
+    let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
+    let mut count = 0;
+    for use_ in uses.uses {
+        let user = module.instruction(use_.user)?;
+        if !tree.is_reachable(user.parent) {
+            continue;
+        }
+        let mut reachable = false;
+        for slot in use_.slots {
+            reachable |= tree.is_reachable(module.operand_use_block(slot)?);
+        }
+        count += usize::from(reachable);
+    }
+    Ok(count)
+}

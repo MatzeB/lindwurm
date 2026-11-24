@@ -161,6 +161,22 @@ fn run_lsr_pipeline_in(
         function,
         layout,
         |module, header| {
+            // Python's `plan` gives up on a loop with too many counter uses before it changes
+            // anything, the shadow induction variable and the exit test included.
+            if super::linked_unreachable_uses::reachable_counter_use_count(module, header, layout)
+                .map_err(crate::llvm_passes::LsrSolutionError::from)?
+                > super::linked_unreachable_uses::MAX_IV_USERS
+            {
+                return Ok(Reduction {
+                    countdown: false,
+                    scaled_address: false,
+                    shadow: None,
+                    formula: None,
+                    exit: None,
+                    exit_values: None,
+                    congruent: None,
+                });
+            }
             let shadow = reduce_shadow_induction_in_loop(module, header, layout, policy)?;
             // Python has no separate countdown or scaled-address rewrite: the
             // general formula solution produces both.
