@@ -365,5 +365,6 @@ fn select_and_materialize(
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
     report.joined_increments = applied.joined_increments;
+    super::linked_congruent_ivs::share_chain_tails(module, header, layout, &applied.chain_tails)?;
     Ok(Materialization::Done(report))
 }

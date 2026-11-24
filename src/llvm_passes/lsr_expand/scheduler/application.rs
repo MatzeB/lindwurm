@@ -435,6 +435,9 @@ pub struct ApplicationReport {
     pub inserted: Vec<InstructionId>,
     /// Reused header counters whose update joins branch updates: (PHI, join).
     pub joined_increments: Vec<(ValueId, ValueId)>,
+    /// The last value of each chain that ends at the latch PHI
+    /// (`linked_congruent_ivs::share_chain_tails`).
+    pub chain_tails: Vec<ValueId>,
 }
 impl ExpressionExpander<'_, '_, '_> {
     fn unknown_node(&mut self, value: ValueId) -> Result<NodeId, ExpansionError> {
@@ -801,8 +804,11 @@ impl ExpressionExpander<'_, '_, '_> {
                     }
                 }
             }
+            let mut chain_tails = Vec::new();
             if let Some(chains) = chains {
-                assignments.extend(self.materialize_chains(chains, &rewritten)?);
+                let (links, tails) = self.materialize_chains(chains, &rewritten)?;
+                assignments.extend(links);
+                chain_tails = tails;
             }
             let rewritten_slots = assignments
                 .iter()
@@ -821,10 +827,11 @@ impl ExpressionExpander<'_, '_, '_> {
                 &inserted,
             )?;
             let joins = self.drop_reused_wrap_flags()?;
-            Ok((rewritten_slots, joins))
+            Ok((rewritten_slots, joins, chain_tails))
         })();
         match result {
-            Ok((rewritten_slots, joined_increments)) => Ok(ApplicationReport {
+            Ok((rewritten_slots, joined_increments, chain_tails)) => Ok(ApplicationReport {
+                chain_tails,
                 chains: chains.map_or(0, ChainExpansionPlan::chain_count),
                 rewritten_slots,
                 inserted: self.emitter.into_inserted(),

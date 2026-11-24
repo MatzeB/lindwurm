@@ -413,3 +413,60 @@ pub(super) fn sink_joined_increments(
     }
     Ok(sunk)
 }
+
+/// The end of Python's `_generate_chain` for a chain whose last link is the latch PHI: every
+/// header PHI of the type of `source`, the chain's last value, whose value from the latch is
+/// another instruction that describes the same as `source` gets `source` from the latch. It
+/// runs once the fixups are rewritten, so it also reaches the PHIs strength reduction made.
+/// What the PHIs read before is left to dead code elimination. Returns the PHIs changed.
+pub(super) fn share_chain_tails(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+    tails: &[ValueId],
+) -> Result<usize, RecurrenceError> {
+    let function = module.block(header)?.parent;
+    let mut changed = 0;
+    for &source in tails {
+        let Some(latch) = module
+            .loop_info(function)?
+            .loop_for_header(header)?
+            .and_then(|natural| natural.latch())
+        else {
+            return Ok(changed);
+        };
+        let mut analysis = LoopRecurrences::new(module, function, layout)?;
+        let described = analysis.describe(header, source)?;
+        let ty = module.value(source)?.ty.clone();
+        let mut assignments = Vec::new();
+        for &phi in module.block(header)?.instructions() {
+            let instruction = module.instruction(phi)?;
+            if instruction.opcode != Opcode::Phi {
+                break;
+            }
+            if module.value(result(module, phi)?)?.ty != ty {
+                continue;
+            }
+            for pair in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                if module.phi_incoming_edge(pair.value)?.source != latch {
+                    continue;
+                }
+                let post = module
+                    .operand(pair.value)?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+                if post == source || !matches!(module.value(post)?.kind, ValueKind::Instruction(_))
+                {
+                    continue;
+                }
+                if analysis.describe(header, post)? == described {
+                    assignments.push((pair.value, source));
+                }
+            }
+        }
+        drop(analysis);
+        changed += assignments.len();
+        module.set_operands(&assignments)?;
+    }
+    Ok(changed)
+}

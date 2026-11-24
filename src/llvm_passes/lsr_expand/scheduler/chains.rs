@@ -55,6 +55,9 @@ struct PreparedChain {
     source: ValueId,
     ty: Type,
     steps: Vec<Step>,
+    /// For a chain whose last link is the latch PHI: the base its links go on from at the
+    /// end, which Python's `_generate_chain` gives the other PHIs of the same recurrence.
+    tail: Option<Base>,
 }
 pub struct ChainExpansionPlan {
     pub(super) function: FunctionId,
@@ -138,6 +141,7 @@ impl ChainExpansionPlan {
                 source,
                 ty,
                 steps: Vec::new(),
+                tail: None,
             };
             for (index, link) in chain.increments.iter().enumerate() {
                 let use_ = &link.use_;
@@ -243,6 +247,13 @@ impl ChainExpansionPlan {
                     slots: use_.slots.clone(),
                     operand_type: module.value(use_.operand)?.ty.clone(),
                 });
+            }
+            if chain
+                .increments
+                .last()
+                .is_some_and(|link| link.use_.kind == ChainUseKind::LatchPhi)
+            {
+                prepared.tail = Some(current);
             }
             plan.chains.push(prepared);
         }
@@ -352,7 +363,7 @@ impl ExpressionExpander<'_, '_, '_> {
         &mut self,
         plan: &ChainExpansionPlan,
         rewritten: &HashMap<(InstructionId, ValueId), ValueId>,
-    ) -> Result<Vec<(OperandId, ValueId)>, ChainExpansionError> {
+    ) -> Result<(Vec<(OperandId, ValueId)>, Vec<ValueId>), ChainExpansionError> {
         if plan.function != self.emitter.function() {
             return Err(IrError::CrossFunction.into());
         }
@@ -362,6 +373,7 @@ impl ExpressionExpander<'_, '_, '_> {
             }
         }
         let mut assignments = Vec::new();
+        let mut tails = Vec::new();
         for chain in &plan.chains {
             let source = rewritten
                 .get(&(chain.head, chain.source))
@@ -403,8 +415,15 @@ impl ExpressionExpander<'_, '_, '_> {
                         .convert(value, step.operand_type.clone(), step.before)?;
                 assignments.extend(step.slots.iter().map(|&slot| (slot, converted)));
             }
+            match chain.tail {
+                Some(Base::Source) => tails.push(source),
+                Some(Base::Step(index)) => {
+                    tails.push(*values.get(index).ok_or(ChainExpansionError::InvalidChain)?)
+                }
+                None => {}
+            }
         }
-        Ok(assignments)
+        Ok((assignments, tails))
     }
     /// Consume the session, expand retained chains and replace all non-head
     /// slots in one verified transaction. Failure restores source operands and
@@ -416,7 +435,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ChainExpansionReport, ChainExpansionError> {
         let mark = self.emitter.inserted.len();
         let result = (|| {
-            let assignments = self.materialize_chains(plan, &HashMap::new())?;
+            let (assignments, _) = self.materialize_chains(plan, &HashMap::new())?;
             let rewritten_slots = assignments
                 .iter()
                 .filter(|&&(slot, value)| {
