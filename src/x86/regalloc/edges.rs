@@ -125,14 +125,23 @@ impl Reconciler<'_, '_> {
             .experiments
             .iter()
             .any(|e| e == "defer-edge-stores")
-            && transfer.source == transfer.target
             && source_register.is_some()
             && !self.env.ctx.filled_on_entry.contains(&transfer.source)
+            && !is_rematerializable(self.env.cx, transfer.source)
+            && {
+                let ctx = &self.env.ctx;
+                let leader = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+                leader(transfer.source) == leader(transfer.target)
+            }
         {
-            // The value's own slot, which another path fills: an eviction there, whose store
-            // deferred placement has yet to put. A store that dominates this edge serves it as
-            // well, so the edge is one more place the slot is needed by, as for a value a
-            // boundary displaced, rather than the place of a store of its own.
+            // The value's own slot, which it may share with the argument it is passed to, and
+            // which another path may fill: an eviction there, whose store deferred placement
+            // has yet to put. A store that dominates this edge serves it as well, since nothing
+            // else is stored into the slot while the value lives. So the edge is one more place
+            // the slot is needed by, as for a value a boundary displaced, rather than the place
+            // of a store of its own.
+            stack_object(self.env, transfer.target);
+            stack_object(self.env, transfer.source);
             self.env.ctx.displaced.insert(transfer.source);
             self.record_displaced_edge(transfer.source);
             return;
