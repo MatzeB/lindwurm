@@ -10,8 +10,11 @@
 //! must be disjoint from the stores that move (`memory_disambiguate::accesses_disjoint`).
 //! Constants are integers, floating-point values, null pointers and zero vectors. Only little
 //! endian layouts are supported.
+//!
+//! [`merge_field_copies`] copies two adjacent fields of one type, each loaded and stored on its
+//! own, as one vector.
 use super::memory_disambiguate::{
-    MemoryAddress, accesses_disjoint, address_difference, memory_address,
+    MemoryAddress, accesses_disjoint, address_difference, memory_address, unordered_load,
 };
 use super::rewrite::builder::{Arg, Const};
 use super::rewrite::{RewriteContext, matchers};
@@ -388,6 +391,284 @@ pub fn merge_constant_stores<X>(
                         u64::from(zero_vector_bytes),
                     );
                 }
+            }
+        }
+    }
+    changed
+}
+
+/// The operation that makes a value, none for a block argument.
+fn owner<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<OperationId> {
+    matchers::defining_op(cx.context, value)
+}
+
+/// The ordinary load in the store's block whose value only `store` stores.
+fn copied_load<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<OperationId> {
+    let value = matchers::data_inputs(cx.context, store)[0];
+    if cx.context.value(value).uses().len() != 1
+        || !matchers::matches(cx.context, value, &[GenericOp::Load])
+    {
+        return None;
+    }
+    let load = owner(cx, value)?;
+    (unordered_load(cx, load)
+        && cx.context.operation(load).block == cx.context.operation(store).block)
+        .then_some(load)
+}
+
+fn sole_user<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<OperationId> {
+    let &[use_] = cx.context.value(value).uses() else {
+        return None;
+    };
+    match cx.context.operand(use_).owner {
+        OperandOwner::Operation(user) => Some(user),
+        OperandOwner::Edge(_) => None,
+    }
+}
+
+/// The size of a field type that copies as a vector lane: 4 or 8 bytes of an integer,
+/// floating-point value or pointer.
+fn copy_lane<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
+    match ty {
+        LlvmType::Integer(bits @ (32 | 64)) => Some(u64::from(*bits) / 8),
+        LlvmType::Float | LlvmType::Double => cx.layout.store_size(&ty.to_llvm()?).ok(),
+        LlvmType::Pointer { address_space }
+            if matches!(cx.layout.pointer_size_bits(*address_space), Ok(32 | 64)) =>
+        {
+            cx.layout.store_size(&ty.to_llvm()?).ok()
+        }
+        _ => None,
+    }
+}
+
+/// The state the copy's vector load reads at: the earlier load's input, if nothing but the two
+/// loads and the first store lies between it and the second store, each state read by the next
+/// alone. Loads first (forked from one state and joined, or chained) or interleaved, load,
+/// store, load, store.
+fn copy_start<X>(
+    cx: &RewriteContext<'_, X>,
+    first: OperationId,
+    second: OperationId,
+    loads: (OperationId, OperationId),
+) -> Option<ValueId> {
+    let c = &*cx.context;
+    let input = |operation| input_state(c, operation);
+    let output = |operation| state_result(c, operation);
+    let user = |value| sole_user(cx, value);
+    let (mut a, mut b) = loads;
+    let before = input(first);
+    let before_owner = owner(cx, before);
+    if before_owner == Some(b) && user(output(b)) == Some(first) {
+        (a, b) = (b, a);
+    }
+    if before_owner == Some(a)
+        && user(output(a)) == Some(first)
+        && owner(cx, input(a)) == Some(b)
+        && user(output(b)) == Some(a)
+        && user(output(first)) == Some(second)
+    {
+        // Chained loads: b, a, first, second.
+        return Some(input(b));
+    }
+    let (mut a, mut b) = loads;
+    if let Some(join) = before_owner
+        && c.opcode(join) == GenericOp::StateJoin.id()
+        && user(before) == Some(first)
+        && c.operation(join).operands().len() == 2
+        && {
+            let owners: HashSet<Option<OperationId>> = c
+                .operation(join)
+                .operands()
+                .iter()
+                .map(|&operand| c.operand(operand).value.and_then(|value| owner(cx, value)))
+                .collect();
+            owners == HashSet::from([Some(a), Some(b)])
+        }
+        && input(a) == input(b)
+        && user(output(a)) == Some(join)
+        && user(output(b)) == Some(join)
+        && user(output(first)) == Some(second)
+    {
+        return Some(input(a));
+    }
+    if before_owner == Some(b) && user(output(b)) == Some(first) {
+        (a, b) = (b, a);
+    }
+    if before_owner == Some(a)
+        && user(output(a)) == Some(first)
+        && input(b) == output(first)
+        && user(output(first)) == Some(b)
+        && input(second) == output(b)
+        && user(output(b)) == Some(second)
+    {
+        // Interleaved: a, first, b, second. b moves above the first store.
+        return Some(input(a));
+    }
+    None
+}
+
+fn alignment<X>(cx: &RewriteContext<'_, X>, access: OperationId) -> i64 {
+    match matchers::generic(cx.context, access) {
+        GenericProps::Load(record) => record.align,
+        GenericProps::Store(record) => record.align,
+        _ => unreachable!("a memory access"),
+    }
+}
+
+/// Merge `second` and the store before it, each storing a load of the same field type, into
+/// one copy of the two fields as a vector, if both the loads and the stores are adjacent in one
+/// order.
+fn merge_copy<X>(cx: &mut RewriteContext<'_, X>, second: OperationId, max_bytes: u64) -> bool {
+    if !ordinary(cx, second) {
+        return false;
+    }
+    let state = input_state(cx.context, second);
+    let Some(mut first) = owner(cx, state) else {
+        return false;
+    };
+    if !is_store(cx, first) {
+        if cx.context.opcode(first) != GenericOp::Load.id() {
+            return false;
+        }
+        let Some(before) = owner(cx, input_state(cx.context, first)) else {
+            return false;
+        };
+        first = before;
+    }
+    if !is_store(cx, first)
+        || cx.context.operation(first).block != cx.context.operation(second).block
+        || !ordinary(cx, first)
+    {
+        return false;
+    }
+    let (Some(first_load), Some(second_load)) = (copied_load(cx, first), copied_load(cx, second))
+    else {
+        return false;
+    };
+    let loads = [first_load, second_load];
+    let stores = [first, second];
+    let ty = cx.value_type(cx.result(first_load));
+    if cx.value_type(cx.result(second_load)) != ty {
+        return false;
+    }
+    let Some(lane) = copy_lane(cx, &ty) else {
+        return false;
+    };
+    if 2 * lane > max_bytes {
+        return false;
+    }
+    let load_pointer =
+        |cx: &RewriteContext<'_, X>, load| matchers::data_inputs(cx.context, load)[0];
+    let (Some(source0), Some(source1), Some(target0), Some(target1)) = (
+        memory_address(cx, load_pointer(cx, loads[0])),
+        memory_address(cx, load_pointer(cx, loads[1])),
+        memory_address(cx, pointer(cx, first)),
+        memory_address(cx, pointer(cx, second)),
+    ) else {
+        return false;
+    };
+    let (sources, targets) = ([source0, source1], [target0, target1]);
+    let distance = Some(BigInt::from(lane));
+    let mut low = None;
+    for index in [0, 1] {
+        if address_difference(cx, &sources[index], &sources[1 - index]) == distance
+            && address_difference(cx, &targets[index], &targets[1 - index]) == distance
+        {
+            low = Some(index);
+        }
+    }
+    let Some(low) = low else {
+        return false;
+    };
+    let Some(start) = copy_start(cx, first, second, (first_load, second_load)) else {
+        return false;
+    };
+    if input_state(cx.context, second_load) == state_result(cx.context, first)
+        && !accesses_disjoint(
+            cx,
+            pointer(cx, first),
+            lane,
+            load_pointer(cx, second_load),
+            lane,
+            Some((first, second_load)),
+        )
+    {
+        // The second field is loaded after the first store, which may write it.
+        return false;
+    }
+    let (source_load, target_store) = (loads[low], stores[low]);
+    let vector_type = LlvmType::Vector {
+        count: 2,
+        scalable: false,
+        element: Box::new(ty),
+    };
+    let join = owner(cx, input_state(cx.context, first));
+    for operation in [first_load, second_load, first] {
+        let output = state_result(cx.context, operation);
+        let input = input_state(cx.context, operation);
+        cx.context.replace_uses_with(output, Some(input));
+    }
+    let (source, source_align) = (load_pointer(cx, source_load), alignment(cx, source_load));
+    let (target, target_align) = (pointer(cx, target_store), alignment(cx, target_store));
+    let copy = cx
+        .build(GenericOp::Load)
+        .before(second)
+        .fresh()
+        .ty(&vector_type)
+        .operand(source)
+        .state(start)
+        .fields(Fields::new().align(source_align))
+        .emit()
+        .expect("a load");
+    let (value, copied) = (cx.result(copy), state_result(cx.context, copy));
+    let merged = cx
+        .build(GenericOp::Store)
+        .before(second)
+        .fresh()
+        .ty(&LlvmType::Void)
+        .operand(value)
+        .operand(target)
+        .state(copied)
+        .fields(Fields::new().align(target_align))
+        .emit()
+        .expect("a store");
+    let (old, new) = (
+        state_result(cx.context, second),
+        state_result(cx.context, merged),
+    );
+    cx.context.replace_uses_with(old, Some(new));
+    for operation in [second, first, first_load, second_load] {
+        cx.context.invalidate_operation(operation);
+    }
+    if let Some(join) = join
+        && cx.context.is_live(join)
+        && cx.context.opcode(join) == GenericOp::StateJoin.id()
+        && cx
+            .context
+            .value(cx.context.operation(join).results()[0])
+            .uses()
+            .is_empty()
+    {
+        cx.context.invalidate_operation(join);
+    }
+    true
+}
+
+/// Copy two adjacent fields of one type, each loaded and stored on its own, as one vector of
+/// `max_bytes` at most: a vector keeps each lane's poison apart, as the two copies did, where an
+/// integer of both fields would be poison as a whole.
+pub fn merge_field_copies<X>(cx: &mut RewriteContext<'_, X>, max_bytes: u32) -> bool {
+    if max_bytes < 8 {
+        return false;
+    }
+    let mut changed = false;
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            if cx.context.is_live(operation)
+                && is_store(cx, operation)
+                && merge_copy(cx, operation, u64::from(max_bytes))
+            {
+                changed = true;
             }
         }
     }
