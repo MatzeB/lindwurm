@@ -61,11 +61,16 @@ kept in the code and can be switched on once Python has it.
 - [ ] Strength reduction of irreducible cycles. `function_loops` (`llvm_analysis/loops.py`, via
   `graph.loops.compute_loopinfo`) also returns irreducible cycles, whose "header" (first DFS node)
   does not dominate the other blocks, and `strength_reduce` prepares and reduces them like natural
-  loops (preheader, merged `.backedge`, dedicated exits, LCSSA). LLVM's LoopInfo, and Rust's
-  `Module::loop_info`, only have natural loops, so llc leaves such cycles alone. Seen in bzip2's
-  `BZ2_bzDecompress` (corpus `b7b79b32…`): an innermost 7-block cycle at block 119 whose header
-  dominates none of 5 of its blocks, and an enclosing 144-block one. Rust keeps LLVM's behavior; the
-  file differs from Python only there.
+  loops (preheader, merged `.backedge`, dedicated exits, LCSSA). LLVM's LoopInfo only has natural
+  loops, so llc leaves such cycles alone. Seen in bzip2's `BZ2_bzDecompress` (corpus `b7b79b32…`):
+  an innermost 7-block cycle at block 119 whose header dominates none of 5 of its blocks, and an
+  enclosing 144-block one; and in `test/x86/regalloc_loops/resume_join.ll`.
+  Rust now copies Python at the pinned revision: during strength reduction `Module::loop_info`
+  finds Python's loops (`CycleLoops` in `src/llvm_ir/module/loop_queries.rs`, enabled by the
+  driver's loop check and the LSR pipeline); everything else keeps the natural loops. Python's
+  main branch has fixed this since: undo it here when that fix is ported (drop `CycleLoops` and
+  its three users, and see what the fixed Python does with the GEPs of a function whose only
+  cycles are irreducible; Rust's pipeline lowered them through a `has_cycle` check before).
 - [ ] Congruent phis in the loops around a reduced loop. Python merges congruent header phis
   only in the innermost loop it reduces (`_replace_congruent_phis()`). Rust also did it for every
   loop around a reduced one (`replace_congruent_ivs` on the enclosing headers in
