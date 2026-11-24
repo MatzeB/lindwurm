@@ -439,14 +439,24 @@ impl Nodes {
                         operands[1],
                         e,
                     ),
-                    Term::Extended { signed, .. } => self.make(
-                        ty,
-                        Kind::Cast(
-                            if *signed { Opcode::SExt } else { Opcode::ZExt },
-                            operands[0],
-                        ),
-                        e,
-                    ),
+                    Term::Extended { signed, .. } => {
+                        // Python describes the extension of an opaque value as the extension of
+                        // the value itself (`_term_expression`). In a 1-bit form the value's
+                        // coefficient 1 reads -1, which would expand as a negation.
+                        let mut inner = operands[0];
+                        if let Kind::Scale(factor, operand) = &self.node(inner).kind
+                            && e.bits(&self.node(inner).ty)? == 1
+                            && (factor.clone() & BigInt::one()).is_one()
+                            && matches!(self.node(*operand).kind, Kind::Unknown(_))
+                        {
+                            inner = *operand;
+                        }
+                        self.make(
+                            ty,
+                            Kind::Cast(if *signed { Opcode::SExt } else { Opcode::ZExt }, inner),
+                            e,
+                        )
+                    }
                     Term::Quotient { divisor, .. } => {
                         let operand = operands[0];
                         let ty = self.node(operand).ty.clone();
