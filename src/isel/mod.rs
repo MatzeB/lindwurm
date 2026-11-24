@@ -6,6 +6,7 @@ pub mod block_arguments;
 pub mod branch_conditions;
 pub mod byte_combine;
 pub mod calls;
+pub mod combined_halves;
 pub mod constant_bytes;
 pub mod constant_expr;
 pub mod cse;

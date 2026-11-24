@@ -1948,8 +1948,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::isel::generic_rewrite::rule_integer_slices(),
         crate::isel::generic_rewrite::rule_load_window(),
         crate::isel::generic_rewrite::rule_stored_load(),
+        crate::isel::generic_rewrite::rule_combine_halves(),
+        crate::isel::generic_rewrite::rule_combine_half_test(),
         crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),
+        crate::isel::generic_rewrite::rule_load_vector_as_integer(),
     ])
 }
 
@@ -2116,6 +2119,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
             .features
             .contains(super::features::TuningFastScalarShiftMasks),
         index_scale_shifts: vec![1, 2, 3],
+        combine_access_bytes: 8,
         ..GenericExtra::default()
     };
     let mut cx =

@@ -40,6 +40,9 @@ pub struct GenericExtra {
     /// Left shifts an address absorbs as its index scale (x86: 1, 2 and 3); such an index keeps
     /// its narrow mask and the scale.
     pub index_scale_shifts: Vec<u32>,
+    /// The largest access, in bytes, that may combine narrower ones, also where unaligned
+    /// (`combined_halves`). Zero: none.
+    pub combine_access_bytes: u32,
 }
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
@@ -1396,6 +1399,33 @@ pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
         true
     })
     .on_operations(&[GenericOp::Load])
+}
+
+/// Python's `R_COMBINE_HALVES`. Backend, target-dependent: the target's `combine_access_bytes`
+/// says how wide a combined access may be.
+pub fn rule_combine_halves() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx: Cx<'_, '_>, op| {
+        let max_bytes = cx.extra.combine_access_bytes;
+        super::combined_halves::combine_halves(cx, op, max_bytes)
+    })
+    .on_operations(&[GenericOp::Or, GenericOp::Add])
+}
+
+/// Python's `R_COMBINE_HALF_TEST`. It sees the join that the merged bit tests make of two zero
+/// tests.
+pub fn rule_combine_half_test() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx: Cx<'_, '_>, op| {
+        let max_bytes = cx.extra.combine_access_bytes;
+        super::combined_halves::combine_half_test(cx, op, max_bytes)
+    })
+    .on_operations(&[GenericOp::Icmp])
+}
+
+/// Python's `R_LOAD_VECTOR_AS_INTEGER`. A target's choice, which a target with integer registers
+/// lists: a small vector loaded for its bits loads as an integer.
+pub fn rule_load_vector_as_integer() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| super::combined_halves::load_vector_as_integer(cx, op))
+        .on_operations(&[GenericOp::Bitcast])
 }
 
 /// Python's `R_INTEGER_SLICES`.

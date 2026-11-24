@@ -49,7 +49,9 @@ fn same_base<X>(cx: &RewriteContext<'_, X>, a: ValueId, b: ValueId) -> bool {
         )
 }
 
-fn depends_on<X>(
+/// Whether one of `values` is computed from a result of `operations`, following operands of
+/// every kind, states included.
+pub fn depends_on<X>(
     cx: &RewriteContext<'_, X>,
     mut values: Vec<ValueId>,
     operations: &HashSet<OperationId>,
