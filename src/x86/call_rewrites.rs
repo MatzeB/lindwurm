@@ -165,9 +165,10 @@ fn legal_gather_scatter(features: &Features, access: &MaskedAccess) -> bool {
         LlvmType::Double => 64,
         _ => return false,
     };
-    // These are AVX2 forms even on AVX-512 CPUs. Without fast-gather tuning, short vectors do
-    // not amortize their input packing and mask setup.
-    features.contains(TuningFastGather) || count * bits >= 256
+    // These are AVX2 forms even on AVX-512 CPUs. Without fast-gather tuning, sub-XMM data still
+    // needs fast-gather tuning. A full XMM keeps table lookups in vector registers instead of
+    // extracting every index and repacking every result.
+    features.contains(TuningFastGather) || count * bits >= 128
 }
 
 /// The masked accesses x86 selects as they are.
