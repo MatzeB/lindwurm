@@ -671,18 +671,37 @@ impl<'m> LoopRecurrences<'m> {
             return Ok(Some(vec![lhs, rhs]));
         }
         let instruction = self.expressions.module.instruction(id)?;
+        // The constant second operand of a binary operation, as Python's rules ask for it
+        // before they describe the first.
+        let constant = |this: &Self| -> Result<Option<BigInt>, RecurrenceError> {
+            let Some(&slot) = instruction.operands().get(1) else {
+                return Ok(None);
+            };
+            this.constant_integer(this.input(slot)?)
+        };
         let modeled = match instruction.opcode {
-            Opcode::UDiv
-            | Opcode::LShr
-            | Opcode::And
-            | Opcode::Add
+            Opcode::Add
             | Opcode::Sub
             | Opcode::Mul
-            | Opcode::Shl
-            | Opcode::Xor
             | Opcode::Trunc
             | Opcode::SExt
             | Opcode::ZExt => true,
+            // Python describes the operand of a quotient, a shift and a complement only once
+            // it has seen the constant the rule needs (`_quotient`, `_arithmetic`): an operand
+            // that is a header phi is not analysed for a rule that cannot apply.
+            Opcode::UDiv | Opcode::LShr | Opcode::And => constant(self)?.is_some(),
+            Opcode::Shl => {
+                let bits = self
+                    .expressions
+                    .value_bits(instruction.result.ok_or(IrError::BrokenLink)?)?;
+                match (constant(self)?, bits) {
+                    (Some(shift), Some(bits)) => {
+                        shift >= BigInt::from(0) && shift < BigInt::from(bits)
+                    }
+                    _ => false,
+                }
+            }
+            Opcode::Xor => constant(self)?.is_some_and(|ones| ones == BigInt::from(-1)),
             Opcode::PtrToInt => {
                 let slot = *instruction
                     .operands()
