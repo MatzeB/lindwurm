@@ -96,3 +96,13 @@ shows it: `8c1b7556` (seed 2030) fails with "operand 0 (src1) must be in fr64" a
 pass, and its assembly equals Python's with `LLPARSE_VERIFY=0`.
 
 - [ ] Have the pass pick a register of the operand's class, or select the EVEX form.
+
+## The complement of an `i1` is not recognized by the recurrence analysis
+
+`llvm_analysis/recurrence.py` describes `xor x, -1` as `-1 - x` (`_arithmetic`, `_all_ones`).
+`ConstantPool.integer()` keeps `i1 true` as 1 (`signed_integer(1, 1)` is 1, where every other
+width gives its all-ones constant as -1), so `xor i1 %x, true` is never taken for a complement
+and stays an opaque value. Rust copies that (`dependencies()` in
+`src/llvm_analysis/recurrence/analysis.rs`). Corpus file `e3dd09b1`, `_PyLong_FromByteArray`.
+
+- [ ] Let `_all_ones` hold for `i1 true`, or keep `i1 true` as -1.

@@ -701,7 +701,15 @@ impl<'m> LoopRecurrences<'m> {
                     _ => false,
                 }
             }
-            Opcode::Xor => constant(self)?.is_some_and(|ones| ones == BigInt::from(-1)),
+            // Python keeps `i1 true` as 1 (`signed_integer(1, 1)`), so its `_all_ones` never
+            // holds for an `i1`: `xor i1 %x, true` stays a value of its own.
+            Opcode::Xor => {
+                constant(self)?.is_some_and(|ones| ones == BigInt::from(-1))
+                    && self
+                        .expressions
+                        .value_bits(instruction.result.ok_or(IrError::BrokenLink)?)?
+                        != Some(1)
+            }
             Opcode::PtrToInt => {
                 let slot = *instruction
                     .operands()
