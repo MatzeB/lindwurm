@@ -173,6 +173,19 @@ still verified first:
 Every pass keeps its own stage, name and index, so `--run-pass`,
 `--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
 
+What a merged pass leaves between its passes is not checked in a default
+run, and a later pass of it can hide what an earlier one broke: the
+undefined source that `x86_break_false_dependencies` put into xmm31 was
+outside its VEX opcode's class until `x86_use_evex_forms` gave the
+instruction its EVEX one, and the check after that saw nothing wrong.
+`cg_test.py --verify-each` (`CGContext.verify_each`, by default on when
+`LLPARSE_VERIFY_EACH` is set and not `0`) verifies every pass result
+again, and a failure names its one pass. It is off by default, in the
+test suite and benchmark compiles as well, since it doubles the verifier's
+share of compile time: an option for debugging, which
+`LLPARSE_VERIFY_EACH=1 scripts/test.sh` gives every `.mi` and `.t` test,
+and `-c llpc@--verify-each` of `scripts/bench.py` a benchmark compile.
+
 The merged passes are `x86_rewrite_libcalls`,
 `duplicate_returns_for_tail_calls` and `x86_rewrite_memory_calls`, `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
@@ -180,7 +193,7 @@ scalar legalization and guarded-load sinking (`plan_x86_abi` to
 `sink_guarded_loads`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
 frame is lowered (`x86_duplicate_indirect_branches` to
-`x86_break_false_dependencies`).
+`x86_use_evex_forms`), whose check is the last before emission.
 Vector legalization, switch lowering and every pass from instruction
 selection to `hoist_edge_moves` stay verified on their own: they are large,
 and each is the boundary where a failure is easiest to place. Generic

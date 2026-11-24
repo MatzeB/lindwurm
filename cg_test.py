@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 import re
 import shlex
 import shutil
@@ -130,6 +131,11 @@ from x86.target_info import effective_target, resolve_module_target, resolve_tar
 from x86.unwind import cfi_notes
 
 
+def verify_each_default() -> bool:
+    """Whether LLPARSE_VERIFY_EACH asks to verify every pass result."""
+    return os.environ.get("LLPARSE_VERIFY_EACH", "") not in ("", "0")
+
+
 @dataclass(slots=True)
 class CGContext(X86PipelineOptions):
     """Codegen configuration with pass hooks registered once for all functions."""
@@ -166,6 +172,10 @@ class CGContext(X86PipelineOptions):
     # Whether every MIR pass result is verified; a test that verifies the
     # same compilation another way may save the time.
     verify: bool = True
+    # Whether the passes of a merged pass are verified one by one as well
+    # (--verify-each, or LLPARSE_VERIFY_EACH=1): for debugging, as it about
+    # doubles the time verification takes.
+    verify_each: bool = field(default_factory=verify_each_default)
     # Whether the running stage's result is verified with the next one's
     # (`Stage.verified`), and the passes whose results wait for that.
     defer_verification: bool = field(default=False, init=False)
@@ -249,8 +259,10 @@ def verify_mir(
     this boundary prints or stops."""
     if not isinstance(value, MIFunction):
         return
-    if ctx.defer_verification and not boundary_selected(
-        run_ctx, run_ctx.pass_index, name, after=True
+    if (
+        ctx.defer_verification
+        and not ctx.verify_each
+        and not boundary_selected(run_ctx, run_ctx.pass_index, name, after=True)
     ):
         ctx.unverified.append(name)
         return
@@ -1085,6 +1097,13 @@ def main(argv: list[str] | None = None) -> None:
         help="assembly/object format (default: infer Mach-O from the target triple)",
     )
     parser.add_argument(
+        "--verify-each",
+        default=verify_each_default(),
+        action="store_true",
+        help="verify the result of every MIR pass, also within a merged pass "
+        "(default with LLPARSE_VERIFY_EACH=1; doc/passes.md, 'Merged passes')",
+    )
+    parser.add_argument(
         "--check-regalloc",
         default=False,
         action="store_true",
@@ -1555,6 +1574,7 @@ def main(argv: list[str] | None = None) -> None:
                 else None
             ),
             check_regalloc=args.check_regalloc,
+            verify_each=args.verify_each,
         )
         if object_format is ObjectFormat.ELF:
             try:

@@ -235,7 +235,9 @@ def _break_entry(function: MIFunction, *_args: object, **_kwargs: object) -> Non
 def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str] = []
     monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
-    cg_function(CGContext(StringIO(), {}), _function(), 0)
+    # Merged passes as a default run has them, whatever LLPARSE_VERIFY_EACH
+    # the suite runs with.
+    cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
     calls = [
         x86_rewrite_libcalls,
         duplicate_returns_for_tail_calls,
@@ -261,12 +263,38 @@ def test_merged_pass_failure_names_its_passes(
         monkeypatch, "duplicate_returns_for_tail_calls", _break_entry
     )
     with pytest.raises(SystemExit) as error:
-        cg_function(CGContext(StringIO(), {}), _function(), 0)
+        cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
     assert error.value.code == 1
     assert (
         f"after {pass_name(x86_rewrite_libcalls)}, {pass_name(_break_entry)}"
         in errors.getvalue()
     )
+
+
+def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    checked: list[str] = []
+    monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
+    cg_function(CGContext(StringIO(), {}, verify_each=True), _function(), 0)
+    assert checked[:3] == [
+        f"after {pass_name(llvm2mir)}",
+        f"after {pass_name(x86_rewrite_libcalls)}",
+        f"after {pass_name(duplicate_returns_for_tail_calls)}",
+    ]
+    stages = x86_passes.pipeline_stages()
+    # One check per stage, where a default run checks those of
+    # test_merged_passes_verify_once().
+    assert len(checked) == len(stages[2:])
+
+
+def test_verify_each_names_the_failing_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors = StringIO()
+    monkeypatch.setattr("ir.verify.stderr", errors)
+    _replace_pipeline_pass(
+        monkeypatch, "duplicate_returns_for_tail_calls", _break_entry
+    )
+    with pytest.raises(SystemExit):
+        cg_function(CGContext(StringIO(), {}, verify_each=True), _function(), 0)
+    assert f"  after {pass_name(_break_entry)}: " in errors.getvalue()
 
 
 def test_stop_inside_merged_pass_verifies(monkeypatch: pytest.MonkeyPatch) -> None:

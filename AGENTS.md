@@ -43,7 +43,8 @@ with CSE, cmov conversion → scheduling, reassociation → register
 allocation → frame layout, prologue/epilogue → late combine, tail
 duplication, block layout, false dependencies → emission.
 `check_function()` of `mir/verify.py` checks the result of every MIR pass,
-of merged passes once after the last.
+of merged passes once after the last (each of those with `--verify-each`,
+for debugging).
 doc/passes.md says what each pass needs, leaves and is for.
 
 Entry points, all usable directly on `.ll` files (`--help` has the options):

@@ -5,7 +5,9 @@ When `REGISTERS_ASSIGNED` is set, it also runs `check_register_lifetimes()` from
 `mir/verify_registers.py`. The x86 allocator sets this property before returning;
 the normal compilation pipeline verifies the function immediately afterwards.
 MIR text preserves the property as `registers_assigned`, so a parsed allocation
-gets the same checks.
+gets the same checks. `cg_test.py` verifies every pass result, the small
+passes of a merged pass together after the last of them, or one by one with
+`--verify-each` for debugging (doc/passes.md, "Merged passes").
 
 Block names for diagnostics come from `VerifyContext.block_name`. The generic
 IR verifier defaults to the block's position in its region, or `<detached>`;
