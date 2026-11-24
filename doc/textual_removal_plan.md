@@ -7,7 +7,7 @@ Status and priorities audited on 2026-10-17.
 The textual representation migration is complete; no further representation
 rewrite is a prerequisite for returning to passes. A fresh source search confirms
 that reader/printer references under llvm_ir are documentation or test code,
-and llvm_passes has no such dependencies. Source I/O remains public by design.
+and llvm_transform has no such dependencies. Source I/O remains public by design.
 
 Prioritize subsequent work as follows:
 
@@ -34,7 +34,7 @@ Prioritize subsequent work as follows:
 
 ### Latest boundary audit
 
-A fresh search of src/llvm_ir and src/llvm_passes for reader/printer imports,
+A fresh search of src/llvm_ir and src/llvm_transform for reader/printer imports,
 source parsing/spelling methods, generic keyword-string payloads and retired
 syntax paths found only documentation examples and test code using source I/O.
 There are no such dependencies in production pass code. Opcode tags, linked

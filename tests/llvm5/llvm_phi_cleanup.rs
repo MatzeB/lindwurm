@@ -1,7 +1,7 @@
 use llparse::llvm_ir::{
     InstructionId, IrError, MetadataAsValueData, Module, Opcode, OperandId, OperandOwner, ValueId,
 };
-use llparse::llvm_passes::{form_lcssa, remove_trivial_phis};
+use llparse::llvm_transform::{form_lcssa, remove_trivial_phis};
 use llparse::{llvm_parse, llvm_print};
 
 fn phis(module: &Module) -> Vec<InstructionId> {

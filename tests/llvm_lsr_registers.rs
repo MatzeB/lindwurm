@@ -3,7 +3,7 @@ use llparse::llvm_analysis::{
     recurrence::{Expression, Linear, LoopRecurrences, RecurrenceError, Term},
 };
 use llparse::llvm_ir::{BlockId, DataLayout, Module, Type, ValueId};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use std::collections::HashSet;
@@ -44,8 +44,8 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
             })
             .collect();
         let layout =
-            DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+            DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
@@ -187,7 +187,7 @@ fn signed_exact_division_and_pointer_decomposition_hold_under_modular_execution(
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = function(&module, "divisible");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let original = analysis
         .describe_any(header, named(&module, f, "negative"))
@@ -221,7 +221,7 @@ fn signed_exact_division_and_pointer_decomposition_hold_under_modular_execution(
     }
     let f = function(&module, "pointer_parts");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis
         .loop_info()
         .loops()
@@ -281,7 +281,7 @@ fn signed_divisibility_declines_nonmultiples_and_preserves_wide_coefficients() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = function(&module, "divisible");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let bad = analysis
         .describe_any(header, named(&module, f, "not_divisible"))
@@ -324,10 +324,10 @@ fn all_operations_validate_even_identity_shortcuts_and_singleton_sums() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = function(&module, "divisible");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let mut other =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let foreign = Registers::new(&mut other, header)
         .unwrap()
         .constant(64, 0)
@@ -368,7 +368,7 @@ fn depth_limited_enclosing_splits_keep_the_pointer_base_and_unsplit_recurrence_s
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = function(&module, "deep_pointer");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis
         .loop_info()
         .loops()
@@ -435,7 +435,7 @@ fn pointer_parts_use_target_width_and_address_space() {
     let module = llvm_parse::parse_module(source).unwrap();
     let f = function(&module, "f");
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
     let mut analysis = LoopRecurrences::new(&module, f, &layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let expression = analysis

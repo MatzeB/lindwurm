@@ -4,7 +4,7 @@ use llparse::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use llparse::llvm_ir::{IrError, Module, OperandOwner};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_chain_uses.ll");
 fn function(m: &Module, name: &str) -> llparse::llvm_ir::FunctionId {
     m.functions()
@@ -29,7 +29,7 @@ fn inventories_keep_exact_slots_path_order_and_one_level_of_truncation() {
     ] {
         let f = function(&m, name);
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let header = analysis.loop_info().loops()[0].header();
         let counter = collect_counter_uses(&mut analysis, header).unwrap();
         let inventory = collect_chain_uses(&mut analysis, header, &counter.processed).unwrap();
@@ -97,7 +97,8 @@ fn inventories_keep_exact_slots_path_order_and_one_level_of_truncation() {
 fn empty_processed_sets_still_offer_latch_phis_but_not_body_uses() {
     let m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "linear");
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let inventory = collect_chain_uses(&mut analysis, header, &Default::default())
         .unwrap()
@@ -121,7 +122,8 @@ fn invalid_headers_and_foreign_or_cross_function_processed_handles_are_errors() 
         .unwrap()
         .instructions()[0];
     let before = format!("{m:?}");
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     assert_eq!(
         collect_chain_uses(&mut analysis, header, &[id].into()),
@@ -150,7 +152,7 @@ fn grouping_tracks_far_users_reuses_symbolic_steps_and_captures_sources() {
     for (f, function) in m.functions().filter(|(_, f)| !f.declaration) {
         let name = m.name(function.value).unwrap().unwrap();
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let header = analysis.loop_info().loops()[0].header();
         let counter = collect_counter_uses(&mut analysis, header).unwrap();
         let Some(collection) = collect_chains(&mut analysis, header, &counter.processed).unwrap()
@@ -210,7 +212,7 @@ fn grouped_increments_reject_a_foreign_recurrence_arena() {
     use llparse::llvm_analysis::{lsr_chains::collect_chains, lsr_registers::Registers};
     let m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "linear");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let counter = collect_counter_uses(&mut analysis, header).unwrap();

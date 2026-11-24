@@ -162,7 +162,7 @@ pub fn replace_congruent_ivs(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<CongruentIvReport, CongruentIvError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = super::loop_analysis::open(module, function, layout)?;
     analysis
@@ -258,7 +258,7 @@ pub fn replace_congruent_ivs(
             report.moved_increments += usize::from(moved);
         }
     }
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(report)
 }
 
@@ -408,7 +408,7 @@ pub(super) fn sink_joined_increments(
                 module.erase_instruction(id)?;
             }
         }
-        crate::llvm_passes::verify_between_passes(module)?;
+        crate::llvm_transform::verify_between_passes(module)?;
         sunk += 1;
     }
     Ok(sunk)

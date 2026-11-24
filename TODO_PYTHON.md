@@ -48,7 +48,7 @@ kept in the code and can be switched on once Python has it.
 - [ ] LCSSA for values read behind several exits. Python's `form_lcssa`
   (`llvm_transform/loop_simplify.py`) declines when no single dedicated exit dominates a use, e.g. a
   value read behind the join of two exits (the `getc` result in `dfg_lex` of SPASS `dfgscanner.c`),
-  and strength reduction then skips the loop. Rust's `form_lcssa` (`src/llvm_passes/linked_lcssa.rs`)
+  and strength reduction then skips the loop. Rust's `form_lcssa` (`src/llvm_transform/linked_lcssa.rs`)
   closes such values with one phi per exit plus SSA reconstruction, as LLVM's LCSSA does; the LSR
   pipeline uses the restricted `form_direct_lcssa` only to match Python.
 - [ ] Shifted phis and poison. `Recurrences._shifted` (`llvm_analysis/recurrence.py`) describes a phi
@@ -74,7 +74,7 @@ kept in the code and can be switched on once Python has it.
 - [ ] Congruent phis in the loops around a reduced loop. Python merges congruent header phis
   only in the innermost loop it reduces (`_replace_congruent_phis()`). Rust also did it for every
   loop around a reduced one (`replace_congruent_ivs` on the enclosing headers in
-  `src/llvm_passes/linked_pipeline.rs`, removed for parity): in Ooura's `bitrv2` the outer loop
+  `src/llvm_transform/linked_pipeline.rs`, removed for parity): in Ooura's `bitrv2` the outer loop
   keeps two counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its
   increment would do. The function `replace_congruent_ivs` is still there and tested.
 

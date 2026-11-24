@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{FunctionId, IcmpPredicate, InstructionId, Module, Opcode};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_maximum_bounds.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -60,10 +60,10 @@ fn maximum_bounds_rewrite_in_place_with_precise_predicates_and_idempotence() {
         let slots = m.instruction(compare).unwrap().operands().to_vec();
         let result = m.instruction(compare).unwrap().result;
         let old = llvm_print::print_module(&m).unwrap();
-        let rewrites = llvm_passes::simplify_lsr_maximum_bounds(
+        let rewrites = llvm_transform::simplify_lsr_maximum_bounds(
             &mut m,
             h,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         )
         .unwrap();
         assert_eq!(
@@ -94,10 +94,10 @@ fn maximum_bounds_rewrite_in_place_with_precise_predicates_and_idempotence() {
             assert_eq!(llvm_print::print_module(&m).unwrap(), old, "{name}");
         }
         assert!(
-            llvm_passes::simplify_lsr_maximum_bounds(
+            llvm_transform::simplify_lsr_maximum_bounds(
                 &mut m,
                 h,
-                llvm_passes::x86_default_data_layout()
+                llvm_transform::x86_default_data_layout()
             )
             .unwrap()
             .is_empty()
@@ -161,8 +161,12 @@ fn rewrites_drop_samesign_and_stale_metadata_but_preserve_annotations_and_other_
         .filter(|attachment| attachment.kind.as_bytes() == b"annotation")
         .cloned()
         .collect();
-    llvm_passes::simplify_lsr_maximum_bounds(&mut m, h, llvm_passes::x86_default_data_layout())
-        .unwrap();
+    llvm_transform::simplify_lsr_maximum_bounds(
+        &mut m,
+        h,
+        llvm_transform::x86_default_data_layout(),
+    )
+    .unwrap();
     assert!(
         !m.instruction(compare)
             .unwrap()
@@ -188,10 +192,10 @@ fn wide_counters_and_preparation_reports_retain_native_identities() {
         let f = function(&m, "sgt_eq");
         let h = header(&m, f);
         let stop = instruction(&m, f, "stop");
-        let report = llvm_passes::prepare_lsr_exit_conditions(
+        let report = llvm_transform::prepare_lsr_exit_conditions(
             &mut m,
             h,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
         )
         .unwrap();
@@ -217,7 +221,7 @@ fn invalid_loop_headers_fail_before_any_graph_edits() {
     let entry = m.function(f).unwrap().blocks()[0];
     let before = format!("{m:?}");
     assert!(
-        matches!(llvm_passes::simplify_lsr_maximum_bounds(&mut m, entry, llvm_passes::x86_default_data_layout()), Err(llvm_passes::ExitPreparationError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(block))) if block == entry)
+        matches!(llvm_transform::simplify_lsr_maximum_bounds(&mut m, entry, llvm_transform::x86_default_data_layout()), Err(llvm_transform::ExitPreparationError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(block))) if block == entry)
     );
     assert_eq!(format!("{m:?}"), before);
 }
@@ -245,14 +249,17 @@ fn debug_references_do_not_suppress_rewriting_and_survive_until_dce() {
     let max = instruction(&m, f, "max");
     let value = m.instruction(max).unwrap().result.unwrap();
     assert_eq!(m.value(value).unwrap().uses().len(), 2);
-    let rewritten =
-        llvm_passes::simplify_lsr_maximum_bounds(&mut m, h, llvm_passes::x86_default_data_layout())
-            .unwrap();
+    let rewritten = llvm_transform::simplify_lsr_maximum_bounds(
+        &mut m,
+        h,
+        llvm_transform::x86_default_data_layout(),
+    )
+    .unwrap();
     assert_eq!(rewritten.len(), 1);
     assert!(m.instruction(max).is_ok());
     assert!(m.ordinary_uses(value).unwrap().is_empty());
     m.verify().unwrap();
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     assert!(m.instruction(max).is_err());
     let text = llvm_print::print_module(&m).unwrap();
     assert!(text.contains("#dbg_value(i8 undef"));

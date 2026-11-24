@@ -5,7 +5,7 @@ use llparse::llvm_analysis::recurrence::{LoopRecurrences, RecurrenceError};
 use llparse::llvm_ir::{
     BlockId, FunctionId, InstructionId, IrError, Module, OperandOwner, ValueId, ValueKind,
 };
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/recurrence.rs"]
 mod recurrence_format;
@@ -134,9 +134,9 @@ fn counter_users_and_processed_sets_match_python_in_both_loop_orders() {
         let mut module = llvm_parse::parse_module(&source).unwrap();
         let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
             &module,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         );
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             for reverse in [false, true] {
@@ -192,7 +192,7 @@ fn repeated_operands_keep_distinct_slots_and_debug_uses_are_not_counter_users() 
     let module = llvm_parse::parse_module(include_str!("fixtures/iv_users.ll")).unwrap();
     let f = function(&module, "pointers");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let report = collect_counter_uses(&mut analysis, block(&module, f, "loop")).unwrap();
     let store = report
         .uses
@@ -220,7 +220,7 @@ fn repeated_operands_keep_distinct_slots_and_debug_uses_are_not_counter_users() 
             .any(|use_| matches!(use_.owner, OperandOwner::MetadataAsValue(_)))
     );
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let report = collect_counter_uses(&mut analysis, block(&module, f, "loop")).unwrap();
     assert_eq!(report.uses.len(), 1);
     assert_eq!(
@@ -234,7 +234,7 @@ fn repeated_operands_keep_distinct_slots_and_debug_uses_are_not_counter_users() 
     assert_eq!(report.processed.len(), 3); // PHI, increment, terminal call.
     let f = function(&module, "users");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = block(&module, f, "loop");
     let report = collect_counter_uses(&mut analysis, header).unwrap();
     assert!(report.uses.iter().any(|use_| {
@@ -255,7 +255,7 @@ fn seeded_walks_respect_phi_skips_and_leave_the_seed_unchanged_on_errors() {
     let phi = instruction(&module, value(&module, f, "iv"));
     let next = instruction(&module, value(&module, f, "next"));
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let mut seed = HashSet::from([phi]);
     assert!(
         collect_counter_uses_with_processed(&mut analysis, header, &mut seed)
@@ -281,7 +281,7 @@ fn seeded_walks_respect_phi_skips_and_leave_the_seed_unchanged_on_errors() {
     let slot = module.instruction(next).unwrap().operands()[1];
     module.clear_operand(slot).unwrap();
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let mut seed = HashSet::new();
     assert_eq!(
         collect_counter_uses_with_processed(&mut analysis, header, &mut seed),
@@ -306,7 +306,7 @@ fn long_user_walks_use_an_explicit_stack() {
     let module = llvm_parse::parse_module(&source).unwrap();
     let f = function(&module, "f");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let report = collect_counter_uses(&mut analysis, block(&module, f, "loop")).unwrap();
     assert_eq!(report.uses.len(), 1);
     assert_eq!(report.processed.len(), length + 3);
@@ -332,7 +332,7 @@ fn layout_order_wins_over_explicit_reverse_use_list_permutations() {
     let iv = value(&module, f, "iv");
     let before = {
         let mut analysis =
-            LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
         let report = collect_counter_uses(&mut analysis, header).unwrap();
         encode(&analysis, header, &report)
     };
@@ -346,7 +346,7 @@ fn layout_order_wins_over_explicit_reverse_use_list_permutations() {
     assert_ne!(module.ordinary_uses(iv).unwrap(), original);
     module.verify().unwrap();
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let report = collect_counter_uses(&mut analysis, header).unwrap();
     assert_eq!(encode(&analysis, header, &report), before);
 }

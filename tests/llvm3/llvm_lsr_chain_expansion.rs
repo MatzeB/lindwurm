@@ -3,7 +3,7 @@ use llparse::llvm_analysis::{
     lsr_policy::X86StrengthReductionPolicy, recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{FunctionId, Module};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ChainExpansionError, ChainExpansionPlan, ExpansionInputs, ExpressionExpander},
 };
@@ -16,7 +16,7 @@ fn function(m: &Module, name: &str) -> FunctionId {
         .0
 }
 fn expand(m: &mut Module, f: FunctionId) -> usize {
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let counter = collect_counter_uses(&mut analysis, header).unwrap();
@@ -90,7 +90,7 @@ fn profitable_chains_expand_with_original_instruction_and_head_slot_identities()
         .map(|(id, _)| id)
         .collect();
     for f in functions {
-        let layout = llvm_passes::x86_default_data_layout();
+        let layout = llvm_transform::x86_default_data_layout();
         let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
         let header = analysis.loop_info().loops()[0].header();
         let counter = collect_counter_uses(&mut analysis, header).unwrap();
@@ -142,7 +142,7 @@ fn profitable_chains_expand_with_original_instruction_and_head_slot_identities()
 fn stale_slots_and_foreign_expression_snapshots_are_rejected_before_rewriting() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "linear");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let counter = collect_counter_uses(&mut analysis, header).unwrap();
@@ -166,7 +166,7 @@ fn stale_slots_and_foreign_expression_snapshots_are_rejected_before_rewriting() 
             &X86StrengthReductionPolicy::default()
         ),
         Err(ChainExpansionError::Expansion(
-            llparse::llvm_passes::lsr_expand::ExpansionError::Recurrence(
+            llparse::llvm_transform::lsr_expand::ExpansionError::Recurrence(
                 llparse::llvm_analysis::recurrence::RecurrenceError::ForeignExpression
             )
         ))
@@ -385,7 +385,7 @@ exit:
 "#;
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "memory");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let counter = collect_counter_uses(&mut analysis, header).unwrap();
@@ -439,13 +439,13 @@ fn chains_start_from_the_rewritten_head_without_a_definedness_proof() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(&poison).unwrap();
         let f = function(&m, "f");
-        let layout = llvm_passes::x86_default_data_layout();
+        let layout = llvm_transform::x86_default_data_layout();
         let header = LoopRecurrences::new(&m, f, layout)
             .unwrap()
             .loop_info()
             .loops()[0]
             .header();
-        let report = llvm_passes::apply_lsr_solution_in_loop(
+        let report = llvm_transform::apply_lsr_solution_in_loop(
             &mut m,
             header,
             layout,
@@ -455,19 +455,19 @@ fn chains_start_from_the_rewritten_head_without_a_definedness_proof() {
         .unwrap();
         assert_eq!(report.chains, 1);
         assert_eq!(report.declined_chains, 0);
-        assert_eq!(report.outcome, llvm_passes::SolutionOutcome::Applied);
+        assert_eq!(report.outcome, llvm_transform::SolutionOutcome::Applied);
         llvm_check(&stable(&m), true);
     }
     let source = SOURCE.replace("i64 noundef %stride", "i64 %stride");
     let mut m = llvm_parse::parse_module(&source).unwrap();
     let f = function(&m, "symbolic");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let header = LoopRecurrences::new(&m, f, layout)
         .unwrap()
         .loop_info()
         .loops()[0]
         .header();
-    let report = llvm_passes::apply_lsr_solution_in_loop(
+    let report = llvm_transform::apply_lsr_solution_in_loop(
         &mut m,
         header,
         layout,
@@ -487,10 +487,10 @@ fn combined_application_rejects_overlapping_chain_and_ordinary_slots() {
     use llparse::llvm_analysis::{
         lsr_fixups::group_fixups, lsr_formula::initial_formula, lsr_uses::classify_counter_uses,
     };
-    use llparse::llvm_passes::lsr_expand::{ApplicationError, ApplicationPlan};
+    use llparse::llvm_transform::lsr_expand::{ApplicationError, ApplicationPlan};
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "linear");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let policy = X86StrengthReductionPolicy::default();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();
@@ -530,7 +530,7 @@ fn retained_chain_registers_have_zero_marginal_cost_and_reject_foreign_arenas() 
     };
     let m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "linear");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let policy = X86StrengthReductionPolicy::default();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();

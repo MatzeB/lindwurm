@@ -3,7 +3,7 @@ use llparse::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError, Term},
 };
 use llparse::llvm_ir::{DataLayout, FunctionId, Module, Type, ValueId};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/extension_operations.rs"]
@@ -81,8 +81,8 @@ fn any_extensions_match_python_and_constant_folds_in_both_loop_orders_and_preser
             })
             .collect();
         let layout =
-            DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+            DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
@@ -168,7 +168,7 @@ fn widening_choices_recover_truncated_values_and_keep_extension_signedness() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_extensions.ll")).unwrap();
     let f = function(&module, "extensions");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let narrow = analysis
         .describe_any(header, named(&module, f, "truncated"))
@@ -227,10 +227,10 @@ fn extensions_validate_width_ownership_and_equal_start_step_roots() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_extensions.ll")).unwrap();
     let f = function(&module, "extensions");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let mut other =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let foreign = Registers::new(&mut other, header)
         .unwrap()
         .constant(8, 0)
@@ -281,7 +281,7 @@ fn reusable_extensions_do_not_depend_on_the_use_entry_guard() {
     let module = llvm_parse::parse_module(source).unwrap();
     let f = function(&module, "guarded");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let value = analysis
         .describe_any(header, named(&module, f, "sum"))
@@ -317,7 +317,7 @@ fn deep_extension_dags_are_not_recursively_expanded_by_any_extend() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_extensions.ll")).unwrap();
     let f = function(&module, "extensions");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let mut value = analysis
         .describe_any(header, named(&module, f, "input"))

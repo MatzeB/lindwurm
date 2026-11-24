@@ -1,5 +1,5 @@
 //! Inspect placement of existing constant-step integer loop increments.
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -39,7 +39,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         *instructions.last().ok_or("empty insertion block")?
     };
-    let report = llvm_passes::place_lsr_increments(&mut module, header, position)?;
+    let report = llvm_transform::place_lsr_increments(&mut module, header, position)?;
     eprintln!("{report:?}");
     print!("{}", llvm_print::print_module(&module)?);
     Ok(())

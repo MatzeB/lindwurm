@@ -380,7 +380,7 @@ fn native_return_reduction_composes_with_dce_and_unused_parameter_removal() {
         .unwrap();
     assert!(module.value(sum).unwrap().uses().is_empty());
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code(&mut module, f),
+        llparse::llvm_transform::eliminate_dead_code(&mut module, f),
         Ok(1)
     );
     assert!(module.instruction(add).is_err());

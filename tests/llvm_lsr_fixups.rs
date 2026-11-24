@@ -10,7 +10,7 @@ use llparse::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use llparse::llvm_ir::{DataLayout, Module, Type};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/fixups.rs"]
@@ -34,8 +34,8 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
         )
         .unwrap();
         let layout =
-            DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+            DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
@@ -132,7 +132,7 @@ fn extracted_immediates_reconstruct_all_integer_widths_including_wide_high_bits(
     let module = simple_module();
     let f = module.functions().next().unwrap().0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let mut registers = Registers::new(&mut analysis, header).unwrap();
     for bits in [1, 8, 32, 64, 128, 257] {
@@ -162,12 +162,12 @@ fn pointer_register_operations_preserve_bases_and_reject_foreign_arenas() {
     let module = simple_module();
     let f = module.functions().next().unwrap().0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let base = module.function(f).unwrap().arguments()[0];
     let p = analysis.describe_any(header, base).unwrap().unwrap();
     let mut other =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let foreign = other.describe_any(header, base).unwrap().unwrap();
     let mut registers = Registers::new(&mut analysis, header).unwrap();
     assert_eq!(registers.unknown_value(&p).unwrap(), Some(base));
@@ -285,8 +285,8 @@ fn target_legality_checks_scales_symbols_signed_offsets_and_range_overflow() {
 fn grouped_address_offsets_reconstruct_original_pointer_reads_and_keep_exact_roles() {
     let mut module = llvm_parse::parse_module(include_str!("fixtures/lsr_fixups.ll")).unwrap();
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
     let f = module.functions().next().unwrap().0;
     let mut analysis = LoopRecurrences::new(&module, f, &layout).unwrap();
     let header = analysis.loop_info().loops()[0].header();

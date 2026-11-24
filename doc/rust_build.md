@@ -22,7 +22,7 @@ under `cargo test`, and not in release builds. Before the fixes below it was the
 about 7% (8.5 s against 8.0 s over the 527 test inputs). Set
 `LLPARSE_VERIFY=1` or `LLPARSE_VERIFY=0` to force it either way. The input module of a run from
 MIR text is always verified once. The same switch governs the LLVM module verification between the
-steps of the strength-reduction pipeline (`llvm_passes::verify_between_passes`); the LLVM module is
+steps of the strength-reduction pipeline (`llvm_transform::verify_between_passes`); the LLVM module is
 verified once when it is parsed. In a release build this takes the stage from 2.6 s to 0.4 s over the corpus.
 
 The verifier avoids the usual costs of such checks: contexts for diagnostics are formatted only

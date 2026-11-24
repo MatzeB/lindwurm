@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{FunctionId, IrError, Module};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     GepPreparationError, StrengthReduceError, prepare_scalar_geps_with_layout,
     x86_default_data_layout, x86_strength_reduce, x86_strength_reduce_with_layout,
 };
@@ -74,8 +74,8 @@ fn general_application_errors_keep_their_cause_and_leave_verified_preparation() 
     let error = x86_strength_reduce(&mut module, f).unwrap_err();
     assert_eq!(
         error,
-        StrengthReduceError::Solution(llparse::llvm_passes::LsrSolutionError::Application(
-            llparse::llvm_passes::lsr_expand::ApplicationError::UnsupportedComparePromise
+        StrengthReduceError::Solution(llparse::llvm_transform::LsrSolutionError::Application(
+            llparse::llvm_transform::lsr_expand::ApplicationError::UnsupportedComparePromise
         ))
     );
     assert_eq!(module.instruction(compare).unwrap().data(), &properties);

@@ -2,7 +2,7 @@ use llparse::llvm_ir::{
     Constant, DataLayout, GepError, IrError, Module, Opcode, Type, decompose_gep,
     decompose_gep_constant,
 };
-use llparse::llvm_passes::lower_scalar_geps_in_module;
+use llparse::llvm_transform::lower_scalar_geps_in_module;
 use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/gep_folded_indices.ll");

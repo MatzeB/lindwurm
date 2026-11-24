@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, IrError, Module, Opcode};
-use llparse::llvm_passes::{form_lcssa, remove_trivial_phis, simplify_loop};
+use llparse::llvm_transform::{form_lcssa, remove_trivial_phis, simplify_loop};
 use llparse::{llvm_parse, llvm_print};
 fn block(module: &Module, name: &str) -> BlockId {
     module

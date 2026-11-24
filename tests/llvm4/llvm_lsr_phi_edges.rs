@@ -2,7 +2,7 @@ use llparse::llvm_analysis::{
     lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
 };
 use llparse::llvm_ir::{BlockId, IrError, Module, Opcode};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     apply_lsr_solution_in_loop, prepare_lsr_phi_edges, x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
@@ -367,7 +367,7 @@ fn exit_merges_share_the_preincrement_cast_and_preserve_callback_values() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let f = m.functions().find(|(_, f)| !f.declaration).unwrap().0;
-        llparse::llvm_passes::strength_reduction::strength_reduce(
+        llparse::llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
             x86_default_data_layout(),

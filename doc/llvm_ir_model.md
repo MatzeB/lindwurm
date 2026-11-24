@@ -1570,7 +1570,7 @@ The source-facing API migration is:
 | `Module::display_type` / `display_named_type` | Corresponding free functions in `llvm_print` |
 | Byte/string escaping and floating codecs in `llvm_ir` | Decode/parse functions in `llvm_parse`; format functions in `llvm_print` |
 | `DataLayout::new(specification)` | `llvm_parse::parse_data_layout(specification)`; native target edits use validated property setters |
-| `X86_DEFAULT_DATA_LAYOUT` string | `llvm_passes::x86_default_data_layout()` borrowed target object |
+| `X86_DEFAULT_DATA_LAYOUT` string | `llvm_transform::x86_default_data_layout()` borrowed target object |
 | `FpClassMask::from_str` / `Display` | `llvm_parse::parse_fp_class_mask` / `llvm_print::format_fp_class_mask`; native masks use `from_bits`, class conversion and bitwise union |
 | `CallingConvention::from_keyword` / `Display` | `llvm_parse::parse_calling_convention` / `llvm_print::format_calling_convention`; native construction uses numeric IDs or `from_riscv_vector_length` |
 | `MetadataNodeData::Tuple::bare` | Removed; tuples store operands, the reader accepts legacy bare tuples and the printer emits canonical `!{...}` |
@@ -1590,7 +1590,7 @@ module reader so their operands can be resolved into handles.
 
 ### Boundary audit
 
-The final migration audit found no production `llvm_ir` or `llvm_passes` calls
+The final migration audit found no production `llvm_ir` or `llvm_transform` calls
 into `llvm_parse`/`llvm_print`. References in IR sources are documentation and
 `cfg(test)` checks. The pass formatting search finds only generated GEP debug
 names. IR formatting is limited to diagnostics, unique names and intrinsic symbol
@@ -2715,7 +2715,7 @@ verified.
 
 ## Native pass pipeline
 
-The primary pass API (`llvm_passes::eliminate_dead_code` and its module-wide
+The primary pass API (`llvm_transform::eliminate_dead_code` and its module-wide
 variant) provides dead-code elimination over operand handles. It follows live
 inputs and metadata, retains
 effectful and structural instructions, removes dead SSA cycles, and replaces
@@ -2727,7 +2727,7 @@ Ordinary and unordered atomic loads may be removed; ordered/volatile loads stay.
 Module-wide
 execution verifies the module once at each pass boundary.
 
-`llvm_passes::analyze_affine_recurrences(module, function)` recognizes
+`llvm_transform::analyze_affine_recurrences(module, function)` recognizes
 constant-stride integer PHIs using CFG, dominance, typed operands and constant
 folding. Its results hold block/instruction/value handles, not names. Arbitrary
 integer widths, commuted addition and subtraction are supported; the signed
@@ -2736,11 +2736,11 @@ not no-wrap facts or termination, and must be recomputed after loop edits.
 Unreachable/irreducible cycles, multiple latches, non-dedicated preheaders and
 updates outside the latch are excluded from this simple analysis.
 
-`llvm_passes::x86_strength_reduce` is the port of Python's strength reduction
-(its driver is `src/llvm_passes/strength_reduction.rs`). The pattern-based passes that came
+`llvm_transform::x86_strength_reduce` is the port of Python's strength reduction
+(its driver is `src/llvm_transform/strength_reduction.rs`). The pattern-based passes that came
 before it (a count-down rewrite and a scaled-address rewrite) are gone.
 
-`llvm_passes::form_lcssa(module, header)` constructs loop-closed SSA for the
+`llvm_transform::form_lcssa(module, header)` constructs loop-closed SSA for the
 selected reachable natural loop. It returns all added boundary/reconstruction
 PHIs as cleanup candidates, or `None` without mutation for unsupported cases.
 It handles multi-block loops, multiple exits, downstream merges/cycles,
@@ -2762,7 +2762,7 @@ a function/header; `scripts/compare_llvm_lcssa.py` compares named natural loops
 with Python, ignoring local names. `--allow-extensions` reports native success
 on Python-declined cases separately from matches; mismatches remain visible.
 
-`llvm_passes::simplify_loop(module, header)` prepares a reachable natural loop
+`llvm_transform::simplify_loop(module, header)` prepares a reachable natural loop
 with a single-edge, hoistable preheader, one backedge and dedicated exits. It
 returns new block handles, an empty list for an already prepared loop, or
 `None` without mutation when unsupported edge/EH handling is required. The
@@ -2784,7 +2784,7 @@ valid preheaders do not require rewriting their terminators.
 The example and driver accept `--simplify` before LCSSA, optionally combined
 with `--cleanup`, to exercise all three native stages.
 
-`llvm_passes::remove_trivial_phis(module, phis)` cleans an explicit set of
+`llvm_transform::remove_trivial_phis(module, phis)` cleans an explicit set of
 temporary PHIs after loop rewrites. A PHI with one distinct non-self incoming
 value is replaced through every ordinary/metadata/debug use and erased. Selected
 PHI users are revisited until stable; PHIs outside the set retain their handles
@@ -2800,7 +2800,7 @@ verify the module. Use this after transformations finish relying on temporary
 LCSSA boundaries. The `form_lcssa` example and differential driver accept
 `--cleanup` to exercise construction followed by this cleanup step.
 
-`llvm_passes::run_lsr_stages(module, function, layout)` composes the migrated
+`llvm_transform::run_lsr_stages(module, function, layout)` composes the migrated
 native stages. It snapshots innermost natural-loop headers, lowers scalar GEPs
 first, then prepares each loop, constructs LCSSA, runs countdown and scaled-address
 rewrites scoped to that header, and cleans up the returned temporary PHIs.
@@ -3064,7 +3064,7 @@ personality. ModuleID comments are not semantic module data.
 
 ### Pass oracle retirement
 
-All pass tests now use the native model. The historical llvm_passes::syntax
+All pass tests now use the native model. The historical llvm_transform::syntax
 implementations and their string-based replacement/recurrence/preparation
 helpers have been deleted. The twenty-four original pass cases remain as
 native regressions. They check typed per-loop reports, RAUW rollback and exact
@@ -4397,7 +4397,7 @@ marks survivors and captures sources before ordinary fixups can change head
 operands. `ChainCollection` retains rejected chains for inspection. Its terms and
 expressions belong to this analysis arena; no IR mutation occurs.
 
-`llvm_passes::lsr_expand::ChainExpansionPlan::prepare` validates retained
+`llvm_transform::lsr_expand::ChainExpansionPlan::prepare` validates retained
 sources, exact operand slots, invariant increments and analysis ownership before
 preparing chain links. Folding can select a previously computed base while
 retaining the unmaterialized offset for later links. Capture `ExpansionInputs`
@@ -4438,7 +4438,7 @@ Arbitrary expression producers still undergo expansion so expensive arithmetic
 can become counters. Source reuse does not apply to integerized pointer offsets
 whose register type differs from the original operand.
 
-`llvm_passes::poison_unreachable_counter_uses` prepares a loop without CFG edits
+`llvm_transform::poison_unreachable_counter_uses` prepares a loop without CFG edits
 or source instruction removal. It collects native counter uses and checks CFG
 reachability at each exact operand slot. For a PHI this includes its incoming
 predecessor, so a reachable PHI may keep its live input while the same value on

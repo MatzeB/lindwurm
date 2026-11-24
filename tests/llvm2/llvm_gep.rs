@@ -19,7 +19,7 @@ fn decomposition_keeps_symbolic_indices_and_named_aggregate_layout() {
     let mut module = llvm_parse::parse(source).unwrap();
     let layout = DataLayout::for_module_with_default(
         &module,
-        llparse::llvm_passes::x86_default_data_layout(),
+        llparse::llvm_transform::x86_default_data_layout(),
     );
     let gep = geps(&module)[0];
     let (_, function) = module.functions().next().unwrap();

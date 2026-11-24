@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::recurrence::{Expression, LoopRecurrences};
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ExpansionError, ExpansionInputs, ExpansionOptions, ExpressionExpander},
 };
@@ -85,7 +85,7 @@ fn llvm_check(text: &str, execute: bool) {
 fn materializes_full_expressions_and_executes_like_original_loops() {
     let source = include_str!("../fixtures/lsr_expand_dag.ll");
     let mut m = llvm_parse::parse_module(source).unwrap();
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     for (name, header) in [
         ("affine", "loop"),
         ("complex", "loop"),
@@ -210,14 +210,16 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
                 .is_some_and(|v| m.name(v).unwrap() == Some("next"))
         })
         .unwrap();
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let expression = analysis
         .describe(header, value(&m, f, "iv"))
         .unwrap()
         .unwrap();
     let data = ExpansionInputs::capture(analysis).unwrap();
     let mut e =
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+        ExpressionExpander::new(&mut m, f, llvm_transform::x86_default_data_layout(), &data)
+            .unwrap();
     let pre = e
         .expand(&expression, header, ret, &ExpansionOptions::default())
         .unwrap();
@@ -276,7 +278,7 @@ fn newly_emitted_pre_and_post_reads_share_one_counter_and_execute_wrapping_steps
         let f = function(&m, "affine");
         let header = block(&m, f, "loop");
         let ret = terminator(&m, block(&m, f, "exit"));
-        let layout = llvm_passes::x86_default_data_layout();
+        let layout = llvm_transform::x86_default_data_layout();
         let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
         let expression = analysis
             .describe(header, value(&m, f, "iv"))
@@ -360,7 +362,7 @@ exit:
     let header = block(&m, f, "loop");
     let ret = terminator(&m, block(&m, f, "exit"));
     let iv = value(&m, f, "iv");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let mut expression = analysis.describe(header, iv).unwrap().unwrap();
     expression.start = analysis
@@ -388,7 +390,7 @@ exit:
 #[test]
 #[ignore = "Pins reading an enclosing loop's counter with an offset, which Python does not do (`phi_for` reuses the exact phi or makes one); removed for Python parity"]
 fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
-    use llparse::llvm_passes::lsr_expand::InstructionEmitter;
+    use llparse::llvm_transform::lsr_expand::InstructionEmitter;
     for pointer in [false, true] {
         for capture in [false, true] {
             for post in [false, true] {
@@ -399,7 +401,7 @@ fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
                 let outer = block(&m, f, "outer");
                 let inner = block(&m, f, "inner");
                 let ret = terminator(&m, block(&m, f, "exit"));
-                let layout = llvm_passes::x86_default_data_layout();
+                let layout = llvm_transform::x86_default_data_layout();
                 let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
                 let base = analysis
                     .describe(inner, value(&m, f, if pointer { "p" } else { "i" }))
@@ -508,7 +510,7 @@ fn enclosing_offset_sharing_preserves_distinct_initial_poison_dependencies() {
     let outer = block(&m, f, "outer");
     let inner = block(&m, f, "inner");
     let ret = terminator(&m, block(&m, f, "exit"));
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let counter = analysis
         .describe(outer, value(&m, f, "i"))
@@ -569,7 +571,7 @@ fn enclosing_offset_sharing_preserves_distinct_initial_poison_dependencies() {
 #[test]
 #[ignore = "Pins reading an enclosing loop's counter with an offset, which Python does not do (`phi_for` reuses the exact phi or makes one); removed for Python parity"]
 fn enclosing_symbolic_offsets_require_a_defined_invariant() {
-    use llparse::llvm_passes::lsr_expand::InstructionEmitter;
+    use llparse::llvm_transform::lsr_expand::InstructionEmitter;
     for pointer in [false, true] {
         let name = if pointer { "pointer_nested" } else { "nested" };
         let argument = if pointer { "start" } else { "scale" };
@@ -608,7 +610,7 @@ fn enclosing_symbolic_offsets_require_a_defined_invariant() {
                 let outer = block(&m, f, "outer");
                 let inner = block(&m, f, "inner");
                 let ret = terminator(&m, block(&m, f, "exit"));
-                let layout = llvm_passes::x86_default_data_layout();
+                let layout = llvm_transform::x86_default_data_layout();
                 let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
                 let base = analysis
                     .describe(inner, value(&m, f, if pointer { "p" } else { "i" }))
@@ -716,7 +718,8 @@ fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() 
         .copied()
         .find(|&i| m.instruction(i).unwrap().opcode != Opcode::Phi)
         .unwrap();
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let inner = analysis
         .describe(header, value(&m, f, "j"))
         .unwrap()
@@ -771,7 +774,8 @@ fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() 
     };
     let data = ExpansionInputs::capture(analysis).unwrap();
     let mut e =
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+        ExpressionExpander::new(&mut m, f, llvm_transform::x86_default_data_layout(), &data)
+            .unwrap();
     let kept = e
         .expand(&inner, header, ret, &ExpansionOptions::default())
         .unwrap();
@@ -809,7 +813,7 @@ fn deeply_nested_expression_projection_emission_and_drop_do_not_recurse() {
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
     let ret = terminator(&m, block(&m, f, "exit"));
-    let mut context = RecurrenceExpressions::new(&m, llvm_passes::x86_default_data_layout());
+    let mut context = RecurrenceExpressions::new(&m, llvm_transform::x86_default_data_layout());
     let mut start = context.unknown(value(&m, f, "a")).unwrap().unwrap();
     for _ in 0..8192 {
         start = context.unsigned_divide(&start, 3).unwrap().unwrap();
@@ -822,7 +826,8 @@ fn deeply_nested_expression_projection_emission_and_drop_do_not_recurse() {
     };
     let data = ExpansionInputs::from_data(context.into_data());
     let mut e =
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+        ExpressionExpander::new(&mut m, f, llvm_transform::x86_default_data_layout(), &data)
+            .unwrap();
     e.expand(&expression, header, ret, &ExpansionOptions::default())
         .unwrap();
     assert_eq!(e.inserted().len(), 8192);
@@ -848,9 +853,9 @@ fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
         .unwrap();
         let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
             &m,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         );
-        llvm_passes::lower_scalar_geps_in_module(&mut m, &layout).unwrap();
+        llvm_transform::lower_scalar_geps_in_module(&mut m, &layout).unwrap();
         let functions: Vec<_> = m
             .functions()
             .filter(|(_, f)| !f.declaration)
@@ -866,7 +871,7 @@ fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
                 .collect();
             for header in headers {
                 assert!(
-                    llvm_passes::simplify_loop(&mut m, header)
+                    llvm_transform::simplify_loop(&mut m, header)
                         .unwrap()
                         .is_some()
                 );
@@ -937,7 +942,7 @@ fn validates_ownership_and_pointer_widths_and_caches_unbased_pointer_casts() {
     let mut m=llvm_parse::parse_module("target datalayout = \"e-p:64:64-p1:64:64:64:32-p2:32:32-p3:64:64-ni:3\"\ndefine void @f(ptr addrspace(1) %index32, ptr addrspace(2) %pointer32, ptr addrspace(3) %nonintegral, i32 %offset, i1 %again) {\nentry:\n br label %loop\nloop:\n br i1 %again, label %loop, label %exit\nexit:\n ret void\n}").unwrap();
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &m,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
@@ -1092,7 +1097,7 @@ fn reuses_only_plain_matching_counters_and_prefers_the_first_equivalent_phi() {
             iv
         };
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let expression = analysis.describe(header, source).unwrap().unwrap();
         let inputs = ExpansionInputs::capture(analysis).unwrap();
         if name == "plain_add" {
@@ -1102,16 +1107,20 @@ fn reuses_only_plain_matching_counters_and_prefers_the_first_equivalent_phi() {
                 ExpressionExpander::new(
                     &mut m,
                     other,
-                    llvm_passes::x86_default_data_layout(),
+                    llvm_transform::x86_default_data_layout(),
                     &inputs
                 ),
                 Err(ExpansionError::Ir(llparse::llvm_ir::IrError::CrossFunction))
             ));
             assert_eq!(stable(&m), before);
         }
-        let mut e =
-            ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-                .unwrap();
+        let mut e = ExpressionExpander::new(
+            &mut m,
+            f,
+            llvm_transform::x86_default_data_layout(),
+            &inputs,
+        )
+        .unwrap();
         let replacement = e
             .expand(&expression, header, ret, &ExpansionOptions::default())
             .unwrap();
@@ -1148,15 +1157,19 @@ fn reused_counter_post_reads_take_the_whole_chain_or_expand_one_early_step() {
         let ret = terminator(&m, block(&m, f, "exit"));
         let increment = value(&m, f, "next");
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let expression = analysis
             .describe(header, value(&m, f, "iv"))
             .unwrap()
             .unwrap();
         let inputs = ExpansionInputs::capture(analysis).unwrap();
-        let mut e =
-            ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-                .unwrap();
+        let mut e = ExpressionExpander::new(
+            &mut m,
+            f,
+            llvm_transform::x86_default_data_layout(),
+            &inputs,
+        )
+        .unwrap();
         let options = ExpansionOptions {
             post_increment: HashSet::from([header]),
             ..Default::default()
@@ -1187,7 +1200,8 @@ fn flagged_unused_phi_cannot_poison_a_new_wrapping_counter() {
     let f = function(&m, "poison_counter");
     let header = block(&m, f, "loop");
     let ret = terminator(&m, block(&m, f, "exit"));
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     // This requested counter is plain i8 modular arithmetic. It does not carry
     // the unrelated source PHI's nsw promise, even though its algebra matches.
     let start = analysis.expressions_mut().constant(8, 127).unwrap();
@@ -1200,8 +1214,13 @@ fn flagged_unused_phi_cannot_poison_a_new_wrapping_counter() {
     };
     let iv = value(&m, f, "iv");
     let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let mut e = ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-        .unwrap();
+    let mut e = ExpressionExpander::new(
+        &mut m,
+        f,
+        llvm_transform::x86_default_data_layout(),
+        &inputs,
+    )
+    .unwrap();
     let replacement = e
         .expand(&expression, header, ret, &ExpansionOptions::default())
         .unwrap();
@@ -1225,12 +1244,16 @@ fn an_outer_post_increment_changes_an_inner_counters_start_and_prevents_reuse() 
         let q = value(&m, f, "q");
         let ret = terminator(&m, block(&m, f, "exit"));
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let expression = analysis.describe(inner, q).unwrap().unwrap();
         let inputs = ExpansionInputs::capture(analysis).unwrap();
-        let mut e =
-            ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-                .unwrap();
+        let mut e = ExpressionExpander::new(
+            &mut m,
+            f,
+            llvm_transform::x86_default_data_layout(),
+            &inputs,
+        )
+        .unwrap();
         assert_eq!(
             e.expand(&expression, inner, ret, &ExpansionOptions::default())
                 .unwrap(),
@@ -1287,7 +1310,7 @@ fn cancelled_poison_strides_do_not_taint_initial_or_post_increment_reads() {
             let ret = terminator(&m, block(&m, f, "exit"));
             let iv = value(&m, f, "iv");
             let mut analysis =
-                LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+                LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
             let mut expression = analysis.describe(header, iv).unwrap().unwrap();
             let mut options = ExpansionOptions::default();
             if post {
@@ -1298,9 +1321,13 @@ fn cancelled_poison_strides_do_not_taint_initial_or_post_increment_reads() {
                 options.post_increment.insert(header);
             }
             let inputs = ExpansionInputs::capture(analysis).unwrap();
-            let mut expander =
-                ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-                    .unwrap();
+            let mut expander = ExpressionExpander::new(
+                &mut m,
+                f,
+                llvm_transform::x86_default_data_layout(),
+                &inputs,
+            )
+            .unwrap();
             let replacement = expander.expand(&expression, header, ret, &options).unwrap();
             // Both source counters before iv have the same modular algebra,
             // but poison b/step makes their initial value poison. iv is defined.

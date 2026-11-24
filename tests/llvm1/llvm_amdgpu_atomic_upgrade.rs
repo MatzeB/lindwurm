@@ -48,7 +48,7 @@ fn old_calls_become_linked_wrapping_rmw_operations_across_widths_and_spaces() {
     assert!(text.contains("%first = atomicrmw uinc_wrap ptr %p"));
     assert!(text.contains("%second = atomicrmw volatile udec_wrap ptr addrspace(3) %q"));
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut module),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut module),
         Ok(0)
     );
     assert_eq!(atoms(&module).len(), 4);

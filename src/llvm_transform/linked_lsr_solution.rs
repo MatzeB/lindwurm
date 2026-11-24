@@ -205,7 +205,7 @@ fn select(
     exit: Option<&super::ExitConditionPreparation>,
     context: &PlanningContext,
 ) -> Result<Selected, LsrSolutionError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = super::loop_analysis::open(module, function, layout)?;
     let mut raw = collect_counter_uses(&mut analysis, header)?;

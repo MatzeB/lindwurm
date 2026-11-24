@@ -1,7 +1,7 @@
 //! Inspect native rotated-loop exit preparation without formula application.
 use llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
 use llparse::llvm_ir::{BranchOperands, InstructionId, Module, ValueKind};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn label(
     module: &Module,
     function: llparse::llvm_ir::FunctionId,
@@ -54,9 +54,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("unknown header")?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
-    let report = llvm_passes::prepare_lsr_exit_conditions(
+    let report = llvm_transform::prepare_lsr_exit_conditions(
         &mut module,
         block,
         &layout,

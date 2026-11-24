@@ -3,7 +3,7 @@ use llparse::llvm_ir::{
     InstructionData, IntegerFlags, MetadataNodeData, MetadataValue, Module, Opcode, OperandOwner,
     Type,
 };
-use llparse::{llvm_passes, llvm_print};
+use llparse::{llvm_print, llvm_transform};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = Module::new();
@@ -65,7 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Vec<_>>(),
         [slot]
     );
-    assert_eq!(llvm_passes::eliminate_dead_code(&mut module, function)?, 1);
+    assert_eq!(
+        llvm_transform::eliminate_dead_code(&mut module, function)?,
+        1
+    );
     assert!(module.instruction(dead).is_err());
     module.verify()?;
 

@@ -82,7 +82,7 @@ fn form_lcssa_with(
     reconstruct: bool,
 ) -> Result<Option<Vec<InstructionId>>, IrError> {
     let function = module.block(header)?.parent;
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let loops = module.loop_info(function)?;
     let Some(natural) = loops.loop_for_header(header)? else {
         return Ok(None);
@@ -283,7 +283,7 @@ fn form_lcssa_with(
             }
         }
     }
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     if module.loop_info(function)?.is_lcssa_form(header)? != Some(true) {
         return Err(IrError::InvalidLcssa);
     }

@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
     lsr_uses::classify_counter_uses,
     recurrence::LoopRecurrences,
 };
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let source = std::fs::read_to_string(args.first().ok_or(
@@ -34,9 +34,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut m = llvm_parse::parse_module(&source)?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &m,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
-    llvm_passes::lower_scalar_geps_in_module(&mut m, &layout)?;
+    llvm_transform::lower_scalar_geps_in_module(&mut m, &layout)?;
     for (f, data) in m.functions().filter(|(_, f)| !f.declaration) {
         let mut analysis = LoopRecurrences::new(&m, f, &layout)?;
         let headers: Vec<_> = analysis

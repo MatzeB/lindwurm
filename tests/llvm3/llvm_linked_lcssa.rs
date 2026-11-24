@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, Module, Opcode, ValueKind};
-use llparse::llvm_passes::form_lcssa;
+use llparse::llvm_transform::form_lcssa;
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/strength_reduce_lcssa.ll");
 fn block(module: &Module, name: &str) -> BlockId {
@@ -158,7 +158,7 @@ fn required_merges_are_reconstructed_and_cleanup_reaches_a_fixed_point() {
     let added = form_lcssa(&mut module, header).unwrap().unwrap();
     assert_eq!(added.len(), 3);
     assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    llparse::llvm_passes::remove_trivial_phis(&mut module, &added).unwrap();
+    llparse::llvm_transform::remove_trivial_phis(&mut module, &added).unwrap();
     assert_eq!(stable(&module), before);
     let source = EXITS.replace("b:\n ret i32 %next", "b:\n br label %a");
     let mut module = llvm_parse::parse_module(&source).unwrap();
@@ -167,7 +167,7 @@ fn required_merges_are_reconstructed_and_cleanup_reaches_a_fixed_point() {
     let added = form_lcssa(&mut module, header).unwrap().unwrap();
     assert_eq!(added.len(), 2);
     assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    llparse::llvm_passes::remove_trivial_phis(&mut module, &added).unwrap();
+    llparse::llvm_transform::remove_trivial_phis(&mut module, &added).unwrap();
     assert_eq!(stable(&module), before);
 }
 

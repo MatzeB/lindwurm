@@ -93,7 +93,7 @@ fn recursive_function_sets_retire_bodies_arguments_and_names_with_stable_survivo
     assert!(module.named_global(b"b").is_none());
     assert_eq!(module.control_flow_graph(keep).unwrap().blocks().len(), 1);
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut module),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut module),
         Ok(0)
     );
     let fresh = module

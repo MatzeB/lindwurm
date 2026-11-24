@@ -162,7 +162,7 @@ fn unsupported_and_foreign_queries_and_groups_leave_all_state_unchanged() {
 #[test]
 #[ignore = "Pins loop preparation across invoke, callbr or landing-pad edges, which Python declines (`_movable`); removed for Python parity"]
 fn callbr_default_edges_create_hoistable_loop_preheaders() {
-    use llparse::llvm_passes::simplify_loop;
+    use llparse::llvm_transform::simplify_loop;
     let source = r#"
 define i32 @f(i32 %n) {
 entry:
@@ -247,7 +247,7 @@ join:
 #[test]
 #[ignore = "Pins loop preparation across invoke, callbr or landing-pad edges, which Python declines (`_movable`); removed for Python parity"]
 fn invoke_normal_results_cross_new_dedicated_loop_exits_and_lcssa() {
-    use llparse::llvm_passes::{form_lcssa, simplify_loop};
+    use llparse::llvm_transform::{form_lcssa, simplify_loop};
     let source = r#"
 declare i32 @produce()
 declare i32 @personality(...)

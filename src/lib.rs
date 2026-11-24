@@ -7,8 +7,8 @@ pub mod isel;
 pub mod llvm_analysis;
 pub mod llvm_ir;
 pub mod llvm_parse;
-pub mod llvm_passes;
 pub mod llvm_print;
+pub mod llvm_transform;
 pub mod mir;
 
 mod llvm_text;

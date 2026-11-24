@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module};
-use llparse::llvm_passes::{self, IncrementPlacementError};
+use llparse::llvm_transform::{self, IncrementPlacementError};
 use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/lsr_increment_placement.ll");
@@ -111,7 +111,7 @@ fn constant_updates_move_only_when_the_point_reaches_every_use() {
             name.as_str(),
             "add" | "commuted" | "subtract" | "speculative"
         ));
-        let report = llvm_passes::place_lsr_increments(&mut m, h, anchor).unwrap();
+        let report = llvm_transform::place_lsr_increments(&mut m, h, anchor).unwrap();
         assert_eq!(report.moved_increments, expected, "{name}");
         let after = m.instruction(id).unwrap();
         assert_eq!(after.result, before.0);
@@ -124,7 +124,7 @@ fn constant_updates_move_only_when_the_point_reaches_every_use() {
             assert_eq!(after.parent, m.instruction(anchor).unwrap().parent);
         }
         assert!(
-            !llvm_passes::place_lsr_increments(&mut m, h, anchor)
+            !llvm_transform::place_lsr_increments(&mut m, h, anchor)
                 .unwrap()
                 .changed()
         );
@@ -155,7 +155,7 @@ fn a_debug_operand_conservatively_retains_the_increment_at_its_source() {
     let anchor = position(&m, f, "add");
     let before = stable(&m);
     assert!(
-        !llvm_passes::place_lsr_increments(&mut m, h, anchor)
+        !llvm_transform::place_lsr_increments(&mut m, h, anchor)
             .unwrap()
             .changed()
     );
@@ -180,17 +180,17 @@ fn invalid_loop_or_position_errors_preserve_the_module() {
     let other = position(&m, function(&m, "commuted"), "commuted");
     let before = stable(&m);
     assert_eq!(
-        llvm_passes::place_lsr_increments(&mut m, entry, anchor),
+        llvm_transform::place_lsr_increments(&mut m, entry, anchor),
         Err(IncrementPlacementError::InvalidLoop(entry))
     );
     for invalid in [phi, outside] {
         assert_eq!(
-            llvm_passes::place_lsr_increments(&mut m, h, invalid),
+            llvm_transform::place_lsr_increments(&mut m, h, invalid),
             Err(IncrementPlacementError::InvalidPosition(invalid))
         );
     }
     assert_eq!(
-        llvm_passes::place_lsr_increments(&mut m, h, other),
+        llvm_transform::place_lsr_increments(&mut m, h, other),
         Err(IncrementPlacementError::Ir(
             llparse::llvm_ir::IrError::CrossFunction
         ))
@@ -218,9 +218,9 @@ fn moved_updates_execute_like_originals_including_unused_speculated_poison() {
             let h = block(&m, f, "loop");
             let anchor = position(&m, f, name);
             if pipeline {
-                llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+                llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
             } else {
-                llvm_passes::place_lsr_increments(&mut m, h, anchor).unwrap();
+                llvm_transform::place_lsr_increments(&mut m, h, anchor).unwrap();
             }
         }
         let mut text = stable(&m);

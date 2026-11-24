@@ -111,9 +111,9 @@ enum Reference {
 /// and function attachments are followed conservatively, including metadata
 /// cycles. The input and completed output undergo module verification.
 pub fn eliminate_dead_code(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let removed = eliminate_dead_code_impl(module, function, Removable::Any)?;
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(removed)
 }
 
@@ -291,13 +291,13 @@ fn strength_reduction_removes(opcode: &crate::llvm_ir::Opcode) -> bool {
 /// Eliminate dead code throughout a module with one verification at each
 /// boundary, suitable for a pass pipeline or corpus driver.
 pub fn eliminate_dead_code_in_module(module: &mut Module) -> Result<usize, IrError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
     let mut removed = 0;
     for function in functions {
         removed += eliminate_dead_code_impl(module, function, Removable::Any)?;
     }
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(removed)
 }
 

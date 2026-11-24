@@ -1,5 +1,5 @@
 //! Inspect native exit-value rewriting before ordinary dead-code cleanup.
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 3 {
@@ -19,9 +19,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("unknown header")?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
-    let report = llvm_passes::rewrite_lsr_exit_values(&mut module, header, &layout)?;
+    let report = llvm_transform::rewrite_lsr_exit_values(&mut module, header, &layout)?;
     eprintln!("{report:?}");
     print!("{}", llvm_print::print_module(&module)?);
     Ok(())

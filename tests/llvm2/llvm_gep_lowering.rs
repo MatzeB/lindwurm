@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{DataLayout, GepError, IrError, Module, Opcode};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module, x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};

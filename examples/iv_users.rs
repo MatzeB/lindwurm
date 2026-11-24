@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
     recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{DataLayout, InstructionId, Module};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use std::collections::HashMap;
 #[path = "support/fixups.rs"]
 mod fixup_format;
@@ -28,8 +28,8 @@ fn main() -> Result<(), String> {
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut module = llvm_parse::parse_module(&source).map_err(|e| e.to_string())?;
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
     for (function, data) in module.functions().filter(|(_, f)| !f.declaration) {
         let function_name = module.name(data.value).unwrap().unwrap();
         let info = module.loop_info(function).map_err(|e| e.to_string())?;

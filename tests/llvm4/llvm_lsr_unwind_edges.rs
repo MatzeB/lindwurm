@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, IrError, Module};
-use llparse::llvm_passes::prepare_lsr_phi_edges;
+use llparse::llvm_transform::prepare_lsr_phi_edges;
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/lsr_unwind_edges.ll");
 fn block(m: &Module, name: &str) -> BlockId {

@@ -10,7 +10,7 @@ use llparse::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, Module, Type, ValueId};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use std::collections::{HashMap, HashSet};
@@ -120,8 +120,8 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
         )
         .unwrap();
         let layout =
-            DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+            DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
@@ -267,8 +267,8 @@ fn named(module: &Module, f: FunctionId, name: &str) -> ValueId {
 fn prepared() -> Module {
     let mut module = llvm_parse::parse_module(include_str!("fixtures/lsr_candidates.ll")).unwrap();
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
     module
 }
 fn collect(analysis: &mut LoopRecurrences<'_>, header: BlockId) -> (FixupGroups, CandidateInputs) {
@@ -290,7 +290,7 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
     let policy = X86StrengthReductionPolicy::default();
     let f = function(&module, "reuse");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let (groups, inputs) = collect(&mut analysis, header);
     assert!(inputs.factors.contains(&8));
@@ -338,7 +338,7 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
 
     let f = function(&module, "symbols");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let (groups, inputs) = collect(&mut analysis, header);
     let mut plan = inventory_plan(&mut analysis, &groups, inputs, &policy).unwrap();
@@ -414,7 +414,7 @@ fn every_address_candidate_matches_concrete_wrapping_llvm_arithmetic() {
     let module = prepared();
     let f = function(&module, "reuse");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let (groups, inputs) = collect(&mut analysis, header);
     let mut plan = inventory_plan(
@@ -473,7 +473,7 @@ fn wide_candidates_retain_high_constants_when_moving_immediates_would_lose_bits(
     let module=llvm_parse::parse_module("define void @wide(i128 %start, i1 %again) {\nentry:\n br label %loop\nloop:\n br i1 %again, label %loop, label %exit\nexit:\n ret void\n}").unwrap();
     let f = function(&module, "wide");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let mut expression = analysis
         .describe_any(header, named(&module, f, "start"))
@@ -531,7 +531,7 @@ fn candidate_plans_reject_foreign_expressions_stale_slots_and_invalid_offsets() 
     let module = prepared();
     let f = function(&module, "reuse");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let (groups, inputs) = collect(&mut analysis, header);
     let policy = X86StrengthReductionPolicy::default();
@@ -551,7 +551,7 @@ fn candidate_plans_reject_foreign_expressions_stale_slots_and_invalid_offsets() 
         )))
     ));
     let mut other =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let mut plan = inventory_plan(&mut analysis, &groups, inputs, &policy).unwrap();
     assert!(matches!(
         plan.generate_next(&mut other, &policy),
@@ -623,7 +623,7 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
     for name in ["shared", "unshared"] {
         let f = function(&module, name);
         let mut analysis =
-            LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
         let header = analysis.loop_info().loops()[0].header();
         let (groups, inputs) = collect(&mut analysis, header);
         assert!(inputs.types.contains(&8) && inputs.types.contains(&64));
@@ -689,8 +689,8 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
 fn cross_use_offsets_share_counters_through_folded_and_unfolded_offsets() {
     let mut module = llvm_parse::parse_module(include_str!("fixtures/lsr_cross_use.ll")).unwrap();
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
     for name in ["offsets", "extremes"] {
         let f = function(&module, name);
         let mut analysis = LoopRecurrences::new(&module, f, &layout).unwrap();

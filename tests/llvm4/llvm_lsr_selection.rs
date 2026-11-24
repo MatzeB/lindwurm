@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
     recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, Module};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 fn candidates<'a>(
     module: &'a Module,
     function: FunctionId,
@@ -68,8 +68,8 @@ fn search_matches_actual_python_solver_and_zero_budget_keeps_full_initial_soluti
         )
         .unwrap();
         let layout =
-            DataLayout::for_module_with_default(&m, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut m, &layout).unwrap();
+            DataLayout::for_module_with_default(&m, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut m, &layout).unwrap();
         let f = function(&m, row[1]);
         let header = block(&m, f, row[2]);
         let before = format!("{m:?}");
@@ -164,15 +164,15 @@ fn an_empty_automatic_loop_is_a_verified_noop() {
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
     let before = format!("{m:?}");
-    let report = llvm_passes::apply_lsr_solution_in_loop(
+    let report = llvm_transform::apply_lsr_solution_in_loop(
         &mut m,
         header,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
         &X86StrengthReductionPolicy::default(),
         SelectionOptions::default(),
     )
     .unwrap();
-    assert_eq!(report.outcome, llvm_passes::SolutionOutcome::NoUses);
+    assert_eq!(report.outcome, llvm_transform::SolutionOutcome::NoUses);
     assert_eq!(report.cost, Some(Cost::default()));
     assert_eq!(report.examined, Some(0));
     assert_eq!(report.selection_status, SelectionStatus::Complete);

@@ -1,6 +1,6 @@
 //! Inspect native shadow-counter preparation without formula application.
 use llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 3 {
@@ -20,9 +20,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("unknown header")?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
-    let report = llvm_passes::reduce_shadow_induction_in_loop(
+    let report = llvm_transform::reduce_shadow_induction_in_loop(
         &mut module,
         header,
         &layout,

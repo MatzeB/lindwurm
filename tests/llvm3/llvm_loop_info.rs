@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, FunctionId, IrError, Module, Opcode, Type};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn block(module: &Module, name: &str) -> BlockId {
     module
         .functions()
@@ -81,7 +81,7 @@ fn parallel_edge_occurrences_are_not_unique_preheaders_or_latches() {
         assert_eq!(loop_.latch(), None);
         assert!(loop_.has_dedicated_exits());
     }
-    let added = llvm_passes::simplify_loop(&mut module, header)
+    let added = llvm_transform::simplify_loop(&mut module, header)
         .unwrap()
         .unwrap();
     let info = module.loop_info(f).unwrap();
@@ -142,14 +142,14 @@ fn a_natural_self_loop_inside_an_irreducible_cycle_is_still_found_and_prepared()
         assert!(info.innermost_loop(b).unwrap().is_none());
     }
     assert_eq!(
-        llvm_passes::simplify_loop(&mut module, a)
+        llvm_transform::simplify_loop(&mut module, a)
             .unwrap()
             .unwrap()
             .len(),
         2
     );
     assert_eq!(
-        llvm_passes::simplify_loop(&mut module, a).unwrap(),
+        llvm_transform::simplify_loop(&mut module, a).unwrap(),
         Some(vec![])
     );
     module.verify().unwrap();

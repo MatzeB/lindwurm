@@ -1,5 +1,5 @@
 use llparse::llvm_ir::DataLayout;
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     let (mut selected, mut report) = (None, false);
@@ -23,7 +23,7 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut module =
         llvm_parse::parse_module_with_options(&std::fs::read_to_string(path)?, options)?;
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
     let functions: Vec<_> = module
         .functions()
         .filter(|(_, f)| {
@@ -41,7 +41,8 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("no definition of @{name}").into());
     }
     for function in functions {
-        let outcome = llvm_passes::x86_strength_reduce_with_layout(&mut module, function, &layout)?;
+        let outcome =
+            llvm_transform::x86_strength_reduce_with_layout(&mut module, function, &layout)?;
         if report {
             eprintln!("{outcome:#?}");
         }

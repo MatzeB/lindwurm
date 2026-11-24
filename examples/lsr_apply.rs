@@ -1,6 +1,6 @@
 //! Apply selected LSR candidates; --auto uses provisional reference-style search.
 use llparse::llvm_ir::DataLayout;
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 #[path = "support/apply_formulas.rs"]
 mod apply_formulas;
 fn run() -> Result<(), String> {
@@ -23,16 +23,16 @@ fn run() -> Result<(), String> {
         .iter()
         .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
         .ok_or("unknown header")?;
-    let layout = DataLayout::for_module_with_default(&m, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut m, &layout).map_err(|e| e.to_string())?;
-    llvm_passes::simplify_loop(&mut m, header)
+    let layout = DataLayout::for_module_with_default(&m, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut m, &layout).map_err(|e| e.to_string())?;
+    llvm_transform::simplify_loop(&mut m, header)
         .map_err(|e| e.to_string())?
         .ok_or("loop preparation unsupported")?;
     if args[3..].iter().any(|arg| arg == "--auto") {
         if args.len() != 4 {
             return Err("--auto requires automatic selection without index overrides".into());
         }
-        let report = llvm_passes::apply_lsr_solution_in_loop(
+        let report = llvm_transform::apply_lsr_solution_in_loop(
             &mut m,
             header,
             &layout,
@@ -65,7 +65,7 @@ fn run() -> Result<(), String> {
             report.rewritten_slots,
             report.inserted.len()
         );
-        llvm_passes::eliminate_dead_code(&mut m, f).map_err(|e| e.to_string())?;
+        llvm_transform::eliminate_dead_code(&mut m, f).map_err(|e| e.to_string())?;
     }
     print!(
         "{}",

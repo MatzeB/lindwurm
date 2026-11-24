@@ -2,7 +2,7 @@ use llparse::llvm_ir::{
     Constant, FastMathFlags, InstructionData, IrError, Module, Opcode, OperandId, PhiIncomingEdge,
     Type,
 };
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 
 fn stable(m: &Module) -> String {
     m.verify().unwrap();
@@ -219,8 +219,8 @@ fn apply_widened_phi(
     m: &mut Module,
     slot: OperandId,
 ) -> Result<
-    llparse::llvm_passes::lsr_expand::ApplicationReport,
-    llparse::llvm_passes::lsr_expand::ApplicationError,
+    llparse::llvm_transform::lsr_expand::ApplicationReport,
+    llparse::llvm_transform::lsr_expand::ApplicationError,
 > {
     use llparse::llvm_analysis::{
         lsr_fixups::{Fixup, FixupGroup},
@@ -229,7 +229,9 @@ fn apply_widened_phi(
         lsr_uses::UseKind,
         recurrence::LoopRecurrences,
     };
-    use llparse::llvm_passes::lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander};
+    use llparse::llvm_transform::lsr_expand::{
+        ApplicationPlan, ExpansionInputs, ExpressionExpander,
+    };
     let edge = m.phi_incoming_edge(slot).unwrap();
     let f = m.block(edge.source).unwrap().parent;
     let header = *m
@@ -243,7 +245,7 @@ fn apply_widened_phi(
         panic!()
     };
     let operand = m.operand(slot).unwrap().value.unwrap();
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(m, f, layout).unwrap();
     let expression = analysis.describe_any(header, operand).unwrap().unwrap();
     let wide = analysis
@@ -302,13 +304,13 @@ fn invoke_results_can_feed_real_expansion_after_normal_edge_preparation() {
     assert!(matches!(
         apply_widened_phi(&mut m, slot),
         Err(
-            llparse::llvm_passes::lsr_expand::ApplicationError::Expansion(
-                llparse::llvm_passes::lsr_expand::ExpansionError::UnavailableValue { .. }
+            llparse::llvm_transform::lsr_expand::ApplicationError::Expansion(
+                llparse::llvm_transform::lsr_expand::ExpansionError::UnavailableValue { .. }
             )
         )
     ));
     assert_eq!(stable(&m), before);
-    let prepared = llvm_passes::prepare_lsr_phi_edges(&mut m, f, &[slot]).unwrap();
+    let prepared = llvm_transform::prepare_lsr_phi_edges(&mut m, f, &[slot]).unwrap();
     assert_eq!(prepared.len(), 1);
     let split = prepared[0];
     assert_eq!(m.successors(source).unwrap(), [split, unwind]);
@@ -359,7 +361,7 @@ fn unwind_phi_edges_are_resolved_and_rejected_without_mutation() {
     assert_eq!(m.phi_incoming_edge(slot).unwrap().successor_index, 1);
     let before = format!("{m:?}");
     assert!(
-        llvm_passes::prepare_lsr_phi_edges(&mut m, f, &[slot])
+        llvm_transform::prepare_lsr_phi_edges(&mut m, f, &[slot])
             .unwrap()
             .is_empty()
     );

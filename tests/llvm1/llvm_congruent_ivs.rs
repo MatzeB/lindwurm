@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, ValueKind};
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
         .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
@@ -57,17 +57,24 @@ fn counters_observed_only_after_truncation_can_share_low_bits() {
         let f = function(&m, "low_counter");
         let h = block(&m, f, "loop");
         let target = instruction(&m, f, "narrowed");
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert_eq!(report.merged_phis, 1, "{report:?}");
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         assert!(m.instruction(target).is_err());
         m.verify().unwrap();
         assert!(
-            !llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap()
-                .changed()
+            !llvm_transform::replace_congruent_ivs(
+                &mut m,
+                h,
+                llvm_transform::x86_default_data_layout()
+            )
+            .unwrap()
+            .changed()
         );
         llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
     }
@@ -120,9 +127,12 @@ fn low_bit_counter_sharing_rejects_promises_extra_dependencies_and_wide_reads() 
         let f = function(&m, "low_counter");
         let h = block(&m, f, "loop");
         let before = llparse::llvm_print::print_module(&m).unwrap();
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert!(!report.changed(), "case {index}: {report:?}\n{input}");
         assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
         llvm_check(&before, false);
@@ -137,10 +147,10 @@ fn low_bit_counter_views_preserve_wrapping_hashes_and_early_stops() {
     let f = function(&m, "low_counter");
     let h = block(&m, f, "loop");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!(report.merged_phis, 1);
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     let mut text = llparse::llvm_print::print_module(&m).unwrap();
     // The defined control changes the new offset by one, retaining the same
     // loop control and all full-width source observations.
@@ -236,7 +246,8 @@ fn a_lag_that_recovers_from_poison_must_not_become_a_strict_self_recurrence() {
         .unwrap()
         .result
         .unwrap();
-    llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout()).unwrap();
+    llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
+        .unwrap();
     let ret = *m
         .block(block(&m, f, "exit"))
         .unwrap()
@@ -265,9 +276,12 @@ fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
         let a = instruction(&m, f, "a");
         let b = instruction(&m, f, "b");
         let before = llparse::llvm_print::print_module(&m).unwrap();
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
         match name.as_str() {
             "different_poison" | "different_start" | "different_step" => {
                 assert!(!report.changed(), "{name}: {report:?}");
@@ -288,7 +302,7 @@ fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
             usize::from(matches!(name.as_str(), "hoist" | "cross_block")),
             "{name}"
         );
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         if name == "weaker_source" || name == "canceled_initial" {
             assert!(m.instruction(a).is_err());
             assert!(m.instruction(b).is_ok());
@@ -297,9 +311,13 @@ fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
             assert!(m.instruction(b).is_err());
         }
         assert!(
-            !llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap()
-                .changed(),
+            !llvm_transform::replace_congruent_ivs(
+                &mut m,
+                h,
+                llvm_transform::x86_default_data_layout()
+            )
+            .unwrap()
+            .changed(),
             "{name}"
         );
     }
@@ -356,15 +374,15 @@ fn cleanup_executes_like_original_at_wrapping_and_defined_flagged_boundaries() {
         for (f, _) in &functions {
             let h = block(&m, *f, "loop");
             if pipeline {
-                llvm_passes::x86_strength_reduce(&mut m, *f).unwrap();
+                llvm_transform::x86_strength_reduce(&mut m, *f).unwrap();
             } else {
-                llvm_passes::replace_congruent_ivs(
+                llvm_transform::replace_congruent_ivs(
                     &mut m,
                     h,
-                    llvm_passes::x86_default_data_layout(),
+                    llvm_transform::x86_default_data_layout(),
                 )
                 .unwrap();
-                llvm_passes::eliminate_dead_code(&mut m, *f).unwrap();
+                llvm_transform::eliminate_dead_code(&mut m, *f).unwrap();
             }
         }
 
@@ -448,7 +466,7 @@ fn cleanup_retargets_debug_operands_without_using_debug_names_as_identity() {
     assert_eq!(debug.len(), 1);
     m.set_name(b, Some("a".into())).unwrap(); // Identical debug names remain distinct native IDs.
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!(report.merged_phis, 1);
     for user in debug {
@@ -456,7 +474,7 @@ fn cleanup_retargets_debug_operands_without_using_debug_names_as_identity() {
         assert_eq!(slot.value, Some(a));
         assert_eq!(slot.owner, user.owner);
     }
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
 }
 #[test]
@@ -483,7 +501,7 @@ fn cleanup_is_not_limited_to_the_expanders_short_chain_heuristic() {
     let f = function(&m, "plain");
     let h = block(&m, f, "loop");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!(report.merged_phis, 1);
     assert_eq!(report.merged_increments, 1);
@@ -504,23 +522,23 @@ fn nonintegral_pointer_congruence_and_invalid_headers_are_not_guessed() {
     let h = block(&m, f, "loop");
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &m,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
     let before = format!("{m:?}");
     assert!(
-        !llvm_passes::replace_congruent_ivs(&mut m, h, &layout)
+        !llvm_transform::replace_congruent_ivs(&mut m, h, &layout)
             .unwrap()
             .changed()
     );
     assert_eq!(format!("{m:?}"), before);
     let entry = block(&m, f, "entry");
-    let error = llvm_passes::replace_congruent_ivs(&mut m, entry, &layout).unwrap_err();
+    let error = llvm_transform::replace_congruent_ivs(&mut m, entry, &layout).unwrap_err();
     assert!(
-        matches!(error,llvm_passes::CongruentIvError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
+        matches!(error,llvm_transform::CongruentIvError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
     );
     assert!(matches!(
-        llvm_passes::StrengthReduceError::from(error),
-        llvm_passes::StrengthReduceError::CongruentIvs(_)
+        llvm_transform::StrengthReduceError::from(error),
+        llvm_transform::StrengthReduceError::CongruentIvs(_)
     ));
     assert_eq!(format!("{m:?}"), before);
 }
@@ -537,7 +555,7 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
         .result
         .unwrap();
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     // `%a` only feeds its own increment: a dead counter takes no part (Python has deleted
     // such cycles by then) and is left to dead code elimination.
@@ -582,7 +600,7 @@ exit:
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
     let before = llparse::llvm_print::print_module(&m).unwrap();
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
 }
 
@@ -633,10 +651,10 @@ exit:
             let mut guarded_module = llvm_parse::parse_module(&guarded).unwrap();
             let guarded_function = function(&guarded_module, "f");
             let guarded_header = block(&guarded_module, guarded_function, "loop");
-            let report = llvm_passes::replace_congruent_ivs(
+            let report = llvm_transform::replace_congruent_ivs(
                 &mut guarded_module,
                 guarded_header,
-                llvm_passes::x86_default_data_layout(),
+                llvm_transform::x86_default_data_layout(),
             )
             .unwrap();
             assert_eq!(report.merged_phis, 0, "{guarded}: {report:?}");
@@ -648,14 +666,17 @@ exit:
         let mut m = llvm_parse::parse_module(&source).unwrap();
         let f = function(&m, "f");
         let h = block(&m, f, "loop");
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert_eq!(
             report.merged_phis, 1,
             "shifted_step={shifted_step}: {report:?}"
         );
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         let mut text = llparse::llvm_print::print_module(&m).unwrap();
         text.push_str(&source.replace("@f", "@original_f"));
         text.push_str("define i32 @main(){\nentry:\n");
@@ -687,10 +708,10 @@ fn the_pipeline_shares_a_shifted_start_with_the_original_promised_counter() {
     for budget in [100_000, 0] {
         let mut m = llvm_parse::parse_module(INPUT).unwrap();
         let f = function(&m, "compare_words");
-        llvm_passes::strength_reduction::strength_reduce(
+        llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
             llparse::llvm_analysis::lsr_selection::SelectionOptions { max_states: budget },
         )
@@ -743,10 +764,10 @@ fn an_increment_can_share_a_safe_phi_in_the_same_value_phase() {
     let shifted = instruction(&m, f, "shifted");
     let old_next = instruction(&m, f, "old_next");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert!(report.merged_increments >= 1, "{report:?}");
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     assert!(m.instruction(original).is_err());
     assert!(m.instruction(old_next).is_err());
     assert!(m.instruction(shifted).is_ok());
@@ -788,7 +809,7 @@ fn increment_phase_sharing_rejects_stronger_promises_and_canceled_dependencies()
         let f=function(&m,"phase");
         let h=block(&m,f,"loop");
         let before=llparse::llvm_print::print_module(&m).unwrap();
-        let report=llvm_passes::replace_congruent_ivs(&mut m,h,llvm_passes::x86_default_data_layout()).unwrap();
+        let report=llvm_transform::replace_congruent_ivs(&mut m,h,llvm_transform::x86_default_data_layout()).unwrap();
         assert!(!report.changed(),"{guarded}: {report:?}");
         assert_eq!(llparse::llvm_print::print_module(&m).unwrap(),before);
         llvm_check(&before,false);
@@ -804,10 +825,10 @@ fn a_current_read_can_share_an_available_safe_increment() {
     let h = block(&m, f, "loop");
     let shifted = instruction(&m, f, "shifted");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!(report.merged_phis, 1, "{report:?}");
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     assert!(m.instruction(shifted).is_err());
     let compare = m.instruction(instruction(&m, f, "compare")).unwrap();
     let current_next = m
@@ -845,19 +866,26 @@ fn a_shifted_current_read_can_share_a_plain_increment_hoisted_from_the_latch() {
         let h = block(&m, f, "loop");
         let shifted = instruction(&m, f, "shifted");
         let source = instruction(&m, f, "current_next");
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert_eq!(report.merged_phis, 1, "{report:?}");
         assert_eq!(report.moved_increments, 1, "{report:?}");
         assert_eq!(m.instruction(source).unwrap().parent, h);
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         assert!(m.instruction(shifted).is_err());
         let before = llparse::llvm_print::print_module(&m).unwrap();
         assert!(
-            !llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap()
-                .changed()
+            !llvm_transform::replace_congruent_ivs(
+                &mut m,
+                h,
+                llvm_transform::x86_default_data_layout()
+            )
+            .unwrap()
+            .changed()
         );
         assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
         llvm_check(&before, false);
@@ -916,9 +944,12 @@ fn current_increment_reuse_rejects_poison_dependencies_attachments_and_dead_sour
         let f = function(&m, "phase");
         let h = block(&m, f, "loop");
         let before = llparse::llvm_print::print_module(&m).unwrap();
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert!(!report.changed(), "case {index}: {report:?}\n{input}");
         assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
         llvm_check(&before, false);
@@ -942,7 +973,7 @@ fn unavailable_current_increment_reuse_keeps_debug_uses_in_place() {
     let h = block(&m, f, "loop");
     let before = llparse::llvm_print::print_module(&m).unwrap();
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert!(!report.changed(), "{report:?}");
     assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
@@ -975,11 +1006,14 @@ fn current_increment_reuse_executes_with_wrapping_early_exits_and_signed_tests()
         let mut m = llvm_parse::parse_module(input).unwrap();
         let f = function(&m, "phase");
         let h = block(&m, f, "loop");
-        let report =
-            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
-                .unwrap();
+        let report = llvm_transform::replace_congruent_ivs(
+            &mut m,
+            h,
+            llvm_transform::x86_default_data_layout(),
+        )
+        .unwrap();
         assert_eq!(report.merged_phis, 1, "{kind}: {report:?}");
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         let mut text = llparse::llvm_print::print_module(&m).unwrap();
         text.push_str(&input.replace("@phase(", "@original_phase("));
         let mut cases = vec![];
@@ -1077,10 +1111,10 @@ fn a_hoisted_plain_update_does_not_consume_poison_on_a_bypass() {
     let f = function(&m, "phase");
     let h = block(&m, f, "loop");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!((report.merged_phis, report.moved_increments), (1, 1));
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     let text = llparse::llvm_print::print_module(&m).unwrap()
         + &input.replace("@phase(", "@original_phase(")
         + "\ndefine i32 @main() {\nentry:\n %a = call i8 @phase(i8 poison, i8 poison, i8 poison, i1 true)\n %b = call i8 @original_phase(i8 poison, i8 poison, i8 poison, i1 true)\n %x = icmp eq i8 %a, 0\n %y = icmp eq i8 %b, 0\n %both = and i1 %x, %y\n %status = select i1 %both, i32 0, i32 1\n ret i32 %status\n}\n";
@@ -1104,14 +1138,14 @@ fn current_increment_reuse_rebuilds_proofs_after_independent_replacements() {
     let first = instruction(&m, f, "shifted");
     let second = instruction(&m, f, "shifted2");
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert_eq!(report.merged_phis, 2, "{report:?}");
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     assert!(m.instruction(first).is_err() && m.instruction(second).is_err());
     m.verify().unwrap();
     let report =
-        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+        llvm_transform::replace_congruent_ivs(&mut m, h, llvm_transform::x86_default_data_layout())
             .unwrap();
     assert!(!report.changed(), "{report:?}");
     llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
@@ -1124,7 +1158,7 @@ fn the_pipeline_reuses_a_current_read_after_retiring_old_uses() {
     let mut m = llvm_parse::parse_module(INPUT).unwrap();
     let f = function(&m, "walk");
     let h = block(&m, f, "loop");
-    let report = llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    let report = llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     let phis = m
         .block(h)
         .unwrap()

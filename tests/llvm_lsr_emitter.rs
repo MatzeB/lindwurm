@@ -3,7 +3,7 @@ use llparse::llvm_ir::{
     Constant, DataLayout, FunctionId, InstructionId, IntegerConstantFold, IntegerFlags, Module,
     Opcode, Type, ValueId, ValueKind,
 };
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     lsr_expand::{ExpansionError, IncrementDirection, InstructionEmitter, RecurrenceRequest},
     x86_default_data_layout,
 };

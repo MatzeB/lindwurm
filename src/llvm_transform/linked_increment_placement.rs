@@ -55,7 +55,7 @@ pub fn place_lsr_increments(
     header: BlockId,
     position: InstructionId,
 ) -> Result<IncrementPlacementReport, IncrementPlacementError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let target = module.instruction(position)?;
     if module.block(target.parent)?.parent != function {
@@ -163,6 +163,6 @@ pub fn place_lsr_increments(
             report.moved_increments += 1;
         }
     }
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(report)
 }

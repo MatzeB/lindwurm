@@ -150,7 +150,7 @@ fn exit_slots(
     module: &Module,
     counter: Counter,
     exit: BlockId,
-    live: &crate::llvm_passes::dce::LiveInstructions,
+    live: &crate::llvm_transform::dce::LiveInstructions,
 ) -> Result<Option<Vec<OperandId>>, IrError> {
     let mut slots = vec![];
     for (value, other) in [
@@ -283,7 +283,7 @@ fn group(
     header: BlockId,
     exit: BlockId,
     counter: Counter,
-    live: &crate::llvm_passes::dce::LiveInstructions,
+    live: &crate::llvm_transform::dce::LiveInstructions,
     layout: &DataLayout,
 ) -> Result<Vec<Fixup>, ExitValueError> {
     let module = analysis.module();
@@ -358,7 +358,7 @@ pub fn rewrite_lsr_exit_values(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<ExitValueReport, ExitValueError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let live = super::dce::live_instructions(module, function)?;
     let mut analysis = super::loop_analysis::open(module, function, layout)?;

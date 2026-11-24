@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
     recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, Module};
-use llparse::llvm_passes::lsr_expand::{
+use llparse::llvm_transform::lsr_expand::{
     ApplicationPlan, ApplicationReport, ExpansionInputs, ExpressionExpander,
 };
 use std::collections::HashMap;

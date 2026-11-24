@@ -108,7 +108,7 @@ fn callers_can_retarget_then_remove_orphaned_constant_users_before_retiring_the_
     let cfg = module.control_flow_graph(caller).unwrap();
     assert_eq!(cfg.blocks().len(), 1);
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut module),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut module),
         Ok(0)
     );
     assert_eq!(module.instruction(call).unwrap().result, Some(result));

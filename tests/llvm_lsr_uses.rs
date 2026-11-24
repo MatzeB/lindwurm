@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
 use llparse::llvm_ir::{
     BlockId, FunctionId, InstructionId, IrError, Module, Type, ValueId, ValueKind,
 };
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 use std::collections::{HashMap, HashSet};
@@ -160,9 +160,9 @@ fn initial_classification_matches_python_and_documented_slot_roles_in_both_order
         .unwrap();
         let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
             &module,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         );
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             for reverse in [false, true] {
@@ -211,7 +211,7 @@ fn phi_uses_check_matching_incoming_edges_and_keep_edge_placement() {
     let f = function(&module, "edge_exit");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let exits: Vec<_> = classified
@@ -234,7 +234,7 @@ fn phi_uses_check_matching_incoming_edges_and_keep_edge_placement() {
     let f = function(&module, "mixed_phi");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let phi = classified
@@ -252,7 +252,7 @@ fn phi_uses_check_matching_incoming_edges_and_keep_edge_placement() {
     let f = function(&module, "after_latch");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     assert_eq!(classified.len(), 1);
@@ -261,7 +261,7 @@ fn phi_uses_check_matching_incoming_edges_and_keep_edge_placement() {
     let f = function(&module, "merge");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     assert!(
@@ -288,7 +288,7 @@ fn normalized_and_zero_compare_expressions_agree_with_modular_execution() {
     let f = function(&module, "edge_exit");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     for name in ["early", "go"] {
@@ -337,7 +337,7 @@ fn normalized_and_zero_compare_expressions_agree_with_modular_execution() {
     let f = function(&module, "after_latch");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let result = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let expression = &result[0].expression;
@@ -353,7 +353,7 @@ fn address_roles_follow_exact_slots_and_pointer_comparisons_cancel_only_the_same
     let f = function(&module, "memory");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     for name in ["load", "rmw", "cmp"] {
@@ -379,7 +379,7 @@ fn address_roles_follow_exact_slots_and_pointer_comparisons_cancel_only_the_same
     let f = function(&module, "pointer_compare");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let same = classified
@@ -427,7 +427,7 @@ exit:
     let header = block(&module, f, "loop");
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
     let mut analysis = LoopRecurrences::new(&module, f, &layout).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
@@ -454,7 +454,7 @@ fn classification_preserves_existing_marks_and_rejects_stale_or_foreign_snapshot
     let f = function(&module, "edge_exit");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let mut marked = raw.uses.clone();
     for use_ in &mut marked {
@@ -488,7 +488,7 @@ fn classification_preserves_existing_marks_and_rejects_stale_or_foreign_snapshot
         Err(RecurrenceError::Ir(IrError::BrokenLink))
     );
     let mut foreign =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let mut bad = raw.uses[0].clone();
     bad.expression = foreign.describe_any(header, bad.operand).unwrap().unwrap();
     assert_eq!(
@@ -511,7 +511,7 @@ fn unreachable_users_decline_post_increment_without_panicking() {
     let f = function(&module, "f");
     let header = block(&module, f, "loop");
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let classified = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     assert_eq!(classified.len(), 2);

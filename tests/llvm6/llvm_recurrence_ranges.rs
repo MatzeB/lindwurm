@@ -2,7 +2,7 @@ use llparse::llvm_analysis::recurrence::{
     LoopRecurrences, RecurrenceError, RecurrenceExpressions, ValueRange,
 };
 use llparse::llvm_ir::{BlockId, FunctionId, Module, ValueId};
-use llparse::{llvm_parse, llvm_passes::x86_default_data_layout};
+use llparse::{llvm_parse, llvm_transform::x86_default_data_layout};
 use num_bigint::BigInt;
 use std::collections::HashSet;
 fn function(module: &Module, name: &str) -> FunctionId {

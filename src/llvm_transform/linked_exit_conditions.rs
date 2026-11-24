@@ -412,6 +412,6 @@ pub fn prepare_lsr_exit_conditions(
         };
     }
     report.increment_position = Some(position);
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(report)
 }

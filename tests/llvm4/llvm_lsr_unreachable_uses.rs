@@ -1,6 +1,6 @@
 use llparse::{
     llvm_ir::{Constant, FunctionId, Module},
-    llvm_parse, llvm_passes, llvm_print,
+    llvm_parse, llvm_print, llvm_transform,
 };
 const SOURCE: &str = include_str!("../fixtures/lsr_unreachable_uses.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
@@ -94,10 +94,10 @@ fn unreachable_slots_are_poisoned_without_changing_live_phi_inputs_or_native_ide
             .filter(|(s, _)| tree.is_reachable(m.operand_use_block(*s).unwrap()))
             .map(|(s, _)| *s)
             .collect();
-        let count = llvm_passes::poison_unreachable_counter_uses(
+        let count = llvm_transform::poison_unreachable_counter_uses(
             &mut m,
             loop_,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         )
         .unwrap();
         assert_eq!(count, expected);
@@ -123,10 +123,10 @@ fn unreachable_slots_are_poisoned_without_changing_live_phi_inputs_or_native_ide
         assert_eq!(changed, count);
         let once = stable(&m);
         assert_eq!(
-            llvm_passes::poison_unreachable_counter_uses(
+            llvm_transform::poison_unreachable_counter_uses(
                 &mut m,
                 loop_,
-                llvm_passes::x86_default_data_layout()
+                llvm_transform::x86_default_data_layout()
             )
             .unwrap(),
             0
@@ -145,10 +145,10 @@ fn invalid_and_foreign_headers_leave_the_source_unchanged() {
     let before = stable(&m);
     for bad in [entry, foreign] {
         assert!(
-            llvm_passes::poison_unreachable_counter_uses(
+            llvm_transform::poison_unreachable_counter_uses(
                 &mut m,
                 bad,
-                llvm_passes::x86_default_data_layout()
+                llvm_transform::x86_default_data_layout()
             )
             .is_err()
         );

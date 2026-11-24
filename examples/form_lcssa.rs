@@ -1,5 +1,5 @@
 //! Put a selected natural loop into LCSSA using the native value graph.
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     let (mut cleanup, mut simplify) = (false, false);
@@ -29,13 +29,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .ok_or("loop header not found")?;
     if simplify {
-        llvm_passes::simplify_loop(&mut module, header)?
+        llvm_transform::simplify_loop(&mut module, header)?
             .ok_or("loop preparation requires unsupported edge handling")?;
     }
-    let added = llvm_passes::form_lcssa(&mut module, header)?
+    let added = llvm_transform::form_lcssa(&mut module, header)?
         .ok_or("loop requires unsupported value or edge handling")?;
     if cleanup {
-        llvm_passes::remove_trivial_phis(&mut module, &added)?;
+        llvm_transform::remove_trivial_phis(&mut module, &added)?;
     }
     print!("{}", llvm_print::print_module(&module)?);
     Ok(())

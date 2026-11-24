@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
 use llparse::llvm_ir::{
     BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId, ValueKind,
 };
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
 };
@@ -140,7 +140,7 @@ fn applies_initial_formulas_to_complete_loops_and_executes_like_originals() {
             &mut m,
             f,
             header,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &HashMap::new(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -225,7 +225,8 @@ fn negative_scaled_compare_accounts_for_both_immediate_offsets() {
     let header = block(&m, f, "loop");
     let compare = instruction(&m, value(&m, f, "test"));
     let slot = m.instruction(compare).unwrap().operands()[0];
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let iv = analysis
         .describe(header, value(&m, f, "iv"))
         .unwrap()
@@ -253,10 +254,15 @@ fn negative_scaled_compare_accounts_for_both_immediate_offsets() {
     )
     .unwrap();
     let inputs = ExpansionInputs::capture(analysis).unwrap();
-    ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-        .unwrap()
-        .apply(&plan)
-        .unwrap();
+    ExpressionExpander::new(
+        &mut m,
+        f,
+        llvm_transform::x86_default_data_layout(),
+        &inputs,
+    )
+    .unwrap()
+    .apply(&plan)
+    .unwrap();
     let mut text = stable(&m);
     text.push_str("\ndefine i32 @main() {\nentry:\n %a = call i1 @compare(i8 32)\n %b = call i1 @compare(i8 42)\n %not_a = xor i1 %a, true\n %ok = and i1 %not_a, %b\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
     llvm_check(&text, true);
@@ -272,7 +278,7 @@ fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() 
             &mut m,
             f,
             header,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &HashMap::new(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -334,7 +340,8 @@ fn explicit_symbols_use_integer_offset_counters_and_load_the_same_bytes() {
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
     let policy = X86StrengthReductionPolicy::default();
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
@@ -362,11 +369,15 @@ fn explicit_symbols_use_integer_offset_counters_and_load_the_same_bytes() {
     assert!(symbols > 0);
     let plan = ApplicationPlan::prepare(&mut analysis, header, &selected, &policy).unwrap();
     let inputs = ExpansionInputs::capture(analysis).unwrap();
-    let report =
-        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-            .unwrap()
-            .apply(&plan)
-            .unwrap();
+    let report = ExpressionExpander::new(
+        &mut m,
+        f,
+        llvm_transform::x86_default_data_layout(),
+        &inputs,
+    )
+    .unwrap()
+    .apply(&plan)
+    .unwrap();
     assert!(report.inserted.iter().all(|&i| {
         m.instruction(i).unwrap().opcode != Opcode::Phi
             || m.value(m.instruction(i).unwrap().result.unwrap())
@@ -416,7 +427,8 @@ fn widened_register_formulas_truncate_at_the_source_operand_width() {
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
     let policy = X86StrengthReductionPolicy::default();
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let raw = collect_counter_uses(&mut analysis, header).unwrap();
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
@@ -451,10 +463,15 @@ fn widened_register_formulas_truncate_at_the_source_operand_width() {
     assert!(widened > 0);
     let plan = ApplicationPlan::prepare(&mut analysis, header, &selected, &policy).unwrap();
     let inputs = ExpansionInputs::capture(analysis).unwrap();
-    ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
-        .unwrap()
-        .apply(&plan)
-        .unwrap();
+    ExpressionExpander::new(
+        &mut m,
+        f,
+        llvm_transform::x86_default_data_layout(),
+        &inputs,
+    )
+    .unwrap()
+    .apply(&plan)
+    .unwrap();
     let mut text = stable(&m);
     text.push_str("\ndefine i32 @main() {\nentry:\n");
     for seed in 0..64 {
@@ -492,7 +509,7 @@ fn exact_source_reuse_keeps_flagged_integer_and_pointer_values_at_their_own_uses
         let source = value(&m, f, "next");
         let user = instruction(&m, value(&m, f, "frozen"));
         let slot = m.instruction(user).unwrap().operands()[0];
-        let layout = llvm_passes::x86_default_data_layout();
+        let layout = llvm_transform::x86_default_data_layout();
         let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
         let register = analysis
             .describe(header, if post { value(&m, f, "i") } else { source })
@@ -530,7 +547,7 @@ fn narrow_exit_compare_shares_the_address_counter_update() {
     let source = include_str!("fixtures/lsr_shared_post_counter.ll");
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     let wide_phis = m
         .function(f)
         .unwrap()
@@ -564,7 +581,7 @@ fn a_prepared_loop_shares_the_selected_counter_between_argument_and_exit_test() 
     let source = include_str!("fixtures/lsr_shared_shifted_counter.ll");
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     let header = block(&m, f, "loop");
     let phis = m
         .block(header)
@@ -596,10 +613,10 @@ fn delayed_phis_do_not_keep_an_extra_source_counter_cycle_alive() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "delayed");
-        llvm_passes::strength_reduction::strength_reduce(
+        llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
             SelectionOptions { max_states },
         )
@@ -636,7 +653,7 @@ fn delayed_phis_do_not_keep_an_extra_source_counter_cycle_alive() {
 fn a_bounded_delayed_phi_and_post_compare_use_one_narrow_counter() {
     let mut m = llvm_parse::parse_module(include_str!("fixtures/recurrence_shifted.ll")).unwrap();
     let f = function(&m, "bounded");
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     let header = block(&m, f, "loop");
     let phis = m
         .block(header)
@@ -671,10 +688,10 @@ fn inner_reduction_expands_an_enclosing_counter_with_a_conditional_entry() {
                     .is_none()
             );
             let blocks = m.function(f).unwrap().blocks().to_vec();
-            llvm_passes::strength_reduction::strength_reduce(
+            llvm_transform::strength_reduction::strength_reduce(
                 &mut m,
                 f,
-                llvm_passes::x86_default_data_layout(),
+                llvm_transform::x86_default_data_layout(),
                 &X86StrengthReductionPolicy::default(),
                 SelectionOptions { max_states },
             )
@@ -710,10 +727,10 @@ fn adjacent_inner_products_share_one_emitted_enclosing_counter() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "nested");
-        llvm_passes::strength_reduction::strength_reduce(
+        llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
             SelectionOptions { max_states },
         )
@@ -764,10 +781,10 @@ fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(source).unwrap();
         let f = function(&m, "scaled_store");
-        let report = llvm_passes::strength_reduction::strength_reduce(
+        let report = llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
             SelectionOptions { max_states },
         )
@@ -858,10 +875,10 @@ fn a_private_phase_change_does_not_duplicate_an_existing_cheap_counter() {
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let f = function(&m, "tail");
-        llvm_passes::strength_reduction::strength_reduce(
+        llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
             SelectionOptions { max_states },
         )
@@ -936,7 +953,7 @@ fn phase_source_retention_does_not_block_sharing_with_other_counters_or_arithmet
         let b = value(&m, f, "b");
         let user = instruction(&m, value(&m, f, "seen"));
         let slots = m.instruction(user).unwrap().operands().to_vec();
-        let layout = llvm_passes::x86_default_data_layout();
+        let layout = llvm_transform::x86_default_data_layout();
         let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
         let a_expression = analysis.describe(h, a).unwrap().unwrap();
         let b_expression = analysis.describe(h, b).unwrap().unwrap();
@@ -1023,10 +1040,10 @@ exit:
     for max_states in [0, 100_000] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let f = function(&m, "scan");
-        llvm_passes::strength_reduction::strength_reduce(
+        llvm_transform::strength_reduction::strength_reduce(
             &mut m,
             f,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
             SelectionOptions { max_states },
         )
@@ -1076,10 +1093,10 @@ fn a_guarded_stable_outer_counter_does_not_need_a_second_offset_counter() {
             let f = function(&m, "nested");
             let depth = value(&m, f, "depth");
             let next_depth = instruction(&m, value(&m, f, "next_depth"));
-            llvm_passes::strength_reduction::strength_reduce(
+            llvm_transform::strength_reduction::strength_reduce(
                 &mut m,
                 f,
-                llvm_passes::x86_default_data_layout(),
+                llvm_transform::x86_default_data_layout(),
                 &X86StrengthReductionPolicy::default(),
                 SelectionOptions { max_states },
             )

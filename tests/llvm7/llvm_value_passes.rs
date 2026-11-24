@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{IrError, Opcode};
-use llparse::llvm_passes::eliminate_dead_code;
+use llparse::llvm_transform::eliminate_dead_code;
 use llparse::{llvm_parse, llvm_print};
 
 #[test]

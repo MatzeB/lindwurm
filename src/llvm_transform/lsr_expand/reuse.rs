@@ -32,7 +32,7 @@ impl Drop for ExpansionInputs {
     fn drop(&mut self) {
         if let Some(caches) = self.caches.take() {
             let data = std::mem::replace(&mut self.data, ExpressionData::detached());
-            crate::llvm_passes::loop_analysis::store(
+            crate::llvm_transform::loop_analysis::store(
                 crate::llvm_analysis::recurrence::RecurrenceState::new(data, caches),
             );
         }
@@ -330,7 +330,7 @@ impl ExpansionInputs {
         nodes: &mut Nodes,
         e: &InstructionEmitter<'_, '_>,
         integral_only: bool,
-        live: Option<&crate::llvm_passes::dce::LiveInstructions>,
+        live: Option<&crate::llvm_transform::dce::LiveInstructions>,
     ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
         if self.function.is_some_and(|f| f != e.function()) {
             return Err(IrError::CrossFunction.into());

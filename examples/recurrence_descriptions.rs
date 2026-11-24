@@ -15,7 +15,7 @@ fn main() -> Result<(), String> {
     let module = llvm_parse::parse_module(&source).map_err(|error| format!("{error:?}"))?;
     let layout = DataLayout::for_module_with_default(
         &module,
-        llparse::llvm_passes::x86_default_data_layout(),
+        llparse::llvm_transform::x86_default_data_layout(),
     );
     for (function, data) in module.functions().filter(|(_, data)| !data.declaration) {
         let function_name = module.name(data.value).unwrap().unwrap_or("?");

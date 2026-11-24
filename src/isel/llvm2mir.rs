@@ -783,7 +783,7 @@ pub fn llvm2mir(
     }
     let layout_blocks: Vec<BlockId> = function.blocks().to_vec();
     let layout =
-        DataLayout::for_module_with_default(llvm, crate::llvm_passes::x86_default_data_layout());
+        DataLayout::for_module_with_default(llvm, crate::llvm_transform::x86_default_data_layout());
     let entry_block = layout_blocks[0];
     let policy = PlanPolicy {
         parallel_loads: options.parallel_loads,

@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
 use llparse::llvm_ir::{BlockId, BranchOperands, FunctionId, InstructionId, Module, ValueKind};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_exit_conditions.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -61,10 +61,10 @@ fn exits_match_expected_eligibility_and_use_the_earliest_dominating_anchor() {
     ] {
         let f = function(&m, name);
         let header = block(&m, f, "loop");
-        let report = llvm_passes::prepare_lsr_exit_conditions(
+        let report = llvm_transform::prepare_lsr_exit_conditions(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -96,10 +96,10 @@ fn exits_match_expected_eligibility_and_use_the_earliest_dominating_anchor() {
             );
         }
         m.verify().unwrap();
-        let repeat = llvm_passes::prepare_lsr_exit_conditions(
+        let repeat = llvm_transform::prepare_lsr_exit_conditions(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
         )
         .unwrap();
@@ -120,10 +120,10 @@ fn cloned_compares_preserve_typed_promises_metadata_and_original_users() {
     let metadata = m.instruction(original).unwrap().metadata().to_vec();
     let result = m.instruction(original).unwrap().result.unwrap();
     let before = m.value(result).unwrap().uses().to_vec();
-    let report = llvm_passes::prepare_lsr_exit_conditions(
+    let report = llvm_transform::prepare_lsr_exit_conditions(
         &mut m,
         header,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
         &X86StrengthReductionPolicy::default(),
     )
     .unwrap();
@@ -145,10 +145,10 @@ fn invalid_headers_are_rejected_before_layout_or_operand_changes() {
     let entry = block(&m, f, "entry");
     let before = format!("{m:?}");
     assert!(
-        llvm_passes::prepare_lsr_exit_conditions(
+        llvm_transform::prepare_lsr_exit_conditions(
             &mut m,
             entry,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default()
         )
         .is_err()
@@ -164,7 +164,7 @@ fn prep_preserves_print_parse_and_full_pipeline_execution() {
         .map(|(f, _)| f)
         .collect::<Vec<_>>();
     for f in functions {
-        llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+        llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     }
     let mut text = llvm_print::print_module(&m).unwrap();
     assert_eq!(
@@ -261,17 +261,17 @@ fn truncation_branch_conditions_read_the_current_value_with_an_early_increment()
     let f = function(&m, "f");
     let header = block(&m, f, "loop");
     let test = instruction(&m, f, "test");
-    let report = llvm_passes::prepare_lsr_exit_conditions(
+    let report = llvm_transform::prepare_lsr_exit_conditions(
         &mut m,
         header,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
         &X86StrengthReductionPolicy::default(),
     )
     .unwrap();
     assert_eq!(report.increment_position(), Some(test));
     assert_eq!(report.post_increment_uses().len(), 1);
     assert!(!report.changed());
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     let mut text = llvm_print::print_module(&m).unwrap();
     text.push_str(&source.replace("@f(", "@original_f("));
     text.push_str("\ndefine i32 @main() {\nentry:\n");
@@ -285,11 +285,12 @@ fn truncation_branch_conditions_read_the_current_value_with_an_early_increment()
 #[test]
 fn increment_anchors_must_be_non_phi_loop_instructions_that_dominate_the_latch() {
     use llparse::llvm_analysis::recurrence::LoopRecurrences;
-    use llparse::llvm_passes::lsr_expand::{ApplicationError, ApplicationPlan, ExpansionError};
+    use llparse::llvm_transform::lsr_expand::{ApplicationError, ApplicationPlan, ExpansionError};
     let m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "bypassable_exit");
     let header = block(&m, f, "loop");
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let phi = instruction(&m, f, "iv");
     let conditional = instruction(&m, f, "early");
     let entry = block(&m, f, "entry");
@@ -334,7 +335,7 @@ fn a_poison_stride_cannot_taint_a_defined_first_exit_read() {
             .unwrap()
             .result
             .unwrap();
-        llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+        llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
         let test = m.instruction(instruction(&m, f, "test")).unwrap();
         let call = test.call_operands().unwrap();
         let read = m.operand(call.arguments[0]).unwrap().value.unwrap();

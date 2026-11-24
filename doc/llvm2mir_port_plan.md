@@ -70,7 +70,7 @@ expressions) one definition per use.
 Python's declarations are kept as written (`ParseOptions::python_declarations`): no `immarg`
 markers or default attributes added, no refresh of the memory intrinsics' attributes. LSR
 names are made unique after the pipeline in creation order, as Python's `Namer` does
-(`llvm_passes::uniquify_new_names`), and a byte-offset add made by a pass is marked
+(`llvm_transform::uniquify_new_names`), and a byte-offset add made by a pass is marked
 (`GepProperties::ptr_add`) so that it becomes `g.ptr_add`, where an `i8` GEP of the input stays
 `g.gep`.
 

@@ -26,7 +26,7 @@ pub fn prepare_lsr_phi_edges(
     function: FunctionId,
     slots: &[OperandId],
 ) -> Result<Vec<BlockId>, IrError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     // A merge of parallel edges rebuilds the entries of the target's PHIs, and their slots with
     // them: each pending edge is held as its PHI and source block, and its slot found again.
     let pending = phi_edges_to_prepare(module, function, slots)?

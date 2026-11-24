@@ -187,13 +187,13 @@ fn native_defaults_drive_dce_but_side_effects_and_nonreturning_calls_survive() {
     m.set_function_attributes(pure, vec![]).unwrap();
     assert!(m.instruction_may_have_side_effects(calls[0]).unwrap());
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut m),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut m),
         Ok(0)
     );
     assert_eq!(m.reset_intrinsic_attributes(pure), Ok(true));
     assert_eq!(m.reset_intrinsic_attributes(pure), Ok(false));
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut m),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut m),
         Ok(1)
     );
     assert!(m.instruction(calls[0]).is_err());

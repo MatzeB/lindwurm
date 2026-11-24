@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
 use llparse::llvm_ir::{Constant, FunctionId, InstructionId, Module, Opcode, Type};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_shadow_iv.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -63,10 +63,10 @@ fn shadow_counters_require_target_precision_and_nonwrapping_defined_reads() {
             original
         };
         let before = llvm_print::print_module(&m).unwrap();
-        let report = llvm_passes::reduce_shadow_induction_in_loop(
+        let report = llvm_transform::reduce_shadow_induction_in_loop(
             &mut m,
             h,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -173,10 +173,10 @@ fn multiple_casts_are_reduced_one_per_call_with_distinct_native_handles() {
     let h = header(&m, f);
     let mut values = vec![];
     for _ in 0..2 {
-        let report = llvm_passes::reduce_shadow_induction_in_loop(
+        let report = llvm_transform::reduce_shadow_induction_in_loop(
             &mut m,
             h,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default(),
         )
         .unwrap()
@@ -191,10 +191,10 @@ fn multiple_casts_are_reduced_one_per_call_with_distinct_native_handles() {
     llvm_parse::parse_module(&text).unwrap().verify().unwrap();
     let before = format!("{m:?}");
     assert!(
-        llvm_passes::reduce_shadow_induction_in_loop(
+        llvm_transform::reduce_shadow_induction_in_loop(
             &mut m,
             h,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
             &X86StrengthReductionPolicy::default()
         )
         .unwrap()
@@ -220,10 +220,10 @@ fn unknown_counts_reverse_subtraction_and_nonconstant_starts_are_not_false_progr
         let h = header(&m, f);
         let before = format!("{m:?}");
         assert!(
-            llvm_passes::reduce_shadow_induction_in_loop(
+            llvm_transform::reduce_shadow_induction_in_loop(
                 &mut m,
                 h,
-                llvm_passes::x86_default_data_layout(),
+                llvm_transform::x86_default_data_layout(),
                 &X86StrengthReductionPolicy::default()
             )
             .unwrap()
@@ -250,10 +250,10 @@ fn debug_uses_keep_their_operand_slots_when_the_conversion_is_retired() {
     let value = m.instruction(cast).unwrap().result.unwrap();
     let users = m.value_uses(value).unwrap();
     assert_eq!(users.len(), 2);
-    let report = llvm_passes::reduce_shadow_induction_in_loop(
+    let report = llvm_transform::reduce_shadow_induction_in_loop(
         &mut m,
         h,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
         &X86StrengthReductionPolicy::default(),
     )
     .unwrap()
@@ -273,20 +273,20 @@ fn invalid_headers_preserve_the_module_and_the_typed_error_cause() {
     let f = function(&m, "unsigned");
     let entry = m.function(f).unwrap().blocks()[0];
     let before = format!("{m:?}");
-    let error = llvm_passes::reduce_shadow_induction_in_loop(
+    let error = llvm_transform::reduce_shadow_induction_in_loop(
         &mut m,
         entry,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
         &X86StrengthReductionPolicy::default(),
     )
     .unwrap_err();
     assert!(
-        matches!(error,llparse::llvm_passes::ShadowInductionError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
+        matches!(error,llparse::llvm_transform::ShadowInductionError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
     );
     assert_eq!(format!("{m:?}"), before);
-    let error = llvm_passes::StrengthReduceError::from(error);
+    let error = llvm_transform::StrengthReduceError::from(error);
     assert!(matches!(
         error,
-        llvm_passes::StrengthReduceError::ShadowInduction(_)
+        llvm_transform::StrengthReduceError::ShadowInduction(_)
     ));
 }

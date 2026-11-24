@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, ValueId};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ExpansionInputs, ExpansionOptions, ExpressionExpander},
 };
@@ -54,7 +54,7 @@ fn expand(
     options: &ExpansionOptions,
 ) -> (ValueId, usize) {
     let h = block(m, f, "loop");
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(m, f, layout).unwrap();
     let expression = analysis.describe(h, source).unwrap().unwrap();
     let inputs = ExpansionInputs::capture(analysis).unwrap();
@@ -161,7 +161,7 @@ fn algebra_only_inputs_do_not_claim_a_tested_value_proof() {
     let h = block(&m, f, "loop");
     let twice = value(&m, f, "twice");
     let before = terminator(&m, block(&m, f, "preheader"));
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
     let expression = analysis.describe(h, twice).unwrap().unwrap();
     let inputs = ExpansionInputs::from_data(analysis.into_data());
@@ -203,7 +203,7 @@ fn transformed_functions_execute_like_the_originals_on_defined_paths() {
         for name in names {
             let f = function(&m, name);
             if pipeline {
-                llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+                llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
             } else {
                 let twice = value(&m, f, "twice");
                 let answer = instruction(&m, f, "answer");
@@ -246,7 +246,7 @@ fn the_primary_pipeline_preserves_the_previously_tested_remainder() {
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
     let count = value(&m, f, "count");
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     // The original branch already uses count. Require it to feed a newly
     // materialized counter's start, directly or through initial arithmetic.
     let reused_for_initial_value = m.function(f).unwrap().blocks().iter().any(|&b| {
@@ -301,7 +301,7 @@ fn guarded_enclosing_reads_keep_phase_and_guard_context_in_the_cache() {
             let answer = instruction(&m, f, "answer");
             let slot = m.instruction(answer).unwrap().operands()[0];
             let before_guard = terminator(&m, outer);
-            let layout = llvm_passes::x86_default_data_layout();
+            let layout = llvm_transform::x86_default_data_layout();
             let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
             let expression = analysis.describe(inner, twice).unwrap().unwrap();
             let inputs = ExpansionInputs::capture(analysis).unwrap();

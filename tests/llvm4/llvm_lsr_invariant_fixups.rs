@@ -9,7 +9,7 @@ use llparse::llvm_analysis::{
     recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{BlockId, FunctionId, Module};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
 };
@@ -59,7 +59,7 @@ fn discovery_tracks_repeated_native_slots_and_classifies_phi_edges() {
         let f = function(&m, name);
         let h = header(&m, f);
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let mut plan = plan(&mut analysis, h);
         let original: HashSet<_> = plan
             .uses()
@@ -128,7 +128,7 @@ fn discovery_walks_nested_algebra_and_enclosing_recurrence_inputs() {
         let f = function(&m, name);
         let h = header(&m, f);
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let mut plan = plan(&mut analysis, h);
         let old: HashSet<_> = plan
             .uses()
@@ -206,7 +206,7 @@ fn stable(m: &Module) -> String {
 #[test]
 fn invariant_fixups_select_and_apply_as_native_formulas() {
     let policy = X86StrengthReductionPolicy::default();
-    let layout = llvm_passes::x86_default_data_layout();
+    let layout = llvm_transform::x86_default_data_layout();
     for pipeline in [false, true] {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let names = [
@@ -224,7 +224,7 @@ fn invariant_fixups_select_and_apply_as_native_formulas() {
             let f = function(&m, name);
             let h = header(&m, f);
             if pipeline {
-                llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+                llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
             } else {
                 let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
                 let mut plan = plan(&mut analysis, h);
@@ -247,7 +247,7 @@ fn invariant_fixups_select_and_apply_as_native_formulas() {
                     .unwrap()
                     .apply(&application)
                     .unwrap();
-                llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+                llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
             }
         }
         let mut text = stable(&m);
@@ -294,9 +294,10 @@ fn a_foreign_expression_arena_does_not_partially_update_the_plan() {
     let m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = function(&m, "simple");
     let h = header(&m, f);
-    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut analysis =
+        LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let mut plan = plan(&mut analysis, h);
-    let mut other = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let mut other = LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let before = format!("{plan:?}");
     assert!(
         plan.collect_invariant_fixups(&mut other, &X86StrengthReductionPolicy::default())

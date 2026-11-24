@@ -207,7 +207,7 @@ fn identity_queries_follow_current_links_and_stop_at_nonidentity_roots() {
     assert_eq!(module.strip_constant_identities(root), Ok(target));
     assert!(module.instruction_is_removable_if_unused(call).unwrap());
     assert_eq!(
-        llparse::llvm_passes::eliminate_dead_code_in_module(&mut module),
+        llparse::llvm_transform::eliminate_dead_code_in_module(&mut module),
         Ok(1)
     );
     assert!(calls(&module).is_empty());

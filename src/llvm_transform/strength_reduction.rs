@@ -84,7 +84,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             self.header,
             self.layout,
         )
-        .map_err(crate::llvm_passes::LsrSolutionError::from)?
+        .map_err(crate::llvm_transform::LsrSolutionError::from)?
             > super::linked_unreachable_uses::MAX_IV_USERS
         {
             return Ok(None);
@@ -93,9 +93,9 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         // keeps them in through the rest of the plan.
         let use_order: Vec<(InstructionId, ValueId)> = {
             let mut analysis = super::loop_analysis::open(module, self.function, self.layout)
-                .map_err(crate::llvm_passes::LsrSolutionError::from)?;
+                .map_err(crate::llvm_transform::LsrSolutionError::from)?;
             crate::llvm_analysis::iv_users::collect_counter_uses(&mut analysis, self.header)
-                .map_err(crate::llvm_passes::LsrSolutionError::from)?
+                .map_err(crate::llvm_transform::LsrSolutionError::from)?
                 .uses
                 .iter()
                 .map(|use_| (use_.user, use_.operand))
@@ -208,9 +208,9 @@ pub fn strength_reduce(
     options: SelectionOptions,
 ) -> Result<bool, StrengthReduceError> {
     // The steps change only `function`; the driver verifies the whole module after the stage.
-    let _scope = crate::llvm_passes::FunctionScope::new(function);
+    let _scope = crate::llvm_transform::FunctionScope::new(function);
     module.function(function)?;
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     // The loops of Python's `function_loops`: an irreducible cycle is one too.
     let _loops = crate::llvm_ir::CycleLoops::enable();
     let headers = innermost_headers(module, function)?;
@@ -231,6 +231,6 @@ pub fn strength_reduce(
             None => instance.abandon(module)?,
         }
     }
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(changed)
 }

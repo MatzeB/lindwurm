@@ -2,7 +2,7 @@ use llparse::llvm_ir::{
     Alignment, DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind, LayoutError,
     ManglingMode, Module, ModuleItem, PointerLayout, Type,
 };
-use llparse::llvm_passes::x86_default_data_layout;
+use llparse::llvm_transform::x86_default_data_layout;
 use llparse::{llvm_parse, llvm_print};
 
 fn pointer(bits: u64, index_bits: u64) -> PointerLayout {

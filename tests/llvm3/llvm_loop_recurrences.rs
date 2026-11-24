@@ -2,7 +2,7 @@ use llparse::llvm_analysis::recurrence::{
     Expression, Linear, LoopRecurrences, RecurrenceError as E, RecurrenceExpressions, Term,
 };
 use llparse::llvm_ir::{BlockId, FunctionId, IrError, Module, Type, ValueId, ValueKind};
-use llparse::{llvm_parse, llvm_passes::x86_default_data_layout};
+use llparse::{llvm_parse, llvm_transform::x86_default_data_layout};
 use num_bigint::BigInt;
 fn function(module: &Module, name: &str) -> FunctionId {
     module

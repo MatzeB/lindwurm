@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::{BlockId, FunctionId, Module, ValueId};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/recurrence_poison_lag.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -37,7 +37,7 @@ fn poison_recovering_lags_stay_opaque_in_both_query_orders() {
         let h = block(&m, f, header);
         for reverse in [false, true] {
             let mut analysis =
-                LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+                LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
             if reverse {
                 assert!(
                     analysis
@@ -85,7 +85,7 @@ fn noundef_or_frozen_strides_keep_the_shifted_affine_description() {
         let f = function(&m, "poison_lag");
         let h = block(&m, f, "loop");
         let mut analysis =
-            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         assert!(analysis.describe(h, value(&m, f, "t")).unwrap().is_some());
     }
 }
@@ -94,7 +94,7 @@ fn the_primary_pass_preserves_defined_recovered_values_with_a_poison_argument() 
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     for name in ["poison_lag", "nested_poison_lag"] {
         let f = function(&m, name);
-        llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+        llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     }
     let mut text = llvm_print::print_module(&m).unwrap();
     text.push_str("\ndefine i32 @main(){\n %a = call i64 @poison_lag(i64 poison)\n %b = call i64 @nested_poison_lag(i64 poison, i1 false)\n %ok.a = icmp eq i64 %a, 0\n %ok.b = icmp eq i64 %b, 0\n %ok = and i1 %ok.a, %ok.b\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");

@@ -432,7 +432,7 @@ fn lcssa_declines_escaping_swift_storage_before_editing_the_loop() {
         .parent;
     let before = format!("{module:?}");
     assert_eq!(
-        llparse::llvm_passes::form_lcssa(&mut module, header),
+        llparse::llvm_transform::form_lcssa(&mut module, header),
         Ok(None)
     );
     assert_eq!(format!("{module:?}"), before);

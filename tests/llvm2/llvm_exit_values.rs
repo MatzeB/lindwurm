@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, Opcode};
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_exit_values.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -67,10 +67,10 @@ fn exit_rewrites_preserve_phi_edges_and_retire_only_otherwise_dead_counter_pairs
             .map(|pair| (pair.predecessor, m.operand(pair.predecessor).unwrap().value))
             .collect();
         let before = llvm_print::print_module(&m).unwrap();
-        let report = llvm_passes::rewrite_lsr_exit_values(
+        let report = llvm_transform::rewrite_lsr_exit_values(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(report.rewritten_slots, expected(&name), "{name}");
@@ -84,7 +84,7 @@ fn exit_rewrites_preserve_phi_edges_and_retire_only_otherwise_dead_counter_pairs
             assert_eq!(llvm_print::print_module(&m).unwrap(), before, "{name}");
         }
         assert!(m.instruction(old_phi).is_ok()); // DCE belongs to the caller.
-        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
         assert_eq!(
             m.instruction(old_phi).is_err(),
             expected(&name) != 0,
@@ -96,10 +96,10 @@ fn exit_rewrites_preserve_phi_edges_and_retire_only_otherwise_dead_counter_pairs
             "{name}"
         );
         assert!(
-            !llvm_passes::rewrite_lsr_exit_values(
+            !llvm_transform::rewrite_lsr_exit_values(
                 &mut m,
                 header,
-                llvm_passes::x86_default_data_layout()
+                llvm_transform::x86_default_data_layout()
             )
             .unwrap()
             .changed()
@@ -161,16 +161,16 @@ fn modular_exit_residues_execute_like_original_including_wraps_multiple_edges_an
         for (f, name) in &cases {
             let header = block(&m, *f, "loop");
             if pipeline {
-                llvm_passes::x86_strength_reduce(&mut m, *f)
+                llvm_transform::x86_strength_reduce(&mut m, *f)
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
             } else {
-                llvm_passes::rewrite_lsr_exit_values(
+                llvm_transform::rewrite_lsr_exit_values(
                     &mut m,
                     header,
-                    llvm_passes::x86_default_data_layout(),
+                    llvm_transform::x86_default_data_layout(),
                 )
                 .unwrap();
-                llvm_passes::eliminate_dead_code(&mut m, *f).unwrap();
+                llvm_transform::eliminate_dead_code(&mut m, *f).unwrap();
             }
         }
         let mut text = llvm_print::print_module(&m).unwrap();
@@ -254,10 +254,10 @@ fn one_unprovable_exit_keeps_the_whole_counter_group_unchanged() {
     let header = block(&m, f, "loop");
     let before = format!("{m:?}");
     assert!(
-        !llvm_passes::rewrite_lsr_exit_values(
+        !llvm_transform::rewrite_lsr_exit_values(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout()
+            llvm_transform::x86_default_data_layout()
         )
         .unwrap()
         .changed()
@@ -273,25 +273,28 @@ fn unprepared_entries_decline_and_invalid_headers_keep_their_typed_cause() {
     let header = block(&m, f, "loop");
     let before = format!("{m:?}");
     assert!(
-        !llvm_passes::rewrite_lsr_exit_values(
+        !llvm_transform::rewrite_lsr_exit_values(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout()
+            llvm_transform::x86_default_data_layout()
         )
         .unwrap()
         .changed()
     );
     assert_eq!(format!("{m:?}"), before);
     let entry = block(&m, f, "entry");
-    let error =
-        llvm_passes::rewrite_lsr_exit_values(&mut m, entry, llvm_passes::x86_default_data_layout())
-            .unwrap_err();
+    let error = llvm_transform::rewrite_lsr_exit_values(
+        &mut m,
+        entry,
+        llvm_transform::x86_default_data_layout(),
+    )
+    .unwrap_err();
     assert!(
-        matches!(error,llvm_passes::ExitValueError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
+        matches!(error,llvm_transform::ExitValueError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
     );
     assert!(matches!(
-        llvm_passes::StrengthReduceError::from(error),
-        llvm_passes::StrengthReduceError::ExitValues(_)
+        llvm_transform::StrengthReduceError::from(error),
+        llvm_transform::StrengthReduceError::ExitValues(_)
     ));
     assert_eq!(format!("{m:?}"), before);
 }
@@ -310,14 +313,14 @@ fn arbitrary_width_exit_expressions_remain_native_and_roundtrip() {
             .unwrap();
     let f = function(&m, "update");
     let header = block(&m, f, "loop");
-    let report = llvm_passes::rewrite_lsr_exit_values(
+    let report = llvm_transform::rewrite_lsr_exit_values(
         &mut m,
         header,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     )
     .unwrap();
     assert_eq!(report.rewritten_slots, 1);
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     let text = llvm_print::print_module(&m).unwrap();
     assert!(text.contains("mul i257 %n, 3"));
     assert_eq!(
@@ -367,17 +370,17 @@ fn dead_counter_debug_operands_survive_rewriting_and_are_salvaged_by_normal_dce(
         .collect();
     assert_eq!(slots.len(), 1);
     assert_eq!(
-        llvm_passes::rewrite_lsr_exit_values(
+        llvm_transform::rewrite_lsr_exit_values(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout()
+            llvm_transform::x86_default_data_layout()
         )
         .unwrap()
         .rewritten_slots,
         1
     );
     assert_eq!(m.operand(slots[0].operand).unwrap().value, Some(value));
-    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_transform::eliminate_dead_code(&mut m, f).unwrap();
     assert!(m.instruction(phi).is_err());
     let slot = m.operand(slots[0].operand).unwrap();
     assert_eq!(slot.owner, slots[0].owner);
@@ -396,10 +399,10 @@ fn multiple_exit_blocks_are_declined_before_any_assignments() {
     let header = block(&m, f, "loop");
     let before = format!("{m:?}");
     assert!(
-        !llvm_passes::rewrite_lsr_exit_values(
+        !llvm_transform::rewrite_lsr_exit_values(
             &mut m,
             header,
-            llvm_passes::x86_default_data_layout()
+            llvm_transform::x86_default_data_layout()
         )
         .unwrap()
         .changed()
@@ -435,11 +438,11 @@ fn nonintegral_pointer_counts_and_results_are_not_integer_modular_proofs() {
         let header = block(&m, f, "loop");
         let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
             &m,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         );
         let before = format!("{m:?}");
         assert!(
-            !llvm_passes::rewrite_lsr_exit_values(&mut m, header, &layout)
+            !llvm_transform::rewrite_lsr_exit_values(&mut m, header, &layout)
                 .unwrap()
                 .changed()
         );
@@ -454,7 +457,7 @@ fn default_pipeline_eliminates_the_unused_counter_after_lcssa_and_formula_applic
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
     let j = instruction(&m, f, "j");
-    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
     assert!(m.instruction(j).is_err());
     let mut text = llvm_print::print_module(&m).unwrap();
     text.push_str(&source.replace("@f(", "@original_f("));

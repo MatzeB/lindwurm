@@ -7,7 +7,7 @@
 use crate::isel::llvm2mir::{self, Options as TransferOptions};
 use crate::llvm_ir::DataLayout;
 use crate::llvm_print::ValuePrinter;
-use crate::{llvm_parse, llvm_passes, mir};
+use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
 pub const STAGES: [&str; 40] = [
@@ -325,7 +325,8 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             }
         }
     }
-    let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
+    let layout =
+        DataLayout::for_module_with_default(&llvm, llvm_transform::x86_default_data_layout());
     // Functions are numbered in the module, selected or not (the numbers label jump tables).
     let (targets, numbers): (Vec<_>, Vec<usize>) = llvm
         .functions()
@@ -367,14 +368,14 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             if !indirect && loop_free {
                 continue;
             }
-            let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;
+            let before = llvm_transform::snapshot_values(&llvm, function).ctx()?;
             timing::time(STAGES[0], || {
-                llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
+                llvm_transform::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
             })
             .ctx()?;
-            llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
+            llvm_transform::uniquify_new_names(&mut llvm, function, &before).ctx()?;
         }
-        llvm_passes::verify_module_between_passes(&llvm).ctx()?;
+        llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
     if last < 2 {
         return crate::llvm_print::print_module(&llvm)

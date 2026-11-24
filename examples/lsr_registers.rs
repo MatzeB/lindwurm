@@ -1,7 +1,7 @@
 //! Inspect native LSR register decomposition and exact division.
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::DataLayout;
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use std::collections::HashSet;
 #[path = "support/register_operations.rs"]
 mod register_operations;
@@ -29,8 +29,8 @@ fn main() -> Result<(), String> {
         })
         .collect();
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
     for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
         let fname = module.name(data.value).unwrap().unwrap();
         let values: Vec<_> = data

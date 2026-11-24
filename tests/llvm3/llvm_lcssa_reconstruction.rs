@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{BlockId, Module, Opcode, OperandOwner, Type, ValueKind};
-use llparse::llvm_passes::{form_lcssa, remove_trivial_phis};
+use llparse::llvm_transform::{form_lcssa, remove_trivial_phis};
 use llparse::{llvm_parse, llvm_print};
 
 const MERGE: &str = include_str!("../fixtures/lcssa_downstream_merge.ll");

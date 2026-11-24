@@ -2,7 +2,7 @@
 //! This is an expansion diagnostic, not formula selection or the LSR pipeline.
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::{DataLayout, Opcode};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     self,
     lsr_expand::{ExpansionInputs, ExpansionOptions, ExpressionExpander},
 };
@@ -16,8 +16,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout)?;
+        DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+    llvm_transform::lower_scalar_geps_in_module(&mut module, &layout)?;
     let function = module
         .functions()
         .find(|(_, f)| module.name(f.value).ok().flatten() == Some(args[1].as_str()))

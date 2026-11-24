@@ -1,7 +1,7 @@
 use llparse::llvm_ir::{
     DataLayout, FunctionId, InstructionId, IntegerConstantFold, Module, Type, ValueId, ValueKind,
 };
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     analyze_affine_recurrences, form_lcssa, lower_scalar_geps, simplify_loop,
     x86_default_data_layout,
 };

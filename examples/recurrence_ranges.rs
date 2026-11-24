@@ -1,6 +1,6 @@
 //! Inspect native entry guards, backedge bounds and expression-start ranges.
 use llparse::llvm_analysis::recurrence::{LoopRecurrences, ValueRange};
-use llparse::{llvm_ir::DataLayout, llvm_parse, llvm_passes::x86_default_data_layout};
+use llparse::{llvm_ir::DataLayout, llvm_parse, llvm_transform::x86_default_data_layout};
 fn range(value: Option<ValueRange>) -> String {
     value
         .map(|r| format!("{}:{}", r.low, r.high))

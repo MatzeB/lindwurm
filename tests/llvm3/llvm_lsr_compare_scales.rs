@@ -3,7 +3,7 @@ use llparse::llvm_analysis::{
     recurrence::{Expression, LoopRecurrences, RecurrenceError, ValueRange},
 };
 use llparse::llvm_ir::{BlockId, FunctionId, Module, Type, ValueId};
-use llparse::{llvm_parse, llvm_passes::x86_default_data_layout};
+use llparse::{llvm_parse, llvm_transform::x86_default_data_layout};
 use num_bigint::BigInt;
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -213,7 +213,7 @@ use llparse::llvm_analysis::{
     lsr_policy::X86StrengthReductionPolicy,
     lsr_uses::classify_counter_uses,
 };
-use llparse::llvm_passes::lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander};
+use llparse::llvm_transform::lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander};
 fn compare_plan<'a>(
     m: &'a Module,
     name: &str,

@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use llparse::llvm_ir::DataLayout;
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use std::{
     collections::{HashMap, HashSet},
@@ -36,8 +36,8 @@ fn initial_formulas_match_python_in_both_loop_orders_and_reconstruct_group_expre
         )
         .unwrap();
         let layout =
-            DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
-        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+            DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
+        llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
@@ -167,7 +167,7 @@ fn canonicalization_preserves_reconstruction_and_register_multiplicity() {
         .unwrap()
         .0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let iv = module
         .function(f)
@@ -271,7 +271,7 @@ fn initial_match_splits_opaque_loop_local_terms_and_local_pointer_bases() {
     let module = llvm_parse::parse_module(source).unwrap();
     let f = module.functions().find(|(_, f)| !f.declaration).unwrap().0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     for name in ["sum", "p"] {
         let value = module
@@ -317,7 +317,7 @@ fn reconstruction_checks_context_widths_pointer_scaling_and_global_identity() {
     let module = llvm_parse::parse_module(source).unwrap();
     let f = module.functions().next().unwrap().0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let pointer = analysis
         .describe_any(header, module.function(f).unwrap().arguments()[0])
@@ -347,7 +347,7 @@ fn reconstruction_checks_context_widths_pointer_scaling_and_global_identity() {
             .is_none()
     );
     let mut other =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let foreign = Registers::new(&mut other, header)
         .unwrap()
         .constant(64, 0)
@@ -389,7 +389,7 @@ fn legality_checks_offset_endpoints_and_unit_scale_fallback_without_costs() {
         .unwrap()
         .0;
     let mut analysis =
-        LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     let c = Registers::new(&mut analysis, header)
         .unwrap()

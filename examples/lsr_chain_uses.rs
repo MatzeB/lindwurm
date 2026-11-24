@@ -5,7 +5,7 @@ use llparse::llvm_analysis::{
     lsr_registers::Registers,
     recurrence::LoopRecurrences,
 };
-use llparse::{llvm_parse, llvm_passes};
+use llparse::{llvm_parse, llvm_transform};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1] != "--groups") {
@@ -16,7 +16,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     m.verify()?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &m,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
     for (f, function) in m.functions().filter(|(_, f)| !f.declaration) {
         let mut analysis = LoopRecurrences::new(&m, f, &layout)?;

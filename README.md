@@ -174,13 +174,13 @@ read are counted separately.
 ## First codegen stage
 
 Standalone scalar GEP preparation now runs on linked IR through
-`llvm_passes::lower_scalar_geps` or `lower_scalar_geps_in_module`. It uses the
+`llvm_transform::lower_scalar_geps` or `lower_scalar_geps_in_module`. It uses the
 module layout to emit casts, scaling, and byte GEPs, preserving shared constants
 outside the selected function. The `scalar_gep_preparation` example uses this
 API. `prepare_scalar_geps_with_layout` is another name for the same native
 function; the earlier syntax preparation example has been removed.
 
-`llvm_passes::x86_strength_reduce(&mut module, function_id)` runs the migrated
+`llvm_transform::x86_strength_reduce(&mut module, function_id)` runs the migrated
 native stages using the module data layout (or the x86 default). Its explicit
 layout variant is `x86_strength_reduce_with_layout`. Both return an
 `LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only

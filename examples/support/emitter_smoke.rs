@@ -1,7 +1,7 @@
 //! An emission fixture, not the general strength-reduction driver.
 use llparse::llvm_analysis::recurrence::MinMaxKind;
 use llparse::llvm_ir::{FunctionId, InstructionId, Module, Opcode, Type, ValueId, ValueKind};
-use llparse::llvm_passes::{
+use llparse::llvm_transform::{
     lsr_expand::{ExpansionError, IncrementDirection, InstructionEmitter, RecurrenceRequest},
     x86_default_data_layout,
 };

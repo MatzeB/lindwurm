@@ -230,7 +230,7 @@ pub fn reduce_shadow_induction_in_loop(
     layout: &DataLayout,
     policy: &impl StrengthReductionPolicy,
 ) -> Result<Option<ShadowInduction>, ShadowInductionError> {
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = super::loop_analysis::open(module, function, layout)?;
     analysis
@@ -304,7 +304,7 @@ pub fn reduce_shadow_induction_in_loop(
         }
     };
     module.erase_instruction(plan.cast)?;
-    crate::llvm_passes::verify_between_passes(module)?;
+    crate::llvm_transform::verify_between_passes(module)?;
     Ok(Some(ShadowInduction {
         conversion: plan.cast,
         integer_phi: plan.phi,

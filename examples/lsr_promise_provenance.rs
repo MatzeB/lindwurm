@@ -3,7 +3,7 @@ use llparse::llvm_ir::{
     BlockId, Constant, FunctionId, IcmpPredicate, InstructionData, InstructionId, IrError,
     MetadataAttachment, Module, Opcode, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
-use llparse::{llvm_parse, llvm_passes, llvm_print};
+use llparse::{llvm_parse, llvm_print, llvm_transform};
 use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};
 
@@ -686,17 +686,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot = Snapshot::capture(&module, function)?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
-        llvm_passes::x86_default_data_layout(),
+        llvm_transform::x86_default_data_layout(),
     );
     // This is the driver's first transformation for functions with loops.
     // Keep the original snapshot too: a typed GEP's byte lowering is not an
     // unchanged dependency graph, but it is a separately checked preparation
     // step. Never report this second baseline as original-input preservation.
     if !module.loop_info(function)?.loops().is_empty() {
-        llvm_passes::lower_scalar_geps(&mut module, function, &layout)?;
+        llvm_transform::lower_scalar_geps(&mut module, function, &layout)?;
     }
     let after_gep_lowering = Snapshot::capture(&module, function)?;
-    llvm_passes::x86_strength_reduce_with_layout(&mut module, function, &layout)?;
+    llvm_transform::x86_strength_reduce_with_layout(&mut module, function, &layout)?;
     module.verify()?;
     std::fs::write(output, llvm_print::print_module(&module)?)?;
     println!("{{\"instructions\":[");
@@ -964,7 +964,7 @@ exit:
             .instruction(named(&module, function, "i"))
             .unwrap()
             .parent;
-        let added = llvm_passes::simplify_loop(&mut module, header)
+        let added = llvm_transform::simplify_loop(&mut module, header)
             .unwrap()
             .unwrap();
         assert_eq!(added.len(), 2); // A preheader and the shared exit collector.
@@ -1075,10 +1075,10 @@ exit: ret i32 %next
         let (mut module, original, function) = setup(source);
         let root = named(&module, function, "next");
         let value = module.instruction(root).unwrap().result.unwrap();
-        llvm_passes::lower_scalar_geps(
+        llvm_transform::lower_scalar_geps(
             &mut module,
             function,
-            llvm_passes::x86_default_data_layout(),
+            llvm_transform::x86_default_data_layout(),
         )
         .unwrap();
         let prepared = Snapshot::capture(&module, function).unwrap();

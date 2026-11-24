@@ -62,7 +62,7 @@ fn main() {
                     }
                 }
                 let removed = if dce {
-                    llparse::llvm_passes::eliminate_dead_code_in_module(&mut module)
+                    llparse::llvm_transform::eliminate_dead_code_in_module(&mut module)
                         .map_err(|error| format!("dce: {error:?}"))?
                 } else {
                     0
