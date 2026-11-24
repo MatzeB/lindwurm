@@ -19,7 +19,7 @@ def generate(python_root: Path):
     from llvm_analysis.recurrence import Extended, Product, Quotient, MinMax, Rec, Linear, LoopRecurrences, type_bits
     from llvm_ir.values import Value
     from llvm_parse.parser import parse
-    from isel.lsr_formula import linear_quotient
+    from llvm_transform.lsr_formula import linear_quotient
 
     module = parse(StringIO("declare void @f(i257 %a, i257 %b, i257 %c)\n"))
     arguments = module.functions[0].arguments
@@ -84,7 +84,7 @@ def generate(python_root: Path):
                 expected = ("none" if result is None else str(result)) if op == "quotient" else encode(result)
                 lines.append("\t".join(map(str, [op, bits, destination, factor, *av, *bv, expected])))
     text = "\n".join(lines) + "\n"
-    sources = ["llvm_analysis/recurrence.py", "isel/lsr_formula.py"]
+    sources = ["llvm_analysis/recurrence.py", "llvm_transform/lsr_formula.py"]
     manifest = {
         "python_revision": subprocess.check_output(["git", "-C", str(python_root), "rev-parse", "HEAD"], text=True).strip(),
         "inputs": {name: hashlib.sha256((python_root / name).read_bytes()).hexdigest() for name in sources},

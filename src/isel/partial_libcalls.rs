@@ -21,7 +21,7 @@
 //! SelectionDAGBuilder selects one: `sqrt` and `sqrtf`, and the roundings `floor`, `ceil`,
 //! `trunc`, `rint`, `nearbyint` and `roundeven` with their `f` forms, which never set `errno`.
 //!
-//! A call qualifies as LLVM's TargetLibraryInfo would recognize it ([`calls::library_function`]).
+//! A call qualifies as LLVM's TargetLibraryInfo would recognize it (`calls::library_function`).
 //! A square root that may set `errno` needs a fast square root of the type in the target too.
 use super::calls::{call_writes_memory, library_function};
 use super::rewrite::builder::{self, Arg, Const};

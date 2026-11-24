@@ -29,8 +29,8 @@ def main():
     from llvm_analysis.loops import function_loops
     from llvm_analysis.recurrence import LoopRecurrences
     from llvm_print.print import print_context, print_module
-    from isel.lsr_expand import Expander
-    from isel.strength_reduction import _Instance, dominator_tree
+    from llvm_transform.lsr_expand import Expander
+    from llvm_transform.strength_reduction import _Instance, dominator_tree
     source = args.fixture.read_text()
     module = parse(StringIO(source))
 

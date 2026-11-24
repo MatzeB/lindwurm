@@ -27,9 +27,9 @@ def main():
     from llvm_ir.types import IntegerType
     from llvm_ir.names import Namer
     from llvm_print.print import print_context, print_module
-    from isel.lsr_expand import Expander
-    from isel.lsr_formula import Registers, Formula, UseKind
-    from isel.strength_reduction import _Instance, Fixup, LSRUse, dominator_tree
+    from llvm_transform.lsr_expand import Expander
+    from llvm_transform.lsr_formula import Registers, Formula, UseKind
+    from llvm_transform.strength_reduction import _Instance, Fixup, LSRUse, dominator_tree
 
     source = (Path(__file__).resolve().parent.parent / "tests/fixtures/lsr_invoke_phi_edge.ll").read_text()
     module = parse(StringIO(source))

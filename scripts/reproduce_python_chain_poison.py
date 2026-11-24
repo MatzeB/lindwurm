@@ -27,8 +27,8 @@ def main():
     from llvm_analysis.recurrence import LoopRecurrences
     from llvm_ir.instructions import Add, FLAG_NSW, Store
     from llvm_ir.names import Namer
-    from isel.strength_reduction import _Instance,collect_uses,dominator_tree
-    from isel.lsr_expand import Expander
+    from llvm_transform.strength_reduction import _Instance,collect_uses,dominator_tree
+    from llvm_transform.lsr_expand import Expander
     from x86.strength_reduction import X86StrengthReductionPolicy
     from x86.gen.features import X86Feature
     from llvm_print.print import print_context,print_module

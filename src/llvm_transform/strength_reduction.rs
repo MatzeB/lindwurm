@@ -14,7 +14,7 @@
 //! - **The analysis is put down while the module changes.** Python's `LoopRecurrences`
 //!   holds references into the IR and lives through plan and rewrite. Here the analysis
 //!   borrows the module, so it is suspended before each change and taken up again
-//!   ([`super::loop_analysis`]); its descriptions and term ranks carry over as Python's do.
+//!   (`super::loop_analysis`); its descriptions and term ranks carry over as Python's do.
 //! - **The rewrite works from a snapshot.** The expander needs the module mutably, so what
 //!   it needs from the analysis is taken right before it runs: `ApplicationPlan` (per fixup:
 //!   where to expand, the compare's existing value, the counter it may reuse) and

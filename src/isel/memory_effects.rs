@@ -8,7 +8,7 @@
 //! `readnone`, `readonly`, `writeonly`, `argmemonly`, `inaccessiblememonly` and
 //! `inaccessiblemem_or_argmemonly`, mean the same restrictions; several restrict together. A
 //! pointer parameter's `readnone`, `readonly` and `writeonly` restrict what the function does
-//! through that argument ([`argument_mod_ref`]). A spelling not known here restricts nothing.
+//! through that argument (`argument_mod_ref`). A spelling not known here restricts nothing.
 //!
 //! The attributes come as generic MIR records (`Attribute(name=..., argument=...)`) for a call
 //! site, or as LLVM IR attributes for a declaration or an intrinsic.

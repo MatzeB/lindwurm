@@ -35,7 +35,7 @@ def main() -> int:
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
     from llvm_print.print import print_context, print_module
-    from isel.loop_simplify import form_lcssa
+    from llvm_transform.loop_simplify import form_lcssa
     from x86.emit_data import DEFAULT_DATA_LAYOUT
     from x86.policy import x86_policy
     from x86.strength_reduction import x86_strength_reduce
@@ -63,12 +63,11 @@ def main() -> int:
             source = source.replace(before, after)
         with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
             module = parse(StringIO(source))
-            layout = DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT)
             for function in module.functions:
                 if not function.basic_blocks:
                     continue
                 if stage == "strength":
-                    x86_strength_reduce(function, layout, x86_policy(function))
+                    x86_strength_reduce(function, x86_policy(function))
                 else:
                     loop = next(l for l in function_loops(function) if l.header.name == "loop")
                     occupied = {v.name for v in function.arguments}

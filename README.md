@@ -1,17 +1,23 @@
 # llparse Rust port
 
-A dependency-free Rust port of the target-independent foundations in
-`python/{ir,mir,graph}` (the pinned submodule). See [TODO.md](TODO.md) for remaining port work
-and scope boundaries, and [doc/rust_build.md](doc/rust_build.md) for build modes, the
-verifier switch and profiling.
+A Rust port of llparse (the pinned Python submodule `python/`): it compiles LLVM IR (`.ll`) to x86-64
+assembly, pass by pass as Python does, with output equal to Python's at the pinned revision. See
+[TODO.md](TODO.md) for the pin, the comparison state and remaining work,
+[TODO_PYTHON.md](TODO_PYTHON.md) for findings to send to the Python repository, and
+[doc/rust_build.md](doc/rust_build.md) for build modes, the verifier switch and profiling.
 
-Enter the pinned Rust environment and run the example:
+Enter the pinned Rust environment and compile a file:
 
 ```sh
 nix develop
-cargo run --example graph
-cargo run --example graph -- examples/count.mi
+cargo build --release
+target/release/cg_test --asm=full input.ll
 ```
+
+`cg_test` is the counterpart of Python's `cg_test.py` and takes its options: `--stop-after=PASS`,
+`--start-after=PASS` and `--run-pass=PASS` (pass names from `--list-passes`), `--function=NAME`,
+`--print-analysis=NAME`, and `--check` for the `// RUN:` / `// CHECK` tests of `.mi` files. Debug builds
+verify the IR after each pass (`LLPARSE_VERIFY=0` turns it off).
 
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
@@ -19,13 +25,6 @@ repository in `python/`, which needs `git submodule update --init`); see [doc/x8
 Use plain `nix develop`, not `nix develop path:.`: the `path:` form copies the whole
 directory, including `target/` and the `python/` submodule, into the Nix store, which can fill the disk.
 Plain `nix develop` in a git checkout only copies tracked files.
-
-With no argument, [examples/graph.rs](examples/graph.rs) constructs a counting
-loop through the Rust API. With a filename, it parses an existing `.mi` file.
-Both paths verify the graph, print it, parse the printed text, verify again,
-and check that printing a second time gives identical text. MIR goes to stdout;
-dominator and loop analysis goes to stderr.
-[examples/count.mi](examples/count.mi) is a complete example input.
 
 ## Ownership and modeling
 
@@ -79,27 +78,16 @@ Regions can nest through their containing-operation reference. CFG edges and
 operation movement stay within one region. MIR functions keep Python's empty
 trailing pseudo-exit block for function results.
 
-## Implemented features
+## Layout
 
-| Python area | Rust implementation |
-|---|---|
-| `ir/ir.py`, `mutate.py` | Context-owned SSA values, operations, block arguments, explicit edges, def/use tracking, operand/result builders, replacement, removal, and operation movement |
-| `ir/critical_edges.py` | Critical-edge detection and splitting, preserving outgoing slots and original edge identity; caller supplies the new block's terminator |
-| `ir/ssa_construction.py` | Lazy variable reads/writes, predecessor sealing, edge population, trivial-argument removal, and cached replacement resolution |
-| `ir/verify.py` | Structural links, use lists, arity, terminator placement, dominance, and optional scheduled definition order |
-| `graph/dfs.py`, `dominance.py` | Iterative DFS and Lengauer–Tarjan dominators, including reachability and nearest common dominators |
-| `graph/loops.py` | Iterative nested cyclic SCC decomposition, including irreducible loops |
-| `graph/min_cut.py`, `demand_placement.py` | Minimum-cost two-way partition and bounded demand placement, including one-iteration loop scopes |
-| MIR function/type/property model | Function properties, block alignment/flags, state types, carrier types, opaque LLVM type spellings, stack objects and contents types |
-| `mir/scan.py`, `parse.py`, `print.py`, `data.py` | Target declarations, generic dialect aliases, named/numbered SSA values, forward references, explicit edges, attributes/payloads, context data, frame declarations, probabilities, comments and quoting |
-| MIR verification | Core IR checks plus edge type compatibility, core scalar/control-flow arity and types, probability checks, constraints, stack references, and operation dependency cycles |
-| `mir/dead_code.py`, `dead_arguments.py` | Mark/sweep DCE including dead argument cycles, and cascading unused internal argument removal |
-
-The text reader recognizes the generic opcode spellings from the source
-project. Opcode-specific verification currently covers scalar arithmetic,
-comparisons/selects, constants, branches/returns, arbitrary values, state joins,
-and frame setup. Other generic operations retain their attributes and receive
-structural SSA checks.
+| Rust | Python | |
+|---|---|---|
+| `llvm_ir`, `llvm_parse`, `llvm_print` | the same | LLVM IR model, parser and printer |
+| `llvm_analysis`, `llvm_transform` | `llvm_analysis/`, `llvm_transform/` | IR analyses; IR passes before selection, strength reduction among them ([doc](doc/strength_reduction_development.md)) |
+| `ir`, `graph`, `mir` | `ir/`, `graph/`, `mir/` | the generic SSA IR, graph algorithms, machine IR with its `.mi` text format |
+| `isel` | `isel/` | LLVM IR to generic MIR (`llvm2mir`) and the generic rewrites and legalization |
+| `x86` | `x86/`, `regalloc/`, `scheduler/`, `asm2mir/` | x86 selection, the passes after it ([doc](doc/x86_passes.md)), register allocation, scheduling, emission |
+| `driver`, `bin/cg_test` | `cg_test.py` | the pass pipeline and its options |
 
 The text format is llparse's `.mi` format. LLVM types inside `llvm<...>` and
 carrier source parameters retain their source spelling. Integer and float
@@ -110,15 +98,13 @@ symbolic target-neutral slots.
 ## Checks
 
 ```sh
-cargo test
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+nix develop -c cargo fmt --check
+nix develop -c cargo test --release
 ```
 
-Tests cover mutations and ownership, nested regions, SSA merges and sealing,
-MIR round trips and errors, dead cycles, 10,000-node graph traversals, all
-four-node directed graphs for dominance against a vertex-removal oracle,
-minimum cuts against exhaustive partitions, and demand placement budgets/scopes.
+The comparison against Python is described in [TODO.md](TODO.md): the whole pipeline with
+`scripts/llvm2mir_compare.py WORKDIR --asm` (also `--stop-after=PASS` for one stage, `--corpus DIR
+--sample N --seed S` for the benchmark corpus), and the `.mi` tests with `cg_test --check`.
 
 ## LLVM IR frontend
 
@@ -145,10 +131,7 @@ Module errors implement Rust's `Error` trait. Explicit `parse_module_unverified`
 and `print_module_unverified` entry points support linked intermediate IR while
 retaining handle and link checks.
 
-The module-owned value graph is the only LLVM IR model. The former syntax
-IR/parser/printer, text-based passes and syntax layout adapters have been
-removed. Passes and transformation examples use native module/operand handles.
-See the [LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
+See the [LLVM IR model](doc/llvm_ir_model.md) for its capabilities.
 
 Run the corpus driver inside the Nix shell with one or more `.ll` paths:
 
@@ -169,44 +152,3 @@ python/.venv/bin/python scripts/compare_llvm_roundtrip.py ~/dev/llvm-project/llv
 The comparison checks Rust parse/print/parse stability and compares Python's
 canonical output for the input and Rust output. Files the Python parser cannot
 read are counted separately.
-
-## First codegen stage
-
-Standalone scalar GEP preparation now runs on linked IR through
-`llvm_transform::lower_scalar_geps` or `lower_scalar_geps_in_module`. It uses the
-module layout to emit casts, scaling, and byte GEPs, preserving shared constants
-outside the selected function. The `scalar_gep_preparation` example uses this
-API. `prepare_scalar_geps_with_layout` is another name for the same native
-function; the earlier syntax preparation example has been removed.
-
-`llvm_transform::x86_strength_reduce(&mut module, function_id)` runs the migrated
-native stages using the module data layout (or the x86 default). Its explicit
-layout variant is `x86_strength_reduce_with_layout`. Both return an
-`LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only
-results and declined preparation/LCSSA. Earlier successful edits remain if a
-later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
-shadow counters, countdown/address rewrites, exit-test preparation, general formula application,
-exit-value rewriting, temporary-PHI cleanup and DCE. Per-loop `shadow_induction` reports converted
-integer-to-float reads; `formula_solution` reports choices,
-provisional cost and search-limit status. `exit_preparation` reports moved/cloned
-compares, maximum-bound rewrites and post-increment reads. `exit_values`
-reports closed-form exit-PHI replacements.
-`simplify_lsr_maximum_bounds` exposes maximum-bound preparation separately. Detailed x86 costs and remaining
-exit/chain/edge preparation are incomplete; this does not establish Python
-final-pass parity. Both entry points return typed `StrengthReduceError` causes.
-Generated x86 instruction/register definitions are not needed for these stages.
-
-Both `x86_strength_reduce` and `native_lsr` examples use this native API;
-`--report` prints the per-loop outcomes. The `loop_preheader` and `loop_lcssa`
-examples also use native loop analysis and editors. Pass regressions use native graph assertions and committed Python reference
-outputs; the Rust text-based pass implementations have been removed.
-
-Compare the supported stage against Python llparse with:
-
-```sh
-nix develop -c cargo build --example x86_strength_reduce
-python/.venv/bin/python scripts/compare_x86_strength_reduce.py --ignore-local-names python/test
-```
-
-The script reports matches, unsupported inputs, and parser failures separately.
-The Rust example also checks parse/print/parse after the stage.

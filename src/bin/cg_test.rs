@@ -1,6 +1,6 @@
-//! `cg_test [options] input.{ll,mi}`: the Rust counterpart of Python's `cg_test.py` for the
-//! stages that are ported (see `llparse::driver`). LLVM input is strength-reduced and
-//! transferred to generic MIR; MIR input is parsed, verified and printed. Options of a
+//! `cg_test [options] input.{ll,mi}`: the Rust counterpart of Python's `cg_test.py` (see
+//! `llparse::driver`). LLVM input runs through the whole pipeline, or the stages the options select;
+//! MIR input is parsed and verified, then run from the stage `--run-pass` or `--start-after` names. Options of a
 //! `// RUN:` header in the input are applied first; explicit options override them.
 use llparse::driver::{self, Options, STAGES};
 

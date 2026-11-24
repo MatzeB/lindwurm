@@ -357,9 +357,9 @@ Only these three `ValueKind` categories are accepted; other native values return
 `InvalidGlobalValue`. The return count includes distinct selected symbols, not
 transitive context dependencies. `erase_globals` / `erase_global` and
 `erase_indirect_symbols` / `erase_indirect_symbol` are typed conveniences;
-`erase_functions` now uses the same shared implementation.
+`erase_functions` uses the same shared implementation.
 
-Global and indirect-symbol arenas now also keep vacant retired slots. Accessors
+Global and indirect-symbol arenas also keep vacant retired slots. Accessors
 reject old IDs, iterators skip them, and new allocations never reuse them. Input
 slots retire and reciprocal uses are filtered without disturbing survivors.
 Context metadata nodes, attribute groups, comdats and ordinary input constants
@@ -416,7 +416,7 @@ common-global proof; missing links and invalid/foreign handles are errors.
 This is not a runtime value-range proof for undef, poison or symbolic addresses.
 Full target-dependent and floating constant folding remains open.
 
-Supported native scalar constant DAGs now print in their normalized form on
+Supported native scalar constant DAGs print in their normalized form on
 the first print: for example `sub (i32 1, i32 1)` prints as literal zero. Printing
 borrows the module and preserves native constant/value/operand identities, caches,
 uses and hints. Symbolic/unsupported expressions retain their structured spelling;
@@ -1557,25 +1557,6 @@ and bit-exact floating conversion between the reader and printer. Production
 IR and pass implementations do not call these codecs. Numeric formatting for
 diagnostics and bounded enum keyword conversions remain ordinary conveniences.
 
-The source-facing API migration is:
-
-| Previous API | Current API |
-| --- | --- |
-| `Module::add_literal_constant` | Typed `add_integer_constant` / `add_constant_value`; source-reading convenience in `llvm_parse::add_literal_constant` |
-| `Constant::parse` | `llvm_parse::parse_literal_constant` |
-| `Constant::spelling` | `llvm_print::literal_spelling` for operand-free constants |
-| `IntegerValue::from_decimal` / `from_llvm_literal` | `llvm_parse::parse_decimal_integer` / `parse_integer_literal` |
-| Name types' `parse_llvm` methods | `llvm_parse::parse_value_name`, `parse_type_name`, `parse_metadata_name`, `parse_comdat_name` |
-| `llvm_ir::parse_type` and address-space variant | Corresponding functions in `llvm_parse` |
-| `Module::display_type` / `display_named_type` | Corresponding free functions in `llvm_print` |
-| Byte/string escaping and floating codecs in `llvm_ir` | Decode/parse functions in `llvm_parse`; format functions in `llvm_print` |
-| `DataLayout::new(specification)` | `llvm_parse::parse_data_layout(specification)`; native target edits use validated property setters |
-| `X86_DEFAULT_DATA_LAYOUT` string | `llvm_transform::x86_default_data_layout()` borrowed target object |
-| `FpClassMask::from_str` / `Display` | `llvm_parse::parse_fp_class_mask` / `llvm_print::format_fp_class_mask`; native masks use `from_bits`, class conversion and bitwise union |
-| `CallingConvention::from_keyword` / `Display` | `llvm_parse::parse_calling_convention` / `llvm_print::format_calling_convention`; native construction uses numeric IDs or `from_riscv_vector_length` |
-| `MetadataNodeData::Tuple::bare` | Removed; tuples store operands, the reader accepts legacy bare tuples and the printer emits canonical `!{...}` |
-
-
 The `native_ir` example constructs a function and metadata from native values,
 checks uses and ownership, replaces inputs and runs dead-code elimination. Its
 only source-facing operation is final serialization. Calling conventions expose
@@ -1588,12 +1569,11 @@ Reader helpers decode source; module builders validate and intern the resulting
 typed constants. Expressions and symbolic literals still require the complete
 module reader so their operands can be resolved into handles.
 
-### Boundary audit
+### What stays textual
 
-The final migration audit found no production `llvm_ir` or `llvm_transform` calls
-into `llvm_parse`/`llvm_print`. References in IR sources are documentation and
-`cfg(test)` checks. The pass formatting search finds only generated GEP debug
-names. IR formatting is limited to diagnostics, unique names and intrinsic symbol
+Production `llvm_ir` and `llvm_transform` code does not call `llvm_parse` or `llvm_print`;
+references in IR sources are documentation and `cfg(test)` checks. Passes format only the
+names of the values they make. IR formatting is limited to diagnostics, unique names and intrinsic symbol
 names; intrinsic names identify callable symbols rather than stored LLVM syntax.
 
 Retained byte/string fields carry symbol/type/metadata names, source filenames,
@@ -1630,7 +1610,7 @@ changing one updates every printed reference through its value link. Type and
 comdat names also use byte-valued names in their own namespaces.
 
 The editable model must print from opcode properties and linked operands.
-Instruction-specific data now uses a typed enum; GEP source types and flags
+Instruction-specific data uses a typed enum; GEP source types and flags
 are stored there, while base pointers and indices are operand links. GEP
 constant expressions share those typed properties and linked operands, so
 replacing a global updates nested constant expressions in the printed IR.
@@ -1690,7 +1670,7 @@ expose a common ordered operand accessor for traversal and link verification.
 Some comparison and arithmetic constant expressions are retained for older
 LLVM input versions; Python explicitly rejects forms removed from its target
 version. Acceptance here does not imply compatibility with every LLVM release.
-The same scalar cast type checks now apply to instruction operands, including
+The same scalar cast type checks apply to instruction operands, including
 when a pass changes an operand after parsing.
 Integer and floating point conversions also use the cast form, including
 lane matched vectors. Cast flags are stored separately from integer arithmetic
@@ -1776,7 +1756,7 @@ emission kinds and name-table kinds. Each named symbol exposes its numeric value
 an unsigned integer variant represents numeric expression/flag words. Ordinary
 strings remain byte data, and custom attachment/named-metadata names stay open.
 
-Named metadata roots now use module-owned NamedMetadataId handles.
+Named metadata roots use module-owned NamedMetadataId handles.
 `add_named_metadata(name, operands)` returns the new root handle;
 `named_metadata(id)` checks module ownership/liveness, `named_metadata_id(name)`
 looks up its semantic byte name, and `named_metadata_entries()` borrows live
@@ -2563,7 +2543,7 @@ metadata salvage or replacement is implicit. Callers repair those references
 explicitly. This can remove unused blockaddress graphs after retargeting their
 printed users, allowing checked block erasure to proceed. Cleanup is iterative
 and uses the same checked batch erasure, preserving state on failure and hints
-on no-ops. Parser-only temporary pruning now reuses this checked retirement,
+on no-ops. Parser-only temporary pruning reuses this checked retirement,
 while retaining its existing policy of keeping operand-free interned literals.
 
 LLVM source attribute-group references without a definition become resolved
@@ -2701,7 +2681,7 @@ discrepancy is recorded separately in `doc/llvm_bugs.md`.
 This completes the generic ThinLTO representation migration, not all summary
 consistency verification: cross-record cloning constraints, deeper type-ID
 lowering constraints and LLVM-wide semantics remain separate work. Distributed
-aliases now support an optional native target, including the aliasee: null state
+aliases support an optional native target, including the aliasee: null state
 emitted by LLVM's writer. None records unavailable target-summary data, with no
 invented summary handle. Setting a target validates ownership/kind/same-module definition
 checks; clearing one removes that relationship without changing alias identity
@@ -2767,7 +2747,8 @@ with a single-edge, hoistable preheader, one backedge and dedicated exits. It
 returns new block handles, an empty list for an already prepared loop, or
 `None` without mutation when unsupported edge/EH handling is required. The
 whole plan is checked before allocation. PHI merging uses predecessor-group
-splitting; new blocks are unnamed and original value/block identities survive.
+splitting; new blocks are named after the header (`.preheader`, `.backedge`, `.loopexit`), as
+Python names them, and original value/block identities survive.
 Shared landingpad exits use split_landingpad_predecessors for every unwind
 predecessor, including outside-loop invokes. The loop's copied pads become
 separate dedicated exits; the original handler becomes an ordinary continuation
@@ -2798,347 +2779,20 @@ PHIs remain. All candidates
 are validated before mutation, duplicates are deduplicated, and both boundaries
 verify the module. Use this after transformations finish relying on temporary
 LCSSA boundaries. The `form_lcssa` example and differential driver accept
-`--cleanup` to exercise construction followed by this cleanup step.
+`--cleanup` to exercise construction followed by this cleanup step. Strength reduction uses
+Python's simpler rule instead (one pass over the phis in their order,
+`remove_trivial_phis_in_order`).
 
-`llvm_transform::run_lsr_stages(module, function, layout)` composes the migrated
-native stages. It snapshots innermost natural-loop headers, lowers scalar GEPs
-first, then prepares each loop, constructs LCSSA, runs countdown and scaled-address
-rewrites scoped to that header, and cleans up the returned temporary PHIs.
-Loop-free functions remain unchanged. Reports distinguish reductions, preparation
-without a matching reduction, unsupported preparation and unsupported LCSSA.
-Successful earlier edits survive a later stage declining. `changed()` counts
-stage edits, including temporary PHIs that cleanup removes; it does not promise
-a net textual difference. The `native_lsr` example accepts `--function NAME`
-and emits these reports to stderr with `--report`. An empty function selector
-matches unnamed definitions for compatibility with the Python comparison driver.
-The smaller `run_lsr_stages` subpipeline remains independently callable. The
-primary x86 entry point now uses `run_lsr_pipeline`, adding native formula
-generation, selection and application before temporary-PHI cleanup and DCE.
-Its policy and `SelectionOptions` arguments control legality/ranking and search
-budget; costs remain provisional. `formula_solution` reports the complete
-selection or no-use/no-solution outcome. Application errors retain typed causes
-and leave earlier verified preparation intact.
+Strength reduction (`llvm_transform::x86_strength_reduce`) lowers the scalar GEPs of a function
+with loops, then takes its innermost loops one by one: loop-simplify form, LCSSA phis, the plan,
+the rewrite, cleanup. It is described in
+[strength_reduction_development.md](strength_reduction_development.md) and in the module
+documentation of `src/llvm_transform/strength_reduction.rs`.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
-globals, constants, arguments, and blocks, so the first slice follows that
-pattern without tying LLVM to Machine IR properties.
-
-### Floating shadow counters
-
-`reduce_shadow_induction_in_loop(module, header, layout, policy)` replaces at
-most one eligible header-PHI integer-to-float conversion per call with a typed
-floating PHI and fadd/fsub update. Native exact constants initialize it; no
-assembly spelling or host floating conversion is involved. The source width
-must fit the destination significand, a backedge upper bound must be proved,
-and source reads must not wrap (range or widened arithmetic-flag proof).
-Targets opt in through `StrengthReductionPolicy::legal_shadow_float_type`;
-the x86 policy currently allows float, double and x87. Strict-FP functions are
-declined because a final unused update could alter exception flags.
-
-Emission stages a two-instruction cycle, then verifies conversion-user changes
-transactionally before retiring the cast. Debug/metadata users keep their
-operand slots. Stable handles distinguish shadows whose debug names coincide;
-the printer allocates unique assembly names. `ShadowInduction` reports are
-snapshots: the conversion is retired and later DCE may remove reported counters.
-Failures retain `ShadowInductionError` and the driver has a distinct
-`StrengthReduceError::ShadowInduction` cause. The default pipeline runs this
-stage after LCSSA, before its countdown/address and exit preparation stages.
-The standalone API can also handle a cast outside the loop; a cast whose source
-has already become an exit LCSSA PHI is not a header-PHI candidate.
-
-### Exit-test preparation
-
-`prepare_lsr_exit_conditions(module, header, layout, policy)` analyzes exiting
-counter reads using typed SSA/CFG links. It sinks single-use integer compares or
-clones shared ones before their branches, preserving properties and metadata.
-Eligible rotated exit reads become post-increment fixups; the earliest condition
-dominating the latch anchors newly materialized counter updates. Earlier exits
-with potentially shared pre-increment uses are excluded. Nonrotated loops retain
-the latch terminator as anchor. Maximum/select-bound rewriting runs first through
-`simplify_lsr_maximum_bounds`, followed by fresh analysis. The standalone helper
-returns `MaximumBoundRewrite` snapshots (comparison, select, counter, bound and
-new predicate). Equality/inequality against max(1,n) becomes a signed/unsigned
-relational test for a unit counter starting at one. The signed 1+smax(0,n) form
-also works when n+1 cannot wrap, proved by nsw or native range facts.
-
-Maximum rewrites require an invariant bound and an equality edge that exits,
-with the test dominating the unique latch. Comparison result/operand identities
-survive; stale metadata and samesign are dropped while dbg/annotation remain.
-Debug uses do not prevent a rewrite. Referenced selects remain until ordinary
-DCE can salvage their debug values. `maximum_bounds()` exposes these edits on
-exit preparation and `changed()` includes them.
-
-The default pipeline rebuilds analysis after preparation. Its report owns the
-marked user/value pairs and moved/cloned identities, with no borrowed analysis
-or syntax data. These are preparation snapshots; later DCE may erase reported
-instructions. `ApplicationPlan::prepare_with_increment_position` validates a
-custom non-PHI loop anchor dominating the latch and preserves it in expansion
-options/cache keys. The standalone application API can still use default latch
-placement. The `lsr_exit_conditions` example prints prepared IR or fixture-summary
-rows without running formula application.
-
-### Unused induction exit values
-
-`rewrite_lsr_exit_values(module, header, layout)` replaces a counter pair's live
-exit-PHI operands with invariant expressions derived from the observed equality
-exit. Unit-stride equality supplies an iteration-count residue modulo the
-arithmetic width; same-width affine exit values remain correct even when the
-control counter wraps. This is not a general exact trip-count query.
-
-All live ordinary in-loop uses must belong to the PHI/update pair. Multiple exit
-PHIs and predecessor edges are planned together; one unprovable edge declines
-the whole pair. A shared conservative DCE liveness walk excludes already dead
-arithmetic users without deleting the pipeline's temporary LCSSA handles.
-Prepared preheader/unique-latch loops with one exit block, constant target
-strides, matching widths and pointer bases are supported. Non-integral pointers
-are outside this address model. Live recurrence uses keep their counters.
-
-Expansion stages native SSA instructions, then commits exact operand slots in
-one verified transaction. CFG, exit-PHI/result identities and predecessor slots
-stay unchanged. Failure removes emitted instructions; constants and invalidated
-formatting hints may remain. Ordinary DCE belongs to the caller and salvages
-retired counter debug values. The default pipeline runs this stage before
-LCSSA cleanup/DCE, reports `exit_values`, and retains typed `ExitValueError` /
-`StrengthReduceError::ExitValues` causes. Formula reports' removed-instruction
-counts include this shared pipeline cleanup, independently of selection status.
-The `lsr_exit_values` inspector exposes the standalone materialization phase.
-
-### Accounting for invariant registers used elsewhere
-
-`CandidatePlan::collect_invariant_fixups(analysis, policy)` walks initial formula
-registers through the native recurrence term DAG and their opaque value inputs.
-Modeled arithmetic contributes its operands; an external opaque producer stays
-one value. Invariants also read by a reachable, header-dominated unmodeled
-instruction get a basic use and an explicit one-register formula. This exposes
-the cost of keeping that register to the existing shared-register solver.
-Globals and other constants, opaque loop-local producers, lifetime markers and
-comparisons against progressing counters do not add these uses.
-
-One representative user per invariant is sufficient for register accounting.
-Repeated eligible occurrences remain distinct native operand slots. A PHI use
-occurs on its incoming predecessor edge: only header-dominated edges are added,
-even if the same value occurs on bypass edges of that PHI. Per-fixup and group
-outside-loop flags follow those edge locations. Existing use indices remain
-stable, and register-use indices identify the actual destination group.
-
-Collection returns the number of added slots, is idempotent before generation,
-and rejects calls after generation with `CollectionAfterGeneration`. Plan
-updates are atomic; the IR is read-only, though expression interning may grow
-on failure. The snapshot must still match its source graph and expression arena.
-The primary pipeline collects invariants before generating reuse candidates;
-the low-level plan constructor continues to use exactly the supplied groups.
-`lsr_select --invariant-fixups` enables collection and prints added exact-slot
-records before its selection report. Those slots use normal native application
-transactions, including PHI-edge placement, without a separate rewrite path.
-
-### Reusing tested invariant expressions
-
-`ExpansionInputs::capture` retains native invariant values consumed directly by
-an ICmp whose conditional branch dominates a loop header. The branch consumes
-any poison in its operands. `ExpressionExpander` may therefore reuse that exact
-source value, including flagged arithmetic, at an insertion point strictly
-dominated by the consuming block and reached by the value's definition. The
-check uses the final insertion point after loop hoisting, not the original
-requested user. Availability and guard dominance are separate requirements.
-
-Freezing the comparison, computing an unused comparison or bypassing its
-branch provides no such proof. A request before the consuming branch cannot
-reuse the tested arithmetic. Expressions containing any enclosing recurrence
-are excluded even when invariant in an inner loop: their requested increment
-phase still matters. Recurrence-free reuse is independent of those options.
-Algebra-only `ExpansionInputs::from_data` records no tested-value claims.
-
-Collection describes the immutable source graph before its module borrow is
-released. The owned snapshot and expression arena must still match the graph
-at expander construction; unrelated mutation is excluded by the expander's
-exclusive module borrow during emission. This adds no CFG or operand edits
-and uses existing emission rollback/application transactions. Source names do
-not participate. The `lsr_expand --before=BLOCK` inspector can materialize an
-expression at a block terminator without replacing a function return; its
-default mode retains the return replacement behavior.
-
-### Congruent induction-variable cleanup
-
-`replace_congruent_ivs(module, header, layout)` folds constant integer header
-PHIs and shares equal same-type PHIs/increments. It consumes native recurrence
-analysis and exact operand identities. The private expansion expression
-projection is read-only here; it emits no instructions. Cleanup inventories
-every modeled header PHI rather than applying expansion's cheap eight-update
-reuse heuristic. Non-integral pointers remain outside the address model.
-
-A representative must pass expansion's shared phase-specific definedness proof:
-its initial value and stride may not reintroduce poison promises or canceled
-dependencies absent from the canonical expression. If no such source exists,
-exact cyclic SSA congruence can still prove sharing, preserving instruction
-properties, semantic metadata, predecessor identity and opaque SSA inputs.
-Equal modular algebra alone is insufficient. Identical flagged updates can be
-shared; different loads, calls and freeze results are not equated by syntax.
-Poison-recovering shifted PHIs remain opaque in recurrence analysis.
-
-Redundant increments are replaced only when the source reaches all target uses.
-Direct add/subtract/GEP updates may move before a redundant increment when
-their step is available and checked motion preserves all SSA dominance. A
-failed movement declines that increment merge. PHI-edge and auxiliary debug
-uses participate in verified operand replacement. CFG and surviving result/
-operand identities are retained. Dead instructions remain for caller DCE;
-earlier verified edits survive a later error.
-
-The default pipeline runs this stage after formula materialization and before
-exit-value rewriting/temporary-PHI cleanup/DCE. `congruent_ivs` reports constant
-PHIs, merged PHIs, merged increments and moved increments. Typed causes are
-`CongruentIvError` / `StrengthReduceError::CongruentIvs`; shared DCE counts
-remain in the formula solution report. The `lsr_congruent_ivs` example exposes
-standalone output before DCE for comparison with Python's actual helpers.
-
-### Placing surviving integer increments
-
-`place_lsr_increments(module, header, position)` moves existing constant-step
-integer add/subtract updates of two-input header PHIs across blocks to just
-before the selected position. Commuted addition is supported; reversed
-subtraction, nonconstant steps, multiple latches and same-block updates decline.
-The insertion point must belong to the natural loop and permit ordinary
-instruction insertion. Every result use must be an instruction operand slot
-dominated by that point; auxiliary/debug users conservatively retain the update.
-The shared insertion-point dominance query handles ordinary and PHI-edge uses.
-
-Arithmetic may produce unused poison on a newly executed path, but has no
-immediate execution effects. Checked movement verifies operand availability and
-all source uses transactionally. Failed candidate movement restores layout and
-use-order hints exactly. Surviving result/operand IDs, flags, attachments and CFG
-remain unchanged. Earlier successful moves survive a later error. No new
-instruction is emitted. Typed setup causes are `IncrementPlacementError` and
-`StrengthReduceError::IncrementPlacement`; `IncrementPlacementReport` counts
-actual cross-block moves and exposes `changed()`.
-
-The default pipeline applies this phase after congruent/exit-value rewriting,
-temporary-PHI cleanup and DCE. Dead arithmetic users therefore cannot block a
-move, and counters erased by cleanup report no unnecessary motion. Preparation's
-selected point is a retained terminator or branch comparison; no intervening
-phase rewrites CFG or deletes a live branch condition. Per-loop reports expose
-`increment_placement`, including its changes in the overall outcome. Pattern-only
-stage execution does not perform this general-pipeline cleanup. The standalone
-`lsr_increment_placement FILE FUNCTION HEADER BLOCK [BEFORE_VALUE]` inspector
-uses the block terminator when no named insertion value is supplied.
-
-### Primary pass API migration
-
-`x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
-falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, congruent-IV cleanup, exit-value rewriting, increment-placement or
-formula-solution cause. The explicit-
-layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
-information; successful earlier edits remain when a later stage declines.
-`prepare_scalar_geps_with_layout` now names the native `lower_scalar_geps`
-operation and takes module/function handles too. Native recurrence results use
-the plain name `AffineRecurrence`.
-
-`x86_strength_reduce`, `native_lsr`, `loop_preheader` and `loop_lcssa` examples
-parse/print the native model and use graph editors. The two strength-reduction
-command names share one driver, including unnamed function selectors and
-optional per-loop reporting. The loop helpers process deeper natural loops
-first and report a declined stage. The old scalar_gep_syntax_preparation example
-has been removed; scalar_gep_preparation is the native replacement.
-
-Historical string-based pass helpers and signatures have been removed.
-General LSR solver completion is independent of this API migration.
-
-### Textual model retirement: shared reader and foundational tests
-
-The native reader now imports temporary lexical helpers from
-llvm_parse/lexical.rs. They scan comments, quotes, delimiters, top-level fields
-and function body boundaries without constructing an alternate IR. Source
-strings are temporary reader state. Historical module/constant readers and all
-compatibility helper aliases have been deleted.
-
-All fourteen foundational tests in tests/llvm.rs now use native modules, operand
-handles and semantic constant/metadata/assembly data. Type-name namespace and
-recursive layout diagnostics also use native modules. Numeric assembly slots
-are derived by the printer rather than asserted as stored argument names.
-Multiple textual terminators can start implicit blocks, matching LLVM's
-AsmParser/LLParser.cpp; constructing multiple terminators in one native block
-still fails verification. Unknown opcodes are rejected instead of retained as
-opaque instruction text. Multiline strings are checked by their decoded bytes
-and canonical roundtrip, and exception-handling input includes its required
-personality. ModuleID comments are not semantic module data.
-
-### Pass oracle retirement
-
-All pass tests now use the native model. The historical llvm_transform::syntax
-implementations and their string-based replacement/recurrence/preparation
-helpers have been deleted. The twenty-four original pass cases remain as
-native regressions. They check typed per-loop reports, RAUW rollback and exact
-uses, structural preheader/exit/PHI links and GEP/scale behavior. The four linked
-pass comparison suites retain their handle/use-list assertions without invoking
-a second Rust IR model. Recurrence expectations state explicit graph facts.
-
-Sixteen committed Python outputs in tests/fixtures/python_passes cover seven
-countdowns, six load/store address cases, one non-unit-stride address pipeline
-and two standalone LCSSA cases.
-scripts/generate_llvm_pass_expectations.py regenerates them directly with Python
-llparse; --check verifies without writing. Its manifest identifies the Python
-commit, hashes the imported Python sources (including generated modules), and
-records fixture transformations plus input/output hashes. Normal cargo tests
-need neither Python nor LLVM. Debug names are normalized through the native
-printer before comparison. These are targeted reference expectations, not a
-claim of full Python strength-reduction parity.
-
-No source, test, example or script depends on the removed syntax model.
-The compatibility IR, parser/constant parser, printer, layout adapters and
-historical roundtrip example have been deleted. The primary reader/printer
-modules export only graph APIs. Replacement and deletion checks include native
-handle/use-list invariants, verified corpus roundtrips and the full test suite.
-This completes retirement of that alternate representation; it does not imply
-complete LLVM IR support or full Python LSR parity. Remaining gaps include
-general intrinsic schemas/upgrades, global-symbol lifecycle APIs, complete
-ThinLTO field schemas and the general LSR formula/cost solver.
-
-### Direct equality-test countdowns
-
-The native countdown subpass also handles integer recurrences used only by
-their own update and an eq/ne latch exit test, without requiring a separately
-computed distance. Starts and limits must be available on the loop entry edge;
-strides can be arbitrary nonzero integer constants, including negative and
-wide values. The new counter is limit minus the old induction value modulo its
-width, initialized with limit minus start and advanced by the negated stride.
-The equality/inequality predicate is unchanged and compares the new update to
-zero. This preserves exit decisions without assuming termination, no-wrap or
-an invertible stride. Zero-limit comparisons are already canonical and skip.
-
-Both operand orders and backedge orientations work; the latch may be a separate
-block and unrelated side effects remain in place. Body instruction, result and
-operand identities survive. Initial subtraction is folded for literal inputs
-or placed before the actual preheader terminator. A branching/switch entry is
-split only after checking the entire pattern, so bypass paths do not execute
-new initialization. Dominance queries check entry-edge availability. Original
-induction uses outside the pattern, no-wrap flags, samesign, metadata on changed
-instructions, zero stride and unresolved/undef/poison constants decline without
-allocating values or changing CFG. Already rewritten loops remain unchanged.
-
-The committed Python preheader fixture checks the direct-test pattern through
-both the standalone subpass and composed pipeline. A small independent graph
-interpreter checks 5,040 start/limit/stride/predicate combinations over i2/i3/i4,
-including wrapping and nonterminating cases. Additional cases cover separate
-latches and preserved calls, i1/i7/i32/i128, strides beyond 64 bits, constant
-initial-distance folding, negative-stride reversal and declines before entry
-splitting. The full x86 cost/formula solver is still separate work.
-
-### Closed opcode tags and retirement audit follow-up
-
-Instruction keyword recognition uses Option<Opcode>; unknown tokens cannot be
-stored in instruction tags. Constant-expression families bind a concrete opcode
-only after recognition, leaving literal/symbol keywords in their own grammar.
-Module/function use-list directives have explicit keyword boundaries, including
-tabs and compact bodies, independently of instruction recognition. Labels may
-still use those directive spellings. Invalid instructions keep physical source
-line diagnostics in both verified and unverified readers.
-
-The retirement follow-up also removed an orphaned llvm_ir/syntax/verify.rs that
-was no longer reachable through Rust module declarations. The earlier audit
-checked callers and primary paths but missed that tracked file. Tracked-file
-and directory scans now accompany caller and Cargo target checks; no syntax
-model sources remain. This corrects the source cleanup without changing the
-already retired API surface.
+globals, constants, arguments, and blocks; it follows that pattern without tying LLVM to
+Machine IR properties.
 
 ## Global definition and initializer guarantees
 
@@ -3286,11 +2940,11 @@ final verification, and deeper debug referent-class checks remain incomplete.
 
 A roundtrip regression also closes a reader gap: inline !{...} in a function
 header is skipped as a balanced metadata token, so its brace is not taken as the
-function body. Constant-bearing inline header tuples now print/reparse correctly;
+function body. Constant-bearing inline header tuples print/reparse correctly;
 Python already accepts those inputs. Header SSA locals remain rejected, consistent
 with LLVM's ordinary metadata-node rules.
 
-The ordinary-MDNode/local-argument-list distinction is now enforced as described
+The ordinary-MDNode/local-argument-list distinction is enforced as described
 below. Native scope-transaction regressions keep provisional local tuples
 explicitly unverified and repair them before checking valid source I/O.
 
@@ -3306,7 +2960,7 @@ operands of a global metadata tuple.
 
 Ordinary nodes cannot contain function-local LLVM values. Neither class can
 wrap a metadata-typed LLVM value again as ValueAsMetadata. Complete module
-verification now rejects those graphs, plus argument lists in ordinary node
+verification rejects those graphs, plus argument lists in ordinary node
 fields, numbered definitions, named roots and global/function/instruction/ifunc
 attachments. Context wrappers may hold argument lists, with existing operand
 and function-scope validation retaining their local contracts. Valid debug
@@ -3378,7 +3032,7 @@ The classification follows LLVM's Instruction/Operator flag helpers, extended
 to modern flags already supported by this IR. Reference implementations:
 [Instruction.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/Instruction.cpp)
 and [Operator.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/Operator.cpp),
-inspected on 2026-10-17, alongside the local pinned checkout. Unlike the current
+alongside the local pinned checkout. Unlike the current
 upstream contextual helper, this API is limited to explicit instruction flags:
 it does not inspect or change intrinsic boolean control arguments. Nor does it
 remove poison-generating metadata or call attributes. A caller must separately
@@ -3456,7 +3110,7 @@ completed shape, placement, scalar widths, intervals and bounds independently.
 Invalid contracts report InvalidRangeMetadata (broken handles/links retain their
 ordinary errors). Other metadata schemas remain separate coverage work.
 
-Instruction rewrites now filter discarded metadata inside their transaction,
+Instruction rewrites filter discarded metadata inside their transaction,
 before validating the new operation. This lets a load/call with !range become
 an operation that cannot carry it, while no-ops retain all original metadata and
 failures restore it. The legacy AMDGPU atomic upgrade uses the same policy;
@@ -3493,7 +3147,7 @@ Changed facts receive fresh nodes so shared old nodes remain intact. A default
 snapshot removes these promises. Placement, alignment and remaining attachment
 contracts are checked before allocation; semantic no-ops preserve all state.
 
-Range and pointer metadata now share instruction publication and consumer-edit
+Range and pointer metadata share instruction publication and consumer-edit
 validation. Checks cover ordinary attachment edits, cloning with explicit
 attachments, final verification, shared payload/reference replacement and bound
 operand/constant-expression changes. Rejected edits preserve payloads, slots,
@@ -3544,7 +3198,7 @@ all state, including during forward construction.
 Published lists validate their scopes and domains during attachment, cloning,
 final verification and generic metadata edits. Editing a shared descendant
 rechecks affected lists through fixed-depth list/scope/domain links, so cycles
-cannot cause unbounded recursion. Metadata-reference transactions now recheck
+cannot cause unbounded recursion. Metadata-reference transactions recheck
 known consumer contracts for visited metadata owners too, catching changes to a
 scope's domain or identity. Rejected changes roll back payloads/references and
 preserve hints. Reader construction keeps the existing deferred-check policy,
@@ -3585,7 +3239,7 @@ Final verification also rejects unused declarations with a malformed prototype.
 Reader deferral preserves malformed known calls/prototypes unverified and
 restores checked native editing before returning.
 
-Checked instruction construction/rewrites now allow pending metadata contracts;
+Checked instruction construction/rewrites allow pending metadata contracts;
 final verification requires completed graphs. The local LLVM references are
 Verifier.cpp::verifyNoAliasScopeDecl and the intrinsic-call checks, plus
 Intrinsics.td's definition. LLVM's default verifier enforces the structural
@@ -3723,7 +3377,7 @@ conditional-only wording. Any integer constant width is accepted by that verifie
 MDBuilder's usual native construction uses i32. The optional expected origin is
 also supported, following the [LLVM branch-weight schema](https://llvm.org/docs/BranchWeightMetadata.html)
 and [ProfDataUtils origin/offset helpers](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/ProfDataUtils.cpp)
-checked on 2026-10-17. It precedes the first weight and does not contribute to the
+It precedes the first weight and does not contribute to the
 opcode's count. This addition was required by three benchmark corpus files whose
 LLVM version is newer than the pinned local checkout. Unknown or repeated marker
 strings are rejected rather than treated as weights or opaque semantic fields.
@@ -3853,7 +3507,7 @@ The block-copy API below orchestrates instruction results, records and wrappers
 on top of this remapper. Inline scopes and alias/loop identities remain explicit
 caller decisions.
 
-Shared metadata reachability checks now use iterative depth-first traversal too,
+Shared metadata reachability checks use iterative depth-first traversal too,
 preserving field/error order, forward-leaf handling and the original seen-set
 effects. This lets local-scope validation coexist with deep named metadata
 graphs without recursive traversal. Native tests clone a 4,096-node path while
@@ -4236,7 +3890,7 @@ context-owned constructor DAGs and names survive queries and canonical printing.
 
 ## LLVM 21 attribute catalogue and payload classification
 
-The native catalogue now represents all 99 built-in enum/integer/type/range/list
+The native catalogue represents all 99 built-in enum/integer/type/range/list
 attribute kinds in LLVM 21.1.8's Attributes.td, plus four supported legacy kinds.
 Quoted string attributes retain their open byte-valued namespace. This is a
 catalogue/position inventory, not a claim of complete target-specific attribute
@@ -4245,7 +3899,7 @@ semantics or intrinsic schemas.
 Added kinds are `HybridPatchable`, `NoDivergenceSource`, `NoExt`, `DeadOnReturn`,
 `SanitizeType`, `SanitizeNumericalStability`, `SanitizeRealtime`,
 `SanitizeRealtimeBlocking` and `CoroElideSafe`. They use the ordinary typed
-AttributeKind/Flag APIs and parser/printer. StackAlignment now also supports
+AttributeKind/Flag APIs and parser/printer. StackAlignment also supports
 return attributes. DeadOnReturn requires a scalar pointer parameter; realtime
 and realtime-blocking sanitizer attributes conflict, including across inline
 attributes and groups. Native setters and group replacement/completion use the
@@ -4322,7 +3976,7 @@ schema completeness.
 
 ## Debug field omission contracts and effective subprogram flags
 
-The generated DebugFieldSchema now exposes `default: Option<DebugFieldDefault>`:
+The generated DebugFieldSchema exposes `default: Option<DebugFieldDefault>`:
 None for a required field, Some for each of the 165 optional field contracts.
 The inventory contains 198 contracts across 31 node kinds and 92 field names.
 Defaults retain integer/boolean/symbol/null/empty-string/empty-list categories.
@@ -4363,95 +4017,12 @@ bisimulation in LLVM. No graph uniquing or cross-flag validation is added here.
 
 A lagged PHI can read a defined earlier initial value after its own initial
 value was poison. Algebraic `{start,+,step}` equality alone does not preserve
-that temporal behavior. The shifted-PHI description now requires its canonical
+that temporal behavior. The shifted-PHI description requires its canonical
 initial poison inputs to be present in the following value's start. Binary
 algebra is traversed iteratively; recurrence terms stay atomic. Noundef
 arguments and freeze values are known non-poison. Failed proofs retain the
 actual SSA PHI as opaque, so transforms preserve its defined recovered reads.
 
-
-### IV-chain operand discovery
-
-`llvm_analysis::lsr_chains::collect_chain_uses` consumes the processed instruction
-set from native counter-use collection. It returns a `ChainUseInventory` with
-owned header/latch handles, the header-to-latch dominator path and ordered uses.
-`ChainUseKind` distinguishes body uses from latch inputs of header PHIs. Each
-record holds the source value, every exact repeated operand slot, one-level
-truncation source and the native recurrence expression from this analysis arena.
-Every backedge execution crosses the path; early exits can skip later blocks.
-
-Modeled expression producers share the SCEV operand-boundary helper with
-invariant-fixup discovery. Operand deduplication uses native identities and
-preserves operand order. Missing unique latches decline, invalid scope/handles error, and
-no IR edits occur. Rebuild the inventory and counter users after graph changes.
-The inventory also retains processed terminal users that have no eligible
-operand, since visiting them still updates near-user tracking.
-
-`lsr_chains::collect_chains` builds the inventory and groups compatible operands
-using typed `ChainBase` keys (constant, value, term or full expression), exact
-wide-operand types and invariant deltas. It tracks near/far native instruction
-users and starts at most eight chains before profitability filtering. Constant
-head-relative alternatives and expensive quotient/non-existing recurrence
-increments follow the reference's rejection rules. The register-count heuristic
-marks survivors and captures sources before ordinary fixups can change head
-operands. `ChainCollection` retains rejected chains for inspection. Its terms and
-expressions belong to this analysis arena; no IR mutation occurs.
-
-`llvm_transform::lsr_expand::ChainExpansionPlan::prepare` validates retained
-sources, exact operand slots, invariant increments and analysis ownership before
-preparing chain links. Folding can select a previously computed base while
-retaining the unmaterialized offset for later links. Capture `ExpansionInputs`
-after preparation, then call `ExpressionExpander::apply_chains` to materialize
-and commit all non-head operand replacements in one verified transaction.
-The expansion session can describe newly emitted SSA bases using private native
-algebra storage; no printed syntax or external expression-arena mutation is used.
-Raw wide values remain available to subsequent links before consumer truncation.
-
-Reuse must preserve definedness as well as modular recurrence equality. A
-conservative strict-dependency check rejects extra poison-producing sources;
-novel symbolic increment expansion also needs a fixed defined value, for example
-a noundef argument or frozen value. Failure removes emitted instructions and
-leaves original operand slots intact. Already-interned constants may remain.
-Additional congruent-header-PHI normalization remains the responsibility of the
-separate checked cleanup.
-
-`ExpressionExpander::apply_with_chains` combines ordinary formulas and chains
-from the same analysis, rejecting overlapping slots and mismatched loop/function
-plans. Both stages materialize before a single verified operand update; a later
-failure removes emissions from both. The automatic loop solver and default
-pipeline now collect chains, reserve non-head slots (also during invariant-fixup
-discovery), and account for retained source registers during widening and cost
-selection. Candidate factors and widths still include all original counter uses.
-If chain expansion cannot establish definedness, the transaction rolls back and
-the solver rebuilds ordinary fixups and costs without chains. Reports include
-applied and declined chain counts. Unsupported symbolic cross-width deltas also
-fall back to ordinary solving. Detailed target costs remain deferred.
-
-Selected-formula application can reuse an available original counter operand at
-its own exact fixup. Preparation records its native recurrence description,
-normalizing the phase for post-increment reads. A requested whole register must
-match this description and type; availability is checked at the actual insertion
-point. Eligible sources are header PHIs and their direct Add/Sub/byte-GEP
-backedge updates. This permits a flagged source at the use which already reads
-it, without weakening the general expansion inventory's definedness rules.
-Arbitrary expression producers still undergo expansion so expensive arithmetic
-can become counters. Source reuse does not apply to integerized pointer offsets
-whose register type differs from the original operand.
-
-`llvm_transform::poison_unreachable_counter_uses` prepares a loop without CFG edits
-or source instruction removal. It collects native counter uses and checks CFG
-reachability at each exact operand slot. For a PHI this includes its incoming
-predecessor, so a reachable PHI may keep its live input while the same value on
-a dead edge becomes same-typed poison. Repeated ordinary operands and uses in
-unreachable cycles are handled individually. All replacements use one verified
-operand transaction; results and operand handles retain their identities.
-
-Automatic solution materialization runs this preparation before fresh analysis
-and selection. The report's `poisoned_unreachable_slots` is separate from formula
-rewrites. These preparation edits persist if formula solving has no uses or no
-solution, and trigger cleanup/changed reporting independently. Other verified
-preparation edits already had this persistence behavior. The standalone helper
-does not run DCE and is idempotent on unchanged graphs.
 
 ### Native instruction representation comparisons
 
@@ -4471,7 +4042,7 @@ even when an instruction is compared with itself. Neither query mutates IR.
 These are representation queries, not substitution proofs. Separate calls,
 allocations, mutable loads and freezes can have identical representations and
 different results. Effects, dominance, poison provenance and CFG context still
-need their own checks. Congruent-IV matching now uses the operation query for
+need their own checks. Congruent-IV matching uses the operation query for
 native type/property comparison while retaining its own cyclic SSA matching,
 PHI-edge alignment, metadata policy and definedness rules.
 

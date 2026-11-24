@@ -26,7 +26,7 @@ def main():
     source = (Path(__file__).resolve().parent.parent / "tests/fixtures/lsr_maximum_bounds.ll").read_text()
     module = parse(StringIO(source))
     function = next(f for f in module.functions if f.name == "wrong_edge")
-    x86_strength_reduce(function, DataLayout(DEFAULT_DATA_LAYOUT), x86_policy(function))
+    x86_strength_reduce(function, x86_policy(function))
     output = StringIO()
     print_module(print_context(output, module), module)
     runner = "\ndefine i32 @main() {\n %value = call i8 @wrong_edge(i8 1)\n %wide = zext i8 %value to i32\n ret i32 %wide\n}\n"

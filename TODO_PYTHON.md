@@ -111,31 +111,30 @@ Rust's order is fixed; its dump for this function equals one of the three varian
 
 - [ ] Walk the blocks in function order (`[b for b in function.basic_blocks if b in self.blocks]`).
 
-## Strength reduction: poison and wrong-code findings to check again
+## Strength reduction: poison and wrong-code findings
 
-Found on Python `af583f58` (2026-10-17/18) with reproducers that drove Python's functions
-directly. Python's modules have moved since (`isel/strength_reduction.py` is now
-`llvm_transform/strength_reduction.py`), so the reproducers (`scripts/reproduce_python_*.py`) no
-longer run against the pin and none of these was re-checked at `eeb7f74b`. The fixtures are in
-`tests/fixtures/`. Rust copies Python in all of them.
+Found on Python `af583f58` (2026-10-17/18); all five re-checked and still present at `eeb7f74b`
+(2026-11-24) with the reproducers `scripts/reproduce_python_*.py` named per entry, which drive
+Python's functions directly (`--opt` is LLVM's `opt`). The fixtures are in `tests/fixtures/`.
+Rust copies Python in all of them.
 
 - [ ] Post-increment normalization makes the first value depend on a poison stride
   (`_normalized`, `Expander._add_rec`). `lsr_poison_exit.ll`: the phi is `{0,+,step}` and its first
   value is zero whatever `step` is; a use marked post-increment makes the recurrence
-  `{-step,+,step}`, whose start `sub 0, step` is poison where `step` is.
+  `{-step,+,step}`, whose start `sub 0, step` is poison where `step` is. Reproducer: `reproduce_python_poison_stride.py`.
 - [ ] `_optimize_max` does not look at which edge of the equality leaves the loop.
   `lsr_maximum_bounds.ll`, `wrong_edge`: `i == smax(1, n)` continues the loop there; rewritten to
   `i >= n` on the continuing edge the loop runs until the counter wraps (n = 1: two iterations and
-  result 1 become result -64).
+  result 1 become result -64). Reproducer: `reproduce_python_maximum_edge.py --opt OPT`.
 - [ ] `_replace_congruent_phis` picks the first of two phis with equal descriptions as the one
   that stays. `lsr_congruent_poison_initial.ll`: `a` starts at `(x - x) - 1`, `b` at -1; with `x`
-  poison `a` is poison and `b` is not, and replacing `b` by `a` turns a defined result into poison.
+  poison `a` is poison and `b` is not, and replacing `b` by `a` turns a defined result into poison. Reproducer: `reproduce_python_poison_lag.py`.
 - [ ] `_rewrite_phi` expands in front of an invoke for a single-entry phi in its normal
   destination. `lsr_invoke_phi_edge.ll`: a formula that reads the invoke's own result is expanded
-  before the invoke, so the value is used before it is defined (LLVM's verifier rejects it).
+  before the invoke, so the value is used before it is defined (LLVM's verifier rejects it). Reproducer: `reproduce_python_invoke_phi.py`.
 - [ ] `_generate_chain` takes a chain head with poison-generating flags. `lsr_chain_poison.ll`:
   the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
-  the links rewritten as head + 4 and + 4 are poison where the original stores were defined.
+  the links rewritten as head + 4 and + 4 are poison where the original stores were defined. Reproducer: `reproduce_python_chain_poison.py`.
 
 ## One file for the adjustments of the TableGen dump
 

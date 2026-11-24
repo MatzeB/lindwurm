@@ -41,7 +41,7 @@ Rust prints the actual modular endpoints rather than their signed hull. Analyses
 can query either the exact set (`contains`, `cardinality`, `half_open_bounds`) or
 its bounding interval (`signed_bounds`) explicitly.
 
-**Rust coverage for both:** `tests/llvm_parameter_summary.rs`, particularly
+**Rust coverage for both:** `tests/llvm5/llvm_parameter_summary.rs`, particularly
 `native_parameter_accesses_roundtrip_exact_modular_sets_and_linked_calls` and
 `full_range_input_from_llvm_writer_preserves_full_semantics`.
 
@@ -62,7 +62,7 @@ This preserves roundtrips within Rust; the pinned LLVM reader still rejects
 those spellings. This is another source-derived discrepancy, not an LLVM runtime
 comparison.
 
-**Rust coverage:** `tests/llvm_type_summary.rs` tests native empty argument keys,
+**Rust coverage:** `tests/llvm6/llvm_type_summary.rs` tests native empty argument keys,
 empty compatibility lists and verified print/reparse behavior.
 
 ## LLVM-004: Distributed alias printing emits an unreadable null aliasee
@@ -80,7 +80,7 @@ null for the omitted-target state. It retains normal ownership, kind and
 same-module definition checks for present targets. The direct Rust reproducer
 `/tmp/llparse_distributed_alias.ll` originally reported `expected summary
 reference`; it now roundtrips. Native/source/checked-edit coverage is in
-`tests/llvm_global_summary.rs`'s distributed-alias tests. The pinned LLVM reader's
+`tests/llvm2/llvm_global_summary.rs`'s distributed-alias tests. The pinned LLVM reader's
 source discrepancy remains; no LLVM runtime comparison was performed.
 
 ## LLVM-005: Alias expressions skip an intermediate alias's linkage checks
@@ -102,14 +102,14 @@ such as:
 LangRef's Aliases section says no alias in the expression may be weak; the
 verifier's direct `@b = alias i8, ptr @a` path checks this explicitly, but the
 constant-operand branch bypasses it. Rust traverses the intermediate alias and
-rejects both forms. `tests/llvm_alias_queries.rs` covers direct and GEP-mediated
+rejects both forms. `tests/llvm1/llvm_alias_queries.rs` covers direct and GEP-mediated
 interposable aliases. This is a source-derived discrepancy, not a reproduction
 with a built LLVM verifier, and does not claim that the module can be lowered
 successfully by LLVM's object writer.
 
 ## LLVM-006: LCSSA inserts illegal PHIs for swifterror storage
 
-**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS, 2026-10-17.
+**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS.
 This is not an executable reproduction of the pinned source checkout revision.
 
 On [swift_error_lcssa.ll](../tests/fixtures/swift_error_lcssa.ll), ordinary
@@ -136,7 +136,7 @@ The first command succeeds and the second fails verification after the pass.
 Rust now declines this case before editing the loop, preserving valid input
 and reporting unsupported LCSSA rather than claiming closure. The regression
 is `lcssa_declines_escaping_swift_storage_before_editing_the_loop` in
-[llvm_swift_error.rs](../tests/llvm_swift_error.rs). Python's standalone helper
+[llvm_swift_error.rs](../tests/llvm6/llvm_swift_error.rs). Python's standalone helper
 has the same issue, recorded as PY-007; cleanup may mask this particular PHI,
 so no complete-pipeline miscompile is claimed.
 
@@ -147,7 +147,7 @@ LLVM pass invocation in this local probe.
 
 ## LLVM-007: inalloca provenance checks index the wrong variadic argument
 
-**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS, 2026-10-17.
+**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS.
 The pinned checkout contains the same indexing expression, but has not been
 rebuilt to establish its current runtime behavior.
 

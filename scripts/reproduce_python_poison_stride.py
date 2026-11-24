@@ -54,7 +54,7 @@ def main():
     module = parse(StringIO(source))
     assert first_argument(module) == 0
     function = next(f for f in module.functions if f.name == "f")
-    x86_strength_reduce(function, DataLayout(DEFAULT_DATA_LAYOUT), x86_policy(function))
+    x86_strength_reduce(function, x86_policy(function))
     actual = first_argument(module)
     assert actual == (0 if args.expect_fixed else "poison"), actual
     output = StringIO()

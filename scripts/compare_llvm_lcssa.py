@@ -25,7 +25,7 @@ def main() -> int:
     from llvm_analysis.loops import function_loops
     from llvm_parse.parser import parse
     from llvm_print.print import print_context, print_module
-    from isel.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
+    from llvm_transform.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
 
     def normalized(module):
         for function in module.functions:
