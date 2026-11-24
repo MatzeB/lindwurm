@@ -21,7 +21,11 @@ pub(crate) fn is_block_address_branch(context: &Context, block: BlockId) -> bool
 
 /// Put a block on the edge `edge`, named for its ends; the label of a `blockaddress` goes along
 /// where the source jumps to one.
-fn split_edge(context: &mut Context, function: &MIFunction, edge: crate::ir::EdgeId) -> BlockId {
+pub(crate) fn split_edge(
+    context: &mut Context,
+    function: &MIFunction,
+    edge: crate::ir::EdgeId,
+) -> BlockId {
     let (source, target) = (context.edge(edge).source, context.edge(edge).dest);
     let stem = format!(
         "{}_{}",

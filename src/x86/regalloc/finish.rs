@@ -2,7 +2,9 @@
 //! (Python `regalloc/regalloc.py`, `_fold_reload` to `allocate_registers`).
 
 use super::alloc::*;
-use super::edges::{block_arguments, emit_restore, reconcile_from};
+use super::edges::{
+    block_arguments, edge_transfers, emit_restore, reconcile_from, reserved_registers, tracked,
+};
 use super::entry::{check_demoted_arguments, entry_state};
 use super::flow::{FlowCursor, compute_flow};
 use super::hooks;
@@ -1377,6 +1379,137 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
     }
 }
 
+/// A live-through reload may precede the branch if every edge agrees.
+///
+/// Include homes of values not resident at the branch: two successors can otherwise both fill
+/// the same previously free register with different bits.
+fn can_share_restore(env: &Env, edge: EdgeId, value: ValueId, register: Register) -> bool {
+    if reserved_registers(env.cx, &env.ctx, edge)
+        .iter()
+        .any(|reserved| register.units().intersects(&reserved.units()))
+    {
+        return false;
+    }
+    let source = env.cx.edge(edge).source;
+    for &other in env.cx.block(source).outgoing() {
+        let target = &env.ctx.entry_states[&env.cx.edge(other).dest];
+        for transfer in edge_transfers(env.cx, &env.ctx, other) {
+            if let Some(wanted) = target.register.get(&transfer.target)
+                && register.units().intersects(&wanted.units())
+                && transfer.source != value
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether this edge needs transfers that cannot share its source branch.
+///
+/// Identity bindings and compatible live-through restores need no private block. Matching
+/// registers still need a store if the target promises a stack copy. A rematerializable
+/// live-through value can stay without either location; a displaced value without a register has
+/// an earlier spill point already. Do not allocate slots merely to test whether their contents
+/// already agree.
+fn edge_needs_private_block(
+    env: &Env,
+    source: &AllocState,
+    target: &AllocState,
+    edge: EdgeId,
+) -> bool {
+    for transfer in edge_transfers(env.cx, &env.ctx, edge) {
+        let (value, argument) = (transfer.source, transfer.target);
+        let incoming = source.register.get(&value).copied();
+        let wanted = target.register.get(&argument).copied();
+        if let Some(wanted_register) = wanted
+            && wanted != incoming
+            && !(value == argument
+                && incoming.is_none()
+                && can_share_restore(env, edge, value, wanted_register))
+        {
+            return true;
+        }
+        if wanted.is_some() && !target.in_memory.contains(&argument) {
+            continue;
+        }
+        let leader = |v: ValueId| env.ctx.spill_leader.get(&v).copied().unwrap_or(v);
+        if source.in_memory.contains(&value) && leader(value) == leader(argument) {
+            continue;
+        }
+        if value == argument
+            && (is_rematerializable(env.cx, value)
+                || (env.ctx.displaced.contains(&value) && incoming.is_none()))
+        {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+/// Give shared-branch transfers a position after the branch.
+///
+/// Critical-edge splitting alone is insufficient: even a successor with one predecessor can
+/// choose registers that its sibling needs for other values. Keep the original edge (and its
+/// phi/checker identity), inserting an argument-free block whose boundary locations are the
+/// source's snapshots. Allocation is complete, so immutable lookahead need not be rebuilt; only
+/// the spill-placement frequencies and the added blocks' liveness are needed (Python
+/// `_isolate_edge_moves`).
+fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
+    let mut changed = false;
+    for &edge in edges {
+        let (source, dest) = (env.cx.edge(edge).source, env.cx.edge(edge).dest);
+        if env.cx.block(source).outgoing().len() <= 1 || env.cx.block(dest).properties.landing_pad {
+            continue;
+        }
+        let terminator = env.cx.block(source).terminator().expect("a terminator");
+        let always =
+            crate::mir::x86_instructions::instruction_of(env.cx, env.cx.operation(terminator).name)
+                .is_some_and(|o| {
+                    o.info().control_flow == crate::x86::instructions::ControlFlow::Always
+                });
+        if always && env.cx.block(source).outgoing()[1] == edge {
+            // The synthetic never-taken successor must remain a trap-only block.
+            continue;
+        }
+        let locations = env.ctx.exit_states[&source].clone();
+        if !edge_needs_private_block(env, &locations, &env.ctx.entry_states[&dest], edge) {
+            continue;
+        }
+        let mut live = env.ctx.liveness[&dest].live_in.clone();
+        for &operand in env.cx.edge(edge).operands() {
+            if let Some(value) = env.cx.operand(operand).value
+                && tracked(env.cx, &env.ctx, value)
+                && !is_arbitrary(env.cx, value)
+            {
+                live.insert(value);
+            }
+        }
+        let block = crate::x86::passes::split_edge(env.cx, env.function, edge);
+        crate::x86::builder::MachineBuilder::new(crate::x86::instructions::JMP_1, block)
+            .build(env.cx)
+            .expect("a jump");
+        env.ctx.entry_states.insert(block, locations.clone());
+        env.ctx.exit_states.insert(block, locations);
+        env.ctx.liveness.insert(
+            block,
+            crate::x86::schedule::pressure::BlockLiveness {
+                live_in: live.clone(),
+                live_out: live,
+            },
+        );
+        env.ctx.allocated_blocks.insert(block);
+        changed = true;
+    }
+    if changed {
+        let entry = env.function.entry(env.cx).expect("an entry block");
+        let loops = compute_loopinfo(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
+        let probabilities = mir_branch_probabilities(env.cx, env.function, &loops);
+        env.ctx.frequencies = Some(Rc::new(compute_block_frequencies(&loops, &probabilities)));
+    }
+}
+
 /// Allocate registers for the scheduled function (Python `allocate_registers`).
 pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     let entry = env
@@ -1500,6 +1633,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     }
 
     keep_unused_loop_values_in_memory(env);
+    isolate_edge_moves(env, &edges);
     for edge in edges {
         reconcile_from(env, edge);
     }
