@@ -1003,6 +1003,23 @@ fn survivor_exists(avoid_units: &RegisterUnits, register_class: RegisterClass) -
         .any(|register| !clobbered(avoid_units, register))
 }
 
+/// The registers `operation` takes from a value living across it: those it clobbers and those it
+/// reads or writes as fixed operands.
+pub fn operation_clobbers(cx: &Context, operation: OperationId) -> RegisterUnits {
+    let mut clobbers = clobbered_register_units(cx, operation);
+    for constraint in constraints_of(cx, operation) {
+        if let Some(Type::Register(fixed)) = constraint {
+            clobbers.insert(&fixed.register.units());
+        }
+    }
+    for &result in cx.operation(operation).results() {
+        if let Type::Register(fixed) = &cx.value(result).ty {
+            clobbers.insert(&fixed.register.units());
+        }
+    }
+    clobbers
+}
+
 pub fn clobbered(clobbered_units: &RegisterUnits, register: Register) -> bool {
     clobbered_units.intersects(&register.units())
 }
@@ -1362,17 +1379,7 @@ pub fn prepare_loop_costs(
         let mut clobbers = RegisterUnits::EMPTY;
         for &block in &members {
             for &operation in cx.block(block).operations() {
-                clobbers.insert(&clobbered_register_units(cx, operation));
-                for constraint in constraints_of(cx, operation) {
-                    if let Some(Type::Register(fixed)) = constraint {
-                        clobbers.insert(&fixed.register.units());
-                    }
-                }
-                for &result in cx.operation(operation).results() {
-                    if let Type::Register(fixed) = &cx.value(result).ty {
-                        clobbers.insert(&fixed.register.units());
-                    }
-                }
+                clobbers.insert(&operation_clobbers(cx, operation));
             }
         }
         ctx.loop_clobbers.insert(loop_id, clobbers);

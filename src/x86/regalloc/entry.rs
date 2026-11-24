@@ -341,6 +341,42 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                     &reserved_units,
                 );
             }
+        } else if loop_entry
+            && takes_pending_home(
+                env.cx,
+                &env.ctx,
+                block,
+                argument,
+                register,
+                &pending_locations,
+                &allocated,
+                next_uses,
+                &assigned_units,
+            )
+        {
+            let home = register.expect("a register");
+            let distance = pending_locations
+                .iter()
+                .filter(|(_, units)| clobbered(units, home))
+                .map(|(&other, _)| next_use_distance(next_uses, other))
+                .fold(next_use_distance(next_uses, argument), i64::max);
+            let displaced = displaced_live_in(
+                env,
+                block,
+                &state,
+                next_uses,
+                argument_class.class,
+                &assigned_units,
+                &avoid.union(&reserved_units),
+                distance,
+                &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+            );
+            if let Some((value, freed)) = displaced {
+                state.register.remove(&value);
+                yield_register(env, &mut state, value);
+                assigned_units = assigned_units.without(&freed.units());
+                register = Some(freed);
+            }
         }
         // An invariant read only by fixed/tied operands gains nothing from a header register that
         // the loop clobbers: it forces restoration on the fast backedges even when only the slow
@@ -525,7 +561,88 @@ pub fn lost_before_use(
     if 4.0 * ahead.use_weight >= weight(ctx, block) {
         return false;
     }
+    if header_keeps(cx, ctx, block, loop_id, value, register) {
+        return false;
+    }
     clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
+}
+
+/// Whether a block of `loop_id`, nested loops included, calls.
+fn loop_calls(cx: &Context, ctx: &RegAllocContext, loop_id: LoopId) -> bool {
+    ctx.loop_members[&loop_id].iter().any(|&member| {
+        cx.block(member).operations().iter().any(|&operation| {
+            crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
+                opcode
+                    .info()
+                    .has_trait(crate::x86::instructions::traits::IS_CALL)
+            })
+        })
+    })
+}
+
+/// Blocks `header_keeps` walks from a join to its loop's header at most.
+const HEADER_WALK_BLOCKS: usize = 32;
+
+/// Whether the header of `loop_id`, the innermost loop of join `block`, already holds
+/// live-through `value` in `register`, some edge into the join brings it in memory only, and
+/// nothing between the join and the back edges to the header takes that register, in a loop that
+/// calls. A rematerializable value is never such a case.
+///
+/// The header then wants the value in `register` on every round. Turning it out at the join for a
+/// rare read does not spare a restore: it moves the restore from the edges that bring the value
+/// here in memory to the back edges, which run whenever the join does.
+fn header_keeps(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    loop_id: LoopId,
+    value: ValueId,
+    register: Register,
+) -> bool {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let header = flow.loops.header(loop_id);
+    let Some(boundary) = ctx.entry_states.get(&header) else {
+        return false;
+    };
+    // A constant is recreated where it is needed at no restore's cost.
+    if !loop_calls(cx, ctx, loop_id)
+        || boundary.register.get(&value) != Some(&register)
+        || is_rematerializable(cx, value)
+    {
+        return false;
+    }
+    // Nothing to restore: keeping the register spares no edge anything.
+    if !cx.block(block).incoming().iter().any(|&edge| {
+        ctx.exit_states
+            .get(&cx.edge(edge).source)
+            .is_some_and(|incoming| {
+                incoming.in_memory.contains(&value) && !incoming.register.contains_key(&value)
+            })
+    }) {
+        return false;
+    }
+    let members = &ctx.loop_members[&loop_id];
+    let mut seen = std::collections::HashSet::from([block]);
+    let mut work = vec![block];
+    while let Some(current) = work.pop() {
+        for &operation in cx.block(current).operations() {
+            if clobbered(&operation_clobbers(cx, operation), register) {
+                return false;
+            }
+        }
+        for successor in cx.successors(current) {
+            // Paths that leave the loop take the value along as it is.
+            if successor == header || seen.contains(&successor) || !members.contains(&successor) {
+                continue;
+            }
+            if seen.len() == HEADER_WALK_BLOCKS {
+                return false;
+            }
+            seen.insert(successor);
+            work.push(successor);
+        }
+    }
+    true
 }
 
 pub fn arrives_in_memory(
@@ -586,6 +703,93 @@ fn loop_entry_priority(
         !preferred,
         ctx.value_order[&value],
     )
+}
+
+/// Whether loop entry `block` gives `argument`, for want of another, a register another loop
+/// value still to be placed arrives in, while the loop calls, and more of the values that live
+/// across its clobbers remain than free registers survive them, but no more than survive them at
+/// all.
+///
+/// That value then has to move as well, and whatever it takes in turn, a chain of copies on every
+/// entry into the loop. With registers short, some value goes out of its register for the loop
+/// anyway; taking it out now leaves the arriving one where it is. A register `argument` arrives
+/// in itself or wants for a use of its own is no such case.
+#[allow(clippy::too_many_arguments)]
+fn takes_pending_home(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    register: Option<Register>,
+    pending_locations: &OrderedMapOfUnits,
+    allocated: &[BlockId],
+    next_uses: &FlowCursor,
+    assigned_units: &RegisterUnits,
+) -> bool {
+    let Some(register) = register else {
+        return false;
+    };
+    if clobbered(
+        &incoming_units(cx, ctx, block, argument, allocated),
+        register,
+    ) {
+        return false;
+    }
+    let Type::Class(argument_class) = &cx.value(argument).ty else {
+        panic!("an argument in a register class")
+    };
+    let argument_class = argument_class.class;
+    let carried = carried_preferences(cx, ctx, block, argument, allocated).1;
+    if next_uses
+        .lookahead(argument)
+        .hints
+        .iter()
+        .chain(carried.iter())
+        .any(|hint| hint.register == register)
+    {
+        return false;
+    }
+    let pending: Vec<ValueId> = pending_locations
+        .keys()
+        .filter(|&other| {
+            other != argument
+                && matches!(&cx.value(other).ty, Type::Class(class)
+                    if class.class.members().any(|member| argument_class.contains(member)))
+                // Only values living across a clobber of the loop compete for the registers
+                // that survive it.
+                && !loop_entry_clobbers(ctx, block, &next_uses.lookahead(other).affinity_clobbers)
+                    .is_empty()
+        })
+        .collect();
+    if !pending
+        .iter()
+        .any(|other| clobbered(pending_locations.get(other).expect("a location"), register))
+    {
+        return false;
+    }
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let loop_id = flow.loops.node_to_loop[&block];
+    // Without a call, the values the loop has no room for can go to memory instead; nothing says
+    // a resident has to.
+    if !loop_calls(cx, ctx, loop_id) {
+        return false;
+    }
+    let clobbers = &ctx.loop_clobbers[&loop_id];
+    let surviving = argument_class
+        .members()
+        .filter(|&candidate| {
+            available(assigned_units, candidate) && !clobbered(clobbers, candidate)
+        })
+        .count();
+    // Where more values cross the loop's clobbers than registers survive them at all, the
+    // next-use order decides which go to memory, and an early displacement only hands one of
+    // them a register another wanted.
+    let unusable = clobbers.union(&ctx.unallocatable_units);
+    let room = argument_class
+        .members()
+        .filter(|&candidate| !clobbered(&unusable, candidate))
+        .count();
+    surviving < pending.len() + 1 && pending.len() < room
 }
 
 /// Soft reservations for incoming locations of pending loop-used values.
