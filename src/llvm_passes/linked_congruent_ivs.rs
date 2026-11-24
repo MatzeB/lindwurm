@@ -307,6 +307,28 @@ pub fn replace_congruent_ivs(
             if !increment_only {
                 continue;
             }
+            // Python keeps a counter whose update is read after the loop (an exit's phi): only
+            // an update the loop alone reads is shared.
+            let loops = module.loop_info(function)?;
+            let Some(natural) = loops.loop_for_header(header)? else {
+                continue;
+            };
+            let mut inside = true;
+            for slot in module.ordinary_uses(value)? {
+                let OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
+                    inside = false;
+                    break;
+                };
+                let block = module.instruction(user)?.parent;
+                if !natural.contains(block) {
+                    inside = false;
+                    break;
+                }
+            }
+            drop(loops);
+            if !inside {
+                continue;
+            }
             if let Some(expression) = analysis.describe(header, value)? {
                 updates.push((value, expression));
             }
