@@ -514,6 +514,127 @@ impl Selector<'_> {
         None
     }
 
+    /// The plain load that `value` is, or a freeze of, read only there (Python `_half_load`).
+    fn half_load(&self, value: ValueId) -> Option<OperationId> {
+        let mut value = value;
+        if matchers::matches(self.cx, value, &[GenericOp::Freeze]) {
+            if self.cx.value(value).uses().len() != 1 {
+                return None;
+            }
+            value = matchers::input_value(self.cx, value, 0);
+        }
+        if !matchers::matches(self.cx, value, &[GenericOp::Load])
+            || self.cx.value(value).uses().len() != 1
+        {
+            return None;
+        }
+        let load = matchers::defining_op(self.cx, value)?;
+        match matchers::generic(self.cx, load) {
+            crate::mir::GenericProps::Load(access)
+                if !access.volatile && access.ordering.is_none() =>
+            {
+                Some(load)
+            }
+            _ => None,
+        }
+    }
+
+    /// `(a | b) == 0` or `(a & b) == -1` where `a` and `b` are the two halves of a word in memory:
+    /// `cmp $0` or `cmp $-1` of the word (Python `_isel_halves_test`).
+    ///
+    /// Either half may be frozen, as the merge of bit tests leaves the select form
+    /// `a != 0 || b != 0`; generic MIR cannot load the word for that, as the word is poison where
+    /// either half is. The bits an instruction reads from memory are no poison, and for each half
+    /// they are a value its load or freeze may give, so the word's test answers as the halves'
+    /// does. Which half lies lower does not matter. Both loads read one state, and fold into the
+    /// `cmp` as each would alone.
+    fn halves_test(
+        &mut self,
+        block: crate::ir::BlockId,
+        comparison: OperationId,
+        value: ValueId,
+        bits: u32,
+    ) -> Result<Option<ValueId>> {
+        let ones = matchers::matches(self.cx, value, &[GenericOp::And]);
+        if !matches!(bits, 8 | 16 | 32)
+            || !(ones || matchers::matches(self.cx, value, &[GenericOp::Or]))
+            || self.cx.value(value).uses().len() != 1
+            || self.cx.value_block(value) != self.cx.operation(comparison).block
+            || self.value_map.contains_key(&value)
+        {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, value).expect("an or"),
+        );
+        let (first, second) = (inputs[0], inputs[1]);
+        let (Some(first_load), Some(second_load)) = (self.half_load(first), self.half_load(second))
+        else {
+            return Ok(None);
+        };
+        if crate::mir::state::optional_input_state(self.cx, first_load)
+            != crate::mir::state::optional_input_state(self.cx, second_load)
+        {
+            return Ok(None);
+        }
+        let low = {
+            let view = crate::isel::memory_disambiguate::MemoryView {
+                context: self.cx,
+                function: self.source,
+                data: self.data,
+                layout: &self.layout,
+                policy: self.policy.disambiguation,
+            };
+            let address = |load: OperationId| {
+                crate::isel::memory_disambiguate::memory_address(
+                    &view,
+                    matchers::data_inputs(self.cx, load)[0],
+                )
+            };
+            let (Some(a), Some(b)) = (address(first_load), address(second_load)) else {
+                return Ok(None);
+            };
+            let half = Some(num_bigint::BigInt::from(bits / 8));
+            if crate::isel::memory_disambiguate::address_difference(&view, &a, &b) == half {
+                0
+            } else if crate::isel::memory_disambiguate::address_difference(&view, &b, &a) == half {
+                1
+            } else {
+                return Ok(None);
+            }
+        };
+        let first_match = self.match_load_address_operand(first, &Fold::default())?;
+        let second_match = self.match_load_address_operand(second, &Fold::default())?;
+        let (Some(first_match), Some(second_match)) = (first_match, second_match) else {
+            return Ok(None);
+        };
+        // Folding may have moved a load to a later state.
+        if self.state_input(first_load) != self.state_input(second_load) {
+            return Ok(None);
+        }
+        let word = 2 * bits;
+        let immediate: i128 = if ones {
+            if word == 64 { -1 } else { (1i128 << word) - 1 }
+        } else {
+            0
+        };
+        let (load, address) = if low == 1 { second_match } else { first_match };
+        let operands = FlagOperands {
+            form: "mi",
+            immediate: Some(immediate),
+            load: Some(load),
+            address: Some(address),
+            ..Default::default()
+        };
+        let flags = self.emit_flag_operation(block, false, word, operands)?;
+        let cmp = crate::x86::access::owner_of(self.cx, flags).expect("a cmp");
+        let state = crate::mir::state::state_result(self.cx, cmp);
+        let other = if low == 1 { first_load } else { second_load };
+        self.map_state(other, Selected::Value(state));
+        Ok(Some(flags))
+    }
+
     /// An unselected private `(x >> n) & 1` with a proven in-range count, as its source and bit
     /// (Python `_private_extracted_bit`).
     ///
@@ -909,6 +1030,13 @@ impl Selector<'_> {
             if let Some(flags) = self.read_modify_write_flags(lhs)? {
                 return Ok((ccode, flags));
             }
+            if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+                && fold_loads
+                && matchers::matches(self.cx, lhs, &[GenericOp::Or])
+                && let Some(flags) = self.halves_test(block, icmp, lhs, bits)?
+            {
+                return Ok((ccode, flags));
+            }
             let lhs_and = matchers::matches(self.cx, lhs, &[GenericOp::And])
                 && self.cx.value(lhs).uses().len() == 1
                 && self.cx.value_block(lhs) == self.cx.value_block(result)
@@ -1016,6 +1144,14 @@ impl Selector<'_> {
             && let Some(carried) = self.add_carry_flags(lhs, rhs, ccode, bits)?
         {
             return Ok(carried);
+        }
+        if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+            && fold_loads
+            && self.is_all_ones(rhs, bits)
+            && matchers::matches(self.cx, lhs, &[GenericOp::And])
+            && let Some(flags) = self.halves_test(block, icmp, lhs, bits)?
+        {
+            return Ok((ccode, flags));
         }
         if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
             && let Some(flags) = self.bit_equality(icmp, lhs, rhs, bits)?
