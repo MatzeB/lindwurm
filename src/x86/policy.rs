@@ -115,7 +115,7 @@ pub struct PolicyOverrides {
     pub reuse_flags: Option<bool>,
     /// `--disambiguation`: the memory queries' proofs.
     pub disambiguation: Option<crate::isel::memory_disambiguate::DisambiguationPolicy>,
-    /// `--merge-equal-arguments` / `--no-merge-equal-arguments` (default off): after
+    /// `--merge-equal-arguments` / `--no-merge-equal-arguments` (default on): after
     /// placement's CSE, replace block arguments that hold what another value holds on every
     /// edge.
     pub merge_equal_arguments: Option<bool>,

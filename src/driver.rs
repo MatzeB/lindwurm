@@ -788,7 +788,7 @@ fn run_stage(
                 context,
                 &functions[function],
                 overrides.demand_placement,
-                overrides.merge_equal_arguments.unwrap_or(false),
+                overrides.merge_equal_arguments.unwrap_or(true),
             );
             crate::x86::fold::fold_constant_loads(context, &functions[function]);
             crate::x86::fold::fold_compared_loads(context, &functions[function]);
