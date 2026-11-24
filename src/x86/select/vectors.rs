@@ -77,6 +77,10 @@ const PACKED_MEMORY_FORMS: &[(&str, &str)] = &[
 
 /// 256-bit forms whose names do not follow from the 128-bit ones.
 const YMM_FORMS: &[(&str, &str)] = &[
+    ("VCVTUDQ2PSZ128rr", "VCVTUDQ2PSZ256rr"),
+    ("VCVTUDQ2PDZ128rr", "VCVTUDQ2PDZ256rr"),
+    ("VCVTTPS2UDQZ128rr", "VCVTTPS2UDQZ256rr"),
+    ("VCVTTPD2UDQZ128rr", "VCVTTPD2UDQZ256rr"),
     ("PBLENDVBrr0", "VPBLENDVBYrrr"),
     ("VPBLENDVBrrr", "VPBLENDVBYrrr"),
     ("V_SET0", "AVX_SET0"),
@@ -293,6 +297,12 @@ impl Selector<'_> {
         self.bits128(bits)
     }
 
+    /// Whether AVX-512F/VL give native packed unsigned dword conversions.
+    fn unsigned_dword_conversions(&self) -> bool {
+        use crate::x86::features::{FeatureAVX512, FeatureVLX};
+        self.policy.features.contains(FeatureAVX512) && self.policy.features.contains(FeatureVLX)
+    }
+
     /// Conversions between floating-point and integer lanes, and between float and double.
     fn vector_fp_conversion(
         &mut self,
@@ -338,6 +348,14 @@ impl Selector<'_> {
             let flagged = matches!(matchers::generic(self.cx, instruction), crate::mir::GenericProps::Cast(c) if c.flags.contains(nneg));
             if op == GenericOp::Sitofp || flagged {
                 return Ok(Selected::Value(self.register_move(block, convert, source)?));
+            }
+            if self.unsigned_dword_conversions() {
+                let opcode = self.form(if dst == LlvmType::Float {
+                    VCVTUDQ2PSZ128rr
+                } else {
+                    VCVTUDQ2PDZ128rr
+                })?;
+                return Ok(Selected::Value(self.register_move(block, opcode, source)?));
             }
             let (high, low, scale_bits);
             if double(&dst) {
@@ -389,6 +407,14 @@ impl Selector<'_> {
                     CVTTPS2DQrr
                 } else {
                     CVTTPD2DQrr
+                })?;
+                return Ok(Selected::Value(self.register_move(block, opcode, source)?));
+            }
+            if self.unsigned_dword_conversions() {
+                let opcode = self.form(if src == LlvmType::Float {
+                    VCVTTPS2UDQZ128rr
+                } else {
+                    VCVTTPD2UDQZ128rr
                 })?;
                 return Ok(Selected::Value(self.register_move(block, opcode, source)?));
             }

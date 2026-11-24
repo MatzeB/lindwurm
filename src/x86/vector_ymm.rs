@@ -3,7 +3,7 @@
 //!
 //! Not ported: the shuffle plans of `x86/isel/ymm_shuffle.py`; a shuffle of whole 256-bit pieces
 //! is taken to have none, and the join of `movmsk` halves is not recognized by the cost.
-use super::features::{FeatureAVX2, Features};
+use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
 use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
 use super::ymm_shuffle::{Plan, cost as plan_cost, lane_splat, plan_shuffle};
@@ -42,10 +42,11 @@ const YMM_LANEWISE: [GenericOp; 23] = [
     GenericOp::Undef,
     GenericOp::Poison,
 ];
-const YMM_CONVERSIONS: [GenericOp; 8] = [
+const YMM_CONVERSIONS: [GenericOp; 9] = [
     GenericOp::Sitofp,
     GenericOp::Uitofp,
     GenericOp::Fptosi,
+    GenericOp::Fptoui,
     GenericOp::Fpext,
     GenericOp::Fptrunc,
     GenericOp::Zext,
@@ -68,9 +69,17 @@ fn vector_value(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<LlvmType>
     vector(&ty).is_some().then_some(ty)
 }
 
-/// Conversions with a 256-bit form.
-fn ymm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+/// Conversions with a 256-bit form; unsigned ones natively with AVX-512F/VL.
+fn ymm_conversion(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).unwrap();
+    let unsigned_native = features.contains(FeatureAVX512) && features.contains(FeatureVLX);
+    if name == GenericOp::Fptoui && !unsigned_native {
+        return false;
+    }
     let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
     let result = cx.value_type(cx.result(operation));
     let (Some((source_lanes, s)), Some((result_lanes, r))) = (vector(&source), vector(&result))
@@ -91,14 +100,14 @@ fn ymm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
         (&result, &source)
     };
     if element_bits(narrow) == element_bits(wide) {
-        let (integer, floating) = if name != GenericOp::Fptosi {
-            (&source, &result)
-        } else {
+        let (integer, floating) = if matches!(name, GenericOp::Fptosi | GenericOp::Fptoui) {
             (&result, &source)
+        } else {
+            (&source, &result)
         };
         return matches!(
             name,
-            GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi
+            GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui
         ) && vector(integer).is_some_and(|(_, e)| *e == LlvmType::Integer(32))
             && vector(floating).is_some_and(|(_, e)| *e == LlvmType::Float);
     }
@@ -110,11 +119,13 @@ fn ymm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
         GenericOp::Fptrunc => *s == LlvmType::Double && *r == LlvmType::Float,
         GenericOp::Sitofp | GenericOp::Uitofp => {
             let nneg = matches!(matchers::generic(cx.context, operation), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
-            (name == GenericOp::Sitofp || nneg)
+            (name == GenericOp::Sitofp || nneg || unsigned_native)
                 && *s == LlvmType::Integer(32)
                 && *r == LlvmType::Double
         }
-        GenericOp::Fptosi => *s == LlvmType::Double && *r == LlvmType::Integer(32),
+        GenericOp::Fptosi | GenericOp::Fptoui => {
+            *s == LlvmType::Double && *r == LlvmType::Integer(32)
+        }
         _ => false,
     }
 }
@@ -217,7 +228,7 @@ fn ymm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         return true;
     }
     if YMM_CONVERSIONS.contains(&name) {
-        return ymm_conversion(cx, operation);
+        return ymm_conversion(cx, operation, features);
     }
     if matches!(
         name,
