@@ -162,13 +162,42 @@ fn operand(cx: &Context, result: ValueId, index: i32) -> Option<ValueId> {
 }
 
 /// Whether `address` is just a scaled index register.
-fn scaled_index(address: &AddressProps) -> bool {
-    address.base < 0
-        && address.index >= 0
-        && address.segment.is_none()
-        && address.address.as_ref().is_none_or(|c| {
-            c.offset == 0 && matches!(c.target, crate::x86::operands::AddressTarget::None)
+/// Below how many bits the sum a LEA computes lies, where its terms are known zero-extended and
+/// its displacement is a small nonnegative number: each term is less than 2**bits of the widest,
+/// and each further term can carry one bit more (Python `_lea_zero_bits`).
+fn lea_zero_bits(
+    cx: &Context,
+    known: &mut KnownExtensions,
+    result: ValueId,
+    address: &AddressProps,
+    width: u32,
+) -> Option<u32> {
+    if address.segment.is_some()
+        || address.address.as_ref().is_some_and(|c| {
+            !matches!(c.target, crate::x86::operands::AddressTarget::None) || c.offset < 0
         })
+    {
+        return None;
+    }
+    let mut terms: Vec<u32> = Vec::new();
+    if address.base >= 0 {
+        terms.push(zero_bits(
+            cx,
+            known,
+            operand(cx, result, address.base),
+            width,
+        )?);
+    }
+    if address.index >= 0 {
+        let bits = zero_bits(cx, known, operand(cx, result, address.index), width)?;
+        terms.push(bits + u32::from(address.scale));
+    }
+    let offset = address.address.as_ref().map_or(0, |c| c.offset);
+    if offset != 0 {
+        terms.push(128 - (offset as i128).leading_zeros());
+    }
+    let widest = *terms.iter().max()?;
+    Some(widest + terms.len() as u32 - 1)
 }
 
 pub fn x86_extension_rule(
@@ -260,14 +289,14 @@ pub fn x86_extension_rule(
             facts.push(Extension::new(b + count, Zero, 64));
         }
     } else if matches!(opcode, LEA64_32r | LEA64r)
-        && memory_property(cx, operation, "src").is_some_and(scaled_index)
+        && let Some(address) = memory_property(cx, operation, "src")
     {
-        let address = memory_property(cx, operation, "src").expect("checked");
+        let address = address.clone();
         let width = if opcode == LEA64_32r { 32 } else { 64 };
-        if let Some(b) = zero_bits(cx, known, operand(cx, result, address.index), width)
-            && b + u32::from(address.scale) < width
+        if let Some(b) = lea_zero_bits(cx, known, result, &address, width)
+            && b < width
         {
-            facts.push(Extension::new(b + u32::from(address.scale), Zero, 64));
+            facts.push(Extension::new(b, Zero, 64));
         }
     } else if let Some(lanes) = movmsk_lanes(opcode) {
         facts.push(Extension::new(lanes, Zero, 64));

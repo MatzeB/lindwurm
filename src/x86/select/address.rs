@@ -382,6 +382,16 @@ fn expand_multiple(value: ValueId, factor: i128, scale: u32) -> Option<(Terms, i
     None
 }
 
+/// Whether `value` is a narrower integer that legalization computes in a `bits`-wide carrier: an
+/// `i8` sum is a 32-bit sum whose low 8 bits are the value, so a LEA64_32r may compute it, and the
+/// terms it is made of expand as 32-bit ones. Their low bits depend on the low bits of the terms
+/// alone (Python `_promoted_integer`).
+fn promoted_integer(cx: &Context, value: ValueId, bits: u32) -> bool {
+    bits == 32
+        && matches!(cx.value(value).ty, crate::mir::Type::Scalar { bits: carrier, source: Some(_) } if carrier == bits)
+        && matches!(matchers::value_type(cx, value), LlvmType::Integer(width) if width < bits)
+}
+
 /// An `or disjoint` adds: its operands have no set bit in common.
 fn disjoint_or(cx: &Context, operation: OperationId) -> bool {
     if opcode(cx, operation) != Some(GenericOp::Or) {
@@ -404,7 +414,7 @@ impl AddressEnv<'_> {
         let cx = self.cx;
         let value_type = matchers::value_type(cx, value);
         let fits = match &value_type {
-            LlvmType::Integer(width) => *width == bits,
+            LlvmType::Integer(width) => *width == bits || promoted_integer(cx, value, bits),
             LlvmType::Pointer { .. } => bits == 64,
             _ => false,
         };

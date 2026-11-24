@@ -286,7 +286,7 @@ impl Selector<'_> {
         if let Some(value) = factor.as_mut() {
             *value &= (1i128 << bits) - 1;
             let value = *value;
-            if matches!(value, 2 | 3 | 5 | 9) && fold_loads {
+            if matches!(value, 2 | 3 | 5 | 9) && (bits == 32 || bits == 64) {
                 // lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
                 if let Some(lea) = self.arithmetic_lea(operation)? {
                     return Ok(lea);
@@ -512,7 +512,7 @@ impl Selector<'_> {
                 std::mem::swap(&mut lhs, &mut rhs);
             }
         }
-        if matched.is_none() && lea && !narrow {
+        if matched.is_none() && lea {
             if let Some(address) = self.arithmetic_lea(binop)? {
                 return Ok(address);
             }
@@ -549,8 +549,11 @@ impl Selector<'_> {
     }
 
     /// The arithmetic as a LEA, if the address arithmetic covers it.
+    ///
+    /// An operation on a narrower integer computes in its 32-bit carrier, as legalization made
+    /// it: the low bits of the LEA64_32r's sum are its result.
     fn arithmetic_lea(&mut self, binop: OperationId) -> Result<Option<Selected>> {
-        let bits = self.operation_bits(binop)?;
+        let bits = self.operation_bits(binop)?.max(32);
         let source_value = matchers::result_value(self.cx, binop);
         let found = self.match_address(source_value, bits, true, false)?;
         if found.base == Some(source_value) || found.index == Some(source_value) {
