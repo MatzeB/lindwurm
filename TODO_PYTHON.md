@@ -91,4 +91,8 @@ The assembler takes `vcvtsi2ssq -32(...), %xmm31, %xmm16` with an EVEX encoding,
 works, but the MIR fails the verifier; Python's full run does not verify after this pass, only
 `--stop-after` does. Rust copies the MIR and fails only in debug builds (`LLPARSE_VERIFY=0` passes).
 
+With the definition-order series (up to eeb7f74b) the schedules change and a second corpus file
+shows it: `8c1b7556` (seed 2030) fails with "operand 0 (src1) must be in fr64" after the same
+pass, and its assembly equals Python's with `LLPARSE_VERIFY=0`.
+
 - [ ] Have the pass pick a register of the operand's class, or select the EVEX form.
