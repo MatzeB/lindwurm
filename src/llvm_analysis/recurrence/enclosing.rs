@@ -54,10 +54,14 @@ impl<'m> RecurrenceExpressions<'m> {
         term: TermId,
         header: BlockId,
     ) -> Result<bool, RecurrenceError> {
+        if let Some(&known) = self.data.invariant.borrow().get(&(term.index, header)) {
+            return Ok(known);
+        }
         let function = self.module.block(header)?.parent;
         let natural = self.loop_forests[&function]
             .loop_for_header(header)?
             .ok_or(RecurrenceError::InvalidLoop(header))?;
+        let root = term;
         let mut pending = vec![term];
         let mut seen = HashSet::new();
         let mut invariant = true;
@@ -107,6 +111,10 @@ impl<'m> RecurrenceExpressions<'m> {
                 }
             }
         }
+        self.data
+            .invariant
+            .borrow_mut()
+            .insert((root.index, header), invariant);
         Ok(invariant)
     }
     /// `{start,+,step}` evaluated at this loop's current iteration. A zero

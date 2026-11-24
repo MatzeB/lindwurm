@@ -209,8 +209,13 @@ impl LoopRecurrences<'_> {
         self.linear_varies(header, value)?; // Includes ownership/function checks.
         self.entry_guards(header)?;
         let counts = self.counts_for(value, signed)?;
-        self.expressions
-            .range_with(value, signed, &self.range_guards[&header], &counts)
+        self.expressions.range_with(
+            value,
+            signed,
+            &self.range_guards[&header],
+            &counts,
+            Some(Some(header)),
+        )
     }
     /// Bounds without this loop's entry guards, retaining proven enclosing-loop
     /// counts. Useful when a reusable register must not depend on a use's guard.
@@ -224,7 +229,7 @@ impl LoopRecurrences<'_> {
         self.linear_varies(header, value)?;
         let counts = self.counts_for(value, signed)?;
         self.expressions
-            .range_with(value, signed, &Guards::new(), &counts)
+            .range_with(value, signed, &Guards::new(), &counts, Some(None))
     }
     /// A nonwrapping interval for a complete scalar expression across this
     /// loop, including `extra_iterations` beyond its maximum backedge count.
@@ -408,9 +413,13 @@ impl LoopRecurrences<'_> {
         let bits = left.start.bits;
         let counts = self.counts_for(&right.start, signed)?;
         let guards = &self.range_guards[&header];
-        let mut bound = self
-            .expressions
-            .range_with(&right.start, signed, guards, &counts)?;
+        let mut bound = self.expressions.range_with(
+            &right.start,
+            signed,
+            guards,
+            &counts,
+            Some(Some(header)),
+        )?;
         if !signed && let Some(guard) = guards.get(&rhs) {
             bound = match bound {
                 Some(bound) => bound.intersect(guard),

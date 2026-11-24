@@ -172,7 +172,13 @@ impl LoopRecurrences<'_> {
         if narrow.has_zero_step() {
             let proven = self
                 .expressions
-                .range_with(&narrow.start, extension.signed, guards, &counts)?
+                .range_with(
+                    &narrow.start,
+                    extension.signed,
+                    guards,
+                    &counts,
+                    Some(Some(read.header)),
+                )?
                 .is_some();
             // A whole-form extension is exact even if invariant arithmetic
             // wraps. Opening a recurrence requires the separate range proof.
@@ -204,9 +210,13 @@ impl LoopRecurrences<'_> {
             return Ok(None);
         };
         let guards = &self.range_guards[&read.header];
-        let Some(start) =
-            self.expressions
-                .range_with(&narrow.start, extension.signed, guards, &counts)?
+        let Some(start) = self.expressions.range_with(
+            &narrow.start,
+            extension.signed,
+            guards,
+            &counts,
+            Some(Some(read.header)),
+        )?
         else {
             return Ok(None);
         };
@@ -248,9 +258,13 @@ impl LoopRecurrences<'_> {
         {
             self.entry_guards(header)?;
             let counts = self.counts_for(&step, true)?;
-            let known_step =
-                self.expressions
-                    .range_with(&step, true, &self.range_guards[&header], &counts)?;
+            let known_step = self.expressions.range_with(
+                &step,
+                true,
+                &self.range_guards[&header],
+                &counts,
+                Some(Some(header)),
+            )?;
             if known_step.is_some_and(|range| extension.signed || range.low >= BigInt::zero()) {
                 let start = self.extend_proven(&start, extension, header)?;
                 let step = self.extend_proven(

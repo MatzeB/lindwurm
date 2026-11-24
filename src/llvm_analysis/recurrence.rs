@@ -180,6 +180,13 @@ pub struct ExpressionData {
     widths: Vec<u32>,
     interned: HashMap<Term, TermId>,
     ranks: HashMap<Factor, usize>,
+    /// Whether a term has one value throughout a loop, by term and header, across queries
+    /// (Python's `LoopRecurrences._invariant`). Terms share subterms, and a product of
+    /// products would otherwise be walked again for every query that reaches it.
+    invariant: std::cell::RefCell<HashMap<(usize, BlockId), bool>>,
+    /// The range of a term, by term, reading and the loop whose guards narrow it (none
+    /// without guards), across queries (Python's `LoopRecurrences._ranges`).
+    ranges: std::cell::RefCell<HashMap<(usize, bool, Option<BlockId>), Option<ValueRange>>>,
 }
 impl ExpressionData {
     /// An empty arena that belongs to no analysis: what is left where the terms were moved out.
@@ -190,6 +197,8 @@ impl ExpressionData {
             widths: vec![],
             interned: HashMap::new(),
             ranks: HashMap::new(),
+            invariant: Default::default(),
+            ranges: Default::default(),
         }
     }
     pub fn term_count(&self) -> usize {
@@ -238,6 +247,8 @@ impl<'m> RecurrenceExpressions<'m> {
                 widths: vec![],
                 interned: HashMap::new(),
                 ranks: HashMap::new(),
+                invariant: Default::default(),
+                ranges: Default::default(),
             },
             loop_forests: HashMap::new(),
         }

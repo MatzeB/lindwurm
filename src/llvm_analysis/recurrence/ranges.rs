@@ -110,7 +110,7 @@ impl RecurrenceExpressions<'_> {
         value: &Linear,
         signed: bool,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
-        self.range_with(value, signed, &Guards::new(), &Counts::new())
+        self.range_with(value, signed, &Guards::new(), &Counts::new(), None)
     }
     /// The loops whose backedge counts [`Self::range_with`] asks for with `value`: those of the
     /// recurrences its walk meets, each once, an outer recurrence before those of its start
@@ -144,13 +144,26 @@ impl RecurrenceExpressions<'_> {
         signed: bool,
         guards: &Guards,
         counts: &Counts,
+        // The loop whose guards `guards` are (none for no guards), where the ranges of terms
+        // are remembered across queries; no memory for a query without the loops' counts.
+        memo: Option<Option<BlockId>>,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.check(value)?;
         let root = Key::form(value, signed);
         let mut pending = vec![(root.clone(), false)];
         let mut known: HashMap<Key, Option<ValueRange>> = HashMap::new();
+        let remembered = |key: &Key| match (&key.node, memo) {
+            (Node::Term(term), Some(guards)) => Some((term.index, key.signed, guards)),
+            _ => None,
+        };
         while let Some((key, expanded)) = pending.pop() {
             if known.contains_key(&key) {
+                continue;
+            }
+            if let Some(memo_key) = remembered(&key)
+                && let Some(range) = self.data.ranges.borrow().get(&memo_key)
+            {
+                known.insert(key, range.clone());
                 continue;
             }
             let dependencies = self.range_dependencies(&key)?;
@@ -161,6 +174,12 @@ impl RecurrenceExpressions<'_> {
             }
             let inputs: Vec<_> = dependencies.iter().map(|key| known[key].clone()).collect();
             let result = self.finish_range(&key, &inputs, guards, counts)?;
+            if let Some(memo_key) = remembered(&key) {
+                self.data
+                    .ranges
+                    .borrow_mut()
+                    .insert(memo_key, result.clone());
+            }
             known.insert(key, result);
         }
         Ok(known.remove(&root).unwrap())
