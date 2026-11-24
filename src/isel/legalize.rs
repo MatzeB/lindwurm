@@ -254,13 +254,6 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
     };
     let result_type = ty.clone();
     let block = cx.block_of(anchor);
-    let index = cx
-        .context
-        .block(block)
-        .operations()
-        .iter()
-        .position(|&o| o == anchor)
-        .unwrap();
     if let Some(constant) = matchers::int_constant(cx.context, value).cloned() {
         let masked = constant & ((BigInt::one() << source_bits) - 1);
         let folded = cx.context.add_operation(
@@ -270,7 +263,7 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
                 value: masked,
             })),
         );
-        cx.context.move_operation(folded, block, index);
+        crate::isel::rewrite::builder::append_operation(cx.context, folded);
         return cx.context.add_result(folded, result_type);
     }
     let mask = cx.context.add_operation(
@@ -280,7 +273,7 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
             value: (BigInt::one() << source_bits) - 1,
         })),
     );
-    cx.context.move_operation(mask, block, index);
+    crate::isel::rewrite::builder::append_operation(cx.context, mask);
     let mask_value = cx.context.add_result(
         mask,
         Type::Scalar {
@@ -296,7 +289,7 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
             GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
         ),
     );
-    cx.context.move_operation(and, block, index + 1);
+    crate::isel::rewrite::builder::append_operation(cx.context, and);
     crate::mir::add_mi_operand(cx.context, and, Some(value), None);
     crate::mir::add_mi_operand(cx.context, and, Some(mask_value), None);
     cx.context.add_result(and, result_type)
@@ -405,13 +398,6 @@ fn pooled_load(
     width: usize,
 ) -> bool {
     let block = cx.block_of(operation);
-    let index = cx
-        .context
-        .block(block)
-        .operations()
-        .iter()
-        .position(|&o| o == operation)
-        .unwrap();
     let address = cx.context.add_operation(
         block,
         GenericOp::Global.id(),
@@ -420,7 +406,7 @@ fn pooled_load(
             attributes: Default::default(),
         })),
     );
-    cx.context.move_operation(address, block, index);
+    crate::isel::rewrite::builder::append_operation(cx.context, address);
     let pointer = cx.context.add_result(
         address,
         Type::Scalar {
@@ -433,7 +419,7 @@ fn pooled_load(
         GenericOp::ArbitraryState.id(),
         OperationProperties::new(GenericProps::Plain(crate::mir::generic::Plain)),
     );
-    cx.context.move_operation(arbitrary, block, index + 1);
+    crate::isel::rewrite::builder::append_operation(cx.context, arbitrary);
     let state = cx.context.add_result(arbitrary, Type::State);
     // Keep the data result identity, including its current type and uses.
     cx.context

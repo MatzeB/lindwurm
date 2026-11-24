@@ -1013,7 +1013,6 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         .fields(fields)
         .emit()
         .expect("an alloca");
-    cx.context.move_operation(slot, entry, 0);
     let slot_value = cx.result(slot);
     let input = crate::mir::state::input_state(cx.context, operation);
     let name = if double { "modf" } else { "modff" };

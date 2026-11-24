@@ -266,7 +266,7 @@ fn emit_x86(
     op: crate::mir::x86_ops::X86Op,
     ty: Option<&LlvmType>,
     operands: &[Arg],
-    options: Options,
+    _options: Options,
     attributes: std::collections::BTreeMap<String, DataValue>,
 ) -> Result<OperationId, String> {
     let properties = OperationProperties::new(if attributes.is_empty() {
@@ -282,15 +282,7 @@ fn emit_x86(
         .map(|o| as_value(context, block, o))
         .collect();
     let operation = context.add_operation(block, op.id(), properties);
-    if let Some(anchor) = options.before {
-        let index = context
-            .block(block)
-            .operations()
-            .iter()
-            .position(|&o| o == anchor)
-            .ok_or("the anchor is not in the block")?;
-        context.move_operation(operation, block, index);
-    }
+    append_operation(context, operation);
     for value in values {
         add_mi_operand(context, operation, Some(value), None);
     }
@@ -317,20 +309,9 @@ fn emit(
         .iter()
         .map(|o| as_value(context, block, o))
         .collect();
-    let operation = match options.before {
-        None => new_mi_operation(context, block, op, OperationProperties::new(generic)),
-        Some(anchor) => {
-            let created = context.add_operation(block, op.id(), OperationProperties::new(generic));
-            let index = context
-                .block(block)
-                .operations()
-                .iter()
-                .position(|&o| o == anchor)
-                .ok_or("the anchor is not in the block")?;
-            context.move_operation(created, block, index);
-            created
-        }
-    };
+    // Nothing reads the place of an operation in an unscheduled list: it goes to the end of
+    // its block, in front of the terminator, whatever anchor named the block.
+    let operation = new_mi_operation(context, block, op, OperationProperties::new(generic));
     for value in values {
         add_mi_operand(context, operation, Some(value), None);
     }
@@ -572,6 +553,38 @@ pub fn set_operand(context: &mut Context, operation: OperationId, index: usize, 
     let value = as_value(context, block, operand);
     let slot = context.operation(operation).operands()[index];
     context.set_operand(slot, Some(value));
+}
+
+/// Put `operation` at the end of its block, in front of the terminator (Python
+/// `append_operation`).
+pub fn append_operation(context: &mut Context, operation: OperationId) {
+    let block = context
+        .operation(operation)
+        .block
+        .expect("a placed operation");
+    let rest: Vec<OperationId> = context
+        .block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&other| other != operation)
+        .collect();
+    let end = match rest.last() {
+        Some(&last) if context.has_trait(last, &crate::ir::Trait::Terminator) => rest.len() - 1,
+        _ => rest.len(),
+    };
+    context.move_operation(operation, block, end);
+}
+
+/// Move `operation` to `block`, to its end in front of the terminator; one that is there
+/// already stays where it is (Python `move_operation`).
+pub fn move_to_block(context: &mut Context, operation: OperationId, block: BlockId) {
+    if context.operation(operation).block == Some(block) {
+        return;
+    }
+    let end = context.block(block).operations().len();
+    context.move_operation(operation, block, end);
+    append_operation(context, operation);
 }
 
 /// Move `new` to just before `anchor`.

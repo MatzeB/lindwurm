@@ -187,8 +187,7 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
 }
 
 fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
-    let end = context.block(block).operations().len();
-    context.move_operation(operation, block, end);
+    crate::isel::rewrite::builder::move_to_block(context, operation, block);
 }
 
 fn lower<X>(
@@ -341,6 +340,18 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         return false;
     }
     let mut remaining = policy.max_diamonds - joins.len();
+    if !cx.blocks().into_iter().any(|block| {
+        cx.context
+            .block(block)
+            .operations()
+            .iter()
+            .any(|&op| cx.context.opcode(op) == GenericOp::Select.id())
+    }) {
+        return false;
+    }
+    // The selects are taken while the budget lasts, and what stands behind one goes behind
+    // its diamond: both follow the definition order.
+    crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     let mut changed = false;
     let candidates: Vec<OperationId> = cx
         .blocks()

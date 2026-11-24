@@ -571,18 +571,16 @@ fn integer_constant<X>(
     vector_constant_text(cx, anchor, &vector_of(lanes.len() as u64, bits), &text)
 }
 
-/// Where to put what all readers of mask `value` share: right after its integer mask is defined.
+/// An anchor in the block for what all readers of mask `value` share: the one that defines its
+/// integer mask, which dominates every reader; the block of the first reader need not dominate
+/// the others (Python `_at_definition`).
 fn after_definition<X>(cx: &RewriteContext<'_, X>, state: &State, value: ValueId) -> OperationId {
     let new = state.new[&value];
-    match cx.context.value(new).owner {
-        ValueProducer::Block(block) => cx.context.block(block).operations()[0],
-        ValueProducer::Operation(owner) => {
-            let block = cx.block_of(owner);
-            let operations = cx.context.block(block).operations();
-            let at = operations.iter().position(|&o| o == owner).unwrap();
-            operations[at + 1]
-        }
-    }
+    let block = match cx.context.value(new).owner {
+        ValueProducer::Block(block) => block,
+        ValueProducer::Operation(owner) => cx.block_of(owner),
+    };
+    cx.context.block(block).terminator().expect("a terminator")
 }
 
 /// `value`, a mask of the group or a constant one, as `bits`-bit lanes.

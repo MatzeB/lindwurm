@@ -702,8 +702,7 @@ fn split<X>(
                     .iter()
                     .all(|&r| cx.context.value(r).uses().is_empty())
             {
-                let end = cx.context.block(source).operations().len();
-                cx.context.move_operation(operation, source, end);
+                crate::isel::rewrite::builder::move_to_block(cx.context, operation, source);
             }
             let part = frozen(cx, source, leaf, branch);
             cx.build(GenericOp::Br)

@@ -173,7 +173,7 @@ impl<'a, X> RewriteContext<'a, X> {
         builder::Emit::new(self, GenericOp::Add).x86(op)
     }
 
-    /// The value of `constant`, defined in front of `anchor` (an existing definition is not
+    /// The value of `constant`, defined in the block of `anchor` (an existing definition is not
     /// reused, as in Python).
     pub fn constant_before(&mut self, anchor: OperationId, constant: builder::Const) -> ValueId {
         let block = self
@@ -181,10 +181,7 @@ impl<'a, X> RewriteContext<'a, X> {
             .operation(anchor)
             .block
             .expect("a placed anchor");
-        let value = builder::as_value(self.context, block, &builder::Arg::Const(constant));
-        let definition = matchers::defining_op(self.context, value).expect("a definition");
-        builder::insert_before(self.context, anchor, definition);
-        value
+        builder::as_value(self.context, block, &builder::Arg::Const(constant))
     }
 
     /// End `block` with a `g.br`: with a condition it takes the first successor if it is true.

@@ -1089,6 +1089,9 @@ pub fn lower_wide_integers<X>(
     carry_operations: bool,
     parallel_loads: bool,
 ) -> R<bool> {
+    // The operations are expanded in their definition order: the limbs come out in the order
+    // in which the wide operations are visited.
+    crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     let operations: Vec<OperationId> = cx
         .blocks()
         .into_iter()

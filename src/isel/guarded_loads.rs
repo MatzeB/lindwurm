@@ -190,7 +190,7 @@ pub fn sink_guarded_loads(cx: &mut RewriteContext<'_, ()>) -> bool {
                 let after = state_result(cx.context, load);
                 let before = input_state(cx.context, load);
                 cx.context.replace_uses_with(after, Some(before));
-                cx.context.move_operation(load, target, 0);
+                crate::isel::rewrite::builder::move_to_block(cx.context, load, target);
                 let operand = state_operand(cx.context, load);
                 cx.context.set_operand(operand, Some(target_entry));
                 let mut joined: HashMap<ValueId, ValueId> = HashMap::new();

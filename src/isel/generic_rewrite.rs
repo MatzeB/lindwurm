@@ -2595,17 +2595,7 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         }
     }
     let block = cx.block_of(load);
-    if cx.block_of(operation) != block {
-        let index = cx
-            .context
-            .block(block)
-            .operations()
-            .iter()
-            .position(|&o| o == load)
-            .unwrap()
-            + 1;
-        cx.context.move_operation(operation, block, index);
-    }
+    crate::isel::rewrite::builder::move_to_block(cx.context, operation, block);
     let extended = cx.result(operation);
     for &extension in &equal {
         let old = cx.result(extension);
@@ -2632,19 +2622,6 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         0,
         None,
     );
-    // Emitted in front of the extension it reads; it belongs behind it.
-    let truncation = matchers::defining_op(cx.context, truncated).expect("a truncation");
-    let block = cx.block_of(operation);
-    let index = {
-        let operations = cx.context.block(block).operations();
-        operations
-            .iter()
-            .filter(|&&o| o != truncation)
-            .position(|&o| o == operation)
-            .unwrap()
-            + 1
-    };
-    cx.context.move_operation(truncation, block, index);
     for use_ in users {
         cx.context.set_operand(use_, Some(truncated));
     }
@@ -2749,12 +2726,12 @@ pub fn ensure_loops(cx: Cx<'_, '_>) {
     cx.extra.loops = Some(info);
 }
 
-/// `source` sign-extended to `wide`, if computed where it dominates `user`: the truncation's
-/// operand where `source` truncates a sign extension, or a `sext` of `source` in its own block.
+/// `source` sign-extended to `wide`, if computed where it dominates every reader of `source`:
+/// the truncation's operand where `source` truncates a sign extension, or a `sext` of `source`
+/// in its own block.
 fn sign_extended(
     cx: &RewriteContext<'_, GenericExtra>,
     source: ValueId,
-    user: OperationId,
     wide: &LlvmType,
 ) -> Option<ValueId> {
     if matchers::matches(cx.context, source, &[GenericOp::Trunc]) {
@@ -2765,8 +2742,6 @@ fn sign_extended(
         }
     }
     let home = value_block(cx, source);
-    let operations = cx.context.block(home).operations();
-    let user_block = cx.block_of(user);
     for &use_ in cx.context.value(source).uses() {
         let crate::ir::OperandOwner::Operation(extension) = cx.context.operand(use_).owner else {
             continue;
@@ -2774,9 +2749,6 @@ fn sign_extended(
         if cx.context.opcode(extension) == GenericOp::Sext.id()
             && cx.block_of(extension) == home
             && cx.value_type(cx.result(extension)) == *wide
-            && (user_block != home
-                || operations.iter().position(|&o| o == extension)
-                    < operations.iter().position(|&o| o == user))
         {
             return Some(cx.result(extension));
         }
@@ -2788,7 +2760,7 @@ fn sign_extended(
 /// already computed, the target folds it into the load of `value`, or `value` is defined outside
 /// the innermost loop around `user`, so that the extension runs less often than `user`.
 fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> bool {
-    if sign_extended(cx, value, user, wide).is_some() {
+    if sign_extended(cx, value, wide).is_some() {
         return true;
     }
     if cx.extra.free_load_extensions
@@ -2817,37 +2789,22 @@ fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &Ll
     true
 }
 
-/// `value` sign-extended to `wide` where it dominates `user`: the extension at hand, or a new one
-/// right behind the definition of `value`, where a load folds it and from where it serves all of
-/// its loop.
+/// `value` sign-extended to `wide` where it dominates its readers: the extension at hand, or a
+/// new one in the block that defines `value`, where a load folds it and from where it serves
+/// all of its loop.
 fn extend_at_definition(
     cx: Cx<'_, '_>,
     value: ValueId,
     user: OperationId,
     wide: &LlvmType,
 ) -> ValueId {
-    if let Some(extended) = sign_extended(cx, value, user, wide) {
+    if let Some(extended) = sign_extended(cx, value, wide) {
         return extended;
     }
     let extended = emit(cx, user, GenericOp::Sext, &[value], wide, 0, None);
     let extension = matchers::defining_op(cx.context, extended).expect("an extension");
-    let (block, index) = match cx.context.value(value).owner {
-        crate::ir::ValueProducer::Block(block) => (block, 0),
-        crate::ir::ValueProducer::Operation(definition) => {
-            let block = cx.block_of(definition);
-            let index = cx
-                .context
-                .block(block)
-                .operations()
-                .iter()
-                .filter(|&&o| o != extension)
-                .position(|&o| o == definition)
-                .unwrap()
-                + 1;
-            (block, index)
-        }
-    };
-    cx.context.move_operation(extension, block, index);
+    let block = value_block(cx, value);
+    crate::isel::rewrite::builder::move_to_block(cx.context, extension, block);
     extended
 }
 
@@ -2919,7 +2876,7 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             {
                 return false;
             }
-            let Some(extended) = sign_extended(cx, source, add, &wide) else {
+            let Some(extended) = sign_extended(cx, source, &wide) else {
                 return false;
             };
             [
@@ -3072,16 +3029,8 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .filter(|&state| cx.context.value(state).ty == Type::State)
         .collect();
     let block = cx.context.operation(operation).block;
-    let position = |cx: &RewriteContext<'_, GenericExtra>, wanted: OperationId| {
-        cx.context
-            .block(block.expect("a placed operation"))
-            .operations()
-            .iter()
-            .position(|&candidate| candidate == wanted)
-    };
-    // The users of `value` of opcode `name` in the remainder's block, before it.
-    let earlier_users = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp| {
-        let here = position(cx, operation);
+    // The users of `value` of opcode `name` in the remainder's block.
+    let local_users = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp| {
         cx.context
             .value(value)
             .uses()
@@ -3091,20 +3040,30 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 _ => None,
             })
             .filter(|&(_, user)| {
-                cx.context.opcode(user) == name.id()
-                    && cx.context.operation(user).block == block
-                    && position(cx, user) < here
+                cx.context.opcode(user) == name.id() && cx.context.operation(user).block == block
             })
             .collect::<Vec<_>>()
+    };
+    // Whether `user` is ordered behind nothing but the remainder's states: what reads those
+    // can then read its results as well, wherever it stands.
+    let reads_no_other_state = |cx: &RewriteContext<'_, GenericExtra>, user: OperationId| {
+        cx.context
+            .operation(user)
+            .operands()
+            .iter()
+            .filter_map(|&operand| cx.context.operand(operand).value)
+            .filter(|&state| cx.context.value(state).ty == Type::State)
+            .all(|state| states.contains(&state))
     };
     let mut quotient = None;
     if known_defined(cx, value) {
         // An existing quotient of the same division serves, unless `exact`: that one may be
         // poison where the remainder is defined.
-        quotient = earlier_users(cx, value, division)
+        quotient = local_users(cx, value, division)
             .into_iter()
             .find(|&(use_, user)| {
-                cx.context.operation(user).operands()[0] == use_
+                reads_no_other_state(cx, user)
+                    && cx.context.operation(user).operands()[0] == use_
                     && matches!(
                         matchers::generic(cx.context, user),
                         GenericProps::BinOp(record) if record.flags.0 == 0
@@ -3118,7 +3077,7 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     } else {
         // The division and the subtraction read `value` both: an undef one could be two values,
         // so they read one freeze of it, an existing one where there is.
-        value = match earlier_users(cx, value, GenericOp::Freeze).first() {
+        value = match local_users(cx, value, GenericOp::Freeze).first() {
             Some(&(_, user)) => cx.result(user),
             None => emit(cx, operation, GenericOp::Freeze, &[value], &ty, 0, None),
         };
