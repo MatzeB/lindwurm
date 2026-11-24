@@ -3316,6 +3316,51 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Join a zero test and an equality as a single zero test of XOR/OR (Python
 /// `_equality_conjunction`). A target choice: it replaces two separately materialized booleans
 /// with word operations, letting the zero-test consumer use their flags.
+/// The calls of its block that `root` waits for: those it reads a result or a state of, directly
+/// or through other operations of the block. None if that takes a walk over more than `limit`
+/// operations (Python `_calls_waited_for`).
+fn calls_waited_for(
+    cx: &RewriteContext<'_, GenericExtra>,
+    root: OperationId,
+    limit: usize,
+) -> Option<HashSet<OperationId>> {
+    let block = cx.context.operation(root).block;
+    let mut calls: HashSet<OperationId> = HashSet::new();
+    let mut seen: HashSet<OperationId> = HashSet::from([root]);
+    let mut work = vec![root];
+    while let Some(operation) = work.pop() {
+        for &operand in cx.context.operation(operation).operands() {
+            let Some(value) = cx.context.operand(operand).value else {
+                continue;
+            };
+            let crate::ir::ValueProducer::Operation(definition) = cx.context.value(value).owner
+            else {
+                continue;
+            };
+            if cx.context.operation(definition).block != block || seen.contains(&definition) {
+                continue;
+            }
+            if seen.len() >= limit {
+                return None;
+            }
+            seen.insert(definition);
+            work.push(definition);
+            if matches!(
+                GenericOp::from_id(cx.context.opcode(definition)),
+                Some(
+                    GenericOp::Call
+                        | GenericOp::Invoke
+                        | GenericOp::BuiltinCall
+                        | GenericOp::InlineAsmCall
+                )
+            ) {
+                calls.insert(definition);
+            }
+        }
+    }
+    Some(calls)
+}
+
 fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let Some((true, first, second)) = logic_of_comparisons(cx, operation) else {
         return false;
@@ -3331,8 +3376,9 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if !equal(cx, first) || !equal(cx, second) {
         return false;
     }
-    // Keep this a local condition rewrite, not a word-residency change across blocks or calls.
-    // The source comparisons' effect-free window is small.
+    // Keep this a local condition rewrite, not a word-residency change across blocks or calls:
+    // a comparison ready in front of a call the other one waits for would have its operands
+    // carried across instead of its bit.
     let block = cx.context.operation(operation).block;
     let first_op = matchers::defining_op(cx.context, first).expect("an icmp");
     let second_op = matchers::defining_op(cx.context, second).expect("an icmp");
@@ -3341,45 +3387,11 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     {
         return false;
     }
-    let operations = cx
-        .context
-        .block(block.expect("a placed operation"))
-        .operations()
-        .to_vec();
-    let position = |op: OperationId| {
-        operations
-            .iter()
-            .position(|&o| o == op)
-            .expect("in its block")
-    };
-    let positions = [position(first_op), position(second_op), position(operation)];
-    let (start, end) = (
-        *positions.iter().min().expect("positions"),
-        *positions.iter().max().expect("positions"),
-    );
-    if end - start > 8
-        || operations[start..end].iter().any(|&node| {
-            matches!(
-                GenericOp::from_id(cx.context.opcode(node)),
-                Some(
-                    GenericOp::Call
-                        | GenericOp::Invoke
-                        | GenericOp::BuiltinCall
-                        | GenericOp::InlineAsmCall
-                )
-            ) || cx.context.operation(node).operands().iter().any(|&o| {
-                cx.context
-                    .operand(o)
-                    .value
-                    .is_some_and(|v| cx.context.value(v).ty == Type::State)
-            }) || cx
-                .context
-                .operation(node)
-                .results()
-                .iter()
-                .any(|&r| cx.context.value(r).ty == Type::State)
-        })
-    {
+    let waited = [
+        calls_waited_for(cx, first_op, 256),
+        calls_waited_for(cx, second_op, 256),
+    ];
+    if waited[0].is_none() || waited[0] != waited[1] {
         return false;
     }
     let is_select = cx.context.opcode(operation) == GenericOp::Select.id();

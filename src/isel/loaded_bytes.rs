@@ -246,12 +246,7 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
     a
 }
 
-fn combine<X>(
-    cx: &mut RewriteContext<'_, X>,
-    operation: OperationId,
-    positions: &HashMap<OperationId, usize>,
-    max_bytes: usize,
-) -> bool {
+fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> bool {
     let Some(sources) = bytes(cx, operation, max_bytes) else {
         return false;
     };
@@ -276,24 +271,17 @@ fn combine<X>(
         }
     }
     let loads: HashSet<OperationId> = loaded.iter().map(|&(load, _)| load).collect();
-    if loads.iter().any(|load| !positions.contains_key(load)) {
-        return false;
-    }
-    let last = *loads
-        .iter()
-        .max_by_key(|load| positions[*load])
-        .expect("a load");
-    let state = input_state(cx.context, last);
+    let home = cx.context.operation(operation).block;
     if loads
         .iter()
-        .any(|&load| !load_unchanged_at(cx, load, state))
+        .any(|&load| cx.context.operation(load).block != home)
     {
         return false;
     }
-    let budget = cx.disambiguation.move_work;
-    if !observers_ordered(cx, &loads, last, state, budget) {
+    let Some(last) = last_reader(cx, &loaded, &loads) else {
         return false;
-    }
+    };
+    let state = input_state(cx.context, last);
     let mut address = pointer(cx, first);
     // Do not introduce a dependency cycle through an address computed by one of the reads whose
     // outgoing observations are being joined.
@@ -410,20 +398,48 @@ fn state_ancestors<X>(
     Some(seen)
 }
 
-/// List order chooses a candidate frontier, not memory ordering. Earlier readers' observers must
-/// either precede that frontier (the contents proof covers intervening writes) or wait for the
-/// last reader's output, whose observers will also wait for the replacement read.
+/// The load of `loads` at whose state one read can replace them all: one that the state graph
+/// orders behind the others, at which each of them would read the same bytes, and whose output
+/// their observers wait for. Loads of one state all qualify by order; the one of the highest
+/// byte is tried first (Python `_last_reader`).
+fn last_reader<X>(
+    cx: &RewriteContext<'_, X>,
+    loaded: &[(OperationId, usize)],
+    loads: &HashSet<OperationId>,
+) -> Option<OperationId> {
+    let budget = cx.disambiguation.move_work;
+    let mut tried: HashSet<OperationId> = HashSet::new();
+    for &(candidate, _) in loaded.iter().rev() {
+        if !tried.insert(candidate) {
+            continue;
+        }
+        let state = input_state(cx.context, candidate);
+        let block = cx.context.operation(candidate).block;
+        let before = state_ancestors(cx, &[state], block, budget)?;
+        if loads
+            .iter()
+            .all(|&load| before.contains(&input_state(cx.context, load)))
+            && loads.iter().all(|&load| load_unchanged_at(cx, load, state))
+            && observers_ordered(cx, loads, candidate, &before, budget)
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// `last` reads behind the other loads, whose states `before` holds with their ancestors.
+/// Earlier readers' observers must either precede that frontier (the contents proof covers
+/// intervening writes) or wait for the last reader's output, whose observers will also wait for
+/// the replacement read.
 fn observers_ordered<X>(
     cx: &RewriteContext<'_, X>,
     loads: &HashSet<OperationId>,
     last: OperationId,
-    state: ValueId,
+    before: &HashSet<ValueId>,
     budget: i64,
 ) -> bool {
     let block = cx.context.operation(last).block;
-    let Some(before) = state_ancestors(cx, &[state], block, budget) else {
-        return false;
-    };
     let predecessors: HashSet<OperationId> = before
         .iter()
         .filter_map(|&value| matchers::defining_op(cx.context, value))
@@ -466,15 +482,10 @@ pub fn combine_loaded_bytes<X>(cx: &mut RewriteContext<'_, X>, max_bytes: usize)
     let mut changed = false;
     for block in cx.blocks() {
         let operations = cx.context.block(block).operations().to_vec();
-        let positions: HashMap<OperationId, usize> = operations
-            .iter()
-            .enumerate()
-            .map(|(index, &operation)| (operation, index))
-            .collect();
         for &operation in operations.iter().rev() {
             let opcode = cx.context.opcode(operation);
             if opcode == GenericOp::Or.id() || opcode == GenericOp::BuiltinCall.id() {
-                changed |= combine(cx, operation, &positions, max_bytes);
+                changed |= combine(cx, operation, max_bytes);
             }
         }
     }
