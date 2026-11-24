@@ -218,3 +218,35 @@ fn split_exit_edges_are_named_after_the_unique_exit_names() {
         assert!(ir.contains(name), "{name}\n{ir}");
     }
 }
+
+#[test]
+fn a_constant_register_is_the_second_operand_of_an_expanded_add() {
+    // The formula's base register is the constant -(2^63 - 1), which does not fit an
+    // immediate; expanded as a value it still goes second in the add, as in Python.
+    let llvm = "declare ptr @alloc(i64)\n\
+define ptr @grow() {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %p = phi ptr [ %q, %next ], [ null, %entry ]\n\
+  %i = phi i64 [ %in, %next ], [ 0, %entry ]\n\
+  %z = icmp eq ptr %p, null\n\
+  br i1 %z, label %check, label %out\n\
+check:\n\
+  %e = icmp eq i64 %i, 9223372036854775807\n\
+  br i1 %e, label %out, label %next\n\
+next:\n\
+  %in = add nuw nsw i64 %i, 1\n\
+  %q = call ptr @alloc(i64 %in)\n\
+  %qz = icmp eq ptr %q, null\n\
+  br i1 %qz, label %out, label %loop\n\
+out:\n\
+  %r = phi ptr [ %p, %loop ], [ null, %check ], [ null, %next ]\n\
+  ret ptr %r\n\
+}\n";
+    let ir = strength_reduced(llvm);
+    assert!(
+        ir.contains("%lsr.add = add i64 %lsr.iv, -9223372036854775807"),
+        "{ir}"
+    );
+}

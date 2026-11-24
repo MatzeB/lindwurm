@@ -636,9 +636,17 @@ impl Nodes {
                         } else {
                             (Opcode::Add, operand)
                         };
-                        let (lhs, rhs) = if op == Opcode::Add
-                            && matches!(self.node(total).kind, Kind::Constant(_))
-                        {
+                        // Python tests the expanded value: an integer constant that came
+                        // in as a value (an expanded register) counts as well.
+                        let constant = match self.node(total).kind {
+                            Kind::Constant(_) => true,
+                            Kind::Unknown(value) => matches!(
+                                e.module.value(value)?.constant,
+                                Some(Constant::Integer(_) | Constant::Bool(_))
+                            ),
+                            _ => false,
+                        };
+                        let (lhs, rhs) = if op == Opcode::Add && constant {
                             (operand, total)
                         } else {
                             (total, operand)
