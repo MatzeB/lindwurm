@@ -247,8 +247,25 @@ pub(crate) fn frame_state_of(
     constant
         .as_ref()
         .filter(|c| c.relocation == Relocation::StackAddress)?;
-    let last = *cx.operation(operation).operands().last()?;
-    cx.operand(last).value
+    // The frame state is a state operand behind those the instruction itself reads; an access of
+    // the stack without one ends in its address registers or its own state.
+    let operands = cx.operation(operation).operands();
+    let last = operands.len().checked_sub(1)?;
+    let own_state = opcode_of(cx, operation).and_then(|opcode| {
+        opcode
+            .info()
+            .operands()
+            .iter()
+            .find_map(|spec| match *spec {
+                OperandSpec::ReadState { operand } => Some(usize::from(operand)),
+                _ => None,
+            })
+    });
+    if own_state == Some(last) {
+        return None;
+    }
+    let value = cx.operand(operands[last]).value?;
+    (cx.value(value).ty == Type::State).then_some(value)
 }
 
 /// The address of a store as builder input, with copies where `class` asks.
