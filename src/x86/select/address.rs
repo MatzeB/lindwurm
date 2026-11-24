@@ -167,6 +167,22 @@ pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> H
     let mut protected = HashSet::new();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
+            if opcode(cx, operation) == Some(GenericOp::Add) {
+                // A constant add of a direct scalar carried update retains that update: its
+                // backedge already needs next in a register; unfolding it into a LEA would
+                // overlap old and next again.
+                let inputs = matchers::data_inputs(cx, operation);
+                let (mut left, mut right) = (inputs[0], inputs[1]);
+                if matchers::int_constant(cx, right).is_none() {
+                    std::mem::swap(&mut left, &mut right);
+                }
+                if matchers::int_constant(cx, right).is_some()
+                    && crate::isel::loop_values::is_tested_carried_add(cx, left)
+                {
+                    protected.insert(left);
+                }
+                continue;
+            }
             if opcode(cx, operation) != Some(GenericOp::PtrAdd) {
                 continue;
             }

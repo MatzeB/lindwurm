@@ -1678,6 +1678,14 @@ fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let total = signed_low_bits(&(inner_constant + outer_constant), bits);
+    // Keep a materialized next-iteration value: rebuilding an exit's next+c from old+(step+c)
+    // keeps old live alongside the update and costs a copy on each backedge. Complete
+    // cancellation still removes the add.
+    if total != BigInt::from(0)
+        && crate::isel::loop_values::is_tested_carried_add(cx.context, outer_value)
+    {
+        return false;
+    }
     let result = if total == BigInt::from(0) {
         value
     } else {
