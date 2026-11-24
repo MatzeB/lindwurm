@@ -2168,5 +2168,14 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         &mut cx,
         true,
     )?;
+    // Recover whole-word memory operations after the narrowing fixpoint.
+    let layout = cx.layout.clone();
+    let mut cx = RewriteContext::new(context, &functions[function], data, GenericExtra::default())
+        .with_layout(layout);
+    changed |= apply_rewrites(
+        &rewrites_of(vec![super::word_rewrites::rule_widen_masked_rmw()]),
+        &mut cx,
+        false,
+    )?;
     Ok(changed)
 }
