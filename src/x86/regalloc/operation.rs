@@ -408,6 +408,23 @@ pub fn pin_fixed_and_tied(
                     rebuilt = true;
                     break;
                 }
+                // Or a value that dies here and is only in its slot: it has to be reloaded
+                // anyway, and reloaded into the result's register, it needs no copy either.
+                if !same
+                    && !last_use
+                    && last_uses.contains(&other_operand)
+                    && current_register.is_some()
+                    && other_register.is_none()
+                    && !is_arbitrary(env.cx, other_value)
+                    && !is_rematerializable(env.cx, origin(&env.ctx, other_value))
+                {
+                    commutation.commute(env.cx, operation);
+                    last_uses.remove(&other_operand);
+                    last_uses.insert(operand);
+                    pinned.insert(current_value);
+                    rebuilt = true;
+                    break;
+                }
             }
             if commuted {
                 // No need to update `value`, `current_register`, etc. as we immediately continue.
@@ -488,6 +505,13 @@ pub fn pin_fixed_and_tied(
 
             // Grab new or desired_register register and copy into.
             let mut copy_to_register = None;
+            if let Some(register) = desired {
+                let mut keep = pinned.clone();
+                for &other in operands.iter() {
+                    keep.insert(origin(&env.ctx, value_of_operand(env.cx, other)));
+                }
+                claim_desired(env, state, operation, tied_result, register, &keep);
+            }
             if let Some(register) = desired
                 && available(&state.assigned_units, register)
             {
@@ -900,6 +924,137 @@ pub fn move_carried_value(
     false
 }
 
+/// Empty the register `result` wants where that costs nothing.
+///
+/// An old carried value in it moves to its own header register (`move_carried_value`).
+/// Occupants with a valid slot, or that a clobber evicts before their next use anyway, are
+/// displaced: their register is worth more to a result that otherwise needs a copy on the back
+/// edge.
+pub fn claim_desired(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    result: ValueId,
+    register: Register,
+    pinned: &ValueSet,
+) {
+    if available(&state.assigned_units, register) {
+        return;
+    }
+    move_carried_value(env, state, operation, result, register);
+    let occupants = register_occupants(state, register);
+    if occupants.is_empty() || occupants.iter().any(|v| pinned.contains(&v)) {
+        return;
+    }
+    let mut stored: Vec<ValueId> = occupants
+        .iter()
+        .filter(|&v| only_stored_ahead(env, state, v))
+        .collect();
+    if occupants
+        .iter()
+        .all(|v| stored.contains(&v) || state.in_memory.contains(&v) || doomed(state, v))
+    {
+        stored.sort_by_key(|v| env.ctx.value_order[v]);
+        for value in stored {
+            // Its slot is all that is left to fill: a copy elsewhere would only take another
+            // register to the back edge.
+            spill_value(env, state, value, operation);
+        }
+        displace_register(env, state, register, operation, pinned);
+    }
+}
+
+/// Whether all `value` still has to do in its loop is fill a slot.
+///
+/// No instruction of this loop reads it any more; the back edge passes it, possibly through a
+/// jump-only block, to a header argument demoted to memory, into the slot it shares with the
+/// value. That store is due either way: made where its register is wanted, it frees the register
+/// early, while at the edge the value would hold it to the end of the round. Edges that leave the
+/// loop may still read the register; they reload instead, as rarely as they run.
+fn only_stored_ahead(env: &Env, state: &RegAllocState, value: ValueId) -> bool {
+    let Some(flow) = env.ctx.flow.as_ref() else {
+        return false;
+    };
+    if state.in_memory.contains(&value) || is_rematerializable(env.cx, value) {
+        return false;
+    }
+    let cursor = &state.next_uses;
+    if cursor.lookahead(value).next_use < cursor.remaining() {
+        return false;
+    }
+    let Some(&loop_id) = flow.loops.node_to_loop.get(&state.block) else {
+        return false;
+    };
+    if flow.loops.loops[loop_id.0].depth == 0 {
+        return false;
+    }
+    let members = &env.ctx.loop_members[&loop_id];
+    let mut stored = false;
+    for &edge in env.cx.block(state.block).outgoing() {
+        match stored_on(env.cx, &env.ctx, edge, value, members, 1) {
+            None => return false,
+            Some(on_edge) => stored |= on_edge,
+        }
+    }
+    stored
+}
+
+/// Whether `edge` and the jump-only blocks after it, at most `depth`, store `value` into its
+/// slot, or None if one of them needs its register.
+///
+/// An edge that leaves the loop of `members` needs nothing here. Within the loop, `value` may
+/// only pass to header arguments demoted into its slot.
+fn stored_on(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    edge: EdgeId,
+    value: ValueId,
+    members: &std::collections::HashSet<crate::ir::BlockId>,
+    depth: usize,
+) -> Option<bool> {
+    let dest = cx.edge(edge).dest;
+    if !members.contains(&dest) {
+        return Some(false);
+    }
+    if cx
+        .edge(edge)
+        .operands()
+        .iter()
+        .any(|&operand| cx.operand(operand).value == Some(value))
+    {
+        return None;
+    }
+    let leader = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let mut stored = false;
+    for transfer in ctx.pending_transfers.get(&edge).into_iter().flatten() {
+        if transfer.source == value {
+            if leader(transfer.target) != leader(value) {
+                return None;
+            }
+            stored = true;
+        }
+    }
+    if !ctx.liveness[&dest].live_in.contains(value) {
+        return Some(stored);
+    }
+    if depth == 0 || cx.block(dest).operations().len() != 1 {
+        return None;
+    }
+    let terminator = cx.block(dest).operations()[0];
+    if cx
+        .operation(terminator)
+        .operands()
+        .iter()
+        .any(|&operand| cx.operand(operand).value == Some(value))
+    {
+        return None;
+    }
+    for &out in cx.block(dest).outgoing() {
+        stored |= stored_on(cx, ctx, out, value, members, depth - 1)?;
+    }
+    Some(stored)
+}
+
 /// Pass 3: Assign registers to results.
 ///
 /// A class result takes its wish if that register is free, then a register an operand of this
@@ -947,18 +1102,8 @@ pub fn assign_results(
                 let desired = desired_register(env.cx, &env.ctx, state, result);
                 let can_use_desired = desired
                     .is_some_and(|d| !clobbered(&loop_local_clobbers(&env.ctx, state, avoid), d));
-                if can_use_desired && !available(&state.assigned_units, desired.unwrap()) {
-                    let desired = desired.unwrap();
-                    move_carried_value(env, state, operation, result, desired);
-                    let occupants = register_occupants(state, desired);
-                    if !occupants.is_empty()
-                        && occupants.iter().all(|v| !pinned.contains(&v))
-                        && occupants
-                            .iter()
-                            .all(|v| state.in_memory.contains(&v) || doomed(state, v))
-                    {
-                        displace_register(env, state, desired, operation, pinned);
-                    }
+                if can_use_desired {
+                    claim_desired(env, state, operation, result, desired.unwrap(), pinned);
                 }
                 avoid = fallback_clobbers(&env.ctx, state, result, result_type.class, avoid);
                 let mut reuse: Option<Register> = None;

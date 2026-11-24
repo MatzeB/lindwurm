@@ -581,6 +581,11 @@ impl FlowCursor {
         }
     }
 
+    /// The positions left in the cursor's block.
+    pub fn remaining(&self) -> i64 {
+        self.flow.blocks[&self.block].end - self.position
+    }
+
     pub fn lookahead(&self, value: ValueId) -> Summary {
         let block = &self.flow.blocks[&self.block];
         if let Some((positions, summaries)) = block.suffixes.get(&value) {
