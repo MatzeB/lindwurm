@@ -368,7 +368,7 @@ impl CandidatePlan {
                     let block = module.operand_use_block(slot)?;
                     // One answer for the user, as Python's `_fully_outside`: a phi is outside
                     // only where none of the entries that hold the value comes from the loop.
-                    outside &= !members.contains(&block) && !self.inside_edges.contains(&block);
+                    outside &= !members.contains(&block);
                     slots.push(slot);
                 }
                 let fixups = vec![Fixup {

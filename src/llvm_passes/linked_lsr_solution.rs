@@ -13,8 +13,7 @@ use crate::llvm_analysis::{
     lsr_uses::classify_counter_uses,
     recurrence::RecurrenceError,
 };
-use crate::llvm_ir::{BlockId, DataLayout, InstructionId, IrError, Module, OperandId, ValueId};
-use std::collections::HashSet;
+use crate::llvm_ir::{BlockId, DataLayout, InstructionId, IrError, Module, Opcode, ValueId};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LsrSolutionError {
     Ir(IrError),
@@ -107,6 +106,8 @@ pub fn apply_lsr_solution_in_loop(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
+    // One analysis for the plan and the rewrite, as the pipeline has it for each loop.
+    let _analysis = super::loop_analysis::Scope::enter();
     let mut report =
         materialize_lsr_solution_in_loop(module, header, layout, policy, options, None, &[])?;
     if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
@@ -132,10 +133,8 @@ pub(super) fn materialize_lsr_solution_in_loop(
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     let poisoned_unreachable_slots =
         super::poison_unreachable_counter_uses(module, header, layout)?;
-    let mut prepared_edges = Vec::new();
     let mut context = PlanningContext {
         allow_chains: true,
-        inside_edges: HashSet::new(),
         use_order: use_order.to_vec(),
     };
     let mut declined_chains = 0;
@@ -145,11 +144,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
                 context.allow_chains = false;
                 declined_chains += count;
             }
-            Materialization::Prepare(slots) => {
-                prepared_edges.extend(context.prepare_edges(module, header, &slots)?);
-            }
             Materialization::Done(mut report) => {
-                report.prepared_edges = prepared_edges;
                 report.declined_chains = declined_chains;
                 report.poisoned_unreachable_slots = poisoned_unreachable_slots;
                 return Ok(report);
@@ -158,60 +153,15 @@ pub(super) fn materialize_lsr_solution_in_loop(
     }
 }
 
-/// Automatic splitting changes placement but must not turn an original in-loop
-/// PHI edge into an outside-only use for profitability. Preserve that planning
-/// context across retries; independently supplied outside-loop blocks keep
-/// their ordinary classification. Dominance and expansion still use the CFG.
+/// What a second attempt at the plan keeps from the first: Python has no chain whose
+/// increment cannot be expanded, here the plan is made again without chains.
 struct PlanningContext {
     allow_chains: bool,
-    inside_edges: HashSet<BlockId>,
     use_order: Vec<(InstructionId, ValueId)>,
-}
-impl PlanningContext {
-    fn prepare_edges(
-        &mut self,
-        module: &mut Module,
-        header: BlockId,
-        slots: &[OperandId],
-    ) -> Result<Vec<BlockId>, IrError> {
-        let function = module.block(header)?.parent;
-        let inside: HashSet<_> = module
-            .loop_info(function)?
-            .loop_for_header(header)?
-            .ok_or(IrError::BrokenLink)?
-            .blocks()
-            .iter()
-            .copied()
-            .collect();
-        let added = super::prepare_lsr_phi_edges(module, function, slots)?;
-        let loops = module.loop_info(function)?;
-        // Specialized unwind splitting can create several forwarding blocks;
-        // propagate through them independent of the splitter's output order.
-        loop {
-            let mut changed = false;
-            for &block in &added {
-                if !self.inside_edges.contains(&block)
-                    && loops
-                        .control_flow_graph()
-                        .predecessors(block)?
-                        .iter()
-                        .any(|p| inside.contains(p) || self.inside_edges.contains(p))
-                {
-                    self.inside_edges.insert(block);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-        Ok(added)
-    }
 }
 
 enum Materialization {
     WithoutChains(usize),
-    Prepare(Vec<OperandId>),
     Done(LsrSolutionReport),
 }
 
@@ -292,17 +242,7 @@ fn select_and_materialize(
         .as_ref()
         .map_or_else(Vec::new, |p| p.slots().collect());
     let reserved_set: std::collections::HashSet<_> = reserved.iter().copied().collect();
-    let mut uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
-    for use_ in &mut uses {
-        for operand in &mut use_.operands {
-            if context
-                .inside_edges
-                .contains(&module.operand_use_block(operand.slot)?)
-            {
-                operand.fully_outside_loop = false;
-            }
-        }
-    }
+    let uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
     // Interesting factors and widths include chained uses, as in the reference.
     let inputs = CandidateInputs::collect_unchained(&mut analysis, header, &uses, |u| {
         u.counter_use.slots.iter().all(|s| reserved_set.contains(s))
@@ -322,7 +262,6 @@ fn select_and_materialize(
             .collect();
         candidates.set_chain_registers(&mut analysis, &registers)?;
     }
-    candidates.set_inside_edges(&context.inside_edges);
     candidates.collect_invariant_fixups_excluding(&mut analysis, policy, &reserved)?;
     // The dump is printed once the loop is decided: a loop whose phi edges are prepared first
     // comes here again.
@@ -387,8 +326,11 @@ fn select_and_materialize(
             selection.selected(),
         );
     }
-    let mut slots: Vec<_> = selection
-        .selected()
+    // The plan stands: what follows is Python's rewrite. A phi fixup whose value comes over a
+    // critical edge has that edge split (`_rewrite_phi`, `_split_edge`); the analysis is put
+    // down while the blocks change and taken up again, as Python's manager lives on.
+    let mut selected = selection.selected().to_vec();
+    let mut slots: Vec<_> = selected
         .iter()
         .flat_map(|(group, _)| {
             group
@@ -400,18 +342,38 @@ fn select_and_materialize(
     slots.extend(reserved);
     let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;
     if !pending.is_empty() {
-        return Ok(Materialization::Prepare(pending));
+        drop(analysis);
+        report.prepared_edges = super::prepare_lsr_phi_edges(module, function, &pending)?;
+        // A merge of parallel edges makes the entries of the target's phis anew: a fixup of
+        // a phi finds its entries again by the value they hold.
+        for (group, _) in &mut selected {
+            for fixup in &mut group.fixups {
+                let user = module.instruction(fixup.user)?;
+                if user.opcode != Opcode::Phi {
+                    continue;
+                }
+                let mut found = Vec::new();
+                for incoming in user.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                    if module.operand(incoming.value)?.value == Some(fixup.operand) {
+                        found.push(incoming.value);
+                    }
+                }
+                fixup.slot = *found.first().ok_or(IrError::InvalidPhi)?;
+                fixup.slots = found;
+            }
+        }
+        analysis = super::loop_analysis::open(module, function, layout)?;
     }
     let plan = if let Some(position) = exit.and_then(|e| e.increment_position()) {
         ApplicationPlan::prepare_with_increment_position(
             &mut analysis,
             header,
-            selection.selected(),
+            &selected,
             policy,
             position,
         )?
     } else {
-        ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?
+        ApplicationPlan::prepare(&mut analysis, header, &selected, policy)?
     };
     let inputs = ExpansionInputs::capture_for_loop(analysis.into_inner(), header)?;
     let expander = ExpressionExpander::new(module, function, layout, &inputs)?;

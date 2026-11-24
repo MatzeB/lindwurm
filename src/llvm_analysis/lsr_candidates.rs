@@ -261,20 +261,12 @@ pub struct CandidatePlan {
     uses: Vec<UseCandidates>,
     register_uses: RegisterUses,
     chain_registers: HashSet<Register>,
-    /// Blocks on edges that came from inside the loop before they were split for a rewrite:
-    /// a phi read there is no use outside the loop.
-    inside_edges: HashSet<BlockId>,
     next_stage: usize,
     options: GenerationOptions,
 }
 impl CandidatePlan {
     pub fn header(&self) -> BlockId {
         self.header
-    }
-    /// Name the blocks of split edges that came out of the loop's own blocks; set before the
-    /// invariant fixups are collected.
-    pub fn set_inside_edges(&mut self, blocks: &HashSet<BlockId>) {
-        self.inside_edges = blocks.clone();
     }
     /// Registers whose source values retained chains already require. Set
     /// before generation; their marginal register cost is zero and widening
@@ -386,7 +378,6 @@ impl CandidatePlan {
             uses,
             register_uses,
             chain_registers: HashSet::new(),
-            inside_edges: HashSet::new(),
             next_stage: 0,
             options,
         })
