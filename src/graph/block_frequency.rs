@@ -382,9 +382,151 @@ fn solve_irreducible<N: Copy + Eq + Hash>(
 
 /// Compute visits with entry frequency 1 using the unchanged CFG snapshot. Closed reachable
 /// SCCs have infinite frequencies and do not send flow onward.
+/// Irreducible control flow in a top-level SCC of at most this many blocks is solved exactly; a
+/// larger one approximates as LLVM does (`summarize_entered`), since the exact solve takes cubic
+/// time.
+pub const EXACT_IRREDUCIBLE_LIMIT: usize = 2000;
+
+/// LLVM's bound on the power iteration of an irreducible SCC: a periodic chain never settles, and
+/// LLVM found the error the same at 16 iterations as at 1000.
+const IRREDUCIBLE_ITERATIONS: usize = 16;
+
+/// The members of `id` with the child loops entered at more than their header replaced by their
+/// members, recursively: LLVM's irreducible SCC, in which only natural loops stay packaged.
+fn flattened<N: Copy>(info: &LoopInfo<N>, id: LoopId, entered: &HashSet<LoopId>) -> Vec<Key<N>> {
+    let key = |m: &Member<N>| match m {
+        Member::Node(n) => Key::Node(*n),
+        Member::Loop(l) => Key::Loop(*l),
+    };
+    if !entered.contains(&id) {
+        return info.loops[id.0].members.iter().map(key).collect();
+    }
+    let mut result = Vec::new();
+    let mut stack: Vec<Key<N>> = info.loops[id.0].members.iter().rev().map(key).collect();
+    while let Some(member) = stack.pop() {
+        match member {
+            Key::Loop(l) if entered.contains(&l) => {
+                stack.extend(info.loops[l.0].members.iter().rev().map(key));
+            }
+            _ => result.push(member),
+        }
+    }
+    result
+}
+
+/// Summarize `id` and the loops it packages, approximating each irreducible SCC among them as
+/// LLVM's `solveIrreducibleMass()` does: power iteration of the chain among its members, from a
+/// uniform split towards its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times. The
+/// members' visits are their shares of that vector divided by the share that leaves, the SCC's
+/// scale (Python `_summarize_entered`).
+fn summarize_entered<N: Copy + Eq + Hash>(
+    info: &LoopInfo<N>,
+    id: LoopId,
+    scopes: &HashMap<LoopId, HashSet<N>>,
+    summaries: &mut HashMap<LoopId, LoopSummary<N>>,
+    branches: &BranchProbabilityInfo<N>,
+    entered: &HashSet<LoopId>,
+) {
+    let members = flattened(info, id, entered);
+    for member in &members {
+        if let Key::Loop(l) = *member
+            && !summaries.contains_key(&l)
+        {
+            summarize_entered(info, l, scopes, summaries, branches, entered);
+        }
+    }
+    if !entered.contains(&id) {
+        let summary = summarize(info, id, scopes, summaries, branches);
+        summaries.insert(id, summary);
+        return;
+    }
+    let mut owners: HashMap<N, Key<N>> = HashMap::new();
+    for &member in &members {
+        match member {
+            Key::Loop(l) => owners.extend(scopes[&l].iter().map(|&n| (n, member))),
+            Key::Node(n) => {
+                owners.insert(n, member);
+            }
+        }
+    }
+    let index: HashMap<Key<N>, usize> = members.iter().enumerate().map(|(i, &m)| (m, i)).collect();
+    let mut internal: Vec<(usize, usize, f64)> = Vec::new();
+    let mut exits: Vec<(usize, N, f64)> = Vec::new();
+    for (position, &member) in members.iter().enumerate() {
+        let distribution: Vec<(N, f64)> = match member {
+            Key::Loop(l) => summaries[&l].exits.items().collect(),
+            Key::Node(n) => branches.successors[&n]
+                .iter()
+                .copied()
+                .zip(branches.probabilities[&n].iter().copied())
+                .collect(),
+        };
+        for (target, probability) in distribution {
+            match owners.get(&target) {
+                Some(owner) => internal.push((position, index[owner], probability)),
+                None => exits.push((position, target, probability)),
+            }
+        }
+    }
+    let size = members.len();
+    let mut shares = vec![1.0 / size as f64; size];
+    for _ in 0..IRREDUCIBLE_ITERATIONS {
+        let mut following = vec![0.0; size];
+        for &(source, destination, probability) in &internal {
+            following[destination] += shares[source] * probability;
+        }
+        let total = fsum(following.iter().copied());
+        if total <= 0.0 {
+            break; // Nothing circulates; keep the uniform split.
+        }
+        let following: Vec<f64> = following.iter().map(|share| share / total).collect();
+        let change = fsum(
+            following
+                .iter()
+                .zip(&shares)
+                .map(|(new, old)| (new - old).abs()),
+        );
+        shares = following;
+        if change < 2f64.powi(-32) {
+            break;
+        }
+    }
+    let mut exit_mass: Ordered<N> = Ordered::new();
+    for &(source, target, probability) in &exits {
+        exit_mass.add(target, shares[source] * probability);
+    }
+    let escape = fsum(exit_mass.items().map(|(_, v)| v));
+    assert!(escape > 0.0, "loop exit probability underflowed");
+    let mut visits = Ordered::new();
+    for (position, &member) in members.iter().enumerate() {
+        visits.set(member, shares[position] / escape);
+    }
+    let mut scaled_exits = Ordered::new();
+    for (target, mass) in exit_mass.items() {
+        scaled_exits.set(target, mass / escape);
+    }
+    summaries.insert(
+        id,
+        LoopSummary {
+            visits,
+            exits: scaled_exits,
+        },
+    );
+}
+
 pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
     info: &LoopInfo<N>,
     branches: &BranchProbabilityInfo<N>,
+) -> BlockFrequencyInfo<N> {
+    frequencies_with_limit(info, branches, EXACT_IRREDUCIBLE_LIMIT)
+}
+
+/// `compute_block_frequencies` with irreducible regions of more than `exact_limit` blocks
+/// approximated.
+fn frequencies_with_limit<N: Copy + Eq + Hash>(
+    info: &LoopInfo<N>,
+    branches: &BranchProbabilityInfo<N>,
+    exact_limit: usize,
 ) -> BlockFrequencyInfo<N> {
     let root = info.root;
     let Member::Node(entry) = info.loops[root.0].members[0] else {
@@ -402,6 +544,8 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
     let mut reducible: HashMap<LoopId, bool> = HashMap::new();
     let mut summaries: HashMap<LoopId, LoopSummary<N>> = HashMap::new();
     let mut closed: HashSet<LoopId> = HashSet::new();
+    // Loops entered at a member other than their header.
+    let mut entered: HashSet<LoopId> = HashSet::new();
     for &id in loops[1..].iter().rev() {
         let scope = &scopes[&id];
         let header = info.header(id);
@@ -415,6 +559,9 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
                 true
             }
         });
+        if !all_nodes_closed {
+            entered.insert(id);
+        }
         reducible.insert(id, all_nodes_closed && inner_reducible);
         let leaves = scope
             .iter()
@@ -478,12 +625,15 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
                     frequencies.insert(*n, visits);
                 }
             }
-            Key::Loop(l) if !reducible[&l] => {
+            Key::Loop(l) if !reducible[&l] && nodes.len() <= exact_limit => {
                 for (n, v) in solve_irreducible(&nodes, branches, &incoming) {
                     frequencies.insert(n, v);
                 }
             }
             Key::Loop(l) => {
+                if !reducible[&l] {
+                    summarize_entered(info, l, &scopes, &mut summaries, branches, &entered);
+                }
                 let mut worklist = vec![(l, fsum(nodes.iter().map(|n| incoming[n])))];
                 while let Some((id, count)) = worklist.pop() {
                     for (child, local_visits) in summaries[&id].visits.items() {
@@ -515,4 +665,117 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
         }
     }
     BlockFrequencyInfo { frequencies }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::loops::compute_loopinfo;
+
+    /// Frequencies with each block's successors equally likely (Python's `_evenly`).
+    fn evenly(
+        graph: &[(i64, Vec<i64>)],
+        entry: i64,
+        exact_limit: usize,
+    ) -> BlockFrequencyInfo<i64> {
+        let successors: HashMap<i64, Vec<i64>> = graph.iter().cloned().collect();
+        let mut predecessors: HashMap<i64, Vec<i64>> =
+            graph.iter().map(|(n, _)| (*n, Vec::new())).collect();
+        for (node, targets) in graph {
+            for target in targets {
+                predecessors.get_mut(target).unwrap().push(*node);
+            }
+        }
+        let loops = compute_loopinfo(
+            entry,
+            |n| predecessors[&n].clone(),
+            |n| successors[&n].clone(),
+        );
+        let order: Vec<i64> = graph
+            .iter()
+            .map(|(n, _)| *n)
+            .filter(|n| loops.node_to_loop.contains_key(n))
+            .collect();
+        let branches = BranchProbabilityInfo {
+            successors: order.iter().map(|&n| (n, successors[&n].clone())).collect(),
+            probabilities: order
+                .iter()
+                .map(|&n| {
+                    let count = successors[&n].len();
+                    (n, vec![1.0 / count as f64; count])
+                })
+                .collect(),
+            order,
+        };
+        frequencies_with_limit(&loops, &branches, exact_limit)
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-6 * b.abs().max(1.0)
+    }
+
+    #[test]
+    fn approximation_of_a_symmetric_irreducible_loop() {
+        // Entered at both of its blocks, the loop splits its visits evenly by symmetry, 4 in all
+        // with an exit probability of a quarter, as the exact solution does.
+        let graph = vec![
+            (0, vec![1, 2]),
+            (1, vec![2, 2, 2, 3]),
+            (2, vec![1, 1, 1, 3]),
+            (3, vec![]),
+        ];
+        let info = evenly(&graph, 0, 0);
+        assert!(close(info.frequency(1), 2.0));
+        assert!(close(info.frequency(2), 2.0));
+        assert!(close(info.frequency(3), 1.0));
+        let exact = evenly(&graph, 0, EXACT_IRREDUCIBLE_LIMIT);
+        for node in 0..4 {
+            assert!(close(info.frequency(node), exact.frequency(node)));
+        }
+    }
+
+    #[test]
+    fn approximation_flattens_nested_irreducible_loops() {
+        // One irreducible region as LLVM sees it: every handler gets the same visits, though one
+        // leaves through an inner natural loop, which stays packaged.
+        let handlers: Vec<i64> = (3..9).collect();
+        let mut graph = vec![
+            (0, vec![1, 2]),
+            (1, handlers.clone()),
+            (2, handlers.clone()),
+        ];
+        for &node in &handlers[..5] {
+            graph.push((node, vec![1, 2, -1]));
+        }
+        graph.push((8, vec![10]));
+        graph.push((10, vec![10, 11]));
+        graph.push((11, vec![1, 2, -1]));
+        graph.push((-1, vec![]));
+        let info = evenly(&graph, 0, 0);
+        let first = info.frequency(handlers[0]);
+        assert!(handlers.iter().all(|&n| close(info.frequency(n), first)));
+        assert!(close(info.frequency(-1), 1.0));
+    }
+
+    #[test]
+    fn large_irreducible_loop() {
+        // Two dispatch blocks entered from outside at both jump to every handler, and each handler
+        // back to either: beyond the limit the handlers share the visits evenly.
+        let count = 3000;
+        assert!(count > EXACT_IRREDUCIBLE_LIMIT as i64);
+        let handlers: Vec<i64> = (3..count + 3).collect();
+        let mut graph = vec![
+            (0, vec![1, 2]),
+            (1, handlers.clone()),
+            (2, handlers.clone()),
+        ];
+        for &node in &handlers {
+            graph.push((node, vec![1, 2, -1]));
+        }
+        graph.push((-1, vec![]));
+        let info = evenly(&graph, 0, EXACT_IRREDUCIBLE_LIMIT);
+        assert!(close(info.frequency(-1), 1.0));
+        let first = info.frequency(handlers[0]);
+        assert!(handlers.iter().all(|&n| close(info.frequency(n), first)));
+    }
 }
