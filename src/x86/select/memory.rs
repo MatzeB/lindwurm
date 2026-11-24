@@ -499,7 +499,8 @@ impl Selector<'_> {
         let GenericProps::Load(props) = matchers::generic(self.cx, load).clone() else {
             return Err("a load without its record".into());
         };
-        let found = self.match_address(pointer, 64, false, true)?;
+        let fold_root = self.fold_loop_exit_address(load, pointer);
+        let found = self.match_address(pointer, 64, fold_root, true)?;
         if source_type == LlvmType::X86Fp80 {
             if props.ordering.is_some() {
                 return Err("Atomic fp80 loads are not implemented".into());

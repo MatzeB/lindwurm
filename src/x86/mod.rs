@@ -2,6 +2,7 @@
 pub mod abi;
 pub mod access;
 pub mod analyses;
+pub mod backedge_shifts;
 pub mod block_layout;
 pub mod branch_conditions;
 pub mod builder;

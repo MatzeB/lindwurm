@@ -1080,6 +1080,7 @@ pub fn x86_late_combine(
             }
         }
     }
+    crate::x86::backedge_shifts::hoist_hot_backedge_shifts(cx, function);
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
             place_multiply_constant(cx, operation);
