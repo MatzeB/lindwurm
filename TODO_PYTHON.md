@@ -66,3 +66,9 @@ kept in the code and can be switched on once Python has it.
   `BZ2_bzDecompress` (corpus `b7b79b32…`): an innermost 7-block cycle at block 119 whose header
   dominates none of 5 of its blocks, and an enclosing 144-block one. Rust keeps LLVM's behavior; the
   file differs from Python only there.
+- [ ] Congruent phis in the loops around a reduced loop. Python merges congruent header phis
+  only in the innermost loop it reduces (`_replace_congruent_phis()`). Rust also did it for every
+  loop around a reduced one (`replace_congruent_ivs` on the enclosing headers in
+  `src/llvm_passes/linked_pipeline.rs`, removed for parity): in Ooura's `bitrv2` the outer loop
+  keeps two counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its
+  increment would do. The function `replace_congruent_ivs` is still there and tested.
