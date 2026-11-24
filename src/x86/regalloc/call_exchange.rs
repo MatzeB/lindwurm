@@ -38,9 +38,17 @@ pub fn exchange_entry_value(
     } else {
         (1.0, 1.0, 1.0)
     };
-    let benefit = access
+    let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
+    let local = has("call-exchange-local") && !has("call-exchange") && !by_bytes;
+    let mut benefit = access
         * (spill_store_cost(env.cx, &env.ctx, state, original)
-            + later_call_reloads(&env.ctx, state, original, before));
+            + later_call_reloads(&env.ctx, state, original, before, local));
+    if local && env.function.stack_objects.is_empty() {
+        // The spill would be the first stack slot: the frame then needs its adjustment,
+        // `sub`/`add` or `push`/`pop %rax`, where the save lands; the push of an exchanged
+        // register makes room by itself.
+        benefit += 2.0 * weight(&env.ctx, save_block(env.cx, &env.ctx, state, original));
+    }
     for register in register_class.members() {
         if clobbered(forbidden, register) {
             continue;
@@ -101,19 +109,22 @@ fn save_block(
 }
 
 /// The weights of the calls from `before` on, in its block and the blocks reachable from it,
-/// after which `value` would be reloaded.
+/// after which `value` would be reloaded; with `local`, in its block only, which every path
+/// through the call runs.
 fn later_call_reloads(
     ctx: &RegAllocContext,
     state: &RegAllocState,
     value: ValueId,
     before: OperationId,
+    local: bool,
 ) -> f64 {
     let position = ctx.call_positions[&before];
     let reachable = &ctx.reachable[&state.block];
     let mut total = 0.0;
     if let Some(reloads) = ctx.call_reloads.get(&origin(ctx, value)) {
         for &(block, index, weight) in reloads {
-            if (block == state.block && index >= position) || reachable.contains(&block) {
+            if (block == state.block && index >= position) || (!local && reachable.contains(&block))
+            {
                 total += weight;
             }
         }

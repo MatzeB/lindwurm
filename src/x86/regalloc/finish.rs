@@ -1593,7 +1593,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         .ctx
         .experiments
         .iter()
-        .any(|e| e == "call-exchange" || e == "call-exchange-bytes")
+        .any(|e| e == "call-exchange" || e == "call-exchange-bytes" || e == "call-exchange-local")
     {
         super::call_exchange::call_reloads(env);
     }
