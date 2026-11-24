@@ -2140,6 +2140,9 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     let mut cx =
         RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
     cx.disambiguation = policy.disambiguation;
+    // What the rewrites make follows the order in which they visit the operations, so the
+    // lists are put into the definition order first.
+    crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     lower_dynamic_allocas(&mut cx);
     crate::isel::negation::fold_subtracted_constant_divisions(&mut cx);
     if policy.features.contains(super::features::FeatureFMA) {

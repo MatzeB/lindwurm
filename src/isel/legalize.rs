@@ -472,7 +472,9 @@ pub fn x86_scalar_rules() -> Vec<RewriteRule<()>> {
     ]
 }
 
-/// Apply the target's scalar operation, constant and memory rules.
+/// Apply the target's scalar operation, constant and memory rules, to the operations in their
+/// definition order: what the rules make follows the order in which they are visited.
 pub fn legalize_scalar_operations(cx: &mut RewriteContext<'_, ()>) -> Result<bool, String> {
+    crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     apply_rewrites(&rewrites_of(x86_scalar_rules()), cx, false)
 }

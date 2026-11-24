@@ -354,14 +354,23 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     }
     attrs
 }
+/// The names of the values: unnamed definitions are numbered in the order a dump shows them
+/// (`printed_operations`), independent of first use.
 pub fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
+    let printed = super::definition_order::printed_operations(context, function);
+    value_names_in(context, function, &printed)
+}
+fn value_names_in(
+    context: &Context,
+    function: &MIFunction,
+    printed: &HashMap<BlockId, Vec<OperationId>>,
+) -> HashMap<ValueId, String> {
     let mut names = HashMap::new();
     let mut number = 0;
     for &b in function.blocks(context) {
         let block = context.block(b);
         for &v in block.arguments().iter().chain(
-            block
-                .operations()
+            printed[&b]
                 .iter()
                 .flat_map(|&o| context.operation(o).results()),
         ) {
@@ -407,7 +416,8 @@ pub fn print_function_with_notes(
     notes: &super::notes::NoteSet,
 ) -> String {
     use super::notes::{NoteItem, write_notes};
-    let names = value_names(context, function);
+    let printed = super::definition_order::printed_operations(context, function);
+    let names = value_names_in(context, function, &printed);
     let mut out = String::new();
     write!(out, "func @{}", quote_symbol(&function.name)).unwrap();
     for p in &function.properties {
@@ -483,7 +493,7 @@ pub fn print_function_with_notes(
         }
         out.push_str(":\n");
         write_notes(&mut out, notes, NoteItem::Block(b));
-        for &o in block.operations() {
+        for &o in &printed[&b] {
             let op = context.operation(o);
             out.push_str("    ");
             if !op.results().is_empty() {

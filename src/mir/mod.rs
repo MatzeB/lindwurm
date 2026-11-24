@@ -1,6 +1,7 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
 pub mod cfg_analyses;
 pub mod dead_code;
+pub mod definition_order;
 pub mod equal_arguments;
 pub mod generic;
 pub mod llvm_type;
@@ -665,6 +666,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         return;
     }
     let blocks = function.blocks(context).to_vec();
+    let printed = definition_order::printed_operations(context, function);
     let mut order: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut reach = |name: &String| {
@@ -680,7 +682,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                 reach(name);
             }
         }
-        for &operation in context.block(block).operations() {
+        for &operation in &printed[&block] {
             for &result in context.operation(operation).results() {
                 if let Type::StackContents(name) = &context.value(result).ty {
                     reach(name);

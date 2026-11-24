@@ -1006,6 +1006,24 @@ fn depends_on(
     false
 }
 
+/// The operations of the block `index` numbers that read `value`, by their place in it: the
+/// order of a use list is that in which the uses were made, which says nothing and which a dump
+/// does not keep (Python `_readers`).
+fn readers(cx: &Context, value: ValueId, index: &HashMap<OperationId, usize>) -> Vec<OperationId> {
+    let mut readers: Vec<OperationId> = cx
+        .value(value)
+        .uses()
+        .iter()
+        .filter_map(|&use_| match cx.operand(use_).owner {
+            OperandOwner::Operation(reader) if index.contains_key(&reader) => Some(reader),
+            _ => None,
+        })
+        .collect();
+    readers.sort_by_key(|reader| index[reader]);
+    readers.dedup();
+    readers
+}
+
 /// Read the old value of a block argument before computing its next one.
 ///
 /// A block passes the new value of argument `a` along an edge back to the block of `a`, typically
@@ -1019,6 +1037,7 @@ fn add_loop_carried_order(
     cx: &Context,
     block: BlockId,
     before: &mut HashMap<OperationId, Vec<OperationId>>,
+    index: &HashMap<OperationId, usize>,
 ) {
     let mut edges = cx.block(block).outgoing().to_vec();
     for &edge in cx.block(block).outgoing() {
@@ -1038,12 +1057,8 @@ fn add_loop_carried_order(
                 continue;
             }
             let argument = cx.block(dest).arguments()[number];
-            for &use_ in cx.value(argument).uses() {
-                let OperandOwner::Operation(reader) = cx.operand(use_).owner else {
-                    continue;
-                };
-                if cx.operation(reader).block != Some(block)
-                    || reader == definition
+            for reader in readers(cx, argument, index) {
+                if reader == definition
                     || is_terminator(cx, reader)
                     || before[&definition].contains(&reader)
                     || depends_on(reader, definition, before)
@@ -1079,12 +1094,8 @@ fn add_loop_carried_order(
                 };
                 let argument = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
                 if arguments.contains(&argument) {
-                    for &read in cx.value(argument).uses() {
-                        let OperandOwner::Operation(reader) = cx.operand(read).owner else {
-                            continue;
-                        };
-                        if cx.operation(reader).block != Some(block)
-                            || reader == definition
+                    for reader in readers(cx, argument, index) {
+                        if reader == definition
                             || is_terminator(cx, reader)
                             || before[&definition].contains(&reader)
                             || depends_on(reader, definition, before)
@@ -1290,7 +1301,7 @@ fn schedule_dependencies(cx: &mut Context, block: BlockId, registers: &Registers
         });
         before.insert(operation, sorted);
     }
-    add_loop_carried_order(cx, block, &mut before);
+    add_loop_carried_order(cx, block, &mut before, &index);
     if !registers.is_empty() {
         add_flag_chain_order(cx, block, &mut before, registers);
     }
@@ -1347,6 +1358,10 @@ pub fn schedule_function(
     single: &Registers,
     across_edges: bool,
 ) -> Result<(), Failure> {
+    // Ties between operations go by their place in the definition order of the function, which
+    // the lists are put into first: where a pass left an operation in its block says nothing,
+    // and a dump does not keep it.
+    crate::mir::definition_order::sort_into_definition_order(cx, function);
     for block in function.blocks(cx).to_vec() {
         schedule_dependencies(cx, block, unspillable);
         fix_unspillable_register_ranges(cx, block, unspillable);
