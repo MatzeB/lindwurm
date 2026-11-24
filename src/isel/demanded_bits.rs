@@ -5,6 +5,7 @@
 //! bounds the input bits; a narrow form of LLVM's SimplifyDemandedBits.
 use super::rewrite::matchers;
 use crate::ir::{OperandOwner, ValueId};
+use crate::mir::generic::GenericProps;
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 
@@ -45,6 +46,17 @@ pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
         let Some(name) = GenericOp::from_id(context.opcode(user)) else {
             return width;
         };
+        // Poison promises can observe discarded bits: trunc nsw observes sign-extension bits and
+        // sub nuw observes unsigned underflow.
+        if matches!(
+            matchers::generic(context, user),
+            GenericProps::BinOp(record) if record.flags.0 != 0
+        ) || matches!(
+            matchers::generic(context, user),
+            GenericProps::Cast(record) if record.flags.0 != 0
+        ) {
+            return width;
+        }
         let result = context.operation(user).results().first().copied();
         let read = match name {
             GenericOp::Trunc => value_bits(context, result.expect("a result")),
