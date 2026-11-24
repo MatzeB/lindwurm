@@ -553,6 +553,65 @@ fn align_loop_blocks(
     }
     if small_loop_alignment > alignment {
         align_small_loops(cx, placed, a, &jumped_to, small_loop_alignment);
+        align_fitting_loops(cx, placed, a, alignment, small_loop_alignment);
+    }
+}
+
+/// Extend alignment only to proven single-block, intermediate-size loops (Python
+/// `_align_fitting_loops`).
+///
+/// The ordinary hotness and padding-amortization gates have already run. The target supplies
+/// conservative byte bounds (`x86::loop_alignment`); unknown encodings and loops already fitting
+/// the smaller boundary keep their alignment. The exit must fall through so the sole local back
+/// edge is a short branch when the bound fits.
+fn align_fitting_loops(
+    cx: &mut Context,
+    placed: &[BlockId],
+    a: &Analysis,
+    alignment: usize,
+    small_alignment: usize,
+) {
+    let present: HashSet<BlockId> = placed.iter().copied().collect();
+    for pair in placed.windows(2) {
+        let (block, following) = (pair[0], pair[1]);
+        if cx.block(block).properties.alignment as usize != alignment {
+            continue;
+        }
+        let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
+            continue;
+        };
+        if a.depth(loop_id) == 0 || !a.innermost(loop_id) {
+            continue;
+        }
+        let members: Vec<BlockId> = a.loops.loops[loop_id.0]
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                crate::graph::loops::Member::Node(b) if present.contains(b) => Some(*b),
+                _ => None,
+            })
+            .collect();
+        if members != [block] || cx.block(block).outgoing().len() != 2 {
+            continue;
+        }
+        let outgoing = cx.block(block).outgoing().to_vec();
+        if !outgoing.iter().any(|&e| cx.edge(e).dest == block) {
+            continue;
+        }
+        if !outgoing
+            .iter()
+            .enumerate()
+            .any(|(index, &e)| cx.edge(e).dest == following && can_fall_through(cx, block, index))
+        {
+            continue;
+        }
+        if let Some((lower, upper)) = crate::x86::loop_alignment::small_loop_size(cx, block)
+            && (alignment as u32) < lower
+            && lower <= upper
+            && upper <= small_alignment as u32
+        {
+            cx.block_properties_mut(block).alignment = small_alignment as u32;
+        }
     }
 }
 
