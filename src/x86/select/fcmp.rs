@@ -196,10 +196,12 @@ impl Selector<'_> {
         let result_type = matchers::value_type(self.cx, result);
         let inputs = matchers::data_inputs(self.cx, select);
         let (compare, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
-        if !matchers::matches(self.cx, compare, &[GenericOp::Fcmp])
-            || matchers::value_type(self.cx, matchers::input_value(self.cx, compare, 0))
-                != result_type
-        {
+        if !matchers::matches(self.cx, compare, &[GenericOp::Fcmp]) {
+            return Ok(None);
+        }
+        let compare_type =
+            matchers::value_type(self.cx, matchers::input_value(self.cx, compare, 0));
+        if !matches!(compare_type, LlvmType::Float | LlvmType::Double) {
             return Ok(None);
         }
         let fcmp = matchers::defining_op(self.cx, compare).expect("a comparison");
@@ -296,7 +298,11 @@ impl Selector<'_> {
             (compared[0], compared[1])
         };
         // Legacy forms here; select_vex removes ties and chooses VEX forms.
-        let opcode = if single { CMPSSrri } else { CMPSDrri };
+        let opcode = if compare_type == LlvmType::Float {
+            CMPSSrri
+        } else {
+            CMPSDrri
+        };
         let (a, b) = (
             self.select_value_now(lhs)?
                 .ok_or("cannot select a compared value")?,
@@ -309,7 +315,13 @@ impl Selector<'_> {
                 .reg("src2", Input::Now(b))
                 .imm("cc", code),
         )?;
-        let mask = mask.result("dst");
+        let mut mask = mask.result("dst");
+        if compare_type == LlvmType::Float && !single {
+            // The float comparison defines only 32 mask bits. Duplicate them before a double
+            // blend (or bitwise fallback) reads all low 64 bits.
+            mask = self.vector_unary(block, PSHUFDri, "src1", mask, Some(0))?;
+        }
+        // A double mask already defines all bits a float selection reads.
         // Positive zero is all zero bits; negative zero must take the full path.
         if self.positive_zero(false_value) {
             let t = self
