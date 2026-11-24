@@ -565,6 +565,11 @@ impl ExpressionExpander<'_, '_, '_> {
                     super::super::reuse::plain_counter(&self.emitter, header, phi)?
                 {
                     self.reused.borrow_mut().push(counter);
+                    // Python drops the wrap flags of a reused counter's update right
+                    // away (`_drop_wrap_flags`): a later expansion finds the update as
+                    // the plain instruction it will be.
+                    let updates = self.update_instructions(counter)?;
+                    self.emitter.plain_soon.borrow_mut().extend(updates);
                     // `phi + 0` is the phi: Python reuses the phi itself.
                     let adds_nothing = match self.emitter.module.value(fixup.source.operand)?.kind {
                         ValueKind::Instruction(id) => {

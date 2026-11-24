@@ -127,6 +127,40 @@ fn fold_components(
     Ok(removed)
 }
 
+/// Python's `remove_trivial_phis`: each of `phis`, in their order, whose inputs other than
+/// itself are all one value is replaced by that value. One pass: a phi that becomes
+/// trivial through a later one stays, and so does a group of phis that only feed each other.
+/// A phi erased before is passed over.
+pub(super) fn remove_trivial_phis_in_order(
+    module: &mut Module,
+    phis: &[InstructionId],
+) -> Result<usize, IrError> {
+    let mut removed = 0;
+    for &id in phis {
+        let Ok(instruction) = module.instruction(id) else {
+            continue;
+        };
+        let result = instruction.result.ok_or(IrError::InvalidPhi)?;
+        let mut values = Vec::new();
+        for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+            let value = module
+                .operand(incoming.value)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            if value != result && !values.contains(&value) {
+                values.push(value);
+            }
+        }
+        let [value] = values[..] else {
+            continue;
+        };
+        module.replace_all_uses(result, value)?;
+        module.erase_instruction(id)?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// Remove selected PHIs whose non-self incoming values are all one value,
 /// including mutually dependent PHI components with one external value.
 /// Replacement updates every graph use (including metadata/debug operands).

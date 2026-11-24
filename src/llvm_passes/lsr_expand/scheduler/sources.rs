@@ -96,7 +96,7 @@ impl ExpressionExpander<'_, '_, '_> {
     }
     /// The instructions between the counter's phi and its value on the back edge (through a
     /// join of branch updates, along every one): those `drop_reused_wrap_flags` clears.
-    fn update_instructions(
+    pub(super) fn update_instructions(
         &self,
         counter: ExistingCounter,
     ) -> Result<Vec<InstructionId>, ExpansionError> {

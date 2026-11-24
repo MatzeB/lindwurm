@@ -279,6 +279,19 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             fresh(&mut names, &mut serial);
             // Python replaces it by a `PtrAdd`; here the same instruction is marked as one.
             module.set_gep_properties(id, byte_properties())?;
+            // The new instruction's reads of the base and the offset are the last uses of
+            // both: the operands are taken out and put back, so the use lists say the same.
+            let slots = module.instruction(id)?.operands().to_vec();
+            let mut parked = Vec::new();
+            let mut back = Vec::new();
+            for &slot in &slots {
+                let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                let ty = module.value(value)?.ty.clone();
+                parked.push((slot, module.add_constant_value(ty, Constant::Poison)?));
+                back.push((slot, value));
+            }
+            module.set_operands(&parked)?;
+            module.set_operands(&back)?;
             continue;
         }
         let name = module.value_name(result)?.cloned();

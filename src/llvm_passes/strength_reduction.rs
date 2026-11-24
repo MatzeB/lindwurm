@@ -14,8 +14,7 @@ use super::linked_lsr_solution::materialize_lsr_solution_in_loop;
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,
     form_direct_lcssa, lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
-    reduce_shadow_induction_in_loop, remove_trivial_phis, replace_congruent_ivs,
-    rewrite_lsr_exit_values, simplify_loop,
+    reduce_shadow_induction_in_loop, replace_congruent_ivs, rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
 use crate::llvm_ir::{
@@ -169,20 +168,14 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             }
             super::python_names::name_new_values(module)?;
         }
-        let lcssa_phis: Vec<_> = self
-            .lcssa_phis
-            .iter()
-            .copied()
-            .filter(|&phi| module.instruction(phi).is_ok())
-            .collect();
-        remove_trivial_phis(module, &lcssa_phis)?;
+        super::linked_phi_cleanup::remove_trivial_phis_in_order(module, &self.lcssa_phis)?;
         Ok(())
     }
 
     /// What Python does for a loop without a plan: the LCSSA phis that stayed trivial go.
     pub fn abandon(self, module: &mut Module) -> Result<(), StrengthReduceError> {
         super::python_names::name_new_values(module)?;
-        remove_trivial_phis(module, &self.lcssa_phis)?;
+        super::linked_phi_cleanup::remove_trivial_phis_in_order(module, &self.lcssa_phis)?;
         Ok(())
     }
 }
