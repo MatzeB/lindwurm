@@ -3504,6 +3504,50 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if let Some(extension) = extension {
         masked = matchers::data_inputs(cx.context, extension)[0];
     }
+    // combine.shift.opposite-constant: GEP's multiply is also a SHL. Equal shifts need no
+    // explicit intermediate field mask; known bits trim the high mask, and the fresh operations
+    // drop the original flags.
+    if let Some(scale) = scale
+        && let LlvmType::Integer(field_bits) = cx.value_type(masked)
+        && 0 < scale
+        && scale < field_bits
+        && let Some(shift_operation) = single_use_of(cx, masked, GenericOp::Lshr)
+        && matchers::int_constant(
+            cx.context,
+            matchers::data_inputs(cx.context, shift_operation)[1],
+        ) == Some(&BigInt::from(scale))
+    {
+        let field_type = LlvmType::Integer(field_bits);
+        let source = matchers::data_inputs(cx.context, shift_operation)[0];
+        let all: BigInt = (BigInt::from(1) << field_bits) - 1;
+        let mut keep = &all ^ ((BigInt::from(1) << scale) - 1);
+        if let Some(known) =
+            crate::isel::known_bits::known_bits(cx.context, Some(cx.function), source, 0)
+        {
+            keep &= BigInt::from(known.maximum());
+        }
+        let keep = signed_value(&keep, field_bits);
+        let constant = constant(cx, operation, &field_type, keep);
+        let mut value = emit(
+            cx,
+            operation,
+            GenericOp::And,
+            &[source, constant],
+            &field_type,
+            0,
+            None,
+        );
+        if extension.is_some() {
+            // The restored sign bit need not satisfy the old ZExt's nneg.
+            value = emit(cx, operation, GenericOp::Zext, &[value], &ty, 0, None);
+        }
+        replace(cx, operation, value);
+        if let Some(extension) = extension {
+            cx.context.invalidate_operation(extension);
+        }
+        cx.context.invalidate_operation(shift_operation);
+        return true;
+    }
     let (Some(scale), Some(mask_operation)) = (scale, single_use_of(cx, masked, GenericOp::And))
     else {
         return false;

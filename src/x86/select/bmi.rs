@@ -64,7 +64,11 @@ impl Selector<'_> {
             matchers::defining_op(self.cx, positive).expect("an and"),
         );
         let (other, positive_mask) = (positive_parts[0], positive_parts[1]);
-        if positive_mask != mask {
+        if positive_mask != mask
+            || [base, other, mask]
+                .iter()
+                .any(|&value| self.immediate_simple(value).is_some())
+        {
             return Ok(None);
         }
         let block = self.parent(root);
