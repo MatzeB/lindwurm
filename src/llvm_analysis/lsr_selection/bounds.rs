@@ -119,6 +119,8 @@ mod tests {
                         ..Default::default()
                     }],
                     original: vec![0],
+                    source: 0,
+                    group: None,
                 })
                 .collect(),
         };
@@ -161,6 +163,8 @@ mod tests {
                             .collect(),
                         original: (0..formulas.len()).collect(),
                         formulas,
+                        source: 0,
+                        group: None,
                     }
                 })
                 .collect();
