@@ -1964,6 +1964,124 @@ pub fn rule_combine_constant_adds() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| combine_constant_adds(cx, op)).on_operations(&[GenericOp::Add])
 }
 
+/// `(x, m)` where `value` is `x * m` through shifts and multiplications by constants, `(value, 1)`
+/// otherwise.
+fn multiple(cx: Cx<'_, '_>, value: ValueId, bits: u32, depth: u32) -> (ValueId, BigInt) {
+    if depth > 0 && matchers::matches(cx.context, value, &[GenericOp::Shl, GenericOp::Mul]) {
+        let operation = matchers::defining_op(cx.context, value).expect("an operation");
+        let is_mul = cx.context.opcode(operation) == GenericOp::Mul.id();
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let (mut left, mut right) = (inputs[0], inputs[1]);
+        let mut constant = matchers::int_constant(cx.context, right).cloned();
+        if constant.is_none() && is_mul {
+            (left, right) = (right, left);
+            constant = matchers::int_constant(cx.context, right).cloned();
+        }
+        if let Some(constant) = constant
+            && matchers::int_constant(cx.context, left).is_none()
+        {
+            let constant = constant & ((BigInt::from(1) << bits) - 1);
+            let factor = if is_mul {
+                constant
+            } else if constant < BigInt::from(bits) {
+                BigInt::from(1) << u32::try_from(&constant).expect("below the width")
+            } else {
+                return (value, BigInt::from(1));
+            };
+            let (base, multiple) = multiple(cx, left, bits, depth - 1);
+            return (base, multiple * factor);
+        }
+    }
+    (value, BigInt::from(1))
+}
+
+/// `(y + m*s) + n*s` is `y + (m+n)*s`, and the same of subtractions, where nothing else reads the
+/// inner sum: the steps of an unrolled loop that strength reduction left behind once every reader
+/// but the next step took `y + k*s` from a multiple of its own. One addition instead of a chain,
+/// and the multiple leaves a loop that does not change `s`. The flags go.
+fn combine_repeated_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Integer(bits) = ty else {
+        return false;
+    };
+    if bits > 64 {
+        return false;
+    }
+    let name = if cx.context.opcode(operation) == GenericOp::Sub.id() {
+        GenericOp::Sub
+    } else {
+        GenericOp::Add
+    };
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (left, right) = (inputs[0], inputs[1]);
+    let sides: Vec<(ValueId, ValueId)> = if name == GenericOp::Sub {
+        vec![(left, right)]
+    } else {
+        vec![(left, right), (right, left)]
+    };
+    let mask = (BigInt::from(1) << bits) - 1;
+    for (inner_value, step) in sides {
+        if !matchers::matches(cx.context, inner_value, &[name])
+            || matchers::int_constant(cx.context, step).is_some()
+        {
+            continue;
+        }
+        let inner = matchers::defining_op(cx.context, inner_value).expect("an operation");
+        if cx.context.operation(inner).block != cx.context.operation(operation).block
+            || cx.context.value(inner_value).uses().len() != 1
+        {
+            continue;
+        }
+        let (base, step_multiple) = multiple(cx, step, bits, 3);
+        let inner_inputs = matchers::data_inputs(cx.context, inner);
+        let (first, second) = (inner_inputs[0], inner_inputs[1]);
+        let terms: Vec<(ValueId, ValueId)> = if name == GenericOp::Sub {
+            vec![(first, second)]
+        } else {
+            vec![(first, second), (second, first)]
+        };
+        for (rest, term) in terms {
+            let (term_base, term_multiple) = multiple(cx, term, bits, 3);
+            if term_base != base {
+                continue;
+            }
+            let total = (&step_multiple + term_multiple) & &mask;
+            let result = if total == BigInt::from(0) {
+                rest
+            } else {
+                let scaled = if total == BigInt::from(1) {
+                    base
+                } else if (&total & (&total - 1u8)) == BigInt::from(0) {
+                    let shift = constant(cx, operation, &ty, total.bits() - 1);
+                    emit(cx, operation, GenericOp::Shl, &[base, shift], &ty, 0, None)
+                } else {
+                    let factor = constant(cx, operation, &ty, signed_low_bits(&total, bits));
+                    emit(cx, operation, GenericOp::Mul, &[base, factor], &ty, 0, None)
+                };
+                emit(cx, operation, name, &[rest, scaled], &ty, 0, None)
+            };
+            replace(cx, operation, result);
+            cx.context.invalidate_operation(inner);
+            for unread in [step, term] {
+                if cx.context.value(unread).uses().is_empty()
+                    && matchers::matches(cx.context, unread, &[GenericOp::Shl, GenericOp::Mul])
+                    && let Some(owner) = matchers::defining_op(cx.context, unread)
+                    && cx.context.operation(owner).block.is_some()
+                {
+                    cx.context.invalidate_operation(owner);
+                }
+            }
+            return true;
+        }
+    }
+    false
+}
+
+pub fn rule_combine_repeated_adds() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| combine_repeated_adds(cx, op))
+        .on_operations(&[GenericOp::Add, GenericOp::Sub])
+}
+
 /// A multiplication by f * 2**k or by f * g, with f and g factors the target multiplies by
 /// cheaply, becomes those multiplications and a shift, as in LLVM's x86 combineMul: two LEAs or a
 /// LEA and a shift beat `imul`, and an address scales away the shift.
