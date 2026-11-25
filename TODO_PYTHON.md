@@ -54,26 +54,6 @@ kept in the code and can be switched on once Python has it.
   would do. Rust's `replace_congruent_ivs` (`src/llvm_transform/linked_congruent_ivs.rs`) takes any
   header; the pipeline calls it for the reduced loop only, as Python does.
 
-## Breaking false dependencies ignores the operand's register class
-
-`x86/false_dependencies.py` gives the undefined first source of a conversion a register that can
-fall outside that operand's class: with AVX-512, where the allocator put the result in `xmm16`,
-the VEX `VCVTSI642SSrm` gets `xmm31` for its `fr32` (xmm0–15) source (corpus file `1c37f379`,
-`_book_unquantize`, at pin 5270fe15):
-
-    %1812:x.vr128x[x.xmm16] = x.VCVTSI642SSrm [-32(#2,#3,8)] %1743:state, %1810:x.xmm31, ...
-
-The assembler takes `vcvtsi2ssq -32(...), %xmm31, %xmm16` with an EVEX encoding, so the output
-works, but the MIR fails the verifier; Python's full run does not verify after this pass, only
-`--stop-after` does. Rust copies the MIR and fails only in debug builds (`LLPARSE_VERIFY=0` passes).
-
-With the definition-order series (up to eeb7f74b) the schedules change and a second corpus file
-shows it: `8c1b7556` (seed 2030) fails with "operand 0 (src1) must be in fr64" after the same
-pass, and its assembly equals Python's with `LLPARSE_VERIFY=0`.
-A third, `17c38a52` (seed 2049, at pin 9e80c922), fails the same way.
-
-- [ ] Have the pass pick a register of the operand's class, or select the EVEX form.
-
 ## The complement of an `i1` is not recognized by the recurrence analysis
 
 `llvm_analysis/recurrence.py` describes `xor x, -1` as `-1 - x` (`_arithmetic`, `_all_ones`).

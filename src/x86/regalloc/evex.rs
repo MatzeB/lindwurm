@@ -298,17 +298,22 @@ pub fn x86_use_evex_forms(cx: &mut Context, function: &MIFunction, policy: &X86P
     if forms.is_empty() {
         return;
     }
-    let units = extended_units();
     for &block in function.blocks(cx).to_vec().iter() {
         for operation in cx.block(block).operations().to_vec() {
-            if !is_extended(cx, operation, &units) {
-                continue;
-            }
             // Without a pair the instruction is EVEX already, as VPMULLQ.
-            if let Some(&evex) = opcode_of(cx, operation).and_then(|o| forms.get(&o)) {
-                retarget_opcode(cx, operation, evex);
-            }
+            use_evex_form(cx, operation, &forms);
         }
+    }
+}
+
+/// Give `operation` its EVEX opcode of `forms` ([`evex_forms`]) if a register of it is in xmm16
+/// to xmm31; for a pass after allocation that puts a register into an operand's constraint,
+/// which the VEX opcode's class does not admit, as the undefined source of a conversion.
+pub fn use_evex_form(cx: &mut Context, operation: OperationId, forms: &EvexForms) {
+    if let Some(&evex) = opcode_of(cx, operation).and_then(|o| forms.get(&o))
+        && is_extended(cx, operation, &extended_units())
+    {
+        retarget_opcode(cx, operation, evex);
     }
 }
 

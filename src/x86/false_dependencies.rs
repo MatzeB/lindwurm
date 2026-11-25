@@ -269,10 +269,13 @@ fn zero(cx: &mut Context, operation: OperationId, mut register: Register) {
 
 /// Reuse a true dependency or maximize an undef source's clearance; a recent chosen register
 /// is returned for a possible break.
+/// A choice in xmm16 to xmm31 gives `operation` its EVEX opcode of `forms`, whose class admits
+/// it.
 fn pick_undef_source(
     cx: &mut Context,
     function: &MIFunction,
     operation: OperationId,
+    forms: &crate::x86::regalloc::evex::EvexForms,
 ) -> Option<Register> {
     let opcode = opcode_of(cx, operation)?;
     if !UNDEF_SOURCE_INSTRUCTIONS.contains(&opcode) {
@@ -312,6 +315,7 @@ fn pick_undef_source(
                     subregister: None,
                 }),
             );
+            crate::x86::regalloc::evex::use_evex_form(cx, operation, forms);
             return None;
         }
     }
@@ -352,6 +356,7 @@ fn pick_undef_source(
             subregister: None,
         }),
     );
+    crate::x86::regalloc::evex::use_evex_form(cx, operation, forms);
     (best_distance < UNDEF_REGISTER_CLEARANCE as i64).then_some(best)
 }
 
@@ -380,10 +385,11 @@ pub fn x86_break_false_dependencies(
     let policy = X86Policy::from_attributes(function.attributes.as_deref())?;
     let function = &*function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
+    let forms = crate::x86::regalloc::evex::evex_forms(&policy.features);
     let mut liveness = None;
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
-            if let Some(register) = pick_undef_source(cx, function, operation) {
+            if let Some(register) = pick_undef_source(cx, function, operation, &forms) {
                 let liveness = liveness.get_or_insert_with(|| compute_liveness(cx, function));
                 let live = live_units_before(cx, operation, &liveness[&block].live_out);
                 if !live.intersects(&register.units()) {
