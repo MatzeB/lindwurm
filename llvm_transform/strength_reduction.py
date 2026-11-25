@@ -871,8 +871,10 @@ class _Instance:
             )
             if condition_use is None:
                 continue
-            if isinstance(condition, ICmp):
-                condition, condition_use = self._optimize_max(condition, condition_use)
+            if isinstance(condition, ICmp) and reader is branch:
+                condition, condition_use = self._optimize_max(
+                    condition, condition_use, branch
+                )
             if not self.dominators.dominates(block, latch):
                 continue
             if self._post_increment_adds_poison(condition_use):
@@ -944,13 +946,20 @@ class _Instance:
         return compares[0] if len(compares) == 1 else None
 
     def _optimize_max(
-        self, condition: ICmp, condition_use: CounterUse
+        self, condition: ICmp, condition_use: CounterUse, branch: Br
     ) -> tuple[ICmp, CounterUse]:
         """`OptimizeMax()`: an exit test `i == max(1, n)` of a counter
         {1,+,1}, the trip count loop rotation leaves where it lost the guard,
         becomes `i < n` without the maximum. Only for a `select`, as in
-        LLVM."""
+        LLVM, and only where `branch` leaves the loop when `i` reaches the
+        maximum: LLVM requires the maximum to be the trip count, and on the
+        other edge `i < n` would be the wrong way round."""
         if condition.pred not in (Predicate.EQ, Predicate.NE):
+            return condition, condition_use
+        _, if_true, if_false = branch.operands
+        leaving = if_true if condition.pred is Predicate.EQ else if_false
+        staying = if_false if condition.pred is Predicate.EQ else if_true
+        if leaving in self.blocks or staying not in self.blocks:
             return condition, condition_use
         select = condition.operands[1]
         if not isinstance(select, Select) or len(select.uses) != 1:
