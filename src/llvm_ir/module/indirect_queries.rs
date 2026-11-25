@@ -73,7 +73,10 @@ impl Module {
             ResolverResolution::Other => Err(IrError::InvalidIndirectSymbol),
             ResolverResolution::Function(id) => {
                 let function = self.function(id)?;
-                if function.declaration
+                // Python, and the MIR data block it writes, take a declared resolver (the data
+                // block declares the functions it defines elsewhere).
+                let python = crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get);
+                if (function.declaration && !python)
                     || function.properties.linkage == Linkage::AvailableExternally
                 {
                     return Err(IrError::InvalidIndirectSymbol);
