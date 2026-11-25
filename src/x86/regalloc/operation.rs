@@ -474,14 +474,17 @@ pub fn pin_fixed_and_tied(
 
             let mut current_register = current_register;
             if current_register.is_none()
-                && narrower(
+                && (narrower(
                     env.cx,
                     origin(&env.ctx, operand_value),
                     Some(tied_constraint.class),
-                )
+                ) || (tied_constraint.early_clobber && !shared.is_empty()))
             {
                 // The operand reads a part of the value, the XMM register inside a YMM one:
-                // restored whole first, it gives the tied register a copy of that part.
+                // restored whole first, it gives the tied register a copy of that part. Or other
+                // operands read the value too and the result is written before they are read:
+                // restored into the result's register it would be theirs as well, so it is
+                // restored for them and copied for the tie.
                 let original = origin(&env.ctx, operand_value);
                 let Type::Class(original_type) = env.cx.value(original).ty.clone() else {
                     panic!("a class value")

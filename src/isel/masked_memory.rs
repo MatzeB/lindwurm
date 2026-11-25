@@ -821,7 +821,9 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
             continue;
         }
         changed = true;
-        let lanes = super::vector_masks::constant_mask(cx, parts.mask);
+        // Python's `_constant_mask`: a `zeroinitializer` mask is no constant here and expands as
+        // a variable one (TODO_PYTHON.md).
+        let lanes = constant_mask(cx, parts.mask);
         let undefined = matchers::matches(
             cx.context,
             parts.mask,
@@ -840,7 +842,7 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
         let total = lanes.as_ref().map_or(parts.ty_lanes(), |l| l.len());
         let text: Vec<String> = (0..total)
             .map(|i| {
-                let active = lanes.as_ref().is_some_and(|l| l[i] == Some(true));
+                let active = lanes.as_ref().is_some_and(|l| l[i]);
                 format!("i{data_bits} {}", if active { "-1" } else { "0" })
             })
             .collect();

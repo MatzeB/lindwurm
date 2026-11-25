@@ -749,6 +749,7 @@ impl<'a> Parser<'a> {
             return Err(self.error("operation requires an imported dialect alias, e.g. g.add"));
         };
         let dialect = self.aliases.get(alias).map(String::as_str);
+        let mut machine = None;
         let (opcode, properties) = match dialect {
             Some("generic") => {
                 let generic_op = GenericOp::from_spelling(mnemonic)
@@ -765,6 +766,7 @@ impl<'a> Parser<'a> {
                         &mut self.module.context,
                         instruction,
                     );
+                    machine = Some(instruction);
                     (id, self.machine_properties(instruction)?)
                 } else if let Some((_, reason)) = crate::x86::instructions::UNSUPPORTED
                     .iter()
@@ -790,7 +792,19 @@ impl<'a> Parser<'a> {
         {
             s.calls.push(op);
         }
-        for (name, ty) in results {
+        for (index, (name, mut ty)) in results.into_iter().enumerate() {
+            // A result the opcode writes early is marked so whether the text says it or not, as
+            // the operand ties come from the opcode.
+            if let Some(instruction) = machine
+                && let Type::Class(constraint) = &mut ty
+                && instruction.info().operands().iter().any(|spec| {
+                    matches!(*spec, crate::x86::instructions::OperandSpec::WriteRegister {
+                        result, early_clobber: true, ..
+                    } if usize::from(result) == index)
+                })
+            {
+                constraint.early_clobber = true;
+            }
             let result = self.module.context.add_result(op, ty);
             self.define(s, name, result)?;
         }

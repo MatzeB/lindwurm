@@ -596,14 +596,21 @@ impl MachineBuilder {
                     results.push(("state".into(), context.add_result(op, Type::State)));
                 }
                 OperandSpec::WriteRegister {
-                    name, constraint, ..
+                    name,
+                    constraint,
+                    early_clobber,
+                    ..
                 } => {
                     let key = if name.is_empty() {
                         implicit_name(constraint)
                     } else {
                         name.into()
                     };
-                    results.push((key, context.add_result(op, result_constraint(constraint))));
+                    let mut ty = result_constraint(constraint);
+                    if early_clobber && let Type::Class(class) = &mut ty {
+                        class.early_clobber = true;
+                    }
+                    results.push((key, context.add_result(op, ty)));
                 }
                 _ => {}
             }

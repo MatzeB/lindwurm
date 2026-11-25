@@ -93,6 +93,9 @@ pub enum OperandSpec {
         result: u8,
         constraint: Constraint,
         tied_to: Option<u8>,
+        /// The instruction writes the result before it has read its operands (the AVX2
+        /// gathers): `early_clobber` of the result's constraint.
+        early_clobber: bool,
     },
     /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead.
     Immediate {
@@ -253,6 +256,7 @@ pub mod spec {
             result,
             constraint,
             tied_to: None,
+            early_clobber: false,
         }
     }
     pub const fn wt(
@@ -266,6 +270,22 @@ pub mod spec {
             result,
             constraint,
             tied_to: Some(tied),
+            early_clobber: false,
+        }
+    }
+    /// A result tied to operand `tied` that the instruction writes before reading its operands.
+    pub const fn wte(
+        name: &'static str,
+        result: u8,
+        constraint: Constraint,
+        tied: u8,
+    ) -> OperandSpec {
+        OperandSpec::WriteRegister {
+            name,
+            result,
+            constraint,
+            tied_to: Some(tied),
+            early_clobber: true,
         }
     }
     pub const fn imm(name: &'static str, bits: u8) -> OperandSpec {

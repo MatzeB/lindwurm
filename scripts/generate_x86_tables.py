@@ -441,7 +441,7 @@ def instruction_operands(data, instance):
             unsupported.append(f"unknown operand kind '{arg_def}'")
             result.append((f"RES_{name}", None))
             continue
-        result.append((f"RES_{name}", ("wr", name, result_index, constraint, tied)))
+        result.append((f"RES_{name}", ("wr", name, result_index, constraint, tied, name in early)))
         result_index += 1
     for d in instance.get("Defs", ()):
         value = data.get(d["def"], {})
@@ -501,6 +501,8 @@ def spec_to_python(spec) -> str:
         return f"ReadRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])})"
     if kind == "wr":
         tied = f", tied_to={spec[4]}" if spec[4] is not None else ""
+        if len(spec) > 5 and spec[5]:
+            tied += ", early_clobber=True"
         return f"WriteRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])}{tied})"
     if kind == "imm":
         return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{', symbolic=True' if spec[3] else ''})"
@@ -727,6 +729,8 @@ def rust_spec(spec) -> str:
     if kind == "rr":
         return f"spec::rr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
     if kind == "wr":
+        if len(spec) > 5 and spec[5]:
+            return f"spec::wte({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
         if spec[4] is not None:
             return f"spec::wt({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
         return f"spec::wr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
