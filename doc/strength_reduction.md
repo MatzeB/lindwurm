@@ -240,7 +240,10 @@ walk keeps its own stack, so that a long chain of users does not exhaust
 Python's. LoopSimplify form and LCSSA phis come first
 (`llvm_transform/loop_simplify.py`), as `llc` provides them; a loop that cannot get
 them, because an edge it needs to move ends in something other than `br`
-or `switch`, is left unchanged.
+or `switch`, is left unchanged. A value read behind the join of several
+exits gets a phi in each exit and one where their paths meet, as LLVM's
+LCSSA builds them with `SSAUpdater`; the join phis are folded back with
+the exit phis.
 
 ### Stage 3: formulas, target policy, solver (done)
 
