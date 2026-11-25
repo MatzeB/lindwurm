@@ -2,7 +2,8 @@
 
 A Rust port of llparse (the pinned Python submodule `python/`): it compiles LLVM IR (`.ll`) to x86-64
 assembly, pass by pass as Python does, with output equal to Python's at the pinned revision. See
-[TODO.md](TODO.md) for the pin, the comparison state and remaining work,
+[AGENTS.md](AGENTS.md) for the porting workflow and its checks, [TODO.md](TODO.md) for the pin, the
+comparison state and remaining work,
 [TODO_PYTHON.md](TODO_PYTHON.md) for findings to send to the Python repository, and
 [doc/rust_build.md](doc/rust_build.md) for build modes, the verifier switch and profiling.
 
@@ -102,9 +103,8 @@ nix develop -c cargo fmt --check
 nix develop -c cargo test --release
 ```
 
-The comparison against Python is described in [TODO.md](TODO.md): the whole pipeline with
-`scripts/llvm2mir_compare.py WORKDIR --asm` (also `--stop-after=PASS` for one stage, `--corpus DIR
---sample N --seed S` for the benchmark corpus), and the `.mi` tests with `cg_test --check`.
+The comparison against Python, the `.mi` tests and the other checks of a pin move are listed in
+[AGENTS.md](AGENTS.md).
 
 ## LLVM IR frontend
 

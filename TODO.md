@@ -2,51 +2,17 @@
 
 ## Python reference pin
 
-`python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
-against (`git submodule status`). Currently `9b6e4d83`. The pin moves forward one ported Python commit at a time
-(commit messages `Pin <sha>:`); documentation, benchmark-log and test-only commits are taken along. Options that change no
-default output may be skipped; small ones that steer a single pass, such as the register allocator's experiments, are
-worth porting. Rust copies the pinned Python even where it is wrong, until the fix is
-ported; such findings go to [TODO_PYTHON.md](TODO_PYTHON.md). Move the pin with `git -C python checkout <sha>` and
-commit `python`.
+`python/` is pinned to `9b6e4d83`. How the pin moves and what is checked is in [AGENTS.md](AGENTS.md).
 
 State at `9b6e4d83`: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact on all compared test
-inputs (674; 15 skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2044 (950 files)
-are exact except `96b7b121` (see Known assembly differences) and two files where Python's MIR fails the debug
-verifier (`1c37f379`, `8c1b7556`; see TODO_PYTHON.md), whose assembly is exact with `LLPARSE_VERIFY=0`. One deliberate difference after `isel.llvm2mir.llvm2mir`: Python's
-data block drops the declarations of globals it named `__unnamed_N` (`referenced_globals` looks them up by their
-parse-time name), which leaves its MIR referring to undeclared symbols; Rust keeps them
-(`test/llvm_parse/function_headers.ll`).
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (674; 15
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2044 (950 files) are exact except
+`96b7b121` (see below) and two files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`; see
+TODO_PYTHON.md), whose assembly is exact with `LLPARSE_VERIFY=0`.
 
-The comparison script runs `target/debug/cg_test`, which verifies after every pass; it refuses a binary older than the
-sources, and remakes its cached Python output when the pin (or the Python tree) changed. Keep the verification on for
-corpus runs; `LLPARSE_VERIFY=0` is for single known files. The other tools of a pin move, all run with
-`python/.venv/bin/python`:
-
-- `scripts/mi_check.py [PATTERN...]`: `cg_test --check` on every `.mi` test with a RUN line, in parallel.
-- `scripts/bisect_stage.py FILE FUNCTION`: the first pass after which a function's MIR differs from Python's.
-- `scripts/regenerate_fixtures.py`: rewrites the stored Python outputs under `tests/fixtures/` where Rust and
-  Python agree, and lists those where they do not.
-- `scripts/generate_generic_mir_tables.py --check` (under `nix develop`, for rustfmt): whether the generic MIR
-  tables still match Python's definition.
-
-Extra comparison inputs: the `.ll` files of the benchmark runs (llvm-test-suite and external suites: cpython, zstd,
-jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
-`/home/matze/llparse_bench_state/data/` and are copied to `~/dev/llparse_bench_ll/` with
-`rsync -a --include='*.ll' --exclude='*' nix76:/home/matze/llparse_bench_state/data/ ~/dev/llparse_bench_ll/`
-(ssh config maps `nix76` to `nix76.local`; use `-e 'ssh -o HostName=nix76.lan'` when mDNS fails). Compare with
-`python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm --corpus ~/dev/llparse_bench_ll --sample N --seed S`.
-
-Errors on the benchmark corpus are tracked in a ledger: `scripts/corpus_errors.py ~/dev/llparse_bench_ll/ledger`
-compiles every file with the release `cg_test` and, for each failure, runs Python on the same file; a failure only
-counts when Python succeeds (`rust-only`). `results.tsv` has a row per file, `summary.txt` the rust-only failures by
-message. `--failing [--only REGEX]` reruns just the failed files (to check a fix), `--limit N` takes a prefix,
-`--resume` continues an interrupted run. Fix one message per commit and rerun with `--failing --only`. A file that
-compiles may still differ from Python's assembly; the sampled comparison above checks that.
-
-The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
-Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
+One deliberate difference after `isel.llvm2mir.llvm2mir`: Python's data block drops the declarations of globals it
+named `__unnamed_N` (`referenced_globals` looks them up by their parse-time name), which leaves its MIR referring to
+undeclared symbols; Rust keeps them (`test/llvm_parse/function_headers.ll`).
 
 ## Known assembly differences
 
