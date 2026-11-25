@@ -499,6 +499,215 @@ fn widths<X, T: MaskTarget>(
         // Only constants and masks without a compare: any width does.
         state.width.entry(value).or_insert(32);
     }
+    settle_widths(cx, state, group);
+}
+
+/// The sources of a mask made from masks: the values passed to a block argument, or the operands
+/// of its operation.
+fn mask_sources<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Vec<ValueId> {
+    let context = &*cx.context;
+    match context.value(value).owner {
+        ValueProducer::Block(block) => {
+            let number = context.value(value).number;
+            context
+                .block(block)
+                .incoming()
+                .iter()
+                .map(|&e| matchers::operand_value(context, context.edge(e).operands()[number]))
+                .collect()
+        }
+        ValueProducer::Operation(owner) => context
+            .operation(owner)
+            .operands()
+            .iter()
+            .filter_map(|&o| context.operand(o).value)
+            .collect(),
+    }
+}
+
+/// The lane width at which `user`, which makes no mask, reads one; none where it takes the mask's
+/// sign bits at any width.
+fn read_width<X>(cx: &RewriteContext<'_, X>, user: OperationId) -> Option<u32> {
+    match name_of(cx, user) {
+        Some(GenericOp::BuiltinCall) => {
+            masked_kind(cx, user)?;
+            let parts = masked_parts(cx, user).ok()?;
+            data_bits(cx, &parts.ty)
+        }
+        Some(GenericOp::Select | GenericOp::Zext | GenericOp::Sext) => {
+            let result = cx.context.operation(user).results()[0];
+            element_bits(vector_element(&cx.value_type(result)))
+        }
+        _ => None,
+    }
+}
+
+/// Give the masks made from masks the lane widths that need the fewest conversions.
+///
+/// `widths` gave each the width of its first source. A mask of 64-bit compares combined with one
+/// of 32-bit compares for a masked store of 32-bit lanes would so be widened, combined and
+/// narrowed again, where the narrowed first mask, which a masked load reads anyway, combines with
+/// the second as it is. Conversions are counted as `mask` makes them, one for each mask and width
+/// ([`conversions`]). First the masks that mask operations join take one width together, then
+/// single masks change theirs, each time only where that leaves strictly fewer conversions, and
+/// to the narrowest such width.
+///
+/// Masks that no compare or truncation feeds keep the default width: no mask arrives in lanes of
+/// its own there.
+fn settle_widths<X>(cx: &RewriteContext<'_, X>, state: &mut State, group: &[ValueId]) {
+    let context = &*cx.context;
+    let members: HashSet<ValueId> = group.iter().copied().collect();
+    let made: Vec<ValueId> = group
+        .iter()
+        .copied()
+        .filter(|&value| match context.value(value).owner {
+            ValueProducer::Block(_) => true,
+            ValueProducer::Operation(owner) => !matches!(
+                name_of(cx, owner),
+                Some(GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Trunc)
+            ),
+        })
+        .collect();
+    if made.is_empty() {
+        return;
+    }
+    let mut sources: Vec<(ValueId, Vec<ValueId>)> = Vec::new();
+    for &value in &made {
+        let mut passed: Vec<ValueId> = Vec::new();
+        for source in mask_sources(cx, value) {
+            if members.contains(&source) && !passed.contains(&source) {
+                passed.push(source);
+            }
+        }
+        sources.push((value, passed));
+    }
+    // The widths at which readers that make no mask take each mask.
+    let mut taken: Vec<(ValueId, Vec<u32>)> = Vec::new();
+    for &value in group {
+        let mut widths: Vec<u32> = Vec::new();
+        for &use_ in context.value(value).uses() {
+            let OperandOwner::Operation(user) = context.operand(use_).owner else {
+                continue;
+            };
+            if context
+                .operation(user)
+                .results()
+                .iter()
+                .any(|r| members.contains(r))
+            {
+                continue;
+            }
+            if let Some(width) = read_width(cx, user)
+                && !widths.contains(&width)
+            {
+                widths.push(width);
+            }
+        }
+        taken.push((value, widths));
+    }
+    let mut candidates: Vec<u32> = group.iter().map(|v| state.width[v]).collect();
+    candidates.extend(taken.iter().flat_map(|(_, w)| w.iter().copied()));
+    candidates.sort_unstable();
+    candidates.dedup();
+    if candidates.len() < 2 {
+        return;
+    }
+    let mut best = conversions(&state.width, &sources, &taken);
+    // The made masks that are sources of one another go together.
+    let mut cluster_of: HashMap<ValueId, usize> = HashMap::new();
+    let mut clusters: Vec<Vec<ValueId>> = Vec::new();
+    for &value in &made {
+        cluster_of.insert(value, clusters.len());
+        clusters.push(vec![value]);
+    }
+    for (value, passed) in &sources {
+        for source in passed {
+            let Some(&other) = cluster_of.get(source) else {
+                continue;
+            };
+            let mine = cluster_of[value];
+            if other != mine {
+                let moved = std::mem::take(&mut clusters[mine]);
+                for &member in &moved {
+                    cluster_of.insert(member, other);
+                }
+                clusters[other].extend(moved);
+            }
+        }
+    }
+    let source_of: HashMap<ValueId, &Vec<ValueId>> = sources.iter().map(|(v, p)| (*v, p)).collect();
+    // Those with a source of a width of its own: a compare or a truncation.
+    let settled: Vec<Vec<ValueId>> = clusters
+        .into_iter()
+        .filter(|cluster| {
+            cluster.iter().any(|value| {
+                source_of[value]
+                    .iter()
+                    .any(|source| !cluster_of.contains_key(source))
+            })
+        })
+        .collect();
+    for cluster in &settled {
+        let mut chosen: Vec<u32> = cluster.iter().map(|v| state.width[v]).collect();
+        for &width in &candidates {
+            for &value in cluster {
+                state.width.insert(value, width);
+            }
+            let count = conversions(&state.width, &sources, &taken);
+            if count < best {
+                best = count;
+                chosen = vec![width; cluster.len()];
+            }
+        }
+        for (&value, &width) in cluster.iter().zip(&chosen) {
+            state.width.insert(value, width);
+        }
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &value in settled.iter().flatten() {
+            let mut chosen = state.width[&value];
+            for &width in &candidates {
+                state.width.insert(value, width);
+                let count = conversions(&state.width, &sources, &taken);
+                if count < best {
+                    best = count;
+                    chosen = width;
+                    changed = true;
+                }
+            }
+            state.width.insert(value, chosen);
+        }
+    }
+}
+
+/// How many conversions of masks to other lane widths `width` needs: of the sources of each mask
+/// made from masks to its width, and of each mask to the widths its readers take it at. Readers
+/// share the conversion of a mask to a width.
+fn conversions(
+    width: &HashMap<ValueId, u32>,
+    sources: &[(ValueId, Vec<ValueId>)],
+    taken: &[(ValueId, Vec<u32>)],
+) -> usize {
+    let mut converted: HashSet<(ValueId, u32)> = HashSet::new();
+    for (value, widths) in taken {
+        let own = width[value];
+        for &w in widths {
+            if w != own {
+                converted.insert((*value, w));
+            }
+        }
+    }
+    for (value, passed) in sources {
+        let own = width[value];
+        for source in passed {
+            if width[source] != own {
+                converted.insert((*source, own));
+            }
+        }
+    }
+    converted.len()
 }
 
 fn emit<X>(
