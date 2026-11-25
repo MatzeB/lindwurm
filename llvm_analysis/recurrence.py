@@ -348,7 +348,7 @@ def _own_range(
     if bits is None or isinstance(value.type, PointerType):
         return None
     if isinstance(value, ConstantInt):
-        number = value.value if signed else value.value % (1 << bits)
+        number = wrap(value.value, bits) if signed else value.value % (1 << bits)
         return number, number
     if isinstance(value, Phi) and depth < 4 and value.operands:
         # Guards hold for values as they are where the loop is entered; an
@@ -413,7 +413,7 @@ def _apply_guard(guards: Guards, condition: ICmp, holds: bool) -> None:
         value = value.operands[0]
     modulus = 1 << bits
     signed = predicate in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE)
-    bound = rhs.value if signed else rhs.value % modulus
+    bound = wrap(rhs.value, bits) if signed else rhs.value % modulus
     low, high = _full_range(bits, signed)
     if predicate in (Predicate.ULT, Predicate.SLT):
         high = bound - 1
@@ -1667,7 +1667,12 @@ class Recurrences:
         if own_bits == bits:
             return self._describe(value, None)
         if isinstance(value, ConstantInt):
-            number = value.value if extension.signed else value.value % (1 << own_bits)
+            # The signed value of the width: `i1 true` is 1 in a ConstantInt.
+            number = (
+                wrap(value.value, own_bits)
+                if extension.signed
+                else value.value % (1 << own_bits)
+            )
             return self._constant(type, bits, number)
         if self.is_invariant_value(value):
             if isinstance(value, Phi):
@@ -1890,7 +1895,7 @@ class Recurrences:
                     return None
                 factor = 1 << rhs.value
             elif extension is None or extension.signed:
-                factor = rhs.value
+                factor = wrap(rhs.value, own_bits)
             else:
                 factor = rhs.value % (1 << own_bits)
             operand = self._describe(lhs, extension)
