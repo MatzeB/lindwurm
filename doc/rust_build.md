@@ -47,7 +47,7 @@ Printing MIR and parsing LLVM only serve development; they are not part of what 
 
 Run `cargo test --no-fail-fast`: without it cargo stops at the first failing test binary and the
 later ones do not run. `scripts/llvm2mir_compare.py` compares `cg_test` with the Python
-implementation, stage by stage or as assembly; `TODO.md` (Python reference pin) and
+implementation, stage by stage or as assembly; `AGENTS.md` (Checks after a pin move) and
 `doc/x86_passes.md` say how.
 
 ## Test layout and build times
