@@ -1610,7 +1610,21 @@ impl Selector<'_> {
                     .reg("src1", Input::Later(false_value))
                     .reg("src2", Input::Later(true_value))
             };
-            self.build(builder)?.result("dst")
+            let built = self.build(builder)?;
+            // What the select knew of its condition goes with the move, for the branch cmov
+            // conversion may make of it.
+            if let GenericProps::Select(hints) = matchers::generic(self.cx, operation).clone() {
+                let move_ = built.op;
+                let properties = self
+                    .cx
+                    .properties_mut::<crate::mir::OperationProperties>(move_)
+                    .expect("MIR properties");
+                properties.select_profiled = hints.profiled && hints.probabilities.is_some();
+                properties.select_probabilities = hints
+                    .probabilities
+                    .map(|p| p.iter().map(|&x| x as u32).collect());
+            }
+            built.result("dst")
         };
         if floating {
             let to_fp = if bits == 32 {

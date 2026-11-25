@@ -41,8 +41,22 @@ impl Parser<'_> {
             properties.machine[position] = self.property_value(field.kind)?;
         }
         if self.eat(',') {
-            properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
-            properties.profiled_probabilities = self.machine_profiled()?;
+            if crate::x86::operands::has_select_hints(opcode) {
+                // A conditional move's select hints.
+                if !self.eat_word("probabilities") {
+                    return Err(self.error("expected 'probabilities=(...)' after the properties"));
+                }
+                self.expect('=')?;
+                let probabilities = self.probability_tuple()?;
+                if probabilities.len() != 2 {
+                    return Err(self.error("a conditional move's probabilities are two"));
+                }
+                properties.select_probabilities = Some(probabilities);
+                properties.select_profiled = self.machine_profiled()?;
+            } else {
+                properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
+                properties.profiled_probabilities = self.machine_profiled()?;
+            }
         }
         self.expect(']')?;
         Ok(properties)
@@ -69,6 +83,10 @@ impl Parser<'_> {
             return Err(self.error("expected 'probabilities=(...)' after the properties"));
         }
         self.expect('=')?;
+        self.probability_tuple()
+    }
+    /// The `(...)` of `probabilities=(...)`.
+    fn probability_tuple(&mut self) -> Result<Vec<u32>> {
         let DataValue::Tuple(values) = self.data(0)? else {
             return Err(self.error("probabilities require a tuple"));
         };

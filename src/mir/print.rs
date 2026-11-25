@@ -224,7 +224,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             // A trap with nothing folded prints no entry.
             // A jump table is written with its number in block order, not its key.
             let region = op.block.map(|block| context.block(block).parent);
-            return p
+            let mut attrs: Vec<String> = p
                 .machine
                 .iter()
                 .filter(|v| !matches!(v, crate::x86::operands::PropValue::TrapSlots(slots) if slots.is_empty()))
@@ -233,6 +233,21 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                     None => format_machine_value(value),
                 })
                 .collect();
+            // A conditional move's select hints, in the spelling of successor probabilities.
+            if let Some(probabilities) = &p.select_probabilities {
+                attrs.push(format!(
+                    "probabilities=({})",
+                    probabilities
+                        .iter()
+                        .map(|p| format!("0x{p:08x}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                if p.select_profiled {
+                    attrs.push("profiled=true".into());
+                }
+            }
+            return attrs;
         }
         // x86 preparation operations: no attributes, or keyed ones in key order.
         return match &p.generic {

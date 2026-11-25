@@ -103,6 +103,7 @@ fn split_select<X>(cx: &mut RewriteContext<'_, X>, root: OperationId) -> bool {
             .operands([second, true_value, false_value])
             .emit()
             .expect("a select");
+        split_select_hints(cx.context, select, inner, is_and);
         let operands = cx.context.operation(select).operands().to_vec();
         cx.context.set_operand(operands[0], Some(first));
         let inner_result = cx.result(inner);
@@ -115,6 +116,45 @@ fn split_select<X>(cx: &mut RewriteContext<'_, X>, root: OperationId) -> bool {
         changed = true;
     }
     changed
+}
+
+/// Give the selects of a split and/or their shares of what the original knew of its condition,
+/// as the branches of a split condition get theirs: `outer` selects on the first part, `inner` on
+/// the second.
+fn split_select_hints(context: &mut Context, outer: OperationId, inner: OperationId, is_and: bool) {
+    let GenericProps::Select(original) = matchers::generic(context, outer).clone() else {
+        return;
+    };
+    let mut first = original.clone();
+    let GenericProps::Select(mut second) = matchers::generic(context, inner).clone() else {
+        return;
+    };
+    second.flags = original.flags;
+    second.unpredictable = original.unpredictable;
+    match original.probabilities.as_deref() {
+        Some(probabilities) if probabilities.len() == 2 => {
+            let probabilities: Vec<u32> = probabilities.iter().map(|&p| p as u32).collect();
+            let part = |position| {
+                part_probabilities(&probabilities, is_and, position, 2)
+                    .into_iter()
+                    .map(i64::from)
+                    .collect()
+            };
+            first.probabilities = Some(part(0));
+            second.probabilities = Some(part(1));
+            second.profiled = original.profiled;
+        }
+        _ => {
+            first.probabilities = None;
+            first.profiled = false;
+        }
+    }
+    for (operation, record) in [(outer, first), (inner, second)] {
+        context
+            .properties_mut::<OperationProperties>(operation)
+            .expect("MIR properties")
+            .generic = GenericProps::Select(record);
+    }
 }
 
 pub fn split_select_conditions<X: 'static>() -> RewriteRule<X> {

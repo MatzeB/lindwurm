@@ -703,8 +703,13 @@ def check_instructions_against_python(data, py, supported, unsupported) -> None:
         fields = instruction_properties(instance)
         mine = [PYTHON_ADDRESS_TYPES[f[1]] if isinstance(f, tuple) else PYTHON_PROPERTY_TYPES[f]
                 for f, _ in fields]
-        assert mine == [p.python_type for p in theirs.properties], (name, mine, theirs.properties)
-        assert [n for _, n in fields] == [p.name for p in theirs.properties], name
+        # A conditional move's select hints are no fields here: Rust keeps them in
+        # OperationProperties (select_probabilities, select_profiled).
+        properties = [
+            p for p in theirs.properties if '"hint": True' not in (p.field_spec or "")
+        ]
+        assert mine == [p.python_type for p in properties], (name, mine, theirs.properties)
+        assert [n for _, n in fields] == [p.name for p in properties], name
     for name, reason in unsupported:
         theirs = py.process_operands(data, data[name])
         if "control-flow" not in reason:

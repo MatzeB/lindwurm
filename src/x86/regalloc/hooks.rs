@@ -208,6 +208,13 @@ impl CommutationInfo {
                 };
                 let negated = CondCode(cond.0 ^ CondCode::NEGATED);
                 set_property(cx, operation, opcode, "cond", PropValue::Cond(negated));
+                // The probabilities follow the sources.
+                if let Some(probabilities) = cx
+                    .properties_mut::<crate::mir::OperationProperties>(operation)
+                    .and_then(|p| p.select_probabilities.as_mut())
+                {
+                    probabilities.reverse();
+                }
             }
             CommuteKind::Cmp => {
                 let flags = eflags_result(cx, operation);

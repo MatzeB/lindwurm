@@ -101,7 +101,7 @@ impl Selector<'_> {
         let properties = crate::mir::OperationProperties {
             successor_probabilities: probabilities,
             profiled_probabilities: profiled,
-            ..Default::default()
+            ..crate::mir::OperationProperties::new(crate::mir::generic::Plain)
         };
         crate::mir::new_mi_operation(self.cx, block, GenericOp::LoopInfinite, properties);
         Ok(Selected::Nothing)

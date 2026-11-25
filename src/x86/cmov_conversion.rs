@@ -677,6 +677,33 @@ fn sink_into_side(cx: &mut Context, block: BlockId, side: BlockId) {
     }
 }
 
+/// The probabilities of the branch on the group's condition, taken first, from the select hints
+/// of its CMOVs: the first member with the select's own weights, else the first with an estimate;
+/// whether they are weights; none where no member has either.
+fn group_probabilities(cx: &Context, group: &Group) -> Option<(Vec<u32>, bool)> {
+    let first = condition(cx, group.cmovs[0]);
+    let mut found = None;
+    for &cmov in &group.cmovs {
+        let Some(properties) = cx.operation(cmov).properties::<OperationProperties>() else {
+            continue;
+        };
+        let Some(probabilities) = &properties.select_probabilities else {
+            continue;
+        };
+        let mut probabilities = probabilities.clone();
+        if condition(cx, cmov) != first {
+            probabilities.reverse();
+        }
+        if properties.select_profiled {
+            return Some((probabilities, true));
+        }
+        if found.is_none() {
+            found = Some((probabilities, false));
+        }
+    }
+    found
+}
+
 fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions) {
     let block = group.block;
     let cmovs = &group.cmovs;
@@ -760,6 +787,7 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     MachineBuilder::new(JCC_1, block)
         .cond("cond", condition_code)
         .reg("eflags", Input::Now(group.flags))
+        .source_probabilities(group_probabilities(cx, group))
         .build(cx)
         .expect("a branch");
     cx.add_successor(block, true_block, &[]);

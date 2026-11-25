@@ -366,6 +366,13 @@ pub fn default_properties(layout: &[PropField]) -> Vec<PropValue> {
         .collect()
 }
 
+/// Whether `opcode` keeps the select hints of the select it comes from (Python's
+/// `SELECT_HINTS`): the register forms of CMOV.
+pub fn has_select_hints(opcode: super::instructions::Opcode) -> bool {
+    use super::instructions::{CMOV16rr, CMOV32rr, CMOV64rr};
+    [CMOV16rr, CMOV32rr, CMOV64rr].contains(&opcode)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

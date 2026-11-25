@@ -321,12 +321,14 @@ fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
     let op = cx.operation(operation);
     let operands: Vec<Option<ValueId>> =
         op.operands().iter().map(|&o| cx.operand(o).value).collect();
-    Some(format!(
-        "{:?}|{:?}|{:?}",
-        op.name,
-        operands,
-        op.properties::<OperationProperties>()
-    ))
+    // A conditional move's select hints take no part in equality.
+    let properties = op.properties::<OperationProperties>().map(|p| {
+        let mut p = p.clone();
+        p.select_probabilities = None;
+        p.select_profiled = false;
+        p
+    });
+    Some(format!("{:?}|{:?}|{:?}", op.name, operands, properties))
 }
 
 fn subtraction_of(opcode: Opcode) -> Option<Opcode> {
