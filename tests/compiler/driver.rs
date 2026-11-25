@@ -426,11 +426,10 @@ fn a_loop_with_too_many_counter_uses_is_left_alone() {
 }
 
 #[test]
-fn an_irreducible_cycle_is_a_loop_to_strength_reduction() {
-    // `head` and `middle` form a cycle entered at both: no natural loop, but a loop of
-    // Python's `function_loops` (at the pinned revision), with `head` its header, the first
-    // of the two a walk from the entry reaches. The GEPs are lowered and the header gets a
-    // preheader.
+fn an_irreducible_cycle_is_no_loop_to_strength_reduction() {
+    // `head` and `middle` form a cycle entered at both: no natural loop, and so none of
+    // Python's `function_loops` either (since 01dcd4fb). Strength reduction leaves the
+    // function alone: no preheader, and its GEPs are not lowered.
     let llvm = "define i32 @resume(ptr %p, i32 %state, i64 %n) {\n\
 entry:\n\
   %c = icmp eq i32 %state, 0\n\
@@ -451,10 +450,10 @@ exit:\n\
   ret i32 %v\n\
 }\n";
     let ir = strength_reduced(llvm);
-    assert!(ir.contains("label %head.preheader, label %middle"), "{ir}");
-    assert!(ir.contains("%gep.prep.0 = mul nsw i64 %i, 4"), "{ir}");
+    assert!(!ir.contains("preheader"), "{ir}");
+    assert!(!ir.contains("gep.prep"), "{ir}");
     assert!(
-        ir.contains("%i = phi i64 [ %i.next, %middle ], [ 0, %head.preheader ]"),
+        ir.contains("%i = phi i64 [ 0, %entry ], [ %i.next, %middle ]"),
         "{ir}"
     );
 }

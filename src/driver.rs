@@ -410,7 +410,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                             .is_ok_and(|i| i.opcode == crate::llvm_ir::Opcode::IndirectBr)
                     })
             });
-            // Python asks `function_loops`, to which an irreducible cycle is a loop too.
+            // Python asks `function_loops`: its natural loops, as LLVM's LoopInfo.
             let loop_free = {
                 let _loops = crate::llvm_ir::CycleLoops::enable();
                 llvm.loop_info(function).ctx()?.loops().is_empty()

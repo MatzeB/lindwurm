@@ -239,7 +239,7 @@ pub fn strength_reduce(
     let _scope = crate::llvm_transform::FunctionScope::new(function);
     module.function(function)?;
     crate::llvm_transform::verify_between_passes(module)?;
-    // The loops of Python's `function_loops`: an irreducible cycle is one too.
+    // The loops of Python's `function_loops`, in its order.
     let _loops = crate::llvm_ir::CycleLoops::enable();
     let headers = innermost_headers(module, function)?;
     if headers.is_empty() {

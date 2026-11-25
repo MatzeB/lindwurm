@@ -173,13 +173,9 @@ thread_local! {
     static CYCLE_LOOPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// While this guard lives, [`Module::loop_info`] finds loops as Python's `function_loops`
-/// does (`graph.loops.compute_loopinfo`): every cyclic strongly connected component is a loop,
-/// its header the first of its blocks a depth-first walk from the entry reaches, and removing
-/// the header gives the loops in it. On a reducible graph these are the natural loops; an
-/// irreducible cycle is a loop too, whose header need not dominate its blocks. Strength
-/// reduction works on these, as Python's does at the pinned revision; everything else keeps
-/// the natural loops.
+/// While this guard lives, [`Module::loop_info`] lists the natural loops in the order of Python's
+/// `function_loops`: by the blocks that first reach them, a block's innermost loop before the
+/// loops around it. Strength reduction works on them in that order.
 pub struct CycleLoops(bool);
 impl CycleLoops {
     pub fn enable() -> Self {
@@ -218,22 +214,35 @@ impl Module {
                 dominance,
             });
         }
-        let mut loops = Vec::new();
         let positions: HashMap<_, _> = cfg
             .blocks()
             .iter()
             .enumerate()
             .map(|(i, &b)| (b, i))
             .collect();
-        if cycles {
-            let data = Arc::new(self.cycle_loop_data(&cfg, &positions)?);
-            let _ = cell.set(Arc::clone(&data));
-            return Ok(LoopInfo {
-                cfg,
-                dominance,
-                data,
-            });
-        }
+        let natural = self.natural_loop_data(&cfg, &positions, &dominance)?;
+        let data = Arc::new(if cycles {
+            python_order(cfg.blocks(), natural)
+        } else {
+            natural
+        });
+        let _ = cell.set(Arc::clone(&data));
+        Ok(LoopInfo {
+            cfg,
+            dominance,
+            data,
+        })
+    }
+
+    /// The natural loops: reachable edges whose destinations dominate their sources seed them,
+    /// and reverse traversal unions their bodies. By header in layout order.
+    fn natural_loop_data(
+        &self,
+        cfg: &ControlFlowGraph<'_>,
+        positions: &HashMap<BlockId, usize>,
+        dominance: &DominanceInfo<'_>,
+    ) -> Result<LoopData, IrError> {
+        let mut loops = Vec::new();
         if let Some(tree) = dominance.dominator_tree() {
             let mut backedges: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
             for &source in cfg.blocks() {
@@ -262,7 +271,7 @@ impl Module {
                         }
                     }
                 }
-                loops.push(self.loop_of(&cfg, &positions, header, members, tails)?);
+                loops.push(self.loop_of(cfg, positions, header, members, tails)?);
             }
         }
         let headers: HashMap<_, _> = loops
@@ -283,16 +292,10 @@ impl Module {
                 }
             }
         }
-        let data = Arc::new(LoopData {
+        Ok(LoopData {
             loops,
             headers,
             innermost,
-        });
-        let _ = cell.set(Arc::clone(&data));
-        Ok(LoopInfo {
-            cfg,
-            dominance,
-            data,
         })
     }
 
@@ -357,68 +360,42 @@ impl Module {
             dedicated_exits,
         })
     }
+}
 
-    /// The loops of Python's `function_loops`, in its order: by the blocks that first reach
-    /// them, a block's innermost loop before the loops around it.
-    fn cycle_loop_data(
-        &self,
-        cfg: &ControlFlowGraph<'_>,
-        positions: &HashMap<BlockId, usize>,
-    ) -> Result<LoopData, IrError> {
-        let mut loops: Vec<Loop> = Vec::new();
-        let mut headers = HashMap::new();
-        let mut innermost = HashMap::new();
-        let Some(entry) = cfg.entry() else {
-            return Ok(LoopData {
-                loops,
-                headers,
-                innermost,
-            });
-        };
-        let info = crate::graph::loops::compute_loopinfo(
-            entry,
-            |block| cfg.predecessors(block).unwrap().to_vec(),
-            |block| cfg.successors(block).unwrap().to_vec(),
-        );
-        let mut seen = HashSet::new();
-        for &block in cfg.blocks() {
-            let Some(&first) = info.node_to_loop.get(&block) else {
-                continue;
-            };
-            if info.loops[first.0].depth > 0 {
-                innermost.insert(block, info.header(first));
+/// The natural loops in the order of Python's `function_loops`: by the blocks that first reach
+/// them, a block's innermost loop before the loops around it not listed yet.
+fn python_order(blocks: &[BlockId], natural: LoopData) -> LoopData {
+    let mut order = Vec::new();
+    let mut seen = HashSet::new();
+    for block in blocks {
+        let mut current = natural.innermost.get(block).copied();
+        while let Some(header) = current {
+            if !seen.insert(header) {
+                break;
             }
-            let mut current = Some(first);
-            while let Some(id) = current {
-                let data = &info.loops[id.0];
-                if data.depth == 0 {
-                    break;
-                }
-                if seen.insert(id) {
-                    let header = info.header(id);
-                    let members: HashSet<BlockId> = info.nodes_in(id).into_iter().collect();
-                    let tails: Vec<BlockId> = cfg
-                        .predecessors(header)?
-                        .iter()
-                        .copied()
-                        .filter(|pred| members.contains(pred))
-                        .collect();
-                    let mut loop_ = self.loop_of(cfg, positions, header, members, tails)?;
-                    loop_.depth = data.depth;
-                    loop_.parent = data
-                        .parent
-                        .filter(|parent| info.loops[parent.0].depth > 0)
-                        .map(|parent| info.header(parent));
-                    headers.insert(header, loops.len());
-                    loops.push(loop_);
-                }
-                current = data.parent;
-            }
+            order.push(header);
+            current = natural.loops[natural.headers[&header]].parent;
         }
-        Ok(LoopData {
-            loops,
-            headers,
-            innermost,
-        })
+    }
+    let LoopData {
+        loops, innermost, ..
+    } = natural;
+    let mut by_header: HashMap<BlockId, Loop> = loops
+        .into_iter()
+        .map(|loop_| (loop_.header, loop_))
+        .collect();
+    let loops: Vec<Loop> = order
+        .iter()
+        .map(|header| by_header.remove(header).expect("a loop"))
+        .collect();
+    let headers = loops
+        .iter()
+        .enumerate()
+        .map(|(index, loop_)| (loop_.header, index))
+        .collect();
+    LoopData {
+        loops,
+        headers,
+        innermost,
     }
 }
