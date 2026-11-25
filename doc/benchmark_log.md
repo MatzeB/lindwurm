@@ -46,6 +46,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-25 03:03 UTC — `i1 true` as all ones; complements expanded as `xor` (ca137035 on cea8ecf2)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `cea8ecf2`
+against `ca137035`, where the recurrence analysis takes `xor i1 %x, true` as
+the complement it describes, and strength reduction expands a complement
+-1 - x as `xor x, -1` instead of `sub -1, x` at every width
+(doc/strength_reduction.md, doc/llvm_constants.md).
+
+Where it applies: compiling all 14,939 `.ll` modules of the shared bench
+state up to strength reduction with the new code, 238 modules (130 through
+an `i1` complement, the rest through the new expansion alone) take one of
+the two new paths; no other module can change. Compiling those modules'
+affected functions with both commits, 111 change code, 127 do not; their
+static instructions fall by 884 (57 modules shorter, 11 longer), `mov $-1`
+giving way to `not`. CPython's `_PyLong_FromByteArray` (PGO+ThinLTO), the
+reported case, now matches LLVM's strength reduction choice in 4 of 5 loops
+instead of 2 (`scripts/lsr_compare.py`), with identical assembly.
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| llvm-test-suite (13, plain) | 287,757,421,261 | 287,752,888,513 | -0.0016% |
+| llvm-test-suite (16, PGO+ThinLTO) | 351,167,030,902 | 351,164,173,453 | -0.0008% |
+| SPEC 445.gobmk (20) | 1,910,471,674,326 | 1,910,199,921,482 | -0.0142% |
+| SPEC 403.gcc (11) | 807,205,775,080 | 807,205,775,157 | +0.0000% |
+| lz4/snappy (6) | 50,316,689,172 | 50,316,689,177 | +0.0000% |
+| folly conv (4) | 24,953,257,790 | 24,953,257,785 | -0.0000% |
+| CPython (26) | 181,801,905,815 | 181,802,171,309 | +0.0001% |
+
+gobmk's gain is `order_moves` (-0.25% of it, every workload); in
+llvm-test-suite oourafft `cftmdl` -4,500,045, lua `newkey` -852,536 and,
+with PGO+ThinLTO, `str_sub` -2,787,165, against Ptrdist bc `bc_multiply`
++822,360, whose outer loop needs one more subtraction of a reloaded value
+after the `not`. CPython moves by under 0.01% per workload, most in
+`_PyEval_EvalFrameDefault`. No count moved enough for timing.
+
 ## 2026-11-24 07:56 UTC — strength reduction on natural loops only (01dcd4fb on c0fe8af9)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `c0fe8af9`
