@@ -564,6 +564,7 @@ fn shift_by_constant<X>(
     name: GenericOp,
     words: &[ValueId],
     count: u64,
+    demanded: u32,
 ) -> R<Vec<ValueId>> {
     let (whole, bits) = ((count / 64) as usize, (count % 64) as i64);
     let zero = small(cx, operation, 0);
@@ -600,6 +601,11 @@ fn shift_by_constant<X>(
             };
             let amount = small(cx, operation, bits);
             word = e(cx, operation, near, &[word, amount])?;
+            if name != GenericOp::Shl && i64::from(demanded) <= 64 * index + 64 - bits {
+                // The neighbor's bits come in above what is read.
+                result.push(word);
+                continue;
+            }
             let rest = small(cx, operation, 64 - bits);
             let carried = e(cx, operation, far, &[neighbor, rest])?;
             word = e(cx, operation, GenericOp::Or, &[word, carried])?;
@@ -625,7 +631,12 @@ fn shift<X>(
         let count = modulo(&constant, &BigInt::from(64 * words.len()))
             .to_u64()
             .unwrap();
-        let shifted = shift_by_constant(cx, operation, name, &words, count)?;
+        let demanded = super::demanded_bits::demanded_low_bits(
+            cx.context,
+            cx.result(operation),
+            super::demanded_bits::DEMAND_DEPTH,
+        );
+        let shifted = shift_by_constant(cx, operation, name, &words, count, demanded)?;
         return join(cx, operation, shifted);
     }
     // Counts outside the type's width make poison, so may do anything.

@@ -747,6 +747,35 @@ impl Selector<'_> {
         None
     }
 
+    /// `(x, n)` where the i1 `condition` is a `trunc (x >> n)` of a 32- or 64-bit x that nothing
+    /// else reads, n a constant below the width: the shift and the test of its low bit are one
+    /// `bt` (Python `_private_shifted_bit`). The pair may stand in a block before the branch, as
+    /// the lane tests of a packed mask do, and be selected already: nothing reads that shift
+    /// then, and placement removes it.
+    fn private_shifted_bit(&self, condition: ValueId) -> Option<(ValueId, u32, u32)> {
+        if !matchers::matches(self.cx, condition, &[GenericOp::Trunc])
+            || matchers::data_uses(self.cx, condition).len() != 1
+        {
+            return None;
+        }
+        let shifted = matchers::input_value(self.cx, condition, 0);
+        if !matchers::matches(self.cx, shifted, &[GenericOp::Lshr])
+            || matchers::data_uses(self.cx, shifted).len() != 1
+        {
+            return None;
+        }
+        let source = matchers::input_value(self.cx, shifted, 0);
+        let count = matchers::input_value(self.cx, shifted, 1);
+        let bit = self.immediate_simple(count)?;
+        let LlvmType::Integer(bits) = matchers::value_type(self.cx, source) else {
+            return None;
+        };
+        if !(bits == 32 || bits == 64) || !(0 < bit && bit < i128::from(bits)) {
+            return None;
+        }
+        Some((source, bit as u32, bits))
+    }
+
     /// Equality flags for a word compared with an extracted bit: BT; SBB $0 (Python
     /// `_isel_bit_equality`).
     ///
@@ -1313,7 +1342,9 @@ impl Selector<'_> {
             && self.cx.value(value).uses().len() == 1
         {
             let inner = matchers::input_value(self.cx, value, 0);
-            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp]) {
+            if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp])
+                || self.private_shifted_bit(inner).is_some()
+            {
                 value = inner;
             }
         }
@@ -1337,6 +1368,13 @@ impl Selector<'_> {
             return Err("Expected a scalar i1 condition".into());
         }
         if !self.zero_or_one(value, 0) {
+            if let Some((source, bit, bits)) = self.private_shifted_bit(value) {
+                // `trunc i1 (x >> n)` is bit n of x, which `bt` leaves in CF.
+                return Ok((
+                    CondCode::BELOW,
+                    self.bit_test(block, source, BitIndex::Constant(bit), bits)?,
+                ));
+            }
             // Only bit 0 holds the boolean.
             let operands = FlagOperands {
                 form: "ri",
