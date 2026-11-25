@@ -12,13 +12,13 @@ use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
 use crate::graph::loops::{LoopId, Member};
-use crate::ir::{BlockId, EdgeId, OperandOwner, ValueId};
+use crate::ir::{BlockId, EdgeId, OperandOwner, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
-use crate::x86::access::{block_of, owner_block, value_block, value_of_operand};
+use crate::x86::access::{block_of, owner_block, owner_of, value_block, value_of_operand};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Where every live value is when `block` starts.
 ///
@@ -286,7 +286,12 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         let banks: Vec<usize> = (0..env.ctx.pressure_banks.len())
             .filter(|&b| env.ctx.pressure_banks[b].domain(Some(&env.cx.value(argument).ty)) != 0)
             .collect();
-        if loop_entry && !budgets.fits(&banks, next_uses, argument) {
+        if loop_entry
+            && !(budgets.fits(&banks, next_uses, argument)
+                && (budgets.header_fits(&banks)
+                    || owner_block(env.cx, argument) != Some(block)
+                    || read_in_block(env.cx, block, argument)))
+        {
             // A dormant resident's register leaves the loop's pressure as it is: trade it where
             // turning that value out costs less.
             let exchanged = exchange_dormant_live_in(
@@ -430,6 +435,11 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         assigned_units.insert(&register.units());
         if loop_entry {
             budgets.consume(&banks);
+            if owner_block(env.cx, argument) == Some(block)
+                && !read_in_block(env.cx, block, argument)
+            {
+                budgets.consume_header(&banks);
+            }
         }
     }
     state
@@ -854,6 +864,10 @@ fn loop_entry_locations(
 #[derive(Default)]
 pub struct LoopEntryBudget {
     remaining: Vec<i64>,
+    /// The registers the header block leaves for the arguments it does not read, at the point
+    /// where its temporaries and the entering values it reads need the most (experiment
+    /// entry-header-budget). None where there is no count.
+    header: Vec<Option<i64>>,
 }
 
 impl LoopEntryBudget {
@@ -862,11 +876,33 @@ impl LoopEntryBudget {
             || banks.iter().all(|&b| self.remaining[b] > 0)
     }
 
+    fn header_fits(&self, banks: &[usize]) -> bool {
+        banks
+            .iter()
+            .all(|&b| self.header.get(b).copied().flatten().unwrap_or(1) > 0)
+    }
+
     fn consume(&mut self, banks: &[usize]) {
         for &b in banks {
             self.remaining[b] -= 1;
         }
     }
+
+    fn consume_header(&mut self, banks: &[usize]) {
+        for &b in banks {
+            if let Some(Some(left)) = self.header.get_mut(b) {
+                *left -= 1;
+            }
+        }
+    }
+}
+
+/// Whether an operation of `block` reads `value`.
+fn read_in_block(cx: &Context, block: BlockId, value: ValueId) -> bool {
+    cx.value(value).uses().iter().any(|&use_| {
+        matches!(cx.operand(use_).owner, OperandOwner::Operation(operation)
+            if cx.operation(operation).block == Some(block))
+    })
 }
 
 /// Reserve loop demand before admitting values only needed after the loop.
@@ -893,8 +929,81 @@ fn loop_entry_budgets(
         budgets
             .remaining
             .push((bank.registers.len() as i64 - internal).max(0));
+        let demand = if experiment(ctx, "entry-header-budget") {
+            header_demand(cx, ctx, block, index, entries)
+        } else {
+            None
+        };
+        budgets
+            .header
+            .push(demand.map(|demand| bank.registers.len() as i64 - demand));
     }
     budgets
+}
+
+/// The most registers of bank `bank` that `block` needs at once for the values it defines and the
+/// entering values it reads, or None if the block clobbers registers.
+///
+/// An entering value counts from the block's start to its last read there, or to the end if it
+/// lives on. A value the block defines counts while it is live, unless it has a recipe: that one
+/// yields its register at no cost and is recreated where it is read, as the constants hoisted in
+/// front of an inner loop are. Across a call the question is which registers survive, not how
+/// many are left, and other rules answer it.
+fn header_demand(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    bank: usize,
+    entries: &[ValueId],
+) -> Option<i64> {
+    let bank = &ctx.pressure_banks[bank];
+    let counted: HashSet<ValueId> = entries
+        .iter()
+        .copied()
+        .filter(|&value| {
+            bank.domain(Some(&cx.value(value).ty)) != 0
+                && read_in_block(cx, block, value)
+                && !is_rematerializable(cx, origin(ctx, value))
+        })
+        .collect();
+    let counts = |value: ValueId| {
+        counted.contains(&value)
+            || (owner_of(cx, value).is_some_and(|owner| cx.operation(owner).block == Some(block))
+                && bank.domain(Some(&cx.value(value).ty)) != 0
+                && !is_rematerializable(cx, value))
+    };
+    let mut live: HashSet<ValueId> = ctx.liveness[&block]
+        .live_out
+        .iter()
+        .filter(|&value| counts(value))
+        .collect();
+    for &edge in cx.block(block).outgoing() {
+        for &operand in cx.edge(edge).operands() {
+            if let Some(value) = cx.operand(operand).value
+                && counts(value)
+            {
+                live.insert(value);
+            }
+        }
+    }
+    let mut peak = live.len();
+    for &operation in cx.block(block).operations().iter().rev() {
+        if cx.has_trait(operation, &Trait::Clobbers) {
+            return None;
+        }
+        peak = peak.max(live.len());
+        for result in cx.operation(operation).results() {
+            live.remove(result);
+        }
+        for &operand in cx.operation(operation).operands() {
+            if let Some(value) = cx.operand(operand).value
+                && counts(value)
+            {
+                live.insert(value);
+            }
+        }
+    }
+    Some(peak.max(live.len()) as i64)
 }
 
 /// The registers each loop-used value wants on most rounds: those of its fixed-register uses, and
