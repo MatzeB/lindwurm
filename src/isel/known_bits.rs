@@ -4,9 +4,10 @@
 //! [`known_bits`] returns which bits of an integer, or of every lane of an integer vector, are
 //! known zero and known one. It understands constants, the bitwise operations, extensions,
 //! truncation, shifts, `add`, `sub`, selects and PHIs; anything else is unknown.
-//! [`num_sign_bits`] counts the top bits known to equal the sign bit. Like LLVM both stop at
-//! depth 6. Integers of any width are understood, as in Python (vector constants with lanes wider
-//! than 128 bits read as unknown).
+//! [`num_sign_bits`] counts the top bits known to equal the sign bit, and follows the lanes of a
+//! `shufflevector` to its inputs as well. Like LLVM both stop at depth 6. Integers of any width
+//! are understood, as in Python (vector constants with lanes wider than 128 bits read as
+//! unknown).
 use super::rewrite::matchers::{self, IntLane};
 use crate::ir::{ValueId, ValueProducer};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
@@ -419,6 +420,42 @@ pub fn num_sign_bits(
     first.max(from_known).max(1)
 }
 
+/// A lane of a shuffle is a lane of one of its inputs: the fewer sign bits of the inputs its mask
+/// reads. A lane the mask leaves poison takes part in nothing.
+fn shuffle_sign_bits(
+    context: &Context,
+    function: Option<&crate::mir::MIFunction>,
+    value: ValueId,
+    bits: u32,
+    depth: usize,
+) -> u32 {
+    let ValueProducer::Operation(operation) = context.value(value).owner else {
+        return 1;
+    };
+    let operand =
+        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        ..
+    } = matchers::value_type(context, operand(0))
+    else {
+        return 1;
+    };
+    let Some(mask) = matchers::vector_mask(context, value) else {
+        return 1;
+    };
+    let lanes = count as usize;
+    let mut result = bits;
+    if mask.iter().any(|index| index.is_some_and(|i| i < lanes)) {
+        result = result.min(num_sign_bits(context, function, operand(0), depth + 1));
+    }
+    if mask.iter().any(|index| index.is_some_and(|i| i >= lanes)) {
+        result = result.min(num_sign_bits(context, function, operand(1), depth + 1));
+    }
+    result
+}
+
 fn operation_sign_bits(
     context: &Context,
     function: Option<&crate::mir::MIFunction>,
@@ -443,6 +480,9 @@ fn operation_sign_bits(
     let Some(name) = GenericOp::from_id(context.opcode(operation)) else {
         return 1;
     };
+    if name == GenericOp::ShuffleVector {
+        return shuffle_sign_bits(context, function, value, bits, depth);
+    }
     if !UNDERSTOOD.contains(&name) {
         return 1;
     }
