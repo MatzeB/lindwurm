@@ -1,0 +1,224 @@
+// RUN: --run-pass=x86.isel.call_rewrites.x86_rewrite_memory_calls
+// Masked accesses under a mask of all zeros or an undefined one, from
+// masked_zero_mask.ll: a load or gather is its pass-through and a store or
+// scatter goes away, with no access and no lane test, also where AVX2 would
+// keep the call.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @load_zero(ptr, <4 x i32>)
+declare <4 x i32> @load_false_splat(ptr, <4 x i32>)
+declare void @store_zero(ptr, <4 x i32>)
+declare <4 x i32> @gather_zero(<4 x ptr>, <4 x i32>)
+declare void @scatter_zero(<4 x i32>, <4 x ptr>)
+declare <4 x i32> @load_poison(ptr, <4 x i32>)
+declare void @store_undef(ptr, <4 x i32>)
+declare <8 x i32> @load_zero_avx2(ptr, <8 x i32>) #0
+declare void @store_zero_avx2(ptr, <8 x i32>) #0
+declare <8 x i32> @gather_zero_avx2(<8 x ptr>, <8 x i32>) #0
+declare void @store_poison_avx2(ptr, <8 x i32>) #0
+declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, <4 x i1>, <4 x i32>)
+declare void @llvm.masked.store.v4i32.p0(<4 x i32>, ptr, <4 x i1>)
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, <4 x i1>, <4 x i32>)
+declare void @llvm.masked.scatter.v4i32.v4p0(<4 x i32>, <4 x ptr>, <4 x i1>)
+declare <8 x i32> @llvm.masked.load.v8i32.p0(ptr, <8 x i1>, <8 x i32>)
+declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, <8 x i1>)
+declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, <8 x i1>, <8 x i32>)
+attributes #0 = { "target-features"="+avx,+avx2,+fast-gather" }
+}
+g = import generic
+func @load_zero {
+  ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %v:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.load.v4i32.p0", function_type=llvm<"<4 x i32> (ptr, <4 x i1>, <4 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// func @load_zero {
+//   ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<4 x i32>>):
+// }
+// ```
+func @load_false_splat {
+  ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 false, i1 false, i1 false, i1 false>"]
+    %v:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.load.v4i32.p0", function_type=llvm<"<4 x i32> (ptr, <4 x i1>, <4 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// func @load_false_splat {
+//   ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 false, i1 false, i1 false, i1 false>"]
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<4 x i32>>):
+// }
+// ```
+func @store_zero {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %2:state = g.builtin_call [callee_name="llvm.masked.store.v4i32.p0", function_type=llvm<"void (<4 x i32>, ptr, <4 x i1>)">] %v, %p, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @store_zero {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0
+//   ^exit(%2:state):
+// }
+// ```
+func @gather_zero {
+  ^entry(%0:state, %p:llvm<<4 x ptr>>, %passthru:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %v:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, <4 x i1>, <4 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// func @gather_zero {
+//   ^entry(%0:state, %p:llvm<<4 x ptr>>, %passthru:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<4 x i32>>):
+// }
+// ```
+func @scatter_zero {
+  ^entry(%0:state, %v:llvm<<4 x i32>>, %p:llvm<<4 x ptr>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %2:state = g.builtin_call [callee_name="llvm.masked.scatter.v4i32.v4p0", function_type=llvm<"void (<4 x i32>, <4 x ptr>, <4 x i1>)">] %v, %p, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @scatter_zero {
+//   ^entry(%0:state, %v:llvm<<4 x i32>>, %p:llvm<<4 x ptr>>):
+//     %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0
+//   ^exit(%2:state):
+// }
+// ```
+func @load_poison {
+  ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.poison
+    %v:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.load.v4i32.p0", function_type=llvm<"<4 x i32> (ptr, <4 x i1>, <4 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// func @load_poison {
+//   ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.poison
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<4 x i32>>):
+// }
+// ```
+func @store_undef {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i1>> = g.undef
+    %2:state = g.builtin_call [callee_name="llvm.masked.store.v4i32.p0", function_type=llvm<"void (<4 x i32>, ptr, <4 x i1>)">] %v, %p, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @store_undef {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i1>> = g.undef
+//     g.return
+//     > ^exit %0
+//   ^exit(%2:state):
+// }
+// ```
+func @load_zero_avx2 {
+  attributes "target-features"="+avx,+avx2,+fast-gather"
+  ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<8 x i32>>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %v:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.load.v8i32.p0", function_type=llvm<"<8 x i32> (ptr, <8 x i1>, <8 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// func @load_zero_avx2 {
+//   attributes "target-features"="+avx,+avx2,+fast-gather"
+//   ^entry(%0:state, %p:llvm<ptr>, %passthru:llvm<<8 x i32>>):
+//     %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<8 x i32>>):
+// }
+// ```
+func @store_zero_avx2 {
+  attributes "target-features"="+avx,+avx2,+fast-gather"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<8 x i32>>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false>"]
+    %2:state = g.builtin_call [callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, <8 x i1>)">] %v, %p, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @store_zero_avx2 {
+//   attributes "target-features"="+avx,+avx2,+fast-gather"
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<8 x i32>>):
+//     %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false>"]
+//     g.return
+//     > ^exit %0
+//   ^exit(%2:state):
+// }
+// ```
+func @gather_zero_avx2 {
+  attributes "target-features"="+avx,+avx2,+fast-gather"
+  ^entry(%0:state, %p:llvm<<8 x ptr>>, %passthru:llvm<<8 x i32>>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %v:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.masked.gather.v8i32.v8p0", function_type=llvm<"<8 x i32> (<8 x ptr>, <8 x i1>, <8 x i32>)">] %p, %1, %passthru, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// func @gather_zero_avx2 {
+//   attributes "target-features"="+avx,+avx2,+fast-gather"
+//   ^entry(%0:state, %p:llvm<<8 x ptr>>, %passthru:llvm<<8 x i32>>):
+//     %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+//     g.return
+//     > ^exit %0, %passthru
+//   ^exit(%2:state, %3:llvm<<8 x i32>>):
+// }
+// ```
+func @store_poison_avx2 {
+  attributes "target-features"="+avx,+avx2,+fast-gather"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<8 x i32>>):
+    %1:llvm<<8 x i1>> = g.poison
+    %2:state = g.builtin_call [callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, <8 x i1>)">] %v, %p, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @store_poison_avx2 {
+//   attributes "target-features"="+avx,+avx2,+fast-gather"
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<8 x i32>>):
+//     %1:llvm<<8 x i1>> = g.poison
+//     g.return
+//     > ^exit %0
+//   ^exit(%2:state):
+// }
+// ```

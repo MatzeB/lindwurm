@@ -9,6 +9,9 @@ scatter's lanes take their own addresses:
 - with a mask of all ones, the vector load or store, or for a gather one
   load per lane, all from the call's state, as the lanes of a split load
   are; for a scatter one store per lane;
+- with a mask of all zeros (`zeroinitializer`, a vector of `false`) or an
+  undefined one, no access: a load's or gather's result is its
+  pass-through, as LLVM's InstSimplify and InstCombine fold them;
 - with another constant mask, one scalar access per active lane;
 - with a variable mask, a branch per lane around its scalar access. The block
   splits at the call; what depends on the call moves to the last join, and
@@ -27,14 +30,16 @@ LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
 `isLegalMaskedScatter`: it receives a `MaskedAccess` describing the call
 and answers whether vector legalization and selection take the call as it
 is. A load or store with a mask of all ones becomes the plain vector access
-without asking: it is always as cheap.
+without asking: it is always as cheap; under a mask of all zeros a call
+goes without asking as well.
 
 A call the target keeps reads its mask as integer lanes of the data's
 width once `lower_vector_masks()` has run, as LLVM's x86 lowering passes
 `VMASKMOV` a vector mask: the mask pass rewrites the masks it promotes
 (`set_masked_mask()`), and `lower_masked_memory_masks()` then gives a
 constant mask its integer lanes and expands the calls whose mask stayed
-`<N x i1>` after all.
+`<N x i1>` after all. A call whose mask only then turns out to be all
+zeros or undefined goes there as well.
 
 Function-level layout queries require an owning MIR module.
 """
@@ -363,7 +368,15 @@ def _finish(call: Operation, state: Value, value: Value | None) -> None:
 
 
 def _constant_mask(mask: Value) -> list[bool] | None:
+    """The lanes of a constant `mask`, None for a variable one. An undefined
+    mask turns every lane off, as LLVM's `maskIsAllZeroOrUndef()` takes it."""
     payload = g.payload(mask) if g.matches(mask, ops.I_Constant) else None
+    if isinstance(payload, ConstantAggregateZero) or g.matches(
+        mask, ops.I_PoisonValue, ops.I_UndefValue
+    ):
+        typ = g.value_type(mask)
+        assert isinstance(typ, VectorType)
+        return [False] * typ.num_elements
     if isinstance(payload, ConstantVector) and all(
         isinstance(v, ConstantInt) for v in payload.operands
     ):
@@ -399,6 +412,10 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     block = call.block
     assert block is not INVALID_BLOCK
     state = state_operand(call).value
+    if not any(mask):
+        # No lane is accessed: a load is its pass-through, a store nothing.
+        _finish(call, state, None if lanes.stored is not None else lanes.passthru)
+        return
     if all(mask) and lanes.scattered and lanes.stored is None:
         # A gather of every lane: the lanes are independent of each other.
         accesses = [lanes.access(block, number, state) for number in range(len(mask))]
@@ -506,7 +523,8 @@ def rewrite_masked_memory(
     if g.call_properties(call).bundles:
         raise ValueError("Masked memory with operand bundles is not supported")
     mask = _constant_mask(lanes.mask)
-    plain = mask is not None and all(mask) and not lanes.scattered
+    # The plain vector access, or none at all: neither needs the target.
+    plain = mask is not None and (not any(mask) or (all(mask) and not lanes.scattered))
     if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
         if kind is not MaskedKind.GATHER or mask is None:
             return False
@@ -574,17 +592,16 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
             continue
         changed = True
         lanes = _constant_mask(mask)
-        undefined = g.matches(mask, ops.I_PoisonValue, ops.I_UndefValue)
-        if lanes is None and not undefined:
+        if lanes is None:
             _expand_variable(call, _Lanes(call, layout), blocks)
+            continue
+        if not any(lanes):
+            _expand_constant(call, _Lanes(call, layout), lanes)
             continue
         bits = IntegerType(_lane_bits(typ, layout))
         integer = ConstantVector(
             VectorType(bits, typ.num_elements),
-            [
-                ConstantInt(bits, -1 if active else 0)
-                for active in (lanes or [False] * typ.num_elements)
-            ],
+            [ConstantInt(bits, -1 if active else 0) for active in lanes],
         )
         set_masked_mask(call, emit_constant(function, integer))
     for block in function:

@@ -5,6 +5,8 @@
 ; register at a gather and have to be made again. Made in the destination's
 ; register, they were then read there as the index, and an AVX2 gather faults
 ; unless destination, mask and index have three registers.
+; The masked loads under zero masks, which then went lane by lane, now leave
+; only their pass-through (isel/masked_memory.py).
 target triple = "x86_64-unknown-linux-gnu"
 
 define void @shared_zeros() #0 {

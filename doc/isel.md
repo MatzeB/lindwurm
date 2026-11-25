@@ -1990,6 +1990,12 @@ lie outside the object, so the expansion may access only the active lanes.
 
 - A mask of all ones becomes the vector access itself, which vector
   legalization then splits or scalarizes like any other.
+- A mask of all zeros, `zeroinitializer` as well as a vector of `false`,
+  or an undefined one accesses nothing, as LLVM's `maskIsAllZeroOrUndef()`
+  folds it: a load or gather is its pass-through operand, a store or
+  scatter goes away. Such a call goes without asking the target either,
+  and one whose mask turns out so only after vector masks were lowered
+  goes there (`lower_masked_memory_masks()`).
 - Another constant mask becomes one scalar access per active lane, in the
   call's block. Stanford/Queens stores rows of ones this way; the lanes of
   a constant vector are constants rather than extracted lanes.
@@ -2016,8 +2022,8 @@ A target keeps the calls it can select through a legality hook, as LLVM's
 receives a `MaskedAccess` with the kind of call, the vector type and the
 promised alignment, and the call stays for vector legalization and
 selection where it answers yes. A load or store of every lane becomes the
-plain access without asking. x86's hook is `masked_memory_legality()` in
-`x86/isel/memops.py`.
+plain access without asking, and one of no lane nothing. x86's hook is
+`masked_memory_legality()` in `x86/isel/memops.py`.
 
 Lane `i` of a load or store is at byte `i` times the element's store size,
 its alignment the call's reduced by that offset. The accesses keep the call's metadata, its
