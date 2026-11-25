@@ -688,6 +688,13 @@ impl CsePolicy for PlacementCse<'_> {
         existing: OperationId,
         new: OperationId,
     ) -> Option<OperationId> {
+        // Equal constants merge without the preview: `sink()` chooses their definitions for all
+        // their uses together (`constant_sites`), which must not depend on how many definitions
+        // they came as.
+        if is_constant(cx, existing) && is_constant(cx, new) {
+            self.survivor_moved = false;
+            return self.policy.merge(cx, existing, new);
+        }
         let first = self.predict(cx, existing);
         let second = self.predict(cx, new);
         let separate: f64 = [first, second]
@@ -756,8 +763,9 @@ impl CsePolicy for PlacementCse<'_> {
 
 // Sinking.
 
-/// Blocks the exclusivity searches of constant splitting may visit together.
-const SPLIT_SEARCH_BUDGET: i64 = 1_000_000;
+/// Blocks the searches for a path without a definition may visit in one placement. Beyond this,
+/// the estimated frequencies decide alone.
+const SITE_SEARCH_BUDGET: i64 = 1_000_000;
 
 /// Whether `operation` computes its results from nothing, which the register allocator
 /// rematerializes wherever it would otherwise spill them.
@@ -805,27 +813,143 @@ fn clone_operation(
     clone
 }
 
-type Uses = Vec<(OperandId, BlockId)>;
+type Uses = Vec<OperandId>;
 
-/// Whether no path from one of `sites`, which `top` dominates, reaches one of them again before
-/// `top` or the function's end.
-fn exclusive(
+/// How much less often than the definitions below it a block has to run to hold one definition
+/// for them: sums of estimated frequencies that describe the same paths differ by rounding.
+const SITE_TOLERANCE: f64 = 1e-9;
+
+/// The blocks to define constant `operation` in, each with the uses its definition serves, in
+/// preorder of the dominator tree; none if a use is unreachable (Python `_constant_sites`).
+///
+/// Below the block of `operation`, only the blocks on the dominator tree's paths to the uses
+/// matter. From the uses up, each either holds a definition for everything below it or leaves the
+/// definitions below where they are: a block that uses the constant holds it; a block with one
+/// path below it holds the definition if it runs less often; a block where the paths to several
+/// definitions part holds one for all of them if it runs less often than they do together and no
+/// path from it avoids them all (`avoidable`).
+fn constant_sites(
+    cx: &Context,
+    operation: OperationId,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+    budget: &mut i64,
+) -> Vec<(BlockId, Uses)> {
+    let early = cx.operation(operation).block.expect("a placed operation");
+    let mut own: HashMap<BlockId, Uses> = HashMap::new();
+    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut linked: HashSet<BlockId> = HashSet::new();
+    for &result in cx.operation(operation).results() {
+        for &use_ in cx.value(result).uses() {
+            let mut block = use_block(cx, use_);
+            if !tree.is_reachable(block) {
+                return Vec::new();
+            }
+            if let Some(uses) = own.get_mut(&block) {
+                uses.push(use_);
+                continue;
+            }
+            own.insert(block, vec![use_]);
+            while block != early && linked.insert(block) {
+                let parent = tree.immediate_dominator(block).expect("a dominator");
+                children.entry(parent).or_default().push(block);
+                block = parent;
+            }
+        }
+    }
+    // Preorder, with the children as the dominator tree has them, whatever order the uses came
+    // in.
+    let mut order: Vec<BlockId> = Vec::new();
+    let mut stack = vec![early];
+    while let Some(block) = stack.pop() {
+        order.push(block);
+        if let Some(below) = children.get_mut(&block) {
+            below.sort_by_key(|child| std::cmp::Reverse(tree.nodes[child].pre));
+            stack.extend(below.iter().copied());
+        }
+    }
+    let mut cost: HashMap<BlockId, f64> = HashMap::new();
+    let mut holds: HashSet<BlockId> = HashSet::new();
+    for &block in order.iter().rev() {
+        let frequency = frequencies.frequency(block);
+        if own.contains_key(&block) {
+            cost.insert(block, frequency);
+            holds.insert(block);
+            continue;
+        }
+        let below = &children[&block];
+        let copies = crate::graph::block_frequency::py_sum(below.iter().map(|child| cost[child]));
+        if frequency < copies * (1.0 - SITE_TOLERANCE)
+            && (below.len() == 1
+                || !avoidable(
+                    cx,
+                    block,
+                    &sites_below(block, &children, &holds),
+                    tree,
+                    budget,
+                ))
+        {
+            cost.insert(block, frequency);
+            holds.insert(block);
+        } else {
+            cost.insert(block, copies);
+        }
+    }
+    let mut sites: Vec<(BlockId, Uses)> = Vec::new();
+    for &block in &order {
+        // In preorder, what a site serves follows it directly.
+        if let Some(last) = sites.last_mut()
+            && tree.dominates(last.0, block)
+        {
+            last.1
+                .extend(own.get(&block).into_iter().flatten().copied());
+        } else if holds.contains(&block) {
+            sites.push((block, own.get(&block).cloned().unwrap_or_default()));
+        }
+    }
+    sites
+}
+
+/// The highest blocks below `top` that hold a definition.
+fn sites_below(
+    top: BlockId,
+    children: &HashMap<BlockId, Vec<BlockId>>,
+    holds: &HashSet<BlockId>,
+) -> Vec<BlockId> {
+    let mut sites = Vec::new();
+    let mut stack: Vec<BlockId> = children[&top].clone();
+    while let Some(block) = stack.pop() {
+        if holds.contains(&block) {
+            sites.push(block);
+        } else {
+            stack.extend(children[&block].iter().copied());
+        }
+    }
+    sites
+}
+
+/// Whether a path from `top`, which dominates `sites`, reaches none of them before `top` again or
+/// the function's end: whether a definition at `top` would run where none of those at `sites`
+/// does. False once `budget` is spent. A path that leaves the dominance region of `top` can only
+/// come back through `top`, so leaving it already decides.
+fn avoidable(
     cx: &Context,
     top: BlockId,
     sites: &[BlockId],
     tree: &DominatorTree<BlockId>,
     budget: &mut i64,
 ) -> bool {
-    let targets: HashSet<BlockId> = sites.iter().copied().collect();
-    let mut seen: HashSet<BlockId> = HashSet::new();
-    let mut stack: Vec<BlockId> = sites.to_vec();
+    let mut seen: HashSet<BlockId> = sites.iter().copied().collect();
+    seen.insert(top);
+    let mut stack = vec![top];
     while let Some(block) = stack.pop() {
-        for successor in cx.successors(block) {
+        let successors = cx.successors(block);
+        if successors.is_empty() {
+            return true;
+        }
+        for successor in successors {
             if successor == top || !tree.dominates(top, successor) {
-                continue;
-            }
-            if targets.contains(&successor) {
-                return false;
+                return true;
             }
             if seen.contains(&successor) {
                 continue;
@@ -838,105 +962,31 @@ fn exclusive(
             stack.push(successor);
         }
     }
-    true
+    false
 }
 
-/// The blocks below `top` to copy a constant with `uses` into, one for each child of `top` in the
-/// dominator tree with uses below it. None where a copy at `top` is better.
-fn split_sites(
-    cx: &Context,
-    top: BlockId,
-    uses: &Uses,
-    tree: &DominatorTree<BlockId>,
-    frequencies: &BlockFrequencyInfo<BlockId>,
-    budget: &mut i64,
-) -> Option<Vec<(BlockId, BlockId, Uses)>> {
-    let children = tree.children(top);
-    let starts: Vec<usize> = children.iter().map(|c| tree.nodes[c].pre).collect();
-    let mut order: Vec<BlockId> = Vec::new();
-    let mut groups: HashMap<BlockId, Uses> = HashMap::new();
-    for &(use_, block) in uses {
-        if block == top {
-            return None;
-        }
-        let position = starts.partition_point(|&s| s <= tree.nodes[&block].pre) - 1;
-        let child = children[position];
-        groups
-            .entry(child)
-            .or_insert_with(|| {
-                order.push(child);
-                Vec::new()
-            })
-            .push((use_, block));
-    }
-    if groups.len() < 2 {
-        return None;
-    }
-    let mut sites = Vec::new();
-    for child in order {
-        let child_uses = groups.remove(&child).expect("a group");
-        let blocks: Vec<BlockId> = child_uses.iter().map(|&(_, b)| b).collect();
-        let child_late = common_dominator(&blocks, tree);
-        let site = sink_below(child, child_late, false, tree, frequencies);
-        sites.push((site, child_late, child_uses));
-    }
-    let site_blocks: Vec<BlockId> = sites.iter().map(|s| s.0).collect();
-    exclusive(cx, top, &site_blocks, tree, budget).then_some(sites)
-}
-
-/// Copy a constant into the subtrees below `late`, the common dominator of its uses, where that
-/// does not make it run more often; move it into the first of them and return the copies, or
-/// None to leave it alone.
-fn split_constant(
+/// Move constant `operation` to the first of `sites`, several blocks with the uses to serve from
+/// each, and make a copy for each of the others; the copies, or None if the target declines to
+/// copy it. Copies need no block arguments, since each dominates its uses, and stay
+/// rematerializable for register allocation, which a join of copies would not.
+fn copy_constant(
     cx: &mut Context,
     operation: OperationId,
-    late: BlockId,
-    tree: &DominatorTree<BlockId>,
-    frequencies: &BlockFrequencyInfo<BlockId>,
-    budget: &mut i64,
+    sites: &[(BlockId, Uses)],
 ) -> Option<Vec<OperationId>> {
-    let mut uses: Uses = Vec::new();
-    for &result in cx.operation(operation).results() {
-        for &use_ in cx.value(result).uses() {
-            let block = use_block(cx, use_);
-            if !tree.is_reachable(block) {
-                return None;
-            }
-            uses.push((use_, block));
-        }
-    }
-    let mut finals: Vec<(BlockId, Uses)> = Vec::new();
-    let mut work: Vec<(BlockId, Uses)> = vec![(late, uses)];
-    while let Some((top, top_uses)) = work.pop() {
-        match split_sites(cx, top, &top_uses, tree, frequencies, budget) {
-            None => finals.push((top, top_uses)),
-            Some(split) => {
-                for (site, site_late, site_uses) in split {
-                    if site == site_late {
-                        work.push((site, site_uses));
-                    } else {
-                        finals.push((site, site_uses));
-                    }
-                }
-            }
-        }
-    }
-    if finals.len() == 1 {
-        return None;
-    }
     let mut properties = Vec::new();
-    for _ in &finals[1..] {
+    for _ in &sites[1..] {
         properties.push(clone_properties(cx, operation)?);
     }
-    if cx.operation(operation).block != Some(finals[0].0) {
-        move_to(cx, operation, finals[0].0);
+    if cx.operation(operation).block != Some(sites[0].0) {
+        move_to(cx, operation, sites[0].0);
     }
     let results = cx.operation(operation).results().to_vec();
     let mut copies = Vec::new();
-    for ((site, site_uses), properties) in finals[1..].iter().zip(properties) {
+    for ((site, site_uses), properties) in sites[1..].iter().zip(properties) {
         let clone = clone_operation(cx, operation, *site, properties);
         copies.push(clone);
-        for &(use_, _) in site_uses {
+        for &use_ in site_uses {
             let old = cx.operand(use_).value.expect("a value");
             let number = results.iter().position(|&r| r == old).expect("a result");
             let new = cx.operation(clone).results()[number];
@@ -1073,7 +1123,7 @@ fn sink(
     parked: &HashSet<OperationId>,
 ) {
     let mut visited: HashSet<OperationId> = HashSet::new();
-    let mut split_budget = SPLIT_SEARCH_BUDGET;
+    let mut site_budget = SITE_SEARCH_BUDGET;
     for &start_block in tree.preorder.iter().rev() {
         let mut operations = cx.block(start_block).operations().to_vec();
         operations.reverse();
@@ -1122,10 +1172,13 @@ fn sink(
                 let unspillable = cx.operation(operation).results().iter().any(|&r| {
                     !cx.value(r).uses().is_empty() && is_unspillable(&cx.value(r).ty, registers)
                 });
-                let best = sink_below(early, late, unspillable, tree, frequencies);
-                if best == late && !unspillable && is_constant(cx, operation) {
-                    if let Some(copies) =
-                        split_constant(cx, operation, late, tree, frequencies, &mut split_budget)
+                let mut best = sink_below(early, late, unspillable, tree, frequencies);
+                if !unspillable && is_constant(cx, operation) {
+                    let sites = constant_sites(cx, operation, tree, frequencies, &mut site_budget);
+                    if sites.len() == 1 {
+                        best = sites[0].0;
+                    } else if !sites.is_empty()
+                        && let Some(copies) = copy_constant(cx, operation, &sites)
                     {
                         visited.extend(copies);
                         continue;
