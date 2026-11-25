@@ -2647,6 +2647,57 @@ pub fn rule_fold_negation() -> RewriteRule<GenericExtra> {
     RewriteRule::new(fold_negation).on_operations(&[GenericOp::Mul, GenericOp::Sub, GenericOp::Add])
 }
 
+/// `-1 - x` is `x ^ -1`, as DAGCombiner's visitSUB and InstCombine's visitSub canonicalize it:
+/// the complement that selection and the folds of a NOT recognize, such as x86's `not`. At every
+/// integer width and in integer vectors; all ones is width-aware, `true` for `i1`. The constant
+/// moves over as it is, so the type and a carrier stay; wrap flags go, as a complement cannot
+/// wrap (Python's `_complement_subtraction`).
+fn complement_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let result = cx.result(operation);
+    let ty = cx.value_type(result);
+    let element = match &ty {
+        LlvmType::Vector { element, .. } => (**element).clone(),
+        other => other.clone(),
+    };
+    let LlvmType::Integer(bits) = element else {
+        return false;
+    };
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (ones, value) = (inputs[0], inputs[1]);
+    let Some(lanes) = matchers::int_lanes(cx.context, ones) else {
+        return false;
+    };
+    // The value of every lane, poison lanes aside, as LLVM's constant matchers see it.
+    let mut defined = lanes
+        .iter()
+        .filter(|lane| !matches!(lane, matchers::IntLane::Poison));
+    let Some(first) = defined.next().copied() else {
+        return false;
+    };
+    let mask = if bits >= 128 {
+        u128::MAX
+    } else {
+        (1u128 << bits) - 1
+    };
+    if first != matchers::IntLane::Value(mask) || defined.any(|&lane| lane != first) {
+        return false;
+    }
+    let complement = emit(cx, operation, GenericOp::Xor, &[value, ones], &ty, 0, None);
+    let carrier = cx.context.value(result).ty.clone();
+    cx.context.set_value_type(complement, carrier);
+    let complement_op = matchers::defining_op(cx.context, complement).expect("an xor");
+    super::rewrite::builder::replace_pure(
+        cx.context,
+        operation,
+        &super::rewrite::builder::Arg::Op(complement_op),
+    );
+    true
+}
+
+pub fn rule_complement_subtraction() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(complement_subtraction).on_operations(&[GenericOp::Sub])
+}
+
 const FLAG_NNEG: u32 = 16;
 
 /// Whether `other` extends the same value to the same result as `operation`: the same extension

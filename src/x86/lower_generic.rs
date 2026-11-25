@@ -2034,6 +2034,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_merge_comparisons(),
         rule_narrow_demanded_multiply(),
         rule_fold_negation(),
+        crate::isel::generic_rewrite::rule_complement_subtraction(),
         rule_sign_extend_in_register(),
         rule_narrow_loaded_bits(),
         rule_narrow_shifted_load(),
