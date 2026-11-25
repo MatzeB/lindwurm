@@ -11,50 +11,51 @@ use crate::llvm_analysis::recurrence::{Factor, LoopRecurrences, RecurrenceError,
 use crate::llvm_ir::{GepProperties, OperandOwner};
 use std::collections::HashSet;
 
+/// The values a form takes as they are, its leaves but constants (Python's `unknown_values`);
+/// false where it has a recurrence.
 fn linear_leaves(
     analysis: &LoopRecurrences<'_>,
     linear: &crate::llvm_analysis::recurrence::Linear,
     leaves: &mut HashSet<ValueId>,
 ) -> Result<bool, RecurrenceError> {
     for (term, _) in linear.terms() {
-        match analysis.expressions().term(*term)? {
-            Term::Value(value) => {
-                leaves.insert(*value);
-            }
-            Term::Recurrence { .. } => return Ok(false),
-            Term::MinMax { operands, .. } => {
-                for operand in operands {
-                    if !linear_leaves(analysis, operand, leaves)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            Term::Quotient { numerator, .. } => {
-                if !linear_leaves(analysis, numerator, leaves)? {
+        if !term_leaves(analysis, *term, leaves)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// [`linear_leaves`] of one term.
+fn term_leaves(
+    analysis: &LoopRecurrences<'_>,
+    term: crate::llvm_analysis::recurrence::TermId,
+    leaves: &mut HashSet<ValueId>,
+) -> Result<bool, RecurrenceError> {
+    match analysis.expressions().term(term)? {
+        Term::Value(value) => {
+            leaves.insert(*value);
+        }
+        Term::Recurrence { .. } => return Ok(false),
+        Term::MinMax { operands, .. } => {
+            for operand in operands {
+                if !linear_leaves(analysis, operand, leaves)? {
                     return Ok(false);
                 }
             }
-            Term::Extended { value, .. } => {
-                if !linear_leaves(analysis, value, leaves)? {
+        }
+        Term::Quotient {
+            numerator: value, ..
+        }
+        | Term::Extended { value, .. } => return linear_leaves(analysis, value, leaves),
+        Term::Product { factors, .. } => {
+            for factor in factors {
+                let known = match factor {
+                    Factor::Term(term) => term_leaves(analysis, *term, leaves)?,
+                    Factor::Sum(sum) => linear_leaves(analysis, sum, leaves)?,
+                };
+                if !known {
                     return Ok(false);
-                }
-            }
-            Term::Product { factors, .. } => {
-                for factor in factors {
-                    match factor {
-                        Factor::Term(term) => {
-                            if let Term::Value(value) = analysis.expressions().term(*term)? {
-                                leaves.insert(*value);
-                            } else {
-                                return Ok(false);
-                            }
-                        }
-                        Factor::Sum(sum) => {
-                            if !linear_leaves(analysis, sum, leaves)? {
-                                return Ok(false);
-                            }
-                        }
-                    }
                 }
             }
         }
