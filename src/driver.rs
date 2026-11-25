@@ -214,6 +214,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "keep-filled-stores",
                     "store-on-edges",
                     "join-hint-plurality",
+                    "join-hint-claims",
                 ]
                 .contains(&name.as_str())
                 {

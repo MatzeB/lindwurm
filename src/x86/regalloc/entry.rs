@@ -1725,7 +1725,7 @@ fn join_register_conflicts(
     register: Register,
 ) -> bool {
     let block = owner_block(cx, argument).expect("a block argument");
-    if experiment(ctx, "join-hint-plurality") {
+    if experiment(ctx, "join-hint-plurality") || experiment(ctx, "join-hint-claims") {
         return join_register_claimed(cx, ctx, block, argument, register);
     }
     for &edge in cx.block(block).incoming() {
@@ -1751,14 +1751,12 @@ fn join_register_conflicts(
     false
 }
 
-/// Whether another argument of `block` arrives in `register` more often than in any other
-/// register, by the allocated incoming edges.
+/// Whether the join `block` will give `register` to another argument.
 ///
-/// That argument is the one the join will give the register. An edge that brings another argument
-/// there less often than its other edges bring it elsewhere costs its own transfer whatever
-/// `argument` gets, and among the hundreds of edges into the latch of an interpreter's dispatch
-/// loop there always is one. The sums are kept until another block is allocated: every
-/// definition in front of the join asks.
+/// An edge that brings another argument there, while the join holds that argument elsewhere,
+/// costs its own transfer whatever `argument` gets, and among the hundreds of edges into the
+/// latch of an interpreter's dispatch loop there always is one. The claims are kept until
+/// another block is allocated: every definition in front of the join asks.
 fn join_register_claimed(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -1785,13 +1783,19 @@ fn join_register_claimed(
         .any(|(other, units)| *other != argument && clobbered(units, register))
 }
 
-/// Per argument of `block`, the units of the registers it arrives in on the allocated edges with
-/// the greatest frequency together.
+/// Per argument of `block`, the units of the registers the join is expected to hold it in.
+///
+/// Those are the registers it arrives in on the allocated edges with the greatest frequency
+/// together. Under `join-hint-claims` an argument that feeds allocated loop headers claims their
+/// registers instead, wherever it arrives: the header's vote decides the join for it too, and an
+/// edge that brings it elsewhere, the first one allocated or a rare one, would otherwise keep
+/// every argument of the join from its header's register.
 fn join_claims(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
 ) -> Vec<(ValueId, RegisterUnits)> {
+    let by_header = experiment(ctx, "join-hint-claims");
     let mut arriving: Vec<(ValueId, Vec<(Register, f64)>)> = Vec::new();
     for &edge in cx.block(block).incoming() {
         let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
@@ -1824,19 +1828,58 @@ fn join_claims(
     arriving
         .into_iter()
         .map(|(argument, by_register)| {
-            let most = by_register
-                .iter()
-                .map(|&(_, weight)| weight)
-                .fold(f64::NEG_INFINITY, f64::max);
             let mut units = RegisterUnits::EMPTY;
-            for &(home, weight) in &by_register {
-                if weight == most {
+            if by_header {
+                for (home, _) in header_registers(cx, ctx, argument) {
                     units = units.union(&home.units());
+                }
+            }
+            if units == RegisterUnits::EMPTY {
+                let most = by_register
+                    .iter()
+                    .map(|&(_, weight)| weight)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                for &(home, weight) in &by_register {
+                    if weight == most {
+                        units = units.union(&home.units());
+                    }
                 }
             }
             (argument, units)
         })
         .collect()
+}
+
+/// The registers of the allocated loop headers that `argument` feeds on back edges, each with
+/// its edge's frequency.
+fn header_registers(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    argument: ValueId,
+) -> Vec<(Register, f64)> {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let mut found = Vec::new();
+    for &use_ in cx.value(argument).uses() {
+        let crate::ir::OperandOwner::Edge(edge) = cx.operand(use_).owner else {
+            continue;
+        };
+        let dest = cx.edge(edge).dest;
+        let Some(boundary) = ctx.entry_states.get(&dest) else {
+            continue;
+        };
+        let loop_id: LoopId = flow.loops.node_to_loop[&dest];
+        if flow.loops.loops[loop_id.0].depth == 0
+            || flow.loops.header(loop_id) != dest
+            || !ctx.loop_members[&loop_id].contains(&cx.edge(edge).source)
+        {
+            continue;
+        }
+        let target = cx.block(dest).arguments()[cx.operand(use_).number];
+        if let Some(&register) = boundary.register.get(&target) {
+            found.push((register, edge_weight(cx, ctx, edge)));
+        }
+    }
+    found
 }
 
 /// The known registers a join's value feeds on loop backedges.
@@ -1859,34 +1902,15 @@ pub fn allocated_header_preferences(
         // definition. This query describes an ordinary join only.
         return Vec::new();
     }
-    let mut hints = Vec::new();
-    for &use_ in cx.value(argument).uses() {
-        let crate::ir::OperandOwner::Edge(edge) = cx.operand(use_).owner else {
-            continue;
-        };
-        let dest = cx.edge(edge).dest;
-        let Some(boundary) = ctx.entry_states.get(&dest) else {
-            continue;
-        };
-        let loop_id: LoopId = flow.loops.node_to_loop[&dest];
-        if flow.loops.loops[loop_id.0].depth == 0
-            || flow.loops.header(loop_id) != dest
-            || !ctx.loop_members[&loop_id].contains(&cx.edge(edge).source)
-        {
-            continue;
-        }
-        let target = cx.block(dest).arguments()[cx.operand(use_).number];
-        if let Some(&register) = boundary.register.get(&target)
-            && !join_register_conflicts(cx, ctx, argument, register)
-        {
-            hints.push(Hint {
-                register,
-                distance: 0,
-                weight: edge_weight(cx, ctx, edge),
-            });
-        }
-    }
-    hints
+    header_registers(cx, ctx, argument)
+        .into_iter()
+        .filter(|&(register, _)| !join_register_conflicts(cx, ctx, argument, register))
+        .map(|(register, weight)| Hint {
+            register,
+            distance: 0,
+            weight,
+        })
+        .collect()
 }
 
 /// The register a block argument gets, or None to put it in memory.
