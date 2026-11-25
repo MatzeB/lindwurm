@@ -340,11 +340,20 @@ impl MachineCheck<'_> {
                     name,
                     result,
                     constraint,
+                    early_clobber,
                     ..
                 } => {
                     if let Some(found) = results.get(usize::from(result)) {
                         let what = format!("result {result} ({name})");
                         self.check_register_constraint(&what, Some(found), constraint);
+                        if early_clobber && !matches!(found, Type::Class(c) if c.early_clobber) {
+                            // Without the mark nothing keeps the result out of the registers of
+                            // the operands (the register verifier).
+                            self.error(format!(
+                                "{what} is written before the operands are read: it must be \
+                                 early_clobber"
+                            ));
+                        }
                     }
                 }
                 OperandSpec::Address { name, kind, .. } => {
