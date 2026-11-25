@@ -42,46 +42,142 @@ impl Selector<'_> {
         let source_block = self.cx.operation(branch).block.expect("a placed branch");
         let block = self.block(source_block);
         let edges = self.cx.block(source_block).outgoing().to_vec();
+        let probabilities = self.source_probabilities(branch);
+        let target = matchers::data_inputs(self.cx, branch)[0];
+        let mut matched = self.match_load_address_operand(target, &super::fold::Fold::default())?;
+        let mut join = None;
+        if let Some((load, _)) = &matched {
+            let edge_operands: Vec<crate::ir::OperandId> = edges
+                .iter()
+                .map(|&e| self.cx.edge(e).operands()[0])
+                .collect();
+            let blocked = self.cx.operation(*load).results().iter().any(|&r| {
+                self.cx.value(r).ty == Type::State
+                    && self
+                        .cx
+                        .value(r)
+                        .uses()
+                        .iter()
+                        .any(|u| !edge_operands.contains(u))
+            });
+            if blocked {
+                join = self.dispatch_state_join(*load, &edge_operands);
+                if join.is_none() {
+                    matched = None;
+                }
+            }
+        }
+        if let Some((load, address)) = matched {
+            let state = match join {
+                None => Input::Later(self.state_input(load)),
+                Some(join) => {
+                    // The read waits for the join's other reads too, which nothing orders
+                    // against it; the jump's state is then the join's. The mapping has to stand
+                    // before the edges ask for the join.
+                    let mut inputs: Vec<ValueId> = self
+                        .cx
+                        .operation(join)
+                        .operands()
+                        .iter()
+                        .map(|&o| self.cx.operand(o).value.expect("a join input"))
+                        .filter(|&v| {
+                            !matches!(self.cx.value(v).owner, crate::ir::ValueProducer::Operation(o) if o == load)
+                        })
+                        .collect();
+                    if let Some(own) = crate::mir::state::optional_input_state(self.cx, load)
+                        && !inputs.contains(&own)
+                    {
+                        inputs.push(own);
+                    }
+                    let selected = crate::mir::new_mi_operation(
+                        self.cx,
+                        block,
+                        GenericOp::StateJoin,
+                        crate::mir::OperationProperties::default(),
+                    );
+                    for input in inputs {
+                        let operand =
+                            crate::mir::add_mi_operand(self.cx, selected, None, Some(Type::State));
+                        self.set_or_enqueue_state(operand, input)?;
+                    }
+                    Input::Now(self.cx.add_result(selected, Type::State))
+                }
+            };
+            let builder = MachineBuilder::new(JMP64m, block).state(state);
+            let builder = self.with_address(builder, "dst", &address, false)?;
+            let built = self.build_with_probabilities(builder, probabilities)?;
+            let state = built.state().expect("a jump's state");
+            self.map_state(load, Selected::Value(state));
+            if let Some(join) = join {
+                let result = self.cx.operation(join).results()[0];
+                self.state_joins.insert(result, state);
+            }
+            for &edge in &edges {
+                let dest = self.cx.edge(edge).dest;
+                self.jump_target(source_block, dest)?;
+            }
+            return Ok(Selected::Nothing);
+        }
         for &edge in &edges {
             let dest = self.cx.edge(edge).dest;
             self.jump_target(source_block, dest)?;
         }
-        let probabilities = self.source_probabilities(branch);
-        let target = matchers::data_inputs(self.cx, branch)[0];
-        let mut matched = self.match_load_address_operand(target, &super::fold::Fold::default())?;
-        if let Some((load, _)) = &matched {
-            let edge_states: Vec<_> = edges
-                .iter()
-                .filter_map(|&e| self.cx.operand(self.cx.edge(e).operands()[0]).value)
-                .collect();
-            let blocked = self.cx.operation(*load).results().iter().any(|&r| {
-                self.cx.value(r).ty == Type::State
-                    && self.cx.value(r).uses().iter().any(|u| {
-                        !edge_states
-                            .iter()
-                            .any(|s| self.cx.value(*s).uses().contains(u))
-                    })
-            });
-            if blocked {
-                matched = None;
-            }
-        }
-        let builder = if let Some((load, address)) = matched {
-            let state = self.state_input(load);
-            let builder = MachineBuilder::new(JMP64m, block).state(Input::Later(state));
-            let builder = self.with_address(builder, "dst", &address, false)?;
-            let built_builder = builder;
-            let built = self.build_with_probabilities(built_builder, probabilities)?;
-            self.map_state(
-                load,
-                Selected::Value(built.state().expect("a jump's state")),
-            );
-            return Ok(Selected::Nothing);
-        } else {
-            MachineBuilder::new(JMP64r, block).reg("dst", Input::Later(target))
-        };
+        let builder = MachineBuilder::new(JMP64r, block).reg("dst", Input::Later(target));
         self.build_with_probabilities(builder, probabilities)?;
         Ok(Selected::Nothing)
+    }
+
+    /// The state join through which a computed goto's target read reaches the edges: the read's
+    /// state has no other reader, the join's result goes to the edges alone, and the join's other
+    /// inputs are reads, the block's incoming state or the read's own input. None for any other
+    /// shape (Python `_dispatch_state_join`).
+    fn dispatch_state_join(
+        &self,
+        load: OperationId,
+        edge_operands: &[crate::ir::OperandId],
+    ) -> Option<OperationId> {
+        let states: Vec<ValueId> = self
+            .cx
+            .operation(load)
+            .results()
+            .iter()
+            .copied()
+            .filter(|&r| self.cx.value(r).ty == Type::State)
+            .collect();
+        if states.len() != 1 || self.cx.value(states[0]).uses().len() != 1 {
+            return None;
+        }
+        let use_ = self.cx.value(states[0]).uses()[0];
+        let OperandOwner::Operation(join) = self.cx.operand(use_).owner else {
+            return None;
+        };
+        if self.cx.opcode(join) != GenericOp::StateJoin.id()
+            || self.cx.operation(join).block != self.cx.operation(load).block
+            || self
+                .cx
+                .value(self.cx.operation(join).results()[0])
+                .uses()
+                .iter()
+                .any(|u| !edge_operands.contains(u))
+        {
+            return None;
+        }
+        let own = crate::mir::state::optional_input_state(self.cx, load);
+        for &operand in self.cx.operation(join).operands() {
+            let value = self.cx.operand(operand).value?;
+            if value == states[0] || Some(value) == own {
+                continue;
+            }
+            match self.cx.value(value).owner {
+                crate::ir::ValueProducer::Block(_) => {}
+                crate::ir::ValueProducer::Operation(owner) => {
+                    if !crate::isel::unread_loads::unordered_load(self.cx, owner) {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(join)
     }
 
     /// A generic `loop_infinite` stays one, with both its edges: the loop goes on along the

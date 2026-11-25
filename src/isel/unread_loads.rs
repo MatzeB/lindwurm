@@ -12,7 +12,7 @@ use crate::mir::generic::GenericProps;
 use crate::mir::{Context, GenericOp, MIFunction};
 
 /// A load that may go when its value is unread: neither volatile nor atomic.
-fn unordered_load(context: &Context, operation: OperationId) -> bool {
+pub fn unordered_load(context: &Context, operation: OperationId) -> bool {
     context.opcode(operation) == GenericOp::Load.id()
         && matches!(
             matchers::generic(context, operation),
