@@ -865,8 +865,8 @@ fn loop_entry_locations(
 pub struct LoopEntryBudget {
     remaining: Vec<i64>,
     /// The registers the header block leaves for the arguments it does not read, at the point
-    /// where its temporaries and the entering values it reads need the most (experiment
-    /// entry-header-budget). None where there is no count.
+    /// where its temporaries and the entering values it reads need the most. None under
+    /// entry-admits-unread and for a header that clobbers registers.
     header: Vec<Option<i64>>,
 }
 
@@ -929,10 +929,10 @@ fn loop_entry_budgets(
         budgets
             .remaining
             .push((bank.registers.len() as i64 - internal).max(0));
-        let demand = if experiment(ctx, "entry-header-budget") {
-            header_demand(cx, ctx, block, index, entries)
-        } else {
+        let demand = if experiment(ctx, "entry-admits-unread") {
             None
+        } else {
+            header_demand(cx, ctx, block, index, entries)
         };
         budgets
             .header
