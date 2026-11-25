@@ -712,6 +712,17 @@ def _collect_values(linear: Linear, found: dict[Value, None]) -> None:
             found[term] = None
 
 
+def expression_values(expression: Expression) -> dict[Value, None]:
+    """The values an expansion of `expression` reads: its base and those
+    of its start and step, nested in their terms too."""
+    found: dict[Value, None] = {}
+    if expression.base is not None:
+        found[expression.base] = None
+    _collect_values(expression.start, found)
+    _collect_values(expression.step, found)
+    return found
+
+
 def poison_inputs(linear: Linear) -> dict[Value, None]:
     """The values `linear` reads, nested in its terms too, that may be
     poison (llvm_analysis/poison.py), in the order of its terms. Arithmetic

@@ -50,6 +50,7 @@ from llvm_analysis.recurrence import (
     Rec,
     Recurrences,
     Term,
+    expression_values,
     poison_inputs,
     type_bits,
     wrap,
@@ -77,6 +78,7 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    Invoke,
     LandingPad,
     Load,
     LShr,
@@ -527,6 +529,14 @@ def _access_type(user: Instruction, operand: Value) -> Type | None:
 
 def _is_address_use(user: Instruction, operand: Value) -> bool:
     return _access_type(user, operand) is not None
+
+
+def _formula_reads(formula: Formula, value: Value) -> bool:
+    """Whether an expansion of `formula` reads `value`."""
+    registers = [*formula.base_regs]
+    if formula.scaled_reg is not None:
+        registers.append(formula.scaled_reg)
+    return any(value in expression_values(register) for register in registers)
 
 
 def _is_landing_block(block: BasicBlock) -> bool:
@@ -3287,7 +3297,9 @@ class _Instance:
         per block, splitting a critical edge first. LLVM splits an unwind
         edge with `SplitLandingPadPredecessors()`, which gives the new block
         a landing pad of its own; we expand in front of the invoke there,
-        on both of its edges."""
+        on both of its edges. A formula that reads the result of the invoke
+        that ends an incoming block cannot go in front of it: the normal
+        edge is split for it."""
         phi = fixup.user
         assert isinstance(phi, Phi)
         inserted: dict[BasicBlock, Value] = {}
@@ -3307,6 +3319,12 @@ class _Instance:
                 and not _is_landing_block(phi.parent)
             ):
                 block = self._split_edge(block, phi.parent)
+            else:
+                terminator = block.terminator()
+                if isinstance(terminator, Invoke) and _formula_reads(
+                    formula, terminator
+                ):
+                    block = self._split_edge(block, phi.parent)
             value = inserted.get(block)
             if value is None:
                 terminator = block.terminator()

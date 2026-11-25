@@ -511,7 +511,8 @@ dominates the loop.
 `ReduceLoopStrength()`: `Expand`/`Rewrite`/`RewriteForPHI` (which splits a
 critical edge where needed; an unwind edge, which LLVM splits with
 `SplitLandingPadPredecessors()`, stays, and the expansion goes in front of
-the invoke), `GenerateIVChain`, deletion of dead
+the invoke, unless it reads the invoke's result: then the normal edge is
+split for it, test/x86/loops/lsr_invoke_phi.ll), `GenerateIVChain`, deletion of dead
 instructions and dead phi cycles, together with what only fed them (an inner
 counter's start computed in the outer loop, test/x86/loops/lsr_dead_start.ll),
 moving reused counters' increments to the increment position, and merging

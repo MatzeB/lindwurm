@@ -11,14 +11,15 @@ from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import (
     Expression,
+    Extended,
     LoopRecurrences,
     Recurrences,
     format_expression,
 )
-from llvm_ir.basic_block import Instruction
+from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
-from llvm_ir.instructions import Add
+from llvm_ir.instructions import Add, Invoke, Phi
 from llvm_ir.names import Namer
 from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
@@ -1191,3 +1192,37 @@ exit:
     formula = Formula(has_base_reg=True, base_regs=[register])
     assert instance._scaled_sum_fits(formula, -32, 2)
     assert not instance._scaled_sum_fits(formula, -32, 4)
+
+
+def test_rewrite_behind_an_invoke_whose_result_it_reads() -> None:
+    # The phi's operand goes at the end of the incoming block, in front of
+    # the invoke; a formula reading the invoke's result (here zext of it,
+    # truncated back) goes on the split normal edge instead.
+    path = Path(__file__).parents[1] / "x86/loops/lsr_invoke_phi.ll"
+    instance = _instance(path.read_text())
+    function = instance.loop.header.parent
+    value = next(
+        i for b in function.basic_blocks for i in b.instructions if i.name == "value"
+    )
+    phi = next(
+        i for b in function.basic_blocks for i in b.instructions if i.name == "result"
+    )
+    assert isinstance(value, Invoke) and isinstance(phi, Phi)
+    recurrences = instance.recurrences
+    instance.expander = Expander(
+        recurrences.manager, instance.dominators, instance.fresh_name
+    )
+    wide = Expression(
+        IntegerType(64),
+        recurrences.linear(64, 0, [(Extended(value, False, 64), 1)]),
+        recurrences.linear(64),
+    )
+    instance._rewrite_phi(
+        LSRUse(UseKind.BASIC, None),
+        Fixup(phi, value, False),
+        Formula(base_regs=[wide], has_base_reg=True),
+    )
+    operand, block = phi.operands
+    assert isinstance(block, BasicBlock) and block is not value.parent
+    assert block.predecessors() == [value.parent]
+    assert isinstance(operand, Instruction) and operand.parent is block
