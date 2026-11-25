@@ -43,6 +43,7 @@ pub mod state;
 pub mod store_merging;
 pub mod switch;
 pub mod tail_returns;
+pub mod truncated_lanes;
 pub mod unread_loads;
 pub mod vector_components;
 pub mod vector_intrinsics;

@@ -165,6 +165,24 @@ pub fn vector_bits(ty: &LlvmType) -> Result<u32> {
     Ok(bits)
 }
 
+/// What the top of each lane of a truncated vector holds: copies of the sign bit (at least 1) and
+/// zeros (perhaps none), which let a signed or an unsigned pack truncate without shifting first.
+#[derive(Clone, Copy)]
+struct TopBits {
+    sign: u32,
+    zero: u32,
+}
+
+impl TopBits {
+    /// The same of the lanes of `width` bits that keep the low halves.
+    fn halved(self, width: u32) -> Self {
+        Self {
+            sign: self.sign.saturating_sub(width).max(1),
+            zero: self.zero.saturating_sub(width),
+        }
+    }
+}
+
 impl Selector<'_> {
     /// Whether `operation` works on 256-bit vectors, which only graphs vector legalization gave
     /// YMM pieces have.
@@ -2135,6 +2153,11 @@ impl Selector<'_> {
                 )?;
                 return Ok(Selected::Value(built.result("dst")));
             }
+            if width == 8 {
+                return Ok(Selected::Value(
+                    self.extract_byte_of_word(block, source, index)?,
+                ));
+            }
         }
         if *element == LlvmType::Float
             && index == Some(1)
@@ -2166,6 +2189,29 @@ impl Selector<'_> {
             self.build(MachineBuilder::new(opcode, block).reg("src", input))?
                 .result("dst"),
         ))
+    }
+
+    /// Byte `index` without SSE4.1's `pextrb`: `pextrw` of the word that holds it, shifted down by
+    /// a byte for an odd one, as LLVM's LowerEXTRACT_VECTOR_ELT does; the bits above the byte are
+    /// the reader's to ignore.
+    fn extract_byte_of_word(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        index: u64,
+    ) -> Result<ValueId> {
+        let input = self.vector_input(source);
+        let word = self
+            .build(
+                MachineBuilder::new(PEXTRWrri, block)
+                    .reg("src1", input)
+                    .imm("src2", i128::from(index / 2)),
+            )?
+            .result("dst");
+        if index % 2 == 0 {
+            return Ok(word);
+        }
+        self.binary_immediate(block, SHR32ri, word, 8)
     }
 
     /// The whole register shifted by `count` bytes.
@@ -3243,30 +3289,26 @@ impl Selector<'_> {
         }
         let mut result = source;
         if width > target_width {
-            // Copies of the sign bit at the top of each lane, which let a signed pack truncate
-            // without shifting first.
-            let mut sign_bits =
-                crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
+            let mut top = self.top_bits(operation, source, width, target_width);
             if vector_bits(&source_type)? == 256 {
                 // The first halving in each half of the YMM register, then the two halves joined
                 // into one XMM register; the rest as for 128 bits.
-                let (halved, join) = self.halve_lanes(block, source, width, sign_bits, true)?;
+                let (halved, join) = self.halve_lanes(block, source, width, top, true)?;
                 result = self.fold_halves(block, join, halved)?;
                 width /= 2;
-                sign_bits = sign_bits.saturating_sub(width);
+                top = top.halved(width);
                 let outer = self.ymm;
                 self.ymm = false;
                 let truncated = (|| -> Result<ValueId> {
                     while width > target_width {
-                        let (halved, join) =
-                            self.halve_lanes(block, result, width, sign_bits, false)?;
+                        let (halved, join) = self.halve_lanes(block, result, width, top, false)?;
                         result = if width == 64 {
                             halved
                         } else {
                             self.vector_binary(block, join, halved, halved)?
                         };
                         width /= 2;
-                        sign_bits = sign_bits.saturating_sub(width);
+                        top = top.halved(width);
                     }
                     Ok(result)
                 })();
@@ -3274,14 +3316,14 @@ impl Selector<'_> {
                 return Ok(self.selected_or_forward(truncated?));
             }
             while width > target_width {
-                let (halved, join) = self.halve_lanes(block, result, width, sign_bits, false)?;
+                let (halved, join) = self.halve_lanes(block, result, width, top, false)?;
                 result = if width == 64 {
                     halved
                 } else {
                     self.vector_binary(block, join, halved, halved)?
                 };
                 width /= 2;
-                sign_bits = sign_bits.saturating_sub(width);
+                top = top.halved(width);
             }
             return Ok(self.selected_or_forward(result));
         }
@@ -3341,21 +3383,49 @@ impl Selector<'_> {
         }
     }
 
+    /// The [`TopBits`] of what `truncation` truncates, `source`, from `width` to `target_width`
+    /// bits: what is known of its bits, and under `nuw` zeros down to the target width, the lanes
+    /// being poison otherwise.
+    fn top_bits(
+        &self,
+        truncation: OperationId,
+        source: ValueId,
+        width: u32,
+        target_width: u32,
+    ) -> TopBits {
+        let known = crate::isel::known_bits::known_bits(self.cx, Some(self.source), source, 0);
+        let mut zero = known.map_or(0, |known| width - known.count_max_active_bits());
+        let nuw = crate::mir::generic::Flags::keyword_bit("nuw").expect("nuw");
+        if self.cx.opcode(truncation) == GenericOp::Trunc.id()
+            && matches!(matchers::generic(self.cx, truncation),
+                crate::mir::GenericProps::Cast(cast) if cast.flags.contains(nuw))
+        {
+            zero = zero.max(width - target_width);
+        }
+        let sign = crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
+        TopBits {
+            sign: sign.max(zero).max(1),
+            zero,
+        }
+    }
+
     /// The first step of truncating `width`-bit lanes to half the width in place, and the
     /// instruction that takes the new lanes of two registers into one: qwords move their low
     /// dwords down (`pshufd`), and wider lanes keep their low half as a signed number, which a
     /// signed saturating pack then keeps intact. Lanes with more than half their bits copies of
-    /// the sign are such a number already.
+    /// the sign are such a number already. Lanes whose top half is zero are an unsigned number of
+    /// the narrow width and pack unsigned (`packuswb`, SSE4.1's `packusdw`), as LLVM's
+    /// truncateVectorWithPACKUS.
     fn halve_lanes(
         &mut self,
         block: crate::ir::BlockId,
         value: ValueId,
         width: u32,
-        sign_bits: u32,
+        top: TopBits,
         joined: bool,
     ) -> Result<(ValueId, Opcode)> {
         if width == 64 {
-            if joined && sign_bits > 48 {
+            if joined && top.sign > 48 {
                 return Ok((value, PACKSSDWrr));
             }
             return Ok((
@@ -3368,8 +3438,11 @@ impl Selector<'_> {
         } else {
             (PSLLWri, PSRAWri, PACKSSWBrr)
         };
-        if sign_bits > width / 2 {
+        if top.sign > width / 2 {
             return Ok((value, pack));
+        }
+        if top.zero >= width / 2 && (width == 16 || self.policy.features.contains(FeatureSSE41)) {
+            return Ok((value, if width == 16 { PACKUSWBrr } else { PACKUSDWrr }));
         }
         let value = self.vector_unary(block, shift, "src1", value, Some(i128::from(width / 2)))?;
         Ok((

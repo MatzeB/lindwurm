@@ -136,6 +136,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     changed |= apply_rewrites(
         &rewrites_of(vec![
             crate::isel::extracted_lanes::rule_load_word_for_lanes(),
+            crate::isel::truncated_lanes::rule_extract_truncated_lane(),
         ]),
         &mut cx,
         false,

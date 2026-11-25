@@ -61,7 +61,7 @@ impl Selector<'_> {
     }
 
     /// An instruction of one register and an immediate that also writes the flags.
-    fn binary_immediate(
+    pub(super) fn binary_immediate(
         &mut self,
         block: crate::ir::BlockId,
         opcode: Opcode,
