@@ -201,8 +201,7 @@ impl Selector<'_> {
             if rotate && bits >= 32 && self.policy.features.contains(FeatureBMI2) {
                 // BMI2 has only a right rotate. Reverse a left rotate's count; RORX has no
                 // destination tie or flag clobber, and reads a load of the rotated value.
-                let amount =
-                    i128::from((if left { -imm } else { imm }).rem_euclid(i128::from(bits)));
+                let amount = (if left { -imm } else { imm }).rem_euclid(i128::from(bits));
                 if let Some((load, address)) = self.rotated_load(source_value, destination, bits)? {
                     let opcode = if bits == 32 { RORX32mi } else { RORX64mi };
                     let state = self.state_input(load);

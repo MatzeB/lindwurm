@@ -184,14 +184,13 @@ pub fn constrain_operand_classes(
                     continue;
                 }
                 let room = allocatable(register_class, unallocatable_units);
-                if can_narrow(cx, function, value, register_class, room, min_registers) {
-                    if let Some(live) = local_range(cx, value, block, &positions, block_end) {
-                        if most_live(&ranges, live, register_class) < room {
-                            narrow(cx, value, register_class);
-                            ranges.push((live.0, live.1, register_class));
-                            continue;
-                        }
-                    }
+                if can_narrow(cx, function, value, register_class, room, min_registers)
+                    && let Some(live) = local_range(cx, value, block, &positions, block_end)
+                    && most_live(&ranges, live, register_class) < room
+                {
+                    narrow(cx, value, register_class);
+                    ranges.push((live.0, live.1, register_class));
+                    continue;
                 }
                 let copy = make_copy(cx, operation, value, Some(register_class));
                 let Type::Class(copy_type) = cx.value(copy).ty.clone() else {

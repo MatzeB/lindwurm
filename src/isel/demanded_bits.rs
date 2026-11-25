@@ -28,7 +28,7 @@ fn value_bits(context: &Context, value: ValueId) -> u32 {
         return bits;
     }
     match context.value(value).ty.unconstrained() {
-        Type::Scalar { bits, .. } => *bits as u32,
+        Type::Scalar { bits, .. } => *bits,
         _ => panic!("Expected an integer or legalized scalar value"),
     }
 }

@@ -131,7 +131,7 @@ impl Selector<'_> {
             (Some(name), false) => name.clone(),
             _ => "stack".to_string(),
         };
-        let scoped = self.has_scoped_lifetime(result, i128::from(size.max(0)));
+        let scoped = self.has_scoped_lifetime(result, i128::from(size));
         let slot = self.slots.len();
         self.slots.push(Slot {
             base_name,
@@ -734,7 +734,9 @@ impl Selector<'_> {
         if wrapped >= 1i128 << 63 {
             wrapped -= 1i128 << 64;
         }
-        (-(1i128 << 31) <= wrapped && wrapped < 1i128 << 31).then_some(wrapped)
+        (-(1i128 << 31)..1i128 << 31)
+            .contains(&wrapped)
+            .then_some(wrapped)
     }
 
     /// A constant that fits `size` bits, negative ones as their two's complement
@@ -747,7 +749,7 @@ impl Selector<'_> {
             }
             constant &= (1i128 << size) - 1;
         }
-        (constant <= (1i128 << size) - 1).then_some(constant)
+        (constant < (1i128 << size)).then_some(constant)
     }
 
     /// `undef` and `poison` are zero; an integer constant is itself (`_match_immediate_simple`).

@@ -885,7 +885,7 @@ fn run_stage(
             let mir::Module {
                 context, functions, ..
             } = module;
-            crate::x86::edge_moves::hoist_edge_moves(context, &mut functions[function], adjacency)
+            crate::x86::edge_moves::hoist_edge_moves(context, &functions[function], adjacency)
                 .map_err(DriverError)?;
         }
         "x86.frame.x86_layout_frame" => {

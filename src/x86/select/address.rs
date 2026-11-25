@@ -533,7 +533,7 @@ impl AddressEnv<'_> {
             }
         }
         let total = signed(total, bits);
-        if -(1i128 << 31) <= total && total < 1i128 << 31 {
+        if (-(1i128 << 31)..1i128 << 31).contains(&total) {
             (registers, total)
         } else {
             (terms.clone(), offset)
@@ -594,7 +594,7 @@ impl AddressEnv<'_> {
         segment_allowed: bool,
         space_segment: Option<Segment>,
     ) -> Option<AddressMatch> {
-        if !(-(1i128 << 31) <= offset && offset < 1i128 << 31) {
+        if !(-(1i128 << 31)..1i128 << 31).contains(&offset) {
             return None;
         }
         // Thread-local terms that take no register: one offset as the symbolic displacement, and

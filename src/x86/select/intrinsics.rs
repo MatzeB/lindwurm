@@ -277,28 +277,25 @@ impl Selector<'_> {
         bits: u32,
     ) -> Result<ValueId> {
         let block = self.parent(anchor);
-        if self.policy.features.contains(FeatureMOVBE) {
-            if let Some((load, address)) =
+        if self.policy.features.contains(FeatureMOVBE)
+            && let Some((load, address)) =
                 self.match_load_address_operand(source, &Fold::default())?
-            {
-                if self.gpr_bits(source)? == bits {
-                    let opcode = match bits {
-                        16 => MOVBE16rm,
-                        32 => MOVBE32rm,
-                        _ => MOVBE64rm,
-                    };
-                    let load_state = self.state_input(load);
-                    let builder =
-                        MachineBuilder::new(opcode, block).state(Input::Later(load_state));
-                    let builder = self.with_address(builder, "src1", &address, false)?;
-                    let built = self.build(builder)?;
-                    self.map_state(
-                        load,
-                        Selected::Value(built.state().expect("the memory form's state")),
-                    );
-                    return Ok(built.result("dst"));
-                }
-            }
+            && self.gpr_bits(source)? == bits
+        {
+            let opcode = match bits {
+                16 => MOVBE16rm,
+                32 => MOVBE32rm,
+                _ => MOVBE64rm,
+            };
+            let load_state = self.state_input(load);
+            let builder = MachineBuilder::new(opcode, block).state(Input::Later(load_state));
+            let builder = self.with_address(builder, "src1", &address, false)?;
+            let built = self.build(builder)?;
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
+            return Ok(built.result("dst"));
         }
         let input = self.input_of(source);
         if bits == 16 {

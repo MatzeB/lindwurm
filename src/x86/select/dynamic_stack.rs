@@ -155,7 +155,7 @@ impl Selector<'_> {
             return Err("an alloca without its record".into());
         };
         let alignment = if props.align != 0 {
-            i64::from(props.align)
+            props.align
         } else {
             STACK_ALIGNMENT
         };

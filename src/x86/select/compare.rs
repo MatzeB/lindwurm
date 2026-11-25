@@ -466,11 +466,10 @@ impl Selector<'_> {
                 .position(|&o| o == use_);
             if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::Store)
                 && number == Some(0)
+                && let Some(found) = self.match_read_modify_write(user)?
             {
-                if let Some(found) = self.match_read_modify_write(user)? {
-                    self.select_read_modify_write(found)?;
-                    return Ok(self.memory_flags.get(&value).copied());
-                }
+                self.select_read_modify_write(found)?;
+                return Ok(self.memory_flags.get(&value).copied());
             }
         }
         Ok(None)

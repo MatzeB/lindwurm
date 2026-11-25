@@ -490,7 +490,7 @@ fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
     let Some(global) = data.named_global(name.as_bytes()) else {
         return false;
     };
-    match data.value(global).map(|v| v.kind.clone()) {
+    match data.value(global).map(|v| v.kind) {
         Ok(crate::llvm_ir::ValueKind::Function(id)) => data.function(id).is_ok_and(|f| {
             f.return_attributes()
                 .iter()
@@ -527,7 +527,7 @@ fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, O
         let alias = cx.data().is_some_and(|data| {
             data.named_global(name.as_bytes()).is_some_and(|global| {
                 matches!(
-                    data.value(global).map(|v| v.kind.clone()),
+                    data.value(global).map(|v| v.kind),
                     Ok(crate::llvm_ir::ValueKind::IndirectSymbol(id))
                         if data.indirect_symbol(id).is_ok_and(|symbol| {
                             symbol.kind == crate::llvm_ir::IndirectSymbolKind::Alias
@@ -641,10 +641,7 @@ pub fn accesses_disjoint(
 }
 
 /// The LLVM declaration of the function a call calls directly, from the module's data.
-fn callee_declaration<'a>(
-    cx: &'a impl MemoryCx,
-    call: OperationId,
-) -> Option<&'a crate::llvm_ir::Function> {
+fn callee_declaration(cx: &impl MemoryCx, call: OperationId) -> Option<&crate::llvm_ir::Function> {
     let name = matchers::direct_callee(cx.context(), call)?;
     let data = cx.data()?;
     let global = data.named_global(name.as_bytes())?;
@@ -720,7 +717,7 @@ fn returns_twice(cx: &impl MemoryCx, call: OperationId) -> bool {
     let Some(global) = data.named_global(name.as_bytes()) else {
         return false;
     };
-    match data.value(global).map(|v| v.kind.clone()) {
+    match data.value(global).map(|v| v.kind) {
         Ok(crate::llvm_ir::ValueKind::Function(id)) => data
             .function_attributes(id)
             .is_ok_and(|attributes| ir_named(&attributes)),

@@ -491,10 +491,10 @@ impl Selector<'_> {
         };
         if commutative && (matched.is_none() || rhs_independent) {
             let other = self.match_load_address_operand(lhs, &Fold::default())?;
-            if let Some((load, address)) = other {
-                if matched.is_none() || !self.is_independent_load(load) {
-                    return Ok((rhs, Some((load, address))));
-                }
+            if let Some((load, address)) = other
+                && (matched.is_none() || !self.is_independent_load(load))
+            {
+                return Ok((rhs, Some((load, address))));
             }
         }
         Ok((lhs, matched))

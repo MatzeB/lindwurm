@@ -76,7 +76,7 @@ impl Bits {
     }
     pub fn full(count: usize) -> Self {
         let mut bits = vec![u64::MAX; count / 64];
-        if count % 64 != 0 {
+        if !count.is_multiple_of(64) {
             bits.push((1u64 << (count % 64)) - 1);
         }
         Self(bits).trim()
@@ -677,12 +677,12 @@ fn build_problem(
         clobbers.push(clobbered_register_units(cx, operation).and(&unspillable.units));
         ties.push(ties_of(cx, &mut builder, operation, can_commute));
         let mut banks_clobbered = 0u32;
-        if cx.has_trait(operation, &Trait::Clobbers) {
-            if let Some(PropValue::Clobbers(units)) = property(cx, operation, "clobbers") {
-                for (bank_index, bank) in banks.iter().enumerate() {
-                    if bank.mask(units) != 0 {
-                        banks_clobbered |= 1 << bank_index;
-                    }
+        if cx.has_trait(operation, &Trait::Clobbers)
+            && let Some(PropValue::Clobbers(units)) = property(cx, operation, "clobbers")
+        {
+            for (bank_index, bank) in banks.iter().enumerate() {
+                if bank.mask(units) != 0 {
+                    banks_clobbered |= 1 << bank_index;
                 }
             }
         }

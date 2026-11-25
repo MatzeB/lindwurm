@@ -48,10 +48,9 @@ pub fn register_operand(opcode: Opcode, name: &str) -> usize {
         if let OperandSpec::ReadRegister {
             name: n, operand, ..
         } = spec
+            && *n == name
         {
-            if *n == name {
-                return usize::from(*operand);
-            }
+            return usize::from(*operand);
         }
     }
     panic!("{} has no register operand {name}", opcode.name())
@@ -63,10 +62,9 @@ pub fn register_result(opcode: Opcode, name: &str) -> usize {
         if let OperandSpec::WriteRegister {
             name: n, result, ..
         } = spec
+            && *n == name
         {
-            if *n == name {
-                return usize::from(*result);
-            }
+            return usize::from(*result);
         }
     }
     panic!("{} has no register result {name}", opcode.name())
@@ -104,10 +102,10 @@ fn reloaded_value(cx: &Context, load: OperationId) -> ValueId {
 /// Whether `value` occupies a full 64-bit general purpose register, so that it can hold the
 /// caller's value of one.
 fn whole_register(cx: &Context, value: ValueId) -> bool {
-    if let Type::Class(class) = &cx.value(value).ty {
-        if class.subregister.is_some() {
-            return false;
-        }
+    if let Type::Class(class) = &cx.value(value).ty
+        && class.subregister.is_some()
+    {
+        return false;
     }
     assigned_register(cx, value).is_some_and(|register| CLS_GR64.contains(register))
 }
@@ -317,15 +315,14 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
         }
     };
     for &value in &removable {
-        if let ValueProducer::Operation(owner) = cx.value(value).owner {
-            if cx
+        if let ValueProducer::Operation(owner) = cx.value(value).owner
+            && cx
                 .operation(owner)
                 .results()
                 .iter()
                 .any(|&r| r != value && !cx.value(r).uses().is_empty())
-            {
-                need(value, &mut needed, &mut worklist);
-            }
+        {
+            need(value, &mut needed, &mut worklist);
         }
         for &use_ in cx.value(value).uses() {
             let operand = cx.operand(use_);
@@ -375,10 +372,10 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
     }
     let mut pending: Vec<OperationId> = Vec::new();
     for &value in &dead {
-        if let ValueProducer::Operation(owner) = cx.value(value).owner {
-            if !pending.contains(&owner) {
-                pending.push(owner);
-            }
+        if let ValueProducer::Operation(owner) = cx.value(value).owner
+            && !pending.contains(&owner)
+        {
+            pending.push(owner);
         }
     }
     while !pending.is_empty() {

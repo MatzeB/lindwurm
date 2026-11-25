@@ -281,7 +281,7 @@ impl Selector<'_> {
         let Some(value) = data.named_global(self.function.name.as_bytes()) else {
             return 0;
         };
-        match data.value(value).map(|v| v.kind.clone()) {
+        match data.value(value).map(|v| v.kind) {
             Ok(crate::llvm_ir::ValueKind::Function(id)) => data
                 .function(id)
                 .map_or(0, |function| function.calling_convention.number()),

@@ -2262,8 +2262,7 @@ impl DataPrinter {
                 global_of(item).is_some_and(|v| selected.contains(&v) && !self.printed.contains(&v))
             })
             .collect();
-        self.printed
-            .extend(chosen.iter().filter_map(|item| global_of(item)));
+        self.printed.extend(chosen.iter().filter_map(global_of));
         // Comdats and attribute groups the chosen globals use.
         let mut comdats = HashSet::new();
         let mut groups = HashSet::new();

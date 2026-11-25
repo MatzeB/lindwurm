@@ -280,28 +280,28 @@ impl<'a> SSALivenessQuery<'a> {
             .iter()
             .position(|&o| o == operation)
             .expect("an operation of its block");
-        if let ValueProducer::Operation(owner) = self.cx.value(value).owner {
-            if crate::x86::access::block_of(self.cx, owner) == block {
-                let defined = operations
-                    .iter()
-                    .position(|&o| o == owner)
-                    .expect("an operation of its block");
-                if defined > position || (defined == position && !after) {
-                    return false;
-                }
+        if let ValueProducer::Operation(owner) = self.cx.value(value).owner
+            && crate::x86::access::block_of(self.cx, owner) == block
+        {
+            let defined = operations
+                .iter()
+                .position(|&o| o == owner)
+                .expect("an operation of its block");
+            if defined > position || (defined == position && !after) {
+                return false;
             }
         }
         let uses = self.uses(value);
         for &(user, instruction) in &uses {
-            if user == block {
-                if let Some(instruction) = instruction {
-                    let used = operations
-                        .iter()
-                        .position(|&o| o == instruction)
-                        .expect("an operation of its block");
-                    if used > position || (used == position && !after) {
-                        return true;
-                    }
+            if user == block
+                && let Some(instruction) = instruction
+            {
+                let used = operations
+                    .iter()
+                    .position(|&o| o == instruction)
+                    .expect("an operation of its block");
+                if used > position || (used == position && !after) {
+                    return true;
                 }
             }
         }
@@ -403,10 +403,10 @@ pub fn color_stack_objects(
                 .flat_map(|&o| cx.operation(o).results().iter().copied()),
         );
         for value in values {
-            if let Type::StackContents(name) = &cx.value(value).ty {
-                if let Some(&i) = index.get(name.as_str()) {
-                    found.push((i, value));
-                }
+            if let Type::StackContents(name) = &cx.value(value).ty
+                && let Some(&i) = index.get(name.as_str())
+            {
+                found.push((i, value));
             }
         }
     }
@@ -578,10 +578,10 @@ pub fn color_lifetime_regions(
     }
     let mut points: Vec<(usize, HashSet<OperationId>)> = Vec::new();
     for &slot in objects {
-        if let Some(slot_events) = events.get(&slot) {
-            if let Some(live) = live_points(cx, function, slot_events) {
-                points.push((slot, live));
-            }
+        if let Some(slot_events) = events.get(&slot)
+            && let Some(live) = live_points(cx, function, slot_events)
+        {
+            points.push((slot, live));
         }
     }
     points.sort_by_key(|(slot, _)| size_order(function, *slot));

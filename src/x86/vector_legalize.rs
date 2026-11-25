@@ -387,7 +387,7 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
 }
 
 fn rule_narrow_truncated_arithmetic() -> RewriteRule<()> {
-    RewriteRule::new(|cx, op| narrow_truncated_arithmetic(cx, op)).on_operations(&NARROWABLE)
+    RewriteRule::new(narrow_truncated_arithmetic).on_operations(&NARROWABLE)
 }
 
 /// Truncate qword lanes to dwords by a shuffle of the low dwords, as LLVM's x86 lowering does
@@ -451,7 +451,7 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
 }
 
 fn rule_truncations_as_shuffles() -> RewriteRule<()> {
-    RewriteRule::new(|cx, op| truncation_as_shuffle(cx, op)).on_operations(&[GenericOp::Trunc])
+    RewriteRule::new(truncation_as_shuffle).on_operations(&[GenericOp::Trunc])
 }
 
 /// Load or store a vector of lanes that are no whole bytes, `<4 x i2>`, as the integer of its
@@ -1258,7 +1258,7 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
 }
 
 fn rule_join_movmsk_pairs() -> RewriteRule<()> {
-    RewriteRule::new(|cx, op| join_movmsk_pair(cx, op)).on_operations(&[GenericOp::Or])
+    RewriteRule::new(join_movmsk_pair).on_operations(&[GenericOp::Or])
 }
 
 fn is_mask_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {

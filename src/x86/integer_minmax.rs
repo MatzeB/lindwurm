@@ -89,10 +89,9 @@ fn clamp_operand(
     for (constant, other) in [(arguments[0], arguments[1]), (arguments[1], arguments[0])] {
         if matchers::matches(cx.context, constant, &[GenericOp::Constant])
             && !matchers::is_zeroinitializer(cx.context, constant)
+            && let Some(bound) = matchers::splat_int(cx.context, constant)
         {
-            if let Some(bound) = matchers::splat_int(cx.context, constant) {
-                return Some((other, bound));
-            }
+            return Some((other, bound));
         }
     }
     None

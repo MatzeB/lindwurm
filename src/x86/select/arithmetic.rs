@@ -512,10 +512,11 @@ impl Selector<'_> {
                 std::mem::swap(&mut lhs, &mut rhs);
             }
         }
-        if matched.is_none() && lea {
-            if let Some(address) = self.arithmetic_lea(binop)? {
-                return Ok(address);
-            }
+        if matched.is_none()
+            && lea
+            && let Some(address) = self.arithmetic_lea(binop)?
+        {
+            return Ok(address);
         }
         if let Some(imm) = imm {
             let builder = MachineBuilder::new(immediate, block)

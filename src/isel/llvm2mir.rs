@@ -272,7 +272,7 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
     // input. Keep signed division ordered: it could still see -1.
     if unsigned
         && let Some(divisor) = llvm.operand(data.operands()[1]).ok().and_then(|o| o.value)
-        && let Ok(ValueKind::Instruction(or)) = llvm.value(divisor).map(|v| v.kind.clone())
+        && let Ok(ValueKind::Instruction(or)) = llvm.value(divisor).map(|v| v.kind)
         && let Ok(or_data) = llvm.instruction(or)
         && or_data.opcode == Opcode::Or
     {
@@ -1800,10 +1800,10 @@ pub fn llvm_references(
     ) -> Result<(), Error> {
         let data = llvm.value(value)?;
         match data.kind {
-            ValueKind::Function(_) | ValueKind::Global(_) | ValueKind::IndirectSymbol(_) => {
-                if seen.insert(value) {
-                    roots.push(value);
-                }
+            ValueKind::Function(_) | ValueKind::Global(_) | ValueKind::IndirectSymbol(_)
+                if seen.insert(value) =>
+            {
+                roots.push(value);
             }
             ValueKind::Constant if seen.insert(value) => {
                 if let Some(constant) = &data.constant {

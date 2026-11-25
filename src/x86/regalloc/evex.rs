@@ -175,28 +175,27 @@ fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
                 ..
             } => {
                 let number = usize::from(operand);
-                if let Some(Type::Class(class)) = &constraints[number] {
-                    if class.subregister.is_none() && class.outer.is_none() {
-                        if let Some(wide) = wide_class(class.class, constraint) {
-                            let mut widened = *class;
-                            widened.class = wide;
-                            set_operand_constraint(cx, operation, number, Type::Class(widened));
-                        }
-                    }
+                if let Some(Type::Class(class)) = &constraints[number]
+                    && class.subregister.is_none()
+                    && class.outer.is_none()
+                    && let Some(wide) = wide_class(class.class, constraint)
+                {
+                    let mut widened = *class;
+                    widened.class = wide;
+                    set_operand_constraint(cx, operation, number, Type::Class(widened));
                 }
             }
             OperandSpec::WriteRegister {
                 result, constraint, ..
             } => {
                 let value = cx.operation(operation).results()[usize::from(result)];
-                if let Type::Class(class) = &cx.value(value).ty {
-                    if class.subregister.is_none() {
-                        if let Some(wide) = wide_class(class.class, constraint) {
-                            let mut widened = *class;
-                            widened.class = wide;
-                            cx.set_value_type(value, Type::Class(widened));
-                        }
-                    }
+                if let Type::Class(class) = &cx.value(value).ty
+                    && class.subregister.is_none()
+                    && let Some(wide) = wide_class(class.class, constraint)
+                {
+                    let mut widened = *class;
+                    widened.class = wide;
+                    cx.set_value_type(value, Type::Class(widened));
                 }
             }
             _ => {}

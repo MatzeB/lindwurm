@@ -1106,13 +1106,13 @@ pub fn x86_late_combine(
                 continue; // A negation fold_negation() removed.
             }
             let mut operation = copy_lea(cx, original);
-            if constant_contents(cx, operation).is_some() {
-                if let Some(previous) = previous_constant(cx, operation, entry) {
-                    let result = cx.operation(operation).results()[0];
-                    cx.replace_uses_with(result, Some(previous));
-                    cx.invalidate_operation(operation);
-                    continue;
-                }
+            if constant_contents(cx, operation).is_some()
+                && let Some(previous) = previous_constant(cx, operation, entry)
+            {
+                let result = cx.operation(operation).results()[0];
+                cx.replace_uses_with(result, Some(previous));
+                cx.invalidate_operation(operation);
+                continue;
             }
             let adjustment = slot_adjustment(cx, operation);
             if adjustment != 0 {

@@ -191,8 +191,7 @@ impl Selector<'_> {
         if let Some(name) = crate::isel::rewrite::matchers::direct_callee(self.cx, call)
             && let Some(data) = self.data
             && let Some(global) = data.named_global(name.as_bytes())
-            && let Ok(crate::llvm_ir::ValueKind::Function(id)) =
-                data.value(global).map(|v| v.kind.clone())
+            && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(global).map(|v| v.kind)
             && let Ok(function) = data.function(id)
         {
             for attribute in function.argument_attributes(index).unwrap_or(&[]) {

@@ -482,9 +482,9 @@ pub fn write_module_exception_data(
         let name = symbol(personality);
         let reference = personality_reference(&name);
         let _ = write!(out, ".hidden\t{reference}\n.weak\t{reference}\n");
-        let _ = write!(
+        let _ = writeln!(
             out,
-            ".section\t.data.{reference},\"awG\",@progbits,{reference},comdat\n"
+            ".section\t.data.{reference},\"awG\",@progbits,{reference},comdat"
         );
         let _ = write!(out, "\t.p2align\t3, 0x0\n.type\t{reference},@object\n");
         let _ = write!(

@@ -29,7 +29,7 @@ fn name(module: &Module, value: ValueId) -> String {
         .ok()
         .flatten()
         .map_or_else(|| "None".to_string(), str::to_string);
-    match module.value(value).map(|v| v.kind.clone()) {
+    match module.value(value).map(|v| v.kind) {
         Ok(ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)) => {
             format!("@{text}")
         }

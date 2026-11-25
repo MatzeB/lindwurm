@@ -856,14 +856,13 @@ fn fallthrough_member(
         if !pending.contains(&candidate) || weight <= best_weight {
             continue;
         }
-        if let Some(&previous) = greedy_prev.get(&target) {
-            if previous != tail
-                && (0..cx.block(previous).outgoing().len()).any(|index| {
-                    a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
-                })
-            {
-                continue;
-            }
+        if let Some(&previous) = greedy_prev.get(&target)
+            && previous != tail
+            && (0..cx.block(previous).outgoing().len()).any(|index| {
+                a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
+            })
+        {
+            continue;
         }
         best = Some(candidate);
         best_weight = weight;
@@ -1053,14 +1052,13 @@ fn compact_loops(
                     for index in 0..cx.block(tail).outgoing().len() {
                         let candidate = heads.get(&a.target(cx, tail, index)).copied();
                         let frequency = a.edge_frequency(tail, index);
-                        if let Some(candidate) = candidate {
-                            if pending.contains(&candidate)
-                                && can_fall_through(cx, tail, index)
-                                && frequency > best_frequency
-                            {
-                                chosen = Some(candidate);
-                                best_frequency = frequency;
-                            }
+                        if let Some(candidate) = candidate
+                            && pending.contains(&candidate)
+                            && can_fall_through(cx, tail, index)
+                            && frequency > best_frequency
+                        {
+                            chosen = Some(candidate);
+                            best_frequency = frequency;
                         }
                     }
                 }

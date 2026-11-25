@@ -60,7 +60,7 @@ impl Registers {
 }
 
 pub fn describe(cx: &Context, operation: OperationId) -> String {
-    format!("{}", cx.op_name(cx.operation(operation).name).name)
+    cx.op_name(cx.operation(operation).name).name.to_string()
 }
 
 fn block_label(cx: &Context, block: BlockId) -> String {

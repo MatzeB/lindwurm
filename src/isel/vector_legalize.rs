@@ -910,7 +910,7 @@ impl<'p> Legalizer<'p> {
 pub fn t_store_size(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> Option<u64> {
     ty.to_llvm()
         .and_then(|t| cx.layout.store_size(&t).ok())
-        .map(|s| s as u64)
+        .map(|s| s)
 }
 
 fn gcd(a: i64, b: i64) -> i64 {
@@ -1963,12 +1963,12 @@ impl Legalizer<'_> {
         let result;
         if lane_bits <= source_bits {
             assert!(
-                source_bits % lane_bits == 0,
+                source_bits.is_multiple_of(lane_bits),
                 "Cannot scalarize a bitcast of unaligned lanes"
             );
             let lane = self.get_lane(cx, anchor, source, (first / u64::from(source_bits)) as i64);
             let mut part = self.as_integer(cx, anchor, lane, &source_int);
-            if first % u64::from(source_bits) != 0 {
+            if !first.is_multiple_of(u64::from(source_bits)) {
                 let shift = integer(
                     cx,
                     anchor,
@@ -1983,7 +1983,7 @@ impl Legalizer<'_> {
             result = part;
         } else {
             assert!(
-                lane_bits % source_bits == 0,
+                lane_bits.is_multiple_of(source_bits),
                 "Cannot scalarize a bitcast of unaligned lanes"
             );
             let mut accumulated = integer(cx, anchor, 0, lane_bits);
@@ -2223,7 +2223,7 @@ impl Legalizer<'_> {
                 .narrow_lanes(cx, anchor)
                 .unwrap_or(lanes_of_vector(part_type)),
         );
-        assert!(lanes_of_vector(part_type) % lanes == 0);
+        assert!(lanes_of_vector(part_type).is_multiple_of(lanes));
         if !is_call
             && cx.context.opcode(anchor) != GenericOp::Gather.id()
             && vectors.iter().any(|t| {
@@ -3328,7 +3328,7 @@ impl Legalizer<'_> {
         if !matches!(source, LlvmType::Vector { .. })
             || element_type_of(&source) != element_type_of(ty)
             || values.iter().any(|&v| cx.value_type(v) != source)
-            || lanes_of_vector(&source) % lanes != 0
+            || !lanes_of_vector(&source).is_multiple_of(lanes)
             || lanes_of_vector(&source) & (lanes_of_vector(&source) - 1) != 0
         {
             return None;

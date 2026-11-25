@@ -844,28 +844,23 @@ pub fn function_roots(
                     add(name, &mut roots);
                 }
             }
-            match &properties.generic {
-                GenericProps::LlvmSource(source) => {
-                    if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) =
-                        &source.payload
-                    {
-                        add(name, &mut roots);
-                    }
-                    let x86 =
-                        super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
-                    for (key, value) in &source.attributes {
-                        if let DataValue::String(text) = value {
-                            // An x86 TLS operation names its variable.
-                            if x86 && key == "symbol" {
-                                add(text, &mut roots);
-                            }
-                            for name in symbols_in(text) {
-                                add(&name, &mut roots);
-                            }
+            if let GenericProps::LlvmSource(source) = &properties.generic {
+                if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) = &source.payload {
+                    add(name, &mut roots);
+                }
+                let x86 =
+                    super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
+                for (key, value) in &source.attributes {
+                    if let DataValue::String(text) = value {
+                        // An x86 TLS operation names its variable.
+                        if x86 && key == "symbol" {
+                            add(text, &mut roots);
+                        }
+                        for name in symbols_in(text) {
+                            add(&name, &mut roots);
                         }
                     }
                 }
-                _ => {}
             }
         }
     }

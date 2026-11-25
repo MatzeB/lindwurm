@@ -107,10 +107,8 @@ impl MachineCheck<'_> {
     /// The register checks of an operand constrained by `constraint` reading `value_type`.
     fn check_operand_constraint(&mut self, constraint: &Type, value_type: &Type) {
         match constraint {
-            Type::State => {
-                if !matches!(value_type, Type::State | Type::AntiDependency) {
-                    self.error("Expected state value for state operand");
-                }
+            Type::State if !matches!(value_type, Type::State | Type::AntiDependency) => {
+                self.error("Expected state value for state operand");
             }
             Type::Register(fixed) => {
                 self.check_subregister(fixed.register, fixed.subregister);

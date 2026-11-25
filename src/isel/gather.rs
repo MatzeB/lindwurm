@@ -76,7 +76,7 @@ fn splat_scalar<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ValueId
         return None;
     }
     let position = cx.input(source, 2);
-    if !matchers::int_constant(cx.context, position).is_some_and(|c| *c == BigInt::from(0)) {
+    if matchers::int_constant(cx.context, position).is_none_or(|c| *c != BigInt::from(0)) {
         return None;
     }
     Some(cx.input(source, 1))

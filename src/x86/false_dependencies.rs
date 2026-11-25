@@ -80,10 +80,10 @@ fn units_of(cx: &Context, value: ValueId) -> RegisterUnits {
 /// The register that holds `value`: the subregister its type selects of the assigned one.
 fn value_register(cx: &Context, value: ValueId) -> Option<Register> {
     let register = assigned_register(cx, value)?;
-    if let Type::Class(class) = &cx.value(value).ty {
-        if let Some(index) = class.subregister {
-            return register.recursive_sub_register(index);
-        }
+    if let Type::Class(class) = &cx.value(value).ty
+        && let Some(index) = class.subregister
+    {
+        return register.recursive_sub_register(index);
     }
     Some(register)
 }
@@ -153,10 +153,10 @@ fn distance_to_last_write(
         }
         for &edge in cx.block(current).incoming() {
             let source = cx.edge(edge).source;
-            if let Some(&known) = entered.get(&source) {
-                if known <= distance {
-                    continue;
-                }
+            if let Some(&known) = entered.get(&source)
+                && known <= distance
+            {
+                continue;
             }
             entered.insert(source, distance);
             let walk = cache
@@ -209,10 +209,10 @@ fn partial_update(
     let result = write_register_index(opcode, "dst").expect("a dst");
     let register = value_register(cx, cx.operation(operation).results()[result])?;
     for &operand in cx.operation(operation).operands() {
-        if let Some(source) = value_register(cx, value_of_operand(cx, operand)) {
-            if source.units().intersects(&register.units()) {
-                return None;
-            }
+        if let Some(source) = value_register(cx, value_of_operand(cx, operand))
+            && source.units().intersects(&register.units())
+        {
+            return None;
         }
     }
     Some((register, PARTIAL_REGISTER_UPDATE_CLEARANCE))
@@ -300,19 +300,19 @@ fn pick_undef_source(
         .expect("an assigned destination");
     assert!(constraint.class.contains(register));
     for &operand in cx.operation(operation).operands() {
-        if let Some(actual) = value_register(cx, value_of_operand(cx, operand)) {
-            if constraint.class.contains(actual) {
-                set_operand_constraint(
-                    cx,
-                    operation,
-                    index,
-                    Type::Register(FixedRegister {
-                        register: actual,
-                        subregister: None,
-                    }),
-                );
-                return None;
-            }
+        if let Some(actual) = value_register(cx, value_of_operand(cx, operand))
+            && constraint.class.contains(actual)
+        {
+            set_operand_constraint(
+                cx,
+                operation,
+                index,
+                Type::Register(FixedRegister {
+                    register: actual,
+                    subregister: None,
+                }),
+            );
+            return None;
         }
     }
     let mut candidates: Vec<Register> = constraint.class.members().collect();

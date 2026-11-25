@@ -896,17 +896,15 @@ impl Selector<'_> {
         }
         if let Some(f) = factor {
             let f = (f as u128) & u128::from(u64::MAX);
-            if f != 0 {
-                if f & (f - 1) == 0 {
-                    // A GEP's stride: a shift.
-                    return Ok(Selected::Value(self.vector_unary(
-                        block,
-                        PSLLQri,
-                        "src1",
-                        a,
-                        Some(i128::from(f.ilog2())),
-                    )?));
-                }
+            if f != 0 && f & (f - 1) == 0 {
+                // A GEP's stride: a shift.
+                return Ok(Selected::Value(self.vector_unary(
+                    block,
+                    PSLLQri,
+                    "src1",
+                    a,
+                    Some(i128::from(f.ilog2())),
+                )?));
             }
         }
         let narrowed = if features.contains(FeatureSSE41)

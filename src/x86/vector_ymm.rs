@@ -562,7 +562,7 @@ impl X86VectorLegalization {
                     continue;
                 }
                 let bits = u64::from(element_bits(&ty)) * vector(&ty).unwrap().0;
-                if bits % 256 != 0 && !legal_bits(bits) {
+                if !bits.is_multiple_of(256) && !legal_bits(bits) {
                     return same();
                 }
                 widest = widest.max(bits);

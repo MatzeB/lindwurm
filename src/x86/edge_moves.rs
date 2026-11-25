@@ -54,10 +54,10 @@ pub fn step_backward(
             live = live.without(&register.units());
         }
     }
-    if cx.has_trait(operation, &Trait::Clobbers) {
-        if let Some(PropValue::Clobbers(clobbers)) = property(cx, operation, "clobbers") {
-            live = live.without(clobbers);
-        }
+    if cx.has_trait(operation, &Trait::Clobbers)
+        && let Some(PropValue::Clobbers(clobbers)) = property(cx, operation, "clobbers")
+    {
+        live = live.without(clobbers);
     }
     for &operand in cx.operation(operation).operands() {
         if let Some(register) = assigned_register(cx, value_of_operand(cx, operand)) {
@@ -407,15 +407,15 @@ fn hoist(
             }
         }
         let before = insertion_point(cx, predecessor, branch, &read, written);
-        if before == branch {
-            if let Some(policy) = adjacency {
-                let list = cx.block(predecessor).operations().to_vec();
-                if requested_pairs(cx, &list, policy)
-                    .into_iter()
-                    .any(|(first, second)| second == branch && adjacent(cx, &list, first, second))
-                {
-                    continue;
-                }
+        if before == branch
+            && let Some(policy) = adjacency
+        {
+            let list = cx.block(predecessor).operations().to_vec();
+            if requested_pairs(cx, &list, policy)
+                .into_iter()
+                .any(|(first, second)| second == branch && adjacent(cx, &list, first, second))
+            {
+                continue;
             }
         }
         for &operation in &operations {
@@ -489,17 +489,17 @@ fn merge_duplicates(cx: &mut Context, moves: &[OperationId], blocks: &[BlockId])
             } else {
                 RegisterUnits::EMPTY
             };
-            if let Some(twin) = twin {
-                if !written.intersects(&u) {
-                    let old = cx.operation(operation).results()[0];
-                    let new = cx.operation(twin).results()[0];
-                    cx.replace_uses_with(old, Some(new));
-                    cx.invalidate_operation(operation);
-                    if !changed.contains(&block) {
-                        changed.push(block);
-                    }
-                    continue;
+            if let Some(twin) = twin
+                && !written.intersects(&u)
+            {
+                let old = cx.operation(operation).results()[0];
+                let new = cx.operation(twin).results()[0];
+                cx.replace_uses_with(old, Some(new));
+                cx.invalidate_operation(operation);
+                if !changed.contains(&block) {
+                    changed.push(block);
                 }
+                continue;
             }
             for &result in cx.operation(operation).results() {
                 written.insert(&units(cx, result));

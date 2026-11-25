@@ -1359,7 +1359,7 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             }
             let old = state.register[&source];
             free_register(&env.ctx, state, source, old);
-            let mut argument_type = constraint.clone();
+            let mut argument_type = constraint;
             argument_type.assigned = Some(register);
             env.cx.set_value_type(argument, Type::Class(argument_type));
             env.ctx
@@ -1368,7 +1368,7 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
                 .unwrap()
                 .register
                 .insert(argument, register);
-            let mut new_source_type = source_type.clone();
+            let mut new_source_type = source_type;
             new_source_type.assigned = Some(register);
             env.cx.set_value_type(source, Type::Class(new_source_type));
             assign_register(env, state, source, register);
@@ -1554,7 +1554,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             &loop_info,
             &frequencies,
             &|cx, v| hooks::copy_register_class(cx, v),
-            &|cx, v, class| stand_in_type(cx, &moves, v, class),
+            &|cx, v, class| stand_in_type(cx, moves, v, class),
             &|cx, v| is_rematerializable(cx, v),
             &mut |cx, before, v| hooks::rematerialize(cx, before, v),
             Some(&|cx, operation, index, v| {

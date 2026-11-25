@@ -179,10 +179,10 @@ fn units_of(
     match &cx.value(value).ty {
         Type::Class(c) => c.class.info().units,
         Type::Register(fixed) => {
-            if let Some(f) = copy_register_class {
-                if let Some(class) = f(cx, value) {
-                    return class.info().units;
-                }
+            if let Some(f) = copy_register_class
+                && let Some(class) = f(cx, value)
+            {
+                return class.info().units;
             }
             fixed.register.units()
         }

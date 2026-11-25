@@ -73,10 +73,12 @@ impl Selector<'_> {
         if let Some(count) = self.immediate_simple(rhs) {
             let count = count.rem_euclid(i128::from(size));
             // A LEA scales without a tie to its source, as LLVM's convertToThreeAddress does.
-            if kind == Shift::Left && !wide && (1..=3).contains(&count) {
-                if let Some(address) = self.arithmetic_lea_public(binop)? {
-                    return Ok(address);
-                }
+            if kind == Shift::Left
+                && !wide
+                && (1..=3).contains(&count)
+                && let Some(address) = self.arithmetic_lea_public(binop)?
+            {
+                return Ok(address);
             }
             if kind == Shift::Left && wide && (1..=3).contains(&count) {
                 // The same for 64 bits (op32_r_i is SHL32ri only for left shifts of both widths

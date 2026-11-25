@@ -38,7 +38,7 @@ fn align_of<X>(cx: &RewriteContext<'_, X>, access: OperationId) -> i64 {
         GenericProps::Store(record) => record.align,
         _ => 0,
     };
-    if align == 0 { 1 } else { align as i64 }
+    if align == 0 { 1 } else { align }
 }
 
 fn same_base<X>(cx: &RewriteContext<'_, X>, a: ValueId, b: ValueId) -> bool {

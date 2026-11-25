@@ -429,7 +429,7 @@ fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_gep() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| rewrite_gep(cx, op)).on_operations(&[GenericOp::Gep])
+    RewriteRule::new(rewrite_gep).on_operations(&[GenericOp::Gep])
 }
 
 /// `p + sext(x +nsw c) * s` is `(p + sext(x) * s) + c * s`, the peeling of `rewrite_gep` for the
@@ -521,7 +521,7 @@ fn peel_ptradd_offset(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_peel_ptradd_offset() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| peel_ptradd_offset(cx, op)).on_operations(&[GenericOp::PtrAdd])
+    RewriteRule::new(peel_ptradd_offset).on_operations(&[GenericOp::PtrAdd])
 }
 
 /// Wrap the low index-width bits without carrying into higher pointer bits. Integer
@@ -626,7 +626,7 @@ fn narrow_ptradd(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_narrow_ptradd() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_ptradd(cx, op)).on_operations(&[GenericOp::PtrAdd])
+    RewriteRule::new(narrow_ptradd).on_operations(&[GenericOp::PtrAdd])
 }
 
 /// X * +2.0 is X + X, without fast-math assumptions (LLVM's visitFMUL).
@@ -712,11 +712,11 @@ fn mark_disjoint_or(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_mark_disjoint_or() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| mark_disjoint_or(cx, op)).on_operations(&[GenericOp::Or])
+    RewriteRule::new(mark_disjoint_or).on_operations(&[GenericOp::Or])
 }
 
 pub fn rule_double_fmul() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| double_fmul(cx, op)).on_operations(&[GenericOp::Fmul])
+    RewriteRule::new(double_fmul).on_operations(&[GenericOp::Fmul])
 }
 
 /// An extension or truncation of an integer constant, which lowering creates for call arguments,
@@ -750,7 +750,7 @@ fn fold_constant_cast(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_constant_cast() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_constant_cast(cx, op)).on_operations(&[
+    RewriteRule::new(fold_constant_cast).on_operations(&[
         GenericOp::Zext,
         GenericOp::Sext,
         GenericOp::Trunc,
@@ -1035,7 +1035,7 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_constant_select() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_constant_select(cx, op)).on_operations(&[GenericOp::Select])
+    RewriteRule::new(fold_constant_select).on_operations(&[GenericOp::Select])
 }
 
 /// `value` as an integer of the index width: sign extended, or truncated, where it differs.
@@ -1343,8 +1343,7 @@ pub fn rule_widen_signed_byte_compose() -> RewriteRule<GenericExtra> {
 }
 
 pub fn rule_relative_load() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| rewrite_relative_load(cx, op))
-        .on_callee_prefixes(&["llvm.load.relative."])
+    RewriteRule::new(rewrite_relative_load).on_callee_prefixes(&["llvm.load.relative."])
 }
 
 /// Normalize scalar bswap intrinsics to the generic width-preserving op.
@@ -1403,12 +1402,12 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
 }
 
 pub fn rule_bswap() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| rewrite_bswap(cx, op)).on_callee_prefixes(&["llvm.bswap."])
+    RewriteRule::new(rewrite_bswap).on_callee_prefixes(&["llvm.bswap."])
 }
 
 /// Python's `R_LOAD_WINDOW`.
 pub fn rule_load_window() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::load_window::rewrite_load_window(cx, op))
+    RewriteRule::new(super::load_window::rewrite_load_window)
         .on_operations(&[GenericOp::InsertElement, GenericOp::ShuffleVector])
 }
 
@@ -1505,8 +1504,7 @@ fn remove_dead_inserts(cx: Cx<'_, '_>, mut value: ValueId) -> bool {
 /// combine.demanded-elts.insert). Unlike InstCombine this also skips an insert with other
 /// readers: the shuffle's operand changes, not the insert.
 pub fn rule_skip_unread_inserts() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| skip_unread_inserts(cx, op))
-        .on_operations(&[GenericOp::ShuffleVector])
+    RewriteRule::new(skip_unread_inserts).on_operations(&[GenericOp::ShuffleVector])
 }
 
 /// Python's `R_STORED_LOAD`.
@@ -1548,7 +1546,7 @@ pub fn rule_combine_half_test() -> RewriteRule<GenericExtra> {
 /// Python's `R_LOAD_VECTOR_AS_INTEGER`. A target's choice, which a target with integer registers
 /// lists: a small vector loaded for its bits loads as an integer.
 pub fn rule_load_vector_as_integer() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::combined_halves::load_vector_as_integer(cx, op))
+    RewriteRule::new(super::combined_halves::load_vector_as_integer)
         .on_operations(&[GenericOp::Bitcast])
 }
 
@@ -1556,15 +1554,14 @@ pub fn rule_load_vector_as_integer() -> RewriteRule<GenericExtra> {
 /// floating-point values on an integer condition in integer registers (x86's CMOV): two constant
 /// arms of a select only stored are then integer immediates and the store an integer store.
 pub fn rule_select_float_constant_bits() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::float_bits::select_float_constant_bits(cx, op))
+    RewriteRule::new(super::float_bits::select_float_constant_bits)
         .on_operations(&[GenericOp::Select])
 }
 
 /// Python's `R_STORE_VALUE_TYPE` (combinespec: combine.store.value-type), for unordered stores of
 /// scalars.
 pub fn rule_store_value_type() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::float_bits::store_value_type(cx, op))
-        .on_operations(&[GenericOp::Store])
+    RewriteRule::new(super::float_bits::store_value_type).on_operations(&[GenericOp::Store])
 }
 
 /// Python's `R_STORE_FLOAT_CONSTANT_BITS`. A target's choice, x86's: a floating-point constant
@@ -1577,7 +1574,7 @@ pub fn rule_store_float_constant_bits() -> RewriteRule<GenericExtra> {
 
 /// Python's `R_INTEGER_SLICES`.
 pub fn rule_integer_slices() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| super::byte_combine::rewrite_integer_slices(cx, op))
+    RewriteRule::new(super::byte_combine::rewrite_integer_slices)
         .on_operations(&[GenericOp::InsertElement])
 }
 
@@ -1695,7 +1692,7 @@ fn rewrite_freeze(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_freeze() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| rewrite_freeze(cx, op)).on_operations(&[GenericOp::Freeze])
+    RewriteRule::new(rewrite_freeze).on_operations(&[GenericOp::Freeze])
 }
 
 /// Keep operands that selection can choose as immediates on that path.
@@ -1804,7 +1801,7 @@ fn parallel_bit_choice(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 
 /// Python's `R_XOR_PARALLEL_BIT_CHOICE`; x86 lists it with BMI's cheap AND-not.
 pub fn rule_xor_parallel_bit_choice() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| parallel_bit_choice(cx, op)).on_operations(&[GenericOp::Xor])
+    RewriteRule::new(parallel_bit_choice).on_operations(&[GenericOp::Xor])
 }
 
 /// `llvm.abs.iN` as a select on the sign: freeze the input, negate it where negative.
@@ -1895,7 +1892,7 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_abs() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| rewrite_abs(cx, op)).on_callee_prefixes(&["llvm.abs."])
+    RewriteRule::new(rewrite_abs).on_callee_prefixes(&["llvm.abs."])
 }
 
 /// `value` in an integer type, or in every lane of an integer vector.
@@ -1995,7 +1992,7 @@ fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_combine_constant_adds() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| combine_constant_adds(cx, op)).on_operations(&[GenericOp::Add])
+    RewriteRule::new(combine_constant_adds).on_operations(&[GenericOp::Add])
 }
 
 /// `(x, m)` where `value` is `x * m` through shifts and multiplications by constants, `(value, 1)`
@@ -2112,8 +2109,7 @@ fn combine_repeated_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_combine_repeated_adds() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| combine_repeated_adds(cx, op))
-        .on_operations(&[GenericOp::Add, GenericOp::Sub])
+    RewriteRule::new(combine_repeated_adds).on_operations(&[GenericOp::Add, GenericOp::Sub])
 }
 
 /// A multiplication by f * 2**k or by f * g, with f and g factors the target multiplies by
@@ -2186,7 +2182,7 @@ fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_split_multiply() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| split_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+    RewriteRule::new(split_multiply).on_operations(&[GenericOp::Mul])
 }
 
 /// An extension of an extension is one extension: `sext(sext x)` and `zext(zext x)` of the inner
@@ -2252,7 +2248,7 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_extension_chain() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_extension_chain(cx, op)).on_operations(&[
+    RewriteRule::new(fold_extension_chain).on_operations(&[
         GenericOp::Sext,
         GenericOp::Zext,
         GenericOp::Trunc,
@@ -2345,7 +2341,7 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_narrow_loaded_bits() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_loaded_bits(cx, op)).on_operations(&[GenericOp::Load])
+    RewriteRule::new(narrow_loaded_bits).on_operations(&[GenericOp::Load])
 }
 
 /// Load just the bytes a right shift of a load by whole bytes brings down, where its users read no
@@ -2450,7 +2446,7 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_narrow_shifted_load() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_shifted_load(cx, op)).on_operations(&[GenericOp::Lshr])
+    RewriteRule::new(narrow_shifted_load).on_operations(&[GenericOp::Lshr])
 }
 
 /// n if `value` is the constant 2**n - 1 of a `bits`-wide type.
@@ -2485,7 +2481,7 @@ fn fold_masked_extension(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_masked_extension() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_masked_extension(cx, op)).on_operations(&[GenericOp::And])
+    RewriteRule::new(fold_masked_extension).on_operations(&[GenericOp::And])
 }
 
 /// Compare a zero extension with an in-range constant at the source width. Signed wide
@@ -2554,7 +2550,7 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_narrow_extended_comparison() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_extended_comparison(cx, op)).on_operations(&[GenericOp::Icmp])
+    RewriteRule::new(narrow_extended_comparison).on_operations(&[GenericOp::Icmp])
 }
 
 /// `x` if `value` is `0 - x` that nothing else reads.
@@ -2647,11 +2643,7 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_fold_negation() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_negation(cx, op)).on_operations(&[
-        GenericOp::Mul,
-        GenericOp::Sub,
-        GenericOp::Add,
-    ])
+    RewriteRule::new(fold_negation).on_operations(&[GenericOp::Mul, GenericOp::Sub, GenericOp::Add])
 }
 
 const FLAG_NNEG: u32 = 16;
@@ -2781,8 +2773,7 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_extend_load_for_its_users() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| extend_load_for_its_users(cx, op))
-        .on_operations(&[GenericOp::Sext, GenericOp::Zext])
+    RewriteRule::new(extend_load_for_its_users).on_operations(&[GenericOp::Sext, GenericOp::Zext])
 }
 
 /// `ashr (shl x, c), c` keeps the low bits of `x` and extends their sign. Where those are 8, 16 or
@@ -2840,7 +2831,7 @@ fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_sign_extend_in_register() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| sign_extend_in_register(cx, op)).on_operations(&[GenericOp::Ashr])
+    RewriteRule::new(sign_extend_in_register).on_operations(&[GenericOp::Ashr])
 }
 
 /// The block where `value` is defined.
@@ -3055,7 +3046,7 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_extend_through_add() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| extend_through_add(cx, op)).on_operations(&[GenericOp::Sext])
+    RewriteRule::new(extend_through_add).on_operations(&[GenericOp::Sext])
 }
 
 /// A multiplication by a constant whose product is read only in its low n bits multiplies by the
@@ -3267,12 +3258,11 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Python's `R_NARROW_DEMANDED_REMAINDER` (combinespec: combine.rem.demanded-low-bits; backend,
 /// target-dependent). A target opts in by registering it, as x86 does.
 pub fn rule_narrow_demanded_remainder() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_demanded_remainder(cx, op))
-        .on_operations(&[GenericOp::Urem, GenericOp::Srem])
+    RewriteRule::new(narrow_demanded_remainder).on_operations(&[GenericOp::Urem, GenericOp::Srem])
 }
 
 pub fn rule_narrow_demanded_multiply() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_demanded_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+    RewriteRule::new(narrow_demanded_multiply).on_operations(&[GenericOp::Mul])
 }
 
 /// Two comparisons of values with the same constant, joined by `and` or `or`, as one comparison
@@ -3621,12 +3611,11 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Python's `R_EQUALITY_CONJUNCTION`. Target-dependent: XOR/OR is profitable when a zero-test
 /// consumer uses flags.
 pub fn rule_equality_conjunction() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| equality_conjunction(cx, op))
-        .on_operations(&[GenericOp::And, GenericOp::Select])
+    RewriteRule::new(equality_conjunction).on_operations(&[GenericOp::And, GenericOp::Select])
 }
 
 pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[
+    RewriteRule::new(merge_comparisons).on_operations(&[
         GenericOp::And,
         GenericOp::Or,
         GenericOp::Select,
@@ -3661,7 +3650,7 @@ fn mask_odd_truncation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_mask_odd_truncation() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| mask_odd_truncation(cx, op)).on_operations(&[GenericOp::Zext])
+    RewriteRule::new(mask_odd_truncation).on_operations(&[GenericOp::Zext])
 }
 
 /// `(x + c1) * c2` is `x * c2 + c1 * c2`, as LLVM's DAG combiner folds it
@@ -3720,7 +3709,7 @@ fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_distribute_multiply() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| distribute_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+    RewriteRule::new(distribute_multiply).on_operations(&[GenericOp::Mul])
 }
 
 /// `((x >> c) & m) << s`, with m a low mask, in one shift and a mask (Python
@@ -3936,8 +3925,7 @@ fn folds_shift_pair(
 }
 
 pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| fold_shifted_mask_scale(cx, op))
-        .on_operations(&[GenericOp::Shl, GenericOp::Mul])
+    RewriteRule::new(fold_shifted_mask_scale).on_operations(&[GenericOp::Shl, GenericOp::Mul])
 }
 
 /// `(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width, is that narrow shift
@@ -4006,7 +3994,7 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_narrow_masked_shift() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_masked_shift(cx, op)).on_operations(&[GenericOp::And])
+    RewriteRule::new(narrow_masked_shift).on_operations(&[GenericOp::And])
 }
 
 /// Read a low word, reusing an existing word before its zero extension.
@@ -4117,7 +4105,7 @@ fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Python's `R_NARROW_BITWISE` (combinespec: combine.bitwise.free-width; backend,
 /// target-dependent). A target opts in via `free_narrow_bits`.
 pub fn rule_narrow_bitwise() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| narrow_bitwise(cx, op)).on_operations(&[
+    RewriteRule::new(narrow_bitwise).on_operations(&[
         GenericOp::And,
         GenericOp::Or,
         GenericOp::Xor,

@@ -473,22 +473,19 @@ impl Selector<'_> {
         let sign = 1u128 << (width - 1);
         if matchers::matches(self.cx, value, &[GenericOp::Constant])
             && !matchers::is_zeroinitializer(self.cx, value)
+            && let Some(found) = matchers::int_lanes(self.cx, value)
+            && found
+                .iter()
+                .all(|l| matches!(l, matchers::IntLane::Value(_)))
         {
-            if let Some(found) = matchers::int_lanes(self.cx, value) {
-                if found
-                    .iter()
-                    .all(|l| matches!(l, matchers::IntLane::Value(_)))
-                {
-                    let flipped: Vec<u128> = found
-                        .iter()
-                        .map(|l| match l {
-                            matchers::IntLane::Value(v) => v ^ sign,
-                            _ => 0,
-                        })
-                        .collect();
-                    return self.lane_constant(&flipped, width);
-                }
-            }
+            let flipped: Vec<u128> = found
+                .iter()
+                .map(|l| match l {
+                    matchers::IntLane::Value(v) => v ^ sign,
+                    _ => 0,
+                })
+                .collect();
+            return self.lane_constant(&flipped, width);
         }
         let every: u128 = (0..lanes).fold(0, |bits, i| bits | sign << ((i as u32 * width) % 128));
         if matchers::is_zeroinitializer(self.cx, value) {
@@ -847,10 +844,10 @@ impl Selector<'_> {
         if defined.iter().any(|(_, (value, _))| *value != source) {
             return Ok(None);
         }
-        if matchers::matches(self.cx, source, &[GenericOp::InsertElement]) {
-            if let Some(built) = self.scalar_word_shuffle(block, source, mask, choices)? {
-                return Ok(Some(built));
-            }
+        if matchers::matches(self.cx, source, &[GenericOp::InsertElement])
+            && let Some(built) = self.scalar_word_shuffle(block, source, mask, choices)?
+        {
+            return Ok(Some(built));
         }
         for (start, opcode) in [(0usize, PSHUFLWri), (4, PSHUFHWri)] {
             if start > 0 && mask.len() != 8 {
@@ -951,9 +948,9 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, shuffle);
         let mask = matchers::vector_mask(self.cx, result)?;
         if !matchers::is_undef_or_poison(self.cx, vector)
-            || !matchers::int_constant(self.cx, position)
-                .is_some_and(|c| *c == num_bigint::BigInt::from(0))
-            || !mask.iter().any(|&l| l == Some(0))
+            || matchers::int_constant(self.cx, position)
+                .is_none_or(|c| *c != num_bigint::BigInt::from(0))
+            || !mask.contains(&Some(0))
             || mask.iter().any(|&l| !matches!(l, Some(0) | None))
             || !matchers::matches(self.cx, scalar, &[GenericOp::Load])
         {
@@ -1240,10 +1237,10 @@ impl Selector<'_> {
                 return Ok(Selected::Value(shuffled));
             }
         }
-        if width == 16 {
-            if let Some(shuffled) = self.word_shuffle(block, &mask, &choices)? {
-                return Ok(Selected::Value(shuffled));
-            }
+        if width == 16
+            && let Some(shuffled) = self.word_shuffle(block, &mask, &choices)?
+        {
+            return Ok(Selected::Value(shuffled));
         }
         let lanes = mask.len();
         let in_place = result_bits <= 128
@@ -1252,10 +1249,8 @@ impl Selector<'_> {
                 .iter()
                 .enumerate()
                 .all(|(i, l)| l.is_none_or(|l| l % lanes == i));
-        if in_place {
-            if let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, false)? {
-                return Ok(Selected::Value(blended));
-            }
+        if in_place && let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, false)? {
+            return Ok(Selected::Value(blended));
         }
         // Interleaving the low or high halves of two sources: an unpack.
         if result_bits == 128 && lanes == count && 2 * bits == 256 {
@@ -2222,10 +2217,11 @@ impl Selector<'_> {
         let Some(index) = index else {
             return Ok(Selected::Value(self.bits128(0)?));
         };
-        if *element == LlvmType::Integer(8) && !self.policy.features.contains(FeatureSSE41) {
-            if let Some(paired) = self.insert_byte_pairs(block, instruction, &ty)? {
-                return Ok(self.selected_or_forward(paired));
-            }
+        if *element == LlvmType::Integer(8)
+            && !self.policy.features.contains(FeatureSSE41)
+            && let Some(paired) = self.insert_byte_pairs(block, instruction, &ty)?
+        {
+            return Ok(self.selected_or_forward(paired));
         }
         self.insert_lane(block, source, scalar, &ty, index)
             .map(|v| self.selected_or_forward(v))
@@ -2334,7 +2330,7 @@ impl Selector<'_> {
                 .last()
                 .expect("an index");
             let index = matchers::int_constant(self.cx, matchers::operand_value(self.cx, last))
-                .and_then(|c| num_traits::ToPrimitive::to_u64(c))
+                .and_then(num_traits::ToPrimitive::to_u64)
                 .ok_or("a constant lane index")?;
             let parts = matchers::data_inputs(self.cx, operation);
             let (next, scalar) = (parts[0], parts[1]);
@@ -3834,15 +3830,16 @@ impl Selector<'_> {
             _ => return Err("Unsupported X86 vector arithmetic".into()),
         };
         let inputs = matchers::data_inputs(self.cx, operation);
-        if op == GenericOp::Or {
-            if let Some(blended) = self.blend(operation, &inputs, width)? {
-                return Ok(Selected::Value(blended));
-            }
+        if op == GenericOp::Or
+            && let Some(blended) = self.blend(operation, &inputs, width)?
+        {
+            return Ok(Selected::Value(blended));
         }
-        if op == GenericOp::Sub && width == 64 {
-            if let Some(absolute) = self.blended_abs(operation, &inputs)? {
-                return Ok(Selected::Value(absolute));
-            }
+        if op == GenericOp::Sub
+            && width == 64
+            && let Some(absolute) = self.blended_abs(operation, &inputs)?
+        {
+            return Ok(Selected::Value(absolute));
         }
         let block = self.parent(operation);
         if op == GenericOp::And {
@@ -4372,12 +4369,12 @@ impl Selector<'_> {
             Some((load, _)) => self.is_independent_load(*load),
             None => false,
         };
-        if commutative && (matched.is_none() || rhs_independent) {
-            if let Some((load, address)) = self.foldable_vector_load(lhs)? {
-                if matched.is_none() || !self.is_independent_load(load) {
-                    return Ok((rhs, Some((load, address))));
-                }
-            }
+        if commutative
+            && (matched.is_none() || rhs_independent)
+            && let Some((load, address)) = self.foldable_vector_load(lhs)?
+            && (matched.is_none() || !self.is_independent_load(load))
+        {
+            return Ok((rhs, Some((load, address))));
         }
         Ok((lhs, matched))
     }

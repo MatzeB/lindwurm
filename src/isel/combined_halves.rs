@@ -381,7 +381,7 @@ fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) 
 
 fn alignment<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> i64 {
     match matchers::generic(cx.context, load) {
-        GenericProps::Load(record) if record.align != 0 => record.align as i64,
+        GenericProps::Load(record) if record.align != 0 => record.align,
         _ => 1,
     }
 }

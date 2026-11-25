@@ -280,7 +280,7 @@ impl Selector<'_> {
         ] {
             match ty {
                 LlvmType::Pointer { address_space }
-                    if address_space == 0 || matches!(address_space, 256 | 257 | 258) => {}
+                    if address_space == 0 || matches!(address_space, 256..=258) => {}
                 LlvmType::Pointer { address_space } => {
                     return Err(format!(
                         "Unsupported addrspacecast with address space {address_space}"

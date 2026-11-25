@@ -214,7 +214,7 @@ impl Selector<'_> {
         let mut moved = address.clone();
         let constant = moved
             .address
-            .get_or_insert_with(|| crate::x86::operands::ConstantAddress {
+            .get_or_insert(crate::x86::operands::ConstantAddress {
                 offset: 0,
                 relocation: crate::x86::operands::Relocation::Absolute,
                 target: crate::x86::operands::AddressTarget::None,

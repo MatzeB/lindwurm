@@ -59,7 +59,7 @@ fn limbs(bits: u32) -> usize {
 
 fn constant<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: &BigInt) -> ValueId {
     let modulus = BigInt::one() << 64;
-    let mut value = modulo(&value, &modulus);
+    let mut value = modulo(value, &modulus);
     if value >= (BigInt::one() << 63) {
         value -= modulus;
     }

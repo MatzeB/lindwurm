@@ -496,7 +496,7 @@ fn folds(context: &Context, is_and: bool, first: ValueId, second: ValueId) -> bo
         return false;
     }
     let zero = a.1;
-    if !matchers::int_constant(context, zero).is_some_and(|c| *c == BigInt::from(0))
+    if matchers::int_constant(context, zero).is_none_or(|c| *c != BigInt::from(0))
         && !matchers::is_null_pointer(context, zero)
     {
         return false;

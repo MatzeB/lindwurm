@@ -60,7 +60,7 @@ impl Selector<'_> {
         let Some(value) = data.named_global(name.as_bytes()) else {
             return false;
         };
-        let Ok(kind) = data.value(value).map(|v| v.kind.clone()) else {
+        let Ok(kind) = data.value(value).map(|v| v.kind) else {
             return false;
         };
         let crate::llvm_ir::ValueKind::Function(function) = kind else {
@@ -185,7 +185,7 @@ impl Selector<'_> {
                         .iter()
                         .any(|a| format!("{a:?}").contains("sret"));
                 crate::x86::abi::decide_calling_conv_full(
-                    &result,
+                    result,
                     &types,
                     if self
                         .policy

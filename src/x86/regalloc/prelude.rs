@@ -74,17 +74,18 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
         let Some(tied) = result_tied_operand(cx, operation, result) else {
             continue;
         };
-        if let Some(Type::Class(constraint)) = operand_constraints(cx, operation)[tied] {
-            if constraint.class != narrowed && subclass_of(narrowed, constraint.class) {
-                let mut constraint = constraint;
-                constraint.class = narrowed;
-                set_operand_constraint(cx, operation, tied, Type::Class(constraint));
-                pending.push(
-                    cx.operand(cx.operation(operation).operands()[tied])
-                        .value
-                        .expect("a value"),
-                );
-            }
+        if let Some(Type::Class(constraint)) = operand_constraints(cx, operation)[tied]
+            && constraint.class != narrowed
+            && subclass_of(narrowed, constraint.class)
+        {
+            let mut constraint = constraint;
+            constraint.class = narrowed;
+            set_operand_constraint(cx, operation, tied, Type::Class(constraint));
+            pending.push(
+                cx.operand(cx.operation(operation).operands()[tied])
+                    .value
+                    .expect("a value"),
+            );
         }
     }
 }
@@ -103,17 +104,18 @@ pub fn use_class(
             OperandOwner::Edge(edge) => {
                 let dest = cx.edge(edge).dest;
                 let argument = cx.block(dest).arguments()[operand.number];
-                if let Type::Class(class) = &cx.value(argument).ty {
-                    if class.subregister.is_none() {
-                        classes.push(class.class);
-                    }
+                if let Type::Class(class) = &cx.value(argument).ty
+                    && class.subregister.is_none()
+                {
+                    classes.push(class.class);
                 }
             }
             OperandOwner::Operation(owner) => {
-                if let Some(Type::Class(class)) = &operand_constraints(cx, owner)[operand.number] {
-                    if class.subregister.is_none() && class.outer.is_none() {
-                        classes.push(class.class);
-                    }
+                if let Some(Type::Class(class)) = &operand_constraints(cx, owner)[operand.number]
+                    && class.subregister.is_none()
+                    && class.outer.is_none()
+                {
+                    classes.push(class.class);
                 }
             }
         }

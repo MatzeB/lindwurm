@@ -110,7 +110,7 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
         return false;
     }
     let align = match matchers::generic(cx.context, scalar_load) {
-        GenericProps::Load(record) if record.align != 0 => record.align as i64,
+        GenericProps::Load(record) if record.align != 0 => record.align,
         _ => 1,
     };
     let load = cx

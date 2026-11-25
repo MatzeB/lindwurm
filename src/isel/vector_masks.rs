@@ -1109,7 +1109,7 @@ fn fold_chunks<X>(
     let lanes = lanes_of(&ty);
     let width = state.width[&value];
     let per_chunk = u64::from(128 / width);
-    if lanes <= per_chunk || lanes % per_chunk != 0 {
+    if lanes <= per_chunk || !lanes.is_multiple_of(per_chunk) {
         return None;
     }
     let mask_value = mask(cx, state, anchor, value, width);

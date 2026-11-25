@@ -111,7 +111,7 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
 }
 
 fn rule_lower_memory_call() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_memory_call(cx, op)).on_callee_prefixes(&[
+    RewriteRule::new(lower_memory_call).on_callee_prefixes(&[
         "llvm.memcpy.",
         "llvm.memmove.",
         "llvm.memset.",
@@ -446,7 +446,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
 }
 
 fn rule_lower_constant() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_constant(cx, op)).on_operations(&[GenericOp::Constant])
+    RewriteRule::new(lower_constant).on_operations(&[GenericOp::Constant])
 }
 
 /// A scalar intrinsic expansion: the value that replaces the call, or none.
@@ -799,7 +799,7 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
 }
 
 fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_float_helpers(cx, op))
+    RewriteRule::new(lower_float_helpers)
         .on_operations(&[GenericOp::Fneg, GenericOp::Fptoui])
         .on_callees(&[
             "llvm.fabs.f32",
@@ -881,7 +881,7 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
 }
 
 fn rule_lower_resume() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_resume(cx, op)).on_operations(&[GenericOp::Resume])
+    RewriteRule::new(lower_resume).on_operations(&[GenericOp::Resume])
 }
 
 /// A scalar `frem` calls libm's `fmod` (`fmodf` for float), which computes the same remainder,
@@ -907,7 +907,7 @@ fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
 }
 
 fn rule_lower_frem() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
+    RewriteRule::new(lower_frem).on_operations(&[GenericOp::Frem])
 }
 
 /// Use compiler runtime helpers for i128 division and float conversions. Divisions keep their
@@ -974,7 +974,7 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
 }
 
 fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_i128_runtime(cx, op)).on_operations(&[
+    RewriteRule::new(lower_i128_runtime).on_operations(&[
         GenericOp::Sdiv,
         GenericOp::Udiv,
         GenericOp::Srem,
@@ -1075,7 +1075,7 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
 }
 
 fn rule_lower_modf() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| lower_modf(cx, op)).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
+    RewriteRule::new(lower_modf).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
 }
 
 /// The widths `with_overflow()` of `select/intrinsics.rs` selects an instruction for, whose flags
@@ -1228,10 +1228,9 @@ fn lower_deposit_extract(
         .unwrap_or_default();
     if bmi2
         && let LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) = cx.value_type(cx.result(operation))
+        && name.ends_with(&format!(".i{bits}"))
     {
-        if name.ends_with(&format!(".i{bits}")) {
-            return false;
-        }
+        return false;
     }
     expand_intrinsic(cx, operation, expand_deposit_extract)
 }
@@ -1603,8 +1602,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
 }
 
 fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| split_odd_memory(cx, op))
-        .on_operations(&[GenericOp::Load, GenericOp::Store])
+    RewriteRule::new(split_odd_memory).on_operations(&[GenericOp::Load, GenericOp::Store])
 }
 
 /// A `select` of structs selects member by member, as SelectionDAG splits it: an extractvalue of
@@ -1658,7 +1656,7 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
 }
 
 fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx, op| split_struct_select(cx, op)).on_operations(&[GenericOp::Select])
+    RewriteRule::new(split_struct_select).on_operations(&[GenericOp::Select])
 }
 
 /// The TLS model to access `variable` with, as LLVM's TargetMachine::getTLSModel(): code for a
@@ -1688,7 +1686,7 @@ fn tls_model(
     }
     if let Some(data) = cx.data.as_ref()
         && let Some(value) = data.named_global(variable.as_bytes())
-        && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind.clone())
+        && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind)
         && let Ok(global) = data.global(id)
     {
         local = global.properties().dso_local || global.properties().implicit_dso_local();
@@ -1734,7 +1732,7 @@ fn retag_thread_local(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
     };
     let is_thread_local = data
         .named_global(name.as_bytes())
-        .and_then(|value| data.value(value).ok().map(|v| v.kind.clone()))
+        .and_then(|value| data.value(value).ok().map(|v| v.kind))
         .is_some_and(|kind| {
             matches!(kind, crate::llvm_ir::ValueKind::Global(id)
                 if data.global(id).is_ok_and(|g| g.properties().thread_local.is_some()))
@@ -2003,15 +2001,14 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
-        RewriteRule::new(|cx, op| lower_type_id(cx, op))
-            .on_callee_prefixes(&["llvm.eh.typeid.for"]),
+        RewriteRule::new(lower_type_id).on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
         rule_lower_modf(),
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
-        RewriteRule::new(|cx, op| retag_thread_local(cx, op)).on_operations(&[GenericOp::Global]),
+        RewriteRule::new(retag_thread_local).on_operations(&[GenericOp::Global]),
         RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
             .on_operations(&[GenericOp::ThreadLocal]),
         super::shared_vector_rewrites::rule_shared_packed_signed_extracts(),

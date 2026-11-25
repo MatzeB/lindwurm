@@ -328,10 +328,10 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         {
             return Ok(lhs);
         }
-        if !self.exact {
-            if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
-                return Ok(value);
-            }
+        if !self.exact
+            && let Some(value) = self.scan(before, opcode, lhs, rhs)?
+        {
+            return Ok(value);
         }
         let name = override_name.unwrap_or(match opcode {
             Opcode::Add => "lsr.add",

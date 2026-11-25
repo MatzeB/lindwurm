@@ -92,7 +92,7 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
     };
     let mut fields = Fields::new();
     if align != 0 {
-        fields = fields.align(align as i64);
+        fields = fields.align(align);
     }
     let state = input_state(cx.context, load);
     let widened = cx

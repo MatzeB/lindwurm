@@ -286,7 +286,7 @@ pub fn recompute_flags(
     before: OperationId,
 ) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
-    let Some(compare) = lookup2(&COMPARISON_OF_SUBTRACTION, opcode) else {
+    let Some(compare) = lookup2(COMPARISON_OF_SUBTRACTION, opcode) else {
         if let Some(comparison) = carry_of_sum(cx, operation, before) {
             return Some(comparison);
         }
