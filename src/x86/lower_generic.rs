@@ -1752,55 +1752,12 @@ fn lower_thread_local(
     true
 }
 
-/// The type infos a `landingpad` clause names: a catch's one, a filter's array of them (none for
-/// `zeroinitializer` of none); `None` stands for null.
-pub(crate) fn clause_type_infos(
-    context: &crate::mir::Context,
-    value: crate::ir::ValueId,
-) -> Vec<Option<String>> {
-    if matchers::int_constant(context, value).is_some_and(|c| *c == BigInt::from(0)) {
-        return vec![None];
-    }
-    if let Some(symbol) = matchers::global_symbol(context, value) {
-        return vec![Some(symbol.to_string())];
-    }
-    if matchers::is_null_pointer(context, value) {
-        return vec![None];
-    }
-    let text = constant_text(context, value).unwrap_or_default();
-    if let Some((type_text, rest)) = text.split_once("] ") {
-        // `[N x ptr] zeroinitializer` or `[N x ptr] [ptr @a, ptr null]`.
-        let count: usize = type_text
-            .trim_start_matches('[')
-            .split(' ')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(0);
-        if rest.trim() == "zeroinitializer" {
-            return vec![None; count];
-        }
-        if let Some(inner) = rest
-            .trim()
-            .strip_prefix('[')
-            .and_then(|r| r.strip_suffix(']'))
-        {
-            return inner
-                .split(',')
-                .map(|item| {
-                    item.trim()
-                        .strip_prefix("ptr ")
-                        .and_then(|v| v.strip_prefix('@'))
-                        .map(|n| n.trim_matches('"').to_string())
-                })
-                .collect();
-        }
-    }
-    vec![None]
-}
-
 /// The type ID of each type info the landing pads of the function catch or filter: its position,
-/// from 1, in their first appearance, the landing pads in block order and each one's clauses
-/// from the last, as LLVM's addLandingPadInfo() and MachineFunction::getTypeIDFor() number them.
+/// from 1, in their first appearance, the pads in the order of the blocks and each one's clauses
+/// from the last, as LLVM's addLandingPadInfo() and MachineFunction::getTypeIDFor() number them
+/// (Python's `exception_type_ids()` in mir/exceptions.py). `llvm.eh.typeid.for` is that number,
+/// and the type table of the LSDA follows it. A catch-all clause catches null, which takes a
+/// number too.
 fn exception_type_ids(cx: &RewriteContext<'_, GenericExtra>) -> Vec<Option<String>> {
     exception_type_ids_of(cx.context, &cx.blocks())
 }
@@ -1812,15 +1769,14 @@ pub(crate) fn exception_type_ids_of(
 ) -> Vec<Option<String>> {
     let mut ids: Vec<Option<String>> = Vec::new();
     for &block in blocks {
-        for &operation in context.block(block).operations() {
-            if context.opcode(operation) != GenericOp::LandingPad.id() {
-                continue;
-            }
-            for value in matchers::data_inputs(context, operation).into_iter().rev() {
-                for info in clause_type_infos(context, value) {
-                    if !ids.contains(&info) {
-                        ids.push(info);
-                    }
+        let Some(actions) = &context.block(block).properties.landing_pad_actions else {
+            continue;
+        };
+        let clauses = crate::x86::emit::lsda::clause_type_infos(actions).unwrap_or_default();
+        for infos in clauses.into_iter().rev() {
+            for info in infos {
+                if !ids.contains(&info) {
+                    ids.push(info);
                 }
             }
         }

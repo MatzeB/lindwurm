@@ -110,14 +110,17 @@ func @invoked {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:i64[x.rdi]):
     %sink:i64<ptr> = g.global [@sink]
+    %unwind.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %r:i64, %1:state = g.invoke [function_type=llvm<"i64 (i64)">, probabilities=(0x7ffff800, 0x00000800)] %sink, %x, %0
     > ^done %1
-    > ^unwind %1
+    > ^unwind.pad %1, %unwind.pad.unset
   ^done(%2:state):
     g.return
     > ^exit %2, %r
-  ^unwind(%3:state):
-    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^unwind.pad(%unwind.pad.state:state, %unwind.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^unwind %unwind.pad.state, %unwind.pad.exception
+  ^unwind(%3:state, %exception:llvm<{ ptr, i32 }>):
     %4:i64<ptr> = g.global [@_Unwind_Resume]
     %5:i64<ptr> = g.extract_value [indices=(0)] %exception
     %6:state = g.call [function_type=llvm<"void (ptr)">, runtime_call=true] %4, %5:x.rdi, %3

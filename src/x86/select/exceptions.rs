@@ -1,25 +1,22 @@
 //! `invoke` and landing pads (Python `_isel_eh.py`).
 //!
 //! An invoke becomes the call as terminator with the INVOKE shape: its first edge goes to the
-//! normal destination, its second to a landing-pad block of its own. The unwinder lands there with
-//! the exception pointer in RAX and the selector in RDX: the block's arguments with those fixed
-//! registers, fed by `arbitrary` values on the edge, which transfer nothing. The block jumps on to
-//! the IR's landing block, which several invokes may share, with the two values and the phi inputs
-//! of the invoke's edge. Each invoke having its own landing pad also gives each call-site entry of
-//! the exception table its own label, and keeps the unwind edge from being critical.
+//! normal destination, its second to its landing pad, a block of its own that the transfer from
+//! LLVM made (`isel/llvm2mir.rs`). The unwinder lands there with the exception pointer in RAX and
+//! the selector in RDX: the block's arguments with those fixed registers, the two members of the
+//! pad's exception value, fed by `arbitrary` values on the edge, which transfer nothing. The pad
+//! jumps on to the IR's landing block, which several invokes may share, and which takes the
+//! exception value and its phi inputs as any block takes its arguments. Each invoke having its
+//! own landing pad also gives each call-site entry of the exception table its own label, and
+//! keeps the unwind edge from being critical.
 //!
 //! The invoke's result exists only on the normal edge. Where the normal destination has no other
 //! predecessor, the result goes through an argument of it with the same fixed register.
 
 use super::{Result, Selected, Selector};
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::generic::LandingPadClause;
-use crate::mir::{
-    BlockProperties, ClassConstraint, FixedRegister, GenericOp, GenericProps, LlvmType, Type,
-};
-use crate::x86::builder::MachineBuilder;
-use crate::x86::instructions::JMP_1;
+use crate::mir::{FixedRegister, GenericOp, LlvmType, Type};
 use crate::x86::registers::{CLS_GR64, Register};
 
 impl Selector<'_> {
@@ -43,82 +40,40 @@ impl Selector<'_> {
         Ok(values)
     }
 
-    /// The arguments of the IR's landing block that stand for its landingpad value, behind those
-    /// of its phis: the exception pointer and the selector, passed on by the landing pads of the
-    /// invokes that unwind to it.
-    pub(super) fn landing_block_arguments(
+    /// The arguments the unwinder sets where it lands: the exception pointer in RAX and the
+    /// selector in RDX, the two members of the pad's exception value if that is still read.
+    pub(super) fn landing_pad_arguments(
         &mut self,
         source_block: BlockId,
-    ) -> Result<Vec<ValueId>> {
-        let landing_pad = *self
-            .cx
-            .block(source_block)
-            .operations()
-            .first()
-            .ok_or("an empty unwind destination")?;
-        if self.cx.opcode(landing_pad) != GenericOp::LandingPad.id() {
-            return Err("An unwind destination starts with a landingpad".into());
-        }
-        let result = matchers::result_value(self.cx, landing_pad);
-        if let Some(known) = self.aggregate_parts.get(&result) {
-            return Ok(known.clone());
-        }
-        self.add_block_arguments(source_block)?;
-        let block = self.block(source_block);
-        let parts: Vec<ValueId> = (0..2)
-            .map(|_| {
-                self.cx
-                    .add_argument(block, Type::Class(ClassConstraint::new(CLS_GR64)))
+        block: BlockId,
+    ) -> Result<()> {
+        let register = |name: &str| {
+            Type::Register(FixedRegister {
+                register: Register::by_text_name(name).expect("a register"),
+                subregister: None,
             })
-            .collect();
-        self.aggregate_parts.insert(result, parts.clone());
-        Ok(parts)
-    }
-
-    /// What a landing pad catches, as MIR writes it: `cleanup, catch @_ZTIi, catch null,
-    /// filter [@_ZTIc]`.
-    fn landing_pad_actions(&self, landing_pad: OperationId) -> Result<String> {
-        let GenericProps::LandingPad(record) = matchers::generic(self.cx, landing_pad) else {
-            return Err("a landing pad without its record".into());
         };
-        let mut parts = Vec::new();
-        if record.cleanup {
-            parts.push("cleanup".to_string());
+        let parts = vec![
+            self.cx.add_argument(block, register("rax")),
+            self.cx.add_argument(block, register("rdx")),
+        ];
+        let values: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
+        if values.len() > 1 {
+            return Err("a landing pad has its state and exception value".into());
         }
-        let clauses = record.clauses.clone();
-        for (kind, value) in clauses
-            .into_iter()
-            .zip(matchers::data_inputs(self.cx, landing_pad))
-        {
-            let infos = crate::x86::lower_generic::clause_type_infos(self.cx, value);
-            let text = |info: &Option<String>| crate::mir::type_info_text(info.as_deref());
-            match kind {
-                LandingPadClause::Catch => {
-                    let [info] = infos.as_slice() else {
-                        return Err("a catch of several type infos".into());
-                    };
-                    parts.push(format!("catch {}", text(info)));
-                }
-                LandingPadClause::Filter => {
-                    let list: Vec<_> = infos.iter().map(text).collect();
-                    parts.push(format!("filter [{}]", list.join(", ")));
-                }
-            }
+        for value in values {
+            self.aggregate_parts.insert(value, parts.clone());
         }
-        Ok(parts.join(", "))
+        Ok(())
     }
 
     /// The type infos of the function's landing pads by type ID, with its personality: none for a
     /// function without landing pads or a personality that names no global.
     pub(super) fn function_type_infos(&self) -> Option<Vec<Option<String>>> {
         let blocks = self.source.blocks(self.cx).to_vec();
-        let has_pad = blocks.iter().any(|&b| {
-            self.cx
-                .block(b)
-                .operations()
-                .iter()
-                .any(|&o| self.cx.opcode(o) == GenericOp::LandingPad.id())
-        });
+        let has_pad = blocks
+            .iter()
+            .any(|&b| self.cx.block(b).properties.landing_pad_actions.is_some());
         let personality = self.source.personality.as_deref()?;
         if !has_pad || !personality.trim_start().starts_with("ptr @") {
             return None;
@@ -222,43 +177,29 @@ impl Selector<'_> {
         }
         self.jump_target_with(source_block, normal, None, state, &values)?;
 
-        // The landing pad: the unwinder sets RAX and RDX, then on to the IR's block.
-        let landing_pad = *self
+        // The landing pad: the unwinder sets its arguments, and the call passes them nothing.
+        let unset = [
+            self.undef_value(CLS_GR64, block),
+            self.undef_value(CLS_GR64, block),
+        ];
+        self.jump_target_with(source_block, unwind, None, state, &unset)?;
+        // The pad follows its invoke: its jump on to the IR's landing block is selected here, in
+        // front of whatever else is waiting.
+        let terminator = self
             .cx
             .block(unwind)
-            .operations()
-            .first()
-            .ok_or("an empty unwind destination")?;
-        let actions = self.landing_pad_actions(landing_pad)?;
-        let label = format!("{}.pad", self.cx.block(unwind).label);
-        let pad = self.new_block_before_exit(
-            label,
-            BlockProperties {
-                landing_pad: true,
-                landing_pad_actions: Some(actions),
-                ..BlockProperties::default()
-            },
-        );
-        let pad_state = self.cx.add_argument(pad, Type::State);
-        let register = |name: &str| {
-            Type::Register(FixedRegister {
-                register: Register::by_text_name(name).expect("a register"),
-                subregister: None,
-            })
-        };
-        let exception = self.cx.add_argument(pad, register("rax"));
-        let selector = self.cx.add_argument(pad, register("rdx"));
-        let edge = self.cx.add_successor(block, pad, &[state]);
-        for _ in 0..2 {
-            let undef = self.undef_value(CLS_GR64, block);
-            self.cx.add_operand(OperandOwner::Edge(edge), Some(undef));
+            .terminator()
+            .ok_or("a landing pad without a terminator")?;
+        if !self.state_map.contains_key(&terminator) {
+            if self.cx.opcode(terminator) == GenericOp::Br.id()
+                && self.cx.block(unwind).outgoing().len() == 1
+            {
+                self.select_br(terminator)?;
+                self.map_state(terminator, Selected::Nothing);
+            } else {
+                self.enqueue_terminator(terminator);
+            }
         }
-        self.landing_block_arguments(unwind)?;
-        let mut values = self.edge_values(source_block, unwind)?;
-        values.push(exception);
-        values.push(selector);
-        self.jump_target_with(source_block, unwind, Some(pad), pad_state, &values)?;
-        MachineBuilder::new(JMP_1, pad).build(self.cx)?;
         Ok(Selected::Value(state))
     }
 

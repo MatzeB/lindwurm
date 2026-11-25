@@ -12,6 +12,7 @@ func @inline {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
     %may_throw:llvm<ptr> = g.global [@may_throw]
+    %pad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [1]
     %3:llvm<i32> = g.iconst [2]
@@ -31,7 +32,7 @@ func @inline {
     %cleanup:llvm<ptr> = g.global [@cleanup]
     %17:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
     > ^dispatch %17
-    > ^pad %17
+    > ^pad.pad %17, %pad.pad.unset
   ^dispatch(%18:state):
     g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %1, %2, %3, %4, %5, %6, %7, %8
     > ^other %18
@@ -78,8 +79,10 @@ func @inline {
   ^other(%27:state):
     g.return
     > ^exit %27, %16
-  ^pad(%28:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^pad.pad(%pad.pad.state:state, %pad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %pad.pad.state, %pad.pad.exception
+  ^pad(%28:state, %lp:llvm<{ ptr, i32 }>):
     %29:state = g.call [function_type=llvm<"void ()">] %cleanup, %28
     g.resume %lp, %29
   ^exit(%30:state, %31:llvm<i32>):

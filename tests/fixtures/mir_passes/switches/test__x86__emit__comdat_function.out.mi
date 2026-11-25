@@ -12,83 +12,86 @@ func @inline {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
     %may_throw:llvm<ptr> = g.global [@may_throw]
-    %1:llvm<i32> = g.iconst [3]
-    %2:llvm<i32> = g.iconst [100]
-    %3:llvm<i32> = g.iconst [5]
-    %4:llvm<i32> = g.iconst [4]
-    %5:llvm<i32> = g.iconst [50]
-    %6:llvm<i32> = g.iconst [64]
-    %7:llvm<i32> = g.iconst [1]
-    %8:llvm<i32> = g.iconst [-1]
+    %1:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [100]
+    %4:llvm<i32> = g.iconst [5]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [50]
+    %7:llvm<i32> = g.iconst [64]
+    %8:llvm<i32> = g.iconst [1]
+    %9:llvm<i32> = g.iconst [-1]
     %cleanup:llvm<ptr> = g.global [@cleanup]
-    %9:llvm<i32> = g.iconst [7]
-    %10:llvm<i32> = g.iconst [6]
+    %10:llvm<i32> = g.iconst [0]
     %11:llvm<i32> = g.iconst [2]
-    %12:llvm<i32> = g.iconst [0]
-    %13:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
-    > ^dispatch %13
-    > ^pad %13
-  ^dispatch(%14:state):
-    %15:llvm<i32> = g.iconst [7]
-    %16:llvm<i1> = g.icmp [pred=$g.ule] %x, %15
-    g.br [probabilities=(0x71c71c72, 0x0e38e38e)] %16
-    > ^switch13 %14
-    > ^switch14 %14
-  ^a(%17:state):
-    %ra:llvm<i32> = g.mul %x, %1
+    %12:llvm<i32> = g.iconst [6]
+    %13:llvm<i32> = g.iconst [7]
+    %14:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
+    > ^dispatch %14
+    > ^pad.pad %14, %1
+  ^dispatch(%15:state):
+    %16:llvm<i32> = g.iconst [7]
+    %17:llvm<i1> = g.icmp [pred=$g.ule] %x, %16
+    g.br [probabilities=(0x71c71c72, 0x0e38e38e)] %17
+    > ^switch14 %15
+    > ^switch15 %15
+  ^a(%18:state):
+    %ra:llvm<i32> = g.mul %x, %2
     g.return
-    > ^exit %17, %ra
-  ^b(%18:state):
-    %rb:llvm<i32> = g.add %x, %2
+    > ^exit %18, %ra
+  ^b(%19:state):
+    %rb:llvm<i32> = g.add %x, %3
     g.return
-    > ^exit %18, %rb
-  ^c(%19:state):
-    %rc:llvm<i32> = g.xor %x, %3
+    > ^exit %19, %rb
+  ^c(%20:state):
+    %rc:llvm<i32> = g.xor %x, %4
     g.return
-    > ^exit %19, %rc
-  ^d(%20:state):
+    > ^exit %20, %rc
+  ^d(%21:state):
     %rd:llvm<i32> = g.mul %x, %x
     g.return
-    > ^exit %20, %rd
-  ^e(%21:state):
-    %re:llvm<i32> = g.shl %x, %4
+    > ^exit %21, %rd
+  ^e(%22:state):
+    %re:llvm<i32> = g.shl %x, %5
     g.return
-    > ^exit %21, %re
-  ^f(%22:state):
-    %rf:llvm<i32> = g.sub %5, %x
+    > ^exit %22, %re
+  ^f(%23:state):
+    %rf:llvm<i32> = g.sub %6, %x
     g.return
-    > ^exit %22, %rf
-  ^g(%23:state):
-    %rg:llvm<i32> = g.or %x, %6
+    > ^exit %23, %rf
+  ^g(%24:state):
+    %rg:llvm<i32> = g.or %x, %7
     g.return
-    > ^exit %23, %rg
-  ^h(%24:state):
-    %rh:llvm<i32> = g.lshr %x, %7
+    > ^exit %24, %rg
+  ^h(%25:state):
+    %rh:llvm<i32> = g.lshr %x, %8
     g.return
-    > ^exit %24, %rh
-  ^other(%25:state):
+    > ^exit %25, %rh
+  ^other(%26:state):
     g.return
-    > ^exit %25, %8
-  ^pad(%26:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
-    %27:state = g.call [function_type=llvm<"void ()">] %cleanup, %26
-    g.resume %lp, %27
-  ^switch13(%28:state):
-    %29:llvm<i64> = g.zext %x
-    g.jump_table [probabilities=(0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000)] %29
-    > ^a %28
-    > ^b %28
-    > ^c %28
-    > ^d %28
-    > ^e %28
-    > ^f %28
-    > ^g %28
-    > ^h %28
-  ^switch14(%30:state):
+    > ^exit %26, %9
+  ^pad.pad(%27:state, %28:llvm<{ ptr, i32 }>) landing_pad(cleanup):
     g.br
-    > ^other %30
-  ^exit(%31:state, %32:llvm<i32>):
+    > ^pad %27, %28
+  ^pad(%29:state, %lp:llvm<{ ptr, i32 }>):
+    %30:state = g.call [function_type=llvm<"void ()">] %cleanup, %29
+    g.resume %lp, %30
+  ^switch14(%31:state):
+    %32:llvm<i64> = g.zext %x
+    g.jump_table [probabilities=(0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000)] %32
+    > ^a %31
+    > ^b %31
+    > ^c %31
+    > ^d %31
+    > ^e %31
+    > ^f %31
+    > ^g %31
+    > ^h %31
+  ^switch15(%33:state):
+    g.br
+    > ^other %33
+  ^exit(%34:state, %35:llvm<i32>):
   jump_tables {
-    0: ^switch13, 0, 1, 2, 3, 4, 5, 6, 7
+    0: ^switch14, 0, 1, 2, 3, 4, 5, 6, 7
   }
 }

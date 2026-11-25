@@ -178,21 +178,24 @@ func @middle_cleanup {
     %m:llvm<ptr> = g.global [@m]
     %v0:llvm<i64>, %1:state = g.load [volatile=true] %m, %0
     %thrower:llvm<ptr> = g.global [@thrower]
+    %2:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %sink:llvm<ptr> = g.global [@sink]
     %cleanups:llvm<ptr> = g.global [@cleanups]
-    %2:llvm<i64> = g.iconst [1]
-    %3:state = g.invoke [function_type=llvm<"void (i64)">, probabilities=(0x7ffff800, 0x00000800)] %thrower, %s, %1
-    > ^done %3
-    > ^cleanup %3
-  ^done(%4:state):
-    %5:state = g.store [volatile=true] %v0, %sink, %4
+    %3:llvm<i64> = g.iconst [1]
+    %4:state = g.invoke [function_type=llvm<"void (i64)">, probabilities=(0x7ffff800, 0x00000800)] %thrower, %s, %1
+    > ^done %4
+    > ^cleanup.pad %4, %2
+  ^done(%5:state):
+    %6:state = g.store [volatile=true] %v0, %sink, %5
     g.return
-    > ^exit %5
-  ^cleanup(%6:state):
-    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
-    %n:llvm<i64>, %7:state = g.load [volatile=true] %cleanups, %6
-    %n1:llvm<i64> = g.add %n, %2
-    %8:state = g.store [volatile=true] %n1, %cleanups, %7
-    g.resume %pad, %8
-  ^exit(%9:state):
+    > ^exit %6
+  ^cleanup.pad(%7:state, %8:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^cleanup %7, %8
+  ^cleanup(%9:state, %pad:llvm<{ ptr, i32 }>):
+    %n:llvm<i64>, %10:state = g.load [volatile=true] %cleanups, %9
+    %n1:llvm<i64> = g.add %n, %3
+    %11:state = g.store [volatile=true] %n1, %cleanups, %10
+    g.resume %pad, %11
+  ^exit(%12:state):
 }

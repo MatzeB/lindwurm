@@ -207,17 +207,6 @@
    "operands_results": []
   },
   {
-   "constant": "I_LandingPad",
-   "name": "landing_pad",
-   "namespace": "generic",
-   "traits": [
-    "KEEP"
-   ],
-   "properties_type": "LandingPadProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
    "constant": "I_Resume",
    "name": "resume",
    "namespace": "generic",
@@ -1295,39 +1284,6 @@
      "default": {
       "missing": true
      }
-    }
-   ]
-  },
-  {
-   "name": "LandingPadProperties",
-   "bases": [
-    "MIOperationProperties"
-   ],
-   "fields": [
-    {
-     "name": "operand_constraints",
-     "type": "list[OperandConstraintType | None]",
-     "init": false,
-     "kw_only": false,
-     "default": {
-      "factory": []
-     }
-    },
-    {
-     "name": "clauses",
-     "type": "tuple[LandingPadClause, ...]",
-     "init": true,
-     "kw_only": false,
-     "default": {
-      "missing": true
-     }
-    },
-    {
-     "name": "cleanup",
-     "type": "bool",
-     "init": true,
-     "kw_only": false,
-     "default": false
     }
    ]
   },
@@ -2731,22 +2687,6 @@
     [
      "NOTAIL",
      "notail"
-    ]
-   ]
-  },
-  {
-   "dialect": "generic",
-   "kind": "landing_pad",
-   "enum": "LandingPadClause",
-   "unqualified": false,
-   "members": [
-    [
-     "CATCH",
-     "catch"
-    ],
-    [
-     "FILTER",
-     "filter"
     ]
    ]
   },

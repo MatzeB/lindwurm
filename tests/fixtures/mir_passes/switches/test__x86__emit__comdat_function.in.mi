@@ -11,72 +11,75 @@ g = import generic
 func @inline {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [-1]
-    %cleanup:llvm<ptr> = g.global [@cleanup]
-    %2:llvm<i32> = g.iconst [64]
-    %3:llvm<i32> = g.iconst [50]
-    %4:llvm<i32> = g.iconst [100]
-    %5:llvm<i32> = g.iconst [7]
-    %6:llvm<i32> = g.iconst [6]
-    %7:llvm<i32> = g.iconst [5]
-    %8:llvm<i32> = g.iconst [4]
-    %9:llvm<i32> = g.iconst [3]
-    %10:llvm<i32> = g.iconst [2]
-    %11:llvm<i32> = g.iconst [1]
-    %12:llvm<i32> = g.iconst [0]
     %may_throw:llvm<ptr> = g.global [@may_throw]
-    %13:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
-    > ^dispatch %13
-    > ^pad %13
-  ^dispatch(%14:state):
-    g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %12, %11, %10, %9, %8, %7, %6, %5
-    > ^other %14
-    > ^a %14
-    > ^b %14
-    > ^c %14
-    > ^d %14
-    > ^e %14
-    > ^f %14
-    > ^g %14
-    > ^h %14
-  ^a(%15:state):
-    %ra:llvm<i32> = g.mul %x, %9
+    %1:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [3]
+    %6:llvm<i32> = g.iconst [4]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [6]
+    %9:llvm<i32> = g.iconst [7]
+    %10:llvm<i32> = g.iconst [100]
+    %11:llvm<i32> = g.iconst [50]
+    %12:llvm<i32> = g.iconst [64]
+    %13:llvm<i32> = g.iconst [-1]
+    %cleanup:llvm<ptr> = g.global [@cleanup]
+    %14:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
+    > ^dispatch %14
+    > ^pad.pad %14, %1
+  ^dispatch(%15:state):
+    g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %2, %3, %4, %5, %6, %7, %8, %9
+    > ^other %15
+    > ^a %15
+    > ^b %15
+    > ^c %15
+    > ^d %15
+    > ^e %15
+    > ^f %15
+    > ^g %15
+    > ^h %15
+  ^a(%16:state):
+    %ra:llvm<i32> = g.mul %x, %5
     g.return
-    > ^exit %15, %ra
-  ^b(%16:state):
-    %rb:llvm<i32> = g.add %x, %4
+    > ^exit %16, %ra
+  ^b(%17:state):
+    %rb:llvm<i32> = g.add %x, %10
     g.return
-    > ^exit %16, %rb
-  ^c(%17:state):
+    > ^exit %17, %rb
+  ^c(%18:state):
     %rc:llvm<i32> = g.xor %x, %7
     g.return
-    > ^exit %17, %rc
-  ^d(%18:state):
+    > ^exit %18, %rc
+  ^d(%19:state):
     %rd:llvm<i32> = g.mul %x, %x
     g.return
-    > ^exit %18, %rd
-  ^e(%19:state):
-    %re:llvm<i32> = g.shl %x, %8
+    > ^exit %19, %rd
+  ^e(%20:state):
+    %re:llvm<i32> = g.shl %x, %6
     g.return
-    > ^exit %19, %re
-  ^f(%20:state):
-    %rf:llvm<i32> = g.sub %3, %x
+    > ^exit %20, %re
+  ^f(%21:state):
+    %rf:llvm<i32> = g.sub %11, %x
     g.return
-    > ^exit %20, %rf
-  ^g(%21:state):
-    %rg:llvm<i32> = g.or %x, %2
+    > ^exit %21, %rf
+  ^g(%22:state):
+    %rg:llvm<i32> = g.or %x, %12
     g.return
-    > ^exit %21, %rg
-  ^h(%22:state):
-    %rh:llvm<i32> = g.lshr %x, %11
+    > ^exit %22, %rg
+  ^h(%23:state):
+    %rh:llvm<i32> = g.lshr %x, %3
     g.return
-    > ^exit %22, %rh
-  ^other(%23:state):
+    > ^exit %23, %rh
+  ^other(%24:state):
     g.return
-    > ^exit %23, %1
-  ^pad(%24:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
-    %25:state = g.call [function_type=llvm<"void ()">] %cleanup, %24
-    g.resume %lp, %25
-  ^exit(%26:state, %27:llvm<i32>):
+    > ^exit %24, %13
+  ^pad.pad(%25:state, %26:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %25, %26
+  ^pad(%27:state, %lp:llvm<{ ptr, i32 }>):
+    %28:state = g.call [function_type=llvm<"void ()">] %cleanup, %27
+    g.resume %lp, %28
+  ^exit(%29:state, %30:llvm<i32>):
 }

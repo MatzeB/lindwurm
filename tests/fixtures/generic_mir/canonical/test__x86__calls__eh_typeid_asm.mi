@@ -16,58 +16,60 @@ g = import generic
 func @dispatch {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
-    %_ZTI1B:llvm<ptr> = g.global [@_ZTI1B]
-    %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
-    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
-    %1:llvm<ptr> = g.constant [constant="ptr null"]
     %f:llvm<ptr> = g.global [@f]
-    %2:llvm<i32> = g.iconst [0]
+    %1:llvm<i32> = g.iconst [0]
+    %pad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %_ZTI1B:llvm<ptr> = g.global [@_ZTI1B]
     %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
     %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
-    %3:llvm<i32> = g.iconst [2]
-    %4:llvm<i32> = g.iconst [1]
-    %5:llvm<i32> = g.iconst [3]
-    %6:llvm<i32> = g.iconst [4]
-    %7:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %f, %x, %0
-    > ^done %7, %2
-    > ^pad %7
-  ^pad(%8:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTI1B, %_ZTI1A, %_ZTIi, %1
-    %b:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1B, %8
+    %2:llvm<i32> = g.iconst [2]
+    %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
+    %3:llvm<i32> = g.iconst [1]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %6:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %f, %x, %0
+    > ^done %6, %1
+    > ^pad.pad %6, %pad.pad.unset
+  ^pad.pad(%pad.pad.state:state, %pad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTI1B, catch @_ZTI1A, catch @_ZTIi, catch null):
+    g.br
+    > ^pad %pad.pad.state, %pad.pad.exception
+  ^pad(%7:state, %lp:llvm<{ ptr, i32 }>):
+    %b:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1B, %7
     %selector:llvm<i32> = g.extract_value [indices=(1)] %lp
     %is_b:llvm<i1> = g.icmp [pred=$g.eq] %selector, %b
     %exception:llvm<ptr> = g.extract_value [indices=(0)] %lp
     g.br [probabilities=(0x40000000, 0x40000000)] %is_b
-    > ^caught_b %9
-    > ^not_b %9
-  ^caught_b(%10:state):
-    %11:llvm<ptr>, %12:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %10
-    %13:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %12
+    > ^caught_b %8
+    > ^not_b %8
+  ^caught_b(%9:state):
+    %10:llvm<ptr>, %11:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %9
+    %12:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %11
     g.br
-    > ^done %13, %3
-  ^not_b(%14:state):
-    %a:llvm<i32>, %15:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1A, %14
+    > ^done %12, %2
+  ^not_b(%13:state):
+    %a:llvm<i32>, %14:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1A, %13
     %is_a:llvm<i1> = g.icmp [pred=$g.eq] %selector, %a
     g.br [probabilities=(0x40000000, 0x40000000)] %is_a
-    > ^caught_a %15
-    > ^not_a %15
-  ^caught_a(%16:state):
-    %17:llvm<ptr>, %18:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %16
-    %19:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %18
+    > ^caught_a %14
+    > ^not_a %14
+  ^caught_a(%15:state):
+    %16:llvm<ptr>, %17:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %15
+    %18:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %17
     g.br
-    > ^done %19, %4
-  ^not_a(%20:state):
-    %i:llvm<i32>, %21:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIi, %20
-    %22:llvm<ptr>, %23:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %21
-    %24:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %23
+    > ^done %18, %3
+  ^not_a(%19:state):
+    %i:llvm<i32>, %20:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIi, %19
+    %21:llvm<ptr>, %22:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %20
+    %23:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %22
     %is_int:llvm<i1> = g.icmp [pred=$g.eq] %selector, %i
-    %which:llvm<i32> = g.select %is_int, %5, %6
+    %which:llvm<i32> = g.select %is_int, %4, %5
     g.br
-    > ^done %24, %which
-  ^done(%25:state, %result:llvm<i32>):
+    > ^done %23, %which
+  ^done(%24:state, %result:llvm<i32>):
     g.return
-    > ^exit %25, %result
-  ^exit(%26:state, %27:llvm<i32>):
+    > ^exit %24, %result
+  ^exit(%25:state, %26:llvm<i32>):
 }
 func @unnamed {
   ^entry(%0:state):

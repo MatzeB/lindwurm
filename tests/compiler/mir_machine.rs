@@ -114,3 +114,32 @@ fn immediates_conditions_and_clobbers_round_trip() {
         "{printed}"
     );
 }
+
+/// Python's `test_verifier_checks_how_a_landing_pad_is_entered`: the exception value of a pad is
+/// fed by an `arbitrary`, and the pad is entered by the second edge of its invoke.
+#[test]
+fn the_verifier_checks_how_a_landing_pad_is_entered() {
+    for (edges, message) in [
+        ("> ^done %1\n    > ^pad %1, %x", "set by the unwinder"),
+        ("> ^pad %1, %u\n    > ^done %1", "second edge of its invoke"),
+        ("> ^done %1\n    > ^pad %1, %u", ""),
+    ] {
+        let body = format!(
+            "g = import generic\nfunc @bad {{\n  ^entry(%0:state, %x:llvm<{{ ptr, i32 }}>, %f:llvm<ptr>):\n    \
+             %u:llvm<{{ ptr, i32 }}> = g.arbitrary [state]\n    \
+             %1:state = g.invoke [function_type=llvm<\"void ()\">] %f, %0\n    {edges}\n  \
+             ^done(%2:state):\n    g.return\n    > ^exit %2\n  \
+             ^pad(%3:state, %e:llvm<{{ ptr, i32 }}>) landing_pad(cleanup):\n    \
+             g.resume %e, %3\n  ^exit(%4:state):\n}}\n"
+        );
+        let found = errors(&body);
+        if message.is_empty() {
+            assert!(
+                !found.iter().any(|e| e.contains("landing pad")),
+                "{found:?}"
+            );
+        } else {
+            assert!(found.iter().any(|e| e.contains(message)), "{found:?}");
+        }
+    }
+}

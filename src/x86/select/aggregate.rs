@@ -51,15 +51,7 @@ impl Selector<'_> {
         let members =
             scalar_parts(&ty).ok_or_else(|| format!("Not a struct of scalars: {ty:?}"))?;
         let parts;
-        if matchers::matches(self.cx, source_value, &[GenericOp::LandingPad]) {
-            let landing_pad = matchers::defining_op(self.cx, source_value).expect("a landing pad");
-            let parent = self
-                .cx
-                .operation(landing_pad)
-                .block
-                .expect("a placed landing pad");
-            parts = self.landing_block_arguments(parent)?;
-        } else if let crate::ir::ValueProducer::Block(parent) = self.cx.value(source_value).owner {
+        if let crate::ir::ValueProducer::Block(parent) = self.cx.value(source_value).owner {
             self.add_block_arguments(parent)?;
             return self
                 .aggregate_parts

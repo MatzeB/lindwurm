@@ -531,6 +531,8 @@ impl<'a> Selector<'a> {
         let properties = BlockProperties {
             no_edge_hoist: source.properties.no_edge_hoist,
             block_address: source.properties.block_address.clone(),
+            landing_pad: source.properties.landing_pad,
+            landing_pad_actions: source.properties.landing_pad_actions.clone(),
             ..BlockProperties::default()
         };
         let block = self.cx.add_block(self.function.body, label, properties);
@@ -708,7 +710,14 @@ impl<'a> Selector<'a> {
             .iter()
             .map(|&edge| self.cx.edge(edge).source)
             .collect();
-        for predecessor in predecessors {
+        for mut predecessor in predecessors {
+            // A landing pad follows its invoke, which asks for it (`select_invoke`).
+            let pad = self.cx.block(predecessor);
+            if pad.properties.landing_pad
+                && let Some(&edge) = pad.incoming().first()
+            {
+                predecessor = self.cx.edge(edge).source;
+            }
             let terminator = self
                 .cx
                 .block(predecessor)
@@ -731,6 +740,10 @@ impl<'a> Selector<'a> {
             });
         }
         let state = self.cx.add_argument(block, Type::State);
+        if self.cx.block(source_block).properties.landing_pad {
+            self.landing_pad_arguments(source_block, block)?;
+            return Ok(state);
+        }
         let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
         for argument in arguments {
             let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);

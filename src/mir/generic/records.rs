@@ -40,10 +40,6 @@ record!(Branch {
 record!(Indices {
     indices: Vec<i64>,
 });
-record!(LandingPad {
-    clauses: Vec<LandingPadClause>,
-    cleanup: bool = false,
-});
 record!(CatchSwitch {
     unwinds_to_caller: bool = false,
 });
@@ -187,7 +183,6 @@ generic_props! {
     FNeg,
     Branch,
     Indices,
-    LandingPad,
     CatchSwitch,
     Gep,
     Alloca,

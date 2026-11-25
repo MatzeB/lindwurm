@@ -9,6 +9,54 @@ fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<Strin
         message: message.into(),
     });
 }
+/// The unwinder lands in a landing pad from the invoke ending the only predecessor, on the
+/// second of that block's two edges, with its arguments set: after instruction selection those
+/// of a fixed register, before it every one but the state, the exception value. The edge feeds
+/// exactly those `arbitrary` values. Other arguments are ordinary ones, such as a value the
+/// allocator keeps in a callee-saved register across the call (Python's `_check_landing_pad`).
+fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {
+    let block = c.block(pad);
+    let &[edge] = block.incoming() else {
+        report(
+            errors,
+            ctx,
+            "A landing pad has exactly one predecessor, its invoke",
+        );
+        return;
+    };
+    let outs = c.block(c.edge(edge).source).outgoing();
+    if outs.len() != 2 || outs[1] != edge {
+        report(
+            errors,
+            ctx,
+            "A landing pad is entered by the second edge of its invoke",
+        );
+    }
+    for (&argument, &operand) in block.arguments().iter().zip(c.edge(edge).operands()) {
+        let value = c.operand(operand).value;
+        let ty = &c.value(argument).ty;
+        if matches!(ty, Type::Scalar { .. } | Type::Llvm(_) | Type::Fixed(..)) {
+            // Not selected yet: the value need not stand next to the invoke.
+            if !value.is_some_and(|v| state::is_arbitrary_instance(c, v)) {
+                report(
+                    errors,
+                    ctx,
+                    "A landing pad's exception value is set by the unwinder",
+                );
+            }
+            continue;
+        }
+        let fixed = matches!(ty, Type::Register(_));
+        if fixed != value.is_some_and(|v| state::is_arbitrary(c, v)) {
+            report(
+                errors,
+                ctx,
+                "A landing pad's fixed-register arguments, and only those, are set by the unwinder",
+            );
+        }
+    }
+}
+
 impl Module {
     pub fn verify(&self) -> Vec<VerifyError> {
         let mut errors = Vec::new();
@@ -58,6 +106,9 @@ impl MIFunction {
             }
             if !block.properties.alignment.is_power_of_two() {
                 report(&mut errors, &ctx, "invalid block alignment");
+            }
+            if block.properties.landing_pad {
+                check_landing_pad(c, b, &ctx, &mut errors);
             }
             for &v in block.arguments().iter().chain(
                 block

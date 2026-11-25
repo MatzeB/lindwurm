@@ -27,7 +27,6 @@ pub enum GenericOp {
     BuiltinCallBr,
     InlineAsmCallBr,
     Invoke,
-    LandingPad,
     Resume,
     IndirectBr,
     CatchSwitch,
@@ -101,7 +100,7 @@ pub enum GenericOp {
     LoopInfinite,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 94;
+pub const GENERIC_OP_COUNT: usize = 93;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +117,6 @@ pub enum PropsKind {
     FNeg,
     Branch,
     Indices,
-    LandingPad,
     CatchSwitch,
     Gep,
     Alloca,
@@ -406,16 +404,6 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         spelling: "invoke",
         traits: &[GenericTrait::Terminator],
         props: PropsKind::Call,
-        control_flow: ControlFlow::None,
-        allowed_flags: 0,
-        predicates: PredicateSet::None,
-        state_slots: &[],
-    },
-    GenericInfo {
-        op: GenericOp::LandingPad,
-        spelling: "landing_pad",
-        traits: &[GenericTrait::Keep],
-        props: PropsKind::LandingPad,
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,

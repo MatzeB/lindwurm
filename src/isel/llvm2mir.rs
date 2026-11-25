@@ -11,13 +11,13 @@ use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
 use crate::llvm_ir::DataLayout;
 use crate::llvm_ir::{
-    Attribute, BlockId, FunctionId, InstructionData, InstructionId, Module as LlvmModule, Opcode,
-    OperandId, Type as LlvmType, ValueId as LlvmValueId, ValueKind,
+    Attribute, BlockId, Constant, FunctionId, InstructionData, InstructionId, Module as LlvmModule,
+    Opcode, OperandId, Type as LlvmType, ValueId as LlvmValueId, ValueKind,
 };
 use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{
-    AtomicOrdering, Field, Fields, Flags, GenericProps, IConst, LandingPadClause, LlvmSource,
-    Plain, Predicate, PropsKind, Symbol, TailCallKind,
+    AtomicOrdering, Field, Fields, Flags, GenericProps, IConst, LlvmSource, Plain, Predicate,
+    PropsKind, Symbol, TailCallKind,
 };
 use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
@@ -114,7 +114,6 @@ fn generic_op(opcode: Opcode) -> Option<GenericOp> {
         Opcode::IndirectBr => G::IndirectBr,
         Opcode::Switch => G::Switch,
         Opcode::Resume => G::Resume,
-        Opcode::LandingPad => G::LandingPad,
         Opcode::CatchSwitch => G::CatchSwitch,
         Opcode::CatchPad => G::CatchPad,
         Opcode::CleanupPad => G::CleanupPad,
@@ -857,13 +856,14 @@ pub fn llvm2mir(
         arbitrary_state: None,
         value_names: HashSet::new(),
     };
-    // Block arguments: the state, then the phis.
+    // Block arguments: the state, then the phis. A landingpad is an input of its block as its
+    // phis are: the pad of each invoke that unwinds here passes on what the unwinder set.
     for &source in &layout_blocks {
         let block = transfer.blocks[&source];
         transfer.context.add_argument(block, Type::State);
         for &instruction in llvm.block(source)?.instructions() {
             let data = llvm.instruction(instruction)?;
-            if data.opcode != Opcode::Phi {
+            if !matches!(data.opcode, Opcode::Phi | Opcode::LandingPad) {
                 continue;
             }
             let result = data.result.ok_or(crate::llvm_ir::IrError::BrokenLink)?;
@@ -919,7 +919,7 @@ pub fn llvm2mir(
                 }
             };
             let data = llvm.instruction(instruction)?;
-            if data.opcode == Opcode::Phi {
+            if matches!(data.opcode, Opcode::Phi | Opcode::LandingPad) {
                 continue;
             }
             if threadlocal_address(llvm, instruction)? {
@@ -1077,9 +1077,63 @@ pub fn llvm2mir(
                 let input = phi_input(llvm, phi, source, occurrence)?;
                 edge_values.push(transfer.operand_value(input)?);
             }
+            let landing = transfer.blocks[&destination];
+            let Some(landing_pad) = landing_pad_of(llvm, destination)? else {
+                transfer.context.add_successor(block, landing, &edge_values);
+                continue;
+            };
+            // The unwind edge of the invoke, into a landing pad of its own: where the unwinder
+            // lands, with the block's state and the exception value as its arguments. The
+            // invoke's edge feeds the latter an ARBITRARY value, which stands for nothing the
+            // invoke computes. The pad jumps on to the block of the `landingpad`, which several
+            // invokes may unwind to, with the edge's values and the exception value behind them.
+            debug_assert_eq!(data.opcode, Opcode::Invoke);
+            let label = unique_name(
+                &mut block_names,
+                &format!("{}.pad", transfer.context.block(landing).label),
+            );
+            let pad = transfer.context.add_block(
+                mir_function.body,
+                label,
+                BlockProperties {
+                    landing_pad: true,
+                    landing_pad_actions: Some(landing_pad_actions(llvm, landing_pad)?),
+                    ..BlockProperties::default()
+                },
+            );
+            transfer.context.move_block_before(pad, landing);
+            let state = transfer.context.add_argument(pad, Type::State);
+            let result = llvm
+                .instruction(landing_pad)?
+                .result
+                .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
+            let ty = transfer.value_type(&llvm.value(result)?.ty)?;
+            let exception = transfer.context.add_argument(pad, ty.clone());
+            let arbitrary = transfer.context.add_operation(
+                block,
+                GenericOp::Arbitrary.id(),
+                OperationProperties::new(GenericProps::Arbitrary(crate::mir::generic::Arbitrary {
+                    register_class: None,
+                })),
+            );
+            let unset = transfer.context.add_result(arbitrary, ty);
+            let last = transfer.context.block(block).operations().len() - 1;
+            transfer.context.move_operation(arbitrary, block, last - 1);
             transfer
                 .context
-                .add_successor(block, transfer.blocks[&destination], &edge_values);
+                .add_successor(block, pad, &[edge_values[0], unset]);
+            transfer.context.add_operation(
+                pad,
+                GenericOp::Br.id(),
+                OperationProperties::new(
+                    GenericProps::from_attributes(PropsKind::Branch, Default::default())
+                        .map_err(Error::Unsupported)?,
+                ),
+            );
+            let mut passed = vec![state];
+            passed.extend_from_slice(&edge_values[1..]);
+            passed.push(exception);
+            transfer.context.add_successor(pad, landing, &passed);
         }
     }
     transfer_block_addresses(
@@ -1131,6 +1185,77 @@ pub fn llvm2mir(
     super::infinite_loops::end_infinite_loops(&mut module.context, &mir_function);
     module.functions.push(mir_function);
     Ok(())
+}
+
+/// The `landingpad` of a block that invokes unwind to.
+fn landing_pad_of(llvm: &LlvmModule, block: BlockId) -> Result<Option<InstructionId>, Error> {
+    for &instruction in llvm.block(block)?.instructions() {
+        if llvm.instruction(instruction)?.opcode == Opcode::LandingPad {
+            return Ok(Some(instruction));
+        }
+    }
+    Ok(None)
+}
+
+/// The symbol of a type info a clause names; none for null, which catches everything.
+fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<String>, Error> {
+    let data = llvm.value(value)?;
+    match (&data.kind, &data.constant) {
+        (_, Some(Constant::Null)) => Ok(None),
+        (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
+            Ok(Some(llvm.name(value)?.unwrap_or_default().to_string()))
+        }
+        _ => unsupported("a landingpad clause that names no global".to_string()),
+    }
+}
+
+/// What a `landingpad` catches, with its type infos by their symbols, as MIR writes it:
+/// `cleanup, catch @_ZTIi, catch null, filter [@_ZTIc]` (Python's `_landing_pad_actions` and
+/// `format_landing_pad_actions`).
+fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<String, Error> {
+    let data = llvm.instruction(landing_pad)?;
+    let properties = data
+        .landing_pad_properties()
+        .ok_or_else(|| Error::Unsupported("landingpad without properties".into()))?;
+    let mut parts = Vec::new();
+    if properties.cleanup {
+        parts.push("cleanup".to_string());
+    }
+    let text = |info: &Option<String>| crate::mir::type_info_text(info.as_deref());
+    for (clause, &operand) in properties.clauses.iter().zip(data.operands()) {
+        let value = llvm
+            .operand(operand)?
+            .value
+            .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
+        if clause.as_str() == "catch" {
+            parts.push(format!("catch {}", text(&clause_type_info(llvm, value)?)));
+            continue;
+        }
+        let infos = match &llvm.value(value)?.constant {
+            Some(Constant::ZeroInitializer) => {
+                let count = match llvm.resolve_type(&llvm.value(value)?.ty) {
+                    Ok(LlvmType::Array { count, .. }) => *count as usize,
+                    _ => 0,
+                };
+                vec![None; count]
+            }
+            Some(Constant::Aggregate(operands)) => {
+                let mut infos = Vec::new();
+                for &operand in operands {
+                    let element = llvm
+                        .operand(operand)?
+                        .value
+                        .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
+                    infos.push(clause_type_info(llvm, element)?);
+                }
+                infos
+            }
+            _ => return unsupported("a landingpad filter that is no array".to_string()),
+        };
+        let list: Vec<_> = infos.iter().map(text).collect();
+        parts.push(format!("filter [{}]", list.join(", ")));
+    }
+    Ok(parts.join(", "))
 }
 
 fn phi_input(
@@ -1532,22 +1657,6 @@ fn instruction_properties(
             fields.set_if("unwinds_to_caller", properties.unwind_to_caller, || {
                 DataValue::Bool(true)
             });
-        }
-        PropsKind::LandingPad => {
-            let properties = data
-                .landing_pad_properties()
-                .ok_or_else(|| Error::Unsupported("landingpad without properties".into()))?;
-            let clauses = properties
-                .clauses
-                .iter()
-                .map(|clause| {
-                    LandingPadClause::from_name(clause.as_str())
-                        .expect("known landing pad clause")
-                        .to_data()
-                })
-                .collect();
-            fields.0.insert("clauses".into(), DataValue::Tuple(clauses));
-            fields.set_if("cleanup", properties.cleanup, || DataValue::Bool(true));
         }
         PropsKind::Fence => {
             let fence = data

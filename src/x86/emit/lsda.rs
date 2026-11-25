@@ -88,6 +88,18 @@ struct LandingPadActions {
     clauses: Vec<Clause>,
 }
 
+/// The type infos of each clause of a landing pad's actions, as written in `landing_pad(...)`,
+/// in the order of the clauses; `None` stands for null.
+pub(crate) fn clause_type_infos(actions: &str) -> Option<Vec<Vec<Option<String>>>> {
+    Some(
+        parse_actions(actions)?
+            .clauses
+            .into_iter()
+            .map(|clause| clause.type_infos)
+            .collect(),
+    )
+}
+
 /// The first symbol `@name` or `@"name"` of `text`.
 pub fn first_symbol(text: &str) -> Option<String> {
     symbol_at(text, text.find('@')?).map(|(name, _)| name)

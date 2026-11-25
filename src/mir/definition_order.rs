@@ -13,7 +13,6 @@
 //!   of the function's blocks, and stands behind what its own block reads.
 //! - What nothing reaches, dead code and records without results, follows in the order of the
 //!   list, and the terminator comes last.
-//! - An operation that has to lead its block (the landing pad marker) stays first.
 //!
 //! It is the order a dump shows ([`printed_operations`]). A pass whose result follows the order
 //! in which it visits operations puts the lists into it first
@@ -22,7 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperationId, Trait, ValueId, ValueProducer};
-use crate::mir::{Context, FunctionProperty, GenericOp, MIFunction, Type};
+use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 
 /// What `operation` reads, states first; a terminator also reads what its block hands to the
 /// edges.
@@ -96,13 +95,6 @@ fn walk(
     }
 }
 
-/// Whether `operation` has to be the first of its block, wherever a pass puts the others: the
-/// landing pad of an unwind destination, which selection takes from there (Python's
-/// `LEADS_BLOCK`).
-fn leads_block(cx: &Context, operation: OperationId) -> bool {
-    GenericOp::from_id(cx.opcode(operation)) == Some(GenericOp::LandingPad)
-}
-
 /// The operations of each of a function's blocks, every one behind what it reads of its block
 /// (see the module documentation).
 pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Vec<OperationId>> {
@@ -118,13 +110,6 @@ pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Ve
     };
     let terminators: HashSet<OperationId> =
         blocks.iter().filter_map(|&b| last_terminator(b)).collect();
-    for &block in blocks {
-        if let Some(&first) = cx.block(block).operations().first()
-            && leads_block(cx, first)
-        {
-            walk(cx, first, &mut order, &mut seen, &terminators);
-        }
-    }
     for &block in blocks {
         if let Some(last) = last_terminator(block) {
             walk(cx, last, &mut order, &mut seen, &terminators);

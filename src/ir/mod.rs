@@ -463,6 +463,18 @@ impl<T, B> Context<T, B> {
             .expect("block of the region");
         blocks.insert(position + 1, block);
     }
+    /// Put `block` of a region directly in front of `before`.
+    pub fn move_block_before(&mut self, block: BlockId, before: BlockId) {
+        let region = self.block(before).parent;
+        assert_eq!(self.block(block).parent, region);
+        let blocks = &mut self.regions[region.0].blocks;
+        blocks.retain(|&b| b != block);
+        let position = blocks
+            .iter()
+            .position(|&b| b == before)
+            .expect("block of the region");
+        blocks.insert(position, block);
+    }
     /// The opcode of an operation.
     pub fn opcode(&self, op: OperationId) -> OpId {
         self.operation(op).name

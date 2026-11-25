@@ -13,60 +13,68 @@ g = import generic
 func @rich {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
-    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
-    %_ZTIc:llvm<ptr> = g.global [@_ZTIc]
-    %_ZTId:llvm<ptr> = g.global [@_ZTId]
-    %1:llvm<[2 x ptr]> = g.constant [constant="[2 x ptr] [ptr @_ZTIi, ptr @_ZTIc]"]
-    %2:llvm<ptr> = g.constant [constant="ptr null"]
     %may_throw:llvm<ptr> = g.global [@may_throw]
-    %3:llvm<i32> = g.iconst [1]
-    %4:llvm<i32> = g.iconst [2]
-    %5:llvm<i32> = g.iconst [3]
-    %6:llvm<i32> = g.iconst [4]
-    %7:llvm<i32> = g.iconst [0]
-    %8:llvm<i32> = g.iconst [1]
-    %9:llvm<i32> = g.iconst [2]
+    %1:llvm<i32> = g.iconst [1]
+    %lp1.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [0]
+    %_ZTIc:llvm<ptr> = g.global [@_ZTIc]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [2]
     %sink:llvm<ptr> = g.global [@sink]
-    %10:llvm<i32> = g.iconst [2]
-    %11:llvm<i32> = g.iconst [4]
-    %12:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %3, %0
-    > ^a %12
-    > ^lp1 %12
-  ^a(%13:state):
-    %14:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %4, %13
-    > ^b %14
-    > ^lp2 %14
-  ^b(%15:state):
-    %16:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %5, %15
-    > ^c %16
-    > ^lp3 %16
-  ^c(%17:state):
-    %18:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %6, %17
-    > ^d %18
-    > ^lp4 %18
-  ^d(%19:state):
+    %8:llvm<i32> = g.iconst [2]
+    %9:llvm<i32> = g.iconst [4]
+    %10:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %1, %0
+    > ^a %10
+    > ^lp1.pad %10, %lp1.pad.unset
+  ^a(%11:state):
+    %lp2.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %12:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %2, %11
+    > ^b %12
+    > ^lp2.pad %12, %lp2.pad.unset
+  ^b(%13:state):
+    %lp3.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %14:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %3, %13
+    > ^c %14
+    > ^lp3.pad %14, %lp3.pad.unset
+  ^c(%15:state):
+    %lp4.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %16:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %4, %15
+    > ^d %16
+    > ^lp4.pad %16, %lp4.pad.unset
+  ^d(%17:state):
     g.return
-    > ^exit %19, %7
-  ^lp1(%20:state):
-    %p1:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch)] %_ZTIi, %_ZTIc
-    %t1:llvm<i32>, %21:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIc, %20
+    > ^exit %17, %5
+  ^lp1.pad(%lp1.pad.state:state, %lp1.pad.exception:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi, catch @_ZTIc):
+    g.br
+    > ^lp1 %lp1.pad.state, %lp1.pad.exception
+  ^lp1(%18:state, %p1:llvm<{ ptr, i32 }>):
+    %t1:llvm<i32>, %19:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIc, %18
     %s1:llvm<i32> = g.extract_value [indices=(1)] %p1
     %m1:llvm<i1> = g.icmp [pred=$g.eq] %s1, %t1
-    %r1:llvm<i32> = g.select %m1, %8, %9
+    %r1:llvm<i32> = g.select %m1, %6, %7
     g.return
-    > ^exit %21, %r1
-  ^lp2(%22:state):
-    %p2:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch), cleanup=true] %_ZTId
-    %23:state = g.call [function_type=llvm<"void (i32)">] %sink, %10, %22
-    g.resume %p2, %23
-  ^lp3(%24:state):
-    %p3:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.filter)] %1
+    > ^exit %19, %r1
+  ^lp2.pad(%lp2.pad.state:state, %lp2.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup, catch @_ZTId):
+    g.br
+    > ^lp2 %lp2.pad.state, %lp2.pad.exception
+  ^lp2(%20:state, %p2:llvm<{ ptr, i32 }>):
+    %21:state = g.call [function_type=llvm<"void (i32)">] %sink, %8, %20
+    g.resume %p2, %21
+  ^lp3.pad(%lp3.pad.state:state, %lp3.pad.exception:llvm<{ ptr, i32 }>) landing_pad(filter [@_ZTIi, @_ZTIc]):
+    g.br
+    > ^lp3 %lp3.pad.state, %lp3.pad.exception
+  ^lp3(%22:state, %p3:llvm<{ ptr, i32 }>):
     %s3:llvm<i32> = g.extract_value [indices=(1)] %p3
     g.return
-    > ^exit %24, %s3
-  ^lp4(%25:state):
-    %p4:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTIi, %_ZTIc, %2
+    > ^exit %22, %s3
+  ^lp4.pad(%lp4.pad.state:state, %lp4.pad.exception:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi, catch @_ZTIc, catch null):
+    g.br
+    > ^lp4 %lp4.pad.state, %lp4.pad.exception
+  ^lp4(%23:state, %p4:llvm<{ ptr, i32 }>):
     g.return
-    > ^exit %25, %11
-  ^exit(%26:state, %27:llvm<i32>):
+    > ^exit %23, %9
+  ^exit(%24:state, %25:llvm<i32>):
 }

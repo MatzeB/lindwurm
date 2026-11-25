@@ -11,17 +11,20 @@ func @lea_flags {
     g.br
     > ^loop %0
   ^loop(%5:state):
+    %lpad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %r:i64<ptr>, %6:state = g.invoke [function_type=llvm<"ptr (i64)">] %p, %1, %5
     > ^latch %6
-    > ^lpad %6
+    > ^lpad.pad %6, %lpad.pad.unset
   ^latch(%7:state):
     %sum:i64 = g.add %n, %2
     %8:state = g.store [align=8] %sum, %p, %7
     g.br %3
     > ^exit %8
     > ^loop %8
-  ^lpad(%9:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^lpad.pad(%lpad.pad.state:state, %lpad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.state, %lpad.pad.exception
+  ^lpad(%9:state, %lp:llvm<{ ptr, i32 }>):
     g.return
     > ^abi_exit %9, %1
   ^exit(%10:state):

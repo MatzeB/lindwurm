@@ -150,23 +150,6 @@ impl Symbol for TailCallKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum LandingPadClause {
-    Catch,
-    Filter,
-}
-impl Symbol for LandingPadClause {
-    const KIND: &'static str = "landing_pad";
-    const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[Self::Catch, Self::Filter];
-    fn name(self) -> &'static str {
-        match self {
-            Self::Catch => "catch",
-            Self::Filter => "filter",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Linkage {
     Private,
     Internal,
