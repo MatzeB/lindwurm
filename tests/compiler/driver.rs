@@ -529,3 +529,50 @@ func @f {\n\
     assert!(at("g.add %x, %1") < at("g.iconst [7]"), "{printed}");
     assert!(at("g.iconst [7]") < at("g.return"), "{printed}");
 }
+
+#[test]
+fn a_hot_loop_does_not_saturate_the_costs_of_vector_legalization() {
+    // Weighted by the loop's frequency (a million rounds by its profile), the cost of keeping the
+    // udiv's operand a vector is far above 2^20: what can only go lane by lane costs Python's
+    // INFINITE, 2^60, and the load loads its lanes as the udiv reads them. With a bound of 2^20,
+    // the costs met it, and the load stayed one of the vector (corpus file dfcac718).
+    let llvm = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+@data = global [8000 x i64] zeroinitializer, align 16
+define <4 x i64> @f() #0 !prof !0 {
+entry:
+  br label %loop
+loop:
+  %index = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %a = phi <4 x i64> [ zeroinitializer, %entry ], [ %s, %loop ]
+  %p = getelementptr inbounds nuw [8 x i8], ptr @data, i64 %index
+  %v = load <4 x i64>, ptr %p, align 16
+  %d = udiv <4 x i64> %v, splat (i64 5)
+  %s = add <4 x i64> %d, %a
+  %next = add nuw nsw i64 %index, 4
+  %c = icmp eq i64 %next, 8000
+  br i1 %c, label %exit, label %loop, !prof !1
+exit:
+  ret <4 x i64> %s
+}
+attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+bmi2,+sse4.2" }
+!0 = !{!"function_entry_count", i64 1}
+!1 = !{!"branch_weights", i32 1, i32 1000000}
+"#;
+    let mir = driver::compile_llvm(
+        llvm,
+        &Options {
+            selection: Selection {
+                stop_after: Some("x86.isel.vector_legalize.legalize_x86_vectors".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!mir.contains("<<4 x i64>>, %20:state = g.load"), "{mir}");
+    assert!(
+        mir.contains("%26:llvm<i64>, %27:state = g.load [align=16] %scevgep"),
+        "{mir}"
+    );
+}

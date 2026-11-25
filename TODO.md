@@ -7,7 +7,7 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
 assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (703; 17
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2075 are exact, with debug
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2078 are exact, with debug
 verification on, except the one difference below. Two very large files (`cc635f5e`, `19047861`) take longer than the
 comparison's 300 s in the debug build; their release assembly is unaffected by the recent changes.
 
@@ -15,10 +15,8 @@ The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
 ## Known assembly differences
 
-- `dfcac718` (seed 2072), `_Z13test_constantIm22custom_constant_divideImEEvPT_iPKc`: a `<4 x i64>` load whose lanes
-  a scalarized `udiv` reads. Python's `legalize_x86_vectors` loads the lanes as four scalar loads, Rust keeps the
-  vector load and extracts its lanes, and the allocation differs from there. Older than pin `d4896652` (Python and
-  Rust behaved so there as well).
+- `e68c8b92` (seed 2077): the blocks are numbered differently (`.LBB0_799` for `.LBB0_802`), before the fix of
+  vector legalization's cost bound too; not looked into yet.
 
 ## Differences in the MIR dumps
 

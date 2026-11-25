@@ -76,8 +76,9 @@ pub struct LoopFacts {
 
 pub type SharedLoopFacts = std::rc::Rc<std::cell::RefCell<Option<LoopFacts>>>;
 
-/// Cost beyond any real one.
-pub const INFINITE: u64 = 1 << 20;
+/// What can go only one way costs this, as Python's (`graph.min_cut.INFINITE`): weighted by a
+/// hot loop's frequency, real costs exceed any smaller bound.
+pub const INFINITE: u64 = crate::graph::min_cut::INFINITE;
 
 /// Whether a loop header's argument is a counter: every edge from inside its loop passes the
 /// argument plus a constant (Python `_counts_by_constant`).
