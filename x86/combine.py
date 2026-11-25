@@ -501,7 +501,7 @@ def _combine_out_of_bounds_store(operation: Operation) -> bool:
     return address among them, and the unwind tables (x86/unwind.py) could
     not say where the caller's values are after it."""
     opcode = operation.name
-    if not isinstance(opcode, MIOperationName) or opcode.name not in FULL_STORES:
+    if not isinstance(opcode, MIOperationName) or opcode not in FULL_STORES:
         return False
     spec = next(
         spec for spec in opcode.operands_results if isinstance(spec, AddressOperand)

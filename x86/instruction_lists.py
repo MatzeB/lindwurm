@@ -11,6 +11,64 @@ from ir.ir import Operation
 from mir.mioperation import MIOperationName, ReadRegister
 
 from .gen import instructions as ins
+from .gen.instructions import (
+    I_MOV8mi,
+    I_MOV8mr,
+    I_MOV8rm,
+    I_MOV16mi,
+    I_MOV16mr,
+    I_MOV16rm,
+    I_MOV32mi,
+    I_MOV32mr,
+    I_MOV32rm,
+    I_MOV64mi32,
+    I_MOV64mr,
+    I_MOV64rm,
+    I_MOVAPDmr,
+    I_MOVAPDrm,
+    I_MOVAPSmr,
+    I_MOVAPSrm,
+    I_MOVDQAmr,
+    I_MOVDQArm,
+    I_MOVDQUmr,
+    I_MOVDQUrm,
+    I_MOVSDmr,
+    I_MOVSDrm,
+    I_MOVSSmr,
+    I_MOVSSrm,
+    I_MOVUPDmr,
+    I_MOVUPDrm,
+    I_MOVUPSmr,
+    I_MOVUPSrm,
+    I_VMOVAPDmr,
+    I_VMOVAPDrm,
+    I_VMOVAPDYmr,
+    I_VMOVAPDYrm,
+    I_VMOVAPSmr,
+    I_VMOVAPSrm,
+    I_VMOVAPSYmr,
+    I_VMOVAPSYrm,
+    I_VMOVDQAmr,
+    I_VMOVDQArm,
+    I_VMOVDQAYmr,
+    I_VMOVDQAYrm,
+    I_VMOVDQUmr,
+    I_VMOVDQUrm,
+    I_VMOVDQUYmr,
+    I_VMOVDQUYrm,
+    I_VMOVSDmr,
+    I_VMOVSDrm,
+    I_VMOVSSmr,
+    I_VMOVSSrm,
+    I_VMOVUPDmr,
+    I_VMOVUPDrm,
+    I_VMOVUPDYmr,
+    I_VMOVUPDYrm,
+    I_VMOVUPSmr,
+    I_VMOVUPSrm,
+    I_VMOVUPSYmr,
+    I_VMOVUPSYrm,
+)
 from .operands import ImmediateSource2Properties
 
 # Instructions that write only the low lanes of their XMM destination and keep
@@ -915,43 +973,75 @@ FMA_COMMUTED = _fma_commuted()
 RELOAD_FOLDS = _reload_folds()
 
 
-# Plain moves between a register and memory, by the stem of their opcode
-# names: `stem + "mr"` stores, `stem + "rm"` loads (x86/stack_ssa.py).
-MOVES = (
-    "MOV8",
-    "MOV16",
-    "MOV32",
-    "MOV64",
-    "MOVSS",
-    "MOVSD",
-    "MOVUPS",
-    "MOVAPS",
-    "MOVUPD",
-    "MOVAPD",
-    "MOVDQU",
-    "MOVDQA",
-    "VMOVSS",
-    "VMOVSD",
-    "VMOVUPS",
-    "VMOVUPSY",
-    "VMOVAPS",
-    "VMOVAPSY",
-    "VMOVUPD",
-    "VMOVUPDY",
-    "VMOVAPD",
-    "VMOVAPDY",
-    "VMOVDQU",
-    "VMOVDQUY",
-    "VMOVDQA",
-    "VMOVDQAY",
+# Plain moves between a register and memory (x86/stack_ssa.py).
+MOVE_STORES: frozenset[MIOperationName] = frozenset(
+    {
+        I_MOV8mr,
+        I_MOV16mr,
+        I_MOV32mr,
+        I_MOV64mr,
+        I_MOVSSmr,
+        I_MOVSDmr,
+        I_MOVUPSmr,
+        I_MOVAPSmr,
+        I_MOVUPDmr,
+        I_MOVAPDmr,
+        I_MOVDQUmr,
+        I_MOVDQAmr,
+        I_VMOVSSmr,
+        I_VMOVSDmr,
+        I_VMOVUPSmr,
+        I_VMOVUPSYmr,
+        I_VMOVAPSmr,
+        I_VMOVAPSYmr,
+        I_VMOVUPDmr,
+        I_VMOVUPDYmr,
+        I_VMOVAPDmr,
+        I_VMOVAPDYmr,
+        I_VMOVDQUmr,
+        I_VMOVDQUYmr,
+        I_VMOVDQAmr,
+        I_VMOVDQAYmr,
+    }
 )
 
-# The names of the ordinary stores, which overwrite every byte they address
-# and nothing else. Other writes may keep some of the old contents (masked
-# and conditional writes) or read it (read-modify-write).
-FULL_STORES = frozenset({f"{name}mr" for name in MOVES}) | {
-    "MOV8mi",
-    "MOV16mi",
-    "MOV32mi",
-    "MOV64mi32",
+MOVE_LOADS: frozenset[MIOperationName] = frozenset(
+    {
+        I_MOV8rm,
+        I_MOV16rm,
+        I_MOV32rm,
+        I_MOV64rm,
+        I_MOVSSrm,
+        I_MOVSDrm,
+        I_MOVUPSrm,
+        I_MOVAPSrm,
+        I_MOVUPDrm,
+        I_MOVAPDrm,
+        I_MOVDQUrm,
+        I_MOVDQArm,
+        I_VMOVSSrm,
+        I_VMOVSDrm,
+        I_VMOVUPSrm,
+        I_VMOVUPSYrm,
+        I_VMOVAPSrm,
+        I_VMOVAPSYrm,
+        I_VMOVUPDrm,
+        I_VMOVUPDYrm,
+        I_VMOVAPDrm,
+        I_VMOVAPDYrm,
+        I_VMOVDQUrm,
+        I_VMOVDQUYrm,
+        I_VMOVDQArm,
+        I_VMOVDQAYrm,
+    }
+)
+
+# Ordinary stores overwrite every byte they address and nothing else.
+# Other writes may keep some old contents (masked and conditional writes)
+# or read them (read-modify-write).
+FULL_STORES: frozenset[MIOperationName] = MOVE_STORES | {
+    I_MOV8mi,
+    I_MOV16mi,
+    I_MOV32mi,
+    I_MOV64mi32,
 }
