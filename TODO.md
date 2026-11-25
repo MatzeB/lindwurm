@@ -4,8 +4,9 @@
 
 `python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
 against (`git submodule status`). Currently `9b6e4d83`. The pin moves forward one ported Python commit at a time
-(commit messages `Pin <sha>:`); documentation, benchmark-log and test-only commits are taken along, and options that
-change no default output are not ported. Rust copies the pinned Python even where it is wrong, until the fix is
+(commit messages `Pin <sha>:`); documentation, benchmark-log and test-only commits are taken along. Options that change no
+default output may be skipped; small ones that steer a single pass, such as the register allocator's experiments, are
+worth porting. Rust copies the pinned Python even where it is wrong, until the fix is
 ported; such findings go to [TODO_PYTHON.md](TODO_PYTHON.md). Move the pin with `git -C python checkout <sha>` and
 commit `python`.
 
