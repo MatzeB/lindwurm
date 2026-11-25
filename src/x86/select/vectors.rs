@@ -2240,10 +2240,7 @@ impl Selector<'_> {
             std::collections::BTreeMap::new();
         let mut operation = instruction;
         let mut source = matchers::result_value(self.cx, instruction);
-        loop {
-            let Some(index) = self.lane_index(operation)? else {
-                break;
-            };
+        while let Some(index) = self.lane_index(operation)? {
             let parts = matchers::data_inputs(self.cx, operation);
             source = parts[0];
             scalars.entry(index).or_insert(parts[1]);
@@ -2898,15 +2895,14 @@ impl Selector<'_> {
         let even = self.vector_binary(block, opcode, x, factor)?;
         let shuffled = self.vector_unary(block, PSHUFDri, "src1", x, Some(0xF5))?;
         let odd = self.vector_binary(block, opcode, shuffled, factor)?;
-        let high;
-        if sse41 {
+        let high = if sse41 {
             let even = self.vector_unary(block, PSRLQri, "src1", even, Some(32))?;
-            high = self.vector_binary_imm(block, PBLENDWrri, even, odd, 0xCC)?;
+            self.vector_binary_imm(block, PBLENDWrri, even, odd, 0xCC)?
         } else {
             let even = self.vector_unary(block, PSHUFDri, "src1", even, Some(0xDD))?;
             let odd = self.vector_unary(block, PSHUFDri, "src1", odd, Some(0xDD))?;
-            high = self.vector_binary(block, PUNPCKLDQrr, even, odd)?;
-        }
+            self.vector_binary(block, PUNPCKLDQrr, even, odd)?
+        };
         if signed && !sse41 {
             let negative = self.vector_unary(block, PSRADri, "src1", x, Some(31))?;
             let correction = self.vector_binary(block, ANDPSrr, negative, factor)?;

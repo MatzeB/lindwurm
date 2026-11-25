@@ -917,15 +917,11 @@ impl<'a> Selector<'a> {
                 self.mark_covered(block, &mut covered);
             }
         }
-        loop {
-            let item = match self
-                .worklist
-                .pop_front()
-                .or_else(|| self.low_priority.pop_front())
-            {
-                Some(item) => item,
-                None => break,
-            };
+        while let Some(item) = self
+            .worklist
+            .pop_front()
+            .or_else(|| self.low_priority.pop_front())
+        {
             match item {
                 Work::Value { operand, source } => self.run_value(operand, source)?,
                 Work::State {

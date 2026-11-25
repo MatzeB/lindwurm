@@ -532,37 +532,35 @@ impl EntryOrder {
             self.groups
                 .extend(Self::groups_of(std::mem::take(&mut self.others), next_uses));
         }
-        loop {
-            if self.pending.is_empty() {
-                self.pending = self.groups.pop_front()?;
-            }
-            let assigned = state.assigned_units().union(&env.ctx.unallocatable_units);
-            // `min` keeps the first of equal priorities.
-            let mut best = 0;
-            let mut best_key = loop_entry_priority(
+        if self.pending.is_empty() {
+            self.pending = self.groups.pop_front()?;
+        }
+        let assigned = state.assigned_units().union(&env.ctx.unallocatable_units);
+        // `min` keeps the first of equal priorities.
+        let mut best = 0;
+        let mut best_key = loop_entry_priority(
+            env.cx,
+            &env.ctx,
+            block,
+            next_uses,
+            &assigned,
+            self.pending[0],
+        );
+        for index in 1..self.pending.len() {
+            let key = loop_entry_priority(
                 env.cx,
                 &env.ctx,
                 block,
                 next_uses,
                 &assigned,
-                self.pending[0],
+                self.pending[index],
             );
-            for index in 1..self.pending.len() {
-                let key = loop_entry_priority(
-                    env.cx,
-                    &env.ctx,
-                    block,
-                    next_uses,
-                    &assigned,
-                    self.pending[index],
-                );
-                if key < best_key {
-                    best = index;
-                    best_key = key;
-                }
+            if key < best_key {
+                best = index;
+                best_key = key;
             }
-            return Some(self.pending.remove(best));
         }
+        Some(self.pending.remove(best))
     }
 }
 

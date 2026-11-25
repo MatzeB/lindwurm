@@ -569,10 +569,10 @@ impl X86VectorLegalization {
             }
             if widest >= 256 {
                 wide = true;
-                if !ymm_operation(cx, operation, &self.features)
-                    && !(abi && abi_boundary(cx, operation))
-                    && ymm.narrow_lanes(cx, operation).is_none()
-                    && !rejects(&ymm, cx, operation)
+                if !(ymm_operation(cx, operation, &self.features)
+                    || abi && abi_boundary(cx, operation)
+                    || ymm.narrow_lanes(cx, operation).is_some()
+                    || rejects(&ymm, cx, operation))
                 {
                     return same();
                 }

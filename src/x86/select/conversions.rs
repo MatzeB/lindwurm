@@ -130,8 +130,8 @@ impl Selector<'_> {
         let features = &self.policy.features;
         if !(features.contains(FeatureAVX512)
             && features.contains(FeatureDQI)
-            && features.contains(FeatureVLX))
-            && (bits != 32 || !signed_to || !signed_from)
+            && features.contains(FeatureVLX)
+            || bits == 32 && signed_to && signed_from)
         {
             return Ok(None);
         }

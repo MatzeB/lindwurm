@@ -569,8 +569,8 @@ impl X86VectorLegalization {
             let bits = element_bits(&ty);
             let variable = variable_shift(name, bits, &self.features);
             let Some(counts) = constant_lanes(cx, count_value) else {
-                return !variable
-                    && !(uniform_shift(name, bits, &self.features)
+                return !(variable
+                    || uniform_shift(name, bits, &self.features)
                         && scalar_splat(cx, count_value).is_some());
             };
             let distinct = counts

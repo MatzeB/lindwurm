@@ -458,7 +458,7 @@ impl Builder<'_> {
             Type::Register(fixed) => fixed.register.units().and(&self.unspillable_units),
             _ => RegisterUnits::EMPTY,
         };
-        if is_arbitrary(self.cx, value) || !(memberships.iter().any(|&m| m) || !units.is_empty()) {
+        if is_arbitrary(self.cx, value) || !memberships.iter().any(|&m| m) && units.is_empty() {
             self.value_bits.insert(value, None);
             return None;
         }
@@ -650,9 +650,9 @@ fn build_problem(
             }
             // The terminator is last even when it has no data dependency on an operation whose
             // result is live in another block.
-            for j in 0..operations.len() {
+            for (j, successor) in successors.iter_mut().enumerate() {
                 if j != i {
-                    successors[j].set(i);
+                    successor.set(i);
                 }
             }
         }
@@ -986,6 +986,8 @@ fn hoist_above_calls(
         for &index in &order[position + 1..] {
             after.set(index);
         }
+        // A copy: the loop reorders `order`.
+        #[allow(clippy::unnecessary_to_owned)]
         for candidate in order[position + 1..].to_vec() {
             if !after.get(candidate) {
                 continue;

@@ -208,8 +208,8 @@ pub fn merge_congruent_arguments(cx: Cx<'_, '_>) -> bool {
                 continue;
             }
             let mut merged = false;
-            for index in 0..kept.len() {
-                let first = kept[index];
+            for slot in &mut kept {
+                let first = *slot;
                 if cx.context.value(first).ty != cx.context.value(argument).ty {
                     continue;
                 }
@@ -219,7 +219,7 @@ pub fn merge_congruent_arguments(cx: Cx<'_, '_>) -> bool {
                 } else if covers(cx, block, argument, first) {
                     cx.context.replace_uses_with(first, Some(argument));
                     cx.context.remove_block_argument(first);
-                    kept[index] = argument;
+                    *slot = argument;
                 } else {
                     continue;
                 }

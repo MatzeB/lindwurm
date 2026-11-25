@@ -6,6 +6,8 @@ use crate::llvm_analysis::lsr_scev::{callee_name, modeled};
 use crate::llvm_analysis::recurrence::{Factor, Linear, Term};
 use crate::llvm_ir::{Module, Opcode, OperandId, Type, ValueId, ValueKind};
 
+// Short-lived operand lists: boxing the register would buy nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Item {
     Register(Register),

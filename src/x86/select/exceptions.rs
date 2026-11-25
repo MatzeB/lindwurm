@@ -28,6 +28,8 @@ impl Selector<'_> {
         source_dest: BlockId,
     ) -> Result<Vec<ValueId>> {
         let mut values = Vec::new();
+        // A copy: the loop borrows `self` mutably.
+        #[allow(clippy::unnecessary_to_owned)]
         for phi in self.cx.block(source_dest).arguments()[1..].to_vec() {
             let value = matchers::incoming_value(self.cx, phi, source_block);
             let ty = matchers::value_type(self.cx, phi);

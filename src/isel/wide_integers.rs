@@ -211,8 +211,8 @@ fn mask_top<X>(
         words[top] = e(cx, anchor, GenericOp::And, &[words[top], mask])?;
         top += 1;
     }
-    for index in top..words.len() {
-        words[index] = small(cx, anchor, 0);
+    for word in &mut words[top..] {
+        *word = small(cx, anchor, 0);
     }
     Ok(words)
 }

@@ -369,6 +369,8 @@ fn solve_irreducible<N: Copy + Eq + Hash>(
                 continue;
             }
             matrix[row][column] = 0.0;
+            // `index` picks a column of two rows.
+            #[allow(clippy::needless_range_loop)]
             for index in column + 1..=size {
                 let subtract = factor * matrix[column][index];
                 matrix[row][index] -= subtract;

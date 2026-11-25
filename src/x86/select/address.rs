@@ -441,10 +441,11 @@ impl AddressEnv<'_> {
         if op == Some(GenericOp::PtrAdd) {
             let inputs = matchers::data_inputs(cx, operation);
             let (base, offset) = (inputs[0], inputs[1]);
-            if !(force || single_local_use(cx, value))
-                && constant(cx, offset).is_none()
-                && !only_addressed(cx, value)
-                && !addressed_or_offset_locally(cx, value)
+            if !(force
+                || single_local_use(cx, value)
+                || constant(cx, offset).is_some()
+                || only_addressed(cx, value)
+                || addressed_or_offset_locally(cx, value))
             {
                 return Ok(None);
             }

@@ -373,6 +373,8 @@ impl<N: Copy + Eq + Hash> Estimate<N> {
         assert_eq!(weights.len(), successors.len());
         let (mut unreachable, mut reachable) = (Vec::new(), Vec::new());
         for (index, &successor) in successors.iter().enumerate() {
+            // Python's comparison, although no weight is below `WEIGHT_UNREACHABLE` (zero).
+            #[allow(clippy::absurd_extreme_comparisons)]
             match self.edge_weight(node, successor) {
                 Some(estimate) if estimate <= WEIGHT_UNREACHABLE => unreachable.push(index),
                 _ => reachable.push(index),
@@ -395,6 +397,8 @@ impl<N: Copy + Eq + Hash> Estimate<N> {
         let reachable_sum: u64 = reachable.iter().map(|&i| result[i]).sum();
         let old_reachable = DENOMINATOR.min(reachable_sum);
         if old_reachable != new_reachable {
+            // Python's branches: an even split where nothing was reachable.
+            #[allow(clippy::manual_checked_ops)]
             if old_reachable == 0 {
                 for &index in &reachable {
                     result[index] = new_reachable / reachable.len() as u64;

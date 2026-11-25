@@ -117,7 +117,7 @@ fn constant(value: i128, width: u32) -> Extension {
     let mask = (1i128 << width) - 1;
     let value = value & mask;
     if value < 1i128 << (width - 1) {
-        return Extension::new((128 - value.leading_zeros()), Zero, 64);
+        return Extension::new(128 - value.leading_zeros(), Zero, 64);
     }
     // Negative as `width` bits: its sign is set from bit `bits - 1` on.
     let inverted = !value & mask;

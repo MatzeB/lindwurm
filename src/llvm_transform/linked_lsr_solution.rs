@@ -191,6 +191,8 @@ struct PlanningContext {
     use_order: Vec<(InstructionId, ValueId)>,
 }
 
+// One per planning attempt: boxing the solution would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum Selected {
     WithoutChains(usize),
     Done(Solution),

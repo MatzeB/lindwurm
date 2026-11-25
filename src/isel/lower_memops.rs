@@ -95,6 +95,8 @@ pub fn plan_memory_accesses(
     while offset < size {
         let remaining = size - offset;
         let mut planned = false;
+        // The loop breaks right after moving `first`.
+        #[allow(clippy::mut_range_bound)]
         for index in first..policy.accesses.len() {
             let access = &policy.accesses[index];
             let width = access.size();

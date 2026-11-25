@@ -1312,10 +1312,10 @@ fn lane_bound_masks(
             if !readers.is_empty()
                 && readers.len() == uses.len()
                 && readers.iter().all(|&reader| {
-                    !matchers::data_inputs(cx.context, reader)
+                    !(matchers::data_inputs(cx.context, reader)
                         .iter()
                         .any(|&v| is_mask_vector(cx, v))
-                        && !([GenericOp::Icmp.id(), GenericOp::Fcmp.id()]
+                        || [GenericOp::Icmp.id(), GenericOp::Fcmp.id()]
                             .contains(&cx.context.opcode(reader))
                             && super::vector_masks::compare_width(cx, &vectors.features, reader)
                                 .is_some())

@@ -1215,8 +1215,7 @@ pub fn stack_object(env: &mut Env, value: ValueId) -> SlotId {
                 }
             }
             let (member, _) = best.expect("a member");
-            let best = Some(make_spill_slot_for(env, member));
-            let slot = best.expect("a slot");
+            let slot = make_spill_slot_for(env, member);
             env.ctx.spill_infos.insert(leader, slot);
             slot
         }

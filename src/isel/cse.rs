@@ -112,8 +112,7 @@ pub fn cse_constants(context: &mut Context, function: &MIFunction) {
             };
             let candidates = table.entry(key).or_default();
             let mut merged = false;
-            for index in 0..candidates.len() {
-                let existing = candidates[index];
+            for &existing in candidates.iter() {
                 let existing_block = context.operation(existing).block.expect("placed");
                 if existing_block != block && !tree.dominates(existing_block, block) {
                     continue;

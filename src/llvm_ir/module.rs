@@ -8367,8 +8367,8 @@ impl Module {
             self.verify_body_instruction(data, block_id, index, id)?;
             for (index, &slot) in instruction.operands().iter().enumerate() {
                 let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                if !(instruction.opcode == Opcode::Phi && index % 2 == 1)
-                    && !dominance.value_dominates_use(value, slot)?
+                if !(instruction.opcode == Opcode::Phi && index % 2 == 1
+                    || dominance.value_dominates_use(value, slot)?)
                 {
                     return Err(IrError::NonDominatingUse);
                 }

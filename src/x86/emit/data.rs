@@ -450,17 +450,16 @@ impl<'a> Evaluator<'a> {
                     })
                     .collect())
             }
-            Some(Constant::Cast { opcode, operand })
-                if matches!(
-                    opcode,
+            Some(Constant::Cast {
+                opcode:
                     Opcode::Trunc
-                        | Opcode::BitCast
-                        | Opcode::AddrSpaceCast
-                        | Opcode::IntToPtr
-                        | Opcode::PtrToInt
-                        | Opcode::PtrToAddr
-                ) =>
-            {
+                    | Opcode::BitCast
+                    | Opcode::AddrSpaceCast
+                    | Opcode::IntToPtr
+                    | Opcode::PtrToInt
+                    | Opcode::PtrToAddr,
+                operand,
+            }) => {
                 let operand = self.operand(*operand)?;
                 let operand_type = self.resolve(&self.type_of(operand)?)?;
                 if matches!(operand_type, Type::Vector { .. }) {

@@ -400,12 +400,12 @@ fn in_lane_bytes(mask: &[Option<usize>], width: u32, x: &Plan, y: &Plan) -> Plan
     for (i, lane) in mask.iter().enumerate() {
         for byte in 0..group {
             let position = i * group + byte;
-            for index in 0..2 {
+            for (index, control) in controls.iter_mut().enumerate() {
                 let selector: u32 = match lane {
                     Some(l) if l / lanes == index => ((l % (lanes / 2)) * group + byte) as u32,
                     _ => 0x80,
                 };
-                controls[index] |= BigInt::from(selector) << (8 * position);
+                *control |= BigInt::from(selector) << (8 * position);
             }
         }
     }

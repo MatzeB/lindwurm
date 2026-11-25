@@ -175,8 +175,8 @@ pub fn quoted(symbol: &str) -> String {
 /// `split_block_address_symbol`); None for any other symbol.
 pub fn split_block_address_symbol(symbol: &str) -> Option<(&str, &str)> {
     let rest = symbol.strip_prefix("blockaddress(@")?.strip_suffix(')')?;
-    let (function, label) = if rest.starts_with('"') {
-        let end = rest[1..].find('"')? + 2;
+    let (function, label) = if let Some(quoted) = rest.strip_prefix('"') {
+        let end = quoted.find('"')? + 2;
         let function = &rest[..end];
         (function, rest[end..].strip_prefix(", %")?)
     } else {

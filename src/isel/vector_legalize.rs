@@ -908,9 +908,7 @@ impl<'p> Legalizer<'p> {
 }
 
 pub fn t_store_size(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> Option<u64> {
-    ty.to_llvm()
-        .and_then(|t| cx.layout.store_size(&t).ok())
-        .map(|s| s)
+    ty.to_llvm().and_then(|t| cx.layout.store_size(&t).ok())
 }
 
 fn gcd(a: i64, b: i64) -> i64 {

@@ -8,6 +8,7 @@
 //! - `NextUseInfo { block_entry_distances: HashMap<BlockId, NextUseDistances>, loop_info: Rc<LoopInfo<BlockId>> }`
 //! - `distances_at_exit(cx, &NextUseInfo, block) -> NextUseDistances`
 //! - `compute_next_uses(cx, function, loop_info: Rc<LoopInfo<BlockId>>) -> NextUseInfo`
+//!
 //! (`print_next_uses` is not ported.)
 
 use super::ordered::OrderedMap;

@@ -63,6 +63,8 @@ pub fn fold_trap(
         .expect("MIR properties")
         .operand_constraints
         .clone();
+    // `position` also picks the operation's operand.
+    #[allow(clippy::needless_range_loop)]
     for position in 0..cx.operation(operation).operands().len() {
         let constraint = constraints[position]
             .clone()

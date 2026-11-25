@@ -891,7 +891,6 @@ fn register_cost(
     if let Some(term) = registers.outer_recurrence(register)? {
         // An enclosing loop's recurrence has no setup of its own, and is free
         // where a PHI of that loop computes it already.
-        drop(registers);
         let Term::Recurrence {
             header: outer,
             start,

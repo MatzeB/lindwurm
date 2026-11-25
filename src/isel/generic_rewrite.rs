@@ -2206,14 +2206,13 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let result_type = LlvmType::Integer(result_bits);
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a cast");
     let inner_name = GenericOp::from_id(cx.context.opcode(inner_operation)).expect("a cast");
-    let replacement;
-    if name == GenericOp::Trunc {
+    let replacement = if name == GenericOp::Trunc {
         if cx.context.value(inner).uses().len() > 1 {
             // The extension stays for its other users, which may be why it took a load: nothing
             // to gain.
             return false;
         }
-        replacement = if result_bits == source_bits {
+        if result_bits == source_bits {
             source
         } else if result_bits > source_bits {
             emit(cx, operation, inner_name, &[source], &result_type, 0, None)
@@ -2227,7 +2226,7 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 0,
                 None,
             )
-        };
+        }
     } else {
         let new_name = if inner_name == GenericOp::Zext {
             GenericOp::Zext
@@ -2238,8 +2237,8 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             // zext(sext x) keeps the sign bits only up to the inner width.
             return false;
         }
-        replacement = emit(cx, operation, new_name, &[source], &result_type, 0, None);
-    }
+        emit(cx, operation, new_name, &[source], &result_type, 0, None)
+    };
     replace(cx, operation, replacement);
     if cx.context.value(inner).uses().is_empty() {
         cx.context.invalidate_operation(inner_operation);

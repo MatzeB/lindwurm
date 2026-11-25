@@ -1361,6 +1361,8 @@ pub fn layout_blocks(
         if a.depth(a.loop_of(edge.source)) < a.depth(a.loop_of(edge.target)) {
             continue;
         }
+        // Python's `not a > b`, which a NaN frequency passes.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         match hottest.get(&edge.target) {
             Some(&best) if !(edge.frequency > edges[best].frequency) => {}
             _ => {

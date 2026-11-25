@@ -368,8 +368,8 @@ impl Reconciler<'_, '_> {
         busy.insert(&register.units());
         let mut remaining: Vec<&Transfer> = self.memory_moves.iter().collect();
         for (t, _) in &self.loads {
-            if !std::ptr::eq(t, transfer)
-                && !(t.source == transfer.source && t.target == transfer.target)
+            if !(std::ptr::eq(t, transfer)
+                || t.source == transfer.source && t.target == transfer.target)
                 && self
                     .read_slot(t.source)
                     .is_some_and(|s| self.written_slots.contains(&s))

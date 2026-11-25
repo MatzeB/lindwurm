@@ -408,7 +408,7 @@ fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries 
                     }
                 }
             }
-            choices.sort_by(|a, b| b.1.cmp(&a.1));
+            choices.sort_by_key(|c| std::cmp::Reverse(c.1));
             for (candidate, _) in choices {
                 let ins = cx.block(block).incoming();
                 if !ins.is_empty()

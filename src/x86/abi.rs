@@ -609,10 +609,7 @@ fn synthetic_signature(
     context: &Context,
     function: &crate::mir::MIFunction,
 ) -> (LlvmType, Vec<LlvmType>, bool, u16, Vec<Names>, Names) {
-    let carried = |ty: &Type| match ty.unconstrained() {
-        Type::Llvm(_) | Type::Scalar { .. } => true,
-        _ => false,
-    };
+    let carried = |ty: &Type| matches!(ty.unconstrained(), Type::Llvm(_) | Type::Scalar { .. });
     let logical = |ty: &Type| match ty.unconstrained() {
         Type::Llvm(text) => LlvmType::from_mir_text(text),
         Type::Scalar { source: None, bits } => LlvmType::Integer(*bits),

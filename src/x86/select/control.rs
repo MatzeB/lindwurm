@@ -108,8 +108,10 @@ impl Selector<'_> {
             .operation(branch)
             .properties::<crate::mir::OperationProperties>()
             .and_then(|p| p.successor_probabilities.clone());
-        let mut properties = crate::mir::OperationProperties::default();
-        properties.successor_probabilities = probabilities;
+        let properties = crate::mir::OperationProperties {
+            successor_probabilities: probabilities,
+            ..Default::default()
+        };
         crate::mir::new_mi_operation(self.cx, block, GenericOp::LoopInfinite, properties);
         Ok(Selected::Nothing)
     }

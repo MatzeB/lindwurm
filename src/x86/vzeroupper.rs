@@ -319,6 +319,8 @@ fn join_entry_sites(
         let new_cost = crate::graph::block_frequency::py_sum(
             dirty.iter().map(|&p| bounded_weight(&frequencies, p)),
         );
+        // Python's `not a < b`, which a NaN cost passes.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if !(new_cost < old_cost * (1.0 - 1e-9)) {
             continue;
         }
@@ -433,6 +435,8 @@ fn loop_entry_sites(
         let new_cost = crate::graph::block_frequency::py_sum(
             plan.sites.iter().map(|&s| bounded_weight(&frequencies, s)),
         );
+        // Python's `not a < b`, which a NaN cost passes.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if !(new_cost < old_cost * (1.0 - 1e-9)) {
             continue;
         }

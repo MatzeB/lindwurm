@@ -339,7 +339,7 @@ fn block_events(
         }
     }
     // Stable order at equal positions (descending, ties in insertion order).
-    events.sort_by(|a, b| b.position.cmp(&a.position));
+    events.sort_by_key(|e| std::cmp::Reverse(e.position));
     let outgoing = cx
         .block(block)
         .outgoing()
