@@ -178,6 +178,8 @@ impl Lanes {
 
     /// Make an operation of the call's neighborhood: in front of `before`, else at the end of
     /// `block`.
+    // Python's parameters.
+    #[allow(clippy::too_many_arguments)]
     fn emit<X>(
         &self,
         cx: &mut RewriteContext<'_, X>,

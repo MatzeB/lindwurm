@@ -147,6 +147,8 @@ fn orders_before(
 /// bytes may; any other selected effect after `target`, a selected one before it, an edge, or a
 /// data dependency of `target` on the load's value, which would be a cycle, refuses the move.
 /// Returns whether the load reads at `target`.
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 pub fn sink_load_state(
     context: &mut Context,
     function: &crate::mir::MIFunction,

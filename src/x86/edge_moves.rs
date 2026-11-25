@@ -18,7 +18,7 @@ use crate::x86::registers::RegisterUnits;
 use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
 use crate::x86::schedule::normal::clobbered_register_units;
 
-type Adjacency<'a> = Option<&'a dyn Fn(&Context, OperationId, OperationId) -> bool>;
+pub type Adjacency<'a> = Option<&'a dyn Fn(&Context, OperationId, OperationId) -> bool>;
 
 /// B has to run at least this share of what P's other successors run together.
 const MIN_SHARE: f64 = 1.0 / 3.0;
@@ -522,7 +522,7 @@ fn operand_list(cx: &Context, operation: OperationId) -> Vec<ValueId> {
 pub fn hoist_edge_moves(
     cx: &mut Context,
     function: &MIFunction,
-    adjacency: Option<&dyn Fn(&Context, OperationId, OperationId) -> bool>,
+    adjacency: Adjacency,
 ) -> Result<(), String> {
     let entry = function.entry(cx).ok_or("a function without blocks")?;
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));

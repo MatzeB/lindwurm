@@ -125,6 +125,8 @@ fn merge_join_inputs(c: &mut Context, join: OperationId) {
 /// Remove what nothing with an effect needs; return whether MIR changed. `unordered` says which
 /// loads may go when their data is unread: such a load is no root, and where only its state
 /// result is needed, that state stands for the load's state input instead.
+// The callback's signature is its documentation.
+#[allow(clippy::type_complexity)]
 pub fn remove_dead_code_with(
     c: &mut Context,
     f: &MIFunction,

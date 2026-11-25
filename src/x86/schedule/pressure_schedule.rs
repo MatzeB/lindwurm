@@ -1141,6 +1141,8 @@ fn retry_pressure(
     incumbent
 }
 
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 fn search(
     cx: &Context,
     problem: &BlockProblem,
@@ -1229,6 +1231,8 @@ fn search(
 /// retain the input. An additional greedy run makes the beam experiment at least as good as that
 /// run's score. `can_commute` gives the operand swaps the allocator may make, so that a tied
 /// input it can swap for one that dies costs no copy.
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 pub fn schedule_pressure(
     cx: &mut Context,
     function: &MIFunction,

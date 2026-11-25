@@ -240,6 +240,8 @@ fn population_count<X>(
     Ok(result)
 }
 
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 fn select_of<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,

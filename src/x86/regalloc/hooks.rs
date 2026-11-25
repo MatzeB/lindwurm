@@ -1184,9 +1184,11 @@ fn self_test_fold(opcode: Opcode) -> Option<Opcode> {
 }
 
 type Renames = Vec<(&'static str, &'static str)>;
+/// By register opcode and folded operand: the memory opcode and its operand renames.
+type ReloadFolds = HashMap<(Opcode, &'static str), (Opcode, Renames)>;
 
-fn reload_folds() -> &'static HashMap<(Opcode, &'static str), (Opcode, Renames)> {
-    static FOLDS: OnceLock<HashMap<(Opcode, &'static str), (Opcode, Renames)>> = OnceLock::new();
+fn reload_folds() -> &'static ReloadFolds {
+    static FOLDS: OnceLock<ReloadFolds> = OnceLock::new();
     FOLDS.get_or_init(|| {
         RELOAD_FOLDS
             .iter()

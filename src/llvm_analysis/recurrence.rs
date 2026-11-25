@@ -190,6 +190,8 @@ pub struct ExpressionData {
     invariant: std::cell::RefCell<HashMap<(usize, BlockId), bool>>,
     /// The range of a term, by term, reading and the loop whose guards narrow it (none
     /// without guards), across queries (Python's `LoopRecurrences._ranges`).
+    // Keyed as Python's cache.
+    #[allow(clippy::type_complexity)]
     ranges: std::cell::RefCell<HashMap<(usize, bool, Option<BlockId>), Option<ValueRange>>>,
 }
 impl ExpressionData {

@@ -22,6 +22,8 @@ const UNSUPPORTED: [&str; 8] = [
 
 /// What each parameter of the declared function `name` passes in memory (the size and alignment
 /// of a `byval` block) and the parameter that carries the `sret` pointer.
+// Python's tuple.
+#[allow(clippy::type_complexity)]
 pub fn declared_memory_arguments(
     data: Option<&crate::llvm_ir::Module>,
     layout: &crate::llvm_ir::DataLayout,

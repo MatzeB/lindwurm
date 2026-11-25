@@ -214,6 +214,8 @@ type Reads = (HashSet<ValueId>, HashMap<ValueId, f64>);
 /// which take a copy where they do not take the reload, or an operand the target folds a reload
 /// into (`folds_reload`). The reload runs at the first such read on each path: in this block at
 /// its weight, after it as often as the successors' reloads run through the edges from here.
+// The two optional outputs of Python's `record`.
+#[allow(clippy::type_complexity)]
 fn reads_before_call(
     cx: &Context,
     ctx: &RegAllocContext,

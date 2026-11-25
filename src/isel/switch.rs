@@ -1028,6 +1028,8 @@ impl Planner<'_> {
     }
 
     fn peeled(&mut self, cases: &[Case], domain: &Domain) -> Vec<Choice> {
+        // Python's list of tuples.
+        #[allow(clippy::type_complexity)]
         let mut groups: Vec<((BlockId, Vec<ValueId>), Vec<&Case>)> = Vec::new();
         for case in cases {
             if let Some(outcome) = &case.outcome {

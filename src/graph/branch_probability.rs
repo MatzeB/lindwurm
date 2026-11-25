@@ -127,6 +127,9 @@ pub trait BranchFacts<N> {
     }
 }
 
+/// The nodes of a loop in loop order, and as a set.
+type LoopNodes<N> = (Vec<N>, HashSet<N>);
+
 struct Estimate<N> {
     loops: LoopInfo<N>,
     predecessors: HashMap<N, Vec<N>>,
@@ -136,7 +139,7 @@ struct Estimate<N> {
     block_weights: HashMap<N, u64>,
     loop_weights: HashMap<LoopId, u64>,
     /// The nodes of each loop, nested loops included, in loop order.
-    scopes: HashMap<LoopId, Rc<(Vec<N>, HashSet<N>)>>,
+    scopes: HashMap<LoopId, Rc<LoopNodes<N>>>,
 }
 
 impl<N: Copy + Eq + Hash> Estimate<N> {

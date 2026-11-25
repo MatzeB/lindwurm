@@ -5377,6 +5377,8 @@ fn parse_module_impl(
 
 /// `(target_features: "+avx", target_cpu: "znver4")` after `module asm`, if
 /// present, and the text behind it.
+// The parsed pieces and the rest of the line.
+#[allow(clippy::type_complexity)]
 fn module_asm_options(
     text: &str,
     line: usize,

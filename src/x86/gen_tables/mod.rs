@@ -15,6 +15,7 @@ macro_rules! generated {
 generated! {
     #[allow(non_upper_case_globals)] features,
     #[allow(non_upper_case_globals)] registers,
-    folds,
+    // Tables of tuples, as Python has them.
+    #[allow(clippy::type_complexity)] folds,
     #[allow(non_upper_case_globals)] instructions
 }

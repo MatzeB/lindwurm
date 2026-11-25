@@ -107,6 +107,8 @@ fn is_register_value(cx: &Context, value: ValueId) -> bool {
 /// Split chosen invariants at their loop headers. Return the new header arguments, and whether
 /// the function changed at all. See the Python docstring for the selection policy.
 #[allow(clippy::too_many_arguments)]
+// The callback's signature is its documentation.
+#[allow(clippy::type_complexity)]
 pub fn carry_loop_invariants(
     cx: &mut Context,
     function: &MIFunction,

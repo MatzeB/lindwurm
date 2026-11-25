@@ -879,9 +879,8 @@ fn run_stage(
                          second: crate::ir::OperationId| {
                 fusion.should_schedule_adjacent(cx, first, second)
             };
-            let adjacency: Option<
-                &dyn Fn(&mir::Context, crate::ir::OperationId, crate::ir::OperationId) -> bool,
-            > = if fusion.enabled() { Some(&fused) } else { None };
+            let adjacency: crate::x86::edge_moves::Adjacency =
+                if fusion.enabled() { Some(&fused) } else { None };
             let mir::Module {
                 context, functions, ..
             } = module;

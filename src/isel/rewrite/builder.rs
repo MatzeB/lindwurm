@@ -293,6 +293,8 @@ fn emit_x86(
 }
 
 /// Make an operation. `ty` is the type of its one data result, none for a void operation.
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 fn emit(
     context: &mut Context,
     data: Option<&llvm_ir::Module>,

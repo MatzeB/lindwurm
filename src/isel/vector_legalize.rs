@@ -843,6 +843,8 @@ impl<'p> Legalizer<'p> {
         let crowded: Vec<usize> = {
             let facts = self.loop_facts(cx);
             let facts = facts.as_ref().expect("loop facts");
+            // Python's list of tuples.
+            #[allow(clippy::type_complexity)]
             let mut groups: Vec<((BlockId, bool), Vec<(usize, u64, LlvmType)>)> = Vec::new();
             for &n in &lanes {
                 let Node::Argument(a) = &nodes[n] else {

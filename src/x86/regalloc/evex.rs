@@ -78,6 +78,8 @@ pub type EvexForms = HashMap<Opcode, Opcode>;
 /// The VEX instructions whose EVEX forms `features` provide, and those forms; none without
 /// AVX-512F and VL.
 pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
+    // Keyed by the four features.
+    #[allow(clippy::type_complexity)]
     static CACHE: OnceLock<Mutex<HashMap<(bool, bool, bool, bool), Arc<EvexForms>>>> =
         OnceLock::new();
     let key = (
@@ -111,6 +113,8 @@ pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
 
 /// What exchanging the opcodes must keep: the operands and results by position and kind, their
 /// ties, the traits and the properties' fields.
+// Python's tuple.
+#[allow(clippy::type_complexity)]
 fn layout(
     opcode: Opcode,
 ) -> (

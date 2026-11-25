@@ -174,7 +174,7 @@ struct Event {
 fn units_of(
     cx: &Context,
     value: ValueId,
-    copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>,
+    copy_register_class: Option<RegisterClassOf>,
 ) -> RegisterUnits {
     match &cx.value(value).ty {
         Type::Class(c) => c.class.info().units,
@@ -192,6 +192,9 @@ fn units_of(
 
 type Suffix = (Vec<i64>, Vec<Summary>);
 
+/// The register class a preservation copy of a value may live in.
+type RegisterClassOf<'a> = &'a dyn Fn(&Context, ValueId) -> Option<RegisterClass>;
+
 pub struct BlockFlow {
     pub block: BlockId,
     pub positions: HashMap<OperationId, i64>,
@@ -200,6 +203,8 @@ pub struct BlockFlow {
     /// Edges and constraints are captured before argument demotion renumbers them.
     /// Per edge: its destination and (source value, destination argument, the register a fixed
     /// destination argument demands).
+    // Python's list of tuples.
+    #[allow(clippy::type_complexity)]
     pub outgoing: Vec<(BlockId, Vec<(ValueId, ValueId, Option<Register>)>)>,
     pub live_in: Vec<ValueId>,
     pub arguments: Vec<ValueId>,
@@ -609,7 +614,7 @@ pub fn compute_flow(
     liveness: &HashMap<BlockId, BlockLiveness>,
     loops: Rc<LoopInfo<BlockId>>,
     frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
-    copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>,
+    copy_register_class: Option<RegisterClassOf>,
 ) -> FlowInfo {
     let blocks = function.blocks(cx);
     let mut possible_units: HashMap<ValueId, RegisterUnits> = HashMap::new();

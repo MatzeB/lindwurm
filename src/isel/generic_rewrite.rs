@@ -221,6 +221,8 @@ pub struct GepIndex {
 /// The decomposition of a GEP over `source` with the given indices (the first scales by the
 /// size of `source`) into variable terms and a constant byte offset; none for GEPs the planner
 /// does not handle.
+// Python's tuple.
+#[allow(clippy::type_complexity)]
 pub fn decompose_indices(
     layout: &crate::llvm_ir::DataLayout,
     address_space: u32,

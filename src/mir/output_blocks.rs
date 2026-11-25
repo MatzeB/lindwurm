@@ -607,6 +607,8 @@ fn unified_diff(
             last.4.min(last.3 + context),
         );
     }
+    // Python's list of tuples.
+    #[allow(clippy::type_complexity)]
     let mut groups: Vec<Vec<(char, usize, usize, usize, usize)>> = Vec::new();
     let mut group = Vec::new();
     for (tag, i1, i2, j1, j2) in codes {
@@ -698,6 +700,8 @@ pub fn check_text(
         .functions
         .last()
         .map_or(test.header_last, |f| Some(f.span.last));
+    // Python's list of tuples.
+    #[allow(clippy::type_complexity)]
     let mut parts: Vec<(
         String,
         Option<usize>,

@@ -456,6 +456,8 @@ pub fn emit_deferred_spills(env: &mut Env) {
         let definition = weight(ctx, value_block(cx, value));
         // Candidates as (weight, preference, insertion points); later positions prefer lower
         // numbers.
+        // Python's list of tuples.
+        #[allow(clippy::type_complexity)]
         let mut choices: Vec<(f64, i32, Vec<(OperationId, ValueId)>)> =
             vec![(definition, 3, vec![(after_definition(cx, value), value)])];
         // A carried argument and its entering value have identical bits. When slot coalescing

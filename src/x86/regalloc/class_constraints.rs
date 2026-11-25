@@ -147,6 +147,8 @@ fn narrow(cx: &mut Context, value: ValueId, register_class: RegisterClass) {
 ///
 /// `make_copy(context, before, value, class)` inserts a copy of `value` in front of `before`,
 /// for a register of `class`, and returns it.
+// The callback's signature is its documentation.
+#[allow(clippy::type_complexity)]
 pub fn constrain_operand_classes(
     cx: &mut Context,
     function: &MIFunction,

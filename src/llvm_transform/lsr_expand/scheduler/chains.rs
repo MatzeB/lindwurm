@@ -359,6 +359,8 @@ impl ExpressionExpander<'_, '_, '_> {
     /// instruction: as in LLVM and Python (`expanded_operands`), the links go from the head's
     /// operand as rewriting left it, the same value from the registers the solution chose,
     /// where the original operand would keep its own counter live.
+    // Python's tuple.
+    #[allow(clippy::type_complexity)]
     pub(super) fn materialize_chains(
         &mut self,
         plan: &ChainExpansionPlan,
