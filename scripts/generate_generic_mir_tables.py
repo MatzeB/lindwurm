@@ -5,11 +5,14 @@ isel/generic_symbols.py) as JSON: the ground truth for the Rust tables.
 The Rust opcode registry (`GenericOp`, `GENERIC_INFO`), the properties records and the
 symbol enums are checked against this file by tests, so a change to the Python
 definition shows up as a failing test instead of silent drift. Run without arguments to
-rewrite tests/fixtures/generic_mir/tables.json, with --check to compare it.
+rewrite tests/fixtures/generic_mir/tables.json and the Rust tables, with --check to compare
+them. The Rust tables go through rustfmt (as `cargo fmt` leaves them), which must be on PATH
+(`nix develop`).
 """
 from __future__ import annotations
 
 import argparse
+import subprocess
 import dataclasses
 import hashlib
 import json
@@ -446,6 +449,21 @@ def rust_records(document: dict) -> str:
     return "\n".join(out)
 
 
+def rustfmt(text: str) -> str:
+    """`text` as `cargo fmt` formats it."""
+    try:
+        result = subprocess.run(
+            ["rustfmt", "--edition", "2024", "--emit", "stdout"],
+            input=text, capture_output=True, text=True, check=True,
+            cwd=Path(__file__).resolve().parent.parent,
+        )
+    except FileNotFoundError:
+        raise SystemExit("rustfmt is not on PATH: run under `nix develop`")
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"rustfmt failed: {error.stderr}")
+    return result.stdout
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parent.parent / "python")
@@ -454,15 +472,15 @@ def main() -> None:
     document = generate(args.python_root.resolve())
     outputs = [
         (OUTPUT, json.dumps(document, indent=1) + "\n"),
-        (RUST_OUTPUT, rust_tables(document)),
-        (RUST_SYMBOLS, rust_symbols(document)),
-        (RUST_RECORDS, rust_records(document)),
+        (RUST_OUTPUT, rustfmt(rust_tables(document))),
+        (RUST_SYMBOLS, rustfmt(rust_symbols(document))),
+        (RUST_RECORDS, rustfmt(rust_records(document))),
     ]
     for path, text in outputs:
         if args.check:
             if not path.exists() or path.read_text() != text:
                 raise SystemExit(f"out of date: {path}")
-        else:
+        elif not path.exists() or path.read_text() != text:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             print(f"wrote {path}")

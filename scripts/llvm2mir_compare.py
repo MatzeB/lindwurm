@@ -6,10 +6,14 @@
 WORKDIR holds the oracle (`oracle/`: Python's `cg_test.py --stop-after=isel.llvm2mir.llvm2mir`
 output, made on first use or with --refresh), the Rust output (`rust/`) and `results.txt`. Each
 file is `exact`, `names` (equal up to the names of values and blocks), `diff` or `error`.
-Run `cargo build --bin cg_test` first.
+
+The oracle remembers the Python revision it was made at (`.python-revision`, the commit and a hash
+of uncommitted changes); at another revision it is made again. Run `cargo build --bin cg_test`
+first: the script refuses a `target/debug/cg_test` older than the Rust sources.
 """
 
 import argparse
+import hashlib
 import random
 import shlex
 import collections
@@ -63,6 +67,35 @@ def die(signum: int, _frame: object) -> None:
 
 for _signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     signal.signal(_signum, die)
+
+
+def python_revision(repo: Path) -> str:
+    """The commit of the Python repository, with a hash of its uncommitted changes if any."""
+    def git(*command: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *command], capture_output=True, text=True, check=True
+        ).stdout
+
+    revision = git("rev-parse", "HEAD").strip()
+    changes = git("diff", "HEAD") + git("status", "--porcelain", "--untracked-files=no")
+    if changes:
+        revision += "+" + hashlib.sha256(changes.encode()).hexdigest()[:12]
+    return revision
+
+
+def check_binary() -> None:
+    """Exit where `BIN` is missing or older than a Rust source, the build script or the manifest."""
+    if not BIN.exists():
+        sys.exit(f"{BIN} is missing: run `cargo build --bin cg_test`")
+    built = BIN.stat().st_mtime
+    sources = [ROOT / "build.rs", ROOT / "Cargo.toml", *(ROOT / "src").rglob("*.rs")]
+    newer = [p for p in sources if p.exists() and p.stat().st_mtime > built]
+    if newer:
+        sys.exit(
+            f"{BIN} is older than {newer[0].relative_to(ROOT)}"
+            + (f" and {len(newer) - 1} more" if len(newer) > 1 else "")
+            + ": run `cargo build --bin cg_test`"
+        )
 
 
 def normalize(text: str) -> str:
@@ -149,6 +182,17 @@ def main() -> None:
     source_dir = args.workdir / ("oracle" + suffix_of(args.from_stage)) if args.from_stage else None
     oracle.mkdir(parents=True, exist_ok=True)
     rust.mkdir(parents=True, exist_ok=True)
+    check_binary()
+    revision = python_revision(repo)
+    stamp = oracle / ".python-revision"
+    if not args.refresh and (not stamp.exists() or stamp.read_text() != revision):
+        for cached in oracle.glob("*.mi"):
+            cached.unlink()
+    stamp.write_text(revision)
+    if source_dir is not None:
+        source_stamp = source_dir / ".python-revision"
+        if not source_stamp.exists() or source_stamp.read_text() != revision:
+            sys.exit(f"{source_dir} was made at another Python revision: compare --stop-after={args.from_stage} first")
 
     def key(path: str) -> str:
         return path.replace("/", "__") + ".mi"

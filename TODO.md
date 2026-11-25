@@ -19,9 +19,17 @@ data block drops the declarations of globals it named `__unnamed_N` (`referenced
 parse-time name), which leaves its MIR referring to undeclared symbols; Rust keeps them
 (`test/llvm_parse/function_headers.ll`).
 
-The comparison script runs `target/debug/cg_test`, which verifies after every pass: rebuild it first, and use a fresh
-WORKDIR (or `--refresh`) after moving the pin, since the oracle is cached there. Keep the verification on for corpus
-runs; `LLPARSE_VERIFY=0` is for single known files.
+The comparison script runs `target/debug/cg_test`, which verifies after every pass; it refuses a binary older than the
+sources, and remakes its cached Python output when the pin (or the Python tree) changed. Keep the verification on for
+corpus runs; `LLPARSE_VERIFY=0` is for single known files. The other tools of a pin move, all run with
+`python/.venv/bin/python`:
+
+- `scripts/mi_check.py [PATTERN...]`: `cg_test --check` on every `.mi` test with a RUN line, in parallel.
+- `scripts/bisect_stage.py FILE FUNCTION`: the first pass after which a function's MIR differs from Python's.
+- `scripts/regenerate_fixtures.py`: rewrites the stored Python outputs under `tests/fixtures/` where Rust and
+  Python agree, and lists those where they do not.
+- `scripts/generate_generic_mir_tables.py --check` (under `nix develop`, for rustfmt): whether the generic MIR
+  tables still match Python's definition.
 
 Extra comparison inputs: the `.ll` files of the benchmark runs (llvm-test-suite and external suites: cpython, zstd,
 jemalloc, ...; 14,935 files, 2.6 GB, named by content hash) live on `nix76` in
