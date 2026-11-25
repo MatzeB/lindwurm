@@ -33,6 +33,7 @@ pub mod placement;
 pub mod policy;
 pub mod post_regalloc_liveness;
 pub mod prologue_epilogue;
+pub mod reassociation;
 pub mod regalloc;
 pub mod registers;
 pub mod schedule;

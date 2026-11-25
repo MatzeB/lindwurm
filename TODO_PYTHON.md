@@ -78,6 +78,7 @@ works, but the MIR fails the verifier; Python's full run does not verify after t
 With the definition-order series (up to eeb7f74b) the schedules change and a second corpus file
 shows it: `8c1b7556` (seed 2030) fails with "operand 0 (src1) must be in fr64" after the same
 pass, and its assembly equals Python's with `LLPARSE_VERIFY=0`.
+A third, `17c38a52` (seed 2049, at pin 9e80c922), fails the same way.
 
 - [ ] Have the pass pick a register of the operand's class, or select the EVEX form.
 

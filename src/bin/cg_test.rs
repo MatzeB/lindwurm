@@ -193,6 +193,9 @@ fn parse_arguments(
     if explicit_policy.reuse_flags.is_some() {
         options.selection.policy.reuse_flags = explicit_policy.reuse_flags;
     }
+    if explicit_policy.reassociate.is_some() {
+        options.selection.policy.reassociate = explicit_policy.reassociate;
+    }
     if explicit_policy.carry_loop_invariants.is_some() {
         options.selection.policy.carry_loop_invariants = explicit_policy.carry_loop_invariants;
     }

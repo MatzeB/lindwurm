@@ -81,7 +81,7 @@ fn own_latency(name: &str) -> i32 {
 }
 
 /// Cycles from the operation's inputs to its results.
-fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
+pub(crate) fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
     let Some(opcode) = opcode_of(cx, operation) else {
         return 0;
     };

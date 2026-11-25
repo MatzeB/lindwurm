@@ -129,6 +129,9 @@ pub struct PolicyOverrides {
     pub demand_placement: bool,
     /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
     pub carry_loop_invariants: Option<bool>,
+    /// `--reassociate` / `--no-reassociate` (default on): reassociate scheduled integer sums for
+    /// the critical path.
+    pub reassociate: Option<bool>,
     /// `--enable-tlsdesc`: thread-local descriptors instead of `__tls_get_addr`.
     pub tls_descriptors: bool,
     /// `--object-format` other than auto.

@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 40] = [
+pub const STAGES: [&str; 41] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -36,6 +36,7 @@ pub const STAGES: [&str; 40] = [
     "x86.passes.x86_place_operations",
     "x86.cmov_conversion.x86_convert_cmovs",
     "x86.passes.x86_schedule",
+    "ir_transform.reassociate.reassociate_scheduled",
     "x86.setcc.widen_setcc",
     "x86.regalloc.x86_allocate_registers",
     "x86.stack_ssa.x86_reconstruct_stack_contents",
@@ -253,6 +254,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--no-demand-placement" => selection.policy.demand_placement = false,
             "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),
             "--no-carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(false),
+            "--reassociate" => selection.policy.reassociate = Some(true),
+            "--no-reassociate" => selection.policy.reassociate = Some(false),
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
             "--enable-tlsdesc" => selection.policy.tls_descriptors = true,
@@ -835,6 +838,16 @@ fn run_stage(
                 overrides.pressure_scheduler.unwrap_or(true),
             )
             .map_err(DriverError)?;
+        }
+        "ir_transform.reassociate.reassociate_scheduled" => {
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::x86::reassociation::reassociate_scheduled(
+                context,
+                &functions[function],
+                overrides.reassociate.unwrap_or(true),
+            );
         }
         "x86.setcc.widen_setcc" => {
             let mir::Module {

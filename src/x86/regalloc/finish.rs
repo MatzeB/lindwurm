@@ -23,7 +23,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
-use crate::x86::registers::{Register, RegisterClass};
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
 use std::collections::{HashMap, HashSet};
@@ -707,28 +707,32 @@ pub fn value_order(cx: &Context, function: &MIFunction) -> HashMap<ValueId, usiz
 /// operations, after spill stores and edge transfers have been emitted: nothing can overwrite the
 /// shared stack slot between the load and its user.
 ///
-/// No dying operands prohibit destructive reties (such as LEA to ADD) that would require choosing
-/// registers again. Existing untied memory forms keep their results and assignments. Edge and
-/// multiple-user restores stay put.
+/// The hook must not write a register that holds a value living on. Where another input of the
+/// user has the register of one of its results, that input dies there, and the hook hears so with
+/// the registers live after the user, from a walk back over its block that takes every register
+/// as live at the block's end: a LEA adding the restore to such an input becomes an addition from
+/// memory into that register (`fold_lea`). Elsewhere every assigned register counts as living on,
+/// and no input as dying, which prohibits reties that would require choosing registers again.
+/// Existing untied memory forms keep their results and assignments. Edge and multiple-user
+/// restores stay put.
 fn fold_allocated_reloads(env: &mut Env) {
     if env.ctx.local_reloads.is_empty() {
         return;
     }
-    // The hook must not introduce a new physical-register write now that allocation is complete.
-    // Conservatively protect every assigned register.
-    let mut living_on: HashSet<Register> = HashSet::new();
+    let mut assigned: HashSet<Register> = HashSet::new();
     for &block in env.function.blocks(env.cx) {
         let data = env.cx.block(block);
         let mut values: Vec<ValueId> = data.arguments().to_vec();
         for &operation in data.operations() {
             values.extend(env.cx.operation(operation).results().iter().copied());
         }
-        living_on.extend(
+        assigned.extend(
             values
                 .into_iter()
                 .filter_map(|value| super::support::assigned_register(env.cx, value)),
         );
     }
+    let mut live_after: HashMap<BlockId, HashMap<OperationId, RegisterUnits>> = HashMap::new();
     let reloads: Vec<(ValueId, hooks::SlotId)> = env
         .ctx
         .local_reloads
@@ -774,16 +778,71 @@ fn fold_allocated_reloads(env: &mut Env) {
         {
             continue;
         }
+        let mut dying = inputs_dying_into_results(env.cx, operation, number);
+        let mut living_on = assigned.clone();
+        if !dying.is_empty() {
+            let after = live_after
+                .entry(block)
+                .or_insert_with(|| registers_live_after(env.cx, block, &assigned));
+            match after.get(&operation) {
+                // An earlier fold replaced the user after the walk.
+                None => dying.clear(),
+                Some(units) => living_on.retain(|register| register.units().intersects(units)),
+            }
+        }
         hooks::fold_reload_or_trap(
             env.cx,
             env.function,
             operation,
             number,
             slot,
-            &HashSet::new(),
+            &dying,
             &living_on,
         );
     }
+}
+
+/// The inputs other than `skip` whose register a result of `operation` takes: they cannot live on
+/// past it.
+fn inputs_dying_into_results(cx: &Context, operation: OperationId, skip: usize) -> HashSet<usize> {
+    let results: HashSet<Register> = cx
+        .operation(operation)
+        .results()
+        .iter()
+        .filter_map(|&result| super::support::assigned_register(cx, result))
+        .collect();
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .enumerate()
+        .filter(|&(index, &operand)| {
+            index != skip
+                && cx
+                    .operand(operand)
+                    .value
+                    .and_then(|value| super::support::assigned_register(cx, value))
+                    .is_some_and(|register| results.contains(&register))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The units of `assigned` live after each operation of `block`, with all of them live at its end.
+fn registers_live_after(
+    cx: &Context,
+    block: BlockId,
+    assigned: &HashSet<Register>,
+) -> HashMap<OperationId, RegisterUnits> {
+    let mut live = RegisterUnits::EMPTY;
+    for register in assigned {
+        live.insert(&register.units());
+    }
+    let mut after = HashMap::new();
+    for &operation in cx.block(block).operations().iter().rev() {
+        after.insert(operation, live);
+        live = crate::x86::edge_moves::step_backward(cx, operation, live);
+    }
+    after
 }
 
 pub fn simplify_boundary_parameters(env: &mut Env) {
