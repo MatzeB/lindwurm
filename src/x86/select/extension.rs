@@ -323,21 +323,10 @@ impl Selector<'_> {
                 .cloned();
             if let Some(PropValue::Mem(address)) =
                 properties.and_then(|p| p.machine.first().cloned())
+                && let Some(bits) = self.lea_zero_bits(operation, &address, width)
+                && bits < width
             {
-                let scaled_index = address.base < 0
-                    && address.index >= 0
-                    && address.segment.is_none()
-                    && address.address.as_ref().is_none_or(|c| {
-                        c.offset == 0 && c.target == crate::x86::operands::AddressTarget::None
-                    });
-                if scaled_index {
-                    let operand = self.selected_operand(operation, address.index as usize);
-                    if let Some(b) = self.zero_bits(operand, width)
-                        && b + u32::from(address.scale) < width
-                    {
-                        facts.push(Extension::zero(b + u32::from(address.scale)));
-                    }
-                }
+                facts.push(Extension::zero(bits));
             }
         } else if let Some(&(_, lanes)) = MOVMSK_LANES.iter().find(|(n, _)| *n == name) {
             facts.push(Extension::zero(lanes));
@@ -358,6 +347,40 @@ impl Selector<'_> {
             }
         }
         facts
+    }
+
+    /// Below how many bits the sum a LEA computes lies, where its terms are known zero-extended
+    /// and its displacement is a small nonnegative number: each term is less than 2**bits of the
+    /// widest, and each further term can carry one bit more. A scaled index alone moves its fact
+    /// up, a sum of two narrow values gains a bit.
+    fn lea_zero_bits(
+        &mut self,
+        operation: OperationId,
+        address: &crate::x86::operands::AddressProps,
+        width: u32,
+    ) -> Option<u32> {
+        if address.segment.is_some()
+            || address.address.as_ref().is_some_and(|c| {
+                c.target != crate::x86::operands::AddressTarget::None || c.offset < 0
+            })
+        {
+            return None;
+        }
+        let mut terms: Vec<u32> = Vec::new();
+        if address.base >= 0 {
+            let operand = self.selected_operand(operation, address.base as usize);
+            terms.push(self.zero_bits(operand, width)?);
+        }
+        if address.index >= 0 {
+            let operand = self.selected_operand(operation, address.index as usize);
+            terms.push(self.zero_bits(operand, width)? + u32::from(address.scale));
+        }
+        let offset = address.address.as_ref().map_or(0, |c| c.offset);
+        if offset != 0 {
+            terms.push(64 - (offset as u64).leading_zeros());
+        }
+        let widest = *terms.iter().max()?;
+        Some(widest + terms.len() as u32 - 1)
     }
 
     // The casts.
