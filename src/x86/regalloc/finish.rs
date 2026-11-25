@@ -226,6 +226,123 @@ fn registers_living_on(
         .collect()
 }
 
+/// The most registers of `bank` that `block` needs at once for the values it defines and the
+/// values of `read` (originals) it reads, from the top to their last read there; none if the block
+/// clobbers registers, where calls decide what stays.
+fn block_demand(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    bank: &crate::x86::schedule::pressure::PressureBank,
+    read: &HashSet<ValueId>,
+) -> Option<usize> {
+    let mut live: HashSet<ValueId> = HashSet::new();
+    let counted = |value: ValueId| {
+        let original = origin(ctx, value);
+        if read.contains(&original) {
+            return Some(original);
+        }
+        let temporary = owner_of(cx, value)
+            .is_some_and(|owner| cx.operation(owner).block == Some(block))
+            && bank.domain(Some(&cx.value(value).ty)) != 0
+            && !is_rematerializable(cx, value);
+        temporary.then_some(value)
+    };
+    for value in ctx.liveness[&block].live_out.iter() {
+        live.extend(counted(value));
+    }
+    for &edge in cx.block(block).outgoing() {
+        for &operand in cx.edge(edge).operands() {
+            if let Some(value) = cx.operand(operand).value {
+                live.extend(counted(value));
+            }
+        }
+    }
+    let mut peak = live.len();
+    for &operation in cx.block(block).operations().iter().rev() {
+        if cx.has_trait(operation, &crate::ir::Trait::Clobbers) {
+            return None;
+        }
+        peak = peak.max(live.len());
+        for result in cx.operation(operation).results() {
+            live.remove(result);
+        }
+        for &operand in cx.operation(operation).operands() {
+            if let Some(value) = cx.operand(operand).value {
+                live.extend(counted(value));
+            }
+        }
+    }
+    Some(peak.max(live.len()))
+}
+
+/// Turn out, at the top of `block`, values that live through it unread, as many as the block's
+/// own demand leaves no room for (the experiment unread-out-first). Values with a recipe or a
+/// stack copy go first, then those needed latest. Blocks in loops are left to the loop-entry rules.
+fn turn_out_unread(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
+    if let Some(flow) = env.ctx.flow.as_ref()
+        && flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
+    {
+        return;
+    }
+    let mut reads: HashSet<ValueId> = HashSet::new();
+    for &operation in env.cx.block(block).operations() {
+        for &operand in env.cx.operation(operation).operands() {
+            if let Some(value) = env.cx.operand(operand).value {
+                reads.insert(origin(&env.ctx, value));
+            }
+        }
+    }
+    for index in 0..env.ctx.pressure_banks.len() {
+        let (top, spills) = {
+            let cx: &Context = env.cx;
+            let bank = &env.ctx.pressure_banks[index];
+            let residents: Vec<ValueId> = state
+                .register
+                .keys()
+                .filter(|&value| {
+                    bank.domain(Some(&cx.value(value).ty)) != 0 && value_block(cx, value) != block
+                })
+                .collect();
+            let read: HashSet<ValueId> = residents
+                .iter()
+                .copied()
+                .filter(|value| reads.contains(value))
+                .collect();
+            let mut unread: Vec<ValueId> = residents
+                .iter()
+                .copied()
+                .filter(|value| {
+                    !reads.contains(value)
+                        && !reads.contains(state.current.get(value).unwrap_or(value))
+                })
+                .collect();
+            if unread.is_empty() {
+                continue;
+            }
+            let Some(demand) = block_demand(cx, &env.ctx, block, bank, &read) else {
+                continue;
+            };
+            let excess = (demand + unread.len()).saturating_sub(bank.registers.len());
+            if excess == 0 {
+                continue;
+            }
+            unread.sort_by_key(|&value| {
+                (
+                    !is_rematerializable(cx, value),
+                    !state.in_memory.contains(&value),
+                    -next_use_distance(&state.next_uses, value),
+                )
+            });
+            unread.truncate(excess);
+            (top_of(cx, block), unread)
+        };
+        for value in spills {
+            spill_value(env, state, value, top);
+        }
+    }
+}
+
 pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
     let live_out: Vec<ValueId> = env.ctx.liveness[&block].live_out.iter().collect();
     let mut last_uses = compute_last_uses(env.cx, block, &live_out);
@@ -241,6 +358,10 @@ pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) 
         {
             free_register(&env.ctx, state, argument, register);
         }
+    }
+
+    if env.ctx.experiments.iter().any(|e| e == "unread-out-first") {
+        turn_out_unread(env, state, block);
     }
 
     let mut index = 0;
