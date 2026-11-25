@@ -130,6 +130,38 @@ pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Op
     None
 }
 
+/// The `!prof !{!"function_entry_count", i64 N}` among a function's metadata attachments, as
+/// `Function::getEntryCount()` reads it: none without one, and for the count -1 by which sample
+/// profiles say they saw nothing. A synthetic count is no profile.
+pub fn function_entry_count(module: &Module, function: crate::llvm_ir::FunctionId) -> Option<u64> {
+    for attachment in module.function(function).ok()?.metadata() {
+        if attachment.kind.as_bytes() != b"prof" {
+            continue;
+        }
+        let Some(crate::llvm_ir::MetadataNodeData::Tuple { operands }) =
+            module.metadata_node(attachment.node).ok()?.data.as_ref()
+        else {
+            continue;
+        };
+        let [crate::llvm_ir::MetadataValue::String(name), count, ..] = operands.as_slice() else {
+            continue;
+        };
+        if name != b"function_entry_count" {
+            continue;
+        }
+        let crate::llvm_ir::MetadataValue::TypedValue { operand, .. } = count else {
+            return None;
+        };
+        let value = module.operand(*operand).ok()?.value?;
+        let Ok(IntegerConstantFold::Value(v)) = module.fold_integer_constant(value) else {
+            return None;
+        };
+        let masked = (v.to_bigint() & num_bigint::BigInt::from(u64::MAX)).to_u64()?;
+        return (masked != u64::MAX).then_some(masked);
+    }
+    None
+}
+
 /// The weights of `!prof !{!"branch_weights", ...}` as 32-bit values.
 pub fn branch_weights(module: &Module, instruction: InstructionId) -> Option<Vec<u64>> {
     let weights = module.instruction_branch_weights(instruction).ok()??;

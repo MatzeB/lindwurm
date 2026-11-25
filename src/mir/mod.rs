@@ -318,6 +318,9 @@ pub enum FunctionProperty {
     BlocksLayouted,
     DynamicStack,
     FrameAddressTaken,
+    /// The function has profile data: its LLVM function carries a `function_entry_count` above
+    /// 0, so its branch weights come from a profile rather than from heuristics.
+    Profiled,
 }
 impl FunctionProperty {
     pub fn keyword(self) -> &'static str {
@@ -329,6 +332,7 @@ impl FunctionProperty {
             Self::BlocksLayouted => "blocks_layouted",
             Self::DynamicStack => "dynamic_stack",
             Self::FrameAddressTaken => "frame_address_taken",
+            Self::Profiled => "profiled",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -340,6 +344,7 @@ impl FunctionProperty {
             Self::BlocksLayouted,
             Self::DynamicStack,
             Self::FrameAddressTaken,
+            Self::Profiled,
         ]
         .into_iter()
         .find(|p| p.keyword() == s)

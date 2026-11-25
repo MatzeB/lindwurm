@@ -366,14 +366,124 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
 
 type Pair = (BlockId, BlockId);
 
+/// The odds by which a forward edge must beat a competing predecessor of its target before
+/// layout breaks CFG order for it, LLVM's MachineBlockPlacement thresholds
+/// (`getLayoutSuccessorProbThreshold()`) as likely : other. Without profile data, 80%
+/// (`StaticLikelyProb`), 4 : 1.
+const STATIC_ODDS: f64 = 4.0;
+/// With it, 51% (`ProfileLikelyProb`).
+const PROFILE_ODDS: f64 = 51.0 / 49.0;
+/// With it, from a branch to a triangle, whose arm needs a jump back once outlined: two thirds of
+/// 102%, 68%.
+const PROFILE_TRIANGLE_ODDS: f64 = 102.0 / 48.0;
+// A join that is its loop's latch keeps STATIC_ODDS even with profile data where the competing
+// arm runs more often than the loop is entered (twice as often for a diamond's arm): rotation then
+// lets either way into the latch take one branch per iteration, for a branch into and one out of
+// the loop per entry, where the arm outlined from the loop takes two more each time it runs. LLVM
+// weighs the same in `findBestLoopTop()` (`FallThroughGains()`).
+
+/// The odds a forward edge needs over a competing predecessor of its target, by the function's
+/// profile and the shape around the edge.
+struct JoinOdds {
+    profiled: bool,
+    /// Blocks branching to a triangle: one target is a successor of the other.
+    triangles: HashSet<BlockId>,
+    /// Blocks with an edge back to the header of their loop, and how often that loop is entered.
+    latches: HashMap<BlockId, f64>,
+}
+
+impl JoinOdds {
+    /// The odds for an edge from `source` to `join` against a competing predecessor whose edge
+    /// into `join` runs `other` times.
+    fn of(&self, source: BlockId, join: BlockId, other: f64) -> f64 {
+        if !self.profiled {
+            return STATIC_ODDS;
+        }
+        let triangle = self.triangles.contains(&source);
+        if let Some(&entries) = self.latches.get(&join)
+            && other > if triangle { 1.0 } else { 2.0 } * entries
+        {
+            return STATIC_ODDS;
+        }
+        if triangle {
+            PROFILE_TRIANGLE_ODDS
+        } else {
+            PROFILE_ODDS
+        }
+    }
+}
+
+fn join_odds(
+    cx: &Context,
+    function: &MIFunction,
+    blocks: &[BlockId],
+    a: &Analysis,
+    successors: &dyn Fn(BlockId) -> Vec<BlockId>,
+) -> JoinOdds {
+    if !function.properties.contains(&FunctionProperty::Profiled) {
+        return JoinOdds {
+            profiled: false,
+            triangles: HashSet::new(),
+            latches: HashMap::new(),
+        };
+    }
+    let mut triangles = HashSet::new();
+    let mut latches = HashMap::new();
+    let mut entries: HashMap<LoopId, f64> = HashMap::new();
+    for &block in blocks {
+        let targets = successors(block);
+        if cx.block(block).outgoing().len() == 2 && targets.len() == 2 {
+            let (first, second) = (targets[0], targets[1]);
+            if successors(second).contains(&first) || successors(first).contains(&second) {
+                triangles.insert(block);
+            }
+        }
+        let loop_id = a.loop_of(block);
+        if a.depth(loop_id) == 0 || !targets.contains(&a.loops.header(loop_id)) {
+            continue;
+        }
+        let count = *entries
+            .entry(loop_id)
+            .or_insert_with(|| loop_entries(cx, a, loop_id));
+        latches.insert(block, count);
+    }
+    JoinOdds {
+        profiled: true,
+        triangles,
+        latches,
+    }
+}
+
+/// How often control enters `loop_id` at its header from outside it.
+fn loop_entries(cx: &Context, a: &Analysis, loop_id: LoopId) -> f64 {
+    let header = a.loops.header(loop_id);
+    let mut total = 0.0;
+    for &edge in cx.block(header).incoming() {
+        let source = cx.edge(edge).source;
+        if a.ancestors(a.loops.node_to_loop.get(&source).copied())
+            .contains(&loop_id)
+        {
+            continue;
+        }
+        for (index, &out) in cx.block(source).outgoing().iter().enumerate() {
+            if out == edge {
+                total += a.edge_weight(source, index);
+            }
+        }
+    }
+    total
+}
+
 /// Keep simple diamond arms inline with the likely arm next to the join. Either arm needs one
 /// jump over its sibling; give that jump to the less frequent arm, using the original not-taken
-/// arm on a frequency tie as the likely one. A strongly biased diamond keeps the outlining rule.
+/// arm on a frequency tie as the likely one. A diamond whose likely arm carries more than its
+/// `odds` times the other keeps the outlining rule.
 fn diamond_constraints(
     cx: &Context,
     edges: &[Edge],
     incoming: &HashMap<BlockId, Vec<usize>>,
     a: &Analysis,
+    odds: &JoinOdds,
 ) -> (HashSet<Pair>, HashSet<Pair>) {
     let mut outgoing: HashMap<BlockId, Vec<usize>> = HashMap::new();
     let mut sources: Vec<BlockId> = Vec::new();
@@ -425,7 +535,7 @@ fn diamond_constraints(
         } else {
             (second, first)
         };
-        if likely.frequency > 4.0 * other.frequency {
+        if likely.frequency > odds.of(source, join, other.frequency) * other.frequency {
             continue;
         }
         preferred.insert((likely.target, join));
@@ -436,9 +546,9 @@ fn diamond_constraints(
 }
 
 /// Keep forward join predecessors inline absent a strong frequency bias. Outlining an ordinary
-/// triangle arm introduces a jump back to the join. Like LLVM's static placement rule, require a
-/// candidate to carry more than four times a competing edge before breaking the CFG order. Loop
-/// backedges and exits keep the separate rotation/exit policy.
+/// triangle arm introduces a jump back to the join. Like LLVM's placement rule, require a
+/// candidate to carry more than its `odds` times a competing edge before breaking the CFG order.
+/// Loop backedges and exits keep the separate rotation/exit policy.
 fn preserves_join_order(
     cx: &Context,
     edge: &Edge,
@@ -446,6 +556,7 @@ fn preserves_join_order(
     incoming: &HashMap<BlockId, Vec<usize>>,
     position: &HashMap<BlockId, usize>,
     a: &Analysis,
+    odds: &JoinOdds,
 ) -> bool {
     // An unconditional predecessor cannot bypass a conditional arm itself. Preserve its greedy
     // fall-through choice for complex diamonds.
@@ -467,7 +578,8 @@ fn preserves_join_order(
         if start < at
             && at < end
             && a.loop_of(other.source) == loop_id
-            && edge.frequency <= 4.0 * other.frequency
+            && edge.frequency
+                <= odds.of(edge.source, edge.target, other.frequency) * other.frequency
         {
             return false;
         }
@@ -1378,13 +1490,14 @@ pub fn layout_blocks(
     for (i, edge) in edges.iter().enumerate() {
         incoming.entry(edge.target).or_default().push(i);
     }
-    let (preferred, rejected) = diamond_constraints(cx, &edges, &incoming, &a);
+    let odds = join_odds(cx, function, &blocks, &a, &|block| successors(block, false));
+    let (preferred, rejected) = diamond_constraints(cx, &edges, &incoming, &a, &odds);
     let mut active: Vec<usize> = Vec::new();
     for (i, edge) in edges.iter().enumerate() {
         let pair = (edge.source, edge.target);
         if !rejected.contains(&pair)
             && (preferred.contains(&pair)
-                || preserves_join_order(cx, edge, &edges, &incoming, &position, &a))
+                || preserves_join_order(cx, edge, &edges, &incoming, &position, &a, &odds))
         {
             active.push(i);
         }

@@ -316,6 +316,14 @@ impl<'a> Selector<'a> {
         function.attributes = source.attributes.clone();
         function.personality = source.personality.clone();
         function.block_addresses = source.block_addresses.clone();
+        if source
+            .properties
+            .contains(&crate::mir::FunctionProperty::Profiled)
+        {
+            function
+                .properties
+                .insert(crate::mir::FunctionProperty::Profiled);
+        }
         function.constant_pool = source.constant_pool.clone();
         let region = function.body;
         let entry = cx.add_block(region, "entry", BlockProperties::default());

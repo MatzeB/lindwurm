@@ -818,6 +818,15 @@ pub fn llvm2mir(
             mir_function.personality = Some(printer.typed(value)?);
         }
     }
+    // A count of 0 means training never entered the function: its branches carry no profile
+    // weights, only the static estimate.
+    if crate::llvm_analysis::branch_probability::function_entry_count(llvm, function_id)
+        .is_some_and(|count| count > 0)
+    {
+        mir_function
+            .properties
+            .insert(crate::mir::FunctionProperty::Profiled);
+    }
     let context = &mut module.context;
     let mut block_names = HashSet::new();
     let mut blocks = HashMap::new();
