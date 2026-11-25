@@ -1005,9 +1005,24 @@ fn rewrite<X>(
         Select => {
             let (c, yes, no) = (inputs[0], inputs[1], inputs[2]);
             let (a, b) = (parts(cx, operation, yes)?, parts(cx, operation, no)?);
+            // A word select keeps the hints of the wide select it is a part of, which describe
+            // the same condition.
+            let mut hints = Fields::new();
+            for (name, value) in matchers::generic(cx.context, operation).to_attributes() {
+                if matches!(name, "probabilities" | "unpredictable" | "profiled") {
+                    hints.0.insert(name.to_string(), value);
+                }
+            }
             let mut words = Vec::new();
             for (x, y) in a.into_iter().zip(b) {
-                words.push(select(cx, operation, c, x, y)?);
+                words.push(emit(
+                    cx,
+                    operation,
+                    GenericOp::Select,
+                    &[c, x, y],
+                    None,
+                    hints.clone(),
+                )?);
             }
             join(cx, operation, words)?
         }

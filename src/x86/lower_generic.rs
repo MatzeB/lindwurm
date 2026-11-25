@@ -1630,10 +1630,12 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
                 .expect("extract_value");
             sides.push(cx.result(extract));
         }
+        // Each member's select is a piece of this one: its probabilities, mark and flags describe
+        // the same condition.
         let picked = cx
             .build(GenericOp::Select)
             .before(operation)
-            .fresh()
+            .like(operation)
             .ty(member)
             .operands([condition, sides[0], sides[1]])
             .emit()
