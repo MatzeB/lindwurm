@@ -34,6 +34,7 @@ from functools import partial
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
+from llvm_analysis.poison import propagates_poison_of
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -45,6 +46,7 @@ from llvm_analysis.recurrence import (
     Rec,
     Recurrences,
     Term,
+    poison_inputs,
     type_bits,
     wrap,
 )
@@ -86,6 +88,7 @@ from llvm_ir.instructions import (
     SIToFP,
     Store,
     Sub,
+    Switch,
     Trunc,
     UDiv,
     UIToFP,
@@ -590,6 +593,7 @@ class _Instance:
         self.types: dict[int, None] = {}
         self.increment_position: Instruction = latch.terminator()
         self.chains: list[Chain] = []
+        self._branched: dict[BasicBlock, dict[Value, None]] = {}
         self.chained: set[tuple[Instruction, Instruction]] = set()
         # A chain's head expression, at its source's own width: generating a
         # chain gets this register for free, so a use that would otherwise
@@ -668,9 +672,12 @@ class _Instance:
 
     def _should_use_post_increment(self, use: CounterUse) -> bool:
         """`IVUseShouldUsePostIncValue`: a use after the loop that the latch
-        dominates reads the incremented value."""
+        dominates reads the incremented value, unless that adds poison
+        (`_normalization_adds_poison()`), which LLVM does not check."""
         user = use.user
         if user.parent in self.blocks:
+            return False
+        if self._post_increment_adds_poison(use):
             return False
         assert user.parent is not None
         if self.dominators.dominates(self.latch, user.parent):
@@ -685,6 +692,35 @@ class _Instance:
                 if not self.dominators.dominates(self.latch, incoming):
                     return False
         return True
+
+    def _post_increment_adds_poison(self, use: CounterUse) -> bool:
+        """Whether `use` reading the counter after the increment adds poison
+        (`_normalization_adds_poison()`), beyond what a dominating branch
+        makes undefined and what the user is poison with anyway."""
+        user = use.user
+        assumed = dict(self._branched_on(user.parent))
+        if not isinstance(user, Phi):
+            assumed.update(propagates_poison_of(user))
+        return _normalization_adds_poison(use.expression, assumed)
+
+    def _branched_on(self, block: BasicBlock) -> dict[Value, None]:
+        """The values a branch of a block that strictly dominates `block`
+        is poison with: code in `block` runs only after a branch on them, so
+        it may take them as not poison (`programUndefinedIfPoison()`)."""
+        found = self._branched.get(block)
+        if found is not None:
+            return found
+        found = {}
+        dominator = self.dominators.immediate_dominator(block)
+        while dominator is not None:
+            branch = dominator.terminator()
+            if isinstance(branch, (Br, Switch)) and (
+                not isinstance(branch, Br) or len(branch.operands) == 3
+            ):
+                found.update(propagates_poison_of(branch.operands[0]))
+            dominator = self.dominators.immediate_dominator(dominator)
+        self._branched[block] = found
+        return found
 
     def _stride(self, use: CounterUse) -> Linear:
         return use.expression.step
@@ -838,6 +874,8 @@ class _Instance:
             if isinstance(condition, ICmp):
                 condition, condition_use = self._optimize_max(condition, condition_use)
             if not self.dominators.dominates(block, latch):
+                continue
+            if self._post_increment_adds_poison(condition_use):
                 continue
             if latch is not block and self._may_reuse_before(condition_use, block):
                 continue
@@ -3667,6 +3705,23 @@ def _delete_dead(values: list[Value]) -> None:
         operands = [op for op in instruction.operands if isinstance(op, Instruction)]
         erase_instruction(instruction)
         worklist.extend(operands)
+
+
+def _normalization_adds_poison(
+    expression: Expression, assumed: dict[Value, None]
+) -> bool:
+    """Whether reading `{start,+,step}` after the increment adds poison: the
+    register is then `{start - step,+,step}`, whose start reads the step,
+    so its first value is poison where an input of the step is and none of
+    the start's (`ScalarEvolutionNormalization` subtracts it regardless).
+    `{0,+,%step}` read after the increment is poison in the first iteration
+    for a poison `%step`, where the program read 0. Values in `assumed` are
+    taken as not poison."""
+    start = poison_inputs(expression.start)
+    return any(
+        value not in start and value not in assumed
+        for value in poison_inputs(expression.step)
+    )
 
 
 def _delete_dead_phis(header: BasicBlock) -> None:

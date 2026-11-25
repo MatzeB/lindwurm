@@ -67,6 +67,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from llvm_analysis.loops import LoopBlocks
+from llvm_analysis.poison import may_be_poison
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
 from llvm_ir.identity import IdentityKey, identity_key
@@ -682,6 +683,44 @@ def _mentions(linear: Linear, wanted: Term | Value) -> bool:
         if any(_mentions(nested, wanted) for nested in inner):
             return True
     return False
+
+
+def _collect_values(linear: Linear, found: dict[Value, None]) -> None:
+    for term, _ in linear.terms:
+        if isinstance(term, Rec):
+            _collect_values(term.start, found)
+            _collect_values(term.step, found)
+        elif isinstance(term, Quotient):
+            _collect_values(term.numerator, found)
+        elif isinstance(term, MinMax):
+            for operand in term.operands:
+                _collect_values(operand, found)
+        elif isinstance(term, Extended):
+            if isinstance(term.value, Linear):
+                _collect_values(term.value, found)
+            else:
+                found[term.value] = None
+        elif isinstance(term, Product):
+            for factor in term.factors:
+                if isinstance(factor, Linear):
+                    _collect_values(factor, found)
+                elif isinstance(factor, (Extended, Quotient, MinMax)):
+                    _collect_values(Linear(linear.bits, 0, ((factor, 1),)), found)
+                else:
+                    found[factor] = None
+        else:
+            found[term] = None
+
+
+def poison_inputs(linear: Linear) -> dict[Value, None]:
+    """The values `linear` reads, nested in its terms too, that may be
+    poison (llvm_analysis/poison.py), in the order of its terms. Arithmetic
+    on the form without poison-generating flags is poison only where one of
+    them is: a rewrite that turns a form into another adds poison unless
+    the new form's inputs are among the old one's."""
+    found: dict[Value, None] = {}
+    _collect_values(linear, found)
+    return {value: None for value in found if may_be_poison(value)}
 
 
 def _term_width(term: Term) -> int:

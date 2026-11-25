@@ -532,12 +532,16 @@ the second edge's entry is then a new LCSSA phi rather than the counter, so
 LLVM rewrites only the first edge there and keeps the old counter live for
 the other. We split the edges without the extra block and rewrite both.
 
-Like LLVM's, the rewrite is not careful about poison where it rebases a
-counter: a use of `{0,+,%step}` before the increment can read the register
-`{-%step,+,%step}` after it, which starts at `0 - %step`, and with a
-poison `%step` the first value read is poison where the program read 0,
-even into a `noundef` argument. LLVM 23's `opt -passes=loop-reduce`
-rewrites such a loop the same way, so we keep it.
+A use that reads the counter after the increment reads a register one
+step lower: `{0,+,%step}` becomes `{0 - %step,+,%step}`, whose first value
+is poison where `%step` is, where the program read 0, even into a
+`noundef` argument. LLVM 23's `opt -passes=loop-reduce` rebases such a
+use regardless. Ours moves a use after the increment, for an exit test or
+a use behind the loop, only where every input of the step that may be
+poison (llvm_analysis/poison.py) is one the start reads already, one the
+user is poison with anyway, or one a branch that dominates the user tests,
+which makes a poison value undefined behaviour before the use
+(`programUndefinedIfPoison()`; test/x86/loops/lsr_poison_stride.ll).
 
 `rewriteLoopExitValues()` in LSR's mode follows: an exit phi reading a
 counter that the loop uses for nothing but its own update gets the value
