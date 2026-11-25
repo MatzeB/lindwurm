@@ -1545,6 +1545,17 @@ impl Selector<'_> {
                 bits,
             )?));
         }
+        if let Some((stem, bits)) = aes_instruction(name) {
+            return Ok(Some(self.aes(
+                call,
+                name,
+                arguments,
+                block,
+                return_type,
+                stem,
+                bits,
+            )?));
+        }
         if let Some(bits) = ternary_logic_bits(name) {
             return Ok(Some(self.ternary_logic_intrinsic(
                 call,
@@ -4488,6 +4499,94 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
+    /// An AES-NI intrinsic ([`aes_instruction`]): AESENC, AESENCLAST, AESDEC and AESDECLAST of a
+    /// state and a round key, AESIMC of a round key and AESKEYGENASSIST of one with its round
+    /// constant, with the `aes` feature as in LLVM. The 256-bit rounds are VAES's YMM forms, which
+    /// need the `vaes` feature. A load of the round key, or of the single operand, that only the
+    /// call reads is the memory operand; the state is no operand of a memory form, as LLVM does
+    /// not commute them. SSE folds only a load aligned to 16 bytes.
+    #[allow(clippy::too_many_arguments)] // the intrinsic's parts, as the other selections take them
+    fn aes(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        arguments: &[ValueId],
+        block: crate::ir::BlockId,
+        return_type: &LlvmType,
+        stem: &str,
+        bits: u32,
+    ) -> Result<ValueId> {
+        let mut immediate = None;
+        let mut vectors = arguments;
+        if stem == "AESKEYGENASSIST" {
+            let Some((selector, rest)) = arguments.split_last() else {
+                return Err(format!("Invalid vector intrinsic: {name}"));
+            };
+            vectors = rest;
+            let Some(value) = matchers::int_constant(self.cx, *selector) else {
+                return Err(format!("Invalid vector intrinsic: {name}"));
+            };
+            let modulus = num_bigint::BigInt::from(256);
+            immediate =
+                Some(i128::try_from(((value % &modulus) + &modulus) % &modulus).expect("a byte"));
+        }
+        let operands = if matches!(stem, "AESIMC" | "AESKEYGENASSIST") {
+            1
+        } else {
+            2
+        };
+        if vector_bits(return_type).ok() != Some(bits)
+            || vectors.len() != operands
+            || vectors
+                .iter()
+                .any(|&v| matchers::value_type(self.cx, v) != *return_type)
+        {
+            return Err(format!("Invalid vector intrinsic: {name}"));
+        }
+        let (feature, spelling) = if bits == 128 {
+            (crate::x86::features::FeatureAES, "aes")
+        } else {
+            (crate::x86::features::FeatureVAES, "vaes")
+        };
+        if !self.policy.features.contains(feature) {
+            return Err(format!("{name} requires the {spelling} target feature"));
+        }
+        let unary = vectors.len() == 1;
+        let suffix = if immediate.is_some() { "i" } else { "" };
+        let register = Opcode::by_name(&format!("{stem}rr{suffix}")).ok_or("an AES form")?;
+        let memory = Opcode::by_name(&format!("{stem}rm{suffix}")).ok_or("an AES form")?;
+        let fold = Fold {
+            hoist_consumer: Some(call),
+            ..Fold::default()
+        };
+        let Some((load, address)) =
+            self.foldable_vector_load_with(vectors[vectors.len() - 1], &fold)?
+        else {
+            if unary {
+                return self.vector_unary(block, register, "src1", vectors[0], immediate);
+            }
+            return self.vector_binary(block, register, vectors[0], vectors[1]);
+        };
+        let opcode = self.form(memory)?;
+        let mut builder = MachineBuilder::new(opcode, block);
+        if let Some(immediate) = immediate {
+            builder = builder.imm("src2", immediate);
+        }
+        builder = builder.state(Input::Later(self.state_input(load)));
+        let builder = if unary {
+            self.with_address(builder, "src1", &address, false)?
+        } else {
+            let builder = builder.reg("src1", Input::Later(vectors[0]));
+            self.with_address(builder, "src2", &address, false)?
+        };
+        let built = self.build(builder)?;
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
+        Ok(built.result("dst"))
+    }
+
     /// `llvm.x86.avx512.pternlog.{d,q}.{128,256}(a, b, c, imm)`: each bit of the result is bit
     /// `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with AVX-512F and VL as in LLVM. A load only the
     /// call reads is the memory operand, the third: one of `a` or `b` takes its place, the truth
@@ -4661,6 +4760,25 @@ fn permuted_table(table: u8, order: [usize; 3]) -> u8 {
         }
     }
     result
+}
+
+/// AES-NI rounds, by intrinsic: the stem of the instruction and the vector width. AESENC and its
+/// kin take a round key second; AESIMC and AESKEYGENASSIST one operand. The 256-bit forms are
+/// VAES's.
+fn aes_instruction(name: &str) -> Option<(&'static str, u32)> {
+    Some(match name {
+        "llvm.x86.aesni.aesenc" => ("AESENC", 128),
+        "llvm.x86.aesni.aesenclast" => ("AESENCLAST", 128),
+        "llvm.x86.aesni.aesdec" => ("AESDEC", 128),
+        "llvm.x86.aesni.aesdeclast" => ("AESDECLAST", 128),
+        "llvm.x86.aesni.aesenc.256" => ("AESENC", 256),
+        "llvm.x86.aesni.aesenclast.256" => ("AESENCLAST", 256),
+        "llvm.x86.aesni.aesdec.256" => ("AESDEC", 256),
+        "llvm.x86.aesni.aesdeclast.256" => ("AESDECLAST", 256),
+        "llvm.x86.aesni.aesimc" => ("AESIMC", 128),
+        "llvm.x86.aesni.aeskeygenassist" => ("AESKEYGENASSIST", 128),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

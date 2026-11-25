@@ -6,9 +6,9 @@
 //! order, each with its own call snapshot and registry, sharing one context and so one
 //! block-name allocator.
 use super::features::{
-    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE1, FeatureSSE2, FeatureSSSE3, Features,
-    TuningAllowLight256Bit, TuningFastGather, TuningPrefer128Bit, TuningPreferNoGather,
-    TuningSlowUAMem16, TuningSlowUAMem32,
+    Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE1, FeatureSSE2, FeatureSSE3,
+    FeatureSSSE3, Features, TuningAllowLight256Bit, TuningFastGather, TuningPrefer128Bit,
+    TuningPreferNoGather, TuningSlowUAMem16, TuningSlowUAMem32,
 };
 use super::policy::X86Policy;
 use crate::isel::lower_memops::{
@@ -190,7 +190,70 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));
     let masked = rewrites_of(masked_memory_rules(legal));
-    rewrite_families(module, function, &[memory, masked])
+    let refused = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let unaligned = rewrites_of(vec![unaligned_load_rule(&policy, refused.clone())]);
+    let changed = rewrite_families(module, function, &[memory, masked, unaligned])?;
+    match refused.take() {
+        Some(message) => Err(message),
+        None => Ok(changed),
+    }
+}
+
+/// `lddqu` by intrinsic: the feature LLVM selects it with, by its name.
+const UNALIGNED_LOADS: [(&str, Feature, &str); 2] = [
+    ("llvm.x86.sse3.ldu.dq", FeatureSSE3, "sse3"),
+    ("llvm.x86.avx.ldu.dq.256", FeatureAVX, "avx"),
+];
+
+/// `llvm.x86.sse3.ldu.dq(p)` and `llvm.x86.avx.ldu.dq.256(p)`, which clang's `_mm_lddqu_si128`
+/// and `_mm256_lddqu_si256` call, become an unaligned load of 16 or 32 bytes at `p`, at the
+/// call's state, before vector legalization (Python's `unaligned_load_rule()`). A target
+/// intrinsic stays whole and needs a legal type, so a graph without YMM pieces could not take the
+/// 256-bit one; the load splits like any other. LLVM selects them with SSE3 and AVX, and so does
+/// this: without the feature the rule leaves its message in `refused`.
+fn unaligned_load_rule(
+    policy: &X86Policy,
+    refused: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+) -> crate::isel::rewrite::RewriteRule<()> {
+    let features = policy.features.clone();
+    let names: Vec<&str> = UNALIGNED_LOADS.iter().map(|(name, ..)| *name).collect();
+    crate::isel::rewrite::RewriteRule::new(move |cx, call| {
+        let name = cx.callee_name(call).unwrap_or_default();
+        let (_, feature, spelling) = UNALIGNED_LOADS
+            .iter()
+            .find(|(n, ..)| *n == name)
+            .expect("an lddqu intrinsic");
+        if !features.contains(*feature) {
+            refused
+                .borrow_mut()
+                .get_or_insert_with(|| format!("{name} requires the {spelling} target feature"));
+            return false;
+        }
+        let pointer = cx.call_arguments(call)[0];
+        let result = crate::isel::rewrite::matchers::result_value(cx.context, call);
+        let ty = cx.value_type(result);
+        let block = cx.context.operation(call).block.expect("a placed call");
+        let state = crate::mir::state::input_state(cx.context, call);
+        let load = cx
+            .build(crate::mir::GenericOp::Load)
+            .at_end(block)
+            .ty(&ty)
+            .operand(pointer)
+            .state(state)
+            .fields(crate::mir::generic::Fields::new().align(1))
+            .emit()
+            .expect("a well-formed load");
+        let loaded = crate::isel::rewrite::matchers::result_value(cx.context, load);
+        cx.context.replace_uses_with(result, Some(loaded));
+        let (old, new) = (
+            crate::mir::state::state_result(cx.context, call),
+            crate::mir::state::state_result(cx.context, load),
+        );
+        cx.context.replace_uses_with(old, Some(new));
+        cx.context.invalidate_operation(call);
+        true
+    })
+    .on_callees(&names)
 }
 
 /// Rewrite scalar libcalls, then memcmp, before duplicating tail returns.
