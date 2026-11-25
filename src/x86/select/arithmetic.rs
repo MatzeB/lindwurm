@@ -551,9 +551,16 @@ impl Selector<'_> {
     /// The arithmetic as a LEA, if the address arithmetic covers it.
     ///
     /// An operation on a narrower integer computes in its 32-bit carrier, as legalization made
-    /// it: the low bits of the LEA64_32r's sum are its result.
+    /// it: the low bits of the LEA64_32r's sum are its result. One of 33 to 63 bits, such as a
+    /// shift of an i35 that legalization gave no operation width, is asked for as 64-bit address
+    /// arithmetic, whose terms are 64-bit integers and pointers: its own narrower value is none,
+    /// so it is not folded and the caller selects the operation itself.
     fn arithmetic_lea(&mut self, binop: OperationId) -> Result<Option<Selected>> {
-        let bits = self.operation_bits(binop)?.max(32);
+        let bits = if self.operation_bits(binop)? <= 32 {
+            32
+        } else {
+            64
+        };
         let source_value = matchers::result_value(self.cx, binop);
         let found = self.match_address(source_value, bits, true, false)?;
         if found.base == Some(source_value) || found.index == Some(source_value) {
