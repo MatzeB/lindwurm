@@ -287,10 +287,23 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
             .filter(|&b| env.ctx.pressure_banks[b].domain(Some(&env.cx.value(argument).ty)) != 0)
             .collect();
         if loop_entry
+            && experiment(&env.ctx, "entry-unread-to-memory")
+            && budgets.fits(&banks, next_uses, argument)
+            && !budgets.header_fits(&banks)
+            && owner_block(env.cx, argument) == Some(block)
+            && !read_in_block(env.cx, &env.ctx, block, argument)
+        {
+            // The header has no register for it even with every dormant resident out: one of
+            // theirs would be taken back as well.
+            demote_argument(env, block, argument);
+            state.in_memory.insert(argument);
+            continue;
+        }
+        if loop_entry
             && !(budgets.fits(&banks, next_uses, argument)
                 && (budgets.header_fits(&banks)
                     || owner_block(env.cx, argument) != Some(block)
-                    || read_in_block(env.cx, block, argument)))
+                    || read_in_block(env.cx, &env.ctx, block, argument)))
         {
             // A dormant resident's register leaves the loop's pressure as it is: trade it where
             // turning that value out costs less.
@@ -436,7 +449,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         if loop_entry {
             budgets.consume(&banks);
             if owner_block(env.cx, argument) == Some(block)
-                && !read_in_block(env.cx, block, argument)
+                && !read_in_block(env.cx, &env.ctx, block, argument)
             {
                 budgets.consume_header(&banks);
             }
@@ -897,12 +910,31 @@ impl LoopEntryBudget {
     }
 }
 
-/// Whether an operation of `block` reads `value`.
-fn read_in_block(cx: &Context, block: BlockId, value: ValueId) -> bool {
-    cx.value(value).uses().iter().any(|&use_| {
-        matches!(cx.operand(use_).owner, OperandOwner::Operation(operation)
-            if cx.operation(operation).block == Some(block))
-    })
+/// The value that `value` holds the bits of where it is a header argument standing in for one
+/// through a loop, itself otherwise. The operations of the loop name that value until its blocks
+/// are allocated.
+fn entering(ctx: &RegAllocContext, mut value: ValueId) -> ValueId {
+    while let Some(carried) = ctx.carried.get(&value) {
+        value = carried.value;
+    }
+    value
+}
+
+/// Whether an operation of `block` reads `value`, or the value it stands in for (`entering`).
+fn read_in_block(cx: &Context, ctx: &RegAllocContext, block: BlockId, mut value: ValueId) -> bool {
+    loop {
+        let read = cx.value(value).uses().iter().any(|&use_| {
+            matches!(cx.operand(use_).owner, OperandOwner::Operation(operation)
+                if cx.operation(operation).block == Some(block))
+        });
+        if read {
+            return true;
+        }
+        let Some(carried) = ctx.carried.get(&value) else {
+            return false;
+        };
+        value = carried.value;
+    }
 }
 
 /// Reserve loop demand before admitting values only needed after the loop.
@@ -932,7 +964,7 @@ fn loop_entry_budgets(
         let demand = if experiment(ctx, "entry-admits-unread") {
             None
         } else {
-            header_demand(cx, ctx, block, index, entries)
+            header_demand(cx, ctx, block, index)
         };
         budgets
             .header
@@ -942,47 +974,48 @@ fn loop_entry_budgets(
 }
 
 /// The most registers of bank `bank` that `block` needs at once for the values it defines and the
-/// entering values it reads, or None if the block clobbers registers.
+/// arguments it reads, or None if the block clobbers registers.
 ///
-/// An entering value counts from the block's start to its last read there, or to the end if it
-/// lives on. A value the block defines counts while it is live, unless it has a recipe: that one
-/// yields its register at no cost and is recreated where it is read, as the constants hoisted in
-/// front of an inner loop are. Across a call the question is which registers survive, not how
-/// many are left, and other rules answer it.
-fn header_demand(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    bank: usize,
-    entries: &[ValueId],
-) -> Option<i64> {
+/// An argument counts from the block's start to its last read there, or to the end if it lives
+/// on. A value the block defines counts while it is live. Neither counts with a recipe: such a
+/// value yields its register at no cost and is recreated where it is read, as the constants
+/// hoisted in front of an inner loop are. Values that live through the block do not count either,
+/// read there or not: one that yields is restored for its read, or read in its slot, which costs
+/// less than keeping an argument out that changes on every round. Across a call the question is
+/// which registers survive, not how many are left, and other rules answer it.
+fn header_demand(cx: &Context, ctx: &RegAllocContext, block: BlockId, bank: usize) -> Option<i64> {
     let bank = &ctx.pressure_banks[bank];
-    let counted: HashSet<ValueId> = entries
-        .iter()
-        .copied()
-        .filter(|&value| {
-            bank.domain(Some(&cx.value(value).ty)) != 0
-                && read_in_block(cx, block, value)
-                && !is_rematerializable(cx, origin(ctx, value))
+    // An argument standing in for a value and that value are one.
+    let counted: HashSet<ValueId> = block_arguments(cx, ctx, block)
+        .into_iter()
+        .filter(|&argument| {
+            bank.domain(Some(&cx.value(argument).ty)) != 0
+                && read_in_block(cx, ctx, block, argument)
+                && !is_rematerializable(cx, origin(ctx, entering(ctx, argument)))
         })
+        .map(|argument| entering(ctx, argument))
         .collect();
-    let counts = |value: ValueId| {
-        counted.contains(&value)
-            || (owner_of(cx, value).is_some_and(|owner| cx.operation(owner).block == Some(block))
-                && bank.domain(Some(&cx.value(value).ty)) != 0
-                && !is_rematerializable(cx, value))
+    let is_temporary = |value: ValueId| {
+        owner_of(cx, value).is_some_and(|owner| cx.operation(owner).block == Some(block))
+            && bank.domain(Some(&cx.value(value).ty)) != 0
+            && !is_rematerializable(cx, value)
     };
-    let mut live: HashSet<ValueId> = ctx.liveness[&block]
-        .live_out
-        .iter()
-        .filter(|&value| counts(value))
-        .collect();
+    let mut live: HashSet<ValueId> = HashSet::new();
+    let add = |live: &mut HashSet<ValueId>, value: ValueId| {
+        let entering = entering(ctx, value);
+        if counted.contains(&entering) {
+            live.insert(entering);
+        } else if is_temporary(value) {
+            live.insert(value);
+        }
+    };
+    for value in ctx.liveness[&block].live_out.iter() {
+        add(&mut live, value);
+    }
     for &edge in cx.block(block).outgoing() {
         for &operand in cx.edge(edge).operands() {
-            if let Some(value) = cx.operand(operand).value
-                && counts(value)
-            {
-                live.insert(value);
+            if let Some(value) = cx.operand(operand).value {
+                add(&mut live, value);
             }
         }
     }
@@ -996,10 +1029,8 @@ fn header_demand(
             live.remove(result);
         }
         for &operand in cx.operation(operation).operands() {
-            if let Some(value) = cx.operand(operand).value
-                && counts(value)
-            {
-                live.insert(value);
+            if let Some(value) = cx.operand(operand).value {
+                add(&mut live, value);
             }
         }
     }

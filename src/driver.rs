@@ -215,6 +215,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "store-on-edges",
                     "join-hint-any-edge",
                     "entry-admits-unread",
+                    "entry-unread-to-memory",
                 ]
                 .contains(&name.as_str())
                 {
