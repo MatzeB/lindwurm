@@ -8,8 +8,10 @@ fn select(path: &str) -> String {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
-    let mut selection = Selection::default();
-    selection.stop_after = Some("x86.isel.x86_select_instructions".to_string());
+    let selection = Selection {
+        stop_after: Some("x86.isel.x86_select_instructions".to_string()),
+        ..Selection::default()
+    };
     driver::compile(
         path,
         &text,
