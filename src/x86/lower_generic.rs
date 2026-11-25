@@ -2018,6 +2018,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         super::shared_vector_rewrites::rule_shared_ymm_interleaves(
             policy.features.contains(super::features::FeatureAVX2),
         ),
+        crate::isel::generic_rewrite::rule_mark_disjoint_or(),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),

@@ -681,6 +681,40 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     true
 }
 
+/// Record the carry-free OR fact without prescribing target arithmetic: an `or` whose operands'
+/// known-zero bits cover every position is disjoint (Python `_mark_disjoint_or`).
+fn mark_disjoint_or(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    use super::known_bits::known_bits;
+    let GenericProps::BinOp(properties) = matchers::generic(cx.context, operation) else {
+        return false;
+    };
+    if properties.flags.0 & FLAG_DISJOINT != 0 {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (Some(a), Some(b)) = (
+        known_bits(cx.context, Some(cx.function), inputs[0], 0),
+        known_bits(cx.context, Some(cx.function), inputs[1], 0),
+    ) else {
+        return false;
+    };
+    if a.bits != b.bits || (&a.zero | &b.zero) != a.mask() {
+        return false;
+    }
+    let properties = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(operation)
+        .expect("MIR properties");
+    if let GenericProps::BinOp(record) = &mut properties.generic {
+        record.flags.0 |= FLAG_DISJOINT;
+    }
+    true
+}
+
+pub fn rule_mark_disjoint_or() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| mark_disjoint_or(cx, op)).on_operations(&[GenericOp::Or])
+}
+
 pub fn rule_double_fmul() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| double_fmul(cx, op)).on_operations(&[GenericOp::Fmul])
 }
