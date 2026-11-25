@@ -202,6 +202,8 @@ const VEX_SAME_INPUTS: &[(&str, &str)] = &[
     ("PORrr", "VPORrr"),
     ("PSADBWrr", "VPSADBWrr"),
     ("PSHUFBrr", "VPSHUFBrr"),
+    ("PCLMULQDQrri", "VPCLMULQDQrri"),
+    ("PCLMULQDQrmi", "VPCLMULQDQrmi"),
     ("PSHUFDri", "VPSHUFDri"),
     ("PSHUFHWri", "VPSHUFHWri"),
     ("PSHUFLWri", "VPSHUFLWri"),

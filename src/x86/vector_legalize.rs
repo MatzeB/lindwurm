@@ -234,6 +234,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
                     && chosen.operation_action(&cx, op) == OperationAction::Stack
             })
             .collect();
+        check_target_intrinsics(&cx, &chosen, &component)?;
         legalizer.decide(&cx, &component, &arguments);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             legalizer.run(&mut cx, &component, &arguments)
@@ -1349,4 +1350,37 @@ fn lane_bound_masks(
 /// Whether `low | high << lanes` joins the `movmsk`s of two halves of one 256-bit vector.
 pub fn movmsk_pair_exists(cx: &RewriteContext<'_, ()>, low: ValueId, high: ValueId) -> bool {
     movmsk_pair(cx, low, high).is_some()
+}
+
+/// Target intrinsics stay as they are, on legal vector types only: as in LLVM, there is no rule
+/// to take one apart, and their signatures use only types that are legal where the features they
+/// need are (Python's `_check_target_intrinsics`).
+fn check_target_intrinsics(
+    cx: &RewriteContext<'_, ()>,
+    policy: &X86VectorLegalization,
+    component: &[OperationId],
+) -> Result<(), String> {
+    for &operation in component {
+        if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+            continue;
+        }
+        let name = cx.callee_name(operation).unwrap_or_default();
+        if !policy.target_intrinsic(&name) {
+            continue;
+        }
+        let results = cx.context.operation(operation).results().to_vec();
+        for value in results.into_iter().chain(cx.call_arguments(operation)) {
+            if cx.context.value(value).ty == crate::mir::Type::State {
+                continue;
+            }
+            let ty = cx.value_type(value);
+            let LlvmType::Vector { scalable, .. } = &ty else {
+                continue;
+            };
+            if *scalable || policy.type_action(&ty) != TypeAction::Legal {
+                return Err(format!("Target intrinsic {name} takes illegal type {ty}"));
+            }
+        }
+    }
+    Ok(())
 }

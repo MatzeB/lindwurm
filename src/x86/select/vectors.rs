@@ -1535,6 +1535,26 @@ impl Selector<'_> {
             };
             return Ok(Some(built.result("dst")));
         }
+        if let Some(bits) = carryless_multiply_bits(name) {
+            return Ok(Some(self.carryless_multiply(
+                call,
+                name,
+                arguments,
+                block,
+                return_type,
+                bits,
+            )?));
+        }
+        if let Some(bits) = ternary_logic_bits(name) {
+            return Ok(Some(self.ternary_logic_intrinsic(
+                call,
+                name,
+                arguments,
+                block,
+                return_type,
+                bits,
+            )?));
+        }
         let movmsk = match name {
             "llvm.x86.sse2.pmovmskb.128" => Some(PMOVMSKBrr),
             "llvm.x86.sse.movmsk.ps" => Some(MOVMSKPSrr),
@@ -2208,7 +2228,7 @@ impl Selector<'_> {
                     .imm("src2", i128::from(index / 2)),
             )?
             .result("dst");
-        if index % 2 == 0 {
+        if index.is_multiple_of(2) {
             return Ok(word);
         }
         self.binary_immediate(block, SHR32ri, word, 8)
@@ -4390,6 +4410,161 @@ impl Selector<'_> {
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
+    /// `llvm.x86.pclmulqdq(a, b, imm)` and `.256`: in each 128-bit lane the carry-less product of
+    /// the qword of `a` that bit 0 of `imm` selects and that of `b` bit 4 selects. PCLMULQDQ needs
+    /// the `pclmul` feature, the YMM form `vpclmulqdq`, as LLVM's patterns do. A load of either
+    /// operand that only the call reads is the memory operand, the first with the selector's
+    /// halves exchanged; SSE's form needs it 16-byte aligned.
+    fn carryless_multiply(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        arguments: &[ValueId],
+        block: crate::ir::BlockId,
+        return_type: &LlvmType,
+        bits: u32,
+    ) -> Result<ValueId> {
+        let (a, b, selector) = (arguments[0], arguments[1], arguments[2]);
+        let immediate = matchers::int_constant(self.cx, selector).cloned();
+        let Some(immediate) = immediate.filter(|_| {
+            vector_bits(return_type).ok() == Some(bits)
+                && [a, b]
+                    .iter()
+                    .all(|&v| matchers::value_type(self.cx, v) == *return_type)
+        }) else {
+            return Err(format!("Invalid vector intrinsic: {name}"));
+        };
+        let (feature, spelling) = if bits == 128 {
+            (crate::x86::features::FeaturePCLMUL, "pclmul")
+        } else {
+            (crate::x86::features::FeatureVPCLMULQDQ, "vpclmulqdq")
+        };
+        if !self.policy.features.contains(feature) {
+            return Err(format!("{name} requires the {spelling} target feature"));
+        }
+        let modulus = num_bigint::BigInt::from(256);
+        let mut immediate =
+            i128::try_from(((immediate % &modulus) + &modulus) % &modulus).expect("a byte");
+        // LLVM's x86 intrinsics are not `speculatable`: the call stays in the state chain, and
+        // the fold moves it to the load's state.
+        let fold = Fold {
+            hoist_consumer: Some(call),
+            ..Fold::default()
+        };
+        let mut matched = self.foldable_vector_load_with(b, &fold)?;
+        let mut first = a;
+        let independent = match &matched {
+            Some((load, _)) => self.is_independent_load(*load),
+            None => true,
+        };
+        if independent && let Some(other) = self.foldable_vector_load_with(a, &fold)? {
+            let take = match &matched {
+                None => true,
+                Some(_) => !self.is_independent_load(other.0),
+            };
+            if take {
+                first = b;
+                matched = Some(other);
+                // LLVM's PCLMULCommuteImm: bit 0 picks the qword of the first, bit 4 that of
+                // the second.
+                immediate = ((immediate >> 4) | (immediate << 4)) & 0xFF;
+            }
+        }
+        let Some((load, address)) = matched else {
+            return self.vector_binary_imm(block, PCLMULQDQrri, a, b, immediate);
+        };
+        let opcode = self.form(PCLMULQDQrmi)?;
+        let state = self.state_input(load);
+        let builder = MachineBuilder::new(opcode, block)
+            .imm("src3", immediate)
+            .state(Input::Later(state))
+            .reg("src1", Input::Later(first));
+        let builder = self.with_address(builder, "src2", &address, false)?;
+        let built = self.build(builder)?;
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
+        Ok(built.result("dst"))
+    }
+
+    /// `llvm.x86.avx512.pternlog.{d,q}.{128,256}(a, b, c, imm)`: each bit of the result is bit
+    /// `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with AVX-512F and VL as in LLVM. A load only the
+    /// call reads is the memory operand, the third: one of `a` or `b` takes its place, the truth
+    /// table permuted to match, as LLVM's patterns do.
+    fn ternary_logic_intrinsic(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        arguments: &[ValueId],
+        block: crate::ir::BlockId,
+        return_type: &LlvmType,
+        bits: u32,
+    ) -> Result<ValueId> {
+        let mut operands = arguments[..3].to_vec();
+        let table = matchers::int_constant(self.cx, arguments[3]).cloned();
+        let Some(table) = table.filter(|_| {
+            vector_bits(return_type).ok() == Some(bits)
+                && operands
+                    .iter()
+                    .all(|&v| matchers::value_type(self.cx, v) == *return_type)
+        }) else {
+            return Err(format!("Invalid vector intrinsic: {name}"));
+        };
+        let features = &self.policy.features;
+        if !features.contains(crate::x86::features::FeatureAVX512)
+            || !features.contains(crate::x86::features::FeatureVLX)
+        {
+            return Err(format!(
+                "{name} requires the avx512f and avx512vl target features"
+            ));
+        }
+        let modulus = num_bigint::BigInt::from(256);
+        let mut table = u8::try_from(((table % &modulus) + &modulus) % &modulus).expect("a byte");
+        let parts: Vec<&str> = name.split('.').collect();
+        let (register, memory) = match (parts[parts.len() - 2], bits) {
+            ("d", 128) => (VPTERNLOGDZ128rri, VPTERNLOGDZ128rmi),
+            ("q", 128) => (VPTERNLOGQZ128rri, VPTERNLOGQZ128rmi),
+            ("d", _) => (VPTERNLOGDZ256rri, VPTERNLOGDZ256rmi),
+            _ => (VPTERNLOGQZ256rri, VPTERNLOGQZ256rmi),
+        };
+        let mut matched = None;
+        // The third operand as it is, else the second or the first in its place.
+        for order in [[0, 1, 2], [0, 2, 1], [1, 2, 0]] {
+            let ordered: Vec<ValueId> = order.iter().map(|&i| operands[i]).collect();
+            let fold = Fold {
+                hoist_consumer: Some(call),
+                hoist_inputs: Some(ordered.clone()),
+                ..Fold::default()
+            };
+            if let Some(found) = self.match_load_address_operand(ordered[2], &fold)? {
+                matched = Some(found);
+                operands = ordered;
+                table = permuted_table(table, order);
+                break;
+            }
+        }
+        let opcode = if matched.is_none() { register } else { memory };
+        let mut builder = MachineBuilder::new(opcode, block).imm("src4", i128::from(table));
+        if let Some((load, _)) = &matched {
+            builder = builder.state(Input::Later(self.state_input(*load)));
+        }
+        builder = builder
+            .reg("src1", Input::Later(operands[0]))
+            .reg("src2", Input::Later(operands[1]));
+        let Some((load, address)) = matched else {
+            let built = self.build(builder.reg("src3", Input::Later(operands[2])))?;
+            return Ok(built.result("dst"));
+        };
+        let builder = self.with_address(builder, "src3", &address, false)?;
+        let built = self.build(builder)?;
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
+        Ok(built.result("dst"))
+    }
+
     /// A load of a whole vector that the one instruction reading it can do: SSE requires a
     /// 16-byte aligned memory operand, the VEX forms (AVX functions) do not.
     fn foldable_vector_load(
@@ -4451,3 +4626,67 @@ impl Selector<'_> {
 
 #[allow(non_camel_case_types)]
 type u256 = [u128; 2];
+
+/// Carry-less multiplication of a qword of each operand per 128-bit lane, by vector width:
+/// PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit form.
+fn carryless_multiply_bits(name: &str) -> Option<u32> {
+    match name {
+        "llvm.x86.pclmulqdq" => Some(128),
+        "llvm.x86.pclmulqdq.256" => Some(256),
+        _ => None,
+    }
+}
+
+/// AVX-512's ternary logic of three vectors under an 8-bit truth table, by vector width.
+fn ternary_logic_bits(name: &str) -> Option<u32> {
+    match name {
+        "llvm.x86.avx512.pternlog.d.128" | "llvm.x86.avx512.pternlog.q.128" => Some(128),
+        "llvm.x86.avx512.pternlog.d.256" | "llvm.x86.avx512.pternlog.q.256" => Some(256),
+        _ => None,
+    }
+}
+
+/// The truth table `table` of operands a, b, c (bit `a << 2 | b << 1 | c`) for the operands
+/// `order` names in their place: `order[i]` is the operand that comes to stand at position i.
+fn permuted_table(table: u8, order: [usize; 3]) -> u8 {
+    let mut result = 0;
+    for index in 0..8u8 {
+        let new = [(index >> 2) & 1, (index >> 1) & 1, index & 1];
+        let mut old = [0u8; 3];
+        for (position, &original) in order.iter().enumerate() {
+            old[original] = new[position];
+        }
+        if table >> (old[0] << 2 | old[1] << 1 | old[2]) & 1 != 0 {
+            result |= 1 << index;
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod ternary_logic_tests {
+    use super::permuted_table;
+
+    /// The permuted table computes the same function of the operands in their new places.
+    #[test]
+    fn permuted_tables_agree() {
+        for table in 0..=255u8 {
+            for order in [
+                [0, 1, 2],
+                [0, 2, 1],
+                [1, 0, 2],
+                [1, 2, 0],
+                [2, 0, 1],
+                [2, 1, 0],
+            ] {
+                let permuted = permuted_table(table, order);
+                for bits in 0..8u8 {
+                    let values = [(bits >> 2) & 1, (bits >> 1) & 1, bits & 1];
+                    let placed = [values[order[0]], values[order[1]], values[order[2]]];
+                    let index = placed[0] << 2 | placed[1] << 1 | placed[2];
+                    assert_eq!(permuted >> index & 1, table >> bits & 1);
+                }
+            }
+        }
+    }
+}
