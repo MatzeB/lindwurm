@@ -1713,11 +1713,15 @@ fn defined_registers(
     found
 }
 
-/// Whether another argument arrives in this register on any incoming edge.
+/// Whether the join of `argument` will give `register` to another of its arguments.
 ///
 /// Moving several join arguments independently to their header homes can turn their existing
-/// incoming placement into a register permutation. Leave competing incoming homes alone rather than
-/// claiming one for a backedge hint.
+/// incoming placement into a register permutation, so a register another argument is expected in
+/// is not claimed for a backedge hint. An edge that brings another argument there while the join
+/// holds that argument elsewhere does not count: it costs its own transfer whatever `argument`
+/// gets, and among the hundreds of edges into the latch of an interpreter's dispatch loop there
+/// always is one. The claims are kept until another block is allocated: every definition in
+/// front of the join asks.
 fn join_register_conflicts(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -1725,9 +1729,36 @@ fn join_register_conflicts(
     register: Register,
 ) -> bool {
     let block = owner_block(cx, argument).expect("a block argument");
-    if experiment(ctx, "join-hint-plurality") || experiment(ctx, "join-hint-claims") {
-        return join_register_claimed(cx, ctx, block, argument, register);
+    if experiment(ctx, "join-hint-any-edge") {
+        return arrives_in_register(cx, ctx, block, argument, register);
     }
+    let stamp = ctx.exit_states.len();
+    let known = ctx
+        .join_claims
+        .borrow()
+        .get(&block)
+        .filter(|(count, _)| *count == stamp)
+        .map(|(_, claims)| claims.clone());
+    let claims = known.unwrap_or_else(|| {
+        let claims = std::rc::Rc::new(join_claims(cx, ctx, block));
+        ctx.join_claims
+            .borrow_mut()
+            .insert(block, (stamp, claims.clone()));
+        claims
+    });
+    claims
+        .iter()
+        .any(|(other, units)| *other != argument && clobbered(units, register))
+}
+
+/// Whether another argument of `block` arrives in `register` on any allocated incoming edge.
+fn arrives_in_register(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    register: Register,
+) -> bool {
     for &edge in cx.block(block).incoming() {
         let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
             continue;
@@ -1751,51 +1782,18 @@ fn join_register_conflicts(
     false
 }
 
-/// Whether the join `block` will give `register` to another argument.
-///
-/// An edge that brings another argument there, while the join holds that argument elsewhere,
-/// costs its own transfer whatever `argument` gets, and among the hundreds of edges into the
-/// latch of an interpreter's dispatch loop there always is one. The claims are kept until
-/// another block is allocated: every definition in front of the join asks.
-fn join_register_claimed(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    argument: ValueId,
-    register: Register,
-) -> bool {
-    let allocated = ctx.exit_states.len();
-    let known = ctx
-        .join_claims
-        .borrow()
-        .get(&block)
-        .filter(|(count, _)| *count == allocated)
-        .map(|(_, claims)| claims.clone());
-    let claims = known.unwrap_or_else(|| {
-        let claims = std::rc::Rc::new(join_claims(cx, ctx, block));
-        ctx.join_claims
-            .borrow_mut()
-            .insert(block, (allocated, claims.clone()));
-        claims
-    });
-    claims
-        .iter()
-        .any(|(other, units)| *other != argument && clobbered(units, register))
-}
-
 /// Per argument of `block`, the units of the registers the join is expected to hold it in.
 ///
-/// Those are the registers it arrives in on the allocated edges with the greatest frequency
-/// together. Under `join-hint-claims` an argument that feeds allocated loop headers claims their
-/// registers instead, wherever it arrives: the header's vote decides the join for it too, and an
+/// An argument that feeds allocated loop headers claims their registers, wherever it arrives: the
+/// header's vote carries all that flows through the join and decides the join for it too, and an
 /// edge that brings it elsewhere, the first one allocated or a rare one, would otherwise keep
-/// every argument of the join from its header's register.
+/// every argument of the join from its header's register. Any other argument claims the
+/// registers it arrives in on the allocated edges with the greatest frequency together.
 fn join_claims(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
 ) -> Vec<(ValueId, RegisterUnits)> {
-    let by_header = experiment(ctx, "join-hint-claims");
     let mut arriving: Vec<(ValueId, Vec<(Register, f64)>)> = Vec::new();
     for &edge in cx.block(block).incoming() {
         let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
@@ -1829,10 +1827,8 @@ fn join_claims(
         .into_iter()
         .map(|(argument, by_register)| {
             let mut units = RegisterUnits::EMPTY;
-            if by_header {
-                for (home, _) in header_registers(cx, ctx, argument) {
-                    units = units.union(&home.units());
-                }
+            for (home, _) in header_registers(cx, ctx, argument) {
+                units = units.union(&home.units());
             }
             if units == RegisterUnits::EMPTY {
                 let most = by_register
