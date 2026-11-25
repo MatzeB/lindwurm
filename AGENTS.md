@@ -16,7 +16,11 @@ below run with `python/.venv/bin/python`.
 nix develop -c cargo fmt                   # before every commit
 nix develop -c cargo build                 # target/debug/cg_test, which the comparisons run
 nix develop -c cargo test --release --no-fail-fast
+nix develop -c cargo clippy --release --all-targets   # must stay free of warnings
 ```
+
+Where a clippy lint does not fit (a type or parameter list as Python has it, a negated float
+comparison that a NaN passes as in Python), allow it at the item with a comment saying why.
 
 The first build generates the x86 tables (`build.rs`) and runs `make -C python` for Python's own
 tables; on a fresh checkout or after a pin move it can race, so build twice.
@@ -49,6 +53,7 @@ python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm \
 python/.venv/bin/python scripts/regenerate_fixtures.py           # stored Python outputs of cargo test
 nix develop -c python/.venv/bin/python scripts/generate_generic_mir_tables.py --check
 nix develop -c cargo test --release --no-fail-fast
+nix develop -c cargo clippy --release --all-targets
 ```
 
 - `llvm2mir_compare.py` caches Python's output in WORKDIR, keyed by the Python revision, and
