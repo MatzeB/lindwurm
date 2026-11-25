@@ -572,7 +572,7 @@ pub fn lost_before_use(
         return true;
     }
     let mut use_weight = ahead.use_weight;
-    if experiment(ctx, "dispatch-use-share")
+    if !experiment(ctx, "dispatch-nearest-reader")
         && cx.block(block).outgoing().len() >= DISPATCH_SUCCESSORS
     {
         // The nearest reader is one successor of many, and how often it runs says nothing of the
@@ -1016,10 +1016,11 @@ fn experiment(ctx: &RegAllocContext, name: &str) -> bool {
 }
 
 /// For each value, the share of `block`'s outgoing edges, by frequency, from which a path reads
-/// it before coming back to `block`. With `dispatch-read-frequency` a successor counts by how
-/// often its round reads the value, the frequencies of the reading blocks relative to the
-/// successor's and at most one: a read on a path that hardly ever runs, such as the comparison of
-/// a promoted indirect call in a deallocation, weighs what that path does.
+/// it before coming back to `block`. A successor counts by how often its round reads the value,
+/// the frequencies of the reading blocks relative to the successor's and at most one: a read on a
+/// path that hardly ever runs, such as the comparison of a promoted indirect call in a
+/// deallocation, weighs what that path does. `dispatch-counts-any-read` counts the successor
+/// whole for any read.
 fn dispatch_reads(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -1033,7 +1034,7 @@ fn dispatch_reads(
     for &edge in outs {
         total += edge_weight(cx, ctx, edge);
     }
-    let by_frequency = experiment(ctx, "dispatch-read-frequency");
+    let by_frequency = !experiment(ctx, "dispatch-counts-any-read");
     let mut shares: HashMap<ValueId, f64> = HashMap::new();
     for &edge in outs {
         let mut read: HashMap<ValueId, f64> = HashMap::new();
@@ -1114,7 +1115,7 @@ fn rarely_read_after_dispatch(
     }) {
         return false;
     }
-    if experiment(ctx, "dispatch-drops-recipes") && is_rematerializable(cx, value) {
+    if !experiment(ctx, "dispatch-keeps-recipes") && is_rematerializable(cx, value) {
         // Made again where it is read, it costs one instruction there, in the rounds that read
         // it; held here, it costs the register every round and its recipe again behind every
         // handler that lost it.

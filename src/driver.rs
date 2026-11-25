@@ -208,9 +208,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "join-drops-slot",
                     "join-slot-whole-chain",
                     "dispatch-keeps-rare-reads",
-                    "dispatch-read-frequency",
-                    "dispatch-drops-recipes",
-                    "dispatch-use-share",
+                    "dispatch-counts-any-read",
+                    "dispatch-keeps-recipes",
+                    "dispatch-nearest-reader",
                     "keep-filled-stores",
                     "store-on-edges",
                 ]
