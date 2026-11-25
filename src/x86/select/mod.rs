@@ -47,6 +47,7 @@ mod gather;
 mod inline_asm;
 mod intrinsics;
 mod jump_table;
+mod latency_folds;
 mod lifetime;
 mod loops;
 mod memory;
@@ -101,6 +102,9 @@ pub struct Selector<'a> {
     pub data: Option<&'a crate::llvm_ir::Module>,
     /// Pointer sums guaranteed to materialize (Python's `protected_addresses`).
     pub protected: std::collections::HashSet<ValueId>,
+    /// The loads that open shared pointer sums of their block for latency, by the sums
+    /// (Python's `latency_address_folds`).
+    pub latency_folds: HashMap<OperationId, std::collections::HashSet<ValueId>>,
     /// The frame slot of each static alloca, by index in `slots`.
     alloca_slots: HashMap<OperationId, usize>,
     /// The frame slots selection made. They are named, ordered and entered in the function when
@@ -283,6 +287,9 @@ pub fn select_x86_instructions(
     };
     split_undefined_reads(context, source);
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
+    if selector.policy.isel_am_latency_folds {
+        selector.latency_folds = selector.latency_address_folds();
+    }
     selector.sret_index = sret_index;
     selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
     selector.own_byval = own_byval;
@@ -373,6 +380,7 @@ impl<'a> Selector<'a> {
             layout,
             data,
             protected,
+            latency_folds: HashMap::new(),
             alloca_slots: HashMap::new(),
             slots: Vec::new(),
             frame_setup: None,

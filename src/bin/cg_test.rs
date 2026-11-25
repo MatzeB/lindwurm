@@ -181,6 +181,9 @@ fn parse_arguments(
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;
     }
+    if explicit_policy.isel_am_latency_folds.is_some() {
+        options.selection.policy.isel_am_latency_folds = explicit_policy.isel_am_latency_folds;
+    }
     if explicit_policy.merge_equal_arguments.is_some() {
         options.selection.policy.merge_equal_arguments = explicit_policy.merge_equal_arguments;
     }

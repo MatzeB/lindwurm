@@ -33,6 +33,9 @@ pub struct AddressEnv<'a> {
     pub layout: &'a DataLayout,
     pub data: Option<&'a crate::llvm_ir::Module>,
     pub protected: &'a HashSet<ValueId>,
+    /// Pointer sums a load opens whatever their other uses and protection
+    /// (`latency_address_folds`).
+    pub open_shared: Option<&'a HashSet<ValueId>>,
     /// The function's constant pool (LLVM text): its private definitions are local.
     pub pool: Option<&'a str>,
 }
@@ -424,7 +427,8 @@ impl AddressEnv<'_> {
         let Some(operation) = matchers::defining_op(cx, value) else {
             return Ok(None);
         };
-        if !force && self.protected.contains(&value) {
+        let open = self.open_shared.is_some_and(|open| open.contains(&value));
+        if !force && self.protected.contains(&value) && !open {
             return Ok(None);
         }
         let op = opcode(cx, operation);
@@ -443,6 +447,7 @@ impl AddressEnv<'_> {
             let (base, offset) = (inputs[0], inputs[1]);
             if !(force
                 || single_local_use(cx, value)
+                || open
                 || constant(cx, offset).is_some()
                 || only_addressed(cx, value)
                 || addressed_or_offset_locally(cx, value))

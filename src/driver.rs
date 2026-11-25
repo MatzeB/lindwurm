@@ -241,6 +241,10 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 selection.policy.tail_duplication = Some(limit);
             }
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
+            "--x86-isel-am-latency-folds" => selection.policy.isel_am_latency_folds = Some(true),
+            "--no-x86-isel-am-latency-folds" => {
+                selection.policy.isel_am_latency_folds = Some(false)
+            }
             "--x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(true),
             "--no-x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(false),
             "--merge-equal-arguments" => selection.policy.merge_equal_arguments = Some(true),

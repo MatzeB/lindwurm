@@ -6,8 +6,8 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 [AGENTS.md](AGENTS.md).
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (674; 15
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2044 (950 files) are exact except
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (675; 15
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2048 (1150 files) are exact except
 `96b7b121` (see below) and two files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`; see
 TODO_PYTHON.md), whose assembly is exact with `LLPARSE_VERIFY=0`.
 

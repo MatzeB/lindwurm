@@ -37,8 +37,26 @@ impl Selector<'_> {
             layout: &self.layout,
             data: self.data,
             protected: &self.protected,
+            open_shared: None,
             pool: self.source.constant_pool.as_deref(),
         }
+    }
+
+    /// `match_address` for the address of `load`, which opens the shared sums
+    /// `latency_address_folds` chose for it.
+    pub fn match_load_address(
+        &self,
+        load: OperationId,
+        value: ValueId,
+        bits: u32,
+        fold_root: bool,
+        segment: bool,
+    ) -> Result<AddressMatch> {
+        AddressEnv {
+            open_shared: self.latency_folds.get(&load),
+            ..self.env()
+        }
+        .match_address(value, bits, fold_root, segment)
     }
 
     pub fn match_address(
@@ -510,7 +528,7 @@ impl Selector<'_> {
             return Err("a load without its record".into());
         };
         let fold_root = self.fold_loop_exit_address(load, pointer);
-        let found = self.match_address(pointer, 64, fold_root, true)?;
+        let found = self.match_load_address(load, pointer, 64, fold_root, true)?;
         if source_type == LlvmType::X86Fp80 {
             if props.ordering.is_some() {
                 return Err("Atomic fp80 loads are not implemented".into());

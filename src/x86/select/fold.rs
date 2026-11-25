@@ -433,7 +433,10 @@ impl Selector<'_> {
         let pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
         if !props.volatile && self.is_independent_load(load) {
             // Keep shared reads available for placement to hoist and retain in a register.
-            return Ok(Some((load, self.match_address(pointer, 64, false, true)?)));
+            return Ok(Some((
+                load,
+                self.match_load_address(load, pointer, 64, false, true)?,
+            )));
         }
         let use_ = self.cx.value(frozen.unwrap_or(source_value)).uses()[0];
         let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
@@ -473,7 +476,10 @@ impl Selector<'_> {
         {
             return Ok(None);
         }
-        Ok(Some((load, self.match_address(pointer, 64, false, true)?)))
+        Ok(Some((
+            load,
+            self.match_load_address(load, pointer, 64, false, true)?,
+        )))
     }
 
     /// Choose the register operand and a legal memory operand for a binary operation: prefer an
