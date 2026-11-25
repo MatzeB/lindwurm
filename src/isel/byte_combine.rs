@@ -128,7 +128,7 @@ fn load_tree<X>(
         if value != root_result && uses_of(cx, value) != 1 {
             return None;
         }
-        if cx.context.opcode(op) == GenericOp::Or.id() {
+        if [GenericOp::Or.id(), GenericOp::Add.id()].contains(&cx.context.opcode(op)) {
             nodes.push(op);
             pending.extend(matchers::data_inputs(cx.context, op));
             if nodes.len() > 24 {
@@ -564,7 +564,7 @@ pub fn combine_byte_accesses<X>(cx: Cx<'_, '_, X>, max_bytes: u32) -> bool {
             if !cx.context.is_live(op) {
                 continue;
             }
-            if cx.context.opcode(op) == GenericOp::Or.id() {
+            if [GenericOp::Or.id(), GenericOp::Add.id()].contains(&cx.context.opcode(op)) {
                 changed |= combine_load(cx, op, max_bytes);
             } else if cx.context.opcode(op) == GenericOp::Store.id() {
                 let mut stores = vec![op];
