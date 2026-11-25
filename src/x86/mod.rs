@@ -11,6 +11,7 @@ pub mod call_rewrites;
 pub mod callee_saves;
 pub mod cmov_conversion;
 pub mod combine;
+pub mod debug_info;
 pub mod edge_moves;
 pub mod emit;
 pub mod extension;

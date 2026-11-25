@@ -9,6 +9,7 @@ pub mod combined_halves;
 pub mod constant_bytes;
 pub mod constant_expr;
 pub mod cse;
+pub mod debug_records;
 pub mod demanded_bits;
 pub mod expand;
 pub mod extension;

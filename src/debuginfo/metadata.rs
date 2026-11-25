@@ -1,0 +1,236 @@
+//! Read LLVM's debug metadata: typed field access on `DI*` nodes (Python
+//! `debuginfo/metadata.py`).
+//!
+//! The module keeps a specialized node as its kind and labeled fields; a [`DI`] view reads them
+//! as debug info: `string("name")` is the bytes of `name: "x"`, `integer("line")` the line or
+//! 0, `node("type")` the type node or None, `words("flags")` the flag words of
+//! `flags: DIFlagPrototyped | DIFlagArtificial`.
+//!
+//! [`debug_units`] gives the compile units of a module, [`dwarf_version`] the version its
+//! module flag asks for, and [`subprogram_of`] the subprogram attached to a function.
+use crate::llvm_ir::{
+    Constant, DebugNodeKind, DebugSymbol, MetadataAttachment, MetadataId, MetadataNodeData,
+    MetadataValue, Module,
+};
+
+/// A view of one debug-info node; a tuple's view has no kind and no fields.
+#[derive(Clone, Copy)]
+pub struct DI<'m> {
+    pub module: &'m Module,
+    pub id: MetadataId,
+    pub kind: Option<DebugNodeKind>,
+    fields: &'m [(Option<crate::llvm_ir::DebugField>, MetadataValue)],
+}
+
+impl<'m> DI<'m> {
+    pub fn new(module: &'m Module, id: MetadataId) -> Self {
+        let (kind, fields): (_, &[_]) =
+            match module.metadata_node(id).ok().and_then(|n| n.data.as_ref()) {
+                Some(MetadataNodeData::Specialized { kind, fields }) => (Some(*kind), fields),
+                _ => (None, &[]),
+            };
+        Self {
+            module,
+            id,
+            kind,
+            fields,
+        }
+    }
+
+    pub fn is(&self, kind: DebugNodeKind) -> bool {
+        self.kind == Some(kind)
+    }
+
+    /// The value of field `name`; the last one where it repeats, as Python's dictionary.
+    pub fn field(&self, name: &str) -> Option<&'m MetadataValue> {
+        self.fields
+            .iter()
+            .rev()
+            .find(|(field, _)| field.is_some_and(|f| f.as_str() == name))
+            .map(|(_, value)| value)
+    }
+
+    /// The fields in order, labeled or not.
+    pub fn fields(&self) -> &'m [(Option<crate::llvm_ir::DebugField>, MetadataValue)] {
+        self.fields
+    }
+
+    /// A string field, empty when absent.
+    pub fn string(&self, name: &str) -> &'m [u8] {
+        match self.field(name) {
+            Some(MetadataValue::FieldString(bytes) | MetadataValue::String(bytes)) => bytes,
+            _ => b"",
+        }
+    }
+
+    pub fn integer(&self, name: &str) -> i128 {
+        self.integer_or(name, 0)
+    }
+
+    pub fn integer_or(&self, name: &str, default: i128) -> i128 {
+        match self.field(name) {
+            Some(MetadataValue::Integer(value)) => big(value.as_bigint()),
+            Some(MetadataValue::Boolean(value)) => i128::from(*value),
+            Some(MetadataValue::TypedValue { operand, .. }) => {
+                constant_integer(self.module, *operand).unwrap_or(default)
+            }
+            _ => default,
+        }
+    }
+
+    /// The integer of a field that is a plain integer (Python's `MDInteger`), None otherwise.
+    pub fn plain_integer(&self, name: &str) -> Option<i128> {
+        match self.field(name) {
+            Some(MetadataValue::Integer(value)) => Some(big(value.as_bigint())),
+            _ => None,
+        }
+    }
+
+    pub fn boolean(&self, name: &str) -> bool {
+        matches!(self.field(name), Some(MetadataValue::Boolean(true)))
+    }
+
+    /// The words of a keyword field: `DW_TAG_member`, or flags joined by `|`; empty when
+    /// absent.
+    pub fn words(&self, name: &str) -> Vec<String> {
+        self.field(name).map(words).unwrap_or_default()
+    }
+
+    pub fn has_word(&self, name: &str, word: &str) -> bool {
+        self.words(name).iter().any(|w| w == word)
+    }
+
+    pub fn keyword(&self, name: &str) -> Option<String> {
+        let mut words = self.words(name);
+        if words.len() == 1 { words.pop() } else { None }
+    }
+
+    /// A node field, None for `null` or absent.
+    pub fn node(&self, name: &str) -> Option<MetadataId> {
+        match self.field(name) {
+            Some(MetadataValue::Node(id)) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// The operands of a tuple field such as `elements: !{...}`.
+    pub fn operands(&self, name: &str) -> &'m [MetadataValue] {
+        match self.node(name) {
+            Some(id) => tuple_operands(self.module, id),
+            None => &[],
+        }
+    }
+
+    /// The nodes of a tuple field, skipping `null`.
+    pub fn nodes(&self, name: &str) -> Vec<MetadataId> {
+        self.operands(name)
+            .iter()
+            .filter_map(|value| match value {
+                MetadataValue::Node(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The words of a keyword value (Python's `MDKeyword.words`).
+pub fn words(value: &MetadataValue) -> Vec<String> {
+    match value {
+        MetadataValue::Symbols(symbols) => symbols
+            .iter()
+            .map(|symbol| match symbol {
+                DebugSymbol::Integer(number) => number.to_string(),
+                symbol => symbol.as_str().unwrap_or_default().to_string(),
+            })
+            .collect(),
+        MetadataValue::Boolean(value) => vec![value.to_string()],
+        _ => Vec::new(),
+    }
+}
+
+fn big(value: &num_bigint::BigInt) -> i128 {
+    num_traits::ToPrimitive::to_i128(value).unwrap_or(0)
+}
+
+/// The integer of a typed value operand that is an integer constant.
+pub fn constant_integer(module: &Module, operand: crate::llvm_ir::OperandId) -> Option<i128> {
+    let value = module.operand(operand).ok()?.value?;
+    match &module.value(value).ok()?.constant {
+        Some(Constant::Integer(value)) => Some(big(value.as_bigint())),
+        Some(Constant::Bool(value)) => Some(i128::from(*value)),
+        _ => None,
+    }
+}
+
+/// The operands of a tuple node, none for a node of another kind.
+pub fn tuple_operands(module: &Module, id: MetadataId) -> &[MetadataValue] {
+    match module.metadata_node(id).ok().and_then(|n| n.data.as_ref()) {
+        Some(MetadataNodeData::Tuple { operands }) => operands,
+        _ => &[],
+    }
+}
+
+pub fn is_kind(module: &Module, node: Option<MetadataId>, kind: DebugNodeKind) -> bool {
+    node.is_some_and(|id| DI::new(module, id).is(kind))
+}
+
+/// The compile units `!llvm.dbg.cu` lists, in order.
+pub fn debug_units(module: &Module) -> Vec<MetadataId> {
+    let mut units = Vec::new();
+    for (_, named) in module.named_metadata_entries() {
+        if named.name.as_bytes() == b"llvm.dbg.cu" {
+            units.extend(
+                named
+                    .operands
+                    .iter()
+                    .copied()
+                    .filter(|&node| is_kind(module, Some(node), DebugNodeKind::CompileUnit)),
+            );
+        }
+    }
+    units
+}
+
+/// The integer value of the `!llvm.module.flags` entry `name` (Python's
+/// `Module.module_flag`): an entry is `!{i32 behavior, !"name", value}`.
+pub fn module_flag(module: &Module, name: &[u8]) -> Option<i128> {
+    for (_, named) in module.named_metadata_entries() {
+        if named.name.as_bytes() != b"llvm.module.flags" {
+            continue;
+        }
+        for &node in &named.operands {
+            let [
+                _,
+                MetadataValue::String(key),
+                MetadataValue::TypedValue { operand, .. },
+            ] = tuple_operands(module, node)
+            else {
+                continue;
+            };
+            if key.as_slice() == name
+                && let Some(value) = constant_integer(module, *operand)
+            {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+/// The version the `"Dwarf Version"` flag asks for, 4 without one, as llc.
+pub fn dwarf_version(module: &Module) -> i128 {
+    module_flag(module, b"Dwarf Version").unwrap_or(4)
+}
+
+pub fn attachment(metadata: &[MetadataAttachment], kind: &str) -> Option<MetadataId> {
+    metadata
+        .iter()
+        .find(|a| a.kind.as_bytes() == kind.as_bytes())
+        .map(|a| a.node)
+}
+
+/// The `DISubprogram` attached to a function as `!dbg`, if any.
+pub fn subprogram_of(module: &Module, function: crate::llvm_ir::FunctionId) -> Option<MetadataId> {
+    let node = attachment(module.function(function).ok()?.metadata(), "dbg")?;
+    is_kind(module, Some(node), DebugNodeKind::Subprogram).then_some(node)
+}

@@ -1,0 +1,501 @@
+//! `ModuleDebug`: the debug information of one module while it is emitted (Python
+//! `debuginfo/module.py`).
+//!
+//! The module writer makes one for a module with compile units, lets each function's
+//! emission write its line-table row, records the emitted functions, and asks for the debug
+//! sections at the end:
+//!
+//! ```text
+//! debug = ModuleDebug::create(module)?        // None without debug info
+//! debug.begin_function(out, module, subprogram)   // .file, .loc at the entry
+//! debug.add_function(DebugFunction { .. })
+//! debug.finish(out, module, target)            // .debug_* sections
+//! ```
+//!
+//! It owns the file table: the assembler builds `.debug_line` from the `.file` directives
+//! written here, and `DW_AT_decl_file` indexes it.
+use super::builder::{DebugFunction, UnitBuilder, expression_operations, is_constant};
+use super::die::Value;
+use super::dwarf::{AT, FORM, LNCT};
+use super::emit::{EncodedUnit, asm_string, ranges_label, write_units};
+use super::metadata::{DI, debug_units, dwarf_version, is_kind};
+use super::target::DebugTarget;
+use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, Module};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt::Write;
+
+/// A file of the table: (index, directory, name, checksum).
+type FileEntry = (u32, Vec<u8>, Vec<u8>, Option<String>);
+
+/// The file table: `.file` directives and the indices `DW_AT_decl_file` names.
+pub struct FileTable {
+    version: i128,
+    md5: bool,
+    unit_file: Option<MetadataId>,
+    /// By the file's path: two DIFiles may name one file, an absolute name with and without a
+    /// directory, which LLVM's assembler takes as one.
+    files: HashMap<Vec<u8>, u32>,
+    pending: Vec<String>,
+    /// Every file of the table: (index, directory, name, checksum).
+    entries: Vec<FileEntry>,
+}
+
+impl FileTable {
+    /// The line table's index of `file`, written as a `.file` directive before the next row
+    /// or the debug sections.
+    pub fn file_index(&mut self, module: &Module, file: Option<MetadataId>) -> Option<u32> {
+        let file = file.filter(|&f| is_kind(module, Some(f), K::File))?;
+        if self.files.is_empty() && self.version >= 5 {
+            self.add_file(module, self.unit_file, 0);
+        }
+        let view = DI::new(module, file);
+        let key = path(view.string("directory"), view.string("filename"));
+        if let Some(&index) = self.files.get(&key) {
+            return Some(index);
+        }
+        let index = self.files.len() as u32 + u32::from(self.version < 5);
+        self.add_file(module, Some(file), index);
+        Some(index)
+    }
+
+    fn add_file(&mut self, module: &Module, file: Option<MetadataId>, index: u32) {
+        let view = file.map(|f| DI::new(module, f));
+        let directory = view.map_or(&b""[..], |v| v.string("directory"));
+        let filename = view.map_or(&b""[..], |v| v.string("filename"));
+        self.files.insert(path(directory, filename), index);
+        let checksum = md5(module, file);
+        self.entries.push((
+            index,
+            directory.to_vec(),
+            filename.to_vec(),
+            if self.md5 { checksum.clone() } else { None },
+        ));
+        let mut directive;
+        if self.version >= 5 {
+            directive = format!(
+                ".file\t{index} {} {}",
+                asm_string(directory),
+                asm_string(filename)
+            );
+            if let Some(checksum) = checksum.filter(|_| self.md5) {
+                write!(directive, " md5 0x{checksum}").unwrap();
+            }
+        } else {
+            // GNU as takes a directory and checksums only in DWARF 5 mode, which `.file 0`
+            // turns on.
+            directive = format!(".file\t{index} {}", asm_string(&path(directory, filename)));
+        }
+        self.pending.push(directive);
+    }
+
+    fn flush(&mut self, out: &mut String) {
+        for directive in self.pending.drain(..) {
+            writeln!(out, "\t{directive}").unwrap();
+        }
+    }
+}
+
+/// Debug information the writer does not support, such as DWARF 3.
+#[derive(Debug)]
+pub struct UnsupportedDebugInfoError(pub String);
+
+pub struct ModuleDebug {
+    pub version: i128,
+    units: Vec<MetadataId>,
+    files: RefCell<FileTable>,
+    functions: Vec<DebugFunction>,
+    rows: usize,
+    has_line_table: bool,
+}
+
+impl ModuleDebug {
+    /// The debug information of a module with compile units to emit, None without.
+    pub fn create(module: &Module) -> Result<Option<Self>, UnsupportedDebugInfoError> {
+        let units: Vec<MetadataId> = debug_units(module)
+            .into_iter()
+            .filter(|&unit| {
+                DI::new(module, unit)
+                    .keyword("emissionKind")
+                    .is_some_and(|kind| kind != "NoDebug")
+            })
+            .collect();
+        if units.is_empty() {
+            return Ok(None);
+        }
+        let version = dwarf_version(module);
+        if version != 4 && version != 5 {
+            return Err(UnsupportedDebugInfoError(format!(
+                "DWARF version {version} is not supported, only 4 and 5"
+            )));
+        }
+        let unit_file = DI::new(module, units[0]).node("file");
+        // The line table has checksums for all files or none; the unit's file decides, as
+        // llc's does.
+        let md5 = md5(module, unit_file).is_some();
+        Ok(Some(Self {
+            version,
+            files: RefCell::new(FileTable {
+                version,
+                md5,
+                unit_file,
+                files: HashMap::new(),
+                pending: Vec::new(),
+                entries: Vec::new(),
+            }),
+            units,
+            functions: Vec::new(),
+            rows: 0,
+            has_line_table: false,
+        }))
+    }
+
+    // ------------------------------------------------------------ functions
+
+    /// The line-table row of a function's entry: its subprogram's file and scope line, as
+    /// llc writes before the first instruction.
+    pub fn begin_function(&mut self, out: &mut String, module: &Module, subprogram: MetadataId) {
+        let view = DI::new(module, subprogram);
+        if let Some(unit) = view.node("unit")
+            && !self.units.contains(&unit)
+        {
+            return;
+        }
+        let mut files = self.files.borrow_mut();
+        let Some(index) = files.file_index(module, view.node("file")) else {
+            return;
+        };
+        files.flush(out);
+        writeln!(out, "\t.loc\t{index} {} 0", view.integer("scopeLine")).unwrap();
+        self.rows += 1;
+    }
+
+    pub fn add_function(&mut self, function: DebugFunction) {
+        self.functions.push(function);
+    }
+
+    // ------------------------------------------------------------ module
+
+    /// Write the remaining `.file` directives and the debug sections.
+    pub fn finish(&mut self, out: &mut String, module: &Module, target: &dyn DebugTarget) {
+        let units: Vec<MetadataId> = self
+            .units
+            .iter()
+            .copied()
+            .filter(|&u| {
+                DI::new(module, u).keyword("emissionKind").as_deref() != Some("DebugDirectivesOnly")
+            })
+            .collect();
+        let locations = global_locations(module);
+        let mut builders: Vec<(UnitBuilder<'_, '_>, Vec<DebugFunction>)> = Vec::new();
+        for &unit in &units {
+            let view = DI::new(module, unit);
+            let functions: Vec<DebugFunction> = self
+                .functions
+                .iter()
+                .filter(|function| {
+                    let own = DI::new(module, function.subprogram).node("unit");
+                    own == Some(unit) || (units.len() == 1 && own.is_none())
+                })
+                .cloned()
+                .collect();
+            // As llc, a unit with neither code nor entities of its own is left out.
+            if functions.is_empty()
+                && !["enums", "retainedTypes", "globals", "imports", "macros"]
+                    .iter()
+                    .any(|name| !view.operands(name).is_empty())
+            {
+                continue;
+            }
+            let mut builder = UnitBuilder::new(module, unit, self.version, &self.files, target);
+            for node in view.nodes("enums") {
+                builder.type_die(Some(node));
+            }
+            for node in view.nodes("retainedTypes") {
+                if is_kind(module, Some(node), K::Subprogram) {
+                    builder.subprogram_die(node);
+                } else {
+                    builder.type_die(Some(node));
+                }
+            }
+            for function in &functions {
+                builder.add_function(function);
+            }
+            if !builder.minimal {
+                let mut done: Vec<MetadataId> = Vec::new();
+                for expression in view.nodes("globals") {
+                    let Some(variable) = DI::new(module, expression).node("var") else {
+                        continue;
+                    };
+                    if done.contains(&variable) {
+                        continue;
+                    }
+                    done.push(variable);
+                    let mut found = locations.get(&variable).cloned().unwrap_or_default();
+                    let own = DI::new(module, expression).node("expr");
+                    if found.is_empty() || is_constant_expression(module, own) {
+                        found.push((None, own));
+                    }
+                    builder.add_global(variable, &found);
+                }
+            }
+            builders.push((builder, functions));
+        }
+        let line_label = target.private_label("line_table_start0");
+        let explicit = self.rows == 0 && !self.files.borrow().entries.is_empty();
+        if !explicit {
+            self.files.borrow_mut().flush(out);
+        }
+        writeln!(out, "{}\n{line_label}:", target.section("debug_line")).unwrap();
+        if explicit {
+            // Without a `.loc` neither assembler writes GNU as's table, so the file table is
+            // written here, with no rows.
+            self.files.borrow_mut().pending.clear();
+            self.write_line_table(out, target);
+        }
+        self.has_line_table = self.rows != 0 || explicit;
+        if builders.is_empty() {
+            return;
+        }
+        let mut encoded = Vec::new();
+        for (index, (mut builder, functions)) in builders.into_iter().enumerate() {
+            let ranges = self.unit_attributes(&mut builder, &functions, index, &line_label, target);
+            encoded.push(EncodedUnit {
+                dies: builder.tree,
+                root: builder.die,
+                ranges,
+            });
+        }
+        write_units(out, &mut encoded, self.version, target);
+    }
+
+    /// A line table of the file table only, for a module without code: version 5
+    /// (directories and files with path forms, and checksums) or 4.
+    fn write_line_table(&self, out: &mut String, target: &dyn DebugTarget) {
+        let begin = target.private_label("line_table_begin0");
+        let header = target.private_label("line_table_header0");
+        let prologue = target.private_label("line_table_prologue0");
+        let end = target.private_label("line_table_end0");
+        let mut lines = vec![format!("\t.long\t{end}-{begin}\n"), format!("{begin}:\n")];
+        lines.push(format!("\t.short\t{}\n", self.version));
+        if self.version >= 5 {
+            lines.push(format!("\t.byte\t{}\n\t.byte\t0\n", target.address_size()));
+        }
+        lines.push(format!("\t.long\t{prologue}-{header}\n{header}:\n"));
+        // Instruction length, ops per instruction (4 and up), default is_stmt, line base,
+        // line range, opcode base and its lengths.
+        lines.push("\t.byte\t1\n\t.byte\t1\n\t.byte\t1\n\t.byte\t-5\n\t.byte\t14\n".into());
+        lines.push("\t.byte\t13\n".into());
+        for length in [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1] {
+            lines.push(format!("\t.byte\t{length}\n"));
+        }
+        let mut entries = self.files.borrow().entries.clone();
+        entries.sort();
+        if self.version >= 5 {
+            let mut directories: Vec<Vec<u8>> = Vec::new();
+            for (_, directory, _, _) in &entries {
+                if !directories.contains(directory) {
+                    directories.push(directory.clone());
+                }
+            }
+            // One format: DW_LNCT_path as DW_FORM_string.
+            lines.push(format!("\t.byte\t1\n\t.uleb128\t{}\n", LNCT.get("path")));
+            lines.push(format!("\t.uleb128\t{}\n", FORM.get("string")));
+            lines.push(format!("\t.uleb128\t{}\n", directories.len()));
+            for directory in &directories {
+                lines.push(format!("\t.asciz\t{}\n", asm_string(directory)));
+            }
+            let checksums = entries
+                .iter()
+                .all(|(.., checksum)| checksum.as_deref().is_some_and(|c| !c.is_empty()));
+            let mut formats = vec![
+                (LNCT.get("path"), FORM.get("string")),
+                (LNCT.get("directory_index"), FORM.get("udata")),
+            ];
+            if checksums {
+                formats.push((LNCT.get("MD5"), FORM.get("data16")));
+            }
+            lines.push(format!("\t.byte\t{}\n", formats.len()));
+            for (content, form) in formats {
+                lines.push(format!("\t.uleb128\t{content}\n\t.uleb128\t{form}\n"));
+            }
+            lines.push(format!("\t.uleb128\t{}\n", entries.len()));
+            for (_, directory, name, checksum) in &entries {
+                lines.push(format!("\t.asciz\t{}\n", asm_string(name)));
+                let position = directories.iter().position(|d| d == directory).unwrap();
+                lines.push(format!("\t.uleb128\t{position}\n"));
+                if checksums {
+                    let digest = hex_bytes(checksum.as_deref().unwrap());
+                    let digest: Vec<String> = digest.iter().map(u8::to_string).collect();
+                    lines.push(format!("\t.byte\t{}\n", digest.join(", ")));
+                }
+            }
+        } else {
+            lines.push("\t.byte\t0\n".into());
+            for (_, directory, name, _) in &entries {
+                lines.push(format!(
+                    "\t.asciz\t{}\n",
+                    asm_string(&path(directory, name))
+                ));
+                lines.push("\t.uleb128\t0\n\t.uleb128\t0\n\t.uleb128\t0\n".into());
+            }
+            lines.push("\t.byte\t0\n".into());
+        }
+        lines.push(format!("{prologue}:\n{end}:\n"));
+        out.extend(lines);
+    }
+
+    fn unit_attributes(
+        &self,
+        builder: &mut UnitBuilder<'_, '_>,
+        functions: &[DebugFunction],
+        index: usize,
+        line_label: &str,
+        target: &dyn DebugTarget,
+    ) -> Option<Vec<(String, String)>> {
+        let die = builder.die;
+        let module = builder.module;
+        let view = DI::new(module, builder.unit);
+        let file = view.node("file").map(|f| DI::new(module, f));
+        let tree = &mut builder.tree;
+        tree.add(
+            die,
+            AT.get("producer"),
+            Value::String(view.string("producer").to_vec()),
+        );
+        if builder.language != 0 {
+            tree.add(
+                die,
+                AT.get("language"),
+                Value::constant_form(i128::from(builder.language), "data2"),
+            );
+        }
+        if let Some(file) = file
+            && !file.string("filename").is_empty()
+        {
+            tree.add(
+                die,
+                AT.get("name"),
+                Value::String(file.string("filename").to_vec()),
+            );
+        }
+        if self.has_line_table {
+            tree.add(
+                die,
+                AT.get("stmt_list"),
+                Value::SectionOffset(line_label.to_string()),
+            );
+        }
+        if let Some(file) = file
+            && !file.string("directory").is_empty()
+        {
+            tree.add(
+                die,
+                AT.get("comp_dir"),
+                Value::String(file.string("directory").to_vec()),
+            );
+        }
+        if functions.is_empty() {
+            return None;
+        }
+        let positions: Vec<usize> = functions.iter().map(|f| f.number).collect();
+        let contiguous = positions
+            .iter()
+            .enumerate()
+            .all(|(offset, &position)| position == positions[0] + offset);
+        let first_section = &functions[0].section;
+        if contiguous && functions.iter().all(|f| &f.section == first_section) {
+            tree.add(
+                die,
+                AT.get("low_pc"),
+                Value::Address(functions[0].begin.clone()),
+            );
+            tree.add(
+                die,
+                AT.get("high_pc"),
+                Value::Length {
+                    end: functions.last().unwrap().end.clone(),
+                    begin: functions[0].begin.clone(),
+                },
+            );
+            return None;
+        }
+        tree.add(die, AT.get("low_pc"), Value::Address("0".into()));
+        tree.add(
+            die,
+            AT.get("ranges"),
+            Value::SectionOffset(ranges_label(target, index)),
+        );
+        // A function that follows the last one in its section extends its range, as llc's
+        // addRange() does.
+        let mut ranges: Vec<(String, String)> = Vec::new();
+        let mut previous: Option<(usize, &str)> = None;
+        for (&position, function) in positions.iter().zip(functions) {
+            if previous == Some((position.wrapping_sub(1), function.section.as_str())) {
+                ranges.last_mut().unwrap().1 = function.end.clone();
+            } else {
+                ranges.push((function.begin.clone(), function.end.clone()));
+            }
+            previous = Some((position, function.section.as_str()));
+        }
+        Some(ranges)
+    }
+}
+
+fn path(directory: &[u8], filename: &[u8]) -> Vec<u8> {
+    if directory.is_empty() || filename.starts_with(b"/") {
+        return filename.to_vec();
+    }
+    let mut directory = directory;
+    while let Some(rest) = directory.strip_suffix(b"/") {
+        directory = rest;
+    }
+    [directory, b"/", filename].concat()
+}
+
+fn md5(module: &Module, file: Option<MetadataId>) -> Option<String> {
+    let view = DI::new(module, file?);
+    if view.keyword("checksumkind").as_deref() != Some("CSK_MD5") {
+        return None;
+    }
+    let checksum: String = view
+        .string("checksum")
+        .iter()
+        .map(|&b| if b.is_ascii() { b as char } else { '\u{FFFD}' })
+        .collect();
+    (!checksum.is_empty()).then_some(checksum)
+}
+
+fn hex_bytes(text: &str) -> Vec<u8> {
+    (0..text.len() / 2)
+        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).expect("a hex checksum"))
+        .collect()
+}
+
+fn is_constant_expression(module: &Module, expression: Option<MetadataId>) -> bool {
+    expression_operations(module, expression).is_some_and(|operations| is_constant(&operations))
+}
+
+type Locations = HashMap<MetadataId, Vec<(Option<GlobalId>, Option<MetadataId>)>>;
+
+/// For each `DIGlobalVariable`, the globals that carry it as `!dbg` with their expressions.
+fn global_locations(module: &Module) -> Locations {
+    let mut result: Locations = HashMap::new();
+    for (id, global) in module.globals() {
+        for attachment in global.metadata() {
+            if attachment.kind.as_bytes() != b"dbg"
+                || !is_kind(module, Some(attachment.node), K::GlobalVariableExpression)
+            {
+                continue;
+            }
+            let view = DI::new(module, attachment.node);
+            if let Some(variable) = view.node("var") {
+                result
+                    .entry(variable)
+                    .or_default()
+                    .push((Some(id), view.node("expr")));
+            }
+        }
+    }
+    result
+}

@@ -44,6 +44,8 @@ debug_tags! { DebugField {
     ApiNotes => "apinotes",
     Arg => "arg",
     Associated => "associated",
+    AtomGroup => "atomGroup",
+    AtomRank => "atomRank",
     Attributes => "attributes",
     BaseType => "baseType",
     Cc => "cc",
@@ -85,6 +87,7 @@ debug_tags! { DebugField {
     IsLocal => "isLocal",
     IsOptimized => "isOptimized",
     IsUnsigned => "isUnsigned",
+    KeyInstructions => "keyInstructions",
     Language => "language",
     Line => "line",
     LinkageName => "linkageName",
@@ -650,6 +653,8 @@ impl DebugNodeKind {
                 DebugFieldSchema { field: DebugField::Scope, required: true, value_type: DebugFieldType::Metadata { allow_null: false }, default: None },
                 DebugFieldSchema { field: DebugField::InlinedAt, required: false, value_type: DebugFieldType::Metadata { allow_null: true }, default: Some(DebugFieldDefault::Null) },
                 DebugFieldSchema { field: DebugField::IsImplicitCode, required: false, value_type: DebugFieldType::Boolean, default: Some(DebugFieldDefault::Boolean(false)) },
+                DebugFieldSchema { field: DebugField::AtomGroup, required: false, value_type: DebugFieldType::Unsigned(u64::MAX), default: Some(DebugFieldDefault::Integer(0)) },
+                DebugFieldSchema { field: DebugField::AtomRank, required: false, value_type: DebugFieldType::Unsigned(u8::MAX as u64), default: Some(DebugFieldDefault::Integer(0)) },
             ],
             Self::AssignId => &[
             ],
@@ -789,6 +794,7 @@ impl DebugNodeKind {
                 DebugFieldSchema { field: DebugField::ThrownTypes, required: false, value_type: DebugFieldType::Metadata { allow_null: true }, default: Some(DebugFieldDefault::Null) },
                 DebugFieldSchema { field: DebugField::Annotations, required: false, value_type: DebugFieldType::Metadata { allow_null: true }, default: Some(DebugFieldDefault::Null) },
                 DebugFieldSchema { field: DebugField::TargetFuncName, required: false, value_type: DebugFieldType::String { allow_empty: true }, default: Some(DebugFieldDefault::EmptyString) },
+                DebugFieldSchema { field: DebugField::KeyInstructions, required: false, value_type: DebugFieldType::Boolean, default: Some(DebugFieldDefault::Boolean(false)) },
             ],
             Self::LexicalBlock => &[
                 DebugFieldSchema { field: DebugField::Scope, required: true, value_type: DebugFieldType::Metadata { allow_null: false }, default: None },

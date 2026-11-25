@@ -39,6 +39,10 @@ pub struct AsmWriter {
     pub llvm_input: bool,
     /// The functions emitted so far.
     pub compiled: std::collections::HashSet<String>,
+    /// The module's debug information, whose sections follow its globals (ELF only).
+    pub debug: Option<crate::debuginfo::module::ModuleDebug>,
+    /// Why the module's debug information cannot be written, such as DWARF 3.
+    pub debug_error: Option<String>,
 }
 
 impl AsmWriter {
@@ -56,9 +60,15 @@ impl AsmWriter {
             .ok();
         }
         if let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) {
-            let format = crate::x86::policy::module_object_format(&module.target.triple);
-            if let Ok(format) = format::assembly_format(format) {
+            let object_format = crate::x86::policy::module_object_format(&module.target.triple);
+            if let Ok(format) = format::assembly_format(object_format) {
                 writer.global_names = data::GlobalNames::new(ir, format);
+            }
+            if object_format == crate::x86::policy::ObjectFormat::Elf {
+                match crate::debuginfo::module::ModuleDebug::create(ir) {
+                    Ok(debug) => writer.debug = debug,
+                    Err(error) => writer.debug_error = Some(error.0),
+                }
             }
         }
         writer
@@ -84,6 +94,34 @@ fn is_frame_line(line: &str) -> bool {
         return digits > 0 && matches!(&rest[digits..], ":" | ":\n");
     }
     false
+}
+
+/// The view `--asm=body` gives of the output `text` and its `marks` (Python `asm_body`): each
+/// function's part without the lines that frame it. What comes before the first mark and the
+/// module's part stay whole.
+pub fn asm_body_view(
+    text: &str,
+    marks: &[(Option<String>, usize)],
+) -> (String, Vec<(Option<String>, usize)>) {
+    let Some(&(_, first)) = marks.first() else {
+        return (text.to_string(), marks.to_vec());
+    };
+    let mut out = text[..first].to_string();
+    let mut viewed = Vec::new();
+    for (index, (name, start)) in marks.iter().enumerate() {
+        let end = marks.get(index + 1).map_or(text.len(), |m| m.1);
+        viewed.push((name.clone(), out.len()));
+        let part = &text[*start..end];
+        if name.is_some() {
+            out.extend(
+                part.split_inclusive('\n')
+                    .filter(|line| !is_frame_line(line)),
+            );
+        } else {
+            out.push_str(part);
+        }
+    }
+    (out, viewed)
 }
 
 /// The assembly of function `index` of `module`, once its passes have run (Python `_emit_function`).
@@ -127,6 +165,8 @@ pub fn emit_function(
             symbols: &writer.global_names.symbols,
             exceptions: &mut writer.exceptions,
             function_number: writer.function_number,
+            debug: writer.debug.as_mut(),
+            data: module.data.as_ref().or(writer.data_ir.as_ref()),
         },
     )?;
     text.push_str(&pool_text);
@@ -197,5 +237,12 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         &layout,
         &declarations,
         true,
-    )
+    )?;
+    if let Some(debug) = &mut writer.debug {
+        let target = crate::x86::debug_info::X86DebugTarget {
+            symbols: &writer.global_names.symbols.names,
+        };
+        debug.finish(&mut writer.out, ir, &target);
+    }
+    Ok(())
 }

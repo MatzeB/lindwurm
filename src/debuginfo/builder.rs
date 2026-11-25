@@ -1,0 +1,1065 @@
+//! LLVM debug metadata to the DIE tree of one compile unit (Python `debuginfo/builder.py`).
+//!
+//! `UnitBuilder` follows llc's `DwarfUnit` and `DwarfCompileUnit` for what milestone 1 writes:
+//! a DIE per type node, made where it is first needed under its scope's DIE and kept,
+//! namespace and class scopes made on demand, subprograms (declarations inside their class,
+//! definitions with their code range and parameters) and global variables. A node's DIE is
+//! made once; attribute order is llc's.
+use super::die::{DieId, Dies, Part, Value};
+use super::dwarf::{ACCESS, AT, ATE, CC, LANG, OP, TAG, VIRTUALITY};
+use super::leb128::{sleb128, uleb128};
+use super::metadata::{DI, is_kind};
+use super::module::FileTable;
+use super::target::DebugTarget;
+use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, MetadataValue, Module};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// What emission says about one function with a subprogram: the subprogram, the local
+/// variables its records name, and its code's labels and section.
+#[derive(Clone, Debug)]
+pub struct DebugFunction {
+    pub subprogram: MetadataId,
+    pub variables: Vec<MetadataId>,
+    pub begin: String,
+    pub end: String,
+    pub section: String,
+    /// The function's position among all the module's emitted functions: functions next to
+    /// each other share a range.
+    pub number: usize,
+}
+
+// Languages whose prototyped functions say so (llvm::dwarf::isC()).
+const C_LANGUAGES: [&str; 7] = ["C89", "C", "C99", "C11", "C17", "C23", "ObjC"];
+const FORTRAN_LANGUAGES: [&str; 5] = [
+    "Fortran77",
+    "Fortran90",
+    "Fortran95",
+    "Fortran03",
+    "Fortran08",
+];
+const UNSIGNED_ENCODINGS: [&str; 6] = [
+    "unsigned",
+    "unsigned_char",
+    "boolean",
+    "UTF",
+    "UCS",
+    "ASCII",
+];
+const UNSIZED_POINTERS: [&str; 4] = [
+    "pointer_type",
+    "ptr_to_member_type",
+    "reference_type",
+    "rvalue_reference_type",
+];
+const ZERO_LOWER_BOUND: [&str; 16] = [
+    "C_plus_plus",
+    "C_plus_plus_03",
+    "C_plus_plus_11",
+    "C_plus_plus_14",
+    "C_plus_plus_17",
+    "C_plus_plus_20",
+    "C_plus_plus_23",
+    "ObjC_plus_plus",
+    "D",
+    "Rust",
+    "Swift",
+    "Go",
+    "Python",
+    "Java",
+    "OpenCL",
+    "Zig",
+];
+
+fn in_table(table: &super::dwarf::Constants, names: &[&str], number: u32) -> bool {
+    names.iter().any(|name| table.get(name) == number)
+}
+
+/// The tag of a node, or the default of a kind whose `tag:` field may be left out.
+fn tag_of(module: &Module, node: MetadataId) -> Option<u32> {
+    let view = DI::new(module, node);
+    match view.keyword("tag") {
+        None => match view.kind {
+            Some(K::BasicType) => Some(TAG.get("base_type")),
+            Some(K::StringType) => Some(TAG.get("string_type")),
+            Some(K::SubroutineType) => Some(TAG.get("subroutine_type")),
+            _ => None,
+        },
+        Some(word) => TAG.number(&word),
+    }
+}
+
+fn node_value(value: &MetadataValue) -> Option<MetadataId> {
+    match value {
+        MetadataValue::Node(id) => Some(*id),
+        _ => None,
+    }
+}
+
+pub struct UnitBuilder<'m, 't> {
+    pub module: &'m Module,
+    pub unit: MetadataId,
+    pub version: i128,
+    files: &'t RefCell<FileTable>,
+    target: &'t dyn DebugTarget,
+    pub language: u32,
+    pub minimal: bool,
+    nodes: HashMap<MetadataId, DieId>,
+    index_type: Option<DieId>,
+    pub tree: Dies,
+    /// The DW_TAG_compile_unit.
+    pub die: DieId,
+    pub ranges: Vec<(String, String, String)>,
+}
+
+impl<'m, 't> UnitBuilder<'m, 't> {
+    pub fn new(
+        module: &'m Module,
+        unit: MetadataId,
+        version: i128,
+        files: &'t RefCell<FileTable>,
+        target: &'t dyn DebugTarget,
+    ) -> Self {
+        let view = DI::new(module, unit);
+        let language = view
+            .keyword("language")
+            .map_or(0, |word| LANG.number(&word).expect("a known language"));
+        let minimal = view.keyword("emissionKind").as_deref() == Some("LineTablesOnly");
+        let mut tree = Dies::default();
+        let die = tree.new_die(TAG.get("compile_unit"), None);
+        Self {
+            module,
+            unit,
+            version,
+            files,
+            target,
+            language,
+            minimal,
+            nodes: HashMap::new(),
+            index_type: None,
+            tree,
+            die,
+            ranges: Vec::new(),
+        }
+    }
+
+    fn di(&self, node: MetadataId) -> DI<'m> {
+        DI::new(self.module, node)
+    }
+
+    fn file_index(&self, file: Option<MetadataId>) -> Option<u32> {
+        self.files.borrow_mut().file_index(self.module, file)
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    fn string(&mut self, die: DieId, attribute: &str, value: &[u8]) {
+        if !value.is_empty() {
+            self.tree
+                .add(die, AT.get(attribute), Value::String(value.to_vec()));
+        }
+    }
+
+    fn add(&mut self, die: DieId, attribute: &str, value: Value) {
+        self.tree.add(die, AT.get(attribute), value);
+    }
+
+    /// `DW_AT_decl_file` and `DW_AT_decl_line`, for a nonzero line.
+    fn source_line(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        let line = view.integer("line");
+        if line == 0 {
+            return;
+        }
+        if let Some(index) = self.file_index(view.node("file")) {
+            self.add(die, "decl_file", Value::constant(i128::from(index)));
+        }
+        self.add(die, "decl_line", Value::constant(line));
+    }
+
+    fn access(&mut self, die: DieId, node: MetadataId) {
+        let flags = self.di(node).words("flags");
+        let has = |word: &str| flags.iter().any(|f| f == word);
+        let access = if has("DIFlagPublic") {
+            "public"
+        } else if has("DIFlagProtected") {
+            "protected"
+        } else if has("DIFlagPrivate") {
+            "private"
+        } else {
+            return;
+        };
+        self.add(
+            die,
+            "accessibility",
+            Value::constant_form(i128::from(ACCESS.get(access)), "data1"),
+        );
+    }
+
+    fn type_attribute(&mut self, die: DieId, node: Option<MetadataId>, attribute: &str) {
+        if let Some(type_die) = self.type_die(node) {
+            self.add(die, attribute, Value::Reference(type_die));
+        }
+    }
+
+    fn is_c(&self) -> bool {
+        in_table(&LANG, &C_LANGUAGES, self.language)
+    }
+
+    /// llc's isUnsignedDIType().
+    fn unsigned(&self, mut node: Option<MetadataId>) -> bool {
+        for _ in 0..64 {
+            let Some(id) = node else {
+                return false;
+            };
+            let view = self.di(id);
+            match view.kind {
+                Some(K::CompositeType) => {
+                    return tag_of(self.module, id) != Some(TAG.get("enumeration_type"));
+                }
+                Some(K::DerivedType) => {
+                    if tag_of(self.module, id)
+                        .is_some_and(|tag| in_table(&TAG, &UNSIZED_POINTERS, tag))
+                    {
+                        return true;
+                    }
+                    node = view.node("baseType");
+                }
+                Some(K::BasicType) => {
+                    if let Some(encoding) = view.keyword("encoding")
+                        && ATE
+                            .number(&encoding)
+                            .is_some_and(|number| in_table(&ATE, &UNSIGNED_ENCODINGS, number))
+                    {
+                        return true;
+                    }
+                    return tag_of(self.module, id) == Some(TAG.get("unspecified_type"))
+                        && view.string("name") == b"decltype(nullptr)";
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    // ------------------------------------------------------------ scopes
+
+    /// The DIE that the entities of `scope` go under.
+    pub fn context_die(&mut self, scope: Option<MetadataId>) -> DieId {
+        let Some(scope) = scope else {
+            return self.die;
+        };
+        let view = self.di(scope);
+        match view.kind {
+            None | Some(K::File | K::CompileUnit) => self.die,
+            Some(K::Namespace) => self.namespace_die(scope),
+            Some(K::Subprogram) => self.subprogram_die(scope),
+            // Lexical blocks come with milestone 4; their entities go to the enclosing scope
+            // until then.
+            Some(K::LexicalBlock | K::LexicalBlockFile) => self.context_die(view.node("scope")),
+            Some(K::BasicType | K::DerivedType | K::CompositeType | K::SubroutineType) => {
+                self.type_die(Some(scope)).unwrap_or(self.die)
+            }
+            _ => self.die,
+        }
+    }
+
+    fn namespace_die(&mut self, node: MetadataId) -> DieId {
+        let view = self.di(node);
+        let context = self.context_die(view.node("scope"));
+        if let Some(&die) = self.nodes.get(&node) {
+            return die;
+        }
+        let die = self.tree.child(context, TAG.get("namespace"));
+        self.nodes.insert(node, die);
+        self.string(die, "name", view.string("name"));
+        if view.boolean("exportSymbols") {
+            self.add(die, "export_symbols", Value::Flag);
+        }
+        die
+    }
+
+    // ------------------------------------------------------------ types
+
+    pub fn type_die(&mut self, node: Option<MetadataId>) -> Option<DieId> {
+        let node = node?;
+        let view = self.di(node);
+        view.kind?;
+        let mut tag = tag_of(self.module, node);
+        if view.is(K::SubroutineType) {
+            tag = Some(TAG.get("subroutine_type"));
+        }
+        let tag = tag?;
+        if tag == TAG.get("atomic_type") && self.version < 5 {
+            return self.type_die(view.node("baseType"));
+        }
+        let context = self.context_die(view.node("scope"));
+        if let Some(&die) = self.nodes.get(&node) {
+            return Some(die);
+        }
+        let die = self.tree.child(context, tag);
+        self.nodes.insert(node, die);
+        match view.kind {
+            Some(K::BasicType) => self.basic_type(die, node),
+            Some(K::SubroutineType) => self.subroutine_type(die, node),
+            Some(K::CompositeType) => self.composite_type(die, node),
+            Some(K::DerivedType) => self.derived_type(die, node),
+            _ => {}
+        }
+        Some(die)
+    }
+
+    fn basic_type(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        self.string(die, "name", view.string("name"));
+        if self.tree.dies[die].tag != TAG.get("unspecified_type") {
+            if let Some(encoding) = view.keyword("encoding") {
+                let number = ATE.number(&encoding).expect("a known encoding");
+                self.add(
+                    die,
+                    "encoding",
+                    Value::constant_form(i128::from(number), "data1"),
+                );
+            }
+            let size = view.integer("size") >> 3;
+            if size != 0 {
+                self.add(die, "byte_size", Value::constant(size));
+            }
+        }
+        if view.has_word("flags", "DIFlagBigEndian") {
+            self.add(die, "endianity", Value::constant_form(1, "data1"));
+        } else if view.has_word("flags", "DIFlagLittleEndian") {
+            self.add(die, "endianity", Value::constant_form(2, "data1"));
+        }
+    }
+
+    fn derived_type(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        self.type_attribute(die, view.node("baseType"), "type");
+        self.string(die, "name", view.string("name"));
+        let tag = self.tree.dies[die].tag;
+        let align = view.integer("align") >> 3;
+        if tag == TAG.get("typedef") && self.version >= 5 && align != 0 {
+            self.add(die, "alignment", Value::constant_form(align, "udata"));
+        }
+        let size = view.integer("size") >> 3;
+        if size != 0 && !in_table(&TAG, &UNSIZED_POINTERS, tag) {
+            self.add(die, "byte_size", Value::constant(size));
+        }
+        if tag == TAG.get("ptr_to_member_type") {
+            self.type_attribute(die, view.node("extraData"), "containing_type");
+        }
+        if !view.has_word("flags", "DIFlagFwdDecl") {
+            self.source_line(die, node);
+        }
+    }
+
+    fn subroutine_type(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        let types = view.operands("types");
+        if let Some(first) = types.first().and_then(node_value) {
+            self.type_attribute(die, Some(first), "type");
+        }
+        let prototyped = !(types.len() == 2 && types[1] == MetadataValue::Null);
+        self.arguments(die, types);
+        if prototyped && self.is_c() {
+            self.add(die, "prototyped", Value::Flag);
+        }
+        if let Some(cc) = view.keyword("cc")
+            && cc != "DW_CC_normal"
+        {
+            let number = CC.number(&cc).expect("a known calling convention");
+            self.add(
+                die,
+                "calling_convention",
+                Value::constant_form(i128::from(number), "data1"),
+            );
+        }
+        if view.has_word("flags", "DIFlagLValueReference") {
+            self.add(die, "reference", Value::Flag);
+        }
+        if view.has_word("flags", "DIFlagRValueReference") {
+            self.add(die, "rvalue_reference", Value::Flag);
+        }
+    }
+
+    /// llc's constructSubprogramArguments(): the parameter types after the return type, `...`
+    /// for a trailing null.
+    fn arguments(&mut self, die: DieId, types: &[MetadataValue]) {
+        for argument in types.iter().skip(1) {
+            let Some(argument) = node_value(argument) else {
+                self.tree.child(die, TAG.get("unspecified_parameters"));
+                continue;
+            };
+            let parameter = self.tree.child(die, TAG.get("formal_parameter"));
+            self.type_attribute(parameter, Some(argument), "type");
+            if self.di(argument).has_word("flags", "DIFlagArtificial") {
+                self.add(parameter, "artificial", Value::Flag);
+            }
+        }
+    }
+
+    fn index_type(&mut self) -> DieId {
+        if let Some(die) = self.index_type {
+            return die;
+        }
+        let die = self.tree.child(self.die, TAG.get("base_type"));
+        self.add(die, "name", Value::String(b"__ARRAY_SIZE_TYPE__".to_vec()));
+        self.add(die, "byte_size", Value::constant(8));
+        self.add(
+            die,
+            "encoding",
+            Value::constant_form(i128::from(ATE.get("unsigned")), "data1"),
+        );
+        self.index_type = Some(die);
+        die
+    }
+
+    fn default_lower_bound(&self) -> i128 {
+        if in_table(&LANG, &FORTRAN_LANGUAGES, self.language) {
+            return 1;
+        }
+        if self.is_c() || in_table(&LANG, &ZERO_LOWER_BOUND, self.language) {
+            0
+        } else {
+            -1
+        }
+    }
+
+    fn subrange(&mut self, array: DieId, node: MetadataId) {
+        let view = self.di(node);
+        let die = self.tree.child(array, TAG.get("subrange_type"));
+        let index = self.index_type();
+        self.add(die, "type", Value::Reference(index));
+        if let Some(lower) = view.plain_integer("lowerBound") {
+            let default = self.default_lower_bound();
+            if default == -1 || lower != default {
+                self.add(die, "lower_bound", Value::constant_form(lower, "sdata"));
+            }
+        }
+        if let Some(count) = view.plain_integer("count")
+            && count != -1
+        {
+            self.add(die, "count", Value::constant(count));
+        }
+        if let Some(upper) = view.plain_integer("upperBound") {
+            self.add(die, "upper_bound", Value::constant_form(upper, "sdata"));
+        }
+        if let Some(stride) = view.plain_integer("stride") {
+            self.add(die, "byte_stride", Value::constant_form(stride, "sdata"));
+        }
+    }
+
+    fn composite_type(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        let tag = self.tree.dies[die].tag;
+        let flag = |word: &str| view.has_word("flags", word);
+        if tag == TAG.get("array_type") {
+            if flag("DIFlagVector") {
+                self.add(die, "GNU_vector", Value::Flag);
+                let size = view.integer("size") >> 3;
+                if size != 0 {
+                    self.add(die, "byte_size", Value::constant(size));
+                }
+            }
+            self.type_attribute(die, view.node("baseType"), "type");
+            for element in view.nodes("elements") {
+                if is_kind(self.module, Some(element), K::Subrange) {
+                    self.subrange(die, element);
+                }
+            }
+        } else if tag == TAG.get("enumeration_type") {
+            let base = view.node("baseType");
+            let unsigned = base.is_some() && self.unsigned(base);
+            if base.is_some() {
+                self.type_attribute(die, base, "type");
+                if flag("DIFlagEnumClass") {
+                    self.add(die, "enum_class", Value::Flag);
+                }
+            }
+            for element in view.nodes("elements") {
+                if !is_kind(self.module, Some(element), K::Enumerator) {
+                    continue;
+                }
+                let enumerator = self.tree.child(die, TAG.get("enumerator"));
+                let element_view = self.di(element);
+                self.add(
+                    enumerator,
+                    "name",
+                    Value::String(element_view.string("name").to_vec()),
+                );
+                let value = element_view.integer("value");
+                if unsigned {
+                    self.add(
+                        enumerator,
+                        "const_value",
+                        Value::constant_form(value.rem_euclid(1 << 64), "udata"),
+                    );
+                } else {
+                    self.add(
+                        enumerator,
+                        "const_value",
+                        Value::constant_form(value, "sdata"),
+                    );
+                }
+            }
+        } else if [
+            "structure_type",
+            "class_type",
+            "union_type",
+            "interface_type",
+        ]
+        .iter()
+        .any(|name| TAG.get(name) == tag)
+        {
+            for element in view.nodes("elements") {
+                self.element(die, element);
+            }
+            if let Some(holder) = view.node("vtableHolder") {
+                self.type_attribute(die, Some(holder), "containing_type");
+            }
+            if flag("DIFlagTypePassByValue") {
+                self.add(
+                    die,
+                    "calling_convention",
+                    Value::constant_form(i128::from(CC.get("pass_by_value")), "data1"),
+                );
+            } else if flag("DIFlagTypePassByReference") {
+                self.add(
+                    die,
+                    "calling_convention",
+                    Value::constant_form(i128::from(CC.get("pass_by_reference")), "data1"),
+                );
+            }
+        }
+        self.string(die, "name", view.string("name"));
+        if [
+            "enumeration_type",
+            "class_type",
+            "structure_type",
+            "union_type",
+        ]
+        .iter()
+        .any(|name| TAG.get(name) == tag)
+        {
+            let forward = flag("DIFlagFwdDecl");
+            let size = view.integer("size") >> 3;
+            if size != 0 && (!forward || tag == TAG.get("enumeration_type")) {
+                self.add(die, "byte_size", Value::constant(size));
+            } else if !forward {
+                self.add(die, "byte_size", Value::constant(0));
+            }
+            if forward {
+                self.add(die, "declaration", Value::Flag);
+            }
+            self.access(die, node);
+            if !forward {
+                self.source_line(die, node);
+            }
+            let align = view.integer("align") >> 3;
+            if align != 0 {
+                self.add(die, "alignment", Value::constant_form(align, "udata"));
+            }
+        }
+    }
+
+    fn element(&mut self, die: DieId, element: MetadataId) {
+        let view = self.di(element);
+        match view.kind {
+            Some(K::Subprogram) => {
+                self.subprogram_die(element);
+            }
+            Some(K::DerivedType) => {
+                let tag = tag_of(self.module, element);
+                if tag == Some(TAG.get("friend")) {
+                    let friend = self.tree.child(die, TAG.get("friend"));
+                    self.type_attribute(friend, view.node("baseType"), "friend");
+                } else if view.has_word("flags", "DIFlagStaticMember") {
+                    self.static_member_die(element);
+                } else {
+                    self.member(die, element);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn member(&mut self, parent: DieId, node: MetadataId) {
+        let view = self.di(node);
+        let tag = tag_of(self.module, node).expect("a member's tag");
+        let die = self.tree.child(parent, tag);
+        self.nodes.insert(node, die);
+        self.string(die, "name", view.string("name"));
+        self.type_attribute(die, view.node("baseType"), "type");
+        self.source_line(die, node);
+        let offset = view.integer("offset");
+        if view.has_word("flags", "DIFlagBitField") {
+            self.add(die, "bit_size", Value::constant(view.integer("size")));
+            self.add(die, "data_bit_offset", Value::constant(offset));
+        } else {
+            let align = view.integer("align") >> 3;
+            if align != 0 {
+                self.add(die, "alignment", Value::constant_form(align, "udata"));
+            }
+            self.add(die, "data_member_location", Value::constant(offset >> 3));
+        }
+        self.access(die, node);
+        if view.has_word("flags", "DIFlagVirtual") {
+            self.add(
+                die,
+                "virtuality",
+                Value::constant_form(i128::from(VIRTUALITY.get("virtual")), "data1"),
+            );
+        }
+        if view.has_word("flags", "DIFlagArtificial") {
+            self.add(die, "artificial", Value::Flag);
+        }
+    }
+
+    fn static_member_die(&mut self, node: MetadataId) -> DieId {
+        let view = self.di(node);
+        let context = self.context_die(view.node("scope"));
+        if let Some(&die) = self.nodes.get(&node) {
+            return die;
+        }
+        let tag = tag_of(self.module, node).expect("a static member's tag");
+        let die = self.tree.child(context, tag);
+        self.nodes.insert(node, die);
+        self.string(die, "name", view.string("name"));
+        self.type_attribute(die, view.node("baseType"), "type");
+        self.source_line(die, node);
+        self.add(die, "external", Value::Flag);
+        self.add(die, "declaration", Value::Flag);
+        self.access(die, node);
+        if view.has_word("flags", "DIFlagArtificial") {
+            self.add(die, "artificial", Value::Flag);
+        }
+        if let Some(constant) = view.plain_integer("extraData") {
+            self.add(die, "const_value", Value::constant_form(constant, "sdata"));
+        }
+        let align = view.integer("align") >> 3;
+        if align != 0 {
+            self.add(die, "alignment", Value::constant_form(align, "udata"));
+        }
+        die
+    }
+
+    // ------------------------------------------------------------ subprograms
+
+    /// The DIE of `node`: a declaration complete with its attributes, a definition only
+    /// created (its attributes come with its code).
+    pub fn subprogram_die(&mut self, node: MetadataId) -> DieId {
+        let view = self.di(node);
+        let mut context = if self.minimal {
+            self.die
+        } else {
+            self.context_die(view.node("scope"))
+        };
+        if let Some(&die) = self.nodes.get(&node) {
+            return die;
+        }
+        let declaration = view.node("declaration");
+        if let Some(declaration) = declaration
+            && !self.minimal
+        {
+            context = self.die;
+            self.subprogram_die(declaration);
+            if let Some(&die) = self.nodes.get(&node) {
+                return die;
+            }
+        }
+        let die = self.tree.child(context, TAG.get("subprogram"));
+        self.nodes.insert(node, die);
+        if !view.has_word("spFlags", "DISPFlagDefinition") {
+            self.subprogram_attributes(die, node);
+        }
+        die
+    }
+
+    /// llc's applySubprogramDefinitionAttributes(): what a definition with a declaration
+    /// adds, true when it refers to the declaration.
+    fn subprogram_definition_attributes(&mut self, die: DieId, node: MetadataId) -> bool {
+        let view = self.di(node);
+        let declaration = view.node("declaration");
+        let mut declaration_linkage: &[u8] = b"";
+        if let Some(declaration) = declaration
+            && !self.minimal
+        {
+            let declaration_view = self.di(declaration);
+            let types = self.types(node);
+            let declaration_types = self.types(declaration);
+            if let (Some(first), Some(declared)) = (types.first(), declaration_types.first())
+                && let Some(first) = node_value(first)
+                && node_value(declared) != Some(first)
+            {
+                self.type_attribute(die, Some(first), "type");
+            }
+            declaration_linkage = declaration_view.string("linkageName");
+            if self.file_index(declaration_view.node("file")) != self.file_index(view.node("file"))
+                && let Some(index) = self.file_index(view.node("file"))
+            {
+                self.add(die, "decl_file", Value::constant(i128::from(index)));
+            }
+            if view.integer("line") != declaration_view.integer("line") {
+                self.add(die, "decl_line", Value::constant(view.integer("line")));
+            }
+        }
+        let linkage = view.string("linkageName");
+        if !linkage.is_empty() && linkage != declaration_linkage {
+            self.add(die, "linkage_name", Value::String(linkage.to_vec()));
+        }
+        let Some(declaration) = declaration.filter(|_| !self.minimal) else {
+            return false;
+        };
+        let specification = self.subprogram_die(declaration);
+        self.add(die, "specification", Value::Reference(specification));
+        true
+    }
+
+    fn types(&self, node: MetadataId) -> &'m [MetadataValue] {
+        match self.di(node).node("type") {
+            Some(subroutine) => self.di(subroutine).operands("types"),
+            None => &[],
+        }
+    }
+
+    /// llc's applySubprogramAttributes().
+    fn subprogram_attributes(&mut self, die: DieId, node: MetadataId) {
+        if self.subprogram_definition_attributes(die, node) {
+            return;
+        }
+        let view = self.di(node);
+        self.string(die, "name", view.string("name"));
+        self.source_line(die, node);
+        if self.minimal {
+            return;
+        }
+        let flags = view.words("flags");
+        let sp_flags = view.words("spFlags");
+        let flag = |word: &str| flags.iter().any(|f| f == word);
+        let sp_flag = |word: &str| sp_flags.iter().any(|f| f == word);
+        if flag("DIFlagPrototyped") && self.is_c() {
+            self.add(die, "prototyped", Value::Flag);
+        }
+        let subroutine = view.node("type");
+        let types = self.types(node);
+        if let Some(cc) = subroutine.and_then(|s| self.di(s).keyword("cc"))
+            && cc != "DW_CC_normal"
+        {
+            let number = CC.number(&cc).expect("a known calling convention");
+            self.add(
+                die,
+                "calling_convention",
+                Value::constant_form(i128::from(number), "data1"),
+            );
+        }
+        if let Some(first) = types.first().and_then(node_value) {
+            self.type_attribute(die, Some(first), "type");
+        }
+        let virtuality = if sp_flag("DISPFlagPureVirtual") {
+            VIRTUALITY.get("pure_virtual")
+        } else if sp_flag("DISPFlagVirtual") {
+            VIRTUALITY.get("virtual")
+        } else {
+            0
+        };
+        if virtuality != 0 {
+            self.add(
+                die,
+                "virtuality",
+                Value::constant_form(i128::from(virtuality), "data1"),
+            );
+            if let Some(index) = view.plain_integer("virtualIndex") {
+                let mut bytes = vec![OP.get("constu") as u8];
+                bytes.extend(uleb128(index as u128));
+                self.add(
+                    die,
+                    "vtable_elem_location",
+                    Value::Expression(vec![Part::Bytes(bytes)]),
+                );
+            }
+            self.type_attribute(die, view.node("containingType"), "containing_type");
+        }
+        if !sp_flag("DISPFlagDefinition") {
+            self.add(die, "declaration", Value::Flag);
+            self.arguments(die, types);
+        }
+        if flag("DIFlagArtificial") {
+            self.add(die, "artificial", Value::Flag);
+        }
+        if !sp_flag("DISPFlagLocalToUnit") {
+            self.add(die, "external", Value::Flag);
+        }
+        self.access(die, node);
+        for (word, attribute) in [
+            ("DIFlagExplicit", "explicit"),
+            ("DIFlagLValueReference", "reference"),
+            ("DIFlagRValueReference", "rvalue_reference"),
+            ("DIFlagNoReturn", "noreturn"),
+        ] {
+            if flag(word) {
+                self.add(die, attribute, Value::Flag);
+            }
+        }
+        for (word, attribute) in [
+            ("DISPFlagPure", "pure"),
+            ("DISPFlagElemental", "elemental"),
+            ("DISPFlagRecursive", "recursive"),
+        ] {
+            if sp_flag(word) {
+                self.add(die, attribute, Value::Flag);
+            }
+        }
+        if self.version >= 5 && sp_flag("DISPFlagDeleted") {
+            self.add(die, "deleted", Value::Flag);
+        }
+    }
+
+    /// The DIE of a function's code: its range, then its subprogram's attributes and
+    /// parameters.
+    pub fn add_function(&mut self, function: &DebugFunction) {
+        let node = function.subprogram;
+        let die = self.subprogram_die(node);
+        self.add(die, "low_pc", Value::Address(function.begin.clone()));
+        self.add(
+            die,
+            "high_pc",
+            Value::Length {
+                end: function.end.clone(),
+                begin: function.begin.clone(),
+            },
+        );
+        self.ranges.push((
+            function.begin.clone(),
+            function.end.clone(),
+            function.section.clone(),
+        ));
+        self.subprogram_attributes(die, node);
+        if self.minimal {
+            return;
+        }
+        // A parameter optimized out has no record left, but stays in retainedNodes, from
+        // which llc takes it too.
+        let retained: Vec<MetadataId> = self
+            .di(node)
+            .nodes("retainedNodes")
+            .into_iter()
+            .filter(|&n| is_kind(self.module, Some(n), K::LocalVariable))
+            .collect();
+        let mut candidates: Vec<MetadataId> = Vec::new();
+        for &variable in function.variables.iter().chain(&retained) {
+            if !candidates.contains(&variable) {
+                candidates.push(variable);
+            }
+        }
+        let mut parameters: Vec<(i128, MetadataId)> = Vec::new();
+        for variable in candidates {
+            let view = self.di(variable);
+            let argument = view.integer("arg");
+            if argument != 0 && view.node("scope") == Some(node) {
+                parameters.push((argument, variable));
+            }
+        }
+        parameters.sort_by_key(|&(argument, _)| argument);
+        let mut object_pointer = None;
+        for (_, variable) in parameters {
+            let parameter = self.tree.child(die, TAG.get("formal_parameter"));
+            self.variable(parameter, variable);
+            if self.di(variable).has_word("flags", "DIFlagObjectPointer") {
+                object_pointer = Some(parameter);
+            }
+        }
+        let types = self.types(node);
+        if types.len() > 1 && types.last() == Some(&MetadataValue::Null) {
+            self.tree.child(die, TAG.get("unspecified_parameters"));
+        }
+        if let Some(object_pointer) = object_pointer {
+            // llc adds it with the code's attributes, before the rest.
+            self.tree.dies[die].attributes.insert(
+                2,
+                (AT.get("object_pointer"), Value::Reference(object_pointer)),
+            );
+        }
+    }
+
+    fn variable(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        self.string(die, "name", view.string("name"));
+        let align = view.integer("align") >> 3;
+        if align != 0 {
+            self.add(die, "alignment", Value::constant_form(align, "udata"));
+        }
+        self.source_line(die, node);
+        self.type_attribute(die, view.node("type"), "type");
+        if view.has_word("flags", "DIFlagArtificial") {
+            self.add(die, "artificial", Value::Flag);
+        }
+    }
+
+    // ------------------------------------------------------------ globals
+
+    /// llc's getOrCreateGlobalVariableDIE(): `variable` with the globals that hold it and
+    /// their expressions.
+    pub fn add_global(
+        &mut self,
+        variable: MetadataId,
+        locations: &[(Option<GlobalId>, Option<MetadataId>)],
+    ) {
+        if self.nodes.contains_key(&variable) {
+            return;
+        }
+        let view = self.di(variable);
+        let context = self.context_die(view.node("scope"));
+        let die = self.tree.child(context, TAG.get("variable"));
+        self.nodes.insert(variable, die);
+        if let Some(declaration) = view.node("declaration") {
+            let specification = self.static_member_die(declaration);
+            self.add(die, "specification", Value::Reference(specification));
+            if view.node("type") != self.di(declaration).node("baseType") {
+                self.type_attribute(die, view.node("type"), "type");
+            }
+        } else {
+            self.string(die, "name", view.string("name"));
+            self.type_attribute(die, view.node("type"), "type");
+            if !view.boolean("isLocal") {
+                self.add(die, "external", Value::Flag);
+            }
+            self.source_line(die, variable);
+        }
+        if !view.boolean("isDefinition") {
+            self.add(die, "declaration", Value::Flag);
+        }
+        let align = view.integer("align") >> 3;
+        if align != 0 {
+            self.add(die, "alignment", Value::constant_form(align, "udata"));
+        }
+        self.global_location(die, locations);
+        let linkage = view.string("linkageName");
+        if !linkage.is_empty() {
+            self.add(die, "linkage_name", Value::String(linkage.to_vec()));
+        }
+    }
+
+    fn global_location(
+        &mut self,
+        die: DieId,
+        locations: &[(Option<GlobalId>, Option<MetadataId>)],
+    ) {
+        let mut parts: Vec<Part> = Vec::new();
+        for &(global, expression) in locations {
+            let Some(operations) = expression_operations(self.module, expression) else {
+                continue;
+            };
+            if locations.len() == 1 && is_constant(&operations) {
+                let (opcode, value) = &operations[0];
+                let form = if opcode == "DW_OP_constu" {
+                    "udata"
+                } else {
+                    "sdata"
+                };
+                self.add(die, "const_value", Value::constant_form(*value, form));
+                return;
+            }
+            let Some(global) = global else {
+                continue;
+            };
+            let Ok(data) = self.module.global(global) else {
+                continue;
+            };
+            let name = self
+                .module
+                .name(data.value)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let symbol = self.target.symbol(name);
+            if data.properties().thread_local.is_some() {
+                let Some(offset) = self.target.thread_local_offset(&symbol) else {
+                    continue;
+                };
+                parts.push(Part::Bytes(vec![OP.get("const8u") as u8]));
+                parts.push(Part::Data {
+                    directive: offset,
+                    size: 8,
+                });
+                parts.push(Part::Bytes(vec![OP.get("GNU_push_tls_address") as u8]));
+            } else {
+                parts.push(Part::Bytes(vec![OP.get("addr") as u8]));
+                parts.push(Part::Address(symbol));
+            }
+            let Some(encoded) = encode_operations(&operations) else {
+                return;
+            };
+            parts.push(Part::Bytes(encoded));
+        }
+        if !parts.is_empty() {
+            parts.retain(|part| *part != Part::Bytes(Vec::new()));
+            self.add(die, "location", Value::Expression(parts));
+        }
+    }
+}
+
+/// The operations of a `DIExpression` as (DW_OP name, operand) pairs, the operand 0 for those
+/// that take none; None when it is not one.
+pub fn expression_operations(
+    module: &Module,
+    expression: Option<MetadataId>,
+) -> Option<Vec<(String, i128)>> {
+    let Some(expression) = expression else {
+        return Some(Vec::new());
+    };
+    let view = DI::new(module, expression);
+    if !view.is(K::Expression) {
+        return None;
+    }
+    let mut result = Vec::new();
+    let mut pending: Option<String> = None;
+    for (_, value) in view.fields() {
+        let words = super::metadata::words(value);
+        if !words.is_empty() {
+            if let Some(name) = pending.take() {
+                result.push((name, 0));
+            }
+            pending = words.into_iter().next();
+        } else if let (MetadataValue::Integer(number), Some(name)) = (value, pending.as_ref()) {
+            let number = num_traits::ToPrimitive::to_i128(number.as_bigint()).unwrap_or(0);
+            result.push((name.clone(), number));
+            pending = None;
+        } else {
+            return None;
+        }
+    }
+    if let Some(name) = pending {
+        result.push((name, 0));
+    }
+    Some(result)
+}
+
+pub fn is_constant(operations: &[(String, i128)]) -> bool {
+    operations.len() == 2
+        && matches!(operations[0].0.as_str(), "DW_OP_constu" | "DW_OP_consts")
+        && operations[1].0 == "DW_OP_stack_value"
+}
+
+/// The bytes of the operations after a global's address, None for one milestone 1 does not
+/// translate.
+fn encode_operations(operations: &[(String, i128)]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for (name, operand) in operations {
+        let kind = match name.as_str() {
+            "DW_OP_plus_uconst" | "DW_OP_constu" => Some(true),
+            "DW_OP_consts" => Some(false),
+            "DW_OP_plus" | "DW_OP_minus" | "DW_OP_mul" | "DW_OP_deref" | "DW_OP_stack_value" => {
+                None
+            }
+            _ => return None,
+        };
+        out.push(OP.number(name).expect("a known operation") as u8);
+        match kind {
+            Some(true) => out.extend(uleb128(*operand as u128)),
+            Some(false) => out.extend(sleb128(*operand)),
+            None => {}
+        }
+    }
+    Some(out)
+}

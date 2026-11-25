@@ -121,4 +121,27 @@ impl Module {
         self.functions[function.slot].as_mut().unwrap().metadata = metadata;
         Ok(())
     }
+
+    /// Replace a global variable's full ordered attachment list (as
+    /// set_function_metadata; a global has no local values).
+    pub fn set_global_metadata(
+        &mut self,
+        global: GlobalId,
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<(), IrError> {
+        self.global(global)?;
+        for attachment in &metadata {
+            if attachment.kind.is_empty() {
+                return Err(IrError::InvalidMetadata);
+            }
+            self.check_metadata_node_class(attachment.node, true)?;
+            self.check_metadata_attachment_scope(attachment.node, None)?;
+        }
+        if self.global(global)?.metadata == metadata {
+            return Ok(());
+        }
+        self.discard_use_list_orders();
+        self.globals[global.slot].as_mut().unwrap().metadata = metadata;
+        Ok(())
+    }
 }

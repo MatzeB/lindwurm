@@ -452,6 +452,21 @@ pub fn print_function_with_notes(
             .collect();
         writeln!(out, "  type_infos [{}]", infos.join(", ")).unwrap();
     }
+    if let Some(debug) = &function.debug
+        && let Some(number) = debug.subprogram.number
+    {
+        let variables: Vec<String> = debug
+            .variables
+            .iter()
+            .filter_map(|node| node.number.map(|n| format!("!{n}")))
+            .collect();
+        write!(out, "  debug !{number}").unwrap();
+        if variables.is_empty() {
+            out.push('\n');
+        } else {
+            writeln!(out, " variables [{}]", variables.join(", ")).unwrap();
+        }
+    }
     if !function.block_addresses.is_empty() {
         let labels: Vec<_> = function
             .block_addresses
@@ -888,10 +903,27 @@ pub fn function_roots(
 /// The part of the module's data all its functions refer to.
 fn data_text(module: &Module, data: &crate::llvm_ir::Module) -> String {
     let mut roots = Vec::new();
+    let mut nodes = Vec::new();
     for function in &module.functions {
         roots.extend(function_roots(module, function, data));
+        nodes.extend(debug_nodes(function));
     }
-    crate::llvm_print::print_data(data, &roots).unwrap_or_default()
+    crate::llvm_print::DataPrinter::default()
+        .print_with_debug(data, &roots, &nodes)
+        .unwrap_or_default()
+}
+
+/// The metadata nodes of a function's debug entry: its subprogram and variables.
+fn debug_nodes(function: &MIFunction) -> Vec<crate::llvm_ir::MetadataId> {
+    function
+        .debug
+        .iter()
+        .flat_map(|debug| {
+            std::iter::once(&debug.subprogram)
+                .chain(&debug.variables)
+                .filter_map(|node| node.id)
+        })
+        .collect()
 }
 
 /// Writes a MIR file function by function, as the driver does as each function is done: the
@@ -947,7 +979,10 @@ impl FilePrinter {
                 roots.extend(self.extra.iter().copied());
             }
             self.started = true;
-            let text = self.data.print(data, &roots).unwrap_or_default();
+            let text = self
+                .data
+                .print_with_debug(data, &roots, &debug_nodes(function))
+                .unwrap_or_default();
             if !text.is_empty() {
                 out.push_str("data {\n");
                 out.push_str(&text);

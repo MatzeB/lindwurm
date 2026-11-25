@@ -1,5 +1,6 @@
 //! Target-independent foundations for llparse. See the README for port coverage.
 #![allow(non_upper_case_globals)] // the generated x86 opcode constants keep LLVM's spelling (`ADD32rr`)
+pub mod debuginfo;
 pub mod deep_stack;
 pub mod driver;
 pub mod graph;

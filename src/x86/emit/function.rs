@@ -1462,6 +1462,10 @@ pub struct FunctionContext<'a> {
     pub symbols: &'a SymbolNames,
     pub exceptions: &'a mut ModuleExceptions,
     pub function_number: usize,
+    /// The module's debug information, and the data its nodes are in: a function with a
+    /// subprogram gets its entry's line-table row and is recorded for the debug sections.
+    pub debug: Option<&'a mut crate::debuginfo::module::ModuleDebug>,
+    pub data: Option<&'a crate::llvm_ir::Module>,
 }
 
 /// Emit the assembly of function `index` (Python `x86_emit_function` with `footer=False`).
@@ -1528,8 +1532,16 @@ pub fn emit_function_text(
         None
     };
     let function_begin = format.private_label(&format!("func_begin{number}"));
-    if lsda.is_some() {
+    let mut debug = writer.debug.zip(writer.data);
+    let subprogram = debug
+        .as_ref()
+        .and(function.debug.as_ref())
+        .and_then(|d| d.subprogram.id);
+    if lsda.is_some() || subprogram.is_some() {
         out.push_str(&format!("{function_begin}:\n"));
+    }
+    if let (Some((debug, data)), Some(subprogram)) = (&mut debug, subprogram) {
+        debug.begin_function(&mut out, data, subprogram);
     }
     if unwind_table {
         out.push_str("\t.cfi_startproc\n");
@@ -1672,6 +1684,20 @@ pub fn emit_function_text(
         &emitted_name,
         &end_label,
     ));
+    if let (Some((debug, _)), Some(subprogram)) = (&mut debug, subprogram) {
+        debug.add_function(crate::debuginfo::builder::DebugFunction {
+            subprogram,
+            variables: function
+                .debug
+                .iter()
+                .flat_map(|d| d.variables.iter().filter_map(|v| v.id))
+                .collect(),
+            begin: function_begin.clone(),
+            end: end_label.clone(),
+            section: text_section.clone(),
+            number,
+        });
+    }
     if unwind_table {
         emitter.out.push_str("\t.cfi_endproc\n");
     }

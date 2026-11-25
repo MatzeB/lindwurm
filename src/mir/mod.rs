@@ -405,6 +405,23 @@ impl StackObject {
         }
     }
 }
+/// A metadata node of the module's data: its handle there, once the data is read, and its
+/// number, by which MIR text names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugNode {
+    pub id: Option<crate::llvm_ir::MetadataId>,
+    pub number: Option<u64>,
+}
+
+/// What debug information says about a function (Python `FunctionDebug`): its `DISubprogram`
+/// and the `DILocalVariable`s its records name, in first-use order. The nodes are in the
+/// module's data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctionDebug {
+    pub subprogram: DebugNode,
+    pub variables: Vec<DebugNode>,
+}
+
 #[derive(Debug)]
 pub struct MIFunction {
     pub name: String,
@@ -417,6 +434,9 @@ pub struct MIFunction {
     pub type_infos: Option<Vec<Option<String>>>,
     /// Labels of the blocks that indirect branches land on.
     pub block_addresses: Vec<String>,
+    /// The function's subprogram and the variables its debug records name, which the
+    /// transfer keeps before the definition is stripped; None without debug information.
+    pub debug: Option<FunctionDebug>,
     /// The function's constant pool: LLVM global variable definitions, one per line.
     pub constant_pool: Option<String>,
     pub body: RegionId,
@@ -438,6 +458,7 @@ impl MIFunction {
             personality: None,
             type_infos: None,
             block_addresses: Vec::new(),
+            debug: None,
             constant_pool: None,
             body: context.create_region(None),
             properties: BTreeSet::new(),

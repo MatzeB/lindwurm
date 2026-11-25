@@ -5,6 +5,9 @@
 
 Prints the failing tests and a count; exits 1 if any fails. PATTERNs (substrings of the path)
 restrict the run to matching tests. Run `cargo build --bin cg_test` first.
+
+The `--dwarf-dump` tests assemble their output: with `$LLPARSE_AS` (GNU as or `llvm-mc`), or
+else with the `llvm-mc` of the Python flake's pinned LLVM (`nix build python#bench-llvm23`).
 """
 
 import argparse
@@ -17,6 +20,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from llvm2mir_compare import BIN, ROOT, check_binary  # noqa: E402
+
+
+def pinned_llvm_mc(python_repo: Path) -> str:
+    """The `llvm-mc` of the LLVM toolchain the Python flake pins."""
+    result = subprocess.run(
+        ["nix", "build", "--no-link", "--print-out-paths", f"{python_repo}#bench-llvm23"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return str(Path(result.stdout.strip().splitlines()[-1]) / "bin" / "llvm-mc")
 
 
 def main() -> None:
@@ -32,6 +46,11 @@ def main() -> None:
         if re.search(r"(?m)^// RUN", path.read_text(errors="replace"))
         and (not args.patterns or any(p in str(path) for p in args.patterns))
     ]
+
+    if "LLPARSE_AS" not in os.environ and any(
+        "--dwarf-dump" in path.read_text(errors="replace") for path in tests
+    ):
+        os.environ["LLPARSE_AS"] = pinned_llvm_mc(args.python_repo)
 
     def check(path: Path) -> tuple[Path, bool]:
         try:

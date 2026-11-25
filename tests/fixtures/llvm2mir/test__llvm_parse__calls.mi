@@ -79,24 +79,11 @@ func @metadata_operands {
     %2:llvm<metadata> = g.metadata_as_value
     %3:llvm<metadata> = g.metadata_as_value
     %sum:llvm<float>, %4:state = g.builtin_call [callee_name="llvm.experimental.constrained.fadd.f32", function_type=llvm<"float (float, float, metadata, metadata)">] %f, %1, %2, %3, %0
-    %5:llvm<metadata> = g.metadata_as_value
-    %6:llvm<metadata> = g.metadata_as_value
-    %7:llvm<i32> = g.iconst [7]
-    %8:llvm<metadata> = g.metadata_as_value %7
-    %9:llvm<metadata> = g.metadata_as_value
-    %10:llvm<metadata> = g.metadata_as_value
-    %11:llvm<metadata> = g.metadata_as_value
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<metadata> = g.metadata_as_value
-    %14:llvm<metadata> = g.metadata_as_value
-    %later:llvm<i32> = g.add %x, %12
-    %15:llvm<metadata> = g.metadata_as_value %later
-    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %15, %14, %13
-    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %11, %10, %9
-    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %8, %6, %5
+    %5:llvm<i32> = g.iconst [1]
+    %later:llvm<i32> = g.add %x, %5
     g.return
     > ^exit %4, %sum
-  ^exit(%16:state, %17:llvm<float>):
+  ^exit(%6:state, %7:llvm<float>):
 }
 func @undeclared_intrinsics {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>, %p:llvm<ptr>):

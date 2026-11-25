@@ -70,7 +70,9 @@ fn parse_arguments(
             | "--demand-placement"
             | "--merge-equal-arguments"
             | "--no-merge-equal-arguments"
-            | "--no-demand-placement" => selection_args.push(arg.clone()),
+            | "--no-demand-placement"
+            | "--strip-debug-info"
+            | "--dwarf-dump" => selection_args.push(arg.clone()),
             "--stop-before"
             | "--stop-after"
             | "--start-before"
@@ -138,6 +140,8 @@ fn parse_arguments(
         selection.analyses.clone(),
         explicit_selection.analyses.clone(),
     );
+    let strip_debug_info = selection.strip_debug_info || explicit_selection.strip_debug_info;
+    let dwarf_dump = selection.dwarf_dump || explicit_selection.dwarf_dump;
     let (header_policy, explicit_policy) =
         (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
@@ -148,6 +152,8 @@ fn parse_arguments(
     if explicit_asm {
         options.selection.asm_body = explicit_asm_body;
     }
+    options.selection.strip_debug_info = strip_debug_info;
+    options.selection.dwarf_dump = dwarf_dump;
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;

@@ -344,6 +344,7 @@ impl<'a> Selector<'a> {
         function.attributes = source.attributes.clone();
         function.personality = source.personality.clone();
         function.block_addresses = source.block_addresses.clone();
+        function.debug = source.debug.clone();
         if source
             .properties
             .contains(&crate::mir::FunctionProperty::Profiled)

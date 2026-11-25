@@ -2791,6 +2791,12 @@ impl Module {
         })
     }
 
+    /// The numbered node `!number`, if the module defines it.
+    pub fn numbered_metadata(&self, number: u64) -> Option<MetadataId> {
+        let id = *self.metadata_numbers.get(&number)?;
+        self.metadata_nodes[id.slot].data.is_some().then_some(id)
+    }
+
     pub fn metadata_reference(&mut self, number: u64) -> MetadataId {
         if let Some(&id) = self.metadata_numbers.get(&number) {
             return id;

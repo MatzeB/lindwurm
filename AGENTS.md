@@ -58,6 +58,9 @@ nix develop -c cargo clippy --release --all-targets
 
 - `llvm2mir_compare.py` caches Python's output in WORKDIR, keyed by the Python revision, and
   refuses a `target/debug/cg_test` older than the sources. `--stop-after=PASS` compares one stage.
+- The `--dwarf-dump` tests (`test/debuginfo/*_asm.mi`) assemble the output: `mi_check.py` takes the
+  assembler from `$LLPARSE_AS` (GNU as, or `llvm-mc`), else the `llvm-mc` of the Python flake's pinned
+  LLVM (`nix build python#bench-llvm23`). The `as` on macOS is clang's, which they cannot use.
 - Keep the debug verification on for corpus samples; `LLPARSE_VERIFY=0` is for single known files.
   The known Python verifier failures are listed in TODO.md.
 - `regenerate_fixtures.py` only rewrites fixtures where Rust and Python agree; a fixture it lists

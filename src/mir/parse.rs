@@ -104,6 +104,19 @@ impl<'a> Parser<'a> {
             t => Err(Self::at(&t, "expected a name")),
         }
     }
+    /// `!12`, a metadata node of the module's data, by its number.
+    fn metadata_number(&mut self) -> Result<super::DebugNode> {
+        let token = self.bump();
+        let number = match &token.kind {
+            Kind::Word(word) => word.strip_prefix('!').and_then(|n| n.parse::<u64>().ok()),
+            _ => None,
+        };
+        let number = number.ok_or_else(|| Self::at(&token, "expected a metadata node number"))?;
+        Ok(super::DebugNode {
+            id: None,
+            number: Some(number),
+        })
+    }
     fn quoted(&mut self) -> Result<String> {
         match self.bump() {
             Token {
@@ -1125,6 +1138,30 @@ impl<'a> Parser<'a> {
                     })
                     .collect();
                 s.function.type_infos = Some(infos);
+                self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("debug") {
+                self.bump();
+                if self.module.data_blocks.is_empty() {
+                    return Err(self.error("'debug' needs the module's data"));
+                }
+                // `debug !12 variables [!20, !21]`: the function's subprogram and variables,
+                // nodes of the module's data, which the driver finds once it reads the data.
+                let subprogram = self.metadata_number()?;
+                let mut variables = Vec::new();
+                if self.eat_word("variables") {
+                    self.expect('[')?;
+                    while !self.eat(']') {
+                        variables.push(self.metadata_number()?);
+                        if !self.eat(',') {
+                            self.expect(']')?;
+                            break;
+                        }
+                    }
+                }
+                s.function.debug = Some(super::FunctionDebug {
+                    subprogram,
+                    variables,
+                });
                 self.end_line()?;
             } else if s.order.is_empty() && self.word_is("block_addresses") {
                 self.bump();

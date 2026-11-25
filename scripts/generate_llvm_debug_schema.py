@@ -22,6 +22,18 @@ INPUTS = [
 ]
 
 
+# Fields of a later LLVM than the checkout's that clang 23 writes, as LLVM 23's LLParser.cpp
+# declares them (python/test/debuginfo/ has them): accepted on top of the checkout's schema
+# until the schema moves to LLVM 23, whose new node kinds and field types it does not read yet.
+EXTRA_FIELDS = {
+    "DILocation": [
+        ("OPTIONAL", "atomGroup", "MDUnsignedField", " (0, UINT64_MAX)"),
+        ("OPTIONAL", "atomRank", "MDUnsignedField", " (0, UINT8_MAX)"),
+    ],
+    "DISubprogram": [("OPTIONAL", "keyInstructions", "MDBoolField", " ")],
+}
+
+
 def camel(name: str) -> str:
     if name.startswith("DISPFlag"):
         return "SpFlag" + name[len("DISPFlag") :]
@@ -69,6 +81,7 @@ def field_type(ty: str, arguments: str) -> str:
 
     def integer(s):
         return {
+            "UINT8_MAX": "u8::MAX as u64",
             "UINT16_MAX": "u16::MAX as u64",
             "UINT32_MAX": "u32::MAX as u64",
             "UINT64_MAX": "u64::MAX",
@@ -166,9 +179,10 @@ def generate(llvm: Path):
         end = parser.index("\n}\n", match.start())
         body = parser[match.start() : end]
         entries = []
-        for requirement, name, ty, args in re.findall(
-            r"\b(OPTIONAL|REQUIRED)\((\w+),\s*(\w+),([^;]*?)\);", body
-        ):
+        declared = re.findall(r"\b(OPTIONAL|REQUIRED)\((\w+),\s*(\w+),([^;]*?)\);", body)
+        names = {field for _, field, _, _ in declared}
+        extra = [e for e in EXTRA_FIELDS.get(match[1], []) if e[1] not in names]
+        for requirement, name, ty, args in declared + extra:
             required = requirement == "REQUIRED"
             entries.append(
                 (name, required, field_type(ty, args), field_default(ty, args, required))

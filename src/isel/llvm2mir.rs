@@ -23,7 +23,7 @@ use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
     add_mi_operand,
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Which loads, calls and divisions leave the state chain.
 #[derive(Clone, Copy, Debug)]
@@ -795,6 +795,7 @@ pub fn llvm2mir(
             (options.fixed_alloca_state
                 && fixed_entry_alloca(llvm, &layout, instruction, entry_block))
                 || (options.no_code_intrinsic_state && no_code_intrinsic(llvm, instruction))
+                || crate::isel::debug_records::is_debug_call(llvm, instruction)
                 || threadlocal_address(llvm, instruction).unwrap_or(false)
         },
         parallel_read: &|instruction| {
@@ -809,6 +810,7 @@ pub fn llvm2mir(
     let name = llvm.name(function.value)?.unwrap_or_default().to_string();
     let mut mir_function = MIFunction::new(&mut module.context, name);
     mir_function.attributes = kept_attributes(llvm, printer, function_id)?;
+    mir_function.debug = crate::isel::debug_records::function_debug(llvm, function_id)?;
     for data in function.data() {
         if data.kind == crate::llvm_ir::FunctionDataKind::Personality {
             let value = llvm
@@ -902,33 +904,16 @@ pub fn llvm2mir(
         transfer.arbitrary_state = Some(transfer.context.add_result(arbitrary, Type::State));
     }
 
-    // Make all definitions first so forward references and loops can be wired. A debug record is
-    // an operation of its own in its place (Python's DbgRecord instruction): its operands are
-    // metadata values, and it computes nothing.
-    let mut debug_records: HashMap<crate::llvm_ir::DebugRecordId, OperationId> = HashMap::new();
+    // Make all definitions first so forward references and loops can be wired. Debug records
+    // and `llvm.dbg.*` calls make no operation: what they say is on the function (`debug`),
+    // and their operands must not count as uses.
     for &source in &layout_blocks {
         let block = transfer.blocks[&source];
-        for item in llvm.block(source)?.items().to_vec() {
-            let instruction = match item {
-                crate::llvm_ir::BlockItem::Instruction(instruction) => instruction,
-                crate::llvm_ir::BlockItem::DebugRecord(record) => {
-                    let kind = llvm.debug_record(record)?.kind.as_str();
-                    let mut fields = BTreeMap::new();
-                    fields.insert("kind".to_string(), DataValue::String(kind.to_string()));
-                    let operation = transfer.context.add_operation(
-                        block,
-                        GenericOp::DbgRecord.id(),
-                        OperationProperties::new(
-                            GenericProps::from_attributes(PropsKind::DbgRecord, fields)
-                                .map_err(Error::Unsupported)?,
-                        ),
-                    );
-                    debug_records.insert(record, operation);
-                    continue;
-                }
-            };
+        for &instruction in llvm.block(source)?.instructions() {
             let data = llvm.instruction(instruction)?;
-            if matches!(data.opcode, Opcode::Phi | Opcode::LandingPad) {
+            if matches!(data.opcode, Opcode::Phi | Opcode::LandingPad)
+                || crate::isel::debug_records::is_debug_call(llvm, instruction)
+            {
                 continue;
             }
             if threadlocal_address(llvm, instruction)? {
@@ -965,18 +950,7 @@ pub fn llvm2mir(
 
     // Copy data dependencies, then resolve planned state references.
     for &source in &layout_blocks {
-        for item in llvm.block(source)?.items().to_vec() {
-            let instruction = match item {
-                crate::llvm_ir::BlockItem::Instruction(instruction) => instruction,
-                crate::llvm_ir::BlockItem::DebugRecord(record) => {
-                    let operation = debug_records[&record];
-                    for operand in llvm.debug_record(record)?.operands().to_vec() {
-                        let value = transfer.operand_value(operand)?;
-                        add_mi_operand(transfer.context, operation, Some(value), None);
-                    }
-                    continue;
-                }
-            };
+        for &instruction in llvm.block(source)?.instructions() {
             let data = llvm.instruction(instruction)?;
             let Some(&operation) = transfer.operations.get(&instruction) else {
                 continue;

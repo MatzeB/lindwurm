@@ -24,8 +24,8 @@ None at the pin.
 The assembly is exact, but the MIR printed after a stage (e.g. `--stop-after=x86.isel.lower_generic.lower_x86_mir`)
 still differs from Python's on about half of a corpus sample, all of it text that reaches no code:
 
-- the data block: Rust keeps global metadata attachments (`!guid !N`) and prints `memory(target_mem0: ..,
-  target_mem1: ..)` where Python prints `memory(target_mem: ..)`;
+- the data block: Rust prints `memory(target_mem0: .., target_mem1: ..)` where Python prints
+  `memory(target_mem: ..)`;
 - builtin calls print `callee_argument_attributes` that Python leaves out, and some calls differ in an argument's
   attribute list;
 - a few value names (`%.pn`) that Python numbers;
@@ -44,6 +44,16 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 - [ ] The rest of LLVM's semantic checks in the LLVM IR verifier: structural types, sizedness, SSA/CFG and
   many per-opcode rules are checked, but not every instruction, constant, attribute placement and
   intrinsic rule.
+
+- [ ] The debug metadata schema at LLVM 23 (`scripts/generate_llvm_debug_schema.py`): it is generated from
+  an LLVM checkout of March 2024 and takes three later fields that clang 23 writes on top
+  (`EXTRA_FIELDS`: `keyInstructions`, `atomGroup`, `atomRank`). LLVM 23 has four more node kinds
+  (`DISubrangeType`, `DIFixedPointType`, ...) and field types the generator does not read
+  (`MDUnsignedOrMDField`, `DwarfEnumKindField`, `DwarfLangDialectField`, `DwarfSourceLangNameField`,
+  `FixedPointKindField`).
+- [ ] The debug tools of the Python side that no Rust test needs: `scripts/dwarf_compare.py` (llc and
+  llvm-dwarfdump comparisons), and the reader's decompression of `SHF_COMPRESSED` sections (zlib, zstd;
+  `--dwarf-dump` asks GNU as for uncompressed ones).
 
 ## Future region support
 

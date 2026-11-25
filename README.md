@@ -88,6 +88,7 @@ trailing pseudo-exit block for function results.
 | `ir`, `graph`, `mir` | `ir/`, `graph/`, `mir/` | the generic SSA IR, graph algorithms, machine IR with its `.mi` text format |
 | `isel` | `isel/` | LLVM IR to generic MIR (`llvm2mir`) and the generic rewrites and legalization |
 | `x86` | `x86/`, `regalloc/`, `scheduler/`, `asm2mir/` | x86 selection, the passes after it ([doc](doc/x86_passes.md)), register allocation, scheduling, emission |
+| `debuginfo` | `debuginfo/` | DWARF for units, types, subprograms and globals; the ELF reader, dump and verifier of `--dwarf-dump` |
 | `driver`, `bin/cg_test` | `cg_test.py` | the pass pipeline and its options |
 
 The text format is llparse's `.mi` format. LLVM types inside `llvm<...>` and

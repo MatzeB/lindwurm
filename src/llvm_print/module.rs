@@ -924,7 +924,13 @@ fn print_items(
                 if let Some(align) = global.alignment {
                     write!(out, ", align {align}").unwrap();
                 }
-                for attachment in global.metadata() {
+                // The data of MIR keeps a global's debug information only (Python's
+                // `attachments=("dbg",)`).
+                for attachment in global
+                    .metadata()
+                    .iter()
+                    .filter(|a| !symbol_only || a.kind.as_bytes() == b"dbg")
+                {
                     write!(
                         out,
                         ", !{} {}",
@@ -1023,7 +1029,8 @@ fn print_items(
                 if let Some(partition) = &properties.partition {
                     write!(out, ", partition {}", format_llvm_bytes(partition)).unwrap();
                 }
-                for attachment in symbol.metadata() {
+                // The data of MIR keeps no alias attachments (Python's `attachments=False`).
+                for attachment in symbol.metadata().iter().filter(|_| !symbol_only) {
                     write!(
                         out,
                         ", !{} {}",
@@ -2195,17 +2202,35 @@ pub struct DataPrinter {
     comdats: HashSet<crate::llvm_ir::ComdatId>,
     groups: HashSet<crate::llvm_ir::AttributeGroupId>,
     started: bool,
+    printed_nodes: HashSet<MetadataId>,
 }
 
 impl DataPrinter {
     /// The next part, for the globals `roots` reach.
     pub fn print(&mut self, module: &Module, roots: &[ValueId]) -> Result<String, IrError> {
-        let first = !self.started;
-        self.started = true;
-        self.part(module, roots, first)
+        self.print_with_debug(module, roots, &[])
     }
 
-    fn part(&mut self, module: &Module, roots: &[ValueId], first: bool) -> Result<String, IrError> {
+    /// The next part, with the debug metadata its globals, `metadata` (the functions' debug
+    /// nodes) and `!llvm.dbg.cu` reach that no earlier part printed.
+    pub fn print_with_debug(
+        &mut self,
+        module: &Module,
+        roots: &[ValueId],
+        metadata: &[MetadataId],
+    ) -> Result<String, IrError> {
+        let first = !self.started;
+        self.started = true;
+        self.part(module, roots, metadata, first)
+    }
+
+    fn part(
+        &mut self,
+        module: &Module,
+        roots: &[ValueId],
+        metadata: &[MetadataId],
+        first: bool,
+    ) -> Result<String, IrError> {
         // The closure.
         let mut selected: HashSet<ValueId> = HashSet::new();
         let mut worklist: Vec<ValueId> = roots.to_vec();
@@ -2311,6 +2336,20 @@ impl DataPrinter {
                 ordered.push(*item);
             }
         }
+        // The debug metadata's roots: the functions' nodes and the chosen globals' `!dbg`.
+        let mut debug_roots: Vec<MetadataId> = metadata.to_vec();
+        for item in &chosen {
+            if let ModuleItem::Global(id) = *item {
+                debug_roots.extend(
+                    module
+                        .global(id)?
+                        .metadata()
+                        .iter()
+                        .filter(|a| a.kind.as_bytes() == b"dbg")
+                        .map(|a| a.node),
+                );
+            }
+        }
         ordered.extend(chosen);
         // Groups come in the order the module first refers to them, as Python's parser makes them.
         let mut first_use: Vec<crate::llvm_ir::AttributeGroupId> = Vec::new();
@@ -2339,7 +2378,25 @@ impl DataPrinter {
                 ordered.push(ModuleItem::AttributeGroup(group));
             }
         }
-        // The module flags, and the numbered nodes they reach.
+        // `!llvm.dbg.cu` and the debug nodes, then the module flags, and the numbered nodes
+        // they reach.
+        for item in all.iter().filter(|_| first) {
+            if let ModuleItem::NamedMetadata(index) = item {
+                let named = module.named_metadata(*index)?;
+                if named.name == "llvm.dbg.cu".into() {
+                    ordered.push(*item);
+                    debug_roots.extend(named.operands.iter().copied());
+                }
+            }
+        }
+        for node in reached_nodes(module, debug_roots)? {
+            if self.printed_nodes.insert(node) {
+                ordered.push(ModuleItem::Metadata(node));
+            }
+        }
+        if !first {
+            return print_items(module, ordered, true);
+        }
         let mut flags_roots = Vec::new();
         for item in all.iter().filter(|_| first) {
             if let ModuleItem::NamedMetadata(index) = item {
@@ -2376,7 +2433,42 @@ impl DataPrinter {
                 .and_then(|d| d.number)
                 .unwrap_or(0)
         });
-        ordered.extend(nodes.into_iter().map(ModuleItem::Metadata));
+        for node in nodes {
+            if self.printed_nodes.insert(node) {
+                ordered.push(ModuleItem::Metadata(node));
+            }
+        }
         print_items(module, ordered, true)
     }
+}
+
+/// The numbered nodes that `roots` reach, by number (Python's `_reached_nodes`).
+fn reached_nodes(module: &Module, roots: Vec<MetadataId>) -> Result<Vec<MetadataId>, IrError> {
+    let mut nodes: Vec<MetadataId> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = roots;
+    while let Some(node) = pending.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let data = module.metadata_node(node)?;
+        if data.number.is_some() {
+            nodes.push(node);
+        }
+        if let Some(body) = &data.data {
+            for value in body.values() {
+                if let MetadataValue::Node(inner) = value {
+                    pending.push(*inner);
+                }
+            }
+        }
+    }
+    nodes.sort_by_key(|&n| {
+        module
+            .metadata_node(n)
+            .ok()
+            .and_then(|d| d.number)
+            .unwrap_or(0)
+    });
+    Ok(nodes)
 }

@@ -10,7 +10,8 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 41] = [
+pub const STAGES: [&str; 42] = [
+    "isel.debug_records.detach_debug_records",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -95,6 +96,11 @@ pub struct Selection {
     pub analyses: Vec<String>,
     /// `--asm=body`: leave out the lines that frame a function's assembly.
     pub asm_body: Option<bool>,
+    /// `--strip-debug-info`: remove the LLVM input's debug information before compiling.
+    pub strip_debug_info: bool,
+    /// `--dwarf-dump`: assemble the output and put the dump of its DWARF in place of the
+    /// module's assembly.
+    pub dwarf_dump: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -277,6 +283,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 };
             }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
+            "--strip-debug-info" => selection.strip_debug_info = true,
+            "--dwarf-dump" => selection.dwarf_dump = true,
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
                 let limit = text
@@ -330,6 +338,9 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         )
     })
     .ctx()?;
+    if selection.strip_debug_info {
+        crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
+    }
     // Globals without a name (`@0`) are named `__unnamed_N` as LLVM does, before anything else:
     // code and data refer to globals by name (Python `name_unnamed_globals`).
     {
@@ -367,7 +378,26 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             options.functions.join(", @")
         ));
     }
+    // What the debug records said, which the first stage takes off each LLVM function and the
+    // transfer puts on its MIR function.
+    let mut detached = std::collections::HashMap::new();
+    // Python compiles function by function: when it writes the first data block, the functions
+    // to come still have their `llvm.dbg.*` calls, whose callees that block declares.
+    let mut debug_callees = Vec::new();
     if last >= 1 {
+        for (position, &function) in targets.iter().enumerate() {
+            if position > 0 {
+                debug_callees
+                    .extend(crate::isel::debug_records::debug_callees(&llvm, function).ctx()?);
+            }
+            let debug = timing::time(STAGES[0], || {
+                crate::isel::debug_records::detach_debug_records(&mut llvm, function)
+            })
+            .ctx()?;
+            detached.insert(function, debug);
+        }
+    }
+    if last >= 2 {
         for &function in &targets {
             // A function without loops needs no LLVM preparation.
             // (Loops through an indirect branch are not found by the loop analysis here.)
@@ -389,7 +419,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 continue;
             }
             let before = llvm_transform::snapshot_values(&llvm, function).ctx()?;
-            timing::time(STAGES[0], || {
+            timing::time(STAGES[1], || {
                 llvm_transform::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
             })
             .ctx()?;
@@ -397,7 +427,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         }
         llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
-    if last < 2 {
+    if last < 3 {
         return crate::llvm_print::print_module(&llvm)
             .ctx()
             .map(|text| (text, Vec::new()));
@@ -416,19 +446,24 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     // The data block that starts the file holds what the functions still to come need; a stop
     // right after the transfer keeps the definitions whole, and so needs everything. Later, the
     // function in hand has been transferred and its definition stripped.
-    let roots = llvm2mir::llvm_references(
+    let mut roots = llvm2mir::llvm_references(
         &llvm,
-        if last == 2 {
+        if last == 3 {
             &targets
         } else {
             &targets[targets.len().min(1)..]
         },
     )
     .ctx()?;
+    for callee in debug_callees {
+        if !roots.contains(&callee) {
+            roots.push(callee);
+        }
+    }
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
         for function in targets {
-            timing::time(STAGES[1], || {
+            timing::time(STAGES[2], || {
                 llvm2mir::llvm2mir(
                     &llvm,
                     &printer,
@@ -438,6 +473,13 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 )
             })
             .map_err(|error| DriverError(error.to_string()))?;
+            if let Some(debug) = detached.remove(&function) {
+                module
+                    .functions
+                    .last_mut()
+                    .expect("the transferred function")
+                    .debug = debug;
+            }
         }
     }
     module.data = Some(llvm);
@@ -445,7 +487,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     let extra = roots;
     write_functions(
         &mut module,
-        2..last,
+        3..last,
         extra,
         &options.selection,
         false,
@@ -475,8 +517,13 @@ fn write_functions(
         .position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
     let mut writer = crate::x86::emit::AsmWriter::new(module);
-    // Python writes the bare body for MIR input, the framing lines for LLVM input.
-    writer.asm_body = selection.asm_body.unwrap_or(from_mir);
+    if let Some(error) = writer.debug_error.take() {
+        return fail(error);
+    }
+    // Python writes the bare body for MIR input, the framing lines for LLVM input. With
+    // `--dwarf-dump` the assembler reads all of it, and the body is cut out of the result.
+    let asm_body = selection.asm_body.unwrap_or(from_mir);
+    writer.asm_body = asm_body && !selection.dwarf_dump;
     writer.llvm_input = !from_mir;
     writer.numbers = numbers;
     // MIR that starts after the ABI planning stage but is still generic gets its plan first.
@@ -531,6 +578,13 @@ fn write_functions(
     }
     if emitting {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
+        if selection.dwarf_dump {
+            let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;
+            if asm_body {
+                return Ok(crate::x86::emit::asm_body_view(&dumped, &writer.marks));
+            }
+            return Ok((dumped, writer.marks));
+        }
         return Ok((writer.out, writer.marks));
     }
     Ok((out, Vec::new()))
@@ -1087,7 +1141,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
     } else {
         Vec::new()
     };
-    if stages.iter().any(|&stage| stage < 2) {
+    if stages.iter().any(|&stage| stage < 3) {
         return fail("the passes before llvm2mir take LLVM input");
     }
     let mut module = mir::parse_file(text).ctx()?;
@@ -1125,6 +1179,18 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
             },
         )
         .ctx()?;
+        // A function's debug nodes, named by number, are nodes of the data.
+        for function in &mut module.functions {
+            let Some(debug) = &mut function.debug else {
+                continue;
+            };
+            for node in std::iter::once(&mut debug.subprogram).chain(&mut debug.variables) {
+                let number = node.number.unwrap_or_default();
+                node.id = Some(data.numbered_metadata(number).ok_or_else(|| {
+                    DriverError(format!("metadata !{number} is not in the module's data"))
+                })?);
+            }
+        }
         module.data = Some(data);
     }
     // The first data block holds what all functions need, the later ones as they are before
@@ -1170,6 +1236,59 @@ fn compile_marked_here(path: &str, text: &str, options: &Options) -> Result<(Str
         eprint!("{report}");
     }
     result
+}
+
+/// `output` with the module's part replaced by the dump of the DWARF in the object that the
+/// assembler makes of all of it (Python `_with_dwarf_dump`). The assembler is GNU as
+/// (`as` on PATH, or `$LLPARSE_AS`), or LLVM's `llvm-mc` when `$LLPARSE_AS` names one; GNU as
+/// is asked for uncompressed debug sections, which is all the reader reads.
+fn with_dwarf_dump(output: &str, marks: &OutputMarks) -> Result<String> {
+    let start = marks
+        .iter()
+        .rev()
+        .find(|(name, _)| name.is_none())
+        .map_or(output.len(), |&(_, offset)| offset);
+    let assembler = std::env::var("LLPARSE_AS").unwrap_or_else(|_| "as".into());
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "llparse-dwarf-{}-{}",
+        std::process::id(),
+        RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&directory).ctx()?;
+    let source = directory.join("out.s");
+    let target = directory.join("out.o");
+    let run = || -> Result<Vec<u8>> {
+        std::fs::write(&source, output).ctx()?;
+        let mut command = std::process::Command::new(&assembler);
+        if std::path::Path::new(&assembler)
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("llvm-mc"))
+        {
+            command.args(["-triple=x86_64-unknown-linux-gnu", "-filetype=obj"]);
+        } else {
+            command.args(["--64", "--nocompress-debug-sections"]);
+        }
+        let result = command
+            .arg("-o")
+            .arg(&target)
+            .arg(&source)
+            .output()
+            .map_err(|error| {
+                DriverError(format!("--dwarf-dump: cannot run {assembler}: {error}"))
+            })?;
+        if !result.status.success() {
+            return fail(format!(
+                "--dwarf-dump: as failed:\n{}",
+                String::from_utf8_lossy(&result.stderr)
+            ));
+        }
+        std::fs::read(&target).ctx()
+    };
+    let object = run();
+    let _ = std::fs::remove_dir_all(&directory);
+    let dump = crate::debuginfo::verify::dump_object(&object?);
+    Ok(format!("{}{dump}", &output[..start]))
 }
 
 /// How `--check` and `--update` treat the output blocks of a MIR test.
