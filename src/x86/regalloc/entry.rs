@@ -1725,6 +1725,9 @@ fn join_register_conflicts(
     register: Register,
 ) -> bool {
     let block = owner_block(cx, argument).expect("a block argument");
+    if experiment(ctx, "join-hint-plurality") {
+        return join_register_claimed(cx, ctx, block, argument, register);
+    }
     for &edge in cx.block(block).incoming() {
         let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
             continue;
@@ -1746,6 +1749,94 @@ fn join_register_conflicts(
         }
     }
     false
+}
+
+/// Whether another argument of `block` arrives in `register` more often than in any other
+/// register, by the allocated incoming edges.
+///
+/// That argument is the one the join will give the register. An edge that brings another argument
+/// there less often than its other edges bring it elsewhere costs its own transfer whatever
+/// `argument` gets, and among the hundreds of edges into the latch of an interpreter's dispatch
+/// loop there always is one. The sums are kept until another block is allocated: every
+/// definition in front of the join asks.
+fn join_register_claimed(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    register: Register,
+) -> bool {
+    let allocated = ctx.exit_states.len();
+    let known = ctx
+        .join_claims
+        .borrow()
+        .get(&block)
+        .filter(|(count, _)| *count == allocated)
+        .map(|(_, claims)| claims.clone());
+    let claims = known.unwrap_or_else(|| {
+        let claims = std::rc::Rc::new(join_claims(cx, ctx, block));
+        ctx.join_claims
+            .borrow_mut()
+            .insert(block, (allocated, claims.clone()));
+        claims
+    });
+    claims
+        .iter()
+        .any(|(other, units)| *other != argument && clobbered(units, register))
+}
+
+/// Per argument of `block`, the units of the registers it arrives in on the allocated edges with
+/// the greatest frequency together.
+fn join_claims(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+) -> Vec<(ValueId, RegisterUnits)> {
+    let mut arriving: Vec<(ValueId, Vec<(Register, f64)>)> = Vec::new();
+    for &edge in cx.block(block).incoming() {
+        let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
+            continue;
+        };
+        let weight = edge_weight(cx, ctx, edge);
+        for (&incoming, &argument) in cx
+            .edge(edge)
+            .operands()
+            .iter()
+            .zip(cx.block(block).arguments())
+        {
+            let Some(&home) = boundary.register.get(&value_of_operand(cx, incoming)) else {
+                continue;
+            };
+            let at = match arriving.iter().position(|(known, _)| *known == argument) {
+                Some(at) => at,
+                None => {
+                    arriving.push((argument, Vec::new()));
+                    arriving.len() - 1
+                }
+            };
+            let by_register = &mut arriving[at].1;
+            match by_register.iter_mut().find(|(known, _)| *known == home) {
+                Some((_, total)) => *total += weight,
+                None => by_register.push((home, weight)),
+            }
+        }
+    }
+    arriving
+        .into_iter()
+        .map(|(argument, by_register)| {
+            let most = by_register
+                .iter()
+                .map(|&(_, weight)| weight)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let mut units = RegisterUnits::EMPTY;
+            for &(home, weight) in &by_register {
+                if weight == most {
+                    units = units.union(&home.units());
+                }
+            }
+            (argument, units)
+        })
+        .collect()
 }
 
 /// The known registers a join's value feeds on loop backedges.

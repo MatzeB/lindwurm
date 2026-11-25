@@ -213,6 +213,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "dispatch-nearest-reader",
                     "keep-filled-stores",
                     "store-on-edges",
+                    "join-hint-plurality",
                 ]
                 .contains(&name.as_str())
                 {

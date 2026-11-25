@@ -222,7 +222,14 @@ pub struct RegAllocContext {
     pub reaching_calls: std::cell::RefCell<Option<HashSet<BlockId>>>,
     /// What each dispatch block's successors read, `dispatch_reads` says.
     pub dispatch_reads: std::cell::RefCell<HashMap<BlockId, Rc<HashMap<ValueId, f64>>>>,
+    /// Per join, the registers its arguments mostly arrive in, with the number of exit states
+    /// they were computed from (`join_register_claimed`).
+    pub join_claims: std::cell::RefCell<HashMap<BlockId, JoinClaims>>,
 }
+
+/// The number of exit states the claims of a join were computed from, and per argument the
+/// units of the registers it arrives in most.
+pub type JoinClaims = (usize, Rc<Vec<(ValueId, RegisterUnits)>>);
 
 impl RegAllocContext {
     pub fn new(
@@ -275,6 +282,7 @@ impl RegAllocContext {
             dominators: None,
             reaching_calls: std::cell::RefCell::new(None),
             dispatch_reads: Default::default(),
+            join_claims: Default::default(),
         }
     }
 }
