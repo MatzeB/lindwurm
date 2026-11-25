@@ -1369,7 +1369,31 @@ impl Selector<'_> {
         }
         if !self.zero_or_one(value, 0) {
             if let Some((source, bit, bits)) = self.private_shifted_bit(value) {
-                // `trunc i1 (x >> n)` is bit n of x, which `bt` leaves in CF.
+                // `trunc i1 (x >> n)` is bit n of x: a `test` of its mask where an immediate
+                // holds that, which fuses with the branch, and `bt` otherwise, which leaves the
+                // bit in CF (LowerAndToBT).
+                if bit < 32 {
+                    let mut flags = self.narrow_test(
+                        block,
+                        source,
+                        1i128 << bit,
+                        bits,
+                        CondCode::NOT_EQUAL,
+                        false,
+                    )?;
+                    if flags.is_none() && bits == 32 {
+                        let operands = FlagOperands {
+                            form: "ri",
+                            first: Some(source),
+                            immediate: Some(1i128 << bit),
+                            ..Default::default()
+                        };
+                        flags = Some(self.emit_flag_operation(block, true, bits, operands)?);
+                    }
+                    if let Some(flags) = flags {
+                        return Ok((CondCode::NOT_EQUAL, flags));
+                    }
+                }
                 return Ok((
                     CondCode::BELOW,
                     self.bit_test(block, source, BitIndex::Constant(bit), bits)?,
