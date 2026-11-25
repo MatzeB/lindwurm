@@ -96,6 +96,7 @@ from .rewrite_utils import (
     move_operation,
     replace_pure,
 )
+from .simplify.context import constant_value, is_all_ones
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies
 from .unread_loads import remove_unread_loads
@@ -1598,6 +1599,31 @@ R_FOLD_NEGATION = RewriteRule(
 )
 
 
+def _complement_subtraction(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """`-1 - x` is `x ^ -1`, as DAGCombiner's visitSUB and InstCombine's
+    visitSub canonicalize it: the complement that selection and the folds of
+    a NOT recognize, such as x86's `not`, instead of a subtraction from a
+    materialized -1. At every integer width and in integer vectors; all ones
+    is width-aware, `true` (1) for `i1`. The constant moves over as it is,
+    so the type and a carrier stay; wrap flags go, as a complement cannot
+    wrap."""
+    if operation.name is not ops.I_Sub:
+        return False
+    typ = g.value_type(operation.results[0])
+    element = typ.element_type if isinstance(typ, VectorType) else typ
+    if not isinstance(element, IntegerType):
+        return False
+    ones, value = g.data_inputs(operation)
+    constant = constant_value(ones)
+    if constant is None or not is_all_ones(constant):
+        return False
+    replace_pure(operation, emit_value(operation.block, ops.I_Xor, typ, (value, ones)))
+    return True
+
+
+R_COMPLEMENT_SUBTRACTION = RewriteRule(_complement_subtraction, operations=(ops.I_Sub,))
+
+
 def _extend_load_for_its_users(
     ctx: GenericRewriteContext, operation: Operation
 ) -> bool:
@@ -2928,6 +2954,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_ICMP_MERGE_BIT_TESTS,
     R_NARROW_DEMANDED_MULTIPLY,
     R_FOLD_NEGATION,
+    R_COMPLEMENT_SUBTRACTION,
     R_SIGN_EXTEND_IN_REGISTER,
     R_NARROW_LOADED_BITS,
     R_NARROW_SHIFTED_LOAD,

@@ -1,0 +1,165 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: complements selected as `not`, `xor $1` for i1, `xorps` with all
+// ones for a vector, `andn` with BMI, where main subtracted from a
+// materialized -1. complement_subtraction.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @ones_minus_i32(i32)
+declare i64 @ones_minus_i64_nsw(i64)
+declare i8 @ones_minus_i8(i8)
+declare i1 @true_minus_i1(i1)
+declare <4 x i32> @ones_minus_vector(<4 x i32>)
+declare i32 @ones_minus_plus(i32, i32)
+declare i64 @ones_minus_masked(i64, i64) #0
+declare i32 @minus_two_minus(i32)
+declare i16 @low_ones_minus_i16(i16)
+attributes #0 = { "target-features"="+bmi" }
+}
+g = import generic
+func @ones_minus_i32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ones_minus_i32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	notl	%eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ones_minus_i64_nsw {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64> = g.sub [flags=("nsw")] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// ones_minus_i64_nsw:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	notq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ones_minus_i8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [-1]
+    %r:llvm<i8> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// ones_minus_i8:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	notl	%eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @true_minus_i1 {
+  ^entry(%0:state, %x:llvm<i1>):
+    %1:llvm<i1> = g.iconst [1]
+    %r:llvm<i1> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// true_minus_i1:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	xorl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ones_minus_vector {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %r:llvm<<4 x i32>> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// ones_minus_vector:
+// 	.cfi_startproc
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ones_minus_plus {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.add %n, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ones_minus_plus:
+// 	.cfi_startproc
+// 	notl	%edi
+// 	leal	(%rdi,%rsi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ones_minus_masked {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %n:llvm<i64> = g.sub %1, %x
+    %r:llvm<i64> = g.and %n, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// ones_minus_masked:
+// 	.cfi_startproc
+// 	andnq	%rsi, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minus_two_minus {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-2]
+    %r:llvm<i32> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// minus_two_minus:
+// 	.cfi_startproc
+// 	movq	$-2, %rax
+// 	subl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @low_ones_minus_i16 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [255]
+    %r:llvm<i16> = g.sub %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// low_ones_minus_i16:
+// 	.cfi_startproc
+// 	movl	$255, %eax
+// 	subl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

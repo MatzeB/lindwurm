@@ -241,6 +241,19 @@ one of 0 the constant 0. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
+A subtraction from all ones, `-1 - x`, is the complement `x ^ -1`
+(`R_COMPLEMENT_SUBTRACTION`), the form DAGCombiner's visitSUB and
+InstCombine's visitSub give it: a target selects a NOT, or folds it into
+what reads it, rather than subtracting from a materialized -1. It applies at
+every integer width, `true` being all ones of `i1`, and to integer vectors;
+the constant is the subtraction's own, so a legalized carrier stays, and
+the wrap flags go, since a complement does not wrap. LLVM IR arrives with
+the complement already, so what the rule finds are the subtractions our own
+passes make: strength reduction expands `-1 - 4*x` as `-1 - (x << 2)`, a
+complement of the shifted value, as SCEVExpander leaves it to the DAG
+combiner, and lowering may make one of a constant select (`c ? -2 : -1` is
+`-1 - zext c`).
+
 The same bounded user query carries low-bit demand backwards through a
 constant logical right shift: observing the low `d` output bits can observe
 the low `d + count` input bits, capped at the input width. Variable counts,
