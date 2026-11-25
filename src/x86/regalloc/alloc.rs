@@ -154,7 +154,9 @@ pub struct RegAllocContext {
     /// free for the values that need them.
     pub cheaper_registers: HashMap<RegisterClass, (RegisterClass, usize)>,
     pub loop_rematerialization: OrderedMap<ValueId, OrderedMap<LoopId, f64>>,
-    pub loop_members: HashMap<LoopId, HashSet<BlockId>>,
+    /// Each loop's blocks, nested loops included, in loop tree order: walks over them sum
+    /// weights and emit restores.
+    pub loop_members: HashMap<LoopId, OrderedSet<BlockId>>,
     pub loop_uses: HashMap<LoopId, HashSet<ValueId>>,
     /// The register units some operation of the loop overwrites: calls, fixed results.
     pub loop_clobbers: HashMap<LoopId, RegisterUnits>,
@@ -1366,17 +1368,21 @@ pub fn prepare_loop_costs(
         );
     }
     for &loop_id in loops.iter().rev() {
-        let mut members: HashSet<BlockId> = HashSet::new();
+        let mut members: OrderedSet<BlockId> = OrderedSet::new();
         for member in &flow.loops.loops[loop_id.0].members {
             match member {
-                Member::Loop(l) => members.extend(ctx.loop_members[l].iter().copied()),
+                Member::Loop(l) => {
+                    for block in ctx.loop_members[l].iter() {
+                        members.insert(block);
+                    }
+                }
                 Member::Node(b) => {
                     members.insert(*b);
                 }
             }
         }
         let mut uses: HashSet<ValueId> = HashSet::new();
-        for &block in &members {
+        for block in members.iter() {
             for &operation in cx.block(block).operations() {
                 uses.extend(operand_values(cx, operation));
             }
@@ -1394,7 +1400,7 @@ pub fn prepare_loop_costs(
         // a value living across it as one a call clobbers: the lookahead records both as
         // clobbers of that value.
         let mut clobbers = RegisterUnits::EMPTY;
-        for &block in &members {
+        for block in members.iter() {
             for &operation in cx.block(block).operations() {
                 clobbers.insert(&operation_clobbers(cx, operation));
             }
@@ -1408,7 +1414,13 @@ pub fn prepare_loop_costs(
         if let Some(pressure) = pressure {
             // The highest of its blocks', those of nested loops included.
             let peaks: Vec<i64> = (0..ctx.pressure_banks.len())
-                .map(|bank| members.iter().map(|b| pressure[b][bank]).max().unwrap_or(0))
+                .map(|bank| {
+                    members
+                        .iter()
+                        .map(|b| pressure[&b][bank])
+                        .max()
+                        .unwrap_or(0)
+                })
                 .collect();
             ctx.loop_pressure.insert(loop_id, peaks);
         }

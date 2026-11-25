@@ -615,7 +615,7 @@ pub fn lost_before_use(
 
 /// Whether a block of `loop_id`, nested loops included, calls.
 fn loop_calls(cx: &Context, ctx: &RegAllocContext, loop_id: LoopId) -> bool {
-    ctx.loop_members[&loop_id].iter().any(|&member| {
+    ctx.loop_members[&loop_id].iter().any(|member| {
         cx.block(member).operations().iter().any(|&operation| {
             crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
                 opcode

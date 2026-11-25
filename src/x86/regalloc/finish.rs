@@ -772,7 +772,7 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
     let mut groups: OrderedMap<ValueId, Vec<ValueId>> =
         candidates.iter().map(|v| (v, vec![v])).collect();
     let mut leaders: HashMap<ValueId, ValueId> = candidates.iter().map(|v| (v, v)).collect();
-    for (first, second) in pairs {
+    for &(first, second) in &pairs {
         let (left, right) = (leaders[&first], leaders[&second]);
         if left == right {
             continue;
@@ -793,12 +793,23 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         }
         groups.get_mut(&left).unwrap().extend(moved);
     }
+    // Members in the order of `pairs`, not of the merges: `stack_object()` makes the slot of the
+    // first largest member.
+    let mut spill_groups: OrderedMap<ValueId, Vec<ValueId>> = OrderedMap::new();
+    let mut listed: HashSet<ValueId> = HashSet::new();
+    for value in pairs.iter().flat_map(|&(a, b)| [a, b]) {
+        if !listed.insert(value) {
+            continue;
+        }
+        let leader = leaders[&value];
+        if groups.get(&leader).is_some_and(|members| members.len() > 1) {
+            spill_groups
+                .get_or_insert_with(leader, Vec::new)
+                .push(value);
+        }
+    }
     ctx.spill_leader = leaders;
-    ctx.spill_groups = groups
-        .iter()
-        .filter(|(_, members)| members.len() > 1)
-        .map(|(l, m)| (*l, m.clone()))
-        .collect();
+    ctx.spill_groups = spill_groups;
 }
 
 /// Number every value by where it appears, for use as a tiebreak.
@@ -1088,16 +1099,8 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         if flow.loops.loops[loop_id.0].depth == 0 {
             continue;
         }
-        let members: Vec<BlockId> = {
-            // The members in a fixed order: the blocks of the function that belong.
-            let set = &env.ctx.loop_members[&loop_id];
-            env.function
-                .blocks(env.cx)
-                .iter()
-                .copied()
-                .filter(|b| set.contains(b))
-                .collect()
-        };
+        // In loop tree order: the entry weight is summed and the restores are made in it.
+        let members: Vec<BlockId> = env.ctx.loop_members[&loop_id].iter().collect();
         let member_set: HashSet<BlockId> = members.iter().copied().collect();
         let mut used: HashSet<ValueId> = HashSet::new();
         for block in &members {

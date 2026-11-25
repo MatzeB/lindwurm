@@ -1038,12 +1038,14 @@ fn place_demands(
         return None;
     }
     let sites: HashSet<BlockId> = plan.sites.iter().copied().collect();
-    let region: HashSet<BlockId> = plan
-        .covered
-        .iter()
-        .copied()
-        .chain(sites.iter().copied())
-        .collect();
+    // In plan order: SSA construction seals the blocks in turn.
+    let mut region_order: Vec<BlockId> = Vec::new();
+    for &block in plan.covered.iter().chain(plan.sites.iter()) {
+        if !region_order.contains(&block) {
+            region_order.push(block);
+        }
+    }
+    let region: HashSet<BlockId> = region_order.iter().copied().collect();
     // The index covers reachable edges only. Reject a region whose SSA reads could escape
     // through an unreachable predecessor with no definition.
     for &covered in &plan.covered {
@@ -1095,7 +1097,7 @@ fn place_demands(
             construct.write(site, variable, cx.operation(clone).results()[number]);
         }
     }
-    for &b in &region {
+    for &b in &region_order {
         construct.seal_predecessors(cx, b);
     }
     for (variable, (result, result_uses)) in uses.iter().enumerate() {
