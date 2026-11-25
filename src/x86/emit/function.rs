@@ -1398,6 +1398,27 @@ fn format_name(name: &str) -> String {
     result
 }
 
+/// The alignment a function is emitted with: its preferred alignment, `prefalign(N)`, or else the
+/// target's `default` (the policy's, 1 when optimizing for size), raised to its minimum `align N`.
+///
+/// As llc emits for an assembler other than its own, `.p2align` of that value: llc's integrated
+/// assembler takes the minimum, and pads to the preferred one only as far as the function's size
+/// calls for (`.prefalign`, which neither GNU as nor older clang know).
+fn function_alignment(module: &Module, name: &str, default: u64) -> u64 {
+    let (mut preferred, mut minimum) = (None, 0);
+    if let Some(data) = module.data.as_ref()
+        && let Some(value) = data.named_global(name.as_bytes())
+        && let Ok(value) = data.value(value)
+        && let crate::llvm_ir::ValueKind::Function(id) = value.kind
+        && let Ok(function) = data.function(id)
+    {
+        let properties = function.properties();
+        preferred = properties.preferred_alignment;
+        minimum = properties.alignment.unwrap_or(0);
+    }
+    preferred.unwrap_or(default).max(minimum).max(1)
+}
+
 /// The linkage, visibility and comdat group of the function's declaration in the module's data.
 fn declaration(module: &Module, name: &str) -> (Linkage, Visibility, Option<String>) {
     let mut result = (Linkage::External, Visibility::Default, None);
@@ -1495,7 +1516,7 @@ pub fn emit_function_text(
         &mut out,
         &emitted_name,
         linkage,
-        policy.function_alignment as u64,
+        function_alignment(module, name, policy.function_alignment as u64),
         format,
         visibility,
         &text_section,

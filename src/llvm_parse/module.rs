@@ -1599,6 +1599,21 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 };
                 data.push((kind, ty, source));
             }
+            _ if keyword_prefix(token).0 == "prefalign" => {
+                // As LLParser's parseOptionalPrefAlignment(): a power of two in parentheses.
+                let inner = keyword_prefix(token)
+                    .1
+                    .strip_prefix('(')
+                    .and_then(|rest| rest.strip_suffix(')'))
+                    .ok_or_else(|| error(line, "expected '(' after prefalign"))?;
+                let value = inner
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|value| value.is_power_of_two() && *value <= 1 << 32)
+                    .ok_or_else(|| error(line, "alignment is not a power of two"))?;
+                properties.preferred_alignment = Some(value);
+            }
             _ if keyword_prefix(token).0 == "comdat" => {
                 comdat = Some(parse_comdat_membership(
                     keyword_prefix(token).1,

@@ -1881,6 +1881,10 @@ pub struct FunctionProperties {
     pub partition: Option<Vec<u8>>,
     pub comdat: Option<ComdatId>,
     pub alignment: Option<u64>,
+    /// `prefalign(N)`: the alignment the code generator gives the function when it optimizes for
+    /// speed, in place of the target's default; none if the input does not say. The minimum,
+    /// `align N`, is `alignment`.
+    pub preferred_alignment: Option<u64>,
     pub gc: Option<Vec<u8>>,
 }
 

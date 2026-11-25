@@ -1166,6 +1166,9 @@ fn print_items(
         if let Some(alignment) = function_alignment {
             write!(out, " align {alignment}").unwrap();
         }
+        if let Some(alignment) = properties.preferred_alignment {
+            write!(out, " prefalign({alignment})").unwrap();
+        }
         if let Some(gc) = &properties.gc {
             write!(out, " gc {}", format_llvm_bytes(gc)).unwrap();
         }
