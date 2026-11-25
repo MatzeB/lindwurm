@@ -2,7 +2,6 @@
 use super::*;
 use crate::llvm_ir::{InstructionId, Opcode, ValueKind};
 use num_traits::ToPrimitive;
-use std::collections::HashSet;
 
 /// Inclusive bounds in the requested signed/unsigned interpretation. None from
 /// a range query means no nonwrapping interval was established, never an empty
@@ -61,7 +60,7 @@ impl ValueRange {
         };
         (result.low <= result.high).then_some(result)
     }
-    fn product(&self, other: &Self) -> Self {
+    pub(super) fn product(&self, other: &Self) -> Self {
         let corners = [
             &self.low * &other.low,
             &self.low * &other.high,
@@ -75,6 +74,7 @@ impl ValueRange {
     }
 }
 pub(super) type Guards = HashMap<ValueId, ValueRange>;
+/// The backedge counts of loops, none while one is being found (Python's `_counts`).
 pub(super) type Counts = HashMap<BlockId, Option<BigInt>>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -103,67 +103,19 @@ impl Key {
 }
 
 impl RecurrenceExpressions<'_> {
-    /// Bounds without loop-entry guards or trip-count assumptions. The query
-    /// walks the term DAG iteratively, including long chains of extensions.
+    /// Bounds without loop-entry guards or trip-count assumptions: a recurrence has none. The
+    /// query walks the term DAG iteratively, including long chains of extensions.
     pub fn value_range(
         &self,
         value: &Linear,
         signed: bool,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
-        self.range_with(value, signed, &Guards::new(), &Counts::new(), None)
-    }
-    /// The loops whose backedge counts [`Self::range_with`] asks for with `value`: those of the
-    /// recurrences its walk meets, each once, an outer recurrence before those of its start
-    /// and step.
-    pub(super) fn range_recurrence_headers(
-        &self,
-        value: &Linear,
-        signed: bool,
-    ) -> Result<Vec<BlockId>, RecurrenceError> {
-        self.check(value)?;
-        let mut pending = vec![Key::form(value, signed)];
-        let mut seen = HashSet::new();
-        let mut headers = Vec::new();
-        while let Some(key) = pending.pop() {
-            if !seen.insert(key.clone()) {
-                continue;
-            }
-            if let Node::Term(term) = &key.node
-                && let Term::Recurrence { header, .. } = self.term(*term)?
-                && !headers.contains(header)
-            {
-                headers.push(*header);
-            }
-            pending.extend(self.range_dependencies(&key)?.into_iter().rev());
-        }
-        Ok(headers)
-    }
-    pub(super) fn range_with(
-        &self,
-        value: &Linear,
-        signed: bool,
-        guards: &Guards,
-        counts: &Counts,
-        // The loop whose guards `guards` are (none for no guards), where the ranges of terms
-        // are remembered across queries; no memory for a query without the loops' counts.
-        memo: Option<Option<BlockId>>,
-    ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.check(value)?;
         let root = Key::form(value, signed);
         let mut pending = vec![(root.clone(), false)];
         let mut known: HashMap<Key, Option<ValueRange>> = HashMap::new();
-        let remembered = |key: &Key| match (&key.node, memo) {
-            (Node::Term(term), Some(guards)) => Some((term.index, key.signed, guards)),
-            _ => None,
-        };
         while let Some((key, expanded)) = pending.pop() {
             if known.contains_key(&key) {
-                continue;
-            }
-            if let Some(memo_key) = remembered(&key)
-                && let Some(range) = self.data.ranges.borrow().get(&memo_key)
-            {
-                known.insert(key, range.clone());
                 continue;
             }
             let dependencies = self.range_dependencies(&key)?;
@@ -173,13 +125,7 @@ impl RecurrenceExpressions<'_> {
                 continue;
             }
             let inputs: Vec<_> = dependencies.iter().map(|key| known[key].clone()).collect();
-            let result = self.finish_range(&key, &inputs, guards, counts)?;
-            if let Some(memo_key) = remembered(&key) {
-                self.data
-                    .ranges
-                    .borrow_mut()
-                    .insert(memo_key, result.clone());
-            }
+            let result = self.finish_range(&key, &inputs)?;
             known.insert(key, result);
         }
         Ok(known.remove(&root).unwrap())
@@ -216,8 +162,6 @@ impl RecurrenceExpressions<'_> {
         &self,
         key: &Key,
         inputs: &[Option<ValueRange>],
-        guards: &Guards,
-        counts: &Counts,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         Ok(match &key.node {
             Node::Linear(value) => {
@@ -240,7 +184,7 @@ impl RecurrenceExpressions<'_> {
                 range.fits(value.bits, key.signed).then_some(range)
             }
             Node::Term(term) => match self.term(*term)? {
-                Term::Value(value) => self.own_range(*value, key.signed, guards, 0)?,
+                Term::Value(value) => self.own_range(*value, key.signed, &Guards::new(), 0)?,
                 Term::Extended { value, signed, .. } => Some(
                     inputs[0]
                         .clone()
@@ -255,18 +199,7 @@ impl RecurrenceExpressions<'_> {
                         high: numerator.high / divisor,
                     })
                 }
-                Term::Recurrence { header, .. } => {
-                    let Some(Some(count)) = counts.get(header) else {
-                        return Ok(None);
-                    };
-                    let (Some(start), Some(step)) = (&inputs[0], &inputs[1]) else {
-                        return Ok(None);
-                    };
-                    Some(ValueRange {
-                        low: start.low.clone().min(&start.low + &step.low * count),
-                        high: start.high.clone().max(&start.high + &step.high * count),
-                    })
-                }
+                Term::Recurrence { .. } => None,
                 Term::Product { bits, .. } => {
                     let mut range = ValueRange::point(1.into());
                     for input in inputs {
@@ -469,11 +402,12 @@ impl RecurrenceExpressions<'_> {
                             .max()
                             .unwrap(),
                     };
+                    // Guards hold unsigned intervals; where they leave nothing of the union,
+                    // Python takes the guard.
                     if let Some(guard) = guards.get(&value)
                         && (!signed || result.low >= BigInt::zero())
-                        && let Some(narrowed) = result.intersect(guard)
                     {
-                        result = narrowed;
+                        result = result.intersect(guard).unwrap_or_else(|| guard.clone());
                     }
                     return Ok(Some(result));
                 }

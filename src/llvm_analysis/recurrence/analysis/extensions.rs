@@ -1,9 +1,11 @@
-//! Width-aware reads: flag proofs, bounded recurrences and exact fallback terms.
+//! Python's `describe_extended` and `_compute_extended` with its helpers: values read
+//! sign- or zero-extended.
 use super::*;
+use crate::llvm_ir::BranchOperands;
 
 impl LoopRecurrences<'_> {
-    /// Describe a scalar integer read at a wider width, filtering unmodeled
-    /// local values just as describe does. Sign/zero extension is explicit.
+    /// `value` sign- or zero-extended to `bits`, or None; None as well where it adds values
+    /// that vary in the loop (Python's `describe_extended`).
     pub fn describe_extended(
         &mut self,
         header: BlockId,
@@ -17,7 +19,7 @@ impl LoopRecurrences<'_> {
             _ => Ok(None),
         }
     }
-    /// Keep opaque extended terms when no recurrence/no-wrap proof applies.
+    /// [`Self::describe_extended`] with the values that vary in the loop kept as terms.
     pub fn describe_extended_any(
         &mut self,
         header: BlockId,
@@ -26,283 +28,311 @@ impl LoopRecurrences<'_> {
         bits: u32,
     ) -> Result<Option<Expression>, RecurrenceError> {
         RecurrenceExpressions::width(bits)?;
-        self.describe_read(Read {
-            header,
-            value,
-            extension: Some(Extension { signed, bits }),
-        })
-    }
-    /// The value of `read` as a term of its own (Python's `_term_expression`).
-    pub(super) fn opaque_read(
-        &mut self,
-        read: Read,
-    ) -> Result<Option<Expression>, RecurrenceError> {
-        self.opaque_read_as(read, false)
-    }
-    /// `opaque_read` where Python has made no form of the value before: the own term of a
-    /// phi under description, or of a value met again while it is described. With `fresh`
-    /// an extended value gets no rank of its own, only its extension does.
-    pub(super) fn opaque_read_as(
-        &mut self,
-        read: Read,
-        fresh: bool,
-    ) -> Result<Option<Expression>, RecurrenceError> {
-        let Some(extension) = read.extension else {
-            return self.opaque(read.value);
+        self.check_header(header)?;
+        self.local(header, value)?; // Validate function ownership.
+        let Some(own_bits) = self.expressions.value_bits(value)? else {
+            return Ok(None);
         };
-        let ty = self
-            .expressions
-            .module
-            .resolve_type(&self.expressions.module.value(read.value)?.ty)?;
-        if !matches!(ty, Type::Integer(_) | Type::Byte(_)) {
+        if !self.is_integer(value)? {
             return Ok(None);
         }
-        let source = if fresh {
-            self.expressions.unknown_inside(read.value)?
-        } else {
-            self.expressions.unknown(read.value)?
+        if bits < own_bits {
+            return Err(RecurrenceError::InvalidExtension {
+                from: own_bits,
+                to: bits,
+            });
         }
-        .unwrap();
+        crate::deep_stack::run(|| {
+            self.describe_key(header, value, Some(Extension { signed, bits }))
+        })
+    }
+    /// Python's `_compute_extended`.
+    pub(super) fn compute_extended(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+        extension: Extension,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        let bits = extension.bits;
+        let ty = Type::Integer(bits);
+        let Some(own_bits) = self.expressions.value_bits(value)? else {
+            return Ok(None);
+        };
+        if !self.is_integer(value)? {
+            return Ok(None);
+        }
+        if own_bits == bits {
+            return self.describe_key(header, value, None);
+        }
+        if let Some(mut number) = self.constant_int(value)? {
+            if !extension.signed {
+                number = RecurrenceExpressions::unsigned(number, own_bits);
+            }
+            return self.constant_expression(ty, bits, number).map(Some);
+        }
+        if !self.local(header, value)? {
+            if let Some(id) = self.instruction_of(value)? {
+                let opcode = self.opcode(id)?;
+                if opcode == Opcode::Phi {
+                    if let Some(outer) =
+                        self.enclosing_recurrence(header, value, id, Some(extension))?
+                    {
+                        return Ok(Some(outer));
+                    }
+                } else {
+                    if matches!(opcode, Opcode::SExt | Opcode::ZExt)
+                        && (opcode == Opcode::ZExt || extension.signed)
+                    {
+                        let inner = Extension {
+                            signed: opcode == Opcode::SExt,
+                            bits,
+                        };
+                        return self.describe_key(header, self.operand(id, 0)?, Some(inner));
+                    }
+                    if let Some(extended) = self.arithmetic(header, value, id, Some(extension))? {
+                        return Ok(Some(extended));
+                    }
+                }
+            }
+            if let Some(ranged) = self.invariant_extended_by_range(header, value, extension)? {
+                return Ok(Some(ranged));
+            }
+            if let Some(described) = self.describe(header, value)?
+                && described.base.is_none()
+                && described.has_zero_step()
+                && Some(&described.start) != self.expressions.unknown(value)?.as_ref()
+                && !self.expressions.contains_recurrence(&described.start)
+            {
+                // As SCEV, the extension of what the value computes.
+                if described.start.is_constant() {
+                    let mut number = described.start.constant.to_bigint();
+                    if !extension.signed {
+                        number = RecurrenceExpressions::unsigned(number, own_bits);
+                    }
+                    return self.constant_expression(ty, bits, number).map(Some);
+                }
+                let start =
+                    self.expressions
+                        .extend_as(&described.start, extension.signed, bits, false)?;
+                return Ok(Some(Expression {
+                    ty,
+                    start,
+                    step: self.expressions.constant(bits, 0)?,
+                    base: None,
+                }));
+            }
+            return self.term_expression(value, Some(extension)).map(Some);
+        }
+        let id = self
+            .instruction_of(value)?
+            .expect("an instruction of the loop");
+        let mut result = self.extended_in_loop(header, value, id, extension)?;
+        if result.is_none() {
+            result = self.extended_by_range(header, value, extension)?;
+        }
+        if result.is_none() && extension.signed && self.known_non_negative(header, value)? {
+            // As SCEV: the sign extension of a value known not to be negative is its zero
+            // extension.
+            let zero = Extension {
+                signed: false,
+                bits,
+            };
+            return self.describe_key(header, value, Some(zero));
+        }
+        match result {
+            Some(result) => Ok(Some(result)),
+            None => self.term_expression(value, Some(extension)).map(Some),
+        }
+    }
+    /// Python's `_invariant_extended_by_range`: an invariant whose range fits its type extends
+    /// into its form.
+    fn invariant_extended_by_range(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+        extension: Extension,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        let Some(described) = self.describe(header, value)? else {
+            return Ok(None);
+        };
+        if described.base.is_some() || !described.has_zero_step() || described.start.is_constant() {
+            return Ok(None);
+        }
+        if self
+            .value_range(header, &described.start, extension.signed)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let start = self.extend_linear(&described.start, extension.signed, extension.bits)?;
         Ok(Some(Expression {
             ty: Type::Integer(extension.bits),
-            start: self
-                .expressions
-                .extend_plain(&source, extension.signed, extension.bits)?,
+            start,
             step: self.expressions.constant(extension.bits, 0)?,
             base: None,
         }))
     }
-    pub(super) fn extended_dependencies(
-        &self,
-        id: InstructionId,
-        extension: Extension,
-    ) -> Result<Option<Vec<ValueId>>, RecurrenceError> {
-        let instruction = self.expressions.module.instruction(id)?;
-        if !matches!(
-            instruction.opcode,
-            Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl
-        ) || !instruction.integer_flags().is_some_and(|flags| {
-            if extension.signed {
-                flags.nsw
-            } else {
-                flags.nuw
-            }
-        }) {
-            return Ok(None);
-        }
-        instruction
-            .operands()
-            .iter()
-            .map(|&slot| self.input(slot))
-            .collect::<Result<Vec<_>, _>>()
-            .map(Some)
-    }
-    pub(super) fn extended_structural(
+    /// Python's `_extended_by_range`: a counter extended where its range over the loop's trip
+    /// count fits the narrow type.
+    fn extended_by_range(
         &mut self,
         header: BlockId,
-        id: InstructionId,
+        value: ValueId,
         extension: Extension,
-        inputs: &[Option<Expression>],
     ) -> Result<Option<Expression>, RecurrenceError> {
-        let instruction = self.expressions.module.instruction(id)?;
-        let (Some(a), Some(b)) = (
-            inputs.first().and_then(Option::as_ref),
-            inputs.get(1).and_then(Option::as_ref),
-        ) else {
+        let Some(described) = self.describe(header, value)? else {
             return Ok(None);
         };
-        let ty = Type::Integer(extension.bits);
-        match instruction.opcode {
-            Opcode::Add | Opcode::Sub => self.combine(
-                ty,
-                a,
-                b,
-                if instruction.opcode == Opcode::Sub {
-                    -1
-                } else {
-                    1
-                },
-            ),
-            Opcode::Mul if a.is_constant() => self.scaled(ty, b, a.start.constant.to_bigint()),
-            Opcode::Mul if b.is_constant() => self.scaled(ty, a, b.start.constant.to_bigint()),
-            Opcode::Mul => {
-                if a.base.is_some() || b.base.is_some() {
-                    return Ok(None);
-                }
-                let (invariant, recurrence) = if a.has_zero_step() { (a, b) } else { (b, a) };
-                if !invariant.has_zero_step()
-                    || !recurrence.has_zero_step()
-                        && self.linear_varies(header, &invariant.start)?
-                {
-                    return Ok(None);
-                }
-                Ok(Some(Expression {
-                    ty,
-                    start: self
-                        .expressions
-                        .multiply(&recurrence.start, &invariant.start)?,
-                    step: self
-                        .expressions
-                        .multiply(&recurrence.step, &invariant.start)?,
-                    base: None,
-                }))
-            }
-            Opcode::Shl => {
-                let rhs = self.input(
-                    *instruction
-                        .operands()
-                        .get(1)
-                        .ok_or(IrError::InvalidOperandCount)?,
-                )?;
-                let Some(shift) = self.constant_integer(rhs)?.and_then(|value| value.to_u32())
-                else {
-                    return Ok(None);
-                };
-                let bits = self
-                    .expressions
-                    .value_bits(instruction.result.ok_or(IrError::BrokenLink)?)?
-                    .unwrap();
-                if shift >= bits {
-                    return Ok(None);
-                }
-                self.scaled(ty, a, BigInt::from(1) << shift)
-            }
-            _ => Ok(None),
+        if described.base.is_some() || described.has_zero_step() || !described.step.is_constant() {
+            return Ok(None);
         }
-    }
-    pub(super) fn extend_by_range(
-        &mut self,
-        read: Read,
-        narrow: Option<&Expression>,
-    ) -> Result<Option<Expression>, RecurrenceError> {
-        let extension = read.extension.expect("extended query");
-        let Some(narrow) = narrow else {
+        let Some(count) = self.backedge_count(header)? else {
             return Ok(None);
         };
-        if narrow.base.is_some() || self.has_variant_terms(read.header, narrow)? {
+        let signed = extension.signed;
+        let Some(start_range) = self.value_range(header, &described.start, signed)? else {
+            return Ok(None);
+        };
+        let bits = described.start.bits;
+        // A step is held signed; read unsigned, a positive one is the same.
+        let step = described.step.constant.to_bigint();
+        let last_low = &start_range.low + &step * &count;
+        let last_high = &start_range.high + &step * &count;
+        let span = ValueRange {
+            low: start_range.low.clone().min(last_low),
+            high: start_range.high.clone().max(last_high),
+        };
+        if !span.fits(bits, signed) {
             return Ok(None);
         }
-        self.entry_guards(read.header)?;
-        let counts = self.counts_for(&narrow.start, extension.signed)?;
-        let guards = &self.range_guards[&read.header];
-        if narrow.has_zero_step() {
-            let proven = self
-                .expressions
-                .range_with(
-                    &narrow.start,
-                    extension.signed,
-                    guards,
-                    &counts,
-                    Some(Some(read.header)),
-                )?
-                .is_some();
-            // A whole-form extension is exact even if invariant arithmetic
-            // wraps. Opening a recurrence requires the separate range proof.
-            if !proven
-                && (self.local(read.header, read.value)?
-                    || self.expressions.contains_recurrence(&narrow.start))
-            {
+        let wide = extension.bits;
+        let start = self.extend_linear(&described.start, signed, wide)?;
+        let mut step_value = described.step.constant.to_bigint();
+        if !signed {
+            step_value = RecurrenceExpressions::unsigned(step_value, bits);
+            if described.step.constant.to_bigint() < BigInt::zero() {
                 return Ok(None);
             }
-            let start = if proven {
-                self.extend_proven(&narrow.start, extension, read.header)?
-            } else {
-                // As SCEV, the extension of what the value computes; of the value itself
-                // where it computes nothing else (Python's `_term_expression`).
-                let own = self.expressions.unknown(read.value)?;
-                let plain = own.as_ref() == Some(&narrow.start);
-                self.expressions.extend_as(
-                    &narrow.start,
-                    extension.signed,
-                    extension.bits,
-                    plain,
-                )?
-            };
-            return Ok(Some(Expression {
-                ty: Type::Integer(extension.bits),
-                start,
-                step: self.expressions.constant(extension.bits, 0)?,
-                base: None,
-            }));
         }
-        // An exit PHI is its value at the exit. Do not reinterpret that
-        // already-escaping SSA value as a progressing in-loop widened read.
-        if !self.local(read.header, read.value)? || !narrow.step.is_constant() {
-            return Ok(None);
-        }
-        let Some(count) = self.count_of(read.header)? else {
-            return Ok(None);
-        };
-        let guards = &self.range_guards[&read.header];
-        let Some(start) = self.expressions.range_with(
-            &narrow.start,
-            extension.signed,
-            guards,
-            &counts,
-            Some(Some(read.header)),
-        )?
-        else {
-            return Ok(None);
-        };
-        let step = narrow.step.constant.to_bigint();
-        if !extension.signed && step < BigInt::zero() {
-            return Ok(None);
-        }
-        let span = ValueRange {
-            low: start.low.clone().min(&start.low + &step * &count),
-            high: start.high.clone().max(&start.high + &step * &count),
-        };
-        if !span.fits(narrow.start.bits, extension.signed) {
-            return Ok(None);
-        }
-        let start = self.extend_proven(&narrow.start, extension, read.header)?;
         Ok(Some(Expression {
-            ty: Type::Integer(extension.bits),
+            ty: Type::Integer(wide),
             start,
-            step: self.expressions.constant(extension.bits, step)?,
+            step: self.expressions.constant(wide, step_value)?,
             base: None,
         }))
     }
-    /// The caller proved the whole form fits its source interpretation. Only
-    /// a canonical enclosing recurrence can distribute that proof further.
-    fn extend_proven(
+    /// Python's `_extended_in_loop`.
+    fn extended_in_loop(
         &mut self,
-        value: &Linear,
-        extension: Extension,
         header: BlockId,
-    ) -> Result<Linear, RecurrenceError> {
-        if value.constant.is_zero()
-            && let [(term, coefficient)] = value.terms.as_slice()
-            && coefficient.to_bigint() == BigInt::from(1)
-            && let Term::Recurrence {
-                header: outer,
-                start,
-                step,
-            } = self.expressions.term(*term)?.clone()
+        value: ValueId,
+        id: InstructionId,
+        extension: Extension,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        match self.opcode(id)? {
+            Opcode::Phi => self.phi(header, value, id, Some(extension)),
+            opcode @ (Opcode::SExt | Opcode::ZExt) => {
+                if opcode == Opcode::ZExt || extension.signed {
+                    // sext(sext x) and zext(zext x) extend once; sext(zext x) is zext x.
+                    let inner = Extension {
+                        signed: opcode == Opcode::SExt,
+                        bits: extension.bits,
+                    };
+                    return self.describe_key(header, self.operand(id, 0)?, Some(inner));
+                }
+                Ok(None)
+            }
+            _ => self.arithmetic(header, value, id, Some(extension)),
+        }
+    }
+    /// Python's `_known_non_negative`: whether a counter of the loop is never negative: it
+    /// starts at a non-negative constant, rises without unsigned wrap, and the loop's latch
+    /// leaves where the counter meets a bound that stays below the sign bit.
+    fn known_non_negative(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+    ) -> Result<bool, RecurrenceError> {
+        let described = self.describe(header, value)?;
+        let bits = self.expressions.value_bits(value)?;
+        let (Some(described), Some(bits)) = (described, bits) else {
+            return Ok(false);
+        };
+        if described.base.is_some() {
+            return Ok(false);
+        }
+        let (start, step) = (&described.start, &described.step);
+        if !start.is_constant()
+            || !step.is_constant()
+            || start.constant.to_bigint() < BigInt::zero()
+            || step.constant.to_bigint() <= BigInt::zero()
         {
-            self.entry_guards(header)?;
-            let counts = self.counts_for(&step, true)?;
-            let known_step = self.expressions.range_with(
-                &step,
-                true,
-                &self.range_guards[&header],
-                &counts,
-                Some(Some(header)),
-            )?;
-            if known_step.is_some_and(|range| extension.signed || range.low >= BigInt::zero()) {
-                let start = self.extend_proven(&start, extension, header)?;
-                let step = self.extend_proven(
-                    &step,
-                    Extension {
-                        signed: true,
-                        ..extension
-                    },
-                    header,
-                )?;
-                return self.expressions.recurrence(outer, &start, &step);
+            return Ok(false);
+        }
+        let wide = Extension {
+            signed: false,
+            bits: 2 * bits,
+        };
+        if self.describe_key(header, value, Some(wide))?.is_none() {
+            return Ok(false);
+        }
+        let module = self.expressions.module;
+        let natural = self.loops.loop_for_header(header)?.unwrap();
+        let latches: Vec<BlockId> = self
+            .loops
+            .control_flow_graph()
+            .predecessors(header)?
+            .iter()
+            .copied()
+            .filter(|&block| natural.contains(block))
+            .collect();
+        for latch in latches {
+            let Some(&terminator) = module.block(latch)?.instructions().last() else {
+                continue;
+            };
+            let Some(BranchOperands::Conditional { condition, .. }) =
+                module.instruction(terminator)?.branch_operands()
+            else {
+                continue;
+            };
+            let Some(compare) = self.instruction_of(self.input(condition)?)? else {
+                continue;
+            };
+            if !matches!(
+                module.instruction(compare)?.icmp_predicate(),
+                Some(IcmpPredicate::Eq | IcmpPredicate::Ne)
+            ) {
+                continue;
+            }
+            let (lhs, rhs) = (self.operand(compare, 0)?, self.operand(compare, 1)?);
+            for (counter, bound) in [(lhs, rhs), (rhs, lhs)] {
+                let Some(counted) = self.describe(header, counter)? else {
+                    continue;
+                };
+                if counted.step != *step || counted.base.is_some() {
+                    continue;
+                }
+                if !counted.start.is_constant()
+                    || self.describe_key(header, counter, Some(wide))?.is_none()
+                {
+                    continue;
+                }
+                self.entry_guards(header)?;
+                let Some(maximum) =
+                    self.expressions
+                        .unsigned_maximum(bound, &self.range_guards[&header], 0)?
+                else {
+                    continue;
+                };
+                // The counter reaches at most the bound; this value differs from it by the
+                // difference of the starts.
+                let highest =
+                    maximum - counted.start.constant.to_bigint() + start.constant.to_bigint();
+                if highest >= BigInt::zero() && highest < BigInt::from(1) << (bits - 1) {
+                    return Ok(true);
+                }
             }
         }
-        self.expressions
-            .extend_linear(value, extension.signed, extension.bits)
+        Ok(false)
     }
 }

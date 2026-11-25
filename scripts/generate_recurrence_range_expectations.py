@@ -16,14 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = [*DESCRIPTION_FIXTURES, "recurrence_ranges.ll"]
 # The existing native descriptor extends the modeled masked expression. Python
 # extends an opaque masked SSA value and loses its guard-derived precision.
-# Keep the original reference observation and verify the native refinement
-# separately; this is not a Python correctness defect.
-NATIVE_DIFFERENCES = [{
-    "key": ["recurrence_ranges.ll", "guarded", "loop", "value", "sext"],
-    "python": ["-128:120", "?"],
-    "native": ["0:96", "0:96"],
-    "reason": "Native descriptor retains the guard-refined mask expression; exhaustive guarded input test proves the tighter range.",
-}]
+# Where Rust is to differ from Python's observation, with the reason; Rust copies Python.
+NATIVE_DIFFERENCES = []
 
 
 def native_expectation(text, fixture):
@@ -59,7 +53,7 @@ def generate(python_root: Path):
                 continue
             original_names = {value.name for value in function.arguments}
             original_names.update(instruction.name for block in function for instruction in block if instruction.name is not None)
-            lower_geps(function, DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT), scalar_only=True)
+            lower_geps(function, scalar_only=True)
             loops = function_loops(function)
             manager = LoopRecurrences(loops)
             values = [*function.arguments, *(instruction for block in function for instruction in block)]

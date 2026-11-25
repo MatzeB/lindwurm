@@ -54,7 +54,6 @@ fn guarded_ranges_and_counts_match_reference_in_both_query_orders() {
         .collect();
     let files: HashSet<_> = rows.iter().map(|row| row[0]).collect();
     let mut checked = 0;
-    let mut refinements = 0;
     for file in files {
         let source = std::fs::read_to_string(format!(
             "{}/tests/fixtures/{file}",
@@ -109,20 +108,13 @@ fn guarded_ranges_and_counts_match_reference_in_both_query_orders() {
                         _ => unreachable!(),
                     };
                     let expected = row[if row[3] == "count" { 4 } else { 5 }..].join("\t");
-                    if row[..5] == ["recurrence_ranges.ll", "guarded", "loop", "value", "sext"] {
-                        assert_eq!(expected, "-128:120\t?");
-                        assert_eq!(actual, "0:96\t0:96");
-                        refinements += 1;
-                    } else {
-                        assert_eq!(actual, expected, "{row:?} reverse={reverse}");
-                    }
+                    assert_eq!(actual, expected, "{row:?} reverse={reverse}");
                     checked += 1;
                 }
             }
         }
     }
     assert_eq!(checked, rows.len() * 2);
-    assert_eq!(refinements, 2);
 }
 
 fn predicate(name: &str, lhs: u8, rhs: u8) -> bool {
@@ -285,26 +277,32 @@ fn modular_quotient_mask_and_extension_bounds_contain_every_eight_bit_result() {
 }
 
 #[test]
-fn guard_refinement_of_a_masked_extension_is_independently_sound() {
+fn the_range_of_a_masked_extension_is_sound() {
     let module =
         llvm_parse::parse_module(include_str!("../fixtures/recurrence_ranges.ll")).unwrap();
     let f = function(&module, "guarded");
     let header = block(&module, f, "loop");
     let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
-    let expression = analysis
-        .describe(header, value(&module, f, "sext"))
+    // As Python, the extension of the mask is opaque, a term that varies in the loop, whose
+    // range the mask's own gives: the largest value below the sign bit with the low bits clear,
+    // and none read unsigned.
+    let sext = value(&module, f, "sext");
+    assert!(analysis.describe(header, sext).unwrap().is_none());
+    let expression = analysis.describe_any(header, sext).unwrap().unwrap();
+    let range = analysis
+        .value_range(header, &expression.start, true)
         .unwrap()
         .unwrap();
-    for signed in [false, true] {
-        let range = analysis
-            .value_range(header, &expression.start, signed)
-            .unwrap()
-            .unwrap();
-        assert_eq!(encode(Some(range.clone())), "0:96");
-        for n in 1..=100_i64 {
-            assert!(contains(&range, n & 248));
-        }
+    assert_eq!(encode(Some(range.clone())), "-128:120");
+    for n in 1..=100_i64 {
+        assert!(contains(&range, n & 248));
     }
+    assert!(
+        analysis
+            .value_range(header, &expression.start, false)
+            .unwrap()
+            .is_none()
+    );
     let mut foreign = RecurrenceExpressions::new(&module, x86_default_data_layout());
     let foreign = foreign.constant(8, 0).unwrap();
     assert_eq!(

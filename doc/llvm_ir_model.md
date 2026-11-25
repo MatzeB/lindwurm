@@ -4017,11 +4017,10 @@ bisimulation in LLVM. No graph uniquing or cross-flag validation is added here.
 
 A lagged PHI can read a defined earlier initial value after its own initial
 value was poison. Algebraic `{start,+,step}` equality alone does not preserve
-that temporal behavior. The shifted-PHI description requires its canonical
-initial poison inputs to be present in the following value's start. Binary
-algebra is traversed iteratively; recurrence terms stay atomic. Noundef
-arguments and freeze values are known non-poison. Failed proofs retain the
-actual SSA PHI as opaque, so transforms preserve its defined recovered reads.
+that temporal behavior. Python's `_shifted` describes such a PHI by the
+equality alone, and the port copies it: TODO_PYTHON.md has the fix (the
+shifted description requires its initial poison inputs to be present in the
+following value's start), whose tests are ignored until it is ported.
 
 
 ### Native instruction representation comparisons

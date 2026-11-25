@@ -366,6 +366,27 @@ impl<'m> RecurrenceExpressions<'m> {
             terms: vec![(term, Self::normalized(BigInt::from(1), bits))],
         }))
     }
+    /// Python's `Extended(value, signed, bits)` of an opaque value itself, as `_term_expression`
+    /// makes it: the extension gets a rank, the value none, and it stays an extension at its
+    /// own width too.
+    pub(crate) fn extended_value(
+        &mut self,
+        value: ValueId,
+        signed: bool,
+        bits: u32,
+    ) -> Result<Linear, RecurrenceError> {
+        let source = self.unknown_inside(value)?.expect("a scalar value");
+        let term = self.intern(
+            Term::Extended {
+                value: source,
+                signed,
+                bits,
+                plain: true,
+            },
+            bits,
+        );
+        self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])
+    }
     pub fn constant(
         &mut self,
         bits: u32,

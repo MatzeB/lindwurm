@@ -291,7 +291,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
 
 /// Compile LLVM IR text through the selected stages and print the result.
 pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
-    compile_llvm_marked(text, options).map(|(text, _)| text)
+    crate::deep_stack::run(|| compile_llvm_marked(text, options).map(|(text, _)| text))
 }
 
 /// Where each function's output, and with `None` the module's, starts in assembly.
@@ -1155,6 +1155,11 @@ pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
 
 /// `compile`, and for assembly where the parts of the output start (for `--check`).
 pub fn compile_marked(path: &str, text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+    crate::deep_stack::run(|| compile_marked_here(path, text, options))
+}
+
+/// [`compile_marked`] on the stack it runs on.
+fn compile_marked_here(path: &str, text: &str, options: &Options) -> Result<(String, OutputMarks)> {
     let result = if path.ends_with(".mi") {
         timing::time("(parse MIR and run)", || run_mir_marked(text, options))
     } else {

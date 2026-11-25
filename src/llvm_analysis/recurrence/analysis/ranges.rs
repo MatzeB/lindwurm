@@ -188,17 +188,199 @@ impl LoopRecurrences<'_> {
         }
         Ok(())
     }
-    /// A proven upper bound on backedges, not a termination assertion for
-    /// loops whose counter may wrap or whose exit test can be bypassed.
+    /// The most times the loop can take its back edge, where an exit test at its header or a
+    /// latch that every iteration runs compares a counter with a constant step with a bound of
+    /// known range (Python's `max_backedge_count`). While it is being found, it is none.
     pub fn max_backedge_count(
         &mut self,
         header: BlockId,
     ) -> Result<Option<BigInt>, RecurrenceError> {
         self.check_header(header)?;
-        self.count_of(header)
+        crate::deep_stack::run(|| self.backedge_count(header))
     }
-    /// Bounds in this loop's entry-guard context, including enclosing-loop
-    /// recurrences for which a nonwrapping backedge bound was established.
+    /// [`Self::max_backedge_count`] on the stack it runs on.
+    pub(super) fn backedge_count(
+        &mut self,
+        header: BlockId,
+    ) -> Result<Option<BigInt>, RecurrenceError> {
+        if let Some(known) = self.range_counts.get(&header) {
+            return Ok(known.clone());
+        }
+        self.range_counts.insert(header, None);
+        let natural = self.loops.loop_for_header(header)?.unwrap();
+        let latches: Vec<BlockId> = self
+            .loops
+            .control_flow_graph()
+            .predecessors(header)?
+            .iter()
+            .copied()
+            .filter(|&block| natural.contains(block))
+            .collect();
+        let mut candidates = vec![header];
+        for &latch in &latches {
+            if !candidates.contains(&latch) {
+                candidates.push(latch);
+            }
+        }
+        let mut best: Option<BigInt> = None;
+        for block in candidates {
+            if !self.dominates_latches(block, header, &latches)? {
+                continue;
+            }
+            if let Some(count) = self.exit_count(header, block)?
+                && best.as_ref().is_none_or(|best| count < *best)
+            {
+                best = Some(count);
+            }
+        }
+        self.range_counts.insert(header, best.clone());
+        Ok(best)
+    }
+    /// Python's `_dominates_latches`: whether every path through the loop from `header` to one
+    /// of its `latches` passes `block`.
+    fn dominates_latches(
+        &self,
+        block: BlockId,
+        header: BlockId,
+        latches: &[BlockId],
+    ) -> Result<bool, RecurrenceError> {
+        if block == header {
+            return Ok(true);
+        }
+        let natural = self.loops.loop_for_header(header)?.unwrap();
+        let mut seen = HashSet::from([header, block]);
+        let mut stack = vec![header];
+        while let Some(current) = stack.pop() {
+            for successor in self.expressions.module.successors(current)? {
+                if natural.contains(successor) && !seen.contains(&successor) {
+                    if latches.contains(&successor) {
+                        return Ok(false);
+                    }
+                    seen.insert(successor);
+                    stack.push(successor);
+                }
+            }
+        }
+        Ok(true)
+    }
+    /// Python's `_exit_count`: how often the loop can go on before the exit test of `block`
+    /// leaves it, where the test compares a counter with a constant step against a bound of
+    /// known range.
+    fn exit_count(
+        &mut self,
+        header: BlockId,
+        block: BlockId,
+    ) -> Result<Option<BigInt>, RecurrenceError> {
+        use IcmpPredicate::*;
+        let Some((condition, yes, no)) = self.conditional_branch(block)? else {
+            return Ok(None);
+        };
+        let natural = self.loops.loop_for_header(header)?.unwrap();
+        let exits_if_true = !natural.contains(yes);
+        if exits_if_true != natural.contains(no) {
+            return Ok(None);
+        }
+        let ValueKind::Instruction(id) = self.expressions.module.value(condition)?.kind else {
+            return Ok(None);
+        };
+        let instruction = self.expressions.module.instruction(id)?;
+        let Some(mut predicate) = instruction.icmp_predicate() else {
+            return Ok(None);
+        };
+        let [lhs, rhs] = instruction.operands() else {
+            return Err(IrError::InvalidOperandCount.into());
+        };
+        let (lhs, mut rhs) = (self.input(*lhs)?, self.input(*rhs)?);
+        let left = self.describe(header, lhs)?;
+        let right = self.describe(header, rhs)?;
+        let (Some(mut left), Some(mut right)) = (left, right) else {
+            return Ok(None);
+        };
+        if left.has_zero_step() && !right.has_zero_step() {
+            std::mem::swap(&mut left, &mut right);
+            rhs = lhs;
+            predicate = predicate.swapped();
+        }
+        if left.has_zero_step() || !right.has_zero_step() {
+            return Ok(None);
+        }
+        if left.base.is_some() || right.base.is_some() {
+            return Ok(None);
+        }
+        if !left.start.is_constant() || !left.step.is_constant() {
+            return Ok(None);
+        }
+        // The condition under which the loop goes on.
+        if exits_if_true {
+            predicate = predicate.inverse();
+        }
+        let bits = left.start.bits;
+        let signed = matches!(predicate, Slt | Sle | Sgt | Sge);
+        let mut bound = self.value_range(header, &right.start, signed)?;
+        // A guard on the bound itself narrows it further.
+        let guarded = self.entry_guards(header)?.get(&rhs).cloned();
+        if let Some(guarded) = guarded
+            && !signed
+        {
+            bound = Some(match bound {
+                None => guarded,
+                Some(bound) => ValueRange {
+                    low: bound.low.max(guarded.low),
+                    high: bound.high.min(guarded.high),
+                },
+            });
+        }
+        let Some(bound) = bound.filter(|bound| bound.low <= bound.high) else {
+            return Ok(None);
+        };
+        let mut start = left.start.constant.to_bigint();
+        let step = left.step.constant.to_bigint();
+        if !signed {
+            start = RecurrenceExpressions::unsigned(start, bits);
+        }
+        if predicate == Ne {
+            // Goes on until the counter meets the bound; exact only with unit steps, which
+            // cannot pass it.
+            if step != BigInt::from(1) && step != BigInt::from(-1) {
+                let distance = &bound.low - &start;
+                if bound.low != bound.high || !(&distance % &step).is_zero() {
+                    return Ok(None);
+                }
+                let count = distance.div_floor(&step);
+                return Ok((count >= BigInt::zero()).then_some(count));
+            }
+            let a = (&bound.low - &start) * &step;
+            let b = (&bound.high - &start) * &step;
+            if a.clone().min(b.clone()) < BigInt::zero() {
+                return Ok(None);
+            }
+            return Ok(Some(a.max(b)));
+        }
+        let rising = matches!(predicate, Slt | Sle | Ult | Ule);
+        let falling = matches!(predicate, Sgt | Sge | Ugt | Uge);
+        let inclusive = BigInt::from(u8::from(matches!(predicate, Sle | Ule | Sge | Uge)));
+        let count = if rising && step > BigInt::zero() {
+            let limit = &bound.high + &inclusive;
+            -(&start - &limit).div_floor(&step)
+        } else if falling && step < BigInt::zero() {
+            let limit = &bound.low - &inclusive;
+            -(&limit - &start).div_floor(&-&step)
+        } else {
+            return Ok(None);
+        };
+        let count = count.max(BigInt::zero());
+        // The counter must not wrap on the way to the first value that fails the test, which a
+        // step other than one may take past the bound.
+        let end = &start + &count * &step;
+        let span = ValueRange {
+            low: start.clone().min(end.clone()),
+            high: start.max(end),
+        };
+        Ok(span.fits(bits, signed).then_some(count))
+    }
+    /// The values `value` takes, read signed or unsigned, where they are known and do not wrap
+    /// its width; within the loop of `header`, whose guards narrow opaque values (Python's
+    /// `value_range` with a header).
     pub fn value_range(
         &mut self,
         header: BlockId,
@@ -208,17 +390,9 @@ impl LoopRecurrences<'_> {
         self.check_header(header)?;
         self.linear_varies(header, value)?; // Includes ownership/function checks.
         self.entry_guards(header)?;
-        let counts = self.counts_for(value, signed)?;
-        self.expressions.range_with(
-            value,
-            signed,
-            &self.range_guards[&header],
-            &counts,
-            Some(Some(header)),
-        )
+        crate::deep_stack::run(|| self.range(value, signed, Some(header)))
     }
-    /// Bounds without this loop's entry guards, retaining proven enclosing-loop
-    /// counts. Useful when a reusable register must not depend on a use's guard.
+    /// [`Self::value_range`] without guards (Python's `value_range` without a header).
     pub fn value_range_without_guards(
         &mut self,
         header: BlockId,
@@ -227,9 +401,7 @@ impl LoopRecurrences<'_> {
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         self.check_header(header)?;
         self.linear_varies(header, value)?;
-        let counts = self.counts_for(value, signed)?;
-        self.expressions
-            .range_with(value, signed, &Guards::new(), &counts, Some(None))
+        crate::deep_stack::run(|| self.range(value, signed, None))
     }
     /// A nonwrapping interval for a complete scalar expression across this
     /// loop, including `extra_iterations` beyond its maximum backedge count.
@@ -275,222 +447,197 @@ impl LoopRecurrences<'_> {
         range.high += last.high.max(BigInt::from(0));
         Ok(range.fits(bits, signed).then_some(range))
     }
-    /// Where a loop stands among the function's loops for its backedge count: outer loops
-    /// first, loops of one depth as the function lays out their headers. The count of a loop
-    /// may rest on the counts of the loops before it, never on those after it.
-    fn loop_order(&self, header: BlockId) -> Result<(usize, usize), RecurrenceError> {
-        let natural = self
-            .loops
-            .loop_for_header(header)?
-            .ok_or(RecurrenceError::InvalidLoop(header))?;
-        Ok((natural.depth(), self.loops.loop_index(header).unwrap()))
-    }
-    /// The backedge count of a loop, found when it is first asked for (as Python's
-    /// `LoopRecurrences.max_backedge_count`), not for all the loops of the function at once.
-    /// While the count of a loop is being found, the loops from it on have none.
-    pub(super) fn count_of(&mut self, header: BlockId) -> Result<Option<BigInt>, RecurrenceError> {
-        let order = self.loop_order(header)?;
-        if self
-            .ranges_preparing
-            .last()
-            .is_some_and(|&limit| order >= limit)
-        {
-            return Ok(None);
-        }
-        if !self.range_counts.contains_key(&header) {
-            self.ranges_preparing.push(order);
-            let count = self.compute_count(header);
-            self.ranges_preparing.pop();
-            self.range_counts.insert(header, count?);
-        }
-        Ok(self.range_counts[&header].clone())
-    }
-    /// The backedge counts a range of `value` asks for ([`RecurrenceExpressions::range_with`]).
-    pub(super) fn counts_for(
+    /// Python's `_range`: the range of a form under the guards of the loop of `guards`, none
+    /// for no guards.
+    fn range(
         &mut self,
-        value: &Linear,
+        linear: &Linear,
         signed: bool,
-    ) -> Result<super::super::ranges::Counts, RecurrenceError> {
-        let mut counts = super::super::ranges::Counts::new();
-        for header in self.expressions.range_recurrence_headers(value, signed)? {
-            // A recurrence of a block that is no loop header any more has no count.
-            if self.loops.loop_for_header(header)?.is_none() {
-                continue;
-            }
-            let order = self.loop_order(header)?;
-            if self
-                .ranges_preparing
-                .last()
-                .is_some_and(|&limit| order >= limit)
-            {
-                continue;
-            }
-            let count = self.count_of(header)?;
-            counts.insert(header, count);
-        }
-        Ok(counts)
-    }
-    fn compute_count(&mut self, header: BlockId) -> Result<Option<BigInt>, RecurrenceError> {
-        self.entry_guards(header)?;
-        let natural = self.loops.loop_for_header(header)?.unwrap();
-        let mut candidates = vec![header];
-        candidates.extend(natural.backedge_sources());
-        let mut seen = HashSet::new();
-        let mut best: Option<BigInt> = None;
-        for block in candidates {
-            if !seen.insert(block) {
-                continue;
-            }
-            // Every backedge must pass this test. A conditional latch alone
-            // does not bound executions that use a different latch.
-            let Some(tree) = self.loops.dominance_info().dominator_tree() else {
-                continue;
+        guards: Option<BlockId>,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        let bits = linear.bits;
+        let constant = if !signed && linear.is_constant() {
+            RecurrenceExpressions::unsigned(linear.constant.to_bigint(), bits)
+        } else {
+            linear.constant.to_bigint()
+        };
+        let mut range = ValueRange::point(constant);
+        for (term, factor) in &linear.terms {
+            let Some(known) = self.term_range(*term, signed, guards)? else {
+                return Ok(None);
             };
-            if !self
-                .loops
-                .loop_for_header(header)?
-                .unwrap()
-                .backedge_sources()
-                .iter()
-                .all(|&latch| tree.dominates(block, latch))
-            {
-                continue;
-            }
-            if let Some(count) = self.exit_count(header, block)? {
-                best = Some(best.map_or(count.clone(), |best| best.min(count)));
-            }
+            let factor = factor.to_bigint();
+            let a = &known.low * &factor;
+            let b = &known.high * &factor;
+            range.low += a.clone().min(b.clone());
+            range.high += a.max(b);
         }
-        Ok(best)
+        Ok(range.fits(bits, signed).then_some(range))
     }
-    fn exit_count(
+    /// Python's `_term_range`: [`Self::compute_term_range`], remembered by term, reading and
+    /// guards.
+    fn term_range(
         &mut self,
-        header: BlockId,
-        block: BlockId,
-    ) -> Result<Option<BigInt>, RecurrenceError> {
-        use IcmpPredicate::*;
-        let Some((condition, yes, no)) = self.conditional_branch(block)? else {
-            return Ok(None);
-        };
-        let natural = self.loops.loop_for_header(header)?.unwrap();
-        let exit_yes = !natural.contains(yes);
-        if exit_yes != natural.contains(no) {
-            return Ok(None);
+        term: TermId,
+        signed: bool,
+        guards: Option<BlockId>,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        let key = (term.index, signed, guards);
+        if let Some(known) = self.expressions.data.ranges.borrow().get(&key) {
+            return Ok(known.clone());
         }
-        let ValueKind::Instruction(id) = self.expressions.module.value(condition)?.kind else {
-            return Ok(None);
-        };
-        let instruction = self.expressions.module.instruction(id)?;
-        let Some(mut predicate) = instruction.icmp_predicate() else {
-            return Ok(None);
-        };
-        let [lhs, rhs] = instruction.operands() else {
-            return Err(IrError::InvalidOperandCount.into());
-        };
-        let (lhs, mut rhs) = (self.input(*lhs)?, self.input(*rhs)?);
-        let (Some(mut left), Some(mut right)) =
-            (self.describe(header, lhs)?, self.describe(header, rhs)?)
-        else {
-            return Ok(None);
-        };
-        if left.has_zero_step() && !right.has_zero_step() {
-            std::mem::swap(&mut left, &mut right);
-            rhs = lhs;
-            predicate = predicate.swapped();
+        let known = self.compute_term_range(term, signed, guards)?;
+        self.expressions
+            .data
+            .ranges
+            .borrow_mut()
+            .insert(key, known.clone());
+        Ok(known)
+    }
+    /// Python's `_compute_term_range`.
+    fn compute_term_range(
+        &mut self,
+        term: TermId,
+        signed: bool,
+        guards: Option<BlockId>,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        Ok(match self.expressions.term(term)?.clone() {
+            Term::Recurrence {
+                header,
+                start,
+                step,
+            } => {
+                // A recurrence of a block that is no loop header any more has no count.
+                let count = if self.loops.loop_for_header(header)?.is_some() {
+                    self.backedge_count(header)?
+                } else {
+                    None
+                };
+                let start = self.range(&start, signed, guards)?;
+                let step = self.range(&step, true, guards)?;
+                let (Some(count), Some(start), Some(step)) = (count, start, step) else {
+                    return Ok(None);
+                };
+                Some(ValueRange {
+                    low: start.low.clone().min(&start.low + &step.low * &count),
+                    high: start.high.clone().max(&start.high + &step.high * &count),
+                })
+            }
+            Term::Extended {
+                value,
+                signed: extension_signed,
+                plain,
+                ..
+            } => {
+                let inner = if plain {
+                    let Term::Value(source) = *self.expressions.term(value.terms[0].0)? else {
+                        unreachable!("the extension of a value")
+                    };
+                    self.own_range(source, extension_signed, guards)?
+                } else {
+                    self.range(&value, extension_signed, guards)?
+                };
+                Some(inner.unwrap_or_else(|| ValueRange::full(value.bits, extension_signed)))
+            }
+            Term::MinMax {
+                kind,
+                bits,
+                operands,
+            } => self.min_max_range(kind, bits, &operands, signed, guards)?,
+            Term::Product { bits, factors } => {
+                let mut range = ValueRange::point(BigInt::from(1));
+                for factor in &factors {
+                    let known = match factor {
+                        Factor::Sum(value) => self.range(value, signed, guards)?,
+                        Factor::Term(term) => self.term_range(*term, signed, guards)?,
+                    };
+                    let Some(known) = known else {
+                        return Ok(None);
+                    };
+                    range = range.product(&known);
+                }
+                range.fits(bits, signed).then_some(range)
+            }
+            Term::Quotient { numerator, divisor } => {
+                let known = self
+                    .range(&numerator, false, guards)?
+                    .unwrap_or_else(|| ValueRange::full(numerator.bits, false));
+                Some(ValueRange {
+                    low: known.low.div_floor(&divisor),
+                    high: known.high.div_floor(&divisor),
+                })
+            }
+            Term::Value(value) => self.own_range(value, signed, guards)?,
+        })
+    }
+    /// Python's `_own_range` of an opaque value under the guards of the loop of `guards`.
+    fn own_range(
+        &self,
+        value: ValueId,
+        signed: bool,
+        guards: Option<BlockId>,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        let empty = Guards::new();
+        let guards = guards.map_or(&empty, |header| &self.range_guards[&header]);
+        self.expressions.own_range(value, signed, guards, 0)
+    }
+    /// Python's `_min_max_range`: the range of a minimum or maximum, from its operands' ranges
+    /// in its own signedness; read the other way where it cannot be negative.
+    fn min_max_range(
+        &mut self,
+        kind: MinMaxKind,
+        bits: u32,
+        operands: &[Linear],
+        signed: bool,
+        guards: Option<BlockId>,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        let own = kind.is_signed();
+        let mut ranges = Vec::new();
+        for operand in operands {
+            ranges.push(
+                self.range(operand, own, guards)?
+                    .unwrap_or_else(|| ValueRange::full(bits, own)),
+            );
         }
-        if left.has_zero_step()
-            || !right.has_zero_step()
-            || left.base.is_some()
-            || right.base.is_some()
-            || !left.start.is_constant()
-            || !left.step.is_constant()
+        let pick = |values: Vec<BigInt>| {
+            if kind.is_maximum() {
+                values.into_iter().max().unwrap()
+            } else {
+                values.into_iter().min().unwrap()
+            }
+        };
+        let low = pick(ranges.iter().map(|known| known.low.clone()).collect());
+        let high = pick(ranges.iter().map(|known| known.high.clone()).collect());
+        if own == signed || low >= BigInt::zero() && high < BigInt::from(1) << (bits - 1) {
+            return Ok(Some(ValueRange { low, high }));
+        }
+        Ok(None)
+    }
+    /// Python's `extend_linear`: `linear`, which does not wrap as `signed` says, extended to
+    /// `bits`: a constant or single term extends itself, a recurrence of an enclosing loop its
+    /// start and step, anything else as a whole.
+    pub(super) fn extend_linear(
+        &mut self,
+        linear: &Linear,
+        signed: bool,
+        bits: u32,
+    ) -> Result<Linear, RecurrenceError> {
+        if linear.constant.is_zero()
+            && let [(term, coefficient)] = linear.terms.as_slice()
+            && coefficient.to_bigint() == BigInt::from(1)
+            && let Term::Recurrence {
+                header,
+                start,
+                step,
+            } = self.expressions.term(*term)?.clone()
         {
-            return Ok(None);
-        }
-        if exit_yes {
-            predicate = predicate.inverse();
-        }
-        let signed = matches!(predicate, Slt | Sle | Sgt | Sge);
-        let bits = left.start.bits;
-        let counts = self.counts_for(&right.start, signed)?;
-        let guards = &self.range_guards[&header];
-        let mut bound = self.expressions.range_with(
-            &right.start,
-            signed,
-            guards,
-            &counts,
-            Some(Some(header)),
-        )?;
-        if !signed && let Some(guard) = guards.get(&rhs) {
-            bound = match bound {
-                Some(bound) => bound.intersect(guard),
-                None => Some(guard.clone()),
-            };
-        }
-        let Some(bound) = bound else {
-            return Ok(None);
-        };
-        let start = if signed {
-            left.start.constant.to_bigint()
-        } else {
-            RecurrenceExpressions::unsigned(left.start.constant.to_bigint(), bits)
-        };
-        let step = left.step.constant.to_bigint();
-        if step.is_zero() {
-            return Ok(None);
-        }
-        let count = if predicate == Ne {
-            if step != BigInt::from(1) && step != BigInt::from(-1) {
-                let distance = &bound.low - &start;
-                if bound.low != bound.high || (&distance % &step) != BigInt::zero() {
-                    return Ok(None);
-                }
-                let count = distance / &step;
-                if count < BigInt::zero() {
-                    return Ok(None);
-                }
-                count
-            } else {
-                let a = (&bound.low - &start) * &step;
-                let b = (&bound.high - &start) * &step;
-                if a < BigInt::zero() || b < BigInt::zero() {
-                    return Ok(None);
-                }
-                a.max(b)
+            let step_range = self.range(&step, true, None)?;
+            if step_range.is_some_and(|range| signed || range.low >= BigInt::zero()) {
+                let start = self.extend_linear(&start, signed, bits)?;
+                let step = self.extend_linear(&step, true, bits)?;
+                return self.expressions.recurrence(header, &start, &step);
             }
-        } else {
-            let rising = matches!(predicate, Slt | Sle | Ult | Ule);
-            let falling = matches!(predicate, Sgt | Sge | Ugt | Uge);
-            let inclusive = matches!(predicate, Sle | Sge | Ule | Uge);
-            let (distance, divisor, limit) = if rising && step > BigInt::zero() {
-                let limit = &bound.high + u8::from(inclusive);
-                (&limit - &start, step.clone(), limit)
-            } else if falling && step < BigInt::zero() {
-                let limit = &bound.low - u8::from(inclusive);
-                (&start - &limit, -&step, limit)
-            } else {
-                return Ok(None);
-            };
-            if !(ValueRange {
-                low: start.clone().min(limit.clone()),
-                high: start.clone().max(limit),
-            })
-            .fits(bits, signed)
-            {
-                return Ok(None);
-            }
-            if distance <= BigInt::zero() {
-                BigInt::zero()
-            } else {
-                (&distance + &divisor - 1) / divisor
-            }
-        };
-        // Include the actual final counter, not just the comparison bound:
-        // a non-unit step can overshoot that bound and wrap before the test.
-        let last = &start + &step * &count;
-        let span = ValueRange {
-            low: start.clone().min(last.clone()),
-            high: start.max(last),
-        };
-        Ok(span.fits(bits, signed).then_some(count))
+        }
+        self.expressions.extend_linear(linear, signed, bits)
     }
 }

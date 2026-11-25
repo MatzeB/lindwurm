@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll", "recurrence_products.ll", "recurrence_quotients.ll", "recurrence_minmax.ll", "recurrence_enclosing.ll", "recurrence_extensions.ll", "recurrence_shifted.ll"]
 
 
-def generate(python_root: Path, extended: bool = False, refinements: list[str] | None = None):
+def generate(python_root: Path, extended: bool = False):
     sys.path.insert(0, str(python_root))
     from llvm_analysis.loops import function_loops
     from llvm_analysis.recurrence import _Extension, Extended, Product, Quotient, MinMax, Rec, Linear, LoopRecurrences, type_bits
@@ -27,7 +27,6 @@ def generate(python_root: Path, extended: bool = False, refinements: list[str] |
     from x86.emit_data import DEFAULT_DATA_LAYOUT
 
     lines = []
-    refinements = [] if refinements is None else refinements
     hashes = {}
     for fixture in FIXTURES:
         source = (ROOT / "tests/fixtures" / fixture).read_text()
@@ -38,7 +37,7 @@ def generate(python_root: Path, extended: bool = False, refinements: list[str] |
                 continue
             original_names = {value.name for value in function.arguments}
             original_names.update(instruction.name for block in function for instruction in block if instruction.name is not None)
-            lower_geps(function, DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT), scalar_only=True)
+            lower_geps(function, scalar_only=True)
             loops = function_loops(function)
             manager = LoopRecurrences(loops)
 
@@ -81,18 +80,6 @@ def generate(python_root: Path, extended: bool = False, refinements: list[str] |
                         key = [fixture, function.name, loop.header.name, value.name, *prefix]
                         row = [*key, str(analysis.varies(expression)).lower(), base, encode(expression.start), encode(expression.step)]
                         lines.append("\t".join(row))
-                        if extended and expression.is_invariant() and not expression.start.constant and len(expression.start.terms) == 1:
-                            term, coefficient = expression.start.terms[0]
-                            opaque = coefficient == 1 and isinstance(term, Extended) and term.value is value
-                            normal = analysis.describe(value) if opaque else None
-                            if normal is not None and normal.is_invariant() and normal.base is None and manager.value_range(normal.start, signed, loop.header) is not None:
-                                # This reference-derived alternative is an exact extension of
-                                # an already invariant ordinary description. Python's direct
-                                # extended query conservatively leaves that SSA value opaque.
-                                start = manager.extend_linear(normal.start, signed, bits)
-                                candidate = [*key, "false", "-", encode(start), encode(manager.linear(bits))]
-                                if candidate != row:
-                                    refinements.append("\t".join(candidate))
     text = "\n".join(lines) + "\n"
     sources = ["llvm_analysis/recurrence.py", "llvm_analysis/loops.py", "isel/preparation.py"]
     manifest = {
@@ -104,8 +91,6 @@ def generate(python_root: Path, extended: bool = False, refinements: list[str] |
     }
     if extended:
         manifest["queries"] = "sign/zero extension to twice the source width plus one"
-        manifest["invariant_refinements"] = len(refinements)
-        manifest["refinements_sha256"] = hashlib.sha256(("\n".join(refinements) + "\n").encode()).hexdigest()
     return text, json.dumps(manifest, indent=2) + "\n"
 
 
@@ -116,13 +101,9 @@ def main():
     parser.add_argument("--rust-binary", type=Path, help="Also compare live native diagnostic output")
     parser.add_argument("--extended", action="store_true", help="Record direct sign/zero-extended reads")
     args = parser.parse_args()
-    refinements = []
-    outputs = list(generate(args.python_root.resolve(), extended=args.extended, refinements=refinements))
+    outputs = list(generate(args.python_root.resolve(), extended=args.extended))
     stem = "python_extended_recurrences" if args.extended else "python_loop_recurrences"
     paths = [ROOT / "tests/fixtures" / f"{stem}.tsv", ROOT / "tests/fixtures" / f"{stem}.json"]
-    if args.extended:
-        paths.append(ROOT / "tests/fixtures/python_extended_recurrence_refinements.tsv")
-        outputs.append("\n".join(refinements) + "\n")
     for path, content in zip(paths, outputs):
         if args.check:
             if path.read_text() != content:
@@ -132,15 +113,14 @@ def main():
     if args.rust_binary:
         binary = args.rust_binary.resolve(strict=True)
         for fixture in FIXTURES:
-            alternatives = {tuple(row.split("\t")[:6]): row for row in refinements}
-            expected_rows = [alternatives.get(tuple(row.split("\t")[:6]), row) for row in outputs[0].splitlines() if row.split("\t")[0] == fixture]
+            expected_rows = [row for row in outputs[0].splitlines() if row.split("\t")[0] == fixture]
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in expected_rows) + "\n"
             result = subprocess.run([str(binary), str(ROOT / "tests/fixtures" / fixture), *(["--extended"] if args.extended else [])], capture_output=True, text=True, timeout=30)
             if result.returncode or result.stderr or result.stdout != expected:
                 difference = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
                 raise SystemExit(f"native description mismatch: {fixture}\n{result.stderr}\n{difference}")
         if args.extended:
-            print(f"live native extended descriptions checked against {len(outputs[0].splitlines())} Python queries ({len(refinements)} reference-derived invariant refinements)")
+            print(f"live native extended descriptions checked against {len(outputs[0].splitlines())} Python queries")
         else:
             print(f"live native descriptions match Python on {len(outputs[0].splitlines())} values")
     print("loop recurrence expectations are current" if args.check else "generated loop recurrence expectations")

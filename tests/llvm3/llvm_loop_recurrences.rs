@@ -465,23 +465,14 @@ fn minmax_ir_description_keeps_the_narrow_value_as_one_operand() {
 }
 
 #[test]
-fn direct_extended_queries_match_reference_and_proven_invariant_refinements_in_both_orders() {
-    use std::collections::{HashMap, HashSet};
+fn direct_extended_queries_match_reference_in_both_orders() {
+    use std::collections::HashSet;
     let rows: Vec<_> = include_str!("../fixtures/python_extended_recurrences.tsv")
         .lines()
         .map(|line| line.split('\t').collect::<Vec<_>>())
         .collect();
-    let refinements: HashMap<_, _> =
-        include_str!("../fixtures/python_extended_recurrence_refinements.tsv")
-            .lines()
-            .map(|line| {
-                let row: Vec<_> = line.split('\t').collect();
-                (row[..6].to_vec(), row)
-            })
-            .collect();
     let files: HashSet<_> = rows.iter().map(|row| row[0]).collect();
     let mut checked = 0;
-    let mut refined = 0;
     for file in files {
         let source = std::fs::read_to_string(format!(
             "{}/tests/fixtures/{file}",
@@ -501,8 +492,7 @@ fn direct_extended_queries_match_reference_and_proven_invariant_refinements_in_b
                 if reverse {
                     queries.reverse();
                 }
-                for reference in queries {
-                    let row = refinements.get(&reference[..6]).unwrap_or(reference);
+                for row in queries {
                     let header = block(&module, function, row[2]);
                     let id = value(&module, function, row[3]);
                     let signed = row[4].parse().unwrap();
@@ -524,19 +514,12 @@ fn direct_extended_queries_match_reference_and_proven_invariant_refinements_in_b
                     if let Some(strict) = strict {
                         assert_eq!(strict, expression);
                     }
-                    if row != reference {
-                        let normal = analysis.describe(header, id).unwrap().unwrap();
-                        assert!(analysis.is_loop_invariant(header, &normal).unwrap());
-                        assert!(normal.base.is_none());
-                        refined += 1;
-                    }
                     checked += 1;
                 }
             }
         }
     }
     assert_eq!(checked, rows.len() * 2);
-    assert_eq!(refined, refinements.len() * 2);
 }
 
 fn evaluate_extended_linear(
