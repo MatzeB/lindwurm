@@ -7,7 +7,7 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
 assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (703; 17
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2072 are exact, with debug
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2075 are exact, with debug
 verification on, except the one difference below. Two very large files (`cc635f5e`, `19047861`) take longer than the
 comparison's 300 s in the debug build; their release assembly is unaffected by the recent changes.
 
