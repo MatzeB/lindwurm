@@ -395,8 +395,8 @@ Implemented operations:
   lane counts from a load fold into its memory form, and so do constant
   counts from the pool (`fold_constant_loads()` in x86/mutate.py), as
   llc's do. EVEX forms such as VPROLVQ's have their 256-bit memory form
-  under `Z256` rather than with a `Y` (`_named_form()` in
-  x86/instruction_lists.py).
+  under `Z256` rather than with a `Y`; the generated `RELOAD_VECTOR_FORMS`
+  records that relation (`x86/llvmtables/instruction_groups.py`).
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Bytes
   multiply as words: each half unpacked, PMULLW, the low bytes masked and
   packed back with PACKUSWB, as LLVM does. Low-32-bit

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from copy import copy
 from dataclasses import fields
 from typing import cast
@@ -58,8 +57,8 @@ from regalloc.class_constraints import subclass_of
 from regalloc.regalloc import CommutationInfo
 
 from .evex import EVEX_CONSTANT_ORIGINS
-from .gen import instructions
 from .gen.instructions import (
+    FMA_ENCODINGS,
     I_JCC_1,
     I_JMP_1,
     I_ADD32rm,
@@ -1587,28 +1586,18 @@ def _fold_mappings() -> dict[
         mappings.setdefault((register, memory), []).append((folded, renames))
     # Allocation can retie an FMA and/or exchange its factors before folding
     # a reload. The snapshot still names the original opcode and operands.
-    # Discover the supported unmasked forms from the generated instruction
-    # table, keeping family, element type and vector width identical. In the
-    # encoding's three digits, the first two inputs multiply and the last is
+    # Group the generated supported unmasked forms by family, element type
+    # and vector width. In the encoding's three digits, the first two inputs
+    # multiply and the last is
     # the addend/subtrahend. Both factor orders preserve that expression.
     families: dict[
-        tuple[str, str, str, str], list[tuple[MIOperationName, str, str]]
+        tuple[str, str, str, bool], list[tuple[MIOperationName, str, str]]
     ] = {}
-    pattern = re.compile(
-        r"VF(N?MADD|N?MSUB|MADDSUB|MSUBADD)(132|213|231)"
-        r"(SS|SD|PS|PD)(Y|Z128|Z256|Z)?([rm])(_Int)?"
-    )
-    for op in vars(instructions).values():
-        if not isinstance(op, MIOperationName):
-            continue
-        match = pattern.fullmatch(op.name)
-        if match is None:
-            continue
-        family, order, element, width, form, intrinsic = match.groups("")
+    for op, (family, order, element, width, form, intrinsic) in FMA_ENCODINGS.items():
         families.setdefault((family, element, width, intrinsic), []).append(
             (op, order, form)
         )
-    for forms in families.values():
+    for (_family, _element, _width, intrinsic), forms in families.items():
         for register, old_order, old_form in forms:
             if old_form != "r":
                 continue
@@ -1624,7 +1613,7 @@ def _fold_mappings() -> dict[
                         )
                     }
                     # Intrinsic scalar forms also copy src1's upper lanes.
-                    if register.name.endswith("_Int") and renames["src1"] != "src1":
+                    if intrinsic and renames["src1"] != "src1":
                         continue
                     folded = renames.pop("src3")
                     variants.append((folded, renames))

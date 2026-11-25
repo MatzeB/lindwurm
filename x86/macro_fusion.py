@@ -18,6 +18,15 @@ from ir.ir import Operation, Value
 from mir.mioperation import FixedRegisterResult, MIOperationName
 
 from .gen.features import X86Feature
+from .gen.instructions import (
+    I_JCC_1,
+    I_JCC_4,
+    INTEGER_COMPARISONS,
+    I_LEA64r,
+)
+from .gen.instructions import (
+    MACRO_FUSION_KINDS as _KINDS,
+)
 from .gen.registers import R_EFLAGS
 from .operands import (
     CCODE,
@@ -28,19 +37,6 @@ from .operands import (
     RelocationType,
 )
 
-_KINDS = {
-    f"{prefix}{bits}{form}": kind
-    for prefixes, kind, forms in (
-        (("TEST",), "test", ("rr", "mr", "ri", "ri32", "i8", "i16", "i32")),
-        (("CMP",), "cmp", ("rr", "mr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32")),
-        (("AND",), "test", ("rr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32")),
-        (("ADD", "SUB"), "cmp", ("rr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32")),
-        (("INC", "DEC"), "inc", ("r", "r_alt")),
-    )
-    for prefix in prefixes
-    for bits in (8, 16, 32, 64)
-    for form in forms
-}
 _EQUALITY_SIGNED = frozenset(
     {
         CCODE.EQUAL,
@@ -68,7 +64,7 @@ class X86MacroFusion:
     def should_schedule_adjacent(self, first: Operation, second: Operation) -> bool:
         if not self.enabled:
             return False
-        if second.name.name not in ("JCC_1", "JCC_4"):
+        if second.name not in (I_JCC_1, I_JCC_4):
             return False
         if not any(
             operand.value.owner is first
@@ -77,7 +73,7 @@ class X86MacroFusion:
             for operand in second.operands
         ):
             return False
-        kind = _KINDS.get(first.name.name)
+        kind = _KINDS.get(first.name)
         if kind is None:
             return False
         opcode = first.name
@@ -96,7 +92,7 @@ class X86MacroFusion:
         condition = cast(ConditionProperties, second.properties).cond
         assert isinstance(condition, CCODE)
         if self.features & X86Feature.TuningBranchFusion:
-            return first.name.name.startswith(("CMP", "TEST"))
+            return first.name in INTEGER_COMPARISONS
         if kind == "test":
             return True
         if kind == "cmp":
@@ -198,7 +194,7 @@ def _address(operation: Operation) -> tuple[str, AddressProperties] | None:
 def _lea_step(operation: Operation) -> tuple[int, Value] | None:
     """The constant and the register of a 64-bit `lea` that only adds the
     two."""
-    if operation.name.name != "LEA64r":
+    if operation.name is not I_LEA64r:
         return None
     found = _address(operation)
     if found is None:

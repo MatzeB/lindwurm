@@ -114,7 +114,10 @@ tree search's next node is what a branch mispredicts.
 Latencies come from `x86/latency.py`, a short table in the spirit of
 LLVM's Skylake and Alder Lake P scheduling models: 5 cycles for a load, 3
 for an integer multiplication, 4 for floating-point arithmetic, more for
-division and square roots, 1 for the rest.
+division and square roots, 1 for the rest. The mnemonic-family rules are
+expanded into opcode-keyed data by `x86/llvmtables/instruction_groups.py`;
+runtime queries use opcode identity. The hand-defined guarded DIV pseudo
+keeps the native DIV estimate.
 
 ## The rewrite
 

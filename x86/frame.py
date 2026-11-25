@@ -44,7 +44,7 @@ from regalloc.stack_coloring import StackColor, color_stack_objects
 from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
 
 from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
-from .gen.instructions import I_MOV64mr, I_MOV64rm
+from .gen.instructions import I_LEA32r, I_LEA64_32r, I_LEA64r, I_MOV64mr, I_MOV64rm
 from .gen.registers import R_EFLAGS, R_RBP
 from .lifetime import LIFETIME_END, LIFETIME_START
 from .operands import AddressProperties, RelocationType
@@ -340,7 +340,7 @@ def _lifetime_events(
                 if operation.name is LIFETIME_START
                 else LifetimeEvent.END
             )
-        elif operation.name.name in ("LEA64r", "LEA32r", "LEA64_32r"):
+        elif operation.name in (I_LEA64r, I_LEA32r, I_LEA64_32r):
             # The source proof follows every derived pointer use and rejects
             # address observations/captures. Computing that pointer early is
             # harmless: all its memory uses remain ordered inside the region.

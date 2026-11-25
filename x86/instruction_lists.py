@@ -1,18 +1,27 @@
-"""Hand-maintained lists of x86 instructions, for what the tablegen tables
-do not describe. LLVM keeps the same knowledge in C++ switches of
-X86InstrInfo.cpp.
+"""x86 instruction policy not described by LLVM's operand tables.
+
+Explicit opcode lists live here; broad classifications and FMA/vector form
+relations are expanded by x86/llvmtables/instruction_groups.py into generated
+opcode-object tables. LLVM keeps similar knowledge in X86InstrInfo.cpp.
 """
 
 from __future__ import annotations
 
-import builtins
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from ir.ir import Operation
 from mir.mioperation import MIOperationName, ReadRegister
 
+from .frozendict_compat import frozendict
 from .gen import instructions as ins
 from .gen.instructions import (
+    FMA_231_MEMORY_FORMS as _FMA_231_MEMORY_FORMS,
+)
+from .gen.instructions import FMA_COMMUTED as FMA_COMMUTED
+from .gen.instructions import (
+    FMA_FORMS,
+    PACKED_MEMORY_FORMS,
+    RELOAD_VECTOR_FORMS,
     I_MOV8mi,
     I_MOV8mr,
     I_MOV8rm,
@@ -70,12 +79,8 @@ from .gen.instructions import (
     I_VMOVUPSYmr,
     I_VMOVUPSYrm,
 )
+from .gen.instructions import FMA_SWAPPED_FACTORS as FMA_SWAPPED_FACTORS
 from .operands import ImmediateSource2Properties
-
-# PEP 814's builtin is available from Python 3.15; older typing stubs and
-# supported runtimes use dict's generic parameters and read API.
-if TYPE_CHECKING or not hasattr(builtins, "frozendict"):
-    frozendict = dict
 
 # Instructions that write only the low lanes of their XMM destination and keep
 # the rest, so that they wait for its last value
@@ -907,105 +912,6 @@ CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
     {ins.I_CMOV16rr, ins.I_CMOV32rr, ins.I_CMOV64rr}
 )
 
-# Packed arithmetic and bitwise operations and the form reading the second
-# operand from memory, 16 bytes of it (x86/isel/_isel_vectors.py).
-PACKED_MEMORY_FORMS: frozendict[MIOperationName, MIOperationName] = frozendict(
-    {
-        ins.I_VPSLLVDrr: ins.I_VPSLLVDrm,
-        ins.I_VPSLLVQrr: ins.I_VPSLLVQrm,
-        ins.I_VPSRLVDrr: ins.I_VPSRLVDrm,
-        ins.I_VPSRLVQrr: ins.I_VPSRLVQrm,
-        ins.I_VPSRAVDrr: ins.I_VPSRAVDrm,
-        ins.I_ADDPSrr: ins.I_ADDPSrm,
-        ins.I_ADDPDrr: ins.I_ADDPDrm,
-        ins.I_SUBPSrr: ins.I_SUBPSrm,
-        ins.I_SUBPDrr: ins.I_SUBPDrm,
-        ins.I_MULPSrr: ins.I_MULPSrm,
-        ins.I_MULPDrr: ins.I_MULPDrm,
-        ins.I_DIVPSrr: ins.I_DIVPSrm,
-        ins.I_DIVPDrr: ins.I_DIVPDrm,
-        ins.I_MINPSrr: ins.I_MINPSrm,
-        ins.I_MINPDrr: ins.I_MINPDrm,
-        ins.I_MAXPSrr: ins.I_MAXPSrm,
-        ins.I_MAXPDrr: ins.I_MAXPDrm,
-        ins.I_ANDPSrr: ins.I_ANDPSrm,
-        ins.I_ORPSrr: ins.I_ORPSrm,
-        ins.I_XORPSrr: ins.I_XORPSrm,
-        ins.I_PADDBrr: ins.I_PADDBrm,
-        ins.I_PADDWrr: ins.I_PADDWrm,
-        ins.I_PADDDrr: ins.I_PADDDrm,
-        ins.I_PADDQrr: ins.I_PADDQrm,
-        ins.I_PADDSBrr: ins.I_PADDSBrm,
-        ins.I_PADDSWrr: ins.I_PADDSWrm,
-        ins.I_PADDUSBrr: ins.I_PADDUSBrm,
-        ins.I_PADDUSWrr: ins.I_PADDUSWrm,
-        ins.I_PSUBBrr: ins.I_PSUBBrm,
-        ins.I_PSUBWrr: ins.I_PSUBWrm,
-        ins.I_PSUBDrr: ins.I_PSUBDrm,
-        ins.I_PSUBQrr: ins.I_PSUBQrm,
-        ins.I_PSUBSBrr: ins.I_PSUBSBrm,
-        ins.I_PSUBSWrr: ins.I_PSUBSWrm,
-        ins.I_PSUBUSBrr: ins.I_PSUBUSBrm,
-        ins.I_PSUBUSWrr: ins.I_PSUBUSWrm,
-        ins.I_PMULLWrr: ins.I_PMULLWrm,
-        # Read constants from the pool where placement leaves them next to their
-        # only reader (`fold_constant_loads()`).
-        ins.I_PMULHWrr: ins.I_PMULHWrm,
-        ins.I_PMULHUWrr: ins.I_PMULHUWrm,
-        ins.I_PMULUDQrr: ins.I_PMULUDQrm,
-        ins.I_PMULLDrr: ins.I_PMULLDrm,
-        ins.I_VPMULLQZ128rr: ins.I_VPMULLQZ128rm,
-        ins.I_VPROLVDZ128rr: ins.I_VPROLVDZ128rm,
-        ins.I_VPROLVQZ128rr: ins.I_VPROLVQZ128rm,
-        ins.I_VPRORVDZ128rr: ins.I_VPRORVDZ128rm,
-        ins.I_VPRORVQZ128rr: ins.I_VPRORVQZ128rm,
-        ins.I_PMADDWDrr: ins.I_PMADDWDrm,
-        ins.I_PMULDQrr: ins.I_PMULDQrm,
-        ins.I_PCMPEQBrr: ins.I_PCMPEQBrm,
-        ins.I_PCMPEQWrr: ins.I_PCMPEQWrm,
-        ins.I_PCMPEQDrr: ins.I_PCMPEQDrm,
-        ins.I_PCMPEQQrr: ins.I_PCMPEQQrm,
-        ins.I_PCMPGTBrr: ins.I_PCMPGTBrm,
-        ins.I_PCMPGTWrr: ins.I_PCMPGTWrm,
-        ins.I_PCMPGTDrr: ins.I_PCMPGTDrm,
-        ins.I_PCMPGTQrr: ins.I_PCMPGTQrm,
-        ins.I_ANDNPSrr: ins.I_ANDNPSrm,
-        ins.I_PSHUFBrr: ins.I_PSHUFBrm,
-    }
-)
-
-
-def _fma_forms() -> dict[
-    tuple[str, bool, bool], tuple[MIOperationName, MIOperationName, MIOperationName]
-]:
-    """Forms by precision, product sign and addend sign.
-
-    Return register 213, memory-addend 213 and memory-factor 132 forms.
-    Negating the product selects FNMADD; negating the addend selects FMSUB;
-    negating both selects FNMSUB. All preserve the original rounding tree.
-    """
-    result = {}
-    for precision in ("SS", "SD", "PS", "PD"):
-        for negative_product in (False, True):
-            for negative_addend in (False, True):
-                stem = "VFN" if negative_product else "VF"
-                stem += "MSUB" if negative_addend else "MADD"
-                register = getattr(ins, f"I_{stem}213{precision}r")
-                addend = getattr(ins, f"I_{stem}213{precision}m")
-                factor = getattr(ins, f"I_{stem}132{precision}m")
-                assert isinstance(register, MIOperationName)
-                assert isinstance(addend, MIOperationName)
-                assert isinstance(factor, MIOperationName)
-                result[precision, negative_product, negative_addend] = (
-                    register,
-                    addend,
-                    factor,
-                )
-    return result
-
-
-FMA_FORMS = frozendict(_fma_forms())
-
 # Scalar and integer register forms and the form reading the second operand
 # from memory.
 _SECOND_OPERAND_MEMORY_FORMS: list[
@@ -1050,16 +956,6 @@ _FIRST_OPERAND_MEMORY_FORMS: list[tuple[MIOperationName, MIOperationName]] = [
     (ins.I_TEST64ri32, ins.I_TEST64mi32),
 ]
 
-# The `231` multiply-adds and their form reading src3 from memory.
-_FMA_231_MEMORY_FORMS: frozendict[MIOperationName, MIOperationName] = frozendict(
-    {
-        getattr(ins, f"I_{register.name.replace('213', '231')}"): getattr(
-            ins, f"I_{addend.name.replace('213', '231')}"
-        )
-        for register, addend, _factor in FMA_FORMS.values()
-    }
-)
-
 
 def _reload_folds() -> dict[
     tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]
@@ -1072,10 +968,10 @@ def _reload_folds() -> dict[
         for register, memory in pairs
         if register is not None and memory is not None
     ]
-    # The VEX and 256-bit forms of the packed ones, by name.
+    # The generated VEX and 256-bit forms of the packed ones.
     for register, memory in PACKED_MEMORY_FORMS.items():
         pairs += [
-            (_named_form(register, wide), _named_form(memory, wide))
+            (_vector_form(register, wide), _vector_form(memory, wide))
             for wide in (False, True)
         ]
     folds: dict[tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]]
@@ -1094,7 +990,7 @@ def _reload_folds() -> dict[
     fma = [
         forms
         for forms in FMA_FORMS.values()
-        for forms in (forms, tuple(_named_form(op, True) for op in forms))
+        for forms in (forms, tuple(_vector_form(op, True) for op in forms))
     ]
     for register, addend, factor in fma:
         if register is None or addend is None or factor is None:
@@ -1104,7 +1000,7 @@ def _reload_folds() -> dict[
     for register, memory in _FMA_231_MEMORY_FORMS.items():
         for reg, mem in (
             (register, memory),
-            (_named_form(register, True), _named_form(memory, True)),
+            (_vector_form(register, True), _vector_form(memory, True)),
         ):
             if reg is not None and mem is not None:
                 folds[reg, "src3"] = (mem, {})
@@ -1112,58 +1008,9 @@ def _reload_folds() -> dict[
     return folds
 
 
-def _named_form(op: MIOperationName | None, wide: bool) -> MIOperationName | None:
-    """The VEX form of a 128-bit instruction, or with `wide` its 256-bit form
-    (a `Y` before the operand kinds, `Z256` for `Z128` in an EVEX one),
-    where one exists."""
-    if op is None:
-        return None
-    name = op.name
-    stem = name.rstrip("rmi")
-    form = name[len(stem) :]
-    if stem.endswith("Z128"):
-        stem = stem[:-4] + ("Z256" if wide else "Z128")
-        found = getattr(ins, f"I_{stem}{form}", None)
-        return found if isinstance(found, MIOperationName) else None
-    if not stem.startswith("V"):
-        stem = "V" + stem
-    found = getattr(ins, f"I_{stem}{'Y' if wide else ''}{form}", None)
-    return found if isinstance(found, MIOperationName) else None
-
-
-def _fma_swapped_factors() -> frozenset[MIOperationName]:
-    """213 forms can swap their two register multiplicands, including when
-    their addend is in memory. Include packed XMM and YMM forms alike."""
-    return frozenset(
-        form
-        for register, addend, _factor in FMA_FORMS.values()
-        for base in (register, addend)
-        for wide in (False, True)
-        if (form := _named_form(base, wide)) is not None
-    )
-
-
-def _fma_commuted() -> dict[MIOperationName, MIOperationName]:
-    """Retie register 213/231 or memory 132/231 to the addend/factor.
-
-    Register forms swap src1/src3; memory forms swap src1/src2, keeping the
-    address and its state operand in place. Derive widths from FMA_FORMS.
-    """
-    result: dict[MIOperationName, MIOperationName] = {}
-    for register, _addend, factor in FMA_FORMS.values():
-        for base in (register, factor):
-            other_name = base.name.replace("213", "231").replace("132", "231")
-            other = getattr(ins, f"I_{other_name}")
-            assert isinstance(other, MIOperationName)
-            for wide in (False, True):
-                left, right = _named_form(base, wide), _named_form(other, wide)
-                if left is not None and right is not None:
-                    result[left], result[right] = right, left
-    return result
-
-
-FMA_SWAPPED_FACTORS = _fma_swapped_factors()
-FMA_COMMUTED = frozendict(_fma_commuted())
+def _vector_form(op: MIOperationName | None, wide: bool) -> MIOperationName | None:
+    """The generated VEX/wider form needed by the reload-fold policy."""
+    return RELOAD_VECTOR_FORMS.get((op, wide)) if op is not None else None
 
 
 # Instructions whose register operand, by name, can read a stack slot instead

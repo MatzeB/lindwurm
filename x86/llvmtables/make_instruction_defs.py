@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import Any
 
+from .instruction_groups import write_instruction_groups
+
 type Instance = dict[str, Any]
 type RegisterInstance = Instance
 
@@ -956,9 +958,7 @@ def _main() -> None:
 # flake8: noqa: E501
 from __future__ import annotations
 
-import builtins
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from mir.mioperation import (
     AntiDependencyState,
@@ -992,10 +992,7 @@ from x86.operands import (
 )
 from x86.gen import registers
 from x86.gen.features import X86Feature
-
-# Older runtimes and typing stubs lack the PEP 814 builtin.
-if TYPE_CHECKING or not hasattr(builtins, "frozendict"):
-    frozendict = dict
+from x86.frozendict_compat import frozendict
 
 
 """
@@ -1085,6 +1082,9 @@ if TYPE_CHECKING or not hasattr(builtins, "frozendict"):
         required = [f"X86Feature.{predicate_features[p]}" for p in predicates]
         out.write(f"    I_{vex_name}: (I_{evex_name}, {as_tuple(required)}),\n")
     out.write("})\n")
+    write_instruction_groups(
+        out, supported, (name for name in data if name in supported)
+    )
 
 
 if __name__ == "__main__":

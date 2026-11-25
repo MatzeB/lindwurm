@@ -24,6 +24,7 @@ from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
 
 from .gen import instructions as ins
+from .gen.instructions import CARRY_FLAG_USERS, INTEGER_COMPARISONS
 from .gen.registers import R_EFLAGS
 from .instruction_lists import (
     COMPARISON_OF_SUBTRACTION,
@@ -268,7 +269,7 @@ _FOLD_COMPARISON: dict[
 ] = {
     entry: memory
     for memory, entry in UNFOLD_COMPARISON.items()
-    if entry[1].name.startswith(("CMP", "TEST"))
+    if entry[1] in INTEGER_COMPARISONS
 }
 _FOLDING_COMPARISONS = frozenset(compare for _, compare, _ in _FOLD_COMPARISON)
 
@@ -549,7 +550,7 @@ def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
         if not isinstance(use, OpOperand):
             return None
         user = use.owner
-        if user.name.name.startswith(("ADC", "SBB", "SETB_C")):
+        if user.name in CARRY_FLAG_USERS:
             continue
         if getattr(user.properties, "cond", None) not in _CARRY_CONDITIONS:
             return None

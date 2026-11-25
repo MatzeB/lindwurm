@@ -14,11 +14,20 @@ have no __init__.py, so Python imports them as namespace packages. Make rebuilds
 when its input or its generator changed.
 
 The generated feature tables and EVEX_FORMS use Python 3.15's builtin
-frozendict, with a local dict fallback for older supported interpreters.
+frozendict, with dict compatibility for older supported interpreters from
+x86/frozendict_compat.py.
 EVEX_FORMS maps opcode objects to (EVEX opcode, required X86Feature members),
 after both opcodes have been defined. Only predicates the EVEX consumer
 supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
 size and execution-mode conditions, conservatively exclude a form.
+
+instruction_groups.py expands backend prefix rules into opcode-keyed fusion,
+flag-user and approximate-latency tables in instructions.py. It also emits
+packed memory pairs, FMA forms and encoding metadata, and the VEX/wider
+relations needed by reload folding. Short JCC and LEA checks use explicit
+opcode references at their consumers. Generation asserts that explicitly
+listed memory/FMA pairs remain supported; the compiler does not recover
+these relations by parsing instruction names at import or execution time.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
 Nix flake in the repository root, its package tablegen (also the default

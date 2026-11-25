@@ -29,6 +29,11 @@ and [X86MacroFusion.cpp](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9
 | Macro fusion | CMP, ADD, SUB | Equality, signed and unsigned comparisons |
 | Macro fusion | INC, DEC | Equality and signed comparisons |
 
+The generator expands the encoding rules in
+`x86/llvmtables/instruction_groups.py` into `MACRO_FUSION_KINDS`, keyed by
+opcode objects. The scheduling policy uses those objects directly, including
+its JCC and LEA checks, without matching instruction-name strings.
+
 Only the documented register/immediate and register/memory forms participate.
 Memory-immediate forms, memory-writing arithmetic, RIP-relative accesses, and
 unclassified opcodes are conservatively excluded. The Jcc must consume this
