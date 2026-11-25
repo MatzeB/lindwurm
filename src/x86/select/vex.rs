@@ -3,7 +3,7 @@
 //! expose their independent destination to the allocator.
 use super::{Result, Selector};
 use crate::ir::OperationId;
-use crate::mir::{GenericOp, OperationProperties};
+use crate::mir::OperationProperties;
 use crate::x86::builder::MachineBuilder;
 use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
@@ -421,6 +421,3 @@ impl Selector<'_> {
         Ok(())
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: GenericOp) {}

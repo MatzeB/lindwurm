@@ -15,7 +15,7 @@
 use super::rewrite::matchers;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::llvm_ir::DataLayout;
-use crate::mir::{Context, GenericOp, LlvmType, Type};
+use crate::mir::{Context, GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
 use std::collections::{BTreeSet, HashMap};
@@ -1309,6 +1309,3 @@ pub fn plan_switch(
         root,
     })
 }
-
-#[allow(dead_code)]
-fn unused(_: Type) {}

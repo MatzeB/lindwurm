@@ -4,7 +4,7 @@
 //! 64-bit unsigned value are not selected yet.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
-use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::mir_bounds::unsigned_upper_bound;
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
@@ -859,6 +859,3 @@ impl Selector<'_> {
         Ok((state, result))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: OperandOwner) {}

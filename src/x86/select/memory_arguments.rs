@@ -1,6 +1,6 @@
 //! Arguments passed in memory: `byval` blocks and the `sret` pointer (Python's
 //! `memory_arguments`, `sret_index`, `_copy_byval`).
-use super::{Result, Selected, Selector};
+use super::{Result, Selector};
 use crate::ir::ValueId;
 use crate::llvm_ir::{Attribute, AttributeKind};
 use crate::x86::abi::Location;
@@ -531,6 +531,3 @@ impl Selector<'_> {
             .result("dst"))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: Selected) {}

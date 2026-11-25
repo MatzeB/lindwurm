@@ -744,9 +744,6 @@ impl Selector<'_> {
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: Address) {}
-
 /// The size of the stack arguments: where the first variadic one in memory would go.
 pub(super) fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 {
     let mut end = 0;

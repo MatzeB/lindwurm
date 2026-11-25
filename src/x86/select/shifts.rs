@@ -3,7 +3,7 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::OperationId;
 use crate::isel::rewrite::matchers;
-use crate::mir::{ClassConstraint, FixedRegister, LlvmType, OperationProperties, Type};
+use crate::mir::{FixedRegister, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::FeatureBMI2;
 use crate::x86::instructions::*;
@@ -169,6 +169,3 @@ impl Selector<'_> {
         Ok(Selected::Value(built.result("dst")))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: ClassConstraint) {}

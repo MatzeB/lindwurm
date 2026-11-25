@@ -215,6 +215,3 @@ impl Selector<'_> {
         Ok(Selected::Value(value))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: Register) {}

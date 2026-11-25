@@ -854,9 +854,6 @@ impl Selector<'_> {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: GenericOp) {}
-
 impl Selector<'_> {
     /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction for data accesses.
     fn select_prefetch(

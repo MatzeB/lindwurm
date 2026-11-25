@@ -1,7 +1,7 @@
 //! Folding a load into the instruction that reads it (Python's `_match_load_address_operand`,
 //! `_match_binary_load` and `isel/mir_state.py`).
 use super::address::AddressMatch;
-use super::{Result, Selected, Selector};
+use super::{Result, Selector};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, Type};
@@ -500,6 +500,3 @@ impl Selector<'_> {
         Ok((lhs, matched))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: Selected) {}

@@ -3,7 +3,7 @@
 //! selection emits the instructions.
 use num_bigint::BigInt;
 use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, Zero};
 
 fn big(value: i128) -> BigInt {
     BigInt::from(value)
@@ -243,11 +243,6 @@ pub fn signed_low_bits(constant: &BigInt, bits: u32) -> BigInt {
     } else {
         masked
     }
-}
-
-#[allow(dead_code)]
-fn unused(_: &BigInt) -> Option<i128> {
-    BigInt::zero().to_i128()
 }
 
 #[cfg(test)]

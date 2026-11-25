@@ -5,9 +5,9 @@
 //! scans have rules of their own that are not selected yet: where the CPU has the feature or the
 //! shape matches, the rule reports it.
 use super::{Result, Selected, Selector};
-use crate::ir::{OperationId, ValueId};
+use crate::ir::OperationId;
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericProps, LlvmType};
+use crate::mir::GenericProps;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 
@@ -202,6 +202,3 @@ impl Selector<'_> {
         Ok(Selected::Value(built.result("dst")))
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: ValueId, _: LlvmType) {}

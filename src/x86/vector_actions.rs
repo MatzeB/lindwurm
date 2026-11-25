@@ -13,7 +13,6 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_components::is_constant_operation;
 use crate::isel::vector_legalize::{OperationAction, VectorPolicy, lane_intrinsic};
-use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 
@@ -688,6 +687,3 @@ impl VectorPolicy for X86VectorLegalization {
         (insert, extract)
     }
 }
-
-#[allow(dead_code)]
-fn properties_unused(_: &GenericProps) {}

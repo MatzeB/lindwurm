@@ -1,7 +1,6 @@
 //! Atomic memory operations (Python's `_isel_atomics.py`): `cmpxchg` is LOCK CMPXCHG, `atomicrmw
 //! xchg` is XCHG, `add` and `sub` whose old value is read are LOCK XADD, and those whose old value
 //! is not read are the LOCK forms on memory; a `seq_cst` store is XCHG.
-use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -249,6 +248,3 @@ impl IntoValue for Selected {
         }
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: Fold) {}

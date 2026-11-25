@@ -154,7 +154,6 @@ impl<K: Copy + Eq + Hash> Ordered<K> {
 
 struct LoopSummary<N> {
     visits: Ordered<Key<N>>,
-    #[allow(dead_code)]
     exits: Ordered<N>,
 }
 

@@ -1,6 +1,6 @@
 //! Packs that truncate clamped lanes (Python's `_saturating_truncate`, `_signed_pack_source`,
 //! `_unsigned_pack_source` and `isel/integer_minmax.py`'s clamps).
-use super::vectors::{element_bits, vector_bits, vector_shape};
+use super::vectors::{vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -172,9 +172,4 @@ impl Selector<'_> {
         self.low_half(copy.op, 0);
         Ok(Some(Selected::Value(copy.result("dst"))))
     }
-}
-
-#[allow(dead_code)]
-fn unused(_: LlvmType) {
-    let _ = element_bits;
 }

@@ -6,10 +6,9 @@
 //! Semantic types and incoming extension facts remain attached to values; only required
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
-use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
+use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::{Fields, GenericProps, TailCallKind};
-use crate::mir::state::input_state;
 use crate::mir::{AbiExtension, Constraint, Context, DataValue, GenericOp, LlvmType, Module, Type};
 use num_bigint::BigInt;
 
@@ -1069,11 +1068,6 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
     plan.materialized = true;
     module.functions[index].abi_plan = Some(plan);
     Ok(())
-}
-
-#[allow(dead_code)]
-fn unused(_: BlockId, _: ValueId) {
-    let _ = input_state;
 }
 
 /// The machine register constraint for an ABI register named as the text writes it (`rdi`).

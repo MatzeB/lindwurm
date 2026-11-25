@@ -1,6 +1,5 @@
 //! Packed shifts and multiplies of integer lanes (Python's `_packed_shift`, `_variable_shift`,
 //! `_lane_shift`, `_multiply`, `scalar_splat` and the known-bits of `integer_multiply.py`).
-use super::fold::Fold;
 use super::vectors::{element_bits, vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
@@ -8,8 +7,7 @@ use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::features::{
-    FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
-    FeatureVLX,
+    FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE41, FeatureSSSE3, FeatureVLX,
 };
 use crate::x86::instructions::*;
 
@@ -962,9 +960,4 @@ impl Selector<'_> {
             self.vector_binary(block, PADDQrr, even, cross)?,
         ))
     }
-}
-
-#[allow(dead_code)]
-fn unused(_: Fold, _: crate::x86::features::Feature) {
-    let _ = FeatureSSE3;
 }

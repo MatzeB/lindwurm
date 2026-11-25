@@ -3,7 +3,7 @@
 //! Only the forms this backend handles are read: registers, fixed registers, memory, immediates,
 //! SSE registers, ties of inputs to outputs and clobbers.
 
-use super::registers::{CLS_GR64, R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
+use super::registers::{R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
 
 /// One comma-separated entry of LLVM's constraint string.
 #[derive(Clone, Debug, Default)]
@@ -146,9 +146,4 @@ impl Constraint {
     pub fn allows_immediate(&self) -> bool {
         self.codes.chars().any(|c| IMMEDIATE_CODES.contains(c))
     }
-}
-
-#[allow(dead_code)]
-fn unused() -> super::registers::RegisterClass {
-    CLS_GR64
 }

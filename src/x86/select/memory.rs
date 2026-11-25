@@ -5,13 +5,11 @@ use super::address::{AddressEnv, AddressMatch};
 use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
-use crate::mir::{
-    ClassConstraint, GenericOp, GenericProps, LlvmType, OperationProperties, Type, new_mi_operation,
-};
+use crate::mir::{GenericOp, GenericProps, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
-use num_traits::{ToPrimitive, Zero};
+use num_traits::ToPrimitive;
 
 /// A frame slot selection made: named, ordered and entered in the function when it is finished.
 #[derive(Clone, Debug)]
@@ -793,11 +791,6 @@ impl Selector<'_> {
         }
         self.function.slots_named = false;
     }
-}
-
-#[allow(dead_code)]
-fn unused(_: ClassConstraint, _: ValueProducer, _: &dyn Fn() -> Result<()>) {
-    let _ = (new_mi_operation, num_bigint::BigInt::zero);
 }
 
 /// The block a use reads in: an operation's, or an edge's source.
