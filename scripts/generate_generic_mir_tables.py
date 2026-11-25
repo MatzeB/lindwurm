@@ -67,6 +67,7 @@ def properties_class(cls, base):
 
 def generate(python_root: Path) -> dict:
     sys.path.insert(0, str(python_root))
+    from isel import generic_ext_ops as ext_ops
     from isel import generic_ops as ops
     from isel import generic_symbols as symbols
     from llvm_ir import instructions as llvm_instructions
@@ -76,7 +77,8 @@ def generate(python_root: Path) -> dict:
 
     names = [
         (key, value)
-        for key, value in vars(ops).items()
+        for module in (ops, ext_ops)
+        for key, value in vars(module).items()
         if key.startswith("I_") and isinstance(value, ops.OperationName)
     ]
     # Generic operations that the MIR layer itself defines, after those of generic_ops.
@@ -114,14 +116,18 @@ def generate(python_root: Path) -> dict:
         )
     classes = []
     seen = set()
-    for value in [*vars(ops).values(), arbitrary.ArbitraryProperties]:
+    for value in [
+        *vars(ops).values(),
+        *vars(ext_ops).values(),
+        arbitrary.ArbitraryProperties,
+    ]:
         if (
             isinstance(value, type)
             and dataclasses.is_dataclass(value)
             and issubclass(value, MIOperationProperties)
             and value.__name__ not in seen
             and (
-                value.__module__ == ops.__name__
+                value.__module__ in (ops.__name__, ext_ops.__name__)
                 or value is arbitrary.ArbitraryProperties
             )
         ):

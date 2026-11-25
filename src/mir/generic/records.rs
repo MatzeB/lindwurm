@@ -81,10 +81,6 @@ record!(Store {
     alias_scopes: Option<DataValue> = None,
     noalias_scopes: Option<DataValue> = None,
 });
-record!(Gather {
-    scale: i64,
-    align: i64 = 0,
-});
 record!(AtomicCmpXchg {
     align: i64 = 0,
     volatile: bool = false,
@@ -166,6 +162,10 @@ record!(InlineAsmCall {
     intel_dialect: bool = false,
     can_unwind: bool = false,
 });
+record!(Gather {
+    scale: i64,
+    align: i64 = 0,
+});
 record!(Arbitrary {
     register_class: Option<crate::x86::registers::RegisterClass> = None,
 });
@@ -189,12 +189,12 @@ generic_props! {
     Alloca,
     Load,
     Store,
-    Gather,
     AtomicCmpXchg,
     AtomicRmw,
     Fence,
     Call,
     BuiltinCall,
     InlineAsmCall,
+    Gather,
     Arbitrary,
 }

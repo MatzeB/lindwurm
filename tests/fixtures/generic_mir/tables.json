@@ -54,27 +54,6 @@
    "operands_results": []
   },
   {
-   "constant": "I_JumpTable",
-   "name": "jump_table",
-   "namespace": "generic",
-   "traits": [
-    "TERMINATOR",
-    "jump_table_dispatch"
-   ],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_BitTest",
-   "name": "bit_test",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
    "constant": "I_BSwap",
    "name": "bswap",
    "namespace": "generic",
@@ -89,15 +68,6 @@
    "namespace": "generic",
    "traits": [],
    "properties_type": "LoadProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_Gather",
-   "name": "gather",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "GatherProperties",
    "control_flow": "NONE",
    "operands_results": []
   },
@@ -294,15 +264,6 @@
    "operands_results": []
   },
   {
-   "constant": "I_PtrAdd",
-   "name": "ptr_add",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
    "constant": "I_ExtractElement",
    "name": "extract_element",
    "namespace": "generic",
@@ -402,51 +363,6 @@
    "operands_results": []
   },
   {
-   "constant": "I_JoinIntegers",
-   "name": "join_integers",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_ExtractInteger",
-   "name": "extract_integer",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "IndicesProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_UMulHigh",
-   "name": "umul_high",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_AddCarry",
-   "name": "add_carry",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_SubBorrow",
-   "name": "sub_borrow",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
    "constant": "I_Trunc",
    "name": "trunc",
    "namespace": "generic",
@@ -467,24 +383,6 @@
   {
    "constant": "I_ZExt",
    "name": "zext",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "CastProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_ZExtInReg",
-   "name": "zext_in_reg",
-   "namespace": "generic",
-   "traits": [],
-   "properties_type": "CastProperties",
-   "control_flow": "NONE",
-   "operands_results": []
-  },
-  {
-   "constant": "I_SExtInReg",
-   "name": "sext_in_reg",
    "namespace": "generic",
    "traits": [],
    "properties_type": "CastProperties",
@@ -821,6 +719,108 @@
    "namespace": "generic",
    "traits": [],
    "properties_type": "LLVMSourceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_JumpTable",
+   "name": "jump_table",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR",
+    "jump_table_dispatch"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BitTest",
+   "name": "bit_test",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_PtrAdd",
+   "name": "ptr_add",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Gather",
+   "name": "gather",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "GatherProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_JoinIntegers",
+   "name": "join_integers",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ExtractInteger",
+   "name": "extract_integer",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "IndicesProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_UMulHigh",
+   "name": "umul_high",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AddCarry",
+   "name": "add_carry",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SubBorrow",
+   "name": "sub_borrow",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ZExtInReg",
+   "name": "zext_in_reg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SExtInReg",
+   "name": "sext_in_reg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
    "control_flow": "NONE",
    "operands_results": []
   },
@@ -1206,6 +1206,13 @@
     },
     {
      "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "profiled",
      "type": "bool",
      "init": true,
      "kw_only": false,
@@ -1656,39 +1663,6 @@
      "init": true,
      "kw_only": false,
      "default": null
-    }
-   ]
-  },
-  {
-   "name": "GatherProperties",
-   "bases": [
-    "MIOperationProperties"
-   ],
-   "fields": [
-    {
-     "name": "operand_constraints",
-     "type": "list[OperandConstraintType | None]",
-     "init": false,
-     "kw_only": false,
-     "default": {
-      "factory": []
-     }
-    },
-    {
-     "name": "scale",
-     "type": "int",
-     "init": true,
-     "kw_only": false,
-     "default": {
-      "missing": true
-     }
-    },
-    {
-     "name": "align",
-     "type": "int",
-     "init": true,
-     "kw_only": false,
-     "default": 0
     }
    ]
   },
@@ -2347,6 +2321,39 @@
    ]
   },
   {
+   "name": "GatherProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "scale",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    }
+   ]
+  },
+  {
    "name": "ArbitraryProperties",
    "bases": [
     "MIOperationProperties"
@@ -2984,8 +2991,8 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "2e4d669104de35b71d675cadf11bb732f0715bb31db7120060a12249d9a6d27a",
-  "isel/generic_symbols.py": "68c9cdae871ba7a280ed35ee3a50f1190d56020d06f0c3b210ee111ceeede38f",
+  "isel/generic_ops.py": "09a622e2f54b19be33d7784c14300f9b9b0e087bfe7d2af34f354dbb6e4f1d04",
+  "isel/generic_symbols.py": "0e9600624fde3eacdacc8e1706b6a4267ade44caa1736ced0087c9ca114b2941",
   "mir/arbitrary.py": "dce8794d892e5e1960f966e589e21d268ad9907dcc936b23142ef4ed5af23cbb",
   "mir/state_join.py": "c7fbdfec2e8b61272ff01948a6090c833a23ab024130203e113c261e1d45b49c",
   "mir/infinite_loops.py": "53c3acd65b28e9f7a26dc4670c4bf217f596020a538ec53a2f0cfe26c5d9f844",
