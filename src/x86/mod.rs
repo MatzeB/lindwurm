@@ -6,6 +6,7 @@ pub mod backedge_shifts;
 pub mod block_layout;
 pub mod branch_conditions;
 pub mod builder;
+pub mod byte_shuffles;
 pub mod call_rewrites;
 pub mod callee_saves;
 pub mod cmov_conversion;

@@ -171,6 +171,14 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &mut cx,
         false,
     )?;
+    // Byte moves and masks after what the scans above compose and expand.
+    changed |= apply_rewrites(
+        &rewrites_of(vec![super::byte_shuffles::byte_shuffle_rule(
+            &policy.features,
+        )]),
+        &mut cx,
+        false,
+    )?;
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             changed |= packed_memory(&mut cx, operation);
