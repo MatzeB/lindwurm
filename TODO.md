@@ -2,9 +2,10 @@
 
 ## Python reference pin
 
-`python/` is pinned to `9b6e4d83`. How the pin moves and what is checked is in [AGENTS.md](AGENTS.md).
+The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
+[AGENTS.md](AGENTS.md).
 
-State at `9b6e4d83`: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
+At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
 assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (674; 15
 skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2044 (950 files) are exact except
 `96b7b121` (see below) and two files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`; see
