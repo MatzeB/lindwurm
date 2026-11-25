@@ -571,7 +571,19 @@ pub fn lost_before_use(
     if clobbered(&ahead.local_before_use, register) {
         return true;
     }
-    if 4.0 * ahead.use_weight >= weight(ctx, block) {
+    let mut use_weight = ahead.use_weight;
+    if experiment(ctx, "dispatch-use-share")
+        && cx.block(block).outgoing().len() >= DISPATCH_SUCCESSORS
+    {
+        // The nearest reader is one successor of many, and how often it runs says nothing of the
+        // others: the rounds that read the value do (`dispatch_reads`).
+        let share = dispatch_reads(cx, ctx, block)
+            .get(&value)
+            .copied()
+            .unwrap_or(0.0);
+        use_weight = use_weight.max(share * weight(ctx, block));
+    }
+    if 4.0 * use_weight >= weight(ctx, block) {
         return false;
     }
     if header_keeps(cx, ctx, block, loop_id, value, register) {
@@ -998,8 +1010,16 @@ fn incoming_home(
 /// Successors from which a block counts as a dispatch.
 const DISPATCH_SUCCESSORS: usize = 8;
 
+/// Whether the allocator runs with the experiment `name` (Python's `REGALLOC_EXPERIMENTS`).
+fn experiment(ctx: &RegAllocContext, name: &str) -> bool {
+    ctx.experiments.iter().any(|e| e == name)
+}
+
 /// For each value, the share of `block`'s outgoing edges, by frequency, from which a path reads
-/// it before coming back to `block`.
+/// it before coming back to `block`. With `dispatch-read-frequency` a successor counts by how
+/// often its round reads the value, the frequencies of the reading blocks relative to the
+/// successor's and at most one: a read on a path that hardly ever runs, such as the comparison of
+/// a promoted indirect call in a deallocation, weighs what that path does.
 fn dispatch_reads(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -1013,29 +1033,41 @@ fn dispatch_reads(
     for &edge in outs {
         total += edge_weight(cx, ctx, edge);
     }
+    let by_frequency = experiment(ctx, "dispatch-read-frequency");
     let mut shares: HashMap<ValueId, f64> = HashMap::new();
     for &edge in outs {
-        let mut read: std::collections::HashSet<ValueId> = Default::default();
+        let mut read: HashMap<ValueId, f64> = HashMap::new();
+        let entry = weight(ctx, cx.edge(edge).dest);
         let mut seen: std::collections::HashSet<BlockId> = [block].into_iter().collect();
         let mut pending = vec![cx.edge(edge).dest];
         while let Some(current) = pending.pop() {
             if !seen.insert(current) {
                 continue;
             }
+            let mut values: std::collections::HashSet<ValueId> = Default::default();
             for &operation in cx.block(current).operations() {
                 for &operand in cx.operation(operation).operands() {
                     if let Some(value) = cx.operand(operand).value {
-                        read.insert(origin(ctx, value));
+                        values.insert(origin(ctx, value));
                     }
                 }
             }
             for &out in cx.block(current).outgoing() {
                 for &operand in cx.edge(out).operands() {
                     if let Some(value) = cx.operand(operand).value {
-                        read.insert(origin(ctx, value));
+                        values.insert(origin(ctx, value));
                     }
                 }
                 pending.push(cx.edge(out).dest);
+            }
+            let reads = if by_frequency && entry > 0.0 {
+                (weight(ctx, current) / entry).min(1.0)
+            } else {
+                1.0
+            };
+            for value in values {
+                let known = read.entry(value).or_insert(0.0);
+                *known = (*known + reads).min(1.0);
             }
         }
         let share = if total != 0.0 {
@@ -1043,8 +1075,8 @@ fn dispatch_reads(
         } else {
             0.0
         };
-        for value in read {
-            *shares.entry(value).or_insert(0.0) += share;
+        for (value, reads) in read {
+            *shares.entry(value).or_insert(0.0) += share * reads;
         }
     }
     let shares = std::rc::Rc::new(shares);
@@ -1081,6 +1113,12 @@ fn rarely_read_after_dispatch(
             .any(|&operand| cx.operand(operand).value.map(|v| origin(ctx, v)) == Some(value))
     }) {
         return false;
+    }
+    if experiment(ctx, "dispatch-drops-recipes") && is_rematerializable(cx, value) {
+        // Made again where it is read, it costs one instruction there, in the rounds that read
+        // it; held here, it costs the register every round and its recipe again behind every
+        // handler that lost it.
+        return true;
     }
     4.0 * dispatch_reads(cx, ctx, block)
         .get(&value)
