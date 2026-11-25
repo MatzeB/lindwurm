@@ -715,6 +715,86 @@ fn pop_slot(cx: &mut Context, add: OperationId, liveness: &mut RegisterLivenessQ
     replace_adjustment(cx, add, new_sp, new_state);
 }
 
+/// The index shifts of the two LEAs `lea (x,x,f-1), t; lea (x,t,2**s), r` that compute a
+/// multiplication by 1 + f * 2**s, f a LEA factor (3, 5, 9) and 2**s an index scale: 7, 11, 13,
+/// 19, 21, 37, 41 and 73. 25 (1 + 3 * 8) is 5 * 5 to selection and never reaches here as `imul`.
+fn sum_factor_shifts(factor: i128) -> Option<(u8, u8)> {
+    [3i128, 5, 9].into_iter().find_map(|f| {
+        (1..=3u8)
+            .find_map(|shift| (1 + (f << shift) == factor).then(|| ((f - 1).ilog2() as u8, shift)))
+    })
+}
+
+/// The index shifts of the two LEAs that compute `imul $c, %x, %r` (`sum_factor_shifts`), if its
+/// flags are unread and the CPU's LEAs are fast (LLVM's TuningSlowLEA).
+fn sum_factor(cx: &Context, operation: OperationId, policy: &X86Policy) -> Option<(u8, u8)> {
+    if !matches!(opcode_of(cx, operation), Some(IMUL64rri32 | IMUL32rri)) {
+        return None;
+    }
+    if policy
+        .features
+        .contains(crate::x86::gen_tables::features::TuningSlowLEA)
+        || !cx
+            .value(cx.operation(operation).results()[1])
+            .uses()
+            .is_empty()
+    {
+        return None;
+    }
+    sum_factor_shifts(int_property(cx, operation, "src2")?)
+}
+
+/// Replace `imul $c, %x, %r` by `lea (x,x,f-1), scratch` and `lea (x,scratch,2**s), r`.
+fn split_multiply(cx: &mut Context, operation: OperationId, shifts: (u8, u8), scratch: Register) {
+    let lea = if opcode_of(cx, operation) == Some(IMUL64rri32) {
+        LEA64r
+    } else {
+        LEA64_32r
+    };
+    let block = block_of(cx, operation);
+    let source = operand_value(cx, operation, 0);
+    let product = cx.operation(operation).results()[0];
+    let registers = [Some(scratch), assigned_register(cx, product)];
+    let mut value = source;
+    for (shift, register) in [shifts.0, shifts.1].into_iter().zip(registers) {
+        let step = built(
+            MachineBuilder::new(lea, block)
+                .before(operation)
+                .address(
+                    "src",
+                    crate::x86::builder::Address {
+                        constant: None,
+                        base: Some(source.into()),
+                        index: Some(value.into()),
+                        scale: shift,
+                        segment: None,
+                    },
+                )
+                .build(cx),
+        );
+        value = step.result("dst");
+        assign(cx, value, register);
+    }
+    cx.replace_uses_with(product, Some(value));
+    cx.invalidate_operation(operation);
+}
+
+/// A register for the first LEA of `split_multiply` that holds nothing the LEAs or later code
+/// read: a caller-saved one dead after `imul $c, %x, %x`, as `pop_slot` takes.
+fn multiply_scratch(
+    cx: &Context,
+    operation: OperationId,
+    liveness: &mut RegisterLivenessQuery,
+) -> Option<Register> {
+    let source =
+        assigned_register(cx, operand_value(cx, operation, 0)).expect("an assigned source");
+    let live = liveness.live_after(cx, operation).union(&source.units());
+    POP_REGISTERS
+        .iter()
+        .copied()
+        .find(|register| !register.units().intersects(&live))
+}
+
 /// Put an already local, dying MOVABS in RAX instead of copying x there.
 fn place_multiply_constant(cx: &mut Context, operation: OperationId) {
     if !matches!(opcode_of(cx, operation), Some(IMUL64r | MUL64r))
@@ -1130,6 +1210,22 @@ pub fn x86_late_combine(
                 let source = operand_value(cx, operation, 0);
                 cx.replace_uses_with(result, Some(source));
                 cx.invalidate_operation(operation);
+                continue;
+            }
+            if let Some(shifts) = sum_factor(cx, operation, policy) {
+                let product = cx.operation(operation).results()[0];
+                let mut scratch = assigned_register(cx, product);
+                let source = assigned_register(cx, operand_value(cx, operation, 0))
+                    .expect("an assigned source");
+                let scratch_register = scratch.expect("an assigned product");
+                if scratch_register.units().intersects(&source.units()) {
+                    let liveness = pop_liveness
+                        .get_or_insert_with(|| RegisterLivenessQuery::new(POP_REGISTERS));
+                    scratch = multiply_scratch(cx, operation, liveness);
+                }
+                if let Some(scratch) = scratch {
+                    split_multiply(cx, operation, shifts, scratch);
+                }
                 continue;
             }
             let mut matched = None;
