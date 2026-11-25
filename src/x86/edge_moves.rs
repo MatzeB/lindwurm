@@ -221,6 +221,95 @@ fn insertion_point(
     producer
 }
 
+/// Whether every use of `value` is an operand in `block` or on one of its outgoing edges.
+fn reads_only_in(cx: &Context, value: ValueId, block: BlockId) -> bool {
+    let uses = cx.value(value).uses();
+    !uses.is_empty()
+        && uses.iter().all(|&u| match cx.operand(u).owner {
+            OperandOwner::Operation(o) => cx.operation(o).block == Some(block),
+            OperandOwner::Edge(e) => cx.edge(e).source == block,
+        })
+}
+
+/// Move the constants in front of a conditional branch that only one successor reads into that
+/// successor, where it ends in a jump, has no other predecessor and runs too rarely for `hoist()`
+/// to take its moves back: every other path then no longer computes them (Python
+/// `_sink_constants`).
+fn sink_constants(
+    cx: &mut Context,
+    blocks: &[BlockId],
+    frequencies: &crate::graph::block_frequency::BlockFrequencyInfo<BlockId>,
+) {
+    for &block in blocks {
+        if cx.block(block).incoming().len() != 1
+            || cx.block(block).operations().is_empty()
+            || cx.block(block).properties.no_edge_hoist
+        {
+            continue;
+        }
+        let terminator = *cx.block(block).operations().last().unwrap();
+        match opcode_of(cx, terminator) {
+            Some(opcode) if opcode.info().control_flow == ControlFlow::Jump => {}
+            _ => continue,
+        }
+        let edge = cx.block(block).incoming()[0];
+        let predecessor = cx.edge(edge).source;
+        if predecessor == block {
+            continue;
+        }
+        let branch = cx.block(predecessor).terminator().expect("a terminator");
+        match opcode_of(cx, branch) {
+            Some(opcode) if opcode.info().control_flow == ControlFlow::Conditional => {}
+            _ => continue,
+        }
+        let others: Vec<EdgeId> = cx
+            .block(predecessor)
+            .outgoing()
+            .iter()
+            .copied()
+            .filter(|&o| o != edge)
+            .collect();
+        if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
+            continue;
+        }
+        let other_weight = crate::graph::block_frequency::py_sum(
+            others
+                .iter()
+                .map(|&other| bounded_weight(frequencies, cx.edge(other).dest)),
+        );
+        if bounded_weight(frequencies, block) >= MIN_SHARE * other_weight {
+            continue;
+        }
+        let mut position = 0;
+        let operations = cx.block(predecessor).operations().to_vec();
+        for &operation in &operations[..operations.len() - 1] {
+            if !cx.operation(operation).operands().is_empty()
+                || cx.operation(operation).results().len() != 1
+                || [
+                    Trait::Unscheduled,
+                    Trait::NoCode,
+                    Trait::Distinct,
+                    Trait::Keep,
+                    Trait::Clobbers,
+                ]
+                .iter()
+                .any(|t| cx.has_trait(operation, t))
+            {
+                continue;
+            }
+            let result = cx.operation(operation).results()[0];
+            if matches!(cx.value(result).ty, Type::State)
+                || assigned_register(cx, result).is_none()
+                || !reads_only_in(cx, result, block)
+            {
+                continue;
+            }
+            cx.move_operation(operation, block, position);
+            position += 1;
+        }
+    }
+}
+
 /// Hoist one block, returning the blocks whose transfers changed.
 fn hoist(
     cx: &mut Context,
@@ -440,6 +529,7 @@ pub fn hoist_edge_moves(
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
+    sink_constants(cx, &blocks, &frequencies);
     let mut transfers: HashMap<BlockId, Transfer> = blocks
         .iter()
         .map(|&b| (b, register_transfer(cx, b)))
