@@ -528,9 +528,8 @@ func @cttz_v16i8 {
 // cttz_v16i8:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddb	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddb	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	psrlw	$1, %xmm1
 // 	movups	.Lconst.cttz_v16i8.v128.55555555555555555555555555555555(%rip), %xmm2
@@ -578,9 +577,8 @@ func @cttz_v8i16 {
 // cttz_v8i16:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddw	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddw	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	psrlw	$1, %xmm1
 // 	movups	.Lconst.cttz_v8i16.v128.55555555555555555555555555555555(%rip), %xmm2
@@ -632,9 +630,8 @@ func @cttz_v4i32 {
 // cttz_v4i32:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddd	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddd	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	psrlw	$1, %xmm1
 // 	movups	.Lconst.cttz_v4i32.v128.55555555555555555555555555555555(%rip), %xmm2
@@ -689,9 +686,8 @@ func @cttz_v2i64 {
 // cttz_v2i64:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddq	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddq	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	psrlw	$1, %xmm1
 // 	movups	.Lconst.cttz_v2i64.v128.55555555555555555555555555555555(%rip), %xmm2
@@ -916,9 +912,8 @@ func @cttz_v4i64 {
 // 	movaps	%xmm0, %xmm3
 // 	paddq	%xmm2, %xmm3
 // 	pandn	%xmm3, %xmm0
-// 	movaps	%xmm1, %xmm3
-// 	paddq	%xmm2, %xmm3
-// 	pandn	%xmm3, %xmm1
+// 	paddq	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	psrlw	$1, %xmm2
 // 	movups	.Lconst.cttz_v4i64.v128.55555555555555555555555555555555(%rip), %xmm3

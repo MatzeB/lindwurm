@@ -30,19 +30,26 @@ Instruction selection chooses final CMP/TEST forms or reuses existing flags
 
 ## Commutative instructions
 
-An instruction of `NATURALLY_COMMUTATIVE` (`x86/instruction_lists.py`:
-`add`, `and`, `or`, `xor`, `test` and `imul` in register form, scalar
-`adds`/`muls`) computes the same with its two operands swapped, so its key
-takes them as a set, as the `cmp`/`sub` key does: `imul b, a` finds
-`imul a, b`. Each operand enters the set with the part of its value it
-reads (register class, subregister, outer class), since a swap carries the
-view along (`_swap_views()` in `regalloc/regalloc.py`); the tie stays with
-the position and is left out. Two such instructions merge as structurally
-equal ones do and need no fixup: the flags of `add`, `and`, `or`, `xor`,
-`test` and `imul` do not depend on the order, and which operand is tied to
-the result is for allocation to choose, which commutes these anyway. Of two
-NaN operands, `adds` and `muls` return the first; LLVM leaves that
-unspecified.
+An instruction of `COMMUTATIVE` (`x86/instruction_lists.py`) computes the
+same with its two operands swapped, so its key takes them as a set, as the
+`cmp`/`sub` key does: `imul b, a` finds `imul a, b`. The set holds
+`NATURALLY_COMMUTATIVE`, the tied two-address forms allocation may swap
+(`add`, `and`, `or`, `xor`, `test`, `imul` in register form, scalar
+`adds`/`muls`, and packed SSE integer addition, multiplication, equality,
+minimum, maximum and logic and floating-point addition and
+multiplication), and their VEX forms at 128 and 256 bits, which have no tie
+and are therefore no business of allocation. Floating-point minimum and
+maximum stay out: of a NaN or two zeros they return the second operand.
+
+Each operand enters the set with the part of its value it reads (register
+class, subregister, outer class), since a swap carries the view along
+(`_swap_views()` in `regalloc/regalloc.py`); the tie stays with the
+position and is left out. Two such instructions merge as structurally equal
+ones do and need no fixup: the flags of `add`, `and`, `or`, `xor`, `test`
+and `imul` do not depend on the order, and which operand is tied to the
+result is for allocation to choose, which commutes these anyway. Of two NaN
+operands, floating-point addition and multiplication return the first;
+LLVM leaves that unspecified.
 
 The case behind it: strength reduction expands `(-1 - a - b) * c` for a
 loop's start while the program computes `c * (~a - b)` itself. Once both
@@ -115,10 +122,8 @@ one block, and a CSE rule is enough.
 
 ## Ideas
 
-- The VEX forms (`vaddss`, `vpaddd`, `vpand`, ...) and the packed SSE ones
-  commute as well but are not in `NATURALLY_COMMUTATIVE`, which lists what
-  allocation may swap for a tie; CSE could use a list of its own. A memory
-  operand form commutes only by unfolding, which CSE does not do.
+- A memory operand form commutes only by unfolding, which CSE does not do.
+  The EVEX forms (512 bits, masks) are not in `COMMUTATIVE` yet.
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, which gave
   `abs` a `neg` + `cmovl`; `test/x86/conditions/abs_asm.mi` has a `test` more since. A rule of
   its own, here or in combine.
@@ -142,8 +147,9 @@ one block, and a CSE rule is enough.
   `compared_lea_asm.mi` reduced 32-/64-bit assembly that consumes the
   subtraction's borrow flags without a CMP.
 - `test/x86/loops/placement_commuted.mi`: commuted `imul`, `add` (from a
-  dominating block), `and` with its flags, `adds`; `sub` keeps its order,
-  and other subregisters of the same values do not merge.
+  dominating block), `and` with its flags, `adds`, packed SSE, VEX and YMM
+  forms; `sub` and `vminps` keep their order, and other subregisters of the
+  same values do not merge.
 - `test/x86/address/cse_sub_flags.mi` and
   `test/x86/loops/placement_sub_swapped.mi` show the sharing in placement, for
   either instruction order, both widths and swapped operands;

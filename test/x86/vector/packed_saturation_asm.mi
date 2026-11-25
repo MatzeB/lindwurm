@@ -813,17 +813,16 @@ func @sadd_sat_4i32_0 {
 // 	movups	(%rsi), %xmm1
 // 	xorps	%xmm2, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	paddd	%xmm1, %xmm3
-// 	pcmpgtd	%xmm3, %xmm0
+// 	paddd	%xmm0, %xmm1
+// 	pcmpgtd	%xmm1, %xmm0
 // 	xorps	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	andnps	%xmm3, %xmm1
-// 	psrad	$31, %xmm3
-// 	xorps	.Lconst.sadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm3
-// 	andps	%xmm3, %xmm0
-// 	orps	%xmm1, %xmm0
-// 	movups	%xmm0, (%rdx)
+// 	movaps	%xmm1, %xmm2
+// 	psrad	$31, %xmm2
+// 	xorps	.Lconst.sadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -848,20 +847,19 @@ func @ssub_sat_4i32_0 {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	movups	(%rsi), %xmm1
-// 	xorps	%xmm2, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	pcmpgtd	%xmm2, %xmm3
 // 	movaps	%xmm0, %xmm2
 // 	psubd	%xmm1, %xmm2
 // 	pcmpgtd	%xmm2, %xmm0
-// 	xorps	%xmm3, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	andnps	%xmm2, %xmm1
-// 	psrad	$31, %xmm2
-// 	xorps	.Lconst.ssub_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm2
-// 	andps	%xmm2, %xmm0
-// 	orps	%xmm1, %xmm0
-// 	movups	%xmm0, (%rdx)
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtd	%xmm3, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	psrad	$31, %xmm1
+// 	xorps	.Lconst.ssub_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm1
+// 	andps	%xmm0, %xmm1
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -886,14 +884,12 @@ func @uadd_sat_4i32_0 {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	movups	(%rsi), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddd	%xmm1, %xmm2
-// 	movups	.Lconst.uadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm1
-// 	xorps	%xmm1, %xmm0
-// 	movaps	%xmm2, %xmm3
-// 	xorps	%xmm1, %xmm3
-// 	pcmpgtd	%xmm3, %xmm0
-// 	orps	%xmm2, %xmm0
+// 	paddd	%xmm0, %xmm1
+// 	movups	.Lconst.uadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	xorps	%xmm2, %xmm0
+// 	xorps	%xmm1, %xmm2
+// 	pcmpgtd	%xmm2, %xmm0
+// 	orps	%xmm1, %xmm0
 // 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc

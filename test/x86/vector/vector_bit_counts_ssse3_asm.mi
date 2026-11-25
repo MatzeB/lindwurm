@@ -213,19 +213,18 @@ func @ctlz_v16i8_ssse3 {
 // ```output
 // ctlz_v16i8_ssse3:
 // 	movups	(%rsi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrlw	$4, %xmm1
-// 	movups	.Lconst.ctlz_v16i8_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
-// 	pand	%xmm2, %xmm1
-// 	movups	.Lconst.ctlz_v16i8_ssse3.v128.00000000000000000101010102020304(%rip), %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	pshufb	%xmm0, %xmm3
-// 	pshufb	%xmm1, %xmm2
-// 	xorps	%xmm0, %xmm0
-// 	pcmpeqb	%xmm0, %xmm1
-// 	pand	%xmm1, %xmm3
-// 	paddb	%xmm2, %xmm3
-// 	movups	%xmm3, (%rdi)
+// 	movups	.Lconst.ctlz_v16i8_ssse3.v128.00000000000000000101010102020304(%rip), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pshufb	%xmm0, %xmm2
+// 	psrlw	$4, %xmm0
+// 	movups	.Lconst.ctlz_v16i8_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm3
+// 	pand	%xmm3, %xmm0
+// 	xorps	%xmm3, %xmm3
+// 	pcmpeqb	%xmm0, %xmm3
+// 	pand	%xmm3, %xmm2
+// 	pshufb	%xmm0, %xmm1
+// 	paddb	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctlz_v16i8_ssse3.v128.00000000000000000101010102020304:
@@ -399,9 +398,8 @@ func @cttz_v16i8_ssse3 {
 // cttz_v16i8_ssse3:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddb	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddb	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movups	.Lconst.cttz_v16i8_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pand	%xmm1, %xmm2
@@ -439,9 +437,8 @@ func @cttz_v8i16_ssse3 {
 // cttz_v8i16_ssse3:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddw	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddw	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movups	.Lconst.cttz_v8i16_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pand	%xmm1, %xmm2
@@ -483,9 +480,8 @@ func @cttz_v4i32_ssse3 {
 // cttz_v4i32_ssse3:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddd	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddd	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movups	.Lconst.cttz_v4i32_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pand	%xmm1, %xmm2
@@ -530,9 +526,8 @@ func @cttz_v2i64_ssse3 {
 // cttz_v2i64_ssse3:
 // 	movups	(%rsi), %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	paddq	%xmm1, %xmm2
-// 	pandn	%xmm2, %xmm0
+// 	paddq	%xmm0, %xmm1
+// 	pandn	%xmm1, %xmm0
 // 	movups	.Lconst.cttz_v2i64_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pand	%xmm1, %xmm2
@@ -649,9 +644,8 @@ func @ctlz_v32i8_ssse3 {
 // 	pshufb	%xmm0, %xmm2
 // 	psrlw	$4, %xmm0
 // 	pand	%xmm3, %xmm0
-// 	movaps	%xmm0, %xmm3
-// 	pcmpeqb	%xmm4, %xmm3
-// 	pand	%xmm3, %xmm2
+// 	pcmpeqb	%xmm0, %xmm4
+// 	pand	%xmm4, %xmm2
 // 	pshufb	%xmm0, %xmm1
 // 	paddb	%xmm1, %xmm2
 // 	movups	%xmm2, 16(%rdi)
@@ -685,9 +679,8 @@ func @cttz_v4i64_ssse3 {
 // 	movaps	%xmm0, %xmm3
 // 	paddq	%xmm2, %xmm3
 // 	pandn	%xmm3, %xmm0
-// 	movaps	%xmm1, %xmm3
-// 	paddq	%xmm2, %xmm3
-// 	pandn	%xmm3, %xmm1
+// 	paddq	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	psrlw	$4, %xmm2
 // 	movups	.Lconst.cttz_v4i64_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm3
@@ -779,19 +772,18 @@ func @ctlz_v8i8_ssse3 {
 // ```output
 // ctlz_v8i8_ssse3:
 // 	movsd	(%rsi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrlw	$4, %xmm1
-// 	movups	.Lconst.ctlz_v8i8_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
-// 	pand	%xmm2, %xmm1
-// 	movups	.Lconst.ctlz_v8i8_ssse3.v128.00000000000000000101010102020304(%rip), %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	pshufb	%xmm0, %xmm3
-// 	pshufb	%xmm1, %xmm2
-// 	xorps	%xmm0, %xmm0
-// 	pcmpeqb	%xmm0, %xmm1
-// 	pand	%xmm1, %xmm3
-// 	paddb	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdi)
+// 	movups	.Lconst.ctlz_v8i8_ssse3.v128.00000000000000000101010102020304(%rip), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pshufb	%xmm0, %xmm2
+// 	psrlw	$4, %xmm0
+// 	movups	.Lconst.ctlz_v8i8_ssse3.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm3
+// 	pand	%xmm3, %xmm0
+// 	xorps	%xmm3, %xmm3
+// 	pcmpeqb	%xmm0, %xmm3
+// 	pand	%xmm3, %xmm2
+// 	pshufb	%xmm0, %xmm1
+// 	paddb	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdi)
 // 	retq
 // .section	.rodata
 // .Lconst.ctlz_v8i8_ssse3.v128.00000000000000000101010102020304:

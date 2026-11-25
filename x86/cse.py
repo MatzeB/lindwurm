@@ -24,14 +24,16 @@ common:
   condition with a counterpart for swapped operands, which it then gets:
   `a < b` becomes `b > a`.
 
-An instruction of `NATURALLY_COMMUTATIVE` (`add`, `and`, `or`, `xor`,
-`test`, `imul` and scalar `adds`/`muls` in register form) computes the same
-with its two operands swapped, so its key takes them as a set too, each
-with the part of its value it reads (`x.gr64<sub_32bit>`): `imul b, a`
-finds `imul a, b`. Unlike a `sub` it needs nothing more on merging; which
-of the two is tied to the result is for allocation to choose, which may
-commute either. Of two NaN operands, scalar `adds` and `muls` return the
-first, which LLVM leaves unspecified.
+An instruction of `COMMUTATIVE` (`add`, `and`, `or`, `xor`, `test` and
+`imul` in register form; packed integer addition, multiplication, equality,
+minimum, maximum and logic, packed and scalar floating-point addition and
+multiplication, in SSE and VEX forms) computes the same with its two
+operands swapped, so its key takes them as a set too, each with the part of
+its value it reads (`x.gr64<sub_32bit>`): `imul b, a` finds `imul a, b`.
+Unlike a `sub` it needs nothing more on merging; which of the two is tied
+to the result, where one is, is for allocation to choose, which may commute
+either. Of two NaN operands, floating-point addition and multiplication
+return the first, which LLVM leaves unspecified.
 
 Every other operation is equal the structural way (`StructuralCSE`), and if
 its results have the same register classes: a VEX instruction whose XMM
@@ -65,7 +67,7 @@ from mir.mioperation import (
 )
 from x86.operands import ImmediateSource2Properties
 
-from .instruction_lists import COMPARISON_OF_SUBTRACTION, NATURALLY_COMMUTATIVE
+from .instruction_lists import COMMUTATIVE, COMPARISON_OF_SUBTRACTION
 from .mutate import can_invert_ccode_uses, invert_ccode_uses
 
 # The subtraction of each comparison and each subtraction, which names their
@@ -112,7 +114,7 @@ def _read(operation: Operation, index: int) -> tuple[object, ...]:
 
 
 def _commutative_key(operation: Operation) -> Hashable | None:
-    """The key of an instruction of `NATURALLY_COMMUTATIVE`, with its two
+    """The key of an instruction of `COMMUTATIVE`, with its two
     swappable operands as a set; None where its properties hold more than
     operand constraints, which the key would leave out, or an operand is not
     a register of a class."""
@@ -145,7 +147,7 @@ class X86CSE:
             key = self.structural.key(operation)
             if key is None:
                 return None
-            if operation.name in NATURALLY_COMMUTATIVE:
+            if operation.name in COMMUTATIVE:
                 commutative = _commutative_key(operation)
                 if commutative is not None:
                     return commutative

@@ -340,11 +340,10 @@ func @minmax_sse2_32_2_ole_0 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	cmpps	$2, %xmm1, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm0
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -368,11 +367,10 @@ func @minmax_sse2_32_2_ole_1 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	cmpps	$2, %xmm1, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm1
 // 	andnps	%xmm0, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -420,11 +418,10 @@ func @minmax_sse2_32_2_oge_0 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	cmpps	$2, %xmm0, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm0
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -448,11 +445,10 @@ func @minmax_sse2_32_2_oge_1 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	cmpps	$2, %xmm0, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm1
 // 	andnps	%xmm0, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -500,11 +496,10 @@ func @minmax_sse2_32_2_ult_0 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	cmpps	$6, %xmm0, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm0
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -528,11 +523,10 @@ func @minmax_sse2_32_2_ult_1 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm1, %xmm2
 // 	cmpps	$6, %xmm0, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm1
 // 	andnps	%xmm0, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -580,11 +574,10 @@ func @minmax_sse2_32_2_ugt_0 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	cmpps	$6, %xmm1, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm0
 // 	andnps	%xmm1, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -608,11 +601,10 @@ func @minmax_sse2_32_2_ugt_1 {
 // 	movsd	(%rsi), %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	cmpps	$6, %xmm1, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm1
 // 	andnps	%xmm0, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movsd	%xmm3, (%rdx)
+// 	orps	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```

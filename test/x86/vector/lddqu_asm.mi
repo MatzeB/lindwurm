@@ -58,8 +58,7 @@ func @ldu128_add {
 // ```output
 // ldu128_add:
 // 	movups	(%rdi), %xmm1
-// 	paddb	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	paddb	%xmm1, %xmm0
 // 	retq
 // ```
 func @ldu256_avx1 {

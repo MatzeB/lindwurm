@@ -42,24 +42,23 @@ func @cross_sse2_64_32 {
 // 	movq	%rdi, %xmm0
 // 	movq	%rsi, %xmm1
 // 	movd	%edx, %xmm2
+// 	movd	%ecx, %xmm3
 // 	ucomisd	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm3
-// 	cmpsd	$1, %xmm1, %xmm3
-// 	cmpsd	$5, %xmm1, %xmm0
-// 	movd	%ecx, %xmm1
-// 	movaps	%xmm3, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	andnps	%xmm1, %xmm3
-// 	orps	%xmm3, %xmm4
-// 	movss	%xmm4, (%r8)
-// 	movaps	%xmm0, %xmm3
-// 	andps	%xmm2, %xmm3
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm0, %xmm3
-// 	movss	%xmm3, 4(%r8)
-// 	movd	%xmm1, %eax
+// 	movd	%xmm3, %eax
 // 	movd	%xmm2, %ecx
 // 	cmovnel	%ecx, %eax
+// 	movaps	%xmm0, %xmm4
+// 	cmpsd	$1, %xmm1, %xmm4
+// 	movaps	%xmm4, %xmm5
+// 	andps	%xmm2, %xmm5
+// 	andnps	%xmm3, %xmm4
+// 	orps	%xmm4, %xmm5
+// 	movss	%xmm5, (%r8)
+// 	cmpsd	$5, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm0, %xmm2
+// 	movss	%xmm2, 4(%r8)
 // 	movd	%eax, %xmm0
 // 	movss	%xmm0, 8(%r8)
 // 	retq
@@ -98,6 +97,10 @@ func @cross_sse2_32_64 {
 // 	movd	%esi, %xmm1
 // 	movq	%rdx, %xmm2
 // 	movq	%rcx, %xmm3
+// 	ucomiss	%xmm1, %xmm0
+// 	movq	%xmm3, %rax
+// 	movq	%xmm2, %rcx
+// 	cmovneq	%rcx, %rax
 // 	movaps	%xmm0, %xmm4
 // 	cmpss	$1, %xmm1, %xmm4
 // 	pshufd	$0, %xmm4, %xmm4
@@ -106,17 +109,12 @@ func @cross_sse2_32_64 {
 // 	andnps	%xmm3, %xmm4
 // 	orps	%xmm4, %xmm5
 // 	movsd	%xmm5, (%r8)
-// 	ucomiss	%xmm1, %xmm0
 // 	cmpss	$5, %xmm1, %xmm0
 // 	pshufd	$0, %xmm0, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	andps	%xmm2, %xmm1
+// 	andps	%xmm0, %xmm2
 // 	andnps	%xmm3, %xmm0
-// 	orps	%xmm0, %xmm1
-// 	movsd	%xmm1, 8(%r8)
-// 	movq	%xmm3, %rax
-// 	movq	%xmm2, %rcx
-// 	cmovneq	%rcx, %rax
+// 	orps	%xmm0, %xmm2
+// 	movsd	%xmm2, 8(%r8)
 // 	movq	%rax, %xmm0
 // 	movsd	%xmm0, 16(%r8)
 // 	retq

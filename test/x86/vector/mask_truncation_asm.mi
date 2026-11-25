@@ -125,12 +125,11 @@ func @lt_ps_words_sse {
 // 	cmpps	$1, %xmm1, %xmm0
 // 	packssdw	%xmm0, %xmm0
 // 	movsd	(%rsi), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movsd	(%rdx), %xmm1
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm0, %xmm2
-// 	movsd	%xmm2, (%rcx)
+// 	andps	%xmm0, %xmm1
+// 	movsd	(%rdx), %xmm2
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rcx)
 // 	retq
 // ```
 func @lt_pd_qwords {
