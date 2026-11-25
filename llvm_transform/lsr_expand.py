@@ -954,10 +954,10 @@ def _reuse_adds_poison(
     described as -1, but is poison where `%x` is. Its start must have no
     source of poison the description's start does not read, and its steps
     none that the start or step do not."""
-    start_inputs = poison_inputs(described.start)
+    start_inputs = poison_inputs(described.start, always=True)
     if described.base is not None:
         start_inputs[described.base] = None
-    step_inputs = poison_inputs(described.step)
+    step_inputs = poison_inputs(described.step, always=True)
     operands = phi.operands
     for index in range(0, len(operands), 2):
         if operands[index + 1] is latch:

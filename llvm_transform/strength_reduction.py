@@ -3815,7 +3815,7 @@ def _normalization_adds_poison(
     `{0,+,%step}` read after the increment is poison in the first iteration
     for a poison `%step`, where the program read 0. Values in `assumed` are
     taken as not poison."""
-    start = poison_inputs(expression.start)
+    start = poison_inputs(expression.start, always=True)
     return any(
         value not in start and value not in assumed
         for value in poison_inputs(expression.step)

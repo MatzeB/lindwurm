@@ -313,7 +313,13 @@ choice depends on:
   maxima are `MinMax` terms; a recurrence of an enclosing loop takes an
   invariant factor into its start and step, so its value can be an existing
   phi there; a phi of equal incoming values and a phi that lags another
-  recurrence by one iteration are recurrences.
+  recurrence by one iteration are recurrences. The lagging phi only where
+  its start has no poison input that the other's start lacks: it reads
+  that start in its second iteration, defined where its own start is
+  poison, which its shifted form `{s,+,x}` would not be (SCEV shifts
+  regardless; test/x86/loops/lsr_poison_lag.ll). Covering inputs leave
+  out the steps of enclosing recurrences, which their first iteration
+  multiplies by 0.
 - **Sums with values of the loop.** SCEV describes `x + {0,+,1}` with `x`
   computed in the loop, IVUsers counts it as a use of the counter, and LSR
   takes `x` as a register evaluated at the use. Our expressions hold such

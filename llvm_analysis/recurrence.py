@@ -685,27 +685,31 @@ def _mentions(linear: Linear, wanted: Term | Value) -> bool:
     return False
 
 
-def _collect_values(linear: Linear, found: dict[Value, None]) -> None:
+def _collect_values(
+    linear: Linear, found: dict[Value, None], steps: bool = True
+) -> None:
     for term, _ in linear.terms:
         if isinstance(term, Rec):
-            _collect_values(term.start, found)
-            _collect_values(term.step, found)
+            _collect_values(term.start, found, steps)
+            if steps:
+                _collect_values(term.step, found)
         elif isinstance(term, Quotient):
-            _collect_values(term.numerator, found)
+            _collect_values(term.numerator, found, steps)
         elif isinstance(term, MinMax):
             for operand in term.operands:
-                _collect_values(operand, found)
+                _collect_values(operand, found, steps)
         elif isinstance(term, Extended):
             if isinstance(term.value, Linear):
-                _collect_values(term.value, found)
+                _collect_values(term.value, found, steps)
             else:
                 found[term.value] = None
         elif isinstance(term, Product):
             for factor in term.factors:
                 if isinstance(factor, Linear):
-                    _collect_values(factor, found)
+                    _collect_values(factor, found, steps)
                 elif isinstance(factor, (Extended, Quotient, MinMax)):
-                    _collect_values(Linear(linear.bits, 0, ((factor, 1),)), found)
+                    nested = Linear(linear.bits, 0, ((factor, 1),))
+                    _collect_values(nested, found, steps)
                 else:
                     found[factor] = None
         else:
@@ -723,14 +727,16 @@ def expression_values(expression: Expression) -> dict[Value, None]:
     return found
 
 
-def poison_inputs(linear: Linear) -> dict[Value, None]:
+def poison_inputs(linear: Linear, always: bool = False) -> dict[Value, None]:
     """The values `linear` reads, nested in its terms too, that may be
     poison (llvm_analysis/poison.py), in the order of its terms. Arithmetic
     on the form without poison-generating flags is poison only where one of
     them is: a rewrite that turns a form into another adds poison unless
-    the new form's inputs are among the old one's."""
+    the new form's inputs are among the old one's inputs that it `always`
+    reads. Those leave out the steps of enclosing recurrences, which are
+    multiplied by a count that is 0 in their first iteration."""
     found: dict[Value, None] = {}
-    _collect_values(linear, found)
+    _collect_values(linear, found, not always)
     return {value: None for value in found if may_be_poison(value)}
 
 
@@ -2079,8 +2085,15 @@ class Recurrences:
     ) -> Expression | None:
         """A phi that takes on another recurrence of the loop one iteration
         late, as SCEV's `createAddRecFromPHI` shifts it: `{s,+,x}` where the
-        other one is `{s + x,+,x}` and `s` is the value on entry."""
+        other one is `{s + x,+,x}` and `s` is the value on entry. Not where
+        `s` may be poison through a value the other's start does not read:
+        the phi reads the other's start in the second iteration, defined
+        where `s` is poison, and `{s,+,x}` stays poison there (`s = %x` and
+        `{0,+,-%x}`). SCEV shifts regardless."""
         if update.is_invariant() or update.base is not start.base:
+            return None
+        update_inputs = poison_inputs(update.start, always=True)
+        if any(value not in update_inputs for value in poison_inputs(start.start)):
             return None
         pending = self._pending.values()
         for linear in (update.start, update.step):
