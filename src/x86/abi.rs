@@ -34,6 +34,79 @@ pub struct CallingConvention {
     pub return_values: Vec<String>,
     /// The result goes to memory: the caller passes a pointer to it as the first argument.
     pub return_pointer: bool,
+    /// The rules are preserve_none's: its callee saves RBP alone, so a call of it changes RBX and
+    /// R12 to R15 too.
+    pub preserve_none: bool,
+}
+
+// LLVM's calling convention numbers that the x86 rules name.
+pub const C: u16 = 0;
+pub const FAST: u16 = 8;
+pub const COLD: u16 = 9;
+pub const PRESERVE_MOST: u16 = 14;
+pub const PRESERVE_ALL: u16 = 15;
+pub const PRESERVE_NONE: u16 = 21;
+pub const X86_64_SYSV: u16 = 78;
+
+/// The conventions that CC_X86_64 and RetCC_X86_64 assign as C and whose callees save C's
+/// registers: C, fastcc (which changes the ABI only under -tailcallopt) and x86_64_sysvcc.
+const AS_C: [u16; 3] = [C, FAST, X86_64_SYSV];
+/// Assigned as C, but their callees save more than C's registers: a call may take them for C, a
+/// definition would change registers its callers expect it to keep.
+const AS_C_CALLS: [u16; 3] = [COLD, PRESERVE_MOST, PRESERVE_ALL];
+
+/// Whether [`convention_rules`] knows the convention.
+pub fn supported_convention(convention: u16, for_call: bool) -> bool {
+    AS_C.contains(&convention)
+        || (for_call && AS_C_CALLS.contains(&convention))
+        || convention == PRESERVE_NONE
+}
+
+/// The convention whose rules [`decide_calling_conv_full`] applies for an LLVM calling convention
+/// number: C or PRESERVE_NONE. A convention with other rules is refused.
+pub fn convention_rules(convention: u16, for_call: bool) -> Result<u16, String> {
+    if AS_C.contains(&convention) || (for_call && AS_C_CALLS.contains(&convention)) {
+        return Ok(C);
+    }
+    if convention == PRESERVE_NONE {
+        return Ok(PRESERVE_NONE);
+    }
+    let name = crate::llvm_text::calling_convention::KEYWORDS
+        .iter()
+        .find(|(_, number)| *number == convention)
+        .map_or_else(|| format!("cc {convention}"), |(name, _)| name.to_string());
+    Err(format!(
+        "Unsupported calling convention {name}{}",
+        if AS_C_CALLS.contains(&convention) {
+            " in a definition"
+        } else {
+            ""
+        }
+    ))
+}
+
+/// CC_X86_64_Preserve_None's registers for i32 and i64, pointers included: the ones C's callees
+/// save first, so that a preserve_none function can call C ones without saving its arguments.
+/// Narrower integers fall through to C's rules on the same free registers.
+const PRESERVE_NONE_GR_PARAMETERS: [&str; 12] = [
+    "r12", "r13", "r14", "r15", "rdi", "rsi", "rdx", "rcx", "r8", "r9", "r11", "rax",
+];
+
+/// The first of `registers` no earlier argument took, which it takes, as CCAssignToReg allocates.
+fn first_free(registers: &[&str], taken: &mut Vec<String>) -> Option<String> {
+    let register = registers.iter().find(|r| !taken.iter().any(|t| t == *r))?;
+    taken.push(register.to_string());
+    Some(register.to_string())
+}
+
+/// The registers an integer or pointer part may take: C's, or with preserve_none those of i32
+/// and i64 (pointers and integers of 17 to 64 bits) or C's for narrower ones.
+fn integer_registers(ty: &LlvmType, preserve_none: bool) -> &'static [&'static str] {
+    if preserve_none && !matches!(ty, LlvmType::Integer(bits) if *bits <= 16) {
+        &PRESERVE_NONE_GR_PARAMETERS
+    } else {
+        &GR_PARAMETERS
+    }
 }
 
 /// Whether the type is one the first slice of the ABI plans: an integer of at most 64 bits, a
@@ -51,8 +124,13 @@ fn is_floating(ty: &LlvmType) -> bool {
 }
 
 /// Register and stack locations used to pass arguments and return values (scalar types only).
-pub fn decide_calling_conv(result: &LlvmType, parameters: &[LlvmType]) -> CallingConvention {
-    let mut gr = 0;
+pub fn decide_calling_conv(
+    result: &LlvmType,
+    parameters: &[LlvmType],
+    convention: u16,
+) -> CallingConvention {
+    let preserve_none = convention == PRESERVE_NONE;
+    let mut taken = Vec::new();
     let mut fp = 0;
     let mut stack_offset = 0i64;
     let mut locations = Vec::new();
@@ -67,13 +145,13 @@ pub fn decide_calling_conv(result: &LlvmType, parameters: &[LlvmType]) -> Callin
             }
             continue;
         }
-        if gr < GR_PARAMETERS.len() {
-            locations.push(Location::Register(GR_PARAMETERS[gr].to_string()));
-        } else {
-            locations.push(Location::Stack(stack_offset));
-            stack_offset += 8;
+        match first_free(integer_registers(parameter, preserve_none), &mut taken) {
+            Some(register) => locations.push(Location::Register(register)),
+            None => {
+                locations.push(Location::Stack(stack_offset));
+                stack_offset += 8;
+            }
         }
-        gr += 1;
     }
     let return_values = match result {
         LlvmType::Void => Vec::new(),
@@ -84,6 +162,7 @@ pub fn decide_calling_conv(result: &LlvmType, parameters: &[LlvmType]) -> Callin
         argument_locations: locations,
         return_values,
         return_pointer: false,
+        preserve_none,
     }
 }
 
@@ -261,13 +340,21 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
 /// Register and stack locations used to pass arguments and return values, for integers,
 /// pointers, floats and doubles and the structs, arrays and wide integers made of them
 /// (Python's `decide_calling_conv` without vectors, x87 values, `byval` and `sret`).
+#[allow(clippy::too_many_arguments)] // Python's parameters
 pub fn decide_calling_conv_full(
     result: &LlvmType,
     parameters: &[LlvmType],
     vector_bits: u32,
     byval: &[Option<(i64, i64)>],
     returns_sret: bool,
+    convention: u16,
+    for_call: bool,
+    variadic: bool,
 ) -> Result<CallingConvention, String> {
+    let preserve_none = convention_rules(convention, for_call)? == PRESERVE_NONE;
+    if preserve_none && variadic {
+        return Err("Unsupported variadic preserve_none function".into());
+    }
     let result = &*result.resolved();
     let return_types: Vec<LlvmType> = match result {
         LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
@@ -284,21 +371,27 @@ pub fn decide_calling_conv_full(
     if returns_sret && matches!(result, LlvmType::Void) {
         return_values.push("rax".to_string());
     }
-    let (mut gr, mut fp, mut stack) = (0usize, 0usize, 0i64);
+    let (mut fp, mut stack) = (0usize, 0i64);
+    let mut taken: Vec<String> = Vec::new();
     let mut locations = Vec::new();
     if return_pointer {
-        locations.push(Location::Register(GR_PARAMETERS[0].to_string()));
-        gr = 1;
+        let pointer = first_free(
+            integer_registers(&LlvmType::Pointer { address_space: 0 }, preserve_none),
+            &mut taken,
+        )
+        .expect("a register for the result pointer");
+        locations.push(Location::Register(pointer));
     }
-    let general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
-        if *gr < GR_PARAMETERS.len() {
-            locations.push(Location::Register(GR_PARAMETERS[*gr].to_string()));
-        } else {
-            locations.push(Location::Stack(*stack));
-            *stack += 8;
-        }
-        *gr += 1;
-    };
+    let general =
+        |locations: &mut Vec<Location>, taken: &mut Vec<String>, stack: &mut i64, ty: &LlvmType| {
+            match first_free(integer_registers(ty, preserve_none), taken) {
+                Some(register) => locations.push(Location::Register(register)),
+                None => {
+                    locations.push(Location::Stack(*stack));
+                    *stack += 8;
+                }
+            }
+        };
     for (index, parameter) in parameters.iter().enumerate() {
         if let Some(Some((size, align))) = byval.get(index) {
             stack = (stack + align - 1) / align * align;
@@ -331,12 +424,42 @@ pub fn decide_calling_conv_full(
                     });
                     stack += 16;
                 }
+                LlvmType::Integer(128) if preserve_none => {
+                    // Each word takes a register of its own, as the i64 rule of
+                    // CC_X86_64_Preserve_None comes first. Words that find none fall through to
+                    // CC_X86_64_I128, which puts both in a 16-byte block on the stack.
+                    let low = first_free(&PRESERVE_NONE_GR_PARAMETERS, &mut taken);
+                    let high = first_free(&PRESERVE_NONE_GR_PARAMETERS, &mut taken);
+                    match (low, high) {
+                        (Some(_), None) => {
+                            // The low word in RAX, the high one on the stack: llc 23 crashes on
+                            // it, so there is no ABI to match.
+                            return Err("Unsupported preserve_none i128 argument split between RAX and the stack".into());
+                        }
+                        (None, _) => {
+                            stack = (stack + 15) & -16;
+                            locations.push(Location::Stack(stack));
+                            locations.push(Location::Stack(stack + 8));
+                            stack += 16;
+                        }
+                        (Some(low), Some(high)) => {
+                            locations.push(Location::Register(low));
+                            locations.push(Location::Register(high));
+                        }
+                    }
+                }
                 LlvmType::Integer(128) => {
                     // The pair is wholly in registers or wholly on a 16-byte-aligned stack slot.
-                    if gr + 2 <= GR_PARAMETERS.len() {
-                        locations.push(Location::Register(GR_PARAMETERS[gr].to_string()));
-                        locations.push(Location::Register(GR_PARAMETERS[gr + 1].to_string()));
-                        gr += 2;
+                    let free: Vec<&str> = GR_PARAMETERS
+                        .iter()
+                        .copied()
+                        .filter(|r| !taken.iter().any(|t| t == r))
+                        .collect();
+                    if free.len() >= 2 {
+                        for register in &free[..2] {
+                            taken.push(register.to_string());
+                            locations.push(Location::Register(register.to_string()));
+                        }
                     } else {
                         stack = (stack + 15) & -16;
                         locations.push(Location::Stack(stack));
@@ -347,11 +470,16 @@ pub fn decide_calling_conv_full(
                 LlvmType::Integer(bits) if bits > 64 && bits < 128 => {
                     // Nonstandard widths legalize as independent i64 pieces.
                     for _ in 0..2 {
-                        general(&mut locations, &mut gr, &mut stack);
+                        general(
+                            &mut locations,
+                            &mut taken,
+                            &mut stack,
+                            &LlvmType::Integer(64),
+                        );
                     }
                 }
-                LlvmType::Integer(_) | LlvmType::Pointer { .. } => {
-                    general(&mut locations, &mut gr, &mut stack)
+                ref ty @ (LlvmType::Integer(_) | LlvmType::Pointer { .. }) => {
+                    general(&mut locations, &mut taken, &mut stack, ty)
                 }
                 ref vector @ LlvmType::Vector { .. }
                     if sse_vector(vector) || wide_vector(vector, vector_bits)? =>
@@ -385,6 +513,7 @@ pub fn decide_calling_conv_full(
         argument_locations: locations,
         return_values,
         return_pointer,
+        preserve_none,
     })
 }
 
@@ -404,6 +533,8 @@ pub struct AbiPlan {
     /// The declared result and parameter types, whether it is variadic, and whether an
     /// attribute that changes placement (`byval`, `sret`, ...) is on a parameter or the result.
     pub signature: Option<(LlvmType, Vec<LlvmType>, bool, bool)>,
+    /// The function's LLVM calling convention number.
+    pub calling_convention: u16,
     pub entry_extensions: Vec<Option<AbiExtension>>,
     pub return_extension: Option<AbiExtension>,
     pub calls: Vec<(OperationId, CallPlan)>,
@@ -534,11 +665,6 @@ fn is_darwin(triple: &str) -> bool {
         .iter()
         .any(|p| c.starts_with(p))
     })
-}
-
-/// Calling conventions the C rules of x86-64 describe: C (0) and fastcc (8).
-fn c_like(convention: u16) -> bool {
-    convention == 0 || convention == 8
 }
 
 const WIDE: &str = "plan_x86_abi";
@@ -690,14 +816,14 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
         } else {
             synthetic_signature(&module.context, &module.functions[index])
         };
-    let convention = (c_like(convention_number)
+    let convention = (supported_convention(convention_number, false)
         && !variadic
         && argument_names.iter().all(supported_attributes)
         && supported_attributes(&return_names)
         && parameter_types.iter().all(scalar_type)
         && scalar_type(&result_type))
-    .then(|| decide_calling_conv(&result_type, &parameter_types));
-    let reason = if !c_like(convention_number) {
+    .then(|| decide_calling_conv(&result_type, &parameter_types, convention_number));
+    let reason = if !supported_convention(convention_number, false) {
         "calling convention".to_string()
     } else if variadic {
         "variadic".to_string()
@@ -732,6 +858,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
             placement_attributes,
         )),
         unplanned: reason,
+        calling_convention: convention_number,
         function: convention,
         entry_extensions: parameter_types
             .iter()
@@ -790,7 +917,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                     .iter()
                     .any(|n| !supported_attributes(n))
                 || view.tail_kind == TailCallKind::Musttail
-                || !c_like(view.calling_convention as u16)
+                || !supported_convention(view.calling_convention as u16, true)
                 || !scalar_type(&result)
                 || !argument_types.iter().all(scalar_type)
             {
@@ -799,7 +926,11 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
             plan.calls.push((
                 operation,
                 CallPlan {
-                    convention: decide_calling_conv(&result, &argument_types),
+                    convention: decide_calling_conv(
+                        &result,
+                        &argument_types,
+                        view.calling_convention as u16,
+                    ),
                     argument_extensions: argument_types
                         .iter()
                         .zip(&argument_attribute_names)

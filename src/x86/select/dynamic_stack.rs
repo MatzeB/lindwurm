@@ -44,11 +44,7 @@ pub fn stack_intrinsic(cx: &crate::mir::Context, operation: OperationId) -> Opti
 
 impl Selector<'_> {
     fn entry_stack_pointer(&self) -> ValueId {
-        let index = super::CALLEE_SAVED
-            .iter()
-            .position(|n| *n == "rsp")
-            .expect("rsp is in the list");
-        self.callee_saves[index].entry
+        self.callee_saved("rsp").expect("rsp is kept").entry
     }
 
     fn copy_stack_pointer(&mut self, block: BlockId) -> Result<ValueId> {
@@ -307,11 +303,7 @@ impl Selector<'_> {
         let entry = self.entry;
         let exit = self.exit;
         let entry_rsp = self.entry_stack_pointer();
-        let index = super::CALLEE_SAVED
-            .iter()
-            .position(|n| *n == "rsp")
-            .expect("rsp is in the list");
-        let exit_rsp = self.callee_saves[index].exit;
+        let exit_rsp = self.callee_saved("rsp").expect("rsp is kept").exit;
         // In program order: calls are selected in the order of the worklist.
         let mut by_block: Vec<(BlockId, Vec<StackAccess>)> = Vec::new();
         for source_block in self.source.blocks(self.cx).to_vec() {

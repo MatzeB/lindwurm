@@ -176,6 +176,24 @@ fn value_inputs(
 /// Found optimistically -- every candidate qualifies until one of its inputs does not -- so that
 /// a value carried round a loop, through a block argument the back edge feeds itself, qualifies
 /// too.
+/// The registers of [`PUSH_ORDER`] that `function` keeps for its caller: those its exit block
+/// takes back. C's convention keeps all of them, preserve_none RBP alone, and passes arguments
+/// in R12 to R15.
+pub fn saved_registers(cx: &Context, function: &MIFunction) -> Vec<Register> {
+    let exit = function.exit(cx).expect("an exit block");
+    let kept: Vec<Register> = cx
+        .block(exit)
+        .arguments()
+        .iter()
+        .filter_map(|&argument| assigned_register(cx, argument))
+        .collect();
+    PUSH_ORDER
+        .iter()
+        .copied()
+        .filter(|register| kept.contains(register))
+        .collect()
+}
+
 pub fn incoming_values(
     cx: &Context,
     function: &MIFunction,
@@ -190,11 +208,12 @@ pub fn incoming_values(
     }
     let mut result: Vec<(Register, HashSet<ValueId>)> = Vec::new();
     let entry = function.entry(cx).expect("an entry block");
+    let saved = saved_registers(cx, function);
     for &argument in cx.block(entry).arguments() {
         let Some(register) = assigned_register(cx, argument) else {
             continue;
         };
-        if !PUSH_ORDER.contains(&register) {
+        if !saved.contains(&register) {
             continue;
         }
         // Every copy-like value starts in, whichever register it is in.

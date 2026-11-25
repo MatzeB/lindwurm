@@ -482,11 +482,7 @@ impl Selector<'_> {
             self.function
                 .properties
                 .insert(crate::mir::FunctionProperty::FrameAddressTaken);
-            let index = super::CALLEE_SAVED
-                .iter()
-                .position(|n| *n == "rbp")
-                .expect("rbp is callee-saved");
-            let entry = self.callee_saves[index].entry;
+            let entry = self.callee_saved("rbp").expect("rbp is kept").entry;
             let block = self.parent(call);
             let value = self.register_move(block, MOV64rr, entry)?;
             self.map_value(result, value);

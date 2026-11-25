@@ -4,6 +4,7 @@
 //! Stack arguments, aggregates, variadic functions, operand bundles, tail calls (and a return that
 //! follows a call), invokes, x87 results, intrinsics and inline assembly are not selected yet.
 use super::fold::Fold;
+use super::memory_arguments::ByvalSource;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -14,6 +15,7 @@ use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use crate::x86::policy::ObjectFormat;
 use crate::x86::registers::*;
+use std::collections::HashMap;
 
 impl Selector<'_> {
     /// What a call of the C convention may change: the caller-saved general registers, the flags
@@ -152,6 +154,18 @@ impl Selector<'_> {
                     .iter()
                     .map(|&a| matchers::value_type(self.cx, a))
                     .collect();
+                let convention = view.calling_convention as u16;
+                crate::x86::abi::convention_rules(convention, true)?;
+                let variadic = match view.function_type {
+                    Type::Llvm(text) => matches!(
+                        LlvmType::from_mir_text(text),
+                        LlvmType::Function { variadic: true, .. }
+                    ),
+                    _ => false,
+                };
+                if variadic && convention == crate::x86::abi::PRESERVE_NONE {
+                    return Err("Unsupported variadic preserve_none function".into());
+                }
                 let (mut byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
                     Some(name) => super::memory_arguments::declared_memory_arguments(
                         self.data,
@@ -199,6 +213,9 @@ impl Selector<'_> {
                     &byval,
                     // What a tail call forwarding our sret pointer returns in RAX.
                     tail && call_sret,
+                    convention,
+                    true,
+                    variadic,
                 )
                 .map_err(|reason| {
                     format!("this call's calling convention is not planned yet [{reason}]")
@@ -224,6 +241,11 @@ impl Selector<'_> {
             return Err("this kind of call is not selected yet".into());
         }
         let view = matchers::call_view(self.cx, call).ok_or("a call without its record")?;
+        let forwards_variadic = view.forwards_variadic_arguments;
+        if !tail && view.tail_kind == crate::mir::generic::TailCallKind::Musttail {
+            // `match_tail_call` refuses with a reason what is in tail position.
+            return Err("Unsupported musttail call: it is not in tail position".into());
+        }
         if !view.bundles.is_empty() {
             return Err("calls with operand bundles are not selected yet".into());
         }
@@ -370,6 +392,21 @@ impl Selector<'_> {
         if arguments.len() != convention.argument_locations.len() {
             return Err("the arguments do not match the calling convention".into());
         }
+        // A tail call stores its stack arguments over the incoming ones, whose values the entry
+        // loaded, and copies byval memory from where it might itself be: from a temporary first.
+        let byval_sources = if tail {
+            self.tail_byval_sources(
+                call,
+                block,
+                &mut state_input,
+                &arguments,
+                &argument_numbers,
+                &argument_types,
+                &convention,
+            )?
+        } else {
+            HashMap::new()
+        };
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for (index, ((argument, location), ty)) in arguments
             .iter()
@@ -377,14 +414,21 @@ impl Selector<'_> {
             .zip(&argument_types)
             .enumerate()
         {
-            if let Location::Block { offset, .. } = location
+            if tail && self.passed_in_place(call, argument_numbers[index], location) {
+                continue;
+            }
+            if let Location::Block {
+                offset,
+                size,
+                align,
+            } = location
                 && *ty == LlvmType::X86Fp80
             {
-                if tail {
-                    return Err("An fp80 stack argument cannot be forwarded by a tail call".into());
-                }
-                let (address, _) =
-                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let (address, _) = if tail {
+                    self.incoming_destination(*offset, *size, *align)
+                } else {
+                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?
+                };
                 let builder = MachineBuilder::new(X87_STORE80, block)
                     .state(self.input_of(state_input))
                     .reg("src1", self.input_of(*argument))
@@ -397,11 +441,11 @@ impl Selector<'_> {
             if let Location::Block { offset, .. } = location
                 && matches!(ty, LlvmType::Vector { .. })
             {
-                if tail {
-                    return Err("A vector stack argument cannot be forwarded by a tail call".into());
-                }
-                let (address, frame) =
-                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let (address, frame) = if tail {
+                    self.incoming_destination(*offset, 16, 16)
+                } else {
+                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?
+                };
                 let mut builder = MachineBuilder::new(MOVUPSmr, block)
                     .state(self.input_of(state_input))
                     .reg("src", self.input_of(*argument))
@@ -413,19 +457,44 @@ impl Selector<'_> {
                 state_input = store.state().expect("a store's state");
                 continue;
             }
+            if let Location::Block {
+                offset,
+                size,
+                align,
+            } = location
+                && tail
+            {
+                let number = argument_numbers[index].ok_or("a byval argument of parts")?;
+                let (source, alignment) = match byval_sources.get(&index) {
+                    Some(&temporary) => (ByvalSource::Slot(temporary), (*align as u64).min(16)),
+                    None => (
+                        ByvalSource::Value(*argument),
+                        self.byval_source_alignment(call, number)?,
+                    ),
+                };
+                let destination = self.incoming_slot(*offset, *size, *align);
+                state_input = self.copy_byval(
+                    block,
+                    state_input,
+                    source,
+                    location,
+                    None,
+                    alignment,
+                    Some(destination),
+                )?;
+                continue;
+            }
             if let Location::Block { .. } = location {
-                if tail {
-                    return Err("A tail call cannot pass memory byval".into());
-                }
                 let number = argument_numbers[index].ok_or("a byval argument of parts")?;
                 let source_alignment = self.byval_source_alignment(call, number)?;
                 state_input = self.copy_byval(
                     block,
                     state_input,
-                    *argument,
+                    ByvalSource::Value(*argument),
                     location,
                     area.map(|(p, _)| p),
                     source_alignment,
+                    None,
                 )?;
                 continue;
             }
@@ -440,8 +509,11 @@ impl Selector<'_> {
                 }
                 _ => MOV64mr,
             };
-            let (address, frame) =
-                self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?;
+            let (address, frame) = if tail {
+                self.incoming_destination(*offset, 8, 8)
+            } else {
+                self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?
+            };
             let mut builder = MachineBuilder::new(opcode, block)
                 .state(self.input_of(state_input))
                 .reg("src", self.input_of(*argument))
@@ -453,6 +525,15 @@ impl Selector<'_> {
             state_input = store.state().expect("a store's state");
         }
         let mut clobbers = self.call_clobbers();
+        if convention.preserve_none {
+            // preserve_none saves RBP alone (LLVM's CSR_64_NoneRegs): a call of it changes RBX
+            // and R12 to R15 too.
+            for name in super::CALLEE_SAVED {
+                if !super::PRESERVE_NONE_CALLEE_SAVED.contains(&name) {
+                    clobbers.insert(&Register::by_text_name(name).expect("a register").units());
+                }
+            }
+        }
         if convention
             .return_values
             .iter()
@@ -583,7 +664,32 @@ impl Selector<'_> {
             builder = builder.extra_operand(constraint, input);
         }
         let mut vector_count = None;
-        if variadic {
+        if tail && forwards_variadic {
+            // The variadic arguments the function received stay where they are: in the
+            // registers the named ones leave, and AL counts them all.
+            let named: Vec<String> = convention
+                .argument_locations
+                .iter()
+                .filter_map(|l| match l {
+                    Location::Register(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect();
+            for name in VARIADIC_REGISTERS {
+                if named.iter().any(|n| n == name) {
+                    continue;
+                }
+                let register = Register::by_text_name(name).expect("an argument register");
+                let value = self.received_register(name);
+                builder = builder.extra_operand(
+                    Type::Register(FixedRegister {
+                        register,
+                        subregister: None,
+                    }),
+                    Input::Now(value),
+                );
+            }
+        } else if variadic {
             // SysV AL counts the vector registers used by all arguments, including named
             // parameters. A 32-bit constant like any other, so that it can share a register with
             // another zero; the call reads only its low byte.
@@ -739,6 +845,14 @@ impl Selector<'_> {
 }
 
 /// The size of the stack arguments: where the first variadic one in memory would go.
+/// What a variadic call may pass in registers besides its named arguments: the integer and
+/// vector argument registers, and in AL the count of the vector ones. A musttail call forwarding
+/// variadic arguments passes on what the function received in them.
+pub(super) const VARIADIC_REGISTERS: [&str; 15] = [
+    "rdi", "rsi", "rdx", "rcx", "r8", "r9", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+    "xmm7", "rax",
+];
+
 pub(super) fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 {
     let mut end = 0;
     for location in &convention.argument_locations {
@@ -754,6 +868,91 @@ pub(super) fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 
 impl Selector<'_> {
     /// Where an outgoing stack argument goes: its slot in the frame, or with a call `area` the
     /// pointer to it plus the offset. A frame slot needs the frame set up.
+    /// The incoming argument slot a tail call stores a stack argument to, with the frame.
+    fn incoming_destination(
+        &mut self,
+        offset: i64,
+        size: i64,
+        align: i64,
+    ) -> (Address, Option<ValueId>) {
+        let slot = self.incoming_slot(offset, size, align);
+        let frame = self.frame_setup();
+        (Address::constant(self.stack_address(slot, 0)), Some(frame))
+    }
+
+    /// Whether a tail call's stack argument is the caller's own incoming one at the same place,
+    /// which needs no store or copy: a `byval` argument forwarded as such, or a scalar one.
+    fn passed_in_place(
+        &self,
+        call: OperationId,
+        number: Option<usize>,
+        location: &Location,
+    ) -> bool {
+        let Some(number) = number else {
+            return false;
+        };
+        if matches!(location, Location::Register(_)) {
+            return false;
+        }
+        let argument = matchers::call_arguments(self.cx, call)[number];
+        if crate::x86::abi::abi_parts(&matchers::value_type(self.cx, argument)).is_some() {
+            return false;
+        }
+        self.stack_arguments.get(&argument) == Some(location)
+    }
+
+    /// Copy the memory of each `byval` argument a tail call does not pass on in place to a
+    /// temporary in the frame, before anything overwrites the incoming arguments: the memory may
+    /// be one of them, as when a call swaps two. By the argument's position.
+    #[allow(clippy::too_many_arguments)] // the call's parts, as the caller has them
+    fn tail_byval_sources(
+        &mut self,
+        call: OperationId,
+        block: crate::ir::BlockId,
+        state: &mut ValueId,
+        arguments: &[ValueId],
+        numbers: &[Option<usize>],
+        types: &[LlvmType],
+        convention: &crate::x86::abi::CallingConvention,
+    ) -> Result<HashMap<usize, usize>> {
+        let mut temporaries = HashMap::new();
+        for (position, (location, ty)) in
+            convention.argument_locations.iter().zip(types).enumerate()
+        {
+            let Location::Block { size, align, .. } = location else {
+                continue;
+            };
+            if matches!(ty, LlvmType::X86Fp80 | LlvmType::Vector { .. })
+                || self.passed_in_place(call, numbers[position], location)
+            {
+                continue;
+            }
+            let number = numbers[position].ok_or("a byval argument of parts")?;
+            let source = matchers::call_arguments(self.cx, call)[number];
+            if matchers::matches(self.cx, source, &[GenericOp::Alloca])
+                || matchers::global_symbol(self.cx, source).is_some()
+            {
+                // An alloca or a global is no incoming argument: copied as is.
+                continue;
+            }
+            let alignment = self.byval_source_alignment(call, number)?;
+            let temporary = self.argument_slot(None, None);
+            self.slots[temporary].size = *size as u64;
+            self.slots[temporary].alignment = (*align as u64).min(16);
+            *state = self.copy_byval(
+                block,
+                *state,
+                ByvalSource::Value(arguments[position]),
+                location,
+                None,
+                alignment,
+                Some(temporary),
+            )?;
+            temporaries.insert(position, temporary);
+        }
+        Ok(temporaries)
+    }
+
     pub(super) fn outgoing_destination(
         &mut self,
         area: Option<ValueId>,

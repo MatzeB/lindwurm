@@ -89,6 +89,8 @@ enum Work {
 /// A callee-saved register's value at entry and the argument that returns it at exit.
 #[derive(Clone, Copy, Debug)]
 pub struct CalleeSaved {
+    /// The register, by its name in [`CALLEE_SAVED`].
+    pub name: &'static str,
     pub entry: ValueId,
     pub exit: ValueId,
 }
@@ -107,6 +109,16 @@ pub struct Selector<'a> {
     pub latency_folds: HashMap<OperationId, std::collections::HashSet<ValueId>>,
     /// The frame slot of each static alloca, by index in `slots`.
     alloca_slots: HashMap<OperationId, usize>,
+    /// The incoming argument slot at each offset from the stack pointer of the entry, by offset
+    /// and size: one slot for the load of an argument and the store of a tail call forwarding
+    /// stack arguments there ([`Selector::incoming_slot`]).
+    pub incoming_slots: HashMap<(i64, i64), usize>,
+    /// The entry's values of argument registers no named argument takes, for `va_start` and a
+    /// musttail call forwarding variadic arguments.
+    pub received_registers: HashMap<String, ValueId>,
+    /// Where each argument passed on the stack arrived: a tail call passing it on at the same
+    /// place leaves it there.
+    pub stack_arguments: HashMap<ValueId, Location>,
     /// The frame slots selection made. They are named, ordered and entered in the function when
     /// it is finished, in the order the printer first reaches them.
     slots: Vec<memory::Slot>,
@@ -172,6 +184,8 @@ pub type Result<T> = std::result::Result<T, String>;
 
 /// The registers that are callee-saved: the stack pointer and the six that stay.
 pub const CALLEE_SAVED: [&str; 7] = ["rsp", "rbx", "rbp", "r12", "r13", "r14", "r15"];
+/// What a preserve_none function keeps for its caller: RBP alone, and RSP.
+pub const PRESERVE_NONE_CALLEE_SAVED: [&str; 2] = ["rsp", "rbp"];
 
 fn register(name: &str) -> Register {
     Register::by_text_name(name).unwrap_or_else(|| panic!("unknown register '{name}'"))
@@ -254,8 +268,12 @@ pub fn select_x86_instructions(
             };
             // As Python, whatever the plan left out, the convention selection decides is the C
             // one for the signature (also for a function of another convention).
-            let (result, parameters, _variadic, attributes) =
+            let (result, parameters, variadic, attributes) =
                 plan.signature.clone().ok_or_else(unplanned)?;
+            crate::x86::abi::convention_rules(plan.calling_convention, false)?;
+            if variadic && plan.calling_convention == crate::x86::abi::PRESERVE_NONE {
+                return Err("Unsupported variadic preserve_none function".into());
+            }
             let (byval, sret) = if attributes {
                 memory_arguments::declared_memory_arguments(
                     data.as_ref(),
@@ -280,9 +298,19 @@ pub fn select_x86_instructions(
                     },
                     &byval,
                     sret.is_some(),
+                    plan.calling_convention,
+                    false,
+                    variadic,
                 )
             })
-            .map_err(|reason| format!("{} [{reason}]", unplanned()))?
+            .map_err(|reason| {
+                // Python's own refusals of a convention's rules come as they are.
+                if reason.starts_with("Unsupported preserve_none") {
+                    reason
+                } else {
+                    format!("{} [{reason}]", unplanned())
+                }
+            })?
         }
     };
     split_undefined_reads(context, source);
@@ -363,10 +391,16 @@ impl<'a> Selector<'a> {
             return_values.push(cx.add_argument(exit, constraint));
         }
         let mut callee_saves = Vec::new();
-        for name in CALLEE_SAVED {
+        let saved: &[&str] = if convention.preserve_none {
+            &PRESERVE_NONE_CALLEE_SAVED
+        } else {
+            &CALLEE_SAVED
+        };
+        for &name in saved {
             let entry_argument = cx.add_argument(entry, fixed(name));
             let exit_argument = cx.add_argument(exit, fixed(name));
             callee_saves.push(CalleeSaved {
+                name,
                 entry: entry_argument,
                 exit: exit_argument,
             });
@@ -390,6 +424,9 @@ impl<'a> Selector<'a> {
             protected,
             latency_folds: HashMap::new(),
             alloca_slots: HashMap::new(),
+            incoming_slots: HashMap::new(),
+            received_registers: HashMap::new(),
+            stack_arguments: HashMap::new(),
             slots: Vec::new(),
             frame_setup: None,
             block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
@@ -703,6 +740,12 @@ impl<'a> Selector<'a> {
     /// Bits nobody chose, of `class`, for reads in `block` (Python `isel_undef_value`): a fresh
     /// `arbitrary` there. It stays uncommitted, never live, while one read in `block` is all it
     /// has.
+    /// The function's callee-saved register `name`, which a preserve_none function keeps
+    /// only for RSP and RBP.
+    pub fn callee_saved(&self, name: &str) -> Option<&CalleeSaved> {
+        self.callee_saves.iter().find(|saved| saved.name == name)
+    }
+
     pub fn undef_value(&mut self, class: RegisterClass, block: BlockId) -> ValueId {
         let operation = new_mi_operation(
             self.cx,
@@ -1020,6 +1063,30 @@ impl<'a> Selector<'a> {
         let arguments: Vec<ValueId> = self.cx.block(source_entry).arguments()[1..].to_vec();
         let mut registers = self.arguments.clone().into_iter();
         let mut locations = self.convention.argument_locations.clone().into_iter();
+        let forwards = self.source.blocks(self.cx).iter().any(|&b| {
+            self.cx.block(b).operations().iter().any(|&o| {
+                self.cx.opcode(o) == GenericOp::Call.id()
+                    && crate::isel::rewrite::matchers::call_view(self.cx, o)
+                        .is_some_and(|v| v.forwards_variadic_arguments)
+            })
+        });
+        if forwards {
+            // What a musttail call forwards arrives with the named arguments.
+            let named: Vec<String> = self
+                .convention
+                .argument_locations
+                .iter()
+                .filter_map(|l| match l {
+                    Location::Register(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect();
+            for name in calls::VARIADIC_REGISTERS {
+                if !named.iter().any(|n| n == name) {
+                    self.received_register(name);
+                }
+            }
+        }
         if self.convention.return_pointer {
             let Some(Location::Register(_)) = locations.next() else {
                 return Err("a result pointer in a register".into());
@@ -1074,6 +1141,8 @@ impl<'a> Selector<'a> {
                     self.map_value(argument, value);
                 }
                 Location::Stack(offset) => {
+                    self.stack_arguments
+                        .insert(argument, Location::Stack(offset));
                     let value = self.incoming_stack_value(offset, &ty)?;
                     self.map_value(argument, value);
                 }
@@ -1092,6 +1161,14 @@ impl<'a> Selector<'a> {
                     align,
                 } => {
                     // The caller copied the memory there: its address is the value.
+                    self.stack_arguments.insert(
+                        argument,
+                        Location::Block {
+                            offset,
+                            size,
+                            align,
+                        },
+                    );
                     let value = self.incoming_block_address(offset, size, align)?;
                     self.map_value(argument, value);
                 }

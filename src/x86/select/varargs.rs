@@ -5,12 +5,11 @@ use super::address::AddressMatch;
 use super::{Result, Selected, Selector};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{FixedRegister, LlvmType, Type};
+use crate::mir::{LlvmType, Type};
 use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, ConstantAddress};
-use crate::x86::registers::Register;
 
 const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 const FP_PARAMETERS: [&str; 8] = [
@@ -101,16 +100,7 @@ impl Selector<'_> {
         for (index, name) in registers.into_iter().enumerate() {
             let value = match register_values.get(name) {
                 Some(&value) => value,
-                None => {
-                    let register = Register::by_text_name(name).expect("an argument register");
-                    self.cx.add_argument(
-                        self.entry,
-                        Type::Register(FixedRegister {
-                            register,
-                            subregister: None,
-                        }),
-                    )
-                }
+                None => self.received_register(name),
             };
             let (opcode, offset) = if index < 6 {
                 (MOV64mr, index as i64 * 8)

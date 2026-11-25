@@ -570,6 +570,7 @@ fn row(
     current: &Row,
     function: &MIFunction,
     frame_pointer: bool,
+    kept: &[Register],
 ) -> Result<Row, String> {
     let frame = state.frame;
     // While the frame pointer is established, the CFA is described relative to RBP.
@@ -587,6 +588,12 @@ fn row(
     };
     let mut saved = Vec::new();
     for (index, &register_saved) in PUSH_ORDER.iter().enumerate() {
+        if !kept.contains(&register_saved) {
+            // The caller does not expect it back (preserve_none): the rows keep the CIE's rule,
+            // as llc's do.
+            saved.push(current.saved[index]);
+            continue;
+        }
         let held = &state.locations[index];
         let both: Locations = match after {
             None => held.clone(),
@@ -689,6 +696,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
         policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
     });
     let mut emitted = initial_row();
+    let kept = crate::x86::callee_saves::saved_registers(cx, function);
     for &block in blocks[..blocks.len() - 1]
         .iter()
         .filter(|&&b| !never_reached(cx, b))
@@ -710,6 +718,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
                 &emitted,
                 function,
                 frame_pointer,
+                &kept,
             )?;
             if new != emitted {
                 let changes = directives(&emitted, &new);

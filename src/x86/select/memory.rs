@@ -176,13 +176,56 @@ impl Selector<'_> {
         self.slots.len() - 1
     }
 
+    /// The incoming argument slot of `size` bytes at byte `location` of the caller's stack
+    /// arguments, one slot for every access (Python `_incoming_slot`).
+    pub fn incoming_slot(&mut self, location: i64, size: i64, align: i64) -> usize {
+        if let Some(&slot) = self.incoming_slots.get(&(location, size)) {
+            return slot;
+        }
+        let slot = self.argument_slot(Some(8 + location), None);
+        self.slots[slot].size = size as u64;
+        self.slots[slot].alignment = align as u64;
+        self.incoming_slots.insert((location, size), slot);
+        slot
+    }
+
+    /// Whether a `musttail` call may store to the incoming arguments, as one passing stack
+    /// arguments does.
+    pub fn forwards_stack_arguments(&self) -> bool {
+        self.source.blocks(self.cx).iter().any(|&b| {
+            self.cx.block(b).operations().iter().any(|&o| {
+                self.cx.opcode(o) == GenericOp::Call.id()
+                    && matchers::call_view(self.cx, o).is_some_and(|view| {
+                        view.tail_kind == crate::mir::generic::TailCallKind::Musttail
+                    })
+            })
+        })
+    }
+
+    /// The entry's value of an argument register no named argument takes.
+    pub fn received_register(&mut self, name: &str) -> ValueId {
+        if let Some(&value) = self.received_registers.get(name) {
+            return value;
+        }
+        let register =
+            crate::x86::registers::Register::by_text_name(name).expect("an argument register");
+        let value = self.cx.add_argument(
+            self.entry,
+            Type::Register(crate::mir::FixedRegister {
+                register,
+                subregister: None,
+            }),
+        );
+        self.received_registers.insert(name.to_string(), value);
+        value
+    }
+
     /// An argument of `ty` loaded from its incoming stack slot at the entry.
     pub fn incoming_stack_value(&mut self, location: i64, ty: &LlvmType) -> Result<ValueId> {
-        let slot = self.argument_slot(Some(8 + location), None);
+        let wide = matches!(ty, LlvmType::X86Fp80 | LlvmType::Vector { .. });
+        let size = if wide { 16 } else { 8 };
+        let slot = self.incoming_slot(location, size, size);
         if *ty == LlvmType::X86Fp80 {
-            // An extended value fills a 16-byte slot of its own alignment.
-            self.slots[slot].size = 16;
-            self.slots[slot].alignment = 16;
             let entry = self.entry;
             let address = Address::constant(self.stack_address(slot, 0));
             let builder = MachineBuilder::new(X87_LOAD80, entry)
@@ -196,12 +239,7 @@ impl Selector<'_> {
         let opcode = match ty {
             LlvmType::Float => MOVSSrm,
             LlvmType::Double => MOVSDrm,
-            LlvmType::Vector { .. } => {
-                // A 16-byte slot of its own alignment.
-                self.slots[slot].size = 16;
-                self.slots[slot].alignment = 16;
-                MOVUPSrm
-            }
+            LlvmType::Vector { .. } => MOVUPSrm,
             LlvmType::X86Fp80 => {
                 return Err("stack arguments of this type are not selected yet".into());
             }
@@ -210,9 +248,9 @@ impl Selector<'_> {
         let entry = self.entry;
         let address = Address::constant(self.stack_address(slot, 0));
         let frame = self.frame_setup();
-        if self.policy.stack_argument_homes {
-            // Nothing writes the slot: no tail call passes stack arguments, and only a memory
-            // argument's block has its address taken. So the load depends on the frame alone,
+        if self.policy.stack_argument_homes && !self.forwards_stack_arguments() {
+            // Nothing writes the slot: only a musttail call passes stack arguments, and only a
+            // memory argument's block has its address taken. So the load depends on the frame alone,
             // like a reload, and may run anywhere and again.
             let built = self.build(
                 MachineBuilder::new(opcode, entry)

@@ -329,10 +329,13 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     if matches!(ty, LlvmType::Vector { .. }) {
         return false;
     }
+    // A named struct type is resolved for its fields and stays the type of the values.
+    let resolved =
+        crate::mir::with_identified_types(cx.data.as_ref(), || ty.resolved().into_owned());
     if let LlvmType::Struct {
         fields,
         packed: false,
-    } = &ty
+    } = &resolved
         && let Some(elements) = struct_elements(&ty, fields, &text)
     {
         let mut result = Arg::Const(Const::Undef(ty.clone()));

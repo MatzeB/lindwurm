@@ -198,11 +198,13 @@ impl Selector<'_> {
             // The trap keeps the caller's values of the callee-saved registers alive up to it.
             let mut builder = MachineBuilder::new(TRAP_KEEP, block).state(Input::Later(state));
             for name in ["rbp", "r15", "r14", "r13", "r12", "rbx"] {
-                let index = super::CALLEE_SAVED
-                    .iter()
-                    .position(|n| *n == name)
-                    .expect("a callee-saved register");
-                builder = builder.reg(name, Input::Now(self.callee_saves[index].entry));
+                // A register the convention does not save (preserve_none's RBX and R12 to R15)
+                // reads an uncommitted ARBITRARY, which takes no register.
+                let value = match self.callee_saved(name) {
+                    Some(saved) => saved.entry,
+                    None => self.undef_value(crate::x86::registers::CLS_GR64, block),
+                };
+                builder = builder.reg(name, Input::Now(value));
             }
             let built = self.build(builder)?;
             return Ok(Selected::Value(built.state().expect("a trap's state")));

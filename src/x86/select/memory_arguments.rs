@@ -172,6 +172,14 @@ fn call_site_byval(
     (byval, align)
 }
 
+/// Where a `byval` copy reads: the argument's pointer, or a frame slot (a tail call's
+/// temporary copy).
+#[derive(Clone, Copy)]
+pub(super) enum ByvalSource {
+    Value(ValueId),
+    Slot(usize),
+}
+
 impl Selector<'_> {
     /// The alignment the source pointer of the `byval` argument `index` of `call` promises: its
     /// `align`, else the ABI alignment of the type, from the call's attributes and then the
@@ -227,14 +235,18 @@ impl Selector<'_> {
     /// Copy the memory a `byval` argument points to into its block of the outgoing arguments, in
     /// the call's state chain, as LLVM's CreateCopyOfByValArgument does. Blocks of up to 32 bytes
     /// move in quadwords, longer ones in XMM registers first.
+    /// `destination` replaces the outgoing block, for a tail call's temporary copy and the
+    /// incoming block it fills.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
     pub(super) fn copy_byval(
         &mut self,
         block: crate::ir::BlockId,
         mut state: ValueId,
-        pointer: ValueId,
+        pointer: ByvalSource,
         location: &Location,
         area: Option<ValueId>,
         source_alignment: u64,
+        destination: Option<usize>,
     ) -> Result<ValueId> {
         let Location::Block {
             offset,
@@ -249,17 +261,22 @@ impl Selector<'_> {
             // have the same stack-alignment limit as static ones.
             return Err("Byval stack alignment above 16 bytes is unsupported".into());
         }
-        let source = self
-            .select_value_now(pointer)?
-            .ok_or("cannot select the byval pointer")?;
+        let source = match pointer {
+            ByvalSource::Value(pointer) => ByvalSource::Value(
+                self.select_value_now(pointer)?
+                    .ok_or("cannot select the byval pointer")?,
+            ),
+            slot => slot,
+        };
         // The block of the frame, or with a call area the pointer to it plus the offset.
-        let slot = match area {
-            Some(_) => None,
-            None => {
+        let (slot, area) = match (destination, area) {
+            (Some(destination), _) => (Some(destination), None),
+            (None, Some(area)) => (None, Some(area)),
+            (None, None) => {
                 let slot = self.argument_slot(None, Some(*offset));
                 self.slots[slot].size = *size as u64;
                 self.slots[slot].alignment = *align as u64;
-                Some(slot)
+                (Some(slot), None)
             }
         };
         let base = if area.is_some() { *offset } else { 0 };
@@ -285,6 +302,10 @@ impl Selector<'_> {
         if chunks.is_none() {
             done = size & -8;
             if done != 0 {
+                let source = match source {
+                    ByvalSource::Value(source) => source,
+                    ByvalSource::Slot(slot) => self.stack_pointer(slot)?,
+                };
                 let (address, frame) = self.block_destination(area, slot, base)?;
                 let mut lea = MachineBuilder::new(LEA64r, block).address("src", address);
                 if let Some(frame) = frame {
@@ -330,7 +351,11 @@ impl Selector<'_> {
             };
             // A frame object's address stays symbolic (Python `_MemoryAccess.address`).
             let mut builder = MachineBuilder::new(load, block).state(self.input_of(state));
-            builder = match self.selected_stack_address(source, at) {
+            let stack = match source {
+                ByvalSource::Slot(slot) => Some(self.stack_address(slot, at)),
+                ByvalSource::Value(source) => self.selected_stack_address(source, at),
+            };
+            builder = match stack {
                 Some(stack) => builder
                     .address(
                         "src",
@@ -344,7 +369,10 @@ impl Selector<'_> {
                     "src",
                     Address {
                         constant: Some(crate::x86::operands::ConstantAddress::offset(at)),
-                        base: Some(Input::Now(source)),
+                        base: Some(Input::Now(match source {
+                            ByvalSource::Value(source) => source,
+                            ByvalSource::Slot(_) => unreachable!("a slot has a stack address"),
+                        })),
                         ..Address::default()
                     },
                 ),
@@ -395,9 +423,7 @@ impl Selector<'_> {
         size: i64,
         align: i64,
     ) -> Result<ValueId> {
-        let slot = self.argument_slot(Some(8 + offset), None);
-        self.slots[slot].size = size as u64;
-        self.slots[slot].alignment = align as u64;
+        let slot = self.incoming_slot(offset, size, align);
         let entry = self.entry;
         let frame = self.frame_setup();
         let address = Address::constant(self.stack_address(slot, 0));
