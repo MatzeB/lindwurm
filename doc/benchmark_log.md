@@ -46,6 +46,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-25 19:22 UTC — `-1 - x` as `x ^ -1` in generic rewriting (dbcd88e6 on d643fdfe)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `d643fdfe`
+against `dbcd88e6`, where generic rewriting makes a subtraction from all
+ones a complement, so that selection takes `not` (or BMI's `andn`) instead
+of `mov $-1` and `sub` (doc/isel.md, R_COMPLEMENT_SUBTRACTION).
+
+Where it applies: compiling all 15,682 `.ll` modules of the shared bench
+state up to strength reduction, 42 modules still hold a `sub -1, x` there
+(i32, i64 and once i2), all from strength reduction's expansion of
+`-1 - (x << k)` and similar sums; no other module reaches the rule (in a
+sample of 1,500 modules, the counts in front of rewriting and in front of
+selection agree, so later lowering creates none). All 42 change code: static instructions in their affected
+functions fall by 18, `mov $-1` and `sub` giving way to `not`; lencod's
+`UMHEXIntegerPelBlockMotionSearch` grows by up to 7 through moved spill
+slots. The changed programs:
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| llvm-test-suite (6, plain) | 47,066,905,972 | 47,066,993,624 | +0.0002% |
+| llvm-test-suite (5, PGO+ThinLTO) | 45,391,471,215 | 45,391,456,823 | -0.0000% |
+| SPEC 403.gcc (11, plain) | 807,205,775,157 | 807,204,978,631 | -0.0001% |
+| SPEC 403.gcc (11, PGO+ThinLTO) | 689,273,597,854 | 689,274,345,907 | +0.0001% |
+| SPEC 445.gobmk (20, PGO+ThinLTO) | 1,647,464,348,540 | 1,647,464,349,630 | +0.0000% |
+| OpenSSL rsa, modexp, ecdh, ecdsa | 85,503,390,449 | 85,503,391,011 | +0.0000% |
+| Quake 2 demo | 12,040,751,578 | 12,040,751,584 | +0.0000% |
+
+Within the programs' own code, gcc's `specqsort` (PGO+ThinLTO) runs 47,688
+fewer instructions over the 11 workloads and miniGMG's `MGSolve`
+(PGO+ThinLTO) 18,880 fewer. miniGMG's `zero_grid` (plain) runs 87,488
+more: the two instructions its preheader loses move the alignment padding
+in front of a loop that is entered by falling through, from one `nopw` to
+`nopw` and `nop`, executed 88,832 times. gcc's `cp-decl` moves by about
+±796,000 in both modes outside gcc's code; OpenSSL, Quake 2, lencod and
+ClamAV move only there. Ptrdist bc's `bc_multiply` (+822,360 at ca137035)
+does not change: no `sub -1` reaches its selection. CPython's
+PGO+ThinLTO build (`bytearray_ass_subscript_lock_held` changes) was not
+counted. No count moved enough for timing.
+
 ## 2026-11-25 03:03 UTC — `i1 true` as all ones; complements expanded as `xor` (ca137035 on cea8ecf2)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `cea8ecf2`
