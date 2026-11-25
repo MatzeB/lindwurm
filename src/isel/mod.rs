@@ -12,6 +12,7 @@ pub mod cse;
 pub mod demanded_bits;
 pub mod expand;
 pub mod extension;
+pub mod extracted_lanes;
 pub mod float_bits;
 pub mod gather;
 pub mod generic_rewrite;

@@ -134,6 +134,13 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     cx.disambiguation = policy.disambiguation;
     let mut changed = crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
     changed |= apply_rewrites(
+        &rewrites_of(vec![
+            crate::isel::extracted_lanes::rule_load_word_for_lanes(),
+        ]),
+        &mut cx,
+        false,
+    )?;
+    changed |= apply_rewrites(
         &rewrites_of(super::zero_tests::zero_test_rules(&policy.features)),
         &mut cx,
         false,
