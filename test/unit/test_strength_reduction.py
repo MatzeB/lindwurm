@@ -19,7 +19,7 @@ from llvm_analysis.recurrence import (
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
-from llvm_ir.instructions import Add, Invoke, Phi
+from llvm_ir.instructions import Add, Invoke, Phi, Store
 from llvm_ir.names import Namer
 from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
@@ -1226,3 +1226,27 @@ def test_rewrite_behind_an_invoke_whose_result_it_reads() -> None:
     assert isinstance(block, BasicBlock) and block is not value.parent
     assert block.predecessors() == [value.parent]
     assert isinstance(operand, Instruction) and operand.parent is block
+
+
+def test_chain_from_a_flagged_head_keeps_its_links() -> None:
+    # The chain's head %head = mul nsw i32 %i, 2 is poison where it wraps;
+    # without an expansion of its operand, the links keep reading %j.
+    path = Path(__file__).parents[1] / "x86/loops/lsr_chain_poison.ll"
+    instance = _instance(path.read_text())
+    processed: set[Instruction] = set()
+    collect_uses(instance.recurrences, processed)
+    instance._collect_chains(processed)
+    assert instance.chains
+    instance.expander = Expander(
+        instance.recurrences.manager, instance.dominators, instance.fresh_name
+    )
+    for chain in instance.chains:
+        instance._generate_chain(chain, [])
+    function = instance.loop.header.parent
+    stored = [
+        i.operands[0]
+        for b in function.basic_blocks
+        for i in b.instructions
+        if isinstance(i, Store) and i.operands[1].name in ("one", "two")
+    ]
+    assert [_name(value) for value in stored] == ["%b", "%c"]

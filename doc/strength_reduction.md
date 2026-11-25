@@ -109,7 +109,10 @@ component, in the order `LSRInstance` runs them:
    keeps. Chains are generated after the fixups are rewritten, and the
    links go from the head's operand as rewriting left it: where the head
    is itself a fixup, that is its expansion from the solution's registers,
-   and the original counter, read by nothing else, dies. Our port finds
+   and the original counter, read by nothing else, dies. Where it is not,
+   a head that may be poison where its description is not, such as a
+   `mul nsw` that wraps, gives no chain: its links keep their operands
+   (test/x86/loops/lsr_chain_poison.ll). Our port finds
    the head's operand before rewriting, since `describe()` knows nothing
    of the expansion, and rewriting records the expansion that replaced it.
    A comparison against zero records none: its rewriting splits the

@@ -3393,6 +3393,16 @@ class _Instance:
                 return wide
         return None
 
+    def _source_adds_poison(self, source: Value) -> bool:
+        """Whether the program's value `source` may be poison where its
+        description is not: `mul nsw i32 %i, 2` is poison where it wraps,
+        and links computed from it as head + 4 would be poison there."""
+        described = self.recurrences.describe(source)
+        if described is None:
+            return True
+        inputs = expression_values(described)
+        return any(value not in inputs for value in poison_sources(source, inputs))
+
     def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
         expander = self.expander
         header = self.loop.header
@@ -3403,7 +3413,13 @@ class _Instance:
         # left it: the expansion of the head's own fixup is the same value,
         # from the registers the solution chose, where the original operand
         # would keep its own counter live.
-        source = self.expanded_operands.get((chain.increments[0].user, source), source)
+        expanded = self.expanded_operands.get((chain.increments[0].user, source))
+        if expanded is not None:
+            source = expanded
+        elif self._source_adds_poison(source):
+            # The links would read a value that flags make poison where the
+            # values they replace are not; they keep their operands.
+            return
         source_type = source.type
         bits = type_bits(source_type)
         assert bits is not None
