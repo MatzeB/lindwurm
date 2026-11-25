@@ -130,10 +130,12 @@ fn never_taken_exit(context: &mut Context, function: &MIFunction, block: BlockId
         OperationProperties::new(GenericProps::Plain(Plain)),
     );
     add_mi_operand(context, unreachable, Some(never_state), None);
-    context
+    let properties = context
         .properties_mut::<OperationProperties>(branch)
-        .expect("MIR properties")
-        .successor_probabilities = Some(vec![(1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY]);
+        .expect("MIR properties");
+    properties.successor_probabilities =
+        Some(vec![(1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY]);
+    properties.profiled_probabilities = false;
 }
 
 /// Give each loop with no way out one that is never taken.

@@ -97,6 +97,8 @@ struct Switch {
     /// unsigned values. Zero for a sign-extended selector.
     zero_extended_bits: u32,
     masses: Option<Masses>,
+    /// The switch's probabilities came from `!prof` weights, and so do the new branches'.
+    profiled: bool,
 }
 
 fn int_type(bits: u32) -> LlvmType {
@@ -338,6 +340,7 @@ fn branch<X>(
             cx.context,
             block,
             probabilities.into_iter().map(|p| p as u32).collect(),
+            ctx.profiled,
         );
     }
     Ok((yes, no))
@@ -513,6 +516,7 @@ fn jump_table<X>(
             cx.context,
             block,
             probabilities.into_iter().map(|p| p as u32).collect(),
+            ctx.profiled,
         );
     }
     Ok(())
@@ -882,6 +886,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
             names: std::mem::take(&mut names),
             zero_extended_bits: 0,
             masses,
+            profiled: super::branch_conditions::has_profiled_probabilities(cx.context, block),
         };
         for edge in cx.context.block(block).outgoing().to_vec() {
             cx.context.remove_edge(edge);

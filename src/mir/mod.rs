@@ -220,6 +220,10 @@ pub struct OperationProperties {
     pub generic: GenericProps,
     pub operand_constraints: Vec<Option<Type>>,
     pub successor_probabilities: Option<Vec<u32>>,
+    /// The probabilities are the branch's own `!prof` weights, from a profile or
+    /// `__builtin_expect`, or follow from such weights where a pass split the branch; false for
+    /// the static estimate. Only with probabilities.
+    pub profiled_probabilities: bool,
     /// The properties fields of an x86 machine instruction, in the order of its layout
     /// (`InstructionInfo::properties`); empty for every other operation.
     pub machine: Vec<crate::x86::operands::PropValue>,
@@ -230,6 +234,7 @@ impl OperationProperties {
             generic: generic.into(),
             operand_constraints: Vec::new(),
             successor_probabilities: None,
+            profiled_probabilities: false,
             machine: Vec::new(),
         }
     }
@@ -602,6 +607,21 @@ pub mod branch_probability {
             })
             .and_then(|p| p.successor_probabilities.clone())
             .map(|p| p.into_iter().map(u64::from).collect())
+    }
+
+    /// Whether the block's probabilities come from `!prof` weights rather than from the static
+    /// estimate (Python's `has_profiled_probabilities`).
+    pub fn has_profiled_probabilities(context: &Context, block: BlockId) -> bool {
+        context
+            .block(block)
+            .operations()
+            .last()
+            .and_then(|&t| {
+                context
+                    .operation(t)
+                    .properties::<super::OperationProperties>()
+            })
+            .is_some_and(|p| p.profiled_probabilities)
     }
 
     /// The weights of the successor slots of a block with several successors, each at least 1,

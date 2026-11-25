@@ -18,6 +18,7 @@ impl Parser<'_> {
         if layout.is_empty() {
             if self.eat('[') {
                 properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
+                properties.profiled_probabilities = self.machine_profiled()?;
                 self.expect(']')?;
             }
             return Ok(properties);
@@ -41,9 +42,24 @@ impl Parser<'_> {
         }
         if self.eat(',') {
             properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
+            properties.profiled_probabilities = self.machine_profiled()?;
         }
         self.expect(']')?;
         Ok(properties)
+    }
+    /// `, profiled=true` after the probabilities: they are the branch's own profile weights.
+    fn machine_profiled(&mut self) -> Result<bool> {
+        if !self.eat(',') {
+            return Ok(false);
+        }
+        if !self.eat_word("profiled") {
+            return Err(self.error("expected 'profiled=true' after the probabilities"));
+        }
+        self.expect('=')?;
+        if !self.eat_word("true") {
+            return Err(self.error("expected 'profiled=true' after the probabilities"));
+        }
+        Ok(true)
     }
     fn machine_probabilities(&mut self, opcode: Opcode) -> Result<Vec<u32>> {
         if !opcode.info().has_trait(traits::TERMINATOR) {

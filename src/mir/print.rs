@@ -525,6 +525,9 @@ pub fn print_function_with_notes(
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
+                if p.profiled_probabilities {
+                    attrs.push("profiled=true".into());
+                }
             }
             if !attrs.is_empty() {
                 write!(out, " [{}]", attrs.join(", ")).unwrap();

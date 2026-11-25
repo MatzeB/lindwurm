@@ -601,6 +601,7 @@ impl BranchFacts<BlockId> for Facts<'_> {
 pub fn llvm_branch_probabilities(
     module: &Module,
     function: FunctionId,
+    weighted: Option<&mut std::collections::HashSet<BlockId>>,
 ) -> Result<Vec<(BlockId, Vec<u64>)>, IrError> {
     let blocks = module.function(function)?.blocks();
     let mut predecessors: std::collections::HashMap<BlockId, Vec<BlockId>> =
@@ -616,6 +617,7 @@ pub fn llvm_branch_probabilities(
         |block| predecessors.get(&block).cloned().unwrap_or_default(),
         |block| module.successors(block).unwrap_or_default(),
         &facts,
+        weighted,
     ))
 }
 

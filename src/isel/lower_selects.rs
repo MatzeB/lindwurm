@@ -364,10 +364,15 @@ fn lower<X>(
     // What llvm2mir found for a branch on the select's condition.
     let probabilities = matchers::select_probabilities(cx.context, select)
         .map(|p| p.iter().map(|&x| x as u32).collect::<Vec<u32>>());
-    cx.context
+    let profiled = probabilities.is_some()
+        && matches!(matchers::generic(cx.context, select),
+            crate::mir::GenericProps::Select(s) if s.profiled);
+    let properties = cx
+        .context
         .properties_mut::<crate::mir::OperationProperties>(branch)
-        .expect("MIR properties")
-        .successor_probabilities = probabilities;
+        .expect("MIR properties");
+    properties.successor_probabilities = probabilities;
+    properties.profiled_probabilities = profiled;
     cx.context.replace_uses_with(select_result, Some(result));
     let (name, numbered) = {
         let old = cx.context.value(select_result);

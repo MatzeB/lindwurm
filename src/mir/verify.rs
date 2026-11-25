@@ -230,6 +230,13 @@ impl MIFunction {
                         );
                     }
                 }
+                if p.profiled_probabilities && p.successor_probabilities.is_none() {
+                    report(
+                        &mut errors,
+                        &ctx,
+                        "Profiled mark without successor probabilities",
+                    );
+                }
                 if let Some(probs) = &p.successor_probabilities {
                     if !generic_op.is_terminator() || probs.len() != block.outgoing().len() {
                         report(

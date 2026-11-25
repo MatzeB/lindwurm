@@ -27,17 +27,11 @@ impl Selector<'_> {
         self.jump_target(source_block, taken)?;
         self.jump_target(source_block, fallthrough)?;
         // The edges are in the generic branch's order.
-        let probabilities = self
-            .cx
-            .operation(branch)
-            .properties::<crate::mir::OperationProperties>()
-            .and_then(|p| p.successor_probabilities.clone());
+        let probabilities = self.source_probabilities(branch);
         let mut jcc = MachineBuilder::new(JCC_1, block)
             .cond("cond", ccode)
             .reg("eflags", eflags);
-        if let Some(probabilities) = probabilities {
-            jcc = jcc.probabilities(probabilities);
-        }
+        jcc = jcc.source_probabilities(probabilities);
         jcc.build(self.cx)?;
         Ok(Selected::Nothing)
     }
@@ -52,11 +46,7 @@ impl Selector<'_> {
             let dest = self.cx.edge(edge).dest;
             self.jump_target(source_block, dest)?;
         }
-        let probabilities = self
-            .cx
-            .operation(branch)
-            .properties::<crate::mir::OperationProperties>()
-            .and_then(|p| p.successor_probabilities.clone());
+        let probabilities = self.source_probabilities(branch);
         let target = matchers::data_inputs(self.cx, branch)[0];
         let mut matched = self.match_load_address_operand(target, &super::fold::Fold::default())?;
         if let Some((load, _)) = &matched {
@@ -103,13 +93,14 @@ impl Selector<'_> {
             let dest = self.cx.edge(edge).dest;
             self.jump_target(source_block, dest)?;
         }
-        let probabilities = self
-            .cx
-            .operation(branch)
-            .properties::<crate::mir::OperationProperties>()
-            .and_then(|p| p.successor_probabilities.clone());
+        let probabilities = self.source_probabilities(branch);
+        let (probabilities, profiled) = match probabilities {
+            Some((probabilities, profiled)) => (Some(probabilities), profiled),
+            None => (None, false),
+        };
         let properties = crate::mir::OperationProperties {
             successor_probabilities: probabilities,
+            profiled_probabilities: profiled,
             ..Default::default()
         };
         crate::mir::new_mi_operation(self.cx, block, GenericOp::LoopInfinite, properties);
@@ -119,13 +110,20 @@ impl Selector<'_> {
     fn build_with_probabilities(
         &mut self,
         builder: MachineBuilder,
-        probabilities: Option<Vec<u32>>,
+        probabilities: Option<(Vec<u32>, bool)>,
     ) -> Result<crate::x86::builder::Built> {
-        let builder = match probabilities {
-            Some(p) => builder.probabilities(p),
-            None => builder,
-        };
-        self.build(builder)
+        self.build(builder.source_probabilities(probabilities))
+    }
+
+    /// The probabilities of `terminator`'s outgoing edges and whether they are its profile
+    /// weights (Python's `copy_successor_probabilities`).
+    pub(super) fn source_probabilities(&self, terminator: OperationId) -> Option<(Vec<u32>, bool)> {
+        let properties = self
+            .cx
+            .operation(terminator)
+            .properties::<crate::mir::OperationProperties>()?;
+        let probabilities = properties.successor_probabilities.clone()?;
+        Some((probabilities, properties.profiled_probabilities))
     }
 
     pub(super) fn select_return(&mut self, ret: OperationId) -> Result<Selected> {

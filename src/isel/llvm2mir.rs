@@ -1164,7 +1164,10 @@ pub fn llvm2mir(
             .generic = properties.generic;
     }
     // The successors in the order of the IR's, which the edges keep.
-    for (source, probabilities) in llvm_branch_probabilities(llvm, function_id)? {
+    let mut weighted = HashSet::new();
+    for (source, probabilities) in
+        llvm_branch_probabilities(llvm, function_id, Some(&mut weighted))?
+    {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
         let operation = transfer.operations[&terminator];
         let mut probabilities: Vec<u32> = probabilities.into_iter().map(|p| p as u32).collect();
@@ -1180,11 +1183,12 @@ pub fn llvm2mir(
             }
             probabilities = merged.into_iter().map(|(_, p)| p).collect();
         }
-        transfer
+        let properties = transfer
             .context
             .properties_mut::<OperationProperties>(operation)
-            .expect("MIR properties")
-            .successor_probabilities = Some(probabilities);
+            .expect("MIR properties");
+        properties.successor_probabilities = Some(probabilities);
+        properties.profiled_probabilities = weighted.contains(&source);
     }
     for (&source, &block) in &transfer.blocks {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();

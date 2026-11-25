@@ -555,14 +555,8 @@ impl Selector<'_> {
         }
         if invoke {
             // Normal destination, then landing pad: the generic invoke's order.
-            let probabilities = self
-                .cx
-                .operation(call)
-                .properties::<crate::mir::OperationProperties>()
-                .and_then(|p| p.successor_probabilities.clone());
-            if let Some(probabilities) = probabilities {
-                builder = builder.probabilities(probabilities);
-            }
+            let probabilities = self.source_probabilities(call);
+            builder = builder.source_probabilities(probabilities);
         }
         for (index, (argument, location)) in arguments
             .iter()

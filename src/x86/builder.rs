@@ -206,6 +206,8 @@ pub struct MachineBuilder {
     /// A stack address without the frame-state operand (a fold of a load that had one).
     no_frame_state: bool,
     probabilities: Option<Vec<u32>>,
+    /// The probabilities are the branch's own profile weights.
+    profiled: bool,
     extra_operands: Vec<(Type, Input)>,
     extra_results: Vec<(String, Type)>,
     /// Address operands whose base and index registers take another class than GR64.
@@ -227,6 +229,7 @@ impl MachineBuilder {
             frame_state: None,
             no_frame_state: false,
             probabilities: None,
+            profiled: false,
             extra_operands: Vec::new(),
             extra_results: Vec::new(),
             address_classes: Vec::new(),
@@ -311,6 +314,15 @@ impl MachineBuilder {
     /// The probabilities of a terminator's outgoing edges (numerators over 2^31).
     pub fn probabilities(mut self, probabilities: Vec<u32>) -> Self {
         self.probabilities = Some(probabilities);
+        self
+    }
+    /// The probabilities of the source terminator's outgoing edges and whether they are its
+    /// profile weights, as the selected terminator takes them on.
+    pub fn source_probabilities(mut self, probabilities: Option<(Vec<u32>, bool)>) -> Self {
+        if let Some((probabilities, profiled)) = probabilities {
+            self.probabilities = Some(probabilities);
+            self.profiled = profiled;
+        }
         self
     }
     /// Leave out the frame-state operand of a stack address.
@@ -435,6 +447,7 @@ impl MachineBuilder {
             frame_state,
             no_frame_state,
             probabilities,
+            profiled,
             extra_operands,
             extra_results,
             address_classes,
@@ -445,6 +458,7 @@ impl MachineBuilder {
         let mut empty = Vec::new();
         let mut properties = OperationProperties::machine(opcode);
         properties.successor_probabilities = probabilities;
+        properties.profiled_probabilities = profiled;
         for (key, value) in values {
             let position = layout
                 .iter()

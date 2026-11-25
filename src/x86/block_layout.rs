@@ -394,9 +394,11 @@ struct JoinOdds {
 
 impl JoinOdds {
     /// The odds for an edge from `source` to `join` against a competing predecessor whose edge
-    /// into `join` runs `other` times.
-    fn of(&self, source: BlockId, join: BlockId, other: f64) -> f64 {
-        if !self.profiled {
+    /// into `join` runs `other` times. A branch whose probabilities are the static estimate, one
+    /// training never reached or a pass made without weights, keeps STATIC_ODDS.
+    fn of(&self, cx: &Context, source: BlockId, join: BlockId, other: f64) -> f64 {
+        if !self.profiled || !crate::mir::branch_probability::has_profiled_probabilities(cx, source)
+        {
             return STATIC_ODDS;
         }
         let triangle = self.triangles.contains(&source);
@@ -535,7 +537,7 @@ fn diamond_constraints(
         } else {
             (second, first)
         };
-        if likely.frequency > odds.of(source, join, other.frequency) * other.frequency {
+        if likely.frequency > odds.of(cx, source, join, other.frequency) * other.frequency {
             continue;
         }
         preferred.insert((likely.target, join));
@@ -579,7 +581,7 @@ fn preserves_join_order(
             && at < end
             && a.loop_of(other.source) == loop_id
             && edge.frequency
-                <= odds.of(edge.source, edge.target, other.frequency) * other.frequency
+                <= odds.of(cx, edge.source, edge.target, other.frequency) * other.frequency
         {
             return false;
         }

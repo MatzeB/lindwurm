@@ -449,12 +449,14 @@ fn post_dominators<N: Copy + Eq + Hash>(
 }
 
 /// Probabilities of every reachable node with several successors, one numerator over
-/// `DENOMINATOR` per successor slot, in postorder.
+/// `DENOMINATOR` per successor slot, in postorder. `weighted`, if given, receives the nodes whose
+/// probabilities are their metadata weights rather than the estimate.
 pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
     entry: N,
     predecessors: impl Fn(N) -> Vec<N>,
     successors: impl Fn(N) -> Vec<N>,
     facts: &dyn BranchFacts<N>,
+    mut weighted: Option<&mut HashSet<N>>,
 ) -> Vec<(N, Vec<u64>)> {
     let (_, postorder) = pre_and_postorder([entry], &successors);
     let succs: HashMap<N, Vec<N>> = postorder.iter().map(|&n| (n, successors(n))).collect();
@@ -490,10 +492,16 @@ pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
         if count < 2 {
             continue;
         }
-        let probabilities = facts
+        let measured = facts
             .metadata_weights(node)
             .filter(|weights| weights.len() == count)
-            .map(|weights| estimate.metadata_probabilities(node, &weights))
+            .map(|weights| estimate.metadata_probabilities(node, &weights));
+        if measured.is_some()
+            && let Some(weighted) = weighted.as_deref_mut()
+        {
+            weighted.insert(node);
+        }
+        let probabilities = measured
             .or_else(|| estimate.estimated_probabilities(node, facts))
             .or_else(|| facts.condition_probabilities(node))
             .unwrap_or_else(|| uniform_probabilities(count));

@@ -615,6 +615,7 @@ impl<'a> Parser<'a> {
         let mut payload = None;
         let mut map = BTreeMap::new();
         let mut probabilities = None;
+        let mut profiled = false;
         // `g.arbitrary [state]` or `g.arbitrary [x.gr64]`: a bare register class, none for the
         // state type.
         if op == GenericOp::Arbitrary
@@ -646,7 +647,14 @@ impl<'a> Parser<'a> {
                 if keyed {
                     let key = self.name()?;
                     self.expect('=')?;
-                    if key == "probabilities" && op != GenericOp::Select {
+                    if key == "profiled" && op != GenericOp::Select && op.is_terminator() {
+                        // A terminator's `profiled` marks its probabilities; a select's is a
+                        // field.
+                        let DataValue::Bool(value) = self.data(0)? else {
+                            return Err(self.error("'profiled=true' requires probabilities"));
+                        };
+                        profiled = value;
+                    } else if key == "probabilities" && op != GenericOp::Select {
                         if probabilities.is_some() {
                             return Err(self.error("duplicate probabilities"));
                         }
@@ -726,8 +734,12 @@ impl<'a> Parser<'a> {
                 GenericProps::from_attributes(kind, map).map_err(fail)?
             }
         };
+        if profiled && probabilities.is_none() {
+            return Err(self.error("'profiled=true' requires probabilities"));
+        }
         let mut properties = OperationProperties::new(generic);
         properties.successor_probabilities = probabilities;
+        properties.profiled_probabilities = profiled;
         Ok(properties)
     }
     fn operation(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {

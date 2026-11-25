@@ -469,6 +469,9 @@ impl MachineCheck<'_> {
         if info.has_trait(traits::TERMINATOR) != (info.control_flow != ControlFlow::None) {
             self.error("a terminator has a control-flow shape, and only a terminator");
         }
+        if properties.profiled_probabilities && properties.successor_probabilities.is_none() {
+            self.error("Profiled mark without successor probabilities");
+        }
         if let Some(probabilities) = &properties.successor_probabilities {
             if !info.has_trait(traits::TERMINATOR) || probabilities.len() != edges {
                 self.error("probability count must match terminator successor count");

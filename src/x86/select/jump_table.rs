@@ -63,15 +63,9 @@ impl Selector<'_> {
                     .reg("src2", Input::Now(offset)),
             )?
             .result("dst");
-        let probabilities = self
-            .cx
-            .operation(dispatch)
-            .properties::<crate::mir::OperationProperties>()
-            .and_then(|p| p.successor_probabilities.clone());
+        let probabilities = self.source_probabilities(dispatch);
         let mut jump = MachineBuilder::new(JMP64r, block).reg("dst", Input::Now(target));
-        if let Some(probabilities) = probabilities {
-            jump = jump.probabilities(probabilities);
-        }
+        jump = jump.source_probabilities(probabilities);
         self.build(jump)?;
         for edge in self.cx.block(source).outgoing().to_vec() {
             let dest = self.cx.edge(edge).dest;

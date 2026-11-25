@@ -230,12 +230,28 @@ pub fn successor_probabilities(context: &Context, block: BlockId) -> Option<Vec<
         .clone()
 }
 
-pub fn set_successor_probabilities(context: &mut Context, block: BlockId, probabilities: Vec<u32>) {
-    let terminator = context.block(block).terminator().expect("a terminator");
+/// Whether the block's probabilities come from `!prof` weights rather than from the static
+/// estimate.
+pub fn has_profiled_probabilities(context: &Context, block: BlockId) -> bool {
     context
+        .block(block)
+        .terminator()
+        .is_some_and(|terminator| matchers::properties(context, terminator).profiled_probabilities)
+}
+
+/// Record one probability per outgoing edge; `profiled` says they come from `!prof` weights.
+pub fn set_successor_probabilities(
+    context: &mut Context,
+    block: BlockId,
+    probabilities: Vec<u32>,
+    profiled: bool,
+) {
+    let terminator = context.block(block).terminator().expect("a terminator");
+    let properties = context
         .properties_mut::<OperationProperties>(terminator)
-        .expect("MIR properties")
-        .successor_probabilities = Some(probabilities);
+        .expect("MIR properties");
+    properties.successor_probabilities = Some(probabilities);
+    properties.profiled_probabilities = profiled;
 }
 
 /// The instruction defining `value`, in LLVM's sense: not a constant.
@@ -642,6 +658,7 @@ fn split<X>(
         (taken, not_taken)
     };
     let probabilities = successor_probabilities(cx.context, block);
+    let profiled = has_profiled_probabilities(cx.context, block);
 
     let label = cx.context.block(block).label.clone();
     let stem = format!(
@@ -748,6 +765,7 @@ fn split<X>(
                 cx.context,
                 source,
                 part_probabilities(probabilities, is_and, position, leaves.len()),
+                profiled,
             );
         }
     }
