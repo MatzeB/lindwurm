@@ -154,6 +154,9 @@ struct Group {
     flags: ValueId,
     /// In an order where a CMOV comes after the CMOVs of the group it reads.
     cmovs: Vec<OperationId>,
+    /// The share of executions in which the branch on the first member's condition is taken,
+    /// from the select's own `!prof` weights; none without them.
+    taken: Option<f64>,
 }
 
 /// `operations` with each after the ones of the list it reads.
@@ -299,11 +302,16 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
             if !group_supported(cx, flags, cmovs, p) {
                 continue;
             }
-            let group = Group {
+            let mut group = Group {
                 block,
                 flags,
                 cmovs: block_order(cx, cmovs),
+                taken: None,
             };
+            if let Some((probabilities, true)) = group_probabilities(cx, &group) {
+                let (taken, not_taken) = (f64::from(probabilities[0]), f64::from(probabilities[1]));
+                group.taken = Some(taken / (taken + not_taken));
+            }
             let moved = dependent_operations(cx, &group);
             if group.cmovs.iter().any(|&cmov| {
                 [p.false_value, p.true_value].iter().any(|&index| {
@@ -321,11 +329,37 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
     groups
 }
 
-/// A converted CMOV's input depth: one side predicted 75% of the time, the other 25%, whichever
-/// way round gives more.
-fn optimized_cmov_depth(true_depth: i32, false_depth: i32) -> i32 {
+/// A converted CMOV's input depth: without a profile, one side predicted 75% of the time, the
+/// other 25%, whichever way round gives more; with one, the sides weighed by how often each is
+/// taken (`true_share` for the second source, the one moved in).
+fn optimized_cmov_depth(true_depth: i32, false_depth: i32, true_share: Option<f64>) -> i32 {
+    if let Some(share) = true_share {
+        return (share * f64::from(true_depth) + (1.0 - share) * f64::from(false_depth)).ceil()
+            as i32;
+    }
     let ceil = |x: i32| -((-x).div_euclid(4));
     ceil(true_depth * 3 + false_depth).max(ceil(false_depth * 3 + true_depth))
+}
+
+/// How often `cmov` of `group` moves in its second source, by the group's profile; none without
+/// one.
+fn true_share(cx: &Context, group: &Group, cmov: OperationId) -> Option<f64> {
+    let taken = group.taken?;
+    Some(if condition(cx, cmov) == condition(cx, group.cmovs[0]) {
+        taken
+    } else {
+        1.0 - taken
+    })
+}
+
+/// The share of executions the branch is assumed mispredicted: a quarter without a profile, as
+/// LLVM assumes; with one, those that go the rarer way, what a predictor that only learned the
+/// bias would miss.
+fn misprediction_share(group: &Group) -> f64 {
+    match group.taken {
+        None => 0.25,
+        Some(taken) => taken.min(1.0 - taken),
+    }
 }
 
 /// Critical path depths, as is and with the candidate groups converted.
@@ -409,9 +443,9 @@ fn compute_depths(
 ) -> (Vec<Depths>, Vec<(i32, i32)>) {
     let header = order[0];
     let in_loop: HashSet<BlockId> = order.iter().copied().collect();
-    let cmovs: HashSet<OperationId> = groups
+    let cmovs: HashMap<OperationId, &Group> = groups
         .iter()
-        .flat_map(|g| g.cmovs.iter().copied())
+        .flat_map(|g| g.cmovs.iter().map(move |&c| (c, g)))
         .collect();
     let mut per_iteration: Vec<Depths> = Vec::new();
     let mut loop_depths = Vec::new();
@@ -458,11 +492,11 @@ fn compute_depths(
                 for &operand in cx.operation(operation).operands() {
                     let source = depths.value(cx, cx.operand(operand).value.expect("a value"));
                     depth = depth.max(source.0);
-                    if !cmovs.contains(&operation) {
+                    if !cmovs.contains_key(&operation) {
                         optimized = optimized.max(source.1);
                     }
                 }
-                if cmovs.contains(&operation) {
+                if let Some(&group) = cmovs.get(&operation) {
                     optimized = optimized_cmov_depth(
                         depths
                             .value(cx, operand_value(cx, operation, p.true_value))
@@ -470,6 +504,7 @@ fn compute_depths(
                         depths
                             .value(cx, operand_value(cx, operation, p.false_value))
                             .1,
+                        true_share(cx, group, operation),
                     );
                 }
                 let latency = instruction_latency(cx, operation);
@@ -515,9 +550,10 @@ fn feeds_load_address(cx: &Context, cmov: OperationId) -> bool {
             if matches!(opcode_of(cx, o), Some(MOV64rm | MOV32rm)))
 }
 
-/// Each CMOV must gain at least a quarter of a misprediction: its condition must be that much
-/// deeper than the value a branch would wait for.
+/// Each CMOV must gain what the branch's mispredictions cost, a quarter of the penalty without a
+/// profile: its condition must be that much deeper than the value a branch would wait for.
 fn worth_converting_group(cx: &Context, group: &Group, depths: &Depths, p: &Positions) -> bool {
+    let misses = misprediction_share(group) * f64::from(MISPREDICTION_PENALTY);
     for &cmov in &group.cmovs {
         if feeds_load_address(cx, cmov) {
             return false;
@@ -526,8 +562,9 @@ fn worth_converting_group(cx: &Context, group: &Group, depths: &Depths, p: &Posi
         let value = optimized_cmov_depth(
             depths.value(cx, operand_value(cx, cmov, p.true_value)).0,
             depths.value(cx, operand_value(cx, cmov, p.false_value)).0,
+            true_share(cx, group, cmov),
         );
-        if value > condition || (condition - value) * 4 < MISPREDICTION_PENALTY {
+        if value > condition || f64::from(condition - value) < misses {
             return false;
         }
     }
