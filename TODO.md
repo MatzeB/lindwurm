@@ -3,17 +3,17 @@
 ## Python reference pin
 
 `python/` is a submodule of the Python repository, pinned to the revision the Rust port is compared
-against (`git submodule status`). Currently `eeb7f74b`. The pin moves forward one ported Python commit at a time
+against (`git submodule status`). Currently `9b6e4d83`. The pin moves forward one ported Python commit at a time
 (commit messages `Pin <sha>:`); documentation, benchmark-log and test-only commits are taken along, and options that
 change no default output are not ported. Rust copies the pinned Python even where it is wrong, until the fix is
 ported; such findings go to [TODO_PYTHON.md](TODO_PYTHON.md). Move the pin with `git -C python checkout <sha>` and
 commit `python`.
 
-State at `eeb7f74b`: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
+State at `9b6e4d83`: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
 assembly comparison `python/.venv/bin/python scripts/llvm2mir_compare.py WORKDIR --asm` is exact on all compared test
-inputs (654; 15 skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2036 (550 files)
-are exact except two files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`; see TODO_PYTHON.md),
-whose assembly is exact with `LLPARSE_VERIFY=0`. One deliberate difference after `isel.llvm2mir.llvm2mir`: Python's
+inputs (674; 15 skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2044 (950 files)
+are exact except `96b7b121` (see Known assembly differences) and two files where Python's MIR fails the debug
+verifier (`1c37f379`, `8c1b7556`; see TODO_PYTHON.md), whose assembly is exact with `LLPARSE_VERIFY=0`. One deliberate difference after `isel.llvm2mir.llvm2mir`: Python's
 data block drops the declarations of globals it named `__unnamed_N` (`referenced_globals` looks them up by their
 parse-time name), which leaves its MIR referring to undeclared symbols; Rust keeps them
 (`test/llvm_parse/function_headers.ll`).
@@ -38,6 +38,18 @@ compiles may still differ from Python's assembly; the sampled comparison above c
 
 The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
 Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
+
+## Known assembly differences
+
+- [ ] Strength reduction orders a sum's terms differently from Python in corpus file `96b7b121` (gcc's
+  `varasm.c`, `assemble_string`, seed 2041): Python's plan has `-1 * %a + (zext (smin ..)) + %b`, Rust's
+  `-1 * %a + %b + (zext (smin ..))`, so `%lsr.add` adds its operands the other way round. The term ranks
+  (`LoopRecurrences.rank`, shared by the loops of the function) first part when the inner loop's warm-up for
+  the exit compare describes `%9 = zext %8`: Python takes `_compute_extended`'s invariant path and ranks the
+  new `Extended(smin ..)` term there, before `ptrtoint %5` ranks `%5`; Rust ranks `%5` first and the
+  extended term after it. Python is deterministic here (not the block-set order of TODO_PYTHON.md).
+  Reproduce with `RANK` prints in `rank()` on both sides and
+  `cg_test --stop-after=x86.strength_reduction.x86_strength_reduce --function=assemble_string`.
 
 ## Differences in the MIR dumps
 
