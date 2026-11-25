@@ -34,7 +34,11 @@ from functools import partial
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
-from llvm_analysis.poison import propagates_poison_of
+from llvm_analysis.poison import (
+    POISON_FLAGS,
+    poison_sources,
+    propagates_poison_of,
+)
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -3571,6 +3575,14 @@ def _merge_congruent_phis(
             continue
         if original.type != phi.type:
             continue
+        kept = _congruent_poison(original, latch)
+        candidate = _congruent_poison(phi, latch)
+        if not _poison_within(kept, candidate):
+            if not _poison_within(candidate, kept):
+                continue
+            # The later phi is poison in fewer cases: keep it instead.
+            seen[described] = phi
+            original, phi = phi, original
         _replace_congruent_increment(phi, original, latch, analysis, dominates, dead)
         replace_all_uses_with(phi, original)
         replaced += 1
@@ -3714,6 +3726,49 @@ def _delete_dead(values: list[Value]) -> None:
         operands = [op for op in instruction.operands if isinstance(op, Instruction)]
         erase_instruction(instruction)
         worklist.extend(operands)
+
+
+type _PhiPoison = tuple[dict[Value, None], tuple[int, bool, bool, bool]]
+
+
+def _congruent_poison(phi: Phi, latch: BasicBlock) -> _PhiPoison:
+    """What may make header phi `phi` poison besides itself: the sources
+    of its start and of what its increment adds, and the poison-generating
+    flags of an increment that adds to the phi."""
+    sources: dict[Value, None] = {}
+    operands = phi.operands
+    for index in range(0, len(operands), 2):
+        if operands[index + 1] is not latch:
+            sources.update(poison_sources(operands[index]))
+    increment = operands[operands.index(latch) - 1]
+    flags = (0, False, False, False)
+    if isinstance(increment, (Add, Sub, PtrAdd)) and increment.operands[0] is phi:
+        sources.update(poison_sources(increment.operands[1]))
+        flags = (increment.flags & POISON_FLAGS, False, False, False)
+    elif isinstance(increment, GetElementPtr) and increment.operands[0] is phi:
+        for index in increment.operands[1:]:
+            sources.update(poison_sources(index))
+        flags = (0, increment.inbounds, increment.nusw, increment.nuw)
+    else:
+        sources.update(
+            (source, None) for source in poison_sources(increment) if source is not phi
+        )
+    return sources, flags
+
+
+def _poison_within(kept: _PhiPoison, replaced: _PhiPoison) -> bool:
+    """Whether a phi with poison `kept` may replace one with `replaced`:
+    it is poison in no case where the other is not. Equal descriptions do
+    not say so: `(%x - %x) - 1` and -1 are both {-1,+,1}."""
+    kept_sources, kept_flags = kept
+    replaced_sources, replaced_flags = replaced
+    if any(source not in replaced_sources for source in kept_sources):
+        return False
+    bits, *gep = kept_flags
+    other_bits, *other_gep = replaced_flags
+    return bits & ~other_bits == 0 and all(
+        not flag or other for flag, other in zip(gep, other_gep, strict=True)
+    )
 
 
 def _normalization_adds_poison(

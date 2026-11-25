@@ -468,6 +468,12 @@ arithmetic modulo the width, and a reused counter may serve uses at
 iterations where a flag made the original value poison. LLVM keeps them.
 A phi whose start or step contains a recurrence of an enclosing loop is not
 reused where the expansion reads that recurrence after its increment.
+Equal descriptions do not mean equal poison: `(%x - %x) - 1` is described
+as -1 and is poison where `%x` is. A phi is reused only where its start
+and steps have no source of poison (llvm_analysis/poison.py) that the
+description does not read, and of two congruent phis the one poison in
+fewer cases stays, or both do (test/x86/loops/lsr_congruent_poison.ll).
+LLVM 23 reuses the first phi that matches.
 
 A counter used in a block that the entry does not reach, or by a phi on an
 edge from one, has no place in the dominator tree; such operands become

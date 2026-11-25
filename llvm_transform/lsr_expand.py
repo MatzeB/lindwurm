@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from graph.dominance import DominatorTree
+from llvm_analysis.poison import poison_sources
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -48,6 +49,7 @@ from llvm_analysis.recurrence import (
     Quotient,
     Rec,
     Term,
+    poison_inputs,
     type_bits,
     wrap,
 )
@@ -760,7 +762,9 @@ class Expander:
             if described is None or node_of(described, header, self.manager) != node:
                 continue
             increment = phi.operands[phi.operands.index(latch) - 1]
-            if self._plain_increment_of(phi, increment, preheader_end):
+            if self._plain_increment_of(
+                phi, increment, preheader_end
+            ) and not _reuse_adds_poison(phi, latch, increment, described):
                 _drop_wrap_flags(phi, increment)
                 if isinstance(increment, Phi) and not any(
                     join is increment for _, join in self.reused_joins
@@ -926,6 +930,49 @@ class Expander:
             step = self.convert(step, _integer(64), before)
             return self._emit(PtrAdd(None, phi, step), before, "scevgep")
         return self._emit(Add(None, node.type, phi, step), before, "lsr.iv.next")
+
+
+def _increment_steps(phi: Phi, increment: Value, steps: list[Value]) -> None:
+    """The steps the increments from `phi` to `increment` add, which
+    `_plain_increment_of()` accepted."""
+    if isinstance(increment, Phi):
+        for incoming in increment.operands[0::2]:
+            _increment_steps(phi, incoming, steps)
+        return
+    current = increment
+    while current is not phi:
+        assert isinstance(current, (Add, Sub, PtrAdd))
+        steps.append(current.operands[1])
+        current = current.operands[0]
+
+
+def _reuse_adds_poison(
+    phi: Phi, latch: BasicBlock, increment: Value, described: Expression
+) -> bool:
+    """Whether `phi` may be poison where an expansion of `described` is
+    not, which equal descriptions do not rule out: `(%x - %x) - 1` is
+    described as -1, but is poison where `%x` is. Its start must have no
+    source of poison the description's start does not read, and its steps
+    none that the start or step do not."""
+    start_inputs = poison_inputs(described.start)
+    if described.base is not None:
+        start_inputs[described.base] = None
+    step_inputs = poison_inputs(described.step)
+    operands = phi.operands
+    for index in range(0, len(operands), 2):
+        if operands[index + 1] is latch:
+            continue
+        sources = poison_sources(operands[index], start_inputs)
+        if any(source not in start_inputs for source in sources):
+            return True
+    steps: list[Value] = []
+    _increment_steps(phi, increment, steps)
+    inputs = start_inputs | step_inputs
+    return any(
+        source not in inputs
+        for step in steps
+        for source in poison_sources(step, inputs)
+    )
 
 
 def _drop_wrap_flags(phi: Phi, increment: Value) -> None:
