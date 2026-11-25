@@ -328,6 +328,13 @@ impl Selector<'_> {
             {
                 facts.push(Extension::zero(bits));
             }
+        } else if matches!(
+            name,
+            "CRC32r64r8" | "CRC32r64m8" | "CRC32r64r64" | "CRC32r64m64"
+        ) && self.cx.operation(operation).results().last() == Some(&result)
+        {
+            // The 64-bit CRC32 writes its 32-bit CRC zero-extended.
+            facts.push(Extension::zero(32));
         } else if let Some(&(_, lanes)) = MOVMSK_LANES.iter().find(|(n, _)| *n == name) {
             facts.push(Extension::zero(lanes));
         } else if let Some(&(_, bits)) = EXTRACT_BITS.iter().find(|(n, _)| *n == name) {

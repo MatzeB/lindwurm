@@ -753,12 +753,21 @@ fn subregister_bits(index: SubRegIndex) -> Option<u32> {
     }
 }
 
+/// The 64-bit CRC32 forms.
+const CRC32_64: [Opcode; 4] = [CRC32r64r8, CRC32r64m8, CRC32r64r64, CRC32r64m64];
+
 /// How many low bits of its register operand `index` of `operation` reads; None for all of
 /// them. The base and index of a 32-bit `lea` are whole registers, but the low 32 bits of the
-/// sum are all it keeps, and they depend on the low 32 bits of each alone.
+/// sum are all it keeps, and they depend on the low 32 bits of each alone. The 64-bit `crc32`
+/// reads only the low 32 bits of the CRC it continues.
 pub fn operand_bits(cx: &Context, operation: OperationId, index: usize) -> Option<u32> {
-    if opcode_of(cx, operation) == Some(LEA64_32r) {
+    let opcode = opcode_of(cx, operation);
+    if opcode == Some(LEA64_32r) {
         return Some(32);
+    }
+    if let Some(opcode) = opcode.filter(|o| CRC32_64.contains(o)) {
+        let crc = crate::x86::callee_saves::register_operand(opcode, "src1");
+        return (index == crc).then_some(32);
     }
     match operand_constraint_of(cx, operation, index)? {
         Type::Class(constraint) if constraint.outer.is_none() => {

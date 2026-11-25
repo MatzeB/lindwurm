@@ -535,6 +535,7 @@ impl Selector<'_> {
                 self.scalar_fmuladd(call, &name)?
             }
             "pdep" | "pext" => self.select_deposit_extract(call, &name, base)?,
+            _ if crc32_forms(&name).is_some() => self.select_crc32(call, &name)?,
             _ if matches!(
                 name.as_str(),
                 "llvm.x86.bmi.bzhi.32" | "llvm.x86.bmi.bzhi.64"
@@ -697,6 +698,60 @@ impl Selector<'_> {
             value = self.combine(block, if wide { OR64rr } else { OR32rr }, low, high)?;
         }
         Ok(value)
+    }
+
+    /// `llvm.x86.sse42.crc32.N.M(crc, data)`: CRC32, the CRC-32C of `data` continuing `crc`,
+    /// with a load of the data that only the call reads as the memory operand. LLVM selects it
+    /// with the `crc32` feature only, which `-msse4.2` brings; without it there is no fallback.
+    fn select_crc32(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let (register, memory, bits) = crc32_forms(name).expect("a CRC32 intrinsic");
+        if !self
+            .policy
+            .features
+            .contains(crate::x86::features::FeatureCRC32)
+        {
+            return Err(format!("{name} requires the crc32 target feature"));
+        }
+        let block = self.parent(call);
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (crc, data) = (arguments[0], arguments[1]);
+        // LLVM's x86 intrinsics are not `speculatable`, so llvm2mir keeps the call in the state
+        // chain; CRC32 has no effects, so it moves to the load's state as the hoisted consumer,
+        // and the call passes its state on.
+        let fold = Fold {
+            hoist_consumer: Some(call),
+            ..Fold::default()
+        };
+        if let Some((load, address)) = self.match_load_address_operand(data, &fold)? {
+            let memory_bits = match matchers::generic(self.cx, load) {
+                GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
+                _ => bits,
+            };
+            if memory_bits == bits {
+                let load_state = self.state_input(load);
+                let builder = MachineBuilder::new(memory, block)
+                    .state(Input::Later(load_state))
+                    .reg("src1", self.input_of(crc));
+                let builder = self.with_address(builder, "src2", &address, false)?;
+                let built = self.build(builder)?;
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
+                return Ok(built.result("dst"));
+            }
+        }
+        // The operands are selected after the instruction that reads them is made.
+        let built = self.build(
+            MachineBuilder::new(register, block)
+                .reg("src1", Input::Empty)
+                .reg("src2", Input::Empty),
+        )?;
+        let crc = self.selected(crc)?;
+        self.cx.set_operand(built.empty[0], Some(crc));
+        let data = self.selected(data)?;
+        self.cx.set_operand(built.empty[1], Some(data));
+        Ok(built.result("dst"))
     }
 
     /// `llvm.pdep.iN(src, mask)` or `llvm.pext.iN(src, mask)`.
@@ -912,4 +967,16 @@ impl Selector<'_> {
         self.map_state(call, result);
         Ok((result, None))
     }
+}
+
+/// CRC32 by `llvm.x86.sse42.crc32.<crc bits>.<data bits>`: the register and the memory form of
+/// the data operand, and the data's bits.
+fn crc32_forms(name: &str) -> Option<(Opcode, Opcode, u32)> {
+    Some(match name {
+        "llvm.x86.sse42.crc32.32.8" => (CRC32r32r8, CRC32r32m8, 8),
+        "llvm.x86.sse42.crc32.32.16" => (CRC32r32r16, CRC32r32m16, 16),
+        "llvm.x86.sse42.crc32.32.32" => (CRC32r32r32, CRC32r32m32, 32),
+        "llvm.x86.sse42.crc32.64.64" => (CRC32r64r64, CRC32r64m64, 64),
+        _ => return None,
+    })
 }
