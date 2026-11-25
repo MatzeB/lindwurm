@@ -15,6 +15,7 @@ use crate::x86::extension::{opcode_of, property};
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::{Register, RegisterUnits};
+use crate::x86::schedule::pressure::PressureBank;
 use std::collections::{HashMap, HashSet};
 
 pub type Failure = String;
@@ -986,6 +987,113 @@ fn register_need(
     result.max(results.min(1))
 }
 
+/// The operations `operation` has to come after already.
+fn reached(
+    operation: OperationId,
+    before: &HashMap<OperationId, Vec<OperationId>>,
+) -> HashSet<OperationId> {
+    let mut seen = HashSet::new();
+    let mut stack = before[&operation].clone();
+    while let Some(current) = stack.pop() {
+        if seen.insert(current) {
+            stack.extend(before[&current].iter().copied());
+        }
+    }
+    seen
+}
+
+/// Whether `add_loop_carried_order` may put `reader` of an old value in front of `definition` of
+/// the new one.
+fn reads_first(
+    cx: &Context,
+    reader: OperationId,
+    definition: OperationId,
+    before: &HashMap<OperationId, Vec<OperationId>>,
+) -> bool {
+    !(reader == definition
+        || is_terminator(cx, reader)
+        || before[&definition].contains(&reader)
+        || depends_on(reader, definition, before))
+}
+
+/// The register values that computing `reader` and what it needs first leaves for operations of
+/// `block`, or its edges, that come later.
+fn waiting_values(
+    cx: &Context,
+    reader: OperationId,
+    block: BlockId,
+    before: &HashMap<OperationId, Vec<OperationId>>,
+    registers: &Registers,
+) -> Vec<ValueId> {
+    let mut inside = reached(reader, before);
+    inside.insert(reader);
+    let mut waiting = Vec::new();
+    for &operation in &inside {
+        if operation == reader {
+            continue;
+        }
+        for &result in cx.operation(operation).results() {
+            if holds_register(cx, result, registers)
+                && cx
+                    .value(result)
+                    .uses()
+                    .iter()
+                    .any(|&use_| match cx.operand(use_).owner {
+                        OperandOwner::Edge(_) => true,
+                        OperandOwner::Operation(user) => {
+                            cx.operation(user).block == Some(block) && !inside.contains(&user)
+                        }
+                    })
+            {
+                waiting.push(result);
+            }
+        }
+    }
+    waiting
+}
+
+/// Which readers of an old value `add_loop_carried_order` leaves where the walk puts them
+/// (`carried_readers_unreached`): those of a register value that its next value depends on
+/// already and that, put first, would compute more values for later readers than a register bank
+/// holds. `reached` caches `reached()` per definition; readers added later only make it miss a
+/// skip.
+struct ReachedReaders<'a> {
+    block: BlockId,
+    registers: &'a Registers,
+    banks: &'a [PressureBank],
+    reached: HashMap<OperationId, HashSet<OperationId>>,
+}
+
+impl ReachedReaders<'_> {
+    fn skip(
+        &mut self,
+        cx: &Context,
+        old: ValueId,
+        reader: OperationId,
+        definition: OperationId,
+        before: &HashMap<OperationId, Vec<OperationId>>,
+    ) -> bool {
+        if self.banks.is_empty() || is_state(cx, old) {
+            return false;
+        }
+        let reached = self
+            .reached
+            .entry(definition)
+            .or_insert_with(|| reached(definition, before));
+        if !reached.contains(&reader) {
+            return false;
+        }
+        let waiting = waiting_values(cx, reader, self.block, before, self.registers);
+        self.banks.iter().any(|bank| {
+            waiting
+                .iter()
+                .filter(|&&value| bank.domain(Some(&cx.value(value).ty)) != 0)
+                .count()
+                > bank.registers.len()
+        })
+    }
+}
+
 /// Whether `operation` has to come after `definition` already.
 fn depends_on(
     operation: OperationId,
@@ -1033,11 +1141,16 @@ fn readers(cx: &Context, value: ValueId, index: &HashMap<OperationId, usize>) ->
 ///
 /// Critical edge splitting leaves the operands of a split edge on the edge out of its new block,
 /// so the edges of a successor that only this block reaches count as well.
+///
+/// With `reached_readers`, some readers that the new value depends on already are left alone:
+/// they come first anyway, and put first in the list the walk would compute them, and all they
+/// read, before the operands that need the most registers.
 fn add_loop_carried_order(
     cx: &Context,
     block: BlockId,
     before: &mut HashMap<OperationId, Vec<OperationId>>,
     index: &HashMap<OperationId, usize>,
+    mut reached_readers: Option<ReachedReaders<'_>>,
 ) {
     let mut edges = cx.block(block).outgoing().to_vec();
     for &edge in cx.block(block).outgoing() {
@@ -1058,17 +1171,16 @@ fn add_loop_carried_order(
             }
             let argument = cx.block(dest).arguments()[number];
             for reader in readers(cx, argument, index) {
-                if reader == definition
-                    || is_terminator(cx, reader)
-                    || before[&definition].contains(&reader)
-                    || depends_on(reader, definition, before)
+                if reads_first(cx, reader, definition, before)
+                    && !reached_readers
+                        .as_mut()
+                        .is_some_and(|r| r.skip(cx, argument, reader, definition, before))
                 {
-                    continue;
+                    before
+                        .get_mut(&definition)
+                        .expect("an operation")
+                        .insert(0, reader);
                 }
-                before
-                    .get_mut(&definition)
-                    .expect("an operation")
-                    .insert(0, reader);
             }
         }
     }
@@ -1095,17 +1207,16 @@ fn add_loop_carried_order(
                 let argument = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
                 if arguments.contains(&argument) {
                     for reader in readers(cx, argument, index) {
-                        if reader == definition
-                            || is_terminator(cx, reader)
-                            || before[&definition].contains(&reader)
-                            || depends_on(reader, definition, before)
+                        if reads_first(cx, reader, definition, before)
+                            && !reached_readers
+                                .as_mut()
+                                .is_some_and(|r| r.skip(cx, argument, reader, definition, before))
                         {
-                            continue;
+                            before
+                                .get_mut(&definition)
+                                .expect("an operation")
+                                .insert(0, reader);
                         }
-                        before
-                            .get_mut(&definition)
-                            .expect("an operation")
-                            .insert(0, reader);
                     }
                 }
                 if !seen.contains(&argument) {
@@ -1232,7 +1343,13 @@ fn feeds_unspillable(
 }
 
 /// Order the operations of `block` the way libfirm's "normal" scheduler (beschednormal.c) does.
-fn schedule_dependencies(cx: &mut Context, block: BlockId, registers: &Registers) {
+/// Given banks, readers of carried values follow `ReachedReaders`.
+fn schedule_dependencies(
+    cx: &mut Context,
+    block: BlockId,
+    registers: &Registers,
+    reached_reader_banks: &[PressureBank],
+) {
     let operations = cx.block(block).operations().to_vec();
     if operations.is_empty() {
         return;
@@ -1301,7 +1418,13 @@ fn schedule_dependencies(cx: &mut Context, block: BlockId, registers: &Registers
         });
         before.insert(operation, sorted);
     }
-    add_loop_carried_order(cx, block, &mut before, &index);
+    let reached_readers = (!reached_reader_banks.is_empty()).then(|| ReachedReaders {
+        block,
+        registers,
+        banks: reached_reader_banks,
+        reached: HashMap::new(),
+    });
+    add_loop_carried_order(cx, block, &mut before, &index, reached_readers);
     if !registers.is_empty() {
         add_flag_chain_order(cx, block, &mut before, registers);
     }
@@ -1351,19 +1474,24 @@ fn fix_terminator(cx: &Context, operations: &mut Vec<OperationId>) {
 /// definition and the last read; elsewhere the repair restores it at the block's start.
 /// `single_registers` are registers the allocator does not assign, such as the stack pointer,
 /// whose values may pass between blocks but must not be live at the same time.
+/// `reached_reader_banks`, the pressure banks where `carried_readers_unreached` is on, leave a
+/// reader of a carried value that its next value depends on already where the walk puts it,
+/// where putting it first would leave more values waiting than a bank holds
+/// (`add_loop_carried_order`).
 pub fn schedule_function(
     cx: &mut Context,
     function: &MIFunction,
     unspillable: &Registers,
     single: &Registers,
     across_edges: bool,
+    reached_reader_banks: &[PressureBank],
 ) -> Result<(), Failure> {
     // Ties between operations go by their place in the definition order of the function, which
     // the lists are put into first: where a pass left an operation in its block says nothing,
     // and a dump does not keep it.
     crate::mir::definition_order::sort_into_definition_order(cx, function);
     for block in function.blocks(cx).to_vec() {
-        schedule_dependencies(cx, block, unspillable);
+        schedule_dependencies(cx, block, unspillable, reached_reader_banks);
         fix_unspillable_register_ranges(cx, block, unspillable);
         fix_unspillable_register_ranges(cx, block, single);
         check_unspillable_register_ranges(cx, block, single)?;

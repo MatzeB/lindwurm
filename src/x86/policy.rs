@@ -132,6 +132,10 @@ pub struct PolicyOverrides {
     /// `--reassociate` / `--no-reassociate` (default on): reassociate scheduled integer sums for
     /// the critical path.
     pub reassociate: Option<bool>,
+    /// `--carried-readers-unreached` / `--no-carried-readers-unreached` (default on): leave a
+    /// reader of a loop-carried value that its next value depends on to the register-need order
+    /// where putting it first would leave more values waiting than a register bank holds.
+    pub carried_readers_unreached: Option<bool>,
     /// `--enable-tlsdesc`: thread-local descriptors instead of `__tls_get_addr`.
     pub tls_descriptors: bool,
     /// `--object-format` other than auto.

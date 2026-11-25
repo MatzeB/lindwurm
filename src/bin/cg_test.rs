@@ -193,6 +193,10 @@ fn parse_arguments(
     if explicit_policy.reuse_flags.is_some() {
         options.selection.policy.reuse_flags = explicit_policy.reuse_flags;
     }
+    if explicit_policy.carried_readers_unreached.is_some() {
+        options.selection.policy.carried_readers_unreached =
+            explicit_policy.carried_readers_unreached;
+    }
     if explicit_policy.reassociate.is_some() {
         options.selection.policy.reassociate = explicit_policy.reassociate;
     }

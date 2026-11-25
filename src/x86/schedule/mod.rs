@@ -70,6 +70,7 @@ pub fn x86_schedule(
     function: &mut MIFunction,
     policy: &X86Policy,
     pressure: bool,
+    carried_readers_unreached: bool,
 ) -> Result<(), String> {
     // The stack and frame pointers are not allocated: their values must not overlap, as those of
     // EFLAGS.
@@ -91,7 +92,18 @@ pub fn x86_schedule(
     };
     let banks = x86_pressure_banks(context, function, policy);
 
-    schedule_function(context, function, &unspillable, &reserved, true)?;
+    schedule_function(
+        context,
+        function,
+        &unspillable,
+        &reserved,
+        true,
+        if carried_readers_unreached {
+            &banks
+        } else {
+            &[]
+        },
+    )?;
     function
         .properties
         .insert(crate::mir::FunctionProperty::Scheduled);

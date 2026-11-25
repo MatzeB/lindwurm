@@ -255,6 +255,12 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),
             "--no-carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(false),
             "--reassociate" => selection.policy.reassociate = Some(true),
+            "--carried-readers-unreached" => {
+                selection.policy.carried_readers_unreached = Some(true)
+            }
+            "--no-carried-readers-unreached" => {
+                selection.policy.carried_readers_unreached = Some(false)
+            }
             "--no-reassociate" => selection.policy.reassociate = Some(false),
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
@@ -836,6 +842,7 @@ fn run_stage(
                 &mut functions[function],
                 &policy,
                 overrides.pressure_scheduler.unwrap_or(true),
+                overrides.carried_readers_unreached.unwrap_or(true),
             )
             .map_err(DriverError)?;
         }
