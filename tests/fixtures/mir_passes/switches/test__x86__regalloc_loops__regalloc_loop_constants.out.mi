@@ -10,80 +10,80 @@ func @walk {
     %1:llvm<ptr> = g.constant [constant="ptr null"]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %1
     %2:llvm<i64> = g.iconst [8]
-    %3:llvm<i64> = g.iconst [16]
-    %4:llvm<i64> = g.iconst [24]
-    %5:llvm<i64> = g.iconst [32]
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [24]
+    %6:llvm<i64> = g.iconst [32]
     %last_tag:llvm<ptr> = g.global [@last_tag]
-    %6:llvm<i32> = g.iconst [7]
-    %7:llvm<i32> = g.iconst [6]
-    %8:llvm<i32> = g.iconst [5]
-    %9:llvm<i32> = g.iconst [4]
-    %10:llvm<i32> = g.iconst [3]
-    %11:llvm<i32> = g.iconst [2]
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i32> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [244]
+    %8:llvm<i32> = g.iconst [3]
+    %9:llvm<i32> = g.iconst [7]
+    %10:llvm<i32> = g.iconst [6]
+    %11:llvm<i32> = g.iconst [5]
+    %12:llvm<i32> = g.iconst [4]
+    %13:llvm<i32> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [2]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0
     > ^loop.preheader %0
-  ^loop.preheader(%14:state):
+  ^loop.preheader(%17:state):
     g.br
-    > ^loop %14, %first
-  ^loop(%15:state, %node:llvm<ptr>):
+    > ^loop %17, %first
+  ^loop(%18:state, %node:llvm<ptr>):
     %state_addr:llvm<ptr> = g.ptr_add %node, %2
-    %state:llvm<i32>, %16:state = g.load %state_addr, %15
-    %17:llvm<i32> = g.iconst [7]
-    %18:llvm<i1> = g.icmp [pred=$g.ule] %state, %17
-    g.br [probabilities=(0x7f7c66d0, 0x00839930)] %18
-    > ^switch10 %16
-    > ^switch11 %16
-  ^payload(%19:state):
-    %payload_addr:llvm<ptr> = g.ptr_add %node, %3
-    %p:llvm<ptr>, %20:state = g.load %payload_addr, %19
+    %state:llvm<i32>, %19:state = g.load %state_addr, %18
+    %20:llvm<i1> = g.icmp [pred=$g.ule] %state, %3
+    g.br [probabilities=(0x7f7c66d0, 0x00839930)] %20
+    > ^switch10 %19
+    > ^switch11 %19
+  ^payload(%21:state):
+    %payload_addr:llvm<ptr> = g.ptr_add %node, %4
+    %p:llvm<ptr>, %22:state = g.load %payload_addr, %21
     g.br
-    > ^invoke %20, %p
-  ^invoke(%21:state, %arg:llvm<ptr>):
-    %fn_addr:llvm<ptr> = g.ptr_add %node, %4
-    %fn:llvm<ptr>, %22:state = g.load %fn_addr, %21
-    %tag_addr:llvm<ptr> = g.ptr_add %node, %5
-    %tag:llvm<i64>, %23:state = g.load %tag_addr, %21
-    %24:state = g.state_join %22:state, %23:state
-    %returned:llvm<ptr>, %25:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %24
-    %26:state = g.store %tag, %last_tag, %25
+    > ^invoke %22, %p
+  ^invoke(%23:state, %arg:llvm<ptr>):
+    %fn_addr:llvm<ptr> = g.ptr_add %node, %5
+    %fn:llvm<ptr>, %24:state = g.load %fn_addr, %23
+    %tag_addr:llvm<ptr> = g.ptr_add %node, %6
+    %tag:llvm<i64>, %25:state = g.load %tag_addr, %23
+    %26:state = g.state_join %24:state, %25:state
+    %returned:llvm<ptr>, %27:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %26
+    %28:state = g.store %tag, %last_tag, %27
     g.br
-    > ^join %26, %returned
-  ^skip(%27:state):
-    %link:llvm<ptr>, %28:state = g.load %node, %27
+    > ^join %28, %returned
+  ^skip(%29:state):
+    %link:llvm<ptr>, %30:state = g.load %node, %29
     g.br
-    > ^join %28, %link
-  ^join(%29:state, %next:llvm<ptr>):
+    > ^join %30, %link
+  ^join(%31:state, %next:llvm<ptr>):
     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %1
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-    > ^loop.loopexit %29
-    > ^loop %29, %next
-  ^loop.loopexit(%30:state):
+    > ^loop.loopexit %31
+    > ^loop %31, %next
+  ^loop.loopexit(%32:state):
     g.br
-    > ^exit %30
-  ^exit(%31:state):
+    > ^exit %32
+  ^exit(%33:state):
     g.return
-    > ^abi_exit %31
-  ^switch10(%32:state):
-    %33:llvm<i32> = g.iconst [244]
-    %34:llvm<i1> = g.bit_test %33, %state
-    g.br [probabilities=(0x50000000, 0x30000000)] %34
-    > ^switch12 %32
-    > ^switch13 %32
-  ^switch11(%35:state):
+    > ^abi_exit %33
+  ^switch10(%34:state):
+    %35:llvm<i1> = g.bit_test %7, %state
+    g.br [probabilities=(0x50000000, 0x30000000)] %35
+    > ^switch12 %34
+    > ^switch13 %34
+  ^switch11(%36:state):
     g.br
-    > ^loop.loopexit %35
-  ^switch12(%36:state):
+    > ^loop.loopexit %36
+  ^switch12(%37:state):
     g.br
-    > ^skip %36
-  ^switch13(%37:state):
-    %38:llvm<i32> = g.iconst [3]
-    %39:llvm<i1> = g.bit_test %38, %state
+    > ^skip %37
+  ^switch13(%38:state):
+    %39:llvm<i1> = g.bit_test %8, %state
     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %39
-    > ^switch14 %37
-    > ^switch15 %37
+    > ^switch14 %38
+    > ^switch15 %38
   ^switch14(%40:state):
     g.br
     > ^invoke %40, %1

@@ -436,13 +436,26 @@ pub fn specialize_call(
     Ok(())
 }
 
-/// The MIR value of an argument, defining a constant if needed (before the block's terminator).
+/// Where a constant for an operation of `block` goes: the entry block of its function. Placement
+/// moves it to its uses (Python `_constant_block`).
+fn constant_block(context: &Context, block: BlockId) -> BlockId {
+    let region = context.block(block).parent;
+    *context
+        .region(region)
+        .blocks()
+        .first()
+        .expect("a function with an entry block")
+}
+
+/// The MIR value of an argument, defining a constant if needed: in the entry block of the
+/// function, before its terminator, where it dominates every use.
 pub fn as_value(context: &mut Context, block: BlockId, arg: &Arg) -> ValueId {
     let constant = match arg {
         Arg::Value(value) => return *value,
         Arg::Op(op) => return matchers::result_value(context, *op),
         Arg::Const(constant) => constant,
     };
+    let block = constant_block(context, block);
     let opaque = |ty: &LlvmType, text: String| {
         GenericProps::LlvmSource(LlvmSource {
             payload: DataValue::Null,

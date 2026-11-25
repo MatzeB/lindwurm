@@ -73,7 +73,7 @@ def generate(python_root: Path) -> dict:
     from llvm_ir import instructions as llvm_instructions
     from mir.mioperation import MIOperationProperties
 
-    from mir import arbitrary, infinite_loops, mistack, state_join
+    from mir import arbitrary, infinite_loops, mistack, mistate
 
     names = [
         (key, value)
@@ -85,7 +85,7 @@ def generate(python_root: Path) -> dict:
     helpers = [
         ("ARBITRARY", arbitrary.ARBITRARY),
         ("ARBITRARY_STATE", arbitrary.ARBITRARY_STATE),
-        ("STATE_JOIN", state_join.STATE_JOIN),
+        ("STATE_JOIN", mistate.STATE_JOIN),
         ("LOOP_INFINITE", infinite_loops.LOOP_INFINITE),
         ("FRAME_SETUP", mistack.FRAME_SETUP),
     ]
@@ -180,7 +180,7 @@ def generate(python_root: Path) -> dict:
         python_root / "isel/generic_ops.py",
         python_root / "isel/generic_symbols.py",
         python_root / "mir/arbitrary.py",
-        python_root / "mir/state_join.py",
+        python_root / "mir/mistate.py",
         python_root / "mir/infinite_loops.py",
         python_root / "mir/mistack.py",
     ]

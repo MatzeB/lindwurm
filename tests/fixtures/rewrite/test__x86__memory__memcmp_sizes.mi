@@ -3259,33 +3259,33 @@ func @memcmp_sse2_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [2]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [2]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i16>, %30:llvm<i16>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i16>, %32:llvm<i16>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -3324,33 +3324,33 @@ func @memcmp_sse2_5 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [5]
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<i64> = g.iconst [4]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [5]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [4]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [4]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i32>, %30:llvm<i32>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i32>, %32:llvm<i32>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -3366,39 +3366,39 @@ func @memcmp_sse2_6 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [6]
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<i64> = g.iconst [4]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [6]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [4]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i16>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [4]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i16>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i16>, %26:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %18, %6
-    %27:llvm<i32> = g.zext %25
-    %28:llvm<i16>, %29:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %22, %6
-    %30:llvm<i32> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i16]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i32>, %37:llvm<i32>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i16>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i16>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i16>, %31:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %24, %6
+    %32:llvm<i32> = g.zext %30
+    %33:llvm<i16>, %34:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %27, %6
+    %35:llvm<i32> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i32>, %39:llvm<i32>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -3414,37 +3414,37 @@ func @memcmp_sse2_7 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [7]
+    %12:llvm<i64> = g.iconst [3]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [7]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [3]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [3]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i32>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32>, %26:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %6
-    %27:llvm<i32>, %28:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i32>, %35:llvm<i32>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i32>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i32>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i32>, %31:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %24, %6
+    %32:llvm<i32>, %33:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i32>, %37:llvm<i32>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3483,33 +3483,33 @@ func @memcmp_sse2_9 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [9]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [9]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i64>, %30:llvm<i64>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i64>, %32:llvm<i64>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -3525,39 +3525,39 @@ func @memcmp_sse2_10 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [10]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [10]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i16>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i16>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i16>, %26:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %18, %6
-    %27:llvm<i64> = g.zext %25
-    %28:llvm<i16>, %29:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %22, %6
-    %30:llvm<i64> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i16]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i16>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i16>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i16>, %31:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %24, %6
+    %32:llvm<i64> = g.zext %30
+    %33:llvm<i16>, %34:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %27, %6
+    %35:llvm<i64> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i64>, %39:llvm<i64>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -3573,37 +3573,37 @@ func @memcmp_sse2_11 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [11]
+    %12:llvm<i64> = g.iconst [3]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [11]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [3]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [3]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3619,39 +3619,39 @@ func @memcmp_sse2_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i32>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32>, %26:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %6
-    %27:llvm<i64> = g.zext %25
-    %28:llvm<i32>, %29:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %22, %6
-    %30:llvm<i64> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i32>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i32>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i32>, %31:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %24, %6
+    %32:llvm<i64> = g.zext %30
+    %33:llvm<i32>, %34:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %27, %6
+    %35:llvm<i64> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i64>, %39:llvm<i64>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -3667,37 +3667,37 @@ func @memcmp_sse2_13 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [13]
+    %12:llvm<i64> = g.iconst [5]
+    %13:llvm<i64> = g.iconst [5]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [13]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [5]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [5]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3713,37 +3713,37 @@ func @memcmp_sse2_14 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [14]
+    %12:llvm<i64> = g.iconst [6]
+    %13:llvm<i64> = g.iconst [6]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [14]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [6]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [6]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3759,37 +3759,37 @@ func @memcmp_sse2_15 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [15]
+    %12:llvm<i64> = g.iconst [7]
+    %13:llvm<i64> = g.iconst [7]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [15]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [7]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [7]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3805,37 +3805,37 @@ func @memcmp_sse2_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -3896,33 +3896,33 @@ func @memcmp_v3_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [2]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [2]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i16>, %30:llvm<i16>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i16>, %32:llvm<i16>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -3957,33 +3957,33 @@ func @memcmp_v3_5 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [5]
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<i64> = g.iconst [4]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [5]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [4]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [4]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i32>, %30:llvm<i32>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i32>, %32:llvm<i32>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -3999,39 +3999,39 @@ func @memcmp_v3_6 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [6]
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<i64> = g.iconst [4]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [6]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [4]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i16>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [4]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i16>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i16>, %26:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %18, %6
-    %27:llvm<i32> = g.zext %25
-    %28:llvm<i16>, %29:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %22, %6
-    %30:llvm<i32> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i16]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i32>, %37:llvm<i32>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i16>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i16>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i16>, %31:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %24, %6
+    %32:llvm<i32> = g.zext %30
+    %33:llvm<i16>, %34:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %27, %6
+    %35:llvm<i32> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i32>, %39:llvm<i32>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -4047,37 +4047,37 @@ func @memcmp_v3_7 {
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %1, %6
     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [7]
+    %12:llvm<i64> = g.iconst [3]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [7]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [3]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [3]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i32>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32>, %26:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %6
-    %27:llvm<i32>, %28:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i32>, %35:llvm<i32>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i32>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i32>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i32>, %31:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %24, %6
+    %32:llvm<i32>, %33:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i32>, %37:llvm<i32>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4112,33 +4112,33 @@ func @memcmp_v3_9 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [9]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i64> = g.iconst [9]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i8>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32> = g.zext %18
-    %26:llvm<i32> = g.zext %22
-    %27:llvm<i32> = g.sub %25, %26
+  ^loadbb(%19:state):
+    %20:llvm<ptr> = g.ptr_add %a, %12
+    %21:llvm<i8>, %22:state = g.load [align=1] %20, %19
+    %23:llvm<ptr> = g.ptr_add %b, %13
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %19
+    %26:state = g.state_join %22:state, %25:state
+    %27:llvm<i32> = g.zext %21
+    %28:llvm<i32> = g.zext %24
+    %29:llvm<i32> = g.sub %27, %28
     g.br
-    > ^endblock %24, %27
-  ^res_block(%28:state, %29:llvm<i64>, %30:llvm<i64>):
-    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:llvm<i32> = g.iconst [-1]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.select %31, %32, %33
+    > ^endblock %26, %29
+  ^res_block(%30:state, %31:llvm<i64>, %32:llvm<i64>):
+    %33:llvm<i1> = g.icmp [pred=$g.ult] %31, %32
+    %34:llvm<i32> = g.select %33, %14, %15
     g.br
-    > ^endblock %28, %34
+    > ^endblock %30, %34
   ^endblock(%35:state, %36:llvm<i32>):
     g.return
     > ^exit %35, %36
@@ -4154,39 +4154,39 @@ func @memcmp_v3_10 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [10]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [10]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i16>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i16>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i16>, %26:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %18, %6
-    %27:llvm<i64> = g.zext %25
-    %28:llvm<i16>, %29:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %22, %6
-    %30:llvm<i64> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i16]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i16>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i16>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i16>, %31:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %24, %6
+    %32:llvm<i64> = g.zext %30
+    %33:llvm<i16>, %34:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %27, %6
+    %35:llvm<i64> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i64>, %39:llvm<i64>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -4202,37 +4202,37 @@ func @memcmp_v3_11 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [11]
+    %12:llvm<i64> = g.iconst [3]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [11]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [3]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [3]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4248,39 +4248,39 @@ func @memcmp_v3_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i32>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i32>, %26:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %6
-    %27:llvm<i64> = g.zext %25
-    %28:llvm<i32>, %29:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %22, %6
-    %30:llvm<i64> = g.zext %28
-    %31:llvm<i1> = g.icmp [pred=$g.eq] %27, %30
-    %32:llvm<i32> = g.iconst [0]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %31
-    > ^endblock %24, %32
-    > ^res_block %24, %27, %30
-  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
-    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
-    %39:llvm<i32> = g.iconst [-1]
-    %40:llvm<i32> = g.iconst [1]
-    %41:llvm<i32> = g.select %38, %39, %40
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i32>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i32>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i32>, %31:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %24, %6
+    %32:llvm<i64> = g.zext %30
+    %33:llvm<i32>, %34:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %27, %6
+    %35:llvm<i64> = g.zext %33
+    %36:llvm<i1> = g.icmp [pred=$g.eq] %32, %35
+    g.br %36
+    > ^endblock %29, %14
+    > ^res_block %29, %32, %35
+  ^res_block(%37:state, %38:llvm<i64>, %39:llvm<i64>):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %38, %39
+    %41:llvm<i32> = g.select %40, %15, %16
     g.br
-    > ^endblock %35, %41
+    > ^endblock %37, %41
   ^endblock(%42:state, %43:llvm<i32>):
     g.return
     > ^exit %42, %43
@@ -4296,37 +4296,37 @@ func @memcmp_v3_13 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [13]
+    %12:llvm<i64> = g.iconst [5]
+    %13:llvm<i64> = g.iconst [5]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [13]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [5]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [5]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4342,37 +4342,37 @@ func @memcmp_v3_14 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [14]
+    %12:llvm<i64> = g.iconst [6]
+    %13:llvm<i64> = g.iconst [6]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [14]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [6]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [6]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4388,37 +4388,37 @@ func @memcmp_v3_15 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [15]
+    %12:llvm<i64> = g.iconst [7]
+    %13:llvm<i64> = g.iconst [7]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [15]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [7]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [7]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4434,37 +4434,37 @@ func @memcmp_v3_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%15:state):
-    %16:llvm<i64> = g.iconst [8]
-    %17:llvm<ptr> = g.ptr_add %a, %16
-    %18:llvm<i64>, %19:state = g.load [align=1] %17, %15
-    %20:llvm<i64> = g.iconst [8]
-    %21:llvm<ptr> = g.ptr_add %b, %20
-    %22:llvm<i64>, %23:state = g.load [align=1] %21, %15
-    %24:state = g.state_join %19:state, %23:state
-    %25:llvm<i64>, %26:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %18, %6
-    %27:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %6
-    %29:llvm<i1> = g.icmp [pred=$g.eq] %25, %27
-    %30:llvm<i32> = g.iconst [0]
-    %31:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %29
-    > ^endblock %24, %30
-    > ^res_block %24, %25, %27
-  ^res_block(%33:state, %34:llvm<i64>, %35:llvm<i64>):
-    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:llvm<i32> = g.iconst [-1]
-    %38:llvm<i32> = g.iconst [1]
-    %39:llvm<i32> = g.select %36, %37, %38
+  ^loadbb(%22:state):
+    %23:llvm<ptr> = g.ptr_add %a, %12
+    %24:llvm<i64>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<ptr> = g.ptr_add %b, %13
+    %27:llvm<i64>, %28:state = g.load [align=1] %26, %22
+    %29:state = g.state_join %25:state, %28:state
+    %30:llvm<i64>, %31:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %24, %6
+    %32:llvm<i64>, %33:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %27, %6
+    %34:llvm<i1> = g.icmp [pred=$g.eq] %30, %32
+    g.br %34
+    > ^endblock %29, %14
+    > ^res_block %29, %30, %32
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.select %38, %15, %16
     g.br
-    > ^endblock %33, %39
+    > ^endblock %35, %39
   ^endblock(%40:state, %41:llvm<i32>):
     g.return
     > ^exit %40, %41
@@ -4531,36 +4531,36 @@ func @memcmp_lt_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [0]
+    %17:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i8>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [2]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i8>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32> = g.zext %19
-    %27:llvm<i32> = g.zext %23
-    %28:llvm<i32> = g.sub %26, %27
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %12
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<ptr> = g.ptr_add %b, %13
+    %25:llvm<i8>, %26:state = g.load [align=1] %24, %20
+    %27:state = g.state_join %23:state, %26:state
+    %28:llvm<i32> = g.zext %22
+    %29:llvm<i32> = g.zext %25
+    %30:llvm<i32> = g.sub %28, %29
     g.br
-    > ^endblock %25, %28
-  ^res_block(%29:state, %30:llvm<i16>, %31:llvm<i16>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+    > ^endblock %27, %30
+  ^res_block(%31:state, %32:llvm<i16>, %33:llvm<i16>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %14, %15
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %37, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %37, %16
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %36, %z
@@ -4616,42 +4616,42 @@ func @memcmp_lt_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [0]
+    %18:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i32>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i32>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32>, %27:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %19, %6
-    %28:llvm<i64> = g.zext %26
-    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %23, %6
-    %31:llvm<i64> = g.zext %29
-    %32:llvm<i1> = g.icmp [pred=$g.eq] %28, %31
-    %33:llvm<i32> = g.iconst [0]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %35:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %32
-    > ^endblock %25, %33
-    > ^res_block %25, %28, %31
-  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
-    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
-    %40:llvm<i32> = g.iconst [-1]
-    %41:llvm<i32> = g.iconst [1]
-    %42:llvm<i32> = g.select %39, %40, %41
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i32>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i32>, %32:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %6
+    %33:llvm<i64> = g.zext %31
+    %34:llvm<i32>, %35:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %28, %6
+    %36:llvm<i64> = g.zext %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %33, %36
+    g.br %37
+    > ^endblock %30, %14
+    > ^res_block %30, %33, %36
+  ^res_block(%38:state, %39:llvm<i64>, %40:llvm<i64>):
+    %41:llvm<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:llvm<i32> = g.select %41, %15, %16
     g.br
-    > ^endblock %36, %42
+    > ^endblock %38, %42
   ^endblock(%43:state, %44:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %44, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %44, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %43, %z
@@ -4667,40 +4667,40 @@ func @memcmp_lt_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [0]
+    %18:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i64>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i64>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %19, %6
-    %28:llvm<i64>, %29:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %23, %6
-    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %28
-    %31:llvm<i32> = g.iconst [0]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %30
-    > ^endblock %25, %31
-    > ^res_block %25, %26, %28
-  ^res_block(%34:state, %35:llvm<i64>, %36:llvm<i64>):
-    %37:llvm<i1> = g.icmp [pred=$g.ult] %35, %36
-    %38:llvm<i32> = g.iconst [-1]
-    %39:llvm<i32> = g.iconst [1]
-    %40:llvm<i32> = g.select %37, %38, %39
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i64>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i64>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i64>, %32:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %25, %6
+    %33:llvm<i64>, %34:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %28, %6
+    %35:llvm<i1> = g.icmp [pred=$g.eq] %31, %33
+    g.br %35
+    > ^endblock %30, %14
+    > ^res_block %30, %31, %33
+  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
+    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
+    %40:llvm<i32> = g.select %39, %15, %16
     g.br
-    > ^endblock %34, %40
+    > ^endblock %36, %40
   ^endblock(%41:state, %42:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %42, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %42, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %41, %z
@@ -4757,36 +4757,36 @@ func @memcmp_gt_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [0]
+    %17:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i8>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [2]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i8>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32> = g.zext %19
-    %27:llvm<i32> = g.zext %23
-    %28:llvm<i32> = g.sub %26, %27
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %12
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<ptr> = g.ptr_add %b, %13
+    %25:llvm<i8>, %26:state = g.load [align=1] %24, %20
+    %27:state = g.state_join %23:state, %26:state
+    %28:llvm<i32> = g.zext %22
+    %29:llvm<i32> = g.zext %25
+    %30:llvm<i32> = g.sub %28, %29
     g.br
-    > ^endblock %25, %28
-  ^res_block(%29:state, %30:llvm<i16>, %31:llvm<i16>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+    > ^endblock %27, %30
+  ^res_block(%31:state, %32:llvm<i16>, %33:llvm<i16>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %14, %15
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %37, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %37, %16
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %36, %z
@@ -4842,42 +4842,42 @@ func @memcmp_gt_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [0]
+    %18:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i32>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i32>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32>, %27:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %19, %6
-    %28:llvm<i64> = g.zext %26
-    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %23, %6
-    %31:llvm<i64> = g.zext %29
-    %32:llvm<i1> = g.icmp [pred=$g.eq] %28, %31
-    %33:llvm<i32> = g.iconst [0]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %35:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %32
-    > ^endblock %25, %33
-    > ^res_block %25, %28, %31
-  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
-    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
-    %40:llvm<i32> = g.iconst [-1]
-    %41:llvm<i32> = g.iconst [1]
-    %42:llvm<i32> = g.select %39, %40, %41
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i32>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i32>, %32:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %6
+    %33:llvm<i64> = g.zext %31
+    %34:llvm<i32>, %35:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %28, %6
+    %36:llvm<i64> = g.zext %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %33, %36
+    g.br %37
+    > ^endblock %30, %14
+    > ^res_block %30, %33, %36
+  ^res_block(%38:state, %39:llvm<i64>, %40:llvm<i64>):
+    %41:llvm<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:llvm<i32> = g.select %41, %15, %16
     g.br
-    > ^endblock %36, %42
+    > ^endblock %38, %42
   ^endblock(%43:state, %44:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %44, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %44, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %43, %z
@@ -4893,40 +4893,40 @@ func @memcmp_gt_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [0]
-    %13:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [0]
+    %18:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i64>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i64>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %19, %6
-    %28:llvm<i64>, %29:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %23, %6
-    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %28
-    %31:llvm<i32> = g.iconst [0]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %30
-    > ^endblock %25, %31
-    > ^res_block %25, %26, %28
-  ^res_block(%34:state, %35:llvm<i64>, %36:llvm<i64>):
-    %37:llvm<i1> = g.icmp [pred=$g.ult] %35, %36
-    %38:llvm<i32> = g.iconst [-1]
-    %39:llvm<i32> = g.iconst [1]
-    %40:llvm<i32> = g.select %37, %38, %39
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i64>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i64>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i64>, %32:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %25, %6
+    %33:llvm<i64>, %34:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %28, %6
+    %35:llvm<i1> = g.icmp [pred=$g.eq] %31, %33
+    g.br %35
+    > ^endblock %30, %14
+    > ^res_block %30, %31, %33
+  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
+    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
+    %40:llvm<i32> = g.select %39, %15, %16
     g.br
-    > ^endblock %34, %40
+    > ^endblock %36, %40
   ^endblock(%41:state, %42:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %42, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %42, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %41, %z
@@ -4983,36 +4983,36 @@ func @memcmp_le_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i8>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [2]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i8>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32> = g.zext %19
-    %27:llvm<i32> = g.zext %23
-    %28:llvm<i32> = g.sub %26, %27
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %12
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<ptr> = g.ptr_add %b, %13
+    %25:llvm<i8>, %26:state = g.load [align=1] %24, %20
+    %27:state = g.state_join %23:state, %26:state
+    %28:llvm<i32> = g.zext %22
+    %29:llvm<i32> = g.zext %25
+    %30:llvm<i32> = g.sub %28, %29
     g.br
-    > ^endblock %25, %28
-  ^res_block(%29:state, %30:llvm<i16>, %31:llvm<i16>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+    > ^endblock %27, %30
+  ^res_block(%31:state, %32:llvm<i16>, %33:llvm<i16>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %14, %15
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %37, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %37, %16
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %36, %z
@@ -5068,42 +5068,42 @@ func @memcmp_le_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [1]
+    %18:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i32>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i32>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32>, %27:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %19, %6
-    %28:llvm<i64> = g.zext %26
-    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %23, %6
-    %31:llvm<i64> = g.zext %29
-    %32:llvm<i1> = g.icmp [pred=$g.eq] %28, %31
-    %33:llvm<i32> = g.iconst [0]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %35:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %32
-    > ^endblock %25, %33
-    > ^res_block %25, %28, %31
-  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
-    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
-    %40:llvm<i32> = g.iconst [-1]
-    %41:llvm<i32> = g.iconst [1]
-    %42:llvm<i32> = g.select %39, %40, %41
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i32>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i32>, %32:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %6
+    %33:llvm<i64> = g.zext %31
+    %34:llvm<i32>, %35:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %28, %6
+    %36:llvm<i64> = g.zext %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %33, %36
+    g.br %37
+    > ^endblock %30, %14
+    > ^res_block %30, %33, %36
+  ^res_block(%38:state, %39:llvm<i64>, %40:llvm<i64>):
+    %41:llvm<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:llvm<i32> = g.select %41, %15, %16
     g.br
-    > ^endblock %36, %42
+    > ^endblock %38, %42
   ^endblock(%43:state, %44:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %44, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %44, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %43, %z
@@ -5119,40 +5119,40 @@ func @memcmp_le_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [1]
+    %18:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i64>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i64>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %19, %6
-    %28:llvm<i64>, %29:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %23, %6
-    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %28
-    %31:llvm<i32> = g.iconst [0]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %30
-    > ^endblock %25, %31
-    > ^res_block %25, %26, %28
-  ^res_block(%34:state, %35:llvm<i64>, %36:llvm<i64>):
-    %37:llvm<i1> = g.icmp [pred=$g.ult] %35, %36
-    %38:llvm<i32> = g.iconst [-1]
-    %39:llvm<i32> = g.iconst [1]
-    %40:llvm<i32> = g.select %37, %38, %39
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i64>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i64>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i64>, %32:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %25, %6
+    %33:llvm<i64>, %34:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %28, %6
+    %35:llvm<i1> = g.icmp [pred=$g.eq] %31, %33
+    g.br %35
+    > ^endblock %30, %14
+    > ^res_block %30, %31, %33
+  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
+    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
+    %40:llvm<i32> = g.select %39, %15, %16
     g.br
-    > ^endblock %34, %40
+    > ^endblock %36, %40
   ^endblock(%41:state, %42:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.slt] %42, %12
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %42, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %41, %z
@@ -5209,36 +5209,36 @@ func @memcmp_ge_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [-1]
-    %13:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [-1]
+    %17:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i8>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [2]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i8>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32> = g.zext %19
-    %27:llvm<i32> = g.zext %23
-    %28:llvm<i32> = g.sub %26, %27
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %12
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<ptr> = g.ptr_add %b, %13
+    %25:llvm<i8>, %26:state = g.load [align=1] %24, %20
+    %27:state = g.state_join %23:state, %26:state
+    %28:llvm<i32> = g.zext %22
+    %29:llvm<i32> = g.zext %25
+    %30:llvm<i32> = g.sub %28, %29
     g.br
-    > ^endblock %25, %28
-  ^res_block(%29:state, %30:llvm<i16>, %31:llvm<i16>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+    > ^endblock %27, %30
+  ^res_block(%31:state, %32:llvm<i16>, %33:llvm<i16>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %14, %15
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %37, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %37, %16
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %36, %z
@@ -5294,42 +5294,42 @@ func @memcmp_ge_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [-1]
-    %13:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [-1]
+    %18:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i32>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i32>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32>, %27:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %19, %6
-    %28:llvm<i64> = g.zext %26
-    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %23, %6
-    %31:llvm<i64> = g.zext %29
-    %32:llvm<i1> = g.icmp [pred=$g.eq] %28, %31
-    %33:llvm<i32> = g.iconst [0]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %35:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %32
-    > ^endblock %25, %33
-    > ^res_block %25, %28, %31
-  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
-    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
-    %40:llvm<i32> = g.iconst [-1]
-    %41:llvm<i32> = g.iconst [1]
-    %42:llvm<i32> = g.select %39, %40, %41
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i32>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i32>, %32:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %6
+    %33:llvm<i64> = g.zext %31
+    %34:llvm<i32>, %35:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %28, %6
+    %36:llvm<i64> = g.zext %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %33, %36
+    g.br %37
+    > ^endblock %30, %14
+    > ^res_block %30, %33, %36
+  ^res_block(%38:state, %39:llvm<i64>, %40:llvm<i64>):
+    %41:llvm<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:llvm<i32> = g.select %41, %15, %16
     g.br
-    > ^endblock %36, %42
+    > ^endblock %38, %42
   ^endblock(%43:state, %44:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %44, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %44, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %43, %z
@@ -5345,40 +5345,40 @@ func @memcmp_ge_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [-1]
-    %13:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [-1]
+    %18:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i64>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i64>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %19, %6
-    %28:llvm<i64>, %29:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %23, %6
-    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %28
-    %31:llvm<i32> = g.iconst [0]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %30
-    > ^endblock %25, %31
-    > ^res_block %25, %26, %28
-  ^res_block(%34:state, %35:llvm<i64>, %36:llvm<i64>):
-    %37:llvm<i1> = g.icmp [pred=$g.ult] %35, %36
-    %38:llvm<i32> = g.iconst [-1]
-    %39:llvm<i32> = g.iconst [1]
-    %40:llvm<i32> = g.select %37, %38, %39
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i64>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i64>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i64>, %32:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %25, %6
+    %33:llvm<i64>, %34:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %28, %6
+    %35:llvm<i1> = g.icmp [pred=$g.eq] %31, %33
+    g.br %35
+    > ^endblock %30, %14
+    > ^res_block %30, %31, %33
+  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
+    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
+    %40:llvm<i32> = g.select %39, %15, %16
     g.br
-    > ^endblock %34, %40
+    > ^endblock %36, %40
   ^endblock(%41:state, %42:llvm<i32>):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %42, %12
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %42, %17
     %z:llvm<i32> = g.zext %c
     g.return
     > ^exit %41, %z
@@ -5433,36 +5433,36 @@ func @memcmp_sign_3 {
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %1, %6
     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [31]
-    %13:llvm<i64> = g.iconst [3]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [2]
+    %14:llvm<i32> = g.iconst [-1]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [31]
+    %17:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [2]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i8>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [2]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i8>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32> = g.zext %19
-    %27:llvm<i32> = g.zext %23
-    %28:llvm<i32> = g.sub %26, %27
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %12
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<ptr> = g.ptr_add %b, %13
+    %25:llvm<i8>, %26:state = g.load [align=1] %24, %20
+    %27:state = g.state_join %23:state, %26:state
+    %28:llvm<i32> = g.zext %22
+    %29:llvm<i32> = g.zext %25
+    %30:llvm<i32> = g.sub %28, %29
     g.br
-    > ^endblock %25, %28
-  ^res_block(%29:state, %30:llvm<i16>, %31:llvm<i16>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+    > ^endblock %27, %30
+  ^res_block(%31:state, %32:llvm<i16>, %33:llvm<i16>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %14, %15
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
-    %s:llvm<i32> = g.lshr %37, %12
+    %s:llvm<i32> = g.lshr %37, %16
     g.return
     > ^exit %36, %s
   ^exit(%38:state, %39:llvm<i32>):
@@ -5517,42 +5517,42 @@ func @memcmp_sign_12 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [31]
-    %13:llvm<i64> = g.iconst [12]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [31]
+    %18:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i32>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i32>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i32>, %27:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %19, %6
-    %28:llvm<i64> = g.zext %26
-    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %23, %6
-    %31:llvm<i64> = g.zext %29
-    %32:llvm<i1> = g.icmp [pred=$g.eq] %28, %31
-    %33:llvm<i32> = g.iconst [0]
-    %34:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %35:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %32
-    > ^endblock %25, %33
-    > ^res_block %25, %28, %31
-  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
-    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
-    %40:llvm<i32> = g.iconst [-1]
-    %41:llvm<i32> = g.iconst [1]
-    %42:llvm<i32> = g.select %39, %40, %41
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i32>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i32>, %32:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %6
+    %33:llvm<i64> = g.zext %31
+    %34:llvm<i32>, %35:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %28, %6
+    %36:llvm<i64> = g.zext %34
+    %37:llvm<i1> = g.icmp [pred=$g.eq] %33, %36
+    g.br %37
+    > ^endblock %30, %14
+    > ^res_block %30, %33, %36
+  ^res_block(%38:state, %39:llvm<i64>, %40:llvm<i64>):
+    %41:llvm<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:llvm<i32> = g.select %41, %15, %16
     g.br
-    > ^endblock %36, %42
+    > ^endblock %38, %42
   ^endblock(%43:state, %44:llvm<i32>):
-    %s:llvm<i32> = g.lshr %44, %12
+    %s:llvm<i32> = g.lshr %44, %17
     g.return
     > ^exit %43, %s
   ^exit(%45:state, %46:llvm<i32>):
@@ -5567,40 +5567,40 @@ func @memcmp_sign_16 {
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %1, %6
     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %6
     %11:llvm<i1> = g.icmp [pred=$g.eq] %7, %9
-    %12:llvm<i32> = g.iconst [31]
-    %13:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [-1]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [31]
+    %18:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %20:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %21:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %22:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %11
     > ^loadbb %5
     > ^res_block %5, %7, %9
-  ^loadbb(%16:state):
-    %17:llvm<i64> = g.iconst [8]
-    %18:llvm<ptr> = g.ptr_add %a, %17
-    %19:llvm<i64>, %20:state = g.load [align=1] %18, %16
-    %21:llvm<i64> = g.iconst [8]
-    %22:llvm<ptr> = g.ptr_add %b, %21
-    %23:llvm<i64>, %24:state = g.load [align=1] %22, %16
-    %25:state = g.state_join %20:state, %24:state
-    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %19, %6
-    %28:llvm<i64>, %29:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %23, %6
-    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %28
-    %31:llvm<i32> = g.iconst [0]
-    %32:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %33:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %30
-    > ^endblock %25, %31
-    > ^res_block %25, %26, %28
-  ^res_block(%34:state, %35:llvm<i64>, %36:llvm<i64>):
-    %37:llvm<i1> = g.icmp [pred=$g.ult] %35, %36
-    %38:llvm<i32> = g.iconst [-1]
-    %39:llvm<i32> = g.iconst [1]
-    %40:llvm<i32> = g.select %37, %38, %39
+  ^loadbb(%23:state):
+    %24:llvm<ptr> = g.ptr_add %a, %12
+    %25:llvm<i64>, %26:state = g.load [align=1] %24, %23
+    %27:llvm<ptr> = g.ptr_add %b, %13
+    %28:llvm<i64>, %29:state = g.load [align=1] %27, %23
+    %30:state = g.state_join %26:state, %29:state
+    %31:llvm<i64>, %32:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %25, %6
+    %33:llvm<i64>, %34:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %28, %6
+    %35:llvm<i1> = g.icmp [pred=$g.eq] %31, %33
+    g.br %35
+    > ^endblock %30, %14
+    > ^res_block %30, %31, %33
+  ^res_block(%36:state, %37:llvm<i64>, %38:llvm<i64>):
+    %39:llvm<i1> = g.icmp [pred=$g.ult] %37, %38
+    %40:llvm<i32> = g.select %39, %15, %16
     g.br
-    > ^endblock %34, %40
+    > ^endblock %36, %40
   ^endblock(%41:state, %42:llvm<i32>):
-    %s:llvm<i32> = g.lshr %42, %12
+    %s:llvm<i32> = g.lshr %42, %17
     g.return
     > ^exit %41, %s
   ^exit(%43:state, %44:llvm<i32>):
@@ -5638,31 +5638,31 @@ func @memcmp_k_3 {
     %6:llvm<i16> = g.iconst [-24824]
     %7:llvm<i16>, %8:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %6, %3
     %9:llvm<i1> = g.icmp [pred=$g.eq] %4, %7
-    %10:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i8> = g.iconst [57]
+    %12:llvm<i32> = g.iconst [-1]
+    %13:llvm<i32> = g.iconst [1]
+    %14:llvm<i64> = g.iconst [3]
     %k:llvm<ptr> = g.global [@k]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %11:llvm<ptr> = g.global [@llvm.bswap.i16]
-    %12:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %16:llvm<ptr> = g.global [@llvm.bswap.i16]
     g.br %9
     > ^loadbb %2
     > ^res_block %2, %4, %7
-  ^loadbb(%13:state):
-    %14:llvm<i64> = g.iconst [2]
-    %15:llvm<ptr> = g.ptr_add %a, %14
-    %16:llvm<i8>, %17:state = g.load [align=1] %15, %13
-    %18:llvm<i32> = g.zext %16
-    %19:llvm<i8> = g.iconst [57]
-    %20:llvm<i32> = g.zext %19
-    %21:llvm<i32> = g.sub %18, %20
+  ^loadbb(%17:state):
+    %18:llvm<ptr> = g.ptr_add %a, %10
+    %19:llvm<i8>, %20:state = g.load [align=1] %18, %17
+    %21:llvm<i32> = g.zext %19
+    %22:llvm<i32> = g.zext %11
+    %23:llvm<i32> = g.sub %21, %22
     g.br
-    > ^endblock %17, %21
-  ^res_block(%22:state, %23:llvm<i16>, %24:llvm<i16>):
-    %25:llvm<i1> = g.icmp [pred=$g.ult] %23, %24
-    %26:llvm<i32> = g.iconst [-1]
-    %27:llvm<i32> = g.iconst [1]
-    %28:llvm<i32> = g.select %25, %26, %27
+    > ^endblock %20, %23
+  ^res_block(%24:state, %25:llvm<i16>, %26:llvm<i16>):
+    %27:llvm<i1> = g.icmp [pred=$g.ult] %25, %26
+    %28:llvm<i32> = g.select %27, %12, %13
     g.br
-    > ^endblock %22, %28
+    > ^endblock %24, %28
   ^endblock(%29:state, %30:llvm<i32>):
     g.return
     > ^exit %29, %30
@@ -5701,31 +5701,31 @@ func @memcmp_k_5 {
     %6:llvm<i32> = g.iconst [-801530104]
     %7:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %6, %3
     %9:llvm<i1> = g.icmp [pred=$g.eq] %4, %7
-    %10:llvm<i64> = g.iconst [5]
+    %10:llvm<i64> = g.iconst [4]
+    %11:llvm<i8> = g.iconst [106]
+    %12:llvm<i32> = g.iconst [-1]
+    %13:llvm<i32> = g.iconst [1]
+    %14:llvm<i64> = g.iconst [5]
     %k:llvm<ptr> = g.global [@k]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %11:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %12:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %15:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %16:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %9
     > ^loadbb %2
     > ^res_block %2, %4, %7
-  ^loadbb(%13:state):
-    %14:llvm<i64> = g.iconst [4]
-    %15:llvm<ptr> = g.ptr_add %a, %14
-    %16:llvm<i8>, %17:state = g.load [align=1] %15, %13
-    %18:llvm<i32> = g.zext %16
-    %19:llvm<i8> = g.iconst [106]
-    %20:llvm<i32> = g.zext %19
-    %21:llvm<i32> = g.sub %18, %20
+  ^loadbb(%17:state):
+    %18:llvm<ptr> = g.ptr_add %a, %10
+    %19:llvm<i8>, %20:state = g.load [align=1] %18, %17
+    %21:llvm<i32> = g.zext %19
+    %22:llvm<i32> = g.zext %11
+    %23:llvm<i32> = g.sub %21, %22
     g.br
-    > ^endblock %17, %21
-  ^res_block(%22:state, %23:llvm<i32>, %24:llvm<i32>):
-    %25:llvm<i1> = g.icmp [pred=$g.ult] %23, %24
-    %26:llvm<i32> = g.iconst [-1]
-    %27:llvm<i32> = g.iconst [1]
-    %28:llvm<i32> = g.select %25, %26, %27
+    > ^endblock %20, %23
+  ^res_block(%24:state, %25:llvm<i32>, %26:llvm<i32>):
+    %27:llvm<i1> = g.icmp [pred=$g.ult] %25, %26
+    %28:llvm<i32> = g.select %27, %12, %13
     g.br
-    > ^endblock %22, %28
+    > ^endblock %24, %28
   ^endblock(%29:state, %30:llvm<i32>):
     g.return
     > ^exit %29, %30
@@ -5798,37 +5798,37 @@ func @memcmp_k_12 {
     %6:llvm<i64> = g.iconst [3862685962206813960]
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %6, %3
     %9:llvm<i1> = g.icmp [pred=$g.eq] %4, %7
-    %10:llvm<i64> = g.iconst [12]
+    %10:llvm<i64> = g.iconst [8]
+    %11:llvm<i32> = g.iconst [-1745000756]
+    %12:llvm<i32> = g.iconst [0]
+    %13:llvm<i32> = g.iconst [-1]
+    %14:llvm<i32> = g.iconst [1]
+    %15:llvm<i64> = g.iconst [12]
     %k:llvm<ptr> = g.global [@k]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %11:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %12:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %16:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i32]
     g.br %9
     > ^loadbb %2
     > ^res_block %2, %4, %7
-  ^loadbb(%13:state):
-    %14:llvm<i64> = g.iconst [8]
-    %15:llvm<ptr> = g.ptr_add %a, %14
-    %16:llvm<i32>, %17:state = g.load [align=1] %15, %13
-    %18:llvm<i32>, %19:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %16, %3
-    %20:llvm<i64> = g.zext %18
-    %21:llvm<i32> = g.iconst [-1745000756]
-    %22:llvm<i32>, %23:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %21, %3
-    %24:llvm<i64> = g.zext %22
-    %25:llvm<i1> = g.icmp [pred=$g.eq] %20, %24
-    %26:llvm<i32> = g.iconst [0]
-    %27:llvm<ptr> = g.global [@llvm.bswap.i32]
-    %28:llvm<ptr> = g.global [@llvm.bswap.i32]
-    g.br %25
-    > ^endblock %17, %26
-    > ^res_block %17, %20, %24
-  ^res_block(%29:state, %30:llvm<i64>, %31:llvm<i64>):
-    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
-    %33:llvm<i32> = g.iconst [-1]
-    %34:llvm<i32> = g.iconst [1]
-    %35:llvm<i32> = g.select %32, %33, %34
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %10
+    %22:llvm<i32>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<i32>, %25:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %22, %3
+    %26:llvm<i64> = g.zext %24
+    %27:llvm<i32>, %28:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %11, %3
+    %29:llvm<i64> = g.zext %27
+    %30:llvm<i1> = g.icmp [pred=$g.eq] %26, %29
+    g.br %30
+    > ^endblock %23, %12
+    > ^res_block %23, %26, %29
+  ^res_block(%31:state, %32:llvm<i64>, %33:llvm<i64>):
+    %34:llvm<i1> = g.icmp [pred=$g.ult] %32, %33
+    %35:llvm<i32> = g.select %34, %13, %14
     g.br
-    > ^endblock %29, %35
+    > ^endblock %31, %35
   ^endblock(%36:state, %37:llvm<i32>):
     g.return
     > ^exit %36, %37
@@ -5861,35 +5861,35 @@ func @memcmp_k_16 {
     %6:llvm<i64> = g.iconst [3862685962206813960]
     %7:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %6, %3
     %9:llvm<i1> = g.icmp [pred=$g.eq] %4, %7
-    %10:llvm<i64> = g.iconst [16]
+    %10:llvm<i64> = g.iconst [8]
+    %11:llvm<i64> = g.iconst [-476598495218932020]
+    %12:llvm<i32> = g.iconst [0]
+    %13:llvm<i32> = g.iconst [-1]
+    %14:llvm<i32> = g.iconst [1]
+    %15:llvm<i64> = g.iconst [16]
     %k:llvm<ptr> = g.global [@k]
     %memcmp:llvm<ptr> = g.global [@memcmp]
-    %11:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %12:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %16:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %17:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %18:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %19:llvm<ptr> = g.global [@llvm.bswap.i64]
     g.br %9
     > ^loadbb %2
     > ^res_block %2, %4, %7
-  ^loadbb(%13:state):
-    %14:llvm<i64> = g.iconst [8]
-    %15:llvm<ptr> = g.ptr_add %a, %14
-    %16:llvm<i64>, %17:state = g.load [align=1] %15, %13
-    %18:llvm<i64>, %19:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %16, %3
-    %20:llvm<i64> = g.iconst [-476598495218932020]
-    %21:llvm<i64>, %22:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %20, %3
-    %23:llvm<i1> = g.icmp [pred=$g.eq] %18, %21
-    %24:llvm<i32> = g.iconst [0]
-    %25:llvm<ptr> = g.global [@llvm.bswap.i64]
-    %26:llvm<ptr> = g.global [@llvm.bswap.i64]
-    g.br %23
-    > ^endblock %17, %24
-    > ^res_block %17, %18, %21
-  ^res_block(%27:state, %28:llvm<i64>, %29:llvm<i64>):
-    %30:llvm<i1> = g.icmp [pred=$g.ult] %28, %29
-    %31:llvm<i32> = g.iconst [-1]
-    %32:llvm<i32> = g.iconst [1]
-    %33:llvm<i32> = g.select %30, %31, %32
+  ^loadbb(%20:state):
+    %21:llvm<ptr> = g.ptr_add %a, %10
+    %22:llvm<i64>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<i64>, %25:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %22, %3
+    %26:llvm<i64>, %27:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %11, %3
+    %28:llvm<i1> = g.icmp [pred=$g.eq] %24, %26
+    g.br %28
+    > ^endblock %23, %12
+    > ^res_block %23, %24, %26
+  ^res_block(%29:state, %30:llvm<i64>, %31:llvm<i64>):
+    %32:llvm<i1> = g.icmp [pred=$g.ult] %30, %31
+    %33:llvm<i32> = g.select %32, %13, %14
     g.br
-    > ^endblock %27, %33
+    > ^endblock %29, %33
   ^endblock(%34:state, %35:llvm<i32>):
     g.return
     > ^exit %34, %35
