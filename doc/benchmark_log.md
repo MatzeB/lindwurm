@@ -46,6 +46,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-25 21:48 UTC — commutative instructions in CSE and allocation (61caaf15 on 5dce4c52)
+
+Instruction counts only (DynamoRIO, `-e ''`), the default set of 126
+programs, a frozen worktree of `dbcd88e6` (the code of `5dce4c52`) against
+`61caaf15`: x86 CSE takes the two operands of a commutative instruction as
+a set (`6b257727`), the tied packed SSE forms join the instructions
+allocation may commute, and CSE's set adds the VEX forms (doc/x86_cse.md).
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| llvm-test-suite default set (126) | 1,185,600,633,049 | 1,185,601,346,780 | +0.0001% |
+
+Six programs change, with 159 static instructions fewer in all:
+Adobe-C++ simple_types_loop_invariant -24,192 (-1,008 in each of 24
+`test_variable4` instances, static -120), Stanford Oscar -107, Linpack
+-12, lpbench -4 (static +4), doitgen 0 (static -2), and himenobmtxpa
++738,046 (+0.049%). Himeno's `jacobi` runs one `imul` and two `mov`s fewer
+but 738,048 more `nopl` and `nopw`: its three instructions fewer move the
+alignment padding in front of a loop entered by falling through. The packed
+SSE commutation, which mostly matters without AVX, was not counted; the
+SSE-only assembly tests lose 95 `movaps`. No count moved enough for timing.
+
 ## 2026-11-25 19:22 UTC — `-1 - x` as `x ^ -1` in generic rewriting (dbcd88e6 on d643fdfe)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `d643fdfe`
