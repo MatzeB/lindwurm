@@ -6,9 +6,9 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 [AGENTS.md](AGENTS.md).
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (675; 15
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2048 (1150 files) are exact except
-`96b7b121` (see below) and two files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`, `17c38a52`; see
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (679; 15
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2056 (1550 files) are exact except
+`96b7b121`, `1ac85062` and `41e75c67` (see below) and three files where Python's MIR fails the debug verifier (`1c37f379`, `8c1b7556`, `17c38a52`; see
 TODO_PYTHON.md), whose assembly is exact with `LLPARSE_VERIFY=0`.
 
 One deliberate difference after `isel.llvm2mir.llvm2mir`: Python's data block drops the declarations of globals it
@@ -26,6 +26,12 @@ undeclared symbols; Rust keeps them (`test/llvm_parse/function_headers.ll`).
   extended term after it. Python is deterministic here (not the block-set order of TODO_PYTHON.md).
   Reproduce with `RANK` prints in `rank()` on both sides and
   `cg_test --stop-after=x86.strength_reduction.x86_strength_reduce --function=assemble_string`.
+
+- [ ] Two more strength-reduction differences, found at pin bd3f4017 and not caused by the commits since
+  the last pin (none touches strength reduction): `1ac85062` (seed 2052, `wipe_doColorXForm`), where
+  Rust expands a recurrence (`lsr.mul`, `lsr.udiv`, an `i61` truncation) that Python does not, and
+  `41e75c67` (seed 2056, `smpUMHEXBipredIntegerPelBlockMotionSearch`). Both differ from
+  `isel.llvm2mir.llvm2mir` on, in `lsr.*` values; for the recurrence rewrite to check.
 
 ## Differences in the MIR dumps
 
