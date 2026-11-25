@@ -421,6 +421,46 @@ impl X86Cse {
             .collect()
     }
 
+    /// The key of an instruction of `COMMUTATIVE`, with its two swappable operands as a set,
+    /// each with the part of its value it reads but not the tie, which belongs to the position;
+    /// none where its properties hold more than operand constraints, which the key would leave
+    /// out, or an operand is not a register of a class (Python `_commutative_key`).
+    fn commutative_key(cx: &Context, operation: OperationId) -> Option<String> {
+        let opcode = opcode_of(cx, operation)?;
+        if !crate::x86::gen_tables::folds::COMMUTATIVE.contains(&opcode.name())
+            || !opcode.info().properties().is_empty()
+        {
+            return None;
+        }
+        let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+        let mut reads = Vec::new();
+        for (index, constraint) in constraints.iter().enumerate() {
+            let Some(Type::Class(class)) = constraint else {
+                return None;
+            };
+            let value = cx.operand(cx.operation(operation).operands()[index]).value;
+            reads.push(format!(
+                "{value:?}/{:?}/{:?}/{:?}",
+                class.class, class.subregister, class.outer
+            ));
+        }
+        let first = crate::x86::callee_saves::register_operand(opcode, "src1");
+        let second = crate::x86::callee_saves::register_operand(opcode, "src2");
+        let mut swappable = [reads[first].clone(), reads[second].clone()];
+        swappable.sort();
+        let others: Vec<&String> = reads
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != first && *index != second)
+            .map(|(_, read)| read)
+            .collect();
+        Some(format!(
+            "commutative|{}|{swappable:?}|{others:?}|{:?}",
+            opcode.name(),
+            Self::result_classes(cx, operation)
+        ))
+    }
+
     fn flags(cx: &Context, operation: OperationId) -> ValueId {
         *cx.operation(operation).results().last().expect("a result")
     }
@@ -429,8 +469,11 @@ impl X86Cse {
 impl CsePolicy for X86Cse {
     fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
         let Some(subtraction) = opcode_of(cx, operation).and_then(subtraction_of) else {
-            return structural_key(cx, operation)
-                .map(|k| format!("{k}|{:?}", Self::result_classes(cx, operation)));
+            let key = structural_key(cx, operation)?;
+            if let Some(commutative) = Self::commutative_key(cx, operation) {
+                return Some(commutative);
+            }
+            return Some(format!("{key}|{:?}", Self::result_classes(cx, operation)));
         };
         let values: Vec<Option<ValueId>> = cx
             .operation(operation)

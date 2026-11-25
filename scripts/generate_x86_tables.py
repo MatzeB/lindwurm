@@ -886,6 +886,18 @@ def folds(repo: Path) -> str:
         out.append(f'    ("{op.name}", "{target.name}"),')
     out.append("];")
     out.append("")
+    import x86.instruction_lists as instruction_lists  # noqa: PLC0415
+
+    # What CSE takes the two operands of as a set: the allocator's swaps and, since 128092a4,
+    # the VEX forms of the same operations.
+    commutative = getattr(instruction_lists, "COMMUTATIVE", NATURALLY_COMMUTATIVE)
+    out.append("/// The instructions that compute the same with their two register operands swapped, which")
+    out.append("/// CSE keys on as a set (Python's `COMMUTATIVE`).")
+    out.append("pub const COMMUTATIVE: &[&str] = &[")
+    for op in sorted(commutative, key=lambda op: op.name):
+        out.append(f'    "{op.name}",')
+    out.append("];")
+    out.append("")
     out.append("/// The conditional moves, whose commutation negates the condition.")
     out.append("pub const CONDITIONAL_MOVES: &[&str] = &[")
     for op in sorted(CONDITIONAL_MOVES, key=lambda op: op.name):
