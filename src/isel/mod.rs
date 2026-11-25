@@ -17,6 +17,7 @@ pub mod float_bits;
 pub mod gather;
 pub mod generic_rewrite;
 pub mod guarded_loads;
+pub mod indirect_dispatch;
 pub mod infinite_loops;
 pub mod known_bits;
 pub mod legalize;

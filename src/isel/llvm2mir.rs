@@ -1195,6 +1195,21 @@ pub fn llvm2mir(
         transfer.context.block_properties_mut(block).irr_loop_weight =
             crate::llvm_analysis::branch_probability::irr_loop_header_weight(llvm, terminator);
     }
+    // After the instructions' properties: the merged indirectbrs are gone.
+    let mut sources = Vec::new();
+    for &source in llvm.function(function_id)?.blocks() {
+        let terminator = *llvm.block(source)?.instructions().last().unwrap();
+        if llvm.instruction(terminator)?.opcode == Opcode::IndirectBr {
+            sources.push(transfer.blocks[&source]);
+        }
+    }
+    super::indirect_dispatch::merge_indirect_branches(
+        &mut module.context,
+        &mir_function,
+        &sources,
+        &mut block_names,
+        unique_name,
+    );
     super::infinite_loops::end_infinite_loops(&mut module.context, &mir_function);
     module.functions.push(mir_function);
     Ok(())
@@ -1769,7 +1784,6 @@ fn transfer_block_addresses(
             .to_string())
     };
     function.block_addresses = taken.iter().map(|&b| label(b)).collect::<Result<_, _>>()?;
-    let mut entered = HashSet::new();
     for &source in &layout {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
         if llvm.instruction(terminator)?.opcode != Opcode::IndirectBr {
@@ -1779,15 +1793,6 @@ fn transfer_block_addresses(
         let mut seen = HashSet::new();
         destinations.retain(|d| seen.insert(*d));
         for destination in destinations {
-            if !entered.insert(destination) {
-                // Each indirect branch would have to leave the same values in the same places.
-                return unsupported(format!(
-                    "{}: %{} is the target of several indirectbr",
-                    llvm.name(llvm.function(function_id)?.value)?
-                        .unwrap_or_default(),
-                    label(destination)?
-                ));
-            }
             if taken.contains(&destination) {
                 context
                     .block_properties_mut(blocks[&destination])
