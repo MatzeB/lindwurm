@@ -1077,6 +1077,145 @@ fn rule_lower_modf() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_modf(cx, op)).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
 }
 
+/// The widths `with_overflow()` of `select/intrinsics.rs` selects an instruction for, whose flags
+/// say whether the result overflowed.
+fn overflow_widths(kind: &str) -> &'static [u32] {
+    match kind {
+        "add" | "sub" => &[8, 16, 32, 64],
+        "smul" => &[16, 32, 64],
+        _ => &[32, 64],
+    }
+}
+
+/// `llvm.{s,u}{add,sub,mul}.with.overflow` of a width without an instruction that reports the
+/// overflow in its flags, such as i4, which clang makes of a switch on a narrow field, or an i8
+/// multiplication: the arithmetic in a wider type that holds every result, where it overflowed if
+/// extending the narrow result again does not give the wide one (Python's
+/// `_widen_overflow_arithmetic`).
+fn widen_overflow_arithmetic(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> bool {
+    let Some(name) = cx.callee_name(operation) else {
+        return false;
+    };
+    let kind = name
+        .strip_prefix("llvm.")
+        .and_then(|rest| rest.split('.').next())
+        .unwrap_or("")
+        .to_string();
+    let (signed, arithmetic) = (kind.starts_with('s'), kind.get(1..).unwrap_or(""));
+    let op = match arithmetic {
+        "add" => GenericOp::Add,
+        "sub" => GenericOp::Sub,
+        "mul" => GenericOp::Mul,
+        _ => return false,
+    };
+    let pair_type = cx.value_type(cx.result(operation));
+    let LlvmType::Struct { fields, .. } = &pair_type else {
+        return false;
+    };
+    let [LlvmType::Integer(bits), _] = fields.as_slice() else {
+        return false;
+    };
+    let (ty, bits) = (LlvmType::Integer(*bits), *bits);
+    let supported = overflow_widths(if arithmetic == "mul" {
+        &kind
+    } else {
+        arithmetic
+    });
+    if supported.contains(&bits) {
+        return false;
+    }
+    // A sum or difference needs one more bit, a product twice as many.
+    let needed = if arithmetic == "mul" {
+        2 * bits
+    } else {
+        bits + 1
+    };
+    let Some(wide_bits) = [8, 16, 32, 64].into_iter().find(|&n| n >= needed) else {
+        return false;
+    };
+    let wide = LlvmType::Integer(wide_bits);
+    let extend = if signed {
+        GenericOp::Sext
+    } else {
+        GenericOp::Zext
+    };
+    let value = |cx: &mut RewriteContext<'_, GenericExtra>,
+                 op: GenericOp,
+                 ty: &LlvmType,
+                 operands: Vec<Arg>,
+                 fields: Fields| {
+        let made = cx
+            .build(op)
+            .before(operation)
+            .fresh()
+            .ty(ty)
+            .operands(operands)
+            .fields(fields)
+            .emit()
+            .expect("an overflow widening operation");
+        cx.result(made)
+    };
+    let arguments = cx.call_arguments(operation);
+    let first = value(cx, extend, &wide, vec![arguments[0].into()], Fields::new());
+    let second = value(cx, extend, &wide, vec![arguments[1].into()], Fields::new());
+    let exact = value(
+        cx,
+        op,
+        &wide,
+        vec![first.into(), second.into()],
+        Fields::new(),
+    );
+    let narrow = value(cx, GenericOp::Trunc, &ty, vec![exact.into()], Fields::new());
+    let again = value(cx, extend, &wide, vec![narrow.into()], Fields::new());
+    let overflow = value(
+        cx,
+        GenericOp::Icmp,
+        &LlvmType::Integer(1),
+        vec![again.into(), exact.into()],
+        Fields::new().pred(crate::mir::generic::Predicate::Ne),
+    );
+    let pair = value(
+        cx,
+        GenericOp::InsertValue,
+        &pair_type,
+        vec![Arg::Const(Const::Poison(pair_type.clone())), narrow.into()],
+        Fields::new().indices(vec![0]),
+    );
+    let pair = value(
+        cx,
+        GenericOp::InsertValue,
+        &pair_type,
+        vec![pair.into(), overflow.into()],
+        Fields::new().indices(vec![1]),
+    );
+    let input = crate::mir::state::input_state(cx.context, operation);
+    let results = cx.context.operation(operation).results().to_vec();
+    for result in results {
+        let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
+            input
+        } else {
+            pair
+        };
+        cx.context.replace_uses_with(result, Some(replacement));
+    }
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+fn rule_widen_overflow_arithmetic() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(widen_overflow_arithmetic).on_callee_prefixes(&[
+        "llvm.sadd.with.overflow.",
+        "llvm.ssub.with.overflow.",
+        "llvm.smul.with.overflow.",
+        "llvm.uadd.with.overflow.",
+        "llvm.usub.with.overflow.",
+        "llvm.umul.with.overflow.",
+    ])
+}
+
 /// With BMI2 the 8 to 64 bit forms stay for `pdep`/`pext`; the rest expand.
 fn lower_deposit_extract(
     cx: &mut RewriteContext<'_, GenericExtra>,
@@ -1867,6 +2006,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             .on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
         rule_lower_modf(),
+        rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
