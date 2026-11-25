@@ -62,6 +62,8 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   by side")
 - `scripts/dwarf_compare.py`: our DWARF against llc's, and the check that
   debug info does not change our code (doc/debug_info.md)
+- `scripts/determinism_check.py`: compiles inputs under several seeded hash
+  orders and reports outputs that differ (doc/determinism.md)
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 
@@ -163,6 +165,14 @@ it names, next to the code that enforces it.
   does not retain the object, and lint (`scripts/check_identity.py`)
   rejects it. A reviewed exception needs `# id-ok: reason` on the use's
   line or the comment line before it.
+- **No order from sets**: a set of identity-hashed objects iterates by
+  address and a set of strings or enums by `PYTHONHASHSEED`, so their order
+  changes from run to run. Where an order can reach output, names, ranks,
+  tie-breaking or decisions, iterate an ordered source (function or block
+  order filtered by membership, `dict.fromkeys`) or sort by a stable key,
+  never by `id()`/`hash()`. `scripts/determinism_check.py` compiles under
+  seeded identity hashes (`LLPARSE_HASH_SEED`) and compares; see
+  doc/determinism.md.
 - **SSA definitions**: block arguments and operation results are `Value`s
   with `owner: ValueProducer` and `number: int`. `Block` and `Operation`
   are producers; blocks use the reserved `BLOCK` opcode. Dispatch on

@@ -30,6 +30,7 @@ explained where it happens: `scripts/test.sh`, `conftest.py`,
 | `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
 | `test/x86/emit/` | Assembly directives/relocations, pools, global data and whole programs as `*_asm.mi`; driver options as `.t`; TLS pass captures |
+| `test/determinism/` | Output under seeded hash orders (`LLPARSE_HASH_SEED`, doc/determinism.md) |
 | `test/debuginfo/` | Debug information: clang `-g` inputs and `*_asm.mi` captures whose postamble is the DWARF read back (`--dwarf-dump`) |
 | `test/bench_external/` | A small external benchmark flake for `scripts/bench.py --external-flake` (doc/bench.md) |
 | `test/unit/` | Python unit tests; `ir/tests/` has those of the generic IR |
