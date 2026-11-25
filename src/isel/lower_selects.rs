@@ -45,6 +45,10 @@ pub struct SelectLoweringPolicy<'a> {
     pub profitable: &'a Profitable,
     pub max_diamonds: usize,
     pub max_slice_size: usize,
+    /// The share of its profile's weights, in percent, that one side of a select has to exceed
+    /// for a branch, LLVM's `-predictable-branch-threshold`; None keeps profiled selects.
+    pub predictable_percent: Option<u64>,
+    pub max_predictable: usize,
 }
 
 impl<'a> SelectLoweringPolicy<'a> {
@@ -53,8 +57,35 @@ impl<'a> SelectLoweringPolicy<'a> {
             profitable,
             max_diamonds: 32,
             max_slice_size: 32,
+            predictable_percent: None,
+            max_predictable: 256,
         }
     }
+}
+
+/// The arm a profile all but never takes, 1 or 2, where the select's own weights give the other
+/// one more than `percent` of them.
+fn predictable(context: &Context, select: OperationId, percent: Option<u64>) -> Option<usize> {
+    let GenericProps::Select(properties) = matchers::generic(context, select) else {
+        return None;
+    };
+    let (Some(percent), true, Some(probabilities)) = (
+        percent,
+        properties.profiled,
+        properties.probabilities.as_deref(),
+    ) else {
+        return None;
+    };
+    let total: i128 = probabilities.iter().map(|&p| i128::from(p)).sum();
+    let most = i128::from(*probabilities.iter().max()?);
+    if most * 100 <= i128::from(percent) * total {
+        return None;
+    }
+    Some(if probabilities[0] < probabilities[1] {
+        1
+    } else {
+        2
+    })
 }
 
 fn operand_value_at(context: &Context, op: OperationId, index: usize) -> ValueId {
@@ -220,10 +251,13 @@ fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
     crate::isel::rewrite::builder::move_to_block(context, operation, block);
 }
 
+/// Make the diamond of `select`, an arm for each nonempty slice. With two empty ones the arm
+/// `rare` gets an empty block, so that the two edges do not join the same blocks.
 fn lower<X>(
     cx: &mut RewriteContext<'_, X>,
     select: OperationId,
     slices: [&[OperationId]; 2],
+    rare: Option<usize>,
 ) -> Result<(), String> {
     let block = cx.block_of(select);
     let moved = dependent_operations(cx.context, select);
@@ -278,16 +312,22 @@ fn lower<X>(
     };
     let mut destinations: Vec<BlockId> = Vec::new();
     let mut arms: Vec<BlockId> = Vec::new();
-    for ((suffix, instructions), value) in [("select.true", slices[0]), ("select.false", slices[1])]
+    let empty = slices[0].is_empty() && slices[1].is_empty();
+    for (((number, suffix), instructions), value) in [(1, "select.true"), (2, "select.false")]
         .into_iter()
+        .zip(slices)
         .zip([true_value, false_value])
     {
-        if instructions.is_empty() {
+        if instructions.is_empty() && !(empty && rare == Some(number)) {
             destinations.push(merge);
             continue;
         }
         let arm = cx.new_block(suffix);
-        cx.context.block_properties_mut(arm).no_edge_hoist = true;
+        if !instructions.is_empty() {
+            // What the arm computes stays conditional; the copies of an empty one may go in
+            // front of the branch where that pays.
+            cx.context.block_properties_mut(arm).no_edge_hoist = true;
+        }
         arms.push(arm);
         destinations.push(arm);
         for &instruction in instructions {
@@ -366,10 +406,15 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
             );
         }
     }
-    if joins.len() >= policy.max_diamonds {
+    let mut remaining = policy.max_diamonds.saturating_sub(joins.len());
+    let mut predictable_left = if policy.predictable_percent.is_some_and(|p| p != 0) {
+        policy.max_predictable
+    } else {
+        0
+    };
+    if remaining == 0 && predictable_left == 0 {
         return false;
     }
-    let mut remaining = policy.max_diamonds - joins.len();
     if !cx.blocks().into_iter().any(|block| {
         cx.context
             .block(block)
@@ -390,7 +435,7 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         .filter(|&op| cx.context.opcode(op) == GenericOp::Select.id())
         .collect();
     for select in candidates {
-        if remaining == 0 {
+        if remaining == 0 && predictable_left == 0 {
             break;
         }
         let context = &*cx.context;
@@ -426,10 +471,19 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         }
         let true_slice = arm_slice(context, select, 1, policy.max_slice_size);
         let false_slice = arm_slice(context, select, 2, policy.max_slice_size);
-        if (!true_slice.is_empty() || !false_slice.is_empty())
+        let rare = predictable(context, select, policy.predictable_percent);
+        if rare.is_some()
+            && predictable_left > 0
+            && matchers::value_type(context, result) != LlvmType::Integer(1)
+        {
+            lower(cx, select, [&true_slice, &false_slice], rare).expect("a diamond");
+            predictable_left -= 1;
+            changed = true;
+        } else if remaining > 0
+            && (!true_slice.is_empty() || !false_slice.is_empty())
             && (policy.profitable)(context, select, &true_slice, &false_slice)
         {
-            lower(cx, select, [&true_slice, &false_slice]).expect("a diamond");
+            lower(cx, select, [&true_slice, &false_slice], None).expect("a diamond");
             remaining -= 1;
             changed = true;
         }

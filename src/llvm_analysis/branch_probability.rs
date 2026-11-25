@@ -131,7 +131,7 @@ pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Op
 }
 
 /// The weights of `!prof !{!"branch_weights", ...}` as 32-bit values.
-fn branch_weights(module: &Module, instruction: InstructionId) -> Option<Vec<u64>> {
+pub fn branch_weights(module: &Module, instruction: InstructionId) -> Option<Vec<u64>> {
     let weights = module.instruction_branch_weights(instruction).ok()??;
     weights
         .into_iter()

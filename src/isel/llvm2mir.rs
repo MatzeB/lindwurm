@@ -1578,6 +1578,12 @@ fn instruction_properties(
                     ),
                 );
             }
+            // The probabilities are the select's own `!prof` weights, not the heuristics'.
+            let weights =
+                crate::llvm_analysis::branch_probability::branch_weights(llvm, instruction);
+            if weights.is_some_and(|w| w.len() == 2) {
+                fields.0.insert("profiled".into(), DataValue::Bool(true));
+            }
         }
         PropsKind::Compare => {
             none(&mut fields);

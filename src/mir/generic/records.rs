@@ -30,6 +30,7 @@ record!(Select {
     flags: Flags = Flags(0),
     probabilities: Option<Vec<i64>> = None,
     unpredictable: bool = false,
+    profiled: bool = false,
 });
 record!(FNeg {
     flags: Flags = Flags(0),
