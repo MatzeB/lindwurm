@@ -39,6 +39,19 @@ compiles may still differ from Python's assembly; the sampled comparison above c
 The x86 tables the Rust code uses are generated from the pin by `build.rs`, which also builds the
 Python side's own tables (`make -C python`); the comparison scripts need `python/.venv` (symlink a venv).
 
+## Differences in the MIR dumps
+
+The assembly is exact, but the MIR printed after a stage (e.g. `--stop-after=x86.isel.lower_generic.lower_x86_mir`)
+still differs from Python's on about half of a corpus sample, all of it text that reaches no code:
+
+- the data block: Rust keeps global metadata attachments (`!guid !N`) and prints `memory(target_mem0: ..,
+  target_mem1: ..)` where Python prints `memory(target_mem: ..)`;
+- builtin calls print `callee_argument_attributes` that Python leaves out, and some calls differ in an argument's
+  attribute list;
+- a few value names (`%.pn`) that Python numbers;
+- the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
+  expression (`test/x86/memory/store_runs_check.ll`).
+
 ## Not ported yet
 
 - [ ] The property checks of the generic MIR verifier, `isel/generic_verify.py`
