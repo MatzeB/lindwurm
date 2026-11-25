@@ -956,11 +956,14 @@ def _main() -> None:
 # flake8: noqa: E501
 from __future__ import annotations
 
+import builtins
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from mir.mioperation import (
     AntiDependencyState,
     ControlFlowShape,
+    MIOperationName,
     MIOperationProperties,
     IS_CALL,
     MI_CLOBBERS,
@@ -988,6 +991,11 @@ from x86.operands import (
     YMMIndexAddress,
 )
 from x86.gen import registers
+from x86.gen.features import X86Feature
+
+# Older runtimes and typing stubs lack the PEP 814 builtin.
+if TYPE_CHECKING or not hasattr(builtins, "frozendict"):
+    frozendict = dict
 
 
 """
@@ -1054,20 +1062,29 @@ from x86.gen import registers
         out.write(")\n")
         out.write("\n")
 
+    # Preserve the consumer's supported predicate set. Other predicates include
+    # size preferences and execution mode, not just feature requirements.
+    predicate_features = {
+        "HasAVX512": "FeatureAVX512",
+        "HasVLX": "FeatureVLX",
+        "HasBWI": "FeatureBWI",
+        "HasDQI": "FeatureDQI",
+    }
     out.write(
-        "\n# VEX instructions and their EVEX forms, with the predicates those\n"
-        "# need (x86/evex.py).\n"
-        "EVEX_FORMS: dict[str, tuple[str, tuple[str, ...]]] = {\n"
+        "\n# VEX instructions and their EVEX forms with supported feature predicates\n"
+        "# (x86/evex.py). Forms with other predicates are not admitted.\n"
+        "EVEX_FORMS: frozendict[MIOperationName, "
+        "tuple[MIOperationName, tuple[X86Feature, ...]]] = frozendict({\n"
     )
     for vex_name, evex_name in sorted(evex_pairs(data).items()):
         if vex_name not in supported or evex_name not in supported:
             continue
         predicates = [p["def"] for p in data[evex_name].get("Predicates", [])]
-        out.write(
-            f"    {as_str(vex_name)}: ({as_str(evex_name)}, "
-            f"{as_tuple([as_str(p) for p in predicates])}),\n"
-        )
-    out.write("}\n")
+        if any(p not in predicate_features for p in predicates):
+            continue
+        required = [f"X86Feature.{predicate_features[p]}" for p in predicates]
+        out.write(f"    I_{vex_name}: (I_{evex_name}, {as_tuple(required)}),\n")
+    out.write("})\n")
 
 
 if __name__ == "__main__":

@@ -50,15 +50,6 @@ from .gen.registers import (
 )
 from .policy import X86Policy
 
-# The predicates of EVEX forms, by the feature each requires; a form with
-# another predicate is not used.
-_PREDICATE_FEATURES = {
-    "HasAVX512": X86Feature.FeatureAVX512,
-    "HasVLX": X86Feature.FeatureVLX,
-    "HasBWI": X86Feature.FeatureBWI,
-    "HasDQI": X86Feature.FeatureDQI,
-}
-
 # The VEX classes and the EVEX classes that extend them.
 _WIDE: dict[RegisterClass, RegisterClass] = {
     CLS_VR128: CLS_VR128X,
@@ -90,16 +81,9 @@ def evex_forms(features: X86Feature) -> dict[MIOperationName, MIOperationName]:
     ):
         return {}
     forms: dict[MIOperationName, MIOperationName] = {}
-    for vex_name, (evex_name, predicates) in ins.EVEX_FORMS.items():
-        required = [_PREDICATE_FEATURES.get(p) for p in predicates]
-        if not all(f is not None and f in features for f in required):
-            continue
-        vex = getattr(ins, f"I_{vex_name}", None)
-        evex = getattr(ins, f"I_{evex_name}", None)
-        if (
-            isinstance(vex, MIOperationName)
-            and isinstance(evex, MIOperationName)
-            and _layout(vex) == _layout(evex)
+    for vex, (evex, required) in ins.EVEX_FORMS.items():
+        if all(feature in features for feature in required) and _layout(vex) == _layout(
+            evex
         ):
             forms[vex] = evex
     return forms

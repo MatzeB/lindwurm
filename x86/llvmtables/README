@@ -3,7 +3,7 @@ Generate the backend tables from the repository root:
     make generated
 
 This writes the modules of x86/gen/ (registers.py, instructions.py, with
-EVEX_FORMS, the EVEX form of each VEX instruction that has one, and
+EVEX_FORMS, supported EVEX forms keyed by VEX opcode objects, and
 features.py with the subtarget features, what they imply, and each CPU's
 features and tuning flags), asm2mir/gen/table.json and
 llvm_ir/gen/intrinsics.py, the function attributes LLVM gives each
@@ -12,6 +12,13 @@ target-independent and x86 intrinsic, for those declared without them
 directories are generated entirely and gitignored; x86/gen and llvm_ir/gen
 have no __init__.py, so Python imports them as namespace packages. Make rebuilds a table only
 when its input or its generator changed.
+
+The generated feature tables and EVEX_FORMS use Python 3.15's builtin
+frozendict, with a local dict fallback for older supported interpreters.
+EVEX_FORMS maps opcode objects to (EVEX opcode, required X86Feature members),
+after both opcodes have been defined. Only predicates the EVEX consumer
+supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
+size and execution-mode conditions, conservatively exclude a form.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
 Nix flake in the repository root, its package tablegen (also the default
