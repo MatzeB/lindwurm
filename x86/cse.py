@@ -24,6 +24,15 @@ common:
   condition with a counterpart for swapped operands, which it then gets:
   `a < b` becomes `b > a`.
 
+An instruction of `NATURALLY_COMMUTATIVE` (`add`, `and`, `or`, `xor`,
+`test`, `imul` and scalar `adds`/`muls` in register form) computes the same
+with its two operands swapped, so its key takes them as a set too, each
+with the part of its value it reads (`x.gr64<sub_32bit>`): `imul b, a`
+finds `imul a, b`. Unlike a `sub` it needs nothing more on merging; which
+of the two is tied to the result is for allocation to choose, which may
+commute either. Of two NaN operands, scalar `adds` and `muls` return the
+first, which LLVM leaves unspecified.
+
 Every other operation is equal the structural way (`StructuralCSE`), and if
 its results have the same register classes: a VEX instruction whose XMM
 result serves as the low half of a YMM value (`x.vr256<sub_xmm>`, from
@@ -46,10 +55,17 @@ from typing import cast
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_transform.cse import StructuralCSE, replace_operation_with
-from mir.mioperation import MIOperationName, ReadRegister, RegisterClassResult
+from mir.mioperation import (
+    MIOperationName,
+    MIOperationProperties,
+    ReadRegister,
+    RegisterClassOperand,
+    RegisterClassResult,
+    operand_constraints,
+)
 from x86.operands import ImmediateSource2Properties
 
-from .instruction_lists import COMPARISON_OF_SUBTRACTION
+from .instruction_lists import COMPARISON_OF_SUBTRACTION, NATURALLY_COMMUTATIVE
 from .mutate import can_invert_ccode_uses, invert_ccode_uses
 
 # The subtraction of each comparison and each subtraction, which names their
@@ -82,6 +98,43 @@ def _result_classes(operation: Operation) -> tuple[object, ...]:
     )
 
 
+def _read(operation: Operation, index: int) -> tuple[object, ...]:
+    """The value of register operand `index` and the part of it the operand
+    reads, without the tie, which belongs to the position."""
+    constraint = operand_constraints(operation)[index]
+    assert isinstance(constraint, RegisterClassOperand)
+    return (
+        operation.operands[index].value,
+        constraint.register_class,
+        constraint.subregister_index,
+        constraint.outer_class,
+    )
+
+
+def _commutative_key(operation: Operation) -> Hashable | None:
+    """The key of an instruction of `NATURALLY_COMMUTATIVE`, with its two
+    swappable operands as a set; None where its properties hold more than
+    operand constraints, which the key would leave out, or an operand is not
+    a register of a class."""
+    if type(operation.properties) is not MIOperationProperties:
+        return None
+    if not all(
+        isinstance(constraint, RegisterClassOperand)
+        for constraint in operand_constraints(operation)
+    ):
+        return None
+    name = cast(MIOperationName, operation.name)
+    first = cast(ReadRegister, name.OP_src1).operand_index
+    second = cast(ReadRegister, name.OP_src2).operand_index
+    others = tuple(
+        _read(operation, index)
+        for index in range(len(operation.operands))
+        if index not in (first, second)
+    )
+    swappable = frozenset((_read(operation, first), _read(operation, second)))
+    return ("commutative", name, swappable, others, _result_classes(operation))
+
+
 @dataclass(slots=True)
 class X86CSE:
     structural: StructuralCSE = field(default_factory=StructuralCSE)
@@ -90,7 +143,13 @@ class X86CSE:
         subtraction = _SUBTRACTION_OF.get(operation.name)
         if subtraction is None:
             key = self.structural.key(operation)
-            return None if key is None else (key, _result_classes(operation))
+            if key is None:
+                return None
+            if operation.name in NATURALLY_COMMUTATIVE:
+                commutative = _commutative_key(operation)
+                if commutative is not None:
+                    return commutative
+            return (key, _result_classes(operation))
         values = [operand.value for operand in operation.operands]
         if isinstance(subtraction.OP_src2, ReadRegister):
             return ("subtraction", subtraction, frozenset(values))
