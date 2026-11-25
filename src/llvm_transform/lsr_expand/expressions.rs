@@ -556,6 +556,32 @@ impl Nodes {
         }
     }
 
+    /// `x` if the sum of `operands`, of type `ty`, is -1 - x of an integer `x`.
+    fn complemented(
+        &self,
+        ty: &Type,
+        operands: &[NodeId],
+        e: &InstructionEmitter<'_, '_>,
+    ) -> Result<Option<NodeId>, ExpansionError> {
+        if operands.len() != 2 || e.pointer(ty)?.is_some() {
+            return Ok(None);
+        }
+        let bits = e.bits(ty)?;
+        let mask = (BigInt::one() << bits) - 1;
+        let all_ones = |n: &BigInt| (n & &mask) == mask;
+        let (constant, negated) = match self.node(operands[0]).kind {
+            Kind::Constant(_) => (operands[0], operands[1]),
+            _ => (operands[1], operands[0]),
+        };
+        let Kind::Constant(value) = &self.node(constant).kind else {
+            return Ok(None);
+        };
+        let Kind::Scale(factor, operand) = &self.node(negated).kind else {
+            return Ok(None);
+        };
+        Ok((all_ones(value) && all_ones(factor)).then_some(*operand))
+    }
+
     pub fn negative(&self, id: NodeId) -> bool {
         matches!(&self.node(id).kind,Kind::Scale(factor,_) if factor < &BigInt::zero())
     }
@@ -603,6 +629,14 @@ impl Nodes {
                     (Opcode::Mul, operand, self.constant(bits, factor, e)?)
                 };
                 self.make(ty, Kind::Binary(op, lhs, rhs), e)?
+            }
+            Kind::Sum(operands) if self.complemented(&ty, &operands, e)?.is_some() => {
+                // A complement, -1 - x, is `xor x, -1`, as the program wrote it and as the DAG
+                // combiner makes SCEVExpander's `sub -1, x`.
+                let operand = self.complemented(&ty, &operands, e)?.expect("a complement");
+                let bits = e.bits(&ty)?;
+                let all_ones = self.constant(bits, -BigInt::one(), e)?;
+                self.make(ty, Kind::Binary(Opcode::Xor, operand, all_ones), e)?
             }
             Kind::Sum(mut operands) => {
                 operands.reverse();

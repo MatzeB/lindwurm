@@ -75,8 +75,9 @@ impl LoopRecurrences<'_> {
             let factor = if opcode == Opcode::Sub { -1 } else { 1 };
             return self.combine(ty, &lhs, &rhs, factor);
         }
+        // All ones, as LLVM's `isAllOnes()`: -1 in every width, `true` for `i1`.
         if opcode == Opcode::Xor
-            && self.constant_int(self.operand(id, 1)?)? == Some(BigInt::from(-1))
+            && self.constant_integer(self.operand(id, 1)?)? == Some(BigInt::from(-1))
         {
             // ~x is -1 - x, and commutes with sign extension.
             if extension.is_some_and(|extension| !extension.signed) {

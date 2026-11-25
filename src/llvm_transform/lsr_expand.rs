@@ -281,7 +281,13 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let override_name = self.name_override.take();
         if !matches!(
             opcode,
-            Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::LShr | Opcode::UDiv
+            Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::Shl
+                | Opcode::LShr
+                | Opcode::UDiv
+                | Opcode::Xor
         ) {
             return Err(IrError::UnsupportedOpcode.into());
         }
@@ -311,6 +317,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 Opcode::Shl if ub < BigInt::from(bits) => Some(ua << ub.to_usize().unwrap()),
                 Opcode::LShr if ub < BigInt::from(bits) => Some(ua >> ub.to_usize().unwrap()),
                 Opcode::UDiv if ub != BigInt::from(0) => Some(ua / ub),
+                Opcode::Xor => Some(ua ^ ub),
                 _ => None,
             };
             return Ok(if let Some(value) = folded {
@@ -339,12 +346,17 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             Opcode::Sub => "lsr.sub",
             Opcode::Mul => "lsr.mul",
             Opcode::Shl => "lsr.shl",
+            Opcode::Xor => "lsr.not",
             _ => "lsr.udiv",
         });
         self.emit(
             opcode,
             ty,
-            InstructionData::IntegerArithmetic(IntegerFlags::default()),
+            if opcode == Opcode::Xor {
+                InstructionData::Plain
+            } else {
+                InstructionData::IntegerArithmetic(IntegerFlags::default())
+            },
             &[lhs, rhs],
             at,
             name,
@@ -403,6 +415,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                         && ((!p.inbounds && !p.nuw && !p.nusw) || plain_soon)
                         && p.inrange.is_none()
                 })
+            } else if opcode == Opcode::Xor {
+                // No flags to speak of.
+                true
             } else {
                 instruction.integer_flags() == Some(IntegerFlags::default())
                     || (plain_soon && instruction.integer_flags().is_some())
@@ -410,7 +425,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             let first = self.module.operand(instruction.operands()[0])?.value;
             let second = self.module.operand(instruction.operands()[1])?.value;
             // An `add` or `mul` matches with its operands either way round.
-            let commuted = matches!(opcode, Opcode::Add | Opcode::Mul)
+            let commuted = matches!(opcode, Opcode::Add | Opcode::Mul | Opcode::Xor)
                 && first == Some(rhs)
                 && second == Some(lhs);
             if flags_ok && ((first == Some(lhs) && second == Some(rhs)) || commuted) {
