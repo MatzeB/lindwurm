@@ -11,14 +11,17 @@ use crate::llvm_analysis::recurrence::{Factor, LoopRecurrences, RecurrenceError,
 use crate::llvm_ir::{GepProperties, OperandOwner};
 use std::collections::HashSet;
 
-/// The values a form takes as they are, its leaves but constants (Python's `unknown_values`);
-/// false where it has a recurrence.
+/// The values a form takes as they are, its leaves but constants (Python's `unknown_values`),
+/// in the order of Python's walk of the form's node: a stack, so the operands of a sum, product
+/// or bound are visited last first; false where it has a recurrence. A value already found keeps
+/// its place.
 fn linear_leaves(
     analysis: &LoopRecurrences<'_>,
     linear: &crate::llvm_analysis::recurrence::Linear,
-    leaves: &mut HashSet<ValueId>,
+    leaves: &mut Vec<ValueId>,
 ) -> Result<bool, RecurrenceError> {
-    for (term, _) in linear.terms() {
+    // The constant is the last operand of the node, and has no leaves.
+    for (term, _) in linear.terms().iter().rev() {
         if !term_leaves(analysis, *term, leaves)? {
             return Ok(false);
         }
@@ -30,15 +33,17 @@ fn linear_leaves(
 fn term_leaves(
     analysis: &LoopRecurrences<'_>,
     term: crate::llvm_analysis::recurrence::TermId,
-    leaves: &mut HashSet<ValueId>,
+    leaves: &mut Vec<ValueId>,
 ) -> Result<bool, RecurrenceError> {
     match analysis.expressions().term(term)? {
         Term::Value(value) => {
-            leaves.insert(*value);
+            if !leaves.contains(value) {
+                leaves.push(*value);
+            }
         }
         Term::Recurrence { .. } => return Ok(false),
         Term::MinMax { operands, .. } => {
-            for operand in operands {
+            for operand in operands.iter().rev() {
                 if !linear_leaves(analysis, operand, leaves)? {
                     return Ok(false);
                 }
@@ -49,7 +54,7 @@ fn term_leaves(
         }
         | Term::Extended { value, .. } => return linear_leaves(analysis, value, leaves),
         Term::Product { factors, .. } => {
-            for factor in factors {
+            for factor in factors.iter().rev() {
                 let known = match factor {
                     Factor::Term(term) => term_leaves(analysis, *term, leaves)?,
                     Factor::Sum(sum) => linear_leaves(analysis, sum, leaves)?,
@@ -142,13 +147,17 @@ pub(super) fn compared_invariant(
     if !register.has_zero_step() {
         return Ok(None);
     }
-    let mut leaves = HashSet::new();
-    if !linear_leaves(analysis, &register.start, &mut leaves)? {
+    // The base is the first operand of the start's node, so the walk reaches it last.
+    let mut ordered = Vec::new();
+    if !linear_leaves(analysis, &register.start, &mut ordered)? {
         return Ok(None);
     }
-    if let Some(base) = register.base {
-        leaves.insert(base);
+    if let Some(base) = register.base
+        && !ordered.contains(&base)
+    {
+        ordered.push(base);
     }
+    let leaves: HashSet<ValueId> = ordered.iter().copied().collect();
     let Some(natural) = analysis.loop_info().loop_for_header(header)? else {
         return Ok(None);
     };
@@ -157,7 +166,9 @@ pub(super) fn compared_invariant(
     let compare_block = analysis.module().instruction(compare)?.parent;
     let mut found: Vec<ValueId> = Vec::new();
     let mut seen: HashSet<InstructionId> = HashSet::new();
-    let mut frontier: Vec<ValueId> = leaves.iter().copied().collect();
+    // In walk order: describing users ranks new terms, and the bound on `seen` decides which
+    // are looked at.
+    let mut frontier: Vec<ValueId> = ordered;
     for _ in 0..4 {
         let mut upper = Vec::new();
         for &value in &frontier {
