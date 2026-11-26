@@ -542,8 +542,11 @@ Congruent phis are merged in the loops around the innermost ones too, once
 those are done and inner loops before outer ones, as `ReduceLoopStrength()`
 runs `replaceCongruentIVs()` for every loop it visits; only where such a
 loop is in LoopSimplify form already, since it gets no preheader or latch
-made for it. An increment replaced goes with the dead instructions, as in
-LLVM's `DeadInsts`.
+made for it. Of two such phis the one poison in fewer cases stays there
+too, with what the code before the loop's preheader rules out
+(test/x86/loops/lsr_congruent_poison.ll, `@outer_poison_start`). An
+increment replaced goes with the dead instructions, as in LLVM's
+`DeadInsts`.
 
 The dead instructions are those of LLVM's `DeadInsts`, the values the
 rewrite replaced, among them the old operand of an exit test that now

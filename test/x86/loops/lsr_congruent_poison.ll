@@ -24,3 +24,30 @@ loop:
 exit:
   ret void
 }
+
+; The same pair in a loop around the reduced one: the merge of the outer
+; loop's congruent phis keeps %b too.
+define void @outer_poison_start(i64 %x, i64 %n, i64 %m) {
+entry:
+  %zero = sub i64 %x, %x
+  %minus = sub i64 %zero, 1
+  br label %outer
+outer:
+  %a = phi i64 [%minus, %entry], [%a.next, %latch]
+  %b = phi i64 [-1, %entry], [%b.next, %latch]
+  call void @use(i64 noundef %b)
+  br label %inner
+inner:
+  %i = phi i64 [0, %outer], [%i.next, %inner]
+  call void @use(i64 noundef %i)
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %m
+  br i1 %done, label %latch, label %inner
+latch:
+  %a.next = add i64 %a, 1
+  %b.next = add i64 %b, 1
+  %stop = icmp eq i64 %a.next, %n
+  br i1 %stop, label %exit, label %outer
+exit:
+  ret void
+}
