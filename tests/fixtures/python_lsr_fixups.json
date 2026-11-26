@@ -1,10 +1,10 @@
 {
-  "python_revision": "56713ea3760eb56a4a3f0cc4860bec3d8201a172",
+  "python_revision": "88ffb8a99af196ce42bf05957f3676f720c67fcc",
   "inputs": {
-    "llvm_analysis/recurrence.py": "4915de27f9427ce8aa8146168e1b1bbb2428bc9f559610b9d35cdc8867e6b7c0",
+    "llvm_analysis/recurrence.py": "07004f560ba34702774d238aa5e9435d35709e06d51118691a58c3b6a67b6227",
     "llvm_analysis/loops.py": "719dcde987e1ed019af35db2758002351fe1a266c6bd974362fd6974985c9738",
     "isel/preparation.py": "95823d12ce498d01f5c25e76499c8743087d2f74f819c366eb2569b7a44daa25",
-    "llvm_transform/strength_reduction.py": "baed8b54a2f9564cdac6ec22738e7ffabe0487eeb32ebe00be0961cd899194a5",
+    "llvm_transform/strength_reduction.py": "64c5a0227e3aca5c8f90e6903da87931e06dedc2a4a956890f823b96578ac8fd",
     "llvm_transform/lsr_formula.py": "d1c20069e6c6f490d478ed5b359815a62264a3769ab8f8aeef9d99a2f8b93e0d",
     "x86/strength_reduction.py": "e571902bbe4553471fb49e64ff9f965295ea8fcd22d20172b5afe555ec1ce1a1"
   },
@@ -26,7 +26,7 @@
   "observations": 208,
   "uses": 0,
   "loops": 43,
-  "output_sha256": "68c890d55c15674f9d20f1db00097d2ebcbf0d5ead59d6b38d32753ff8c78475",
+  "output_sha256": "b34b076da4ce7d3af8f1a24b94f24126b44e28b3b96740f5af12aa6c0172ddb8",
   "slot_role_refinements": [],
   "phase": "initial target-aware fixup grouping before exit preparation, formulas or search",
   "groups": 70,

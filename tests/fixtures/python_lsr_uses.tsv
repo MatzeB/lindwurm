@@ -36,7 +36,7 @@ recurrence_enclosing.ll	nested	outer	classified	3	outer:0	inner:3	false	-	64:0:s
 recurrence_enclosing.ll	nested	outer	classified	4	inner:1	exit:0	false	-	64:0:j=1;start=1	64:0:stride=1	0:basic:-:true
 recurrence_enclosing.ll	nested	outer	classified	5	outer:1	inner:3	false	-	64:11:	64:0:stride=1	1:basic:-:false
 recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
-recurrence_enclosing.ll	nested	inner	classified	0	inner:1	exit:0	true	-	64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1	64:0:stride=1	0:basic:-:true
+recurrence_enclosing.ll	nested	inner	classified	0	inner:1	exit:0	false	-	64:0:router(64:0:start=1;64:0:stride=1)=1	64:0:stride=1	0:basic:-:true
 recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
 recurrence_enclosing.ll	three_levels	outer	classified	0	inner:5	exit:0	true	q	64:-2:j=1;k=1	64:2:	0:basic:-:true
 recurrence_enclosing.ll	three_levels	outer	classified	1	outer:1	middle:1	false	base	64:0:	64:16:	0:basic:-:false

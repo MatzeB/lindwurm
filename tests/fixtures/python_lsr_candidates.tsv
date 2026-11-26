@@ -1720,131 +1720,56 @@ recurrence_enclosing.ll	nested	outer	register_use	7	1	i8~-~8:0:~8:0:stride=1
 recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
 recurrence_enclosing.ll	nested	inner	inputs	-	-
 recurrence_enclosing.ll	nested	inner	candidates	initial	0	basic	1	1
-recurrence_enclosing.ll	nested	inner	candidate	initial	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	reassociate	0	basic	12	15
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	combine	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	combine	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	symbolic_offset	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	constant_offset	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	scale	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	scale	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	widen	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	widen	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidates	cross_use_offset	0	basic	15	15
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	0	0	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	1	0	i64~-~64:0:stride=-1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	2	0	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	3	0	i64~-~64:0:start=1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	4	0	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	5	0	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	6	0	i64~-~64:0:~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	7	0	i64~-~64:0:start=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	8	0	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	9	0	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	10	0	i64~-~64:0:stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	11	0	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	12	0	i64~-~64:0:start=1;stride=-1~64:0:stride=1
-recurrence_enclosing.ll	nested	inner	register_use	13	0	i64~-~64:0:start=1;stride=-1~64:0:
-recurrence_enclosing.ll	nested	inner	register_use	14	0	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:
+recurrence_enclosing.ll	nested	inner	candidate	initial	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	reassociate	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	reassociate	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	combine	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	combine	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	combine	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	combine	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	combine	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	combine	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	symbolic_offset	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	symbolic_offset	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	constant_offset	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	constant_offset	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	scale	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	scale	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	scale	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	scale	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	widen	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	cross_use_offset	0	basic	5	7
+recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	cross_use_offset	0	4	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	register_use	0	0	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	register_use	1	0	i64~-~64:0:start=1~64:0:
+recurrence_enclosing.ll	nested	inner	register_use	2	0	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	register_use	3	0	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:
+recurrence_enclosing.ll	nested	inner	register_use	4	0	i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	register_use	5	0	i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	register_use	6	0	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:
 recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
 recurrence_enclosing.ll	three_levels	outer	inputs	8	-
 recurrence_enclosing.ll	three_levels	outer	candidates	initial	0	basic	1	2

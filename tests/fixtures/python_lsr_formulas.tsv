@@ -107,10 +107,10 @@ recurrence_enclosing.ll	nested	outer	scaled_reg	2	i64	-	64:0:start=1	64:0:stride
 recurrence_enclosing.ll	nested	outer	formula	3	true	true	true	0	-	0	0	1
 recurrence_enclosing.ll	nested	outer	base_reg	3	0	i64	-	64:11:	64:0:stride=1
 recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
-recurrence_enclosing.ll	nested	inner	group	0	basic	-	0	0	true	-	64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1	64:0:stride=1
-recurrence_enclosing.ll	nested	inner	fixup	0	inner:1	exit:0	0	true	0	true
+recurrence_enclosing.ll	nested	inner	group	0	basic	-	0	0	true	-	64:0:router(64:0:start=1;64:0:stride=1)=1	64:0:stride=1
+recurrence_enclosing.ll	nested	inner	fixup	0	inner:1	exit:0	0	false	0	true
 recurrence_enclosing.ll	nested	inner	formula	0	true	true	true	0	-	0	0	1
-recurrence_enclosing.ll	nested	inner	base_reg	0	0	i64	-	64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1	64:0:stride=1
+recurrence_enclosing.ll	nested	inner	base_reg	0	0	i64	-	64:0:router(64:0:start=1;64:0:stride=1)=1	64:0:stride=1
 recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
 recurrence_enclosing.ll	three_levels	outer	group	0	basic	-	0	0	true	q	64:-2:j=1;k=1	64:2:
 recurrence_enclosing.ll	three_levels	outer	fixup	0	inner:5	exit:0	0	true	0	true

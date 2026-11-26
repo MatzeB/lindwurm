@@ -35,14 +35,6 @@ kept in the code and can be switched on once Python has it.
   and strength reduction then skips the loop. Rust's `form_lcssa` (`src/llvm_transform/linked_lcssa.rs`)
   closes such values with one phi per exit plus SSA reconstruction, as LLVM's LCSSA does; the LSR
   pipeline uses the restricted `form_direct_lcssa` only to match Python.
-- [ ] Shifted phis and poison. `Recurrences._shifted` (`llvm_analysis/recurrence.py`) describes a phi
-  that reads `{s + x,+,x}` one iteration late as `{s,+,x}` without looking at poison. Where the phi's
-  own start has poison inputs the later values do not have, the phi recovers from poison after the
-  first iteration and the affine description does not (it may be rewritten to arithmetic on the
-  poison value). The fix would decline unless the start's poison inputs are among those of the
-  update's start. Rust's `shifted` (`src/llvm_analysis/recurrence/analysis/phis.rs`) copies Python;
-  the tests of the fix (`tests/fixtures/recurrence_poison_lag.ll`, `poison_recovering_lags_stay_opaque_*`,
-  `a_lag_that_recovers_from_poison_*`) are ignored until it is ported.
 - [ ] `sext i1 true` is 1. `ConstantInt` holds `i1 true` as 1 (`signed_integer(1, 1)`), and
   `Recurrences._compute_extended` extends a constant from that value: `describe_extended` of `true`
   read signed gives 1, where the sign extension is -1. Rust copies it (`constant_int` in

@@ -231,9 +231,10 @@ fn collect_values(
     expressions: &RecurrenceExpressions<'_>,
     linear: &Linear,
     found: &mut Vec<PoisonInput>,
+    steps: bool,
 ) -> Result<(), RecurrenceError> {
     for &(term, _) in linear.terms() {
-        collect_term(expressions, term, found)?;
+        collect_term(expressions, term, found, steps)?;
     }
     Ok(())
 }
@@ -248,27 +249,30 @@ fn collect_term(
     expressions: &RecurrenceExpressions<'_>,
     term: TermId,
     found: &mut Vec<PoisonInput>,
+    steps: bool,
 ) -> Result<(), RecurrenceError> {
     match expressions.term(term)? {
         Term::Value(value) => push(found, PoisonInput::Value(*value)),
         Term::Recurrence { start, step, .. } => {
-            collect_values(expressions, start, found)?;
-            collect_values(expressions, step, found)?;
-        }
-        Term::Quotient { numerator, .. } => collect_values(expressions, numerator, found)?,
-        Term::MinMax { operands, .. } => {
-            for operand in operands {
-                collect_values(expressions, operand, found)?;
+            collect_values(expressions, start, found, steps)?;
+            if steps {
+                collect_values(expressions, step, found, true)?;
             }
         }
-        Term::Extended { value, .. } => collect_values(expressions, value, found)?,
+        Term::Quotient { numerator, .. } => collect_values(expressions, numerator, found, steps)?,
+        Term::MinMax { operands, .. } => {
+            for operand in operands {
+                collect_values(expressions, operand, found, steps)?;
+            }
+        }
+        Term::Extended { value, .. } => collect_values(expressions, value, found, steps)?,
         Term::Product { factors, .. } => {
             for factor in factors {
                 match factor {
-                    Factor::Sum(linear) => collect_values(expressions, linear, found)?,
+                    Factor::Sum(linear) => collect_values(expressions, linear, found, steps)?,
                     Factor::Term(inner) => match expressions.term(*inner)? {
                         Term::Extended { .. } | Term::Quotient { .. } | Term::MinMax { .. } => {
-                            collect_term(expressions, *inner, found)?
+                            collect_term(expressions, *inner, found, steps)?
                         }
                         Term::Value(value) => push(found, PoisonInput::Value(*value)),
                         _ => push(found, PoisonInput::Term(*inner)),
@@ -284,13 +288,17 @@ fn collect_term(
 /// poison, in the order of its terms. Arithmetic on the form without poison-generating flags is
 /// poison only where one of them is: a rewrite that turns a form into another adds poison unless
 /// the new form's inputs are among the old one's.
+///
+/// With `always`, only the inputs the form reads in every iteration: without the steps of
+/// enclosing recurrences, which are multiplied by a count that is 0 in their first iteration.
 pub fn poison_inputs(
     expressions: &RecurrenceExpressions<'_>,
     linear: &Linear,
+    always: bool,
 ) -> Result<Vec<PoisonInput>, RecurrenceError> {
     let module = expressions.module();
     let mut found = Vec::new();
-    collect_values(expressions, linear, &mut found)?;
+    collect_values(expressions, linear, &mut found, !always)?;
     let mut inputs = Vec::new();
     for input in found {
         let poison = match input {
@@ -314,8 +322,8 @@ pub fn normalization_adds_poison(
     expression: &super::recurrence::Expression,
     assumed: &[ValueId],
 ) -> Result<bool, RecurrenceError> {
-    let start = poison_inputs(expressions, &expression.start)?;
-    for input in poison_inputs(expressions, &expression.step)? {
+    let start = poison_inputs(expressions, &expression.start, true)?;
+    for input in poison_inputs(expressions, &expression.step, false)? {
         if start.contains(&input) {
             continue;
         }
@@ -504,13 +512,13 @@ pub fn reuse_adds_poison(
     described: &super::recurrence::Expression,
 ) -> Result<bool, RecurrenceError> {
     let module = expressions.module();
-    let mut start_inputs = poison_inputs(expressions, &described.start)?;
+    let mut start_inputs = poison_inputs(expressions, &described.start, true)?;
     if let Some(base) = described.base
         && !start_inputs.contains(&PoisonInput::Value(base))
     {
         start_inputs.push(PoisonInput::Value(base));
     }
-    let step_inputs = poison_inputs(expressions, &described.step)?;
+    let step_inputs = poison_inputs(expressions, &described.step, true)?;
     let ValueKind::Instruction(id) = module.value(phi)?.kind else {
         return Err(IrError::InvalidPhi.into());
     };
@@ -664,7 +672,7 @@ pub fn expression_values(
     if let Some(base) = expression.base {
         found.push(PoisonInput::Value(base));
     }
-    collect_values(expressions, &expression.start, &mut found)?;
-    collect_values(expressions, &expression.step, &mut found)?;
+    collect_values(expressions, &expression.start, &mut found, true)?;
+    collect_values(expressions, &expression.step, &mut found, true)?;
     Ok(found)
 }

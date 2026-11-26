@@ -237,7 +237,6 @@ exit:
 }
 
 #[test]
-#[ignore = "Python's `_shifted` makes the lag a strict recurrence (TODO_PYTHON.md, shifted phis and poison)"]
 fn a_lag_that_recovers_from_poison_must_not_become_a_strict_self_recurrence() {
     let mut m = llvm_parse::parse_module(POISON_LAG).unwrap();
     let f = function(&m, "poison_lag");

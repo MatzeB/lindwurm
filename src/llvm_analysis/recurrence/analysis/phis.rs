@@ -223,6 +223,18 @@ impl LoopRecurrences<'_> {
         if update.has_zero_step() || update.base != start.base {
             return Ok(None);
         }
+        // Not where `s` may be poison through a value the other's start does not read: the
+        // phi reads the other's start in the second iteration, defined where `s` is poison,
+        // and `{s,+,x}` stays poison there (`s = %x` and `{0,+,-%x}`). SCEV shifts regardless.
+        let update_inputs =
+            crate::llvm_analysis::poison::poison_inputs(&self.expressions, &update.start, true)?;
+        for input in
+            crate::llvm_analysis::poison::poison_inputs(&self.expressions, &start.start, false)?
+        {
+            if !update_inputs.contains(&input) {
+                return Ok(None);
+            }
+        }
         for linear in [&update.start, &update.step] {
             for (term, _) in &linear.terms {
                 if self.is_pending(header, *term)? {
