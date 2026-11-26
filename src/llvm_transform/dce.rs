@@ -150,7 +150,7 @@ fn unused_removable(module: &Module, id: InstructionId) -> Result<bool, IrError>
         })
 }
 
-fn delete_dead_from(
+pub(super) fn delete_dead_from(
     module: &mut Module,
     mut worklist: Vec<InstructionId>,
 ) -> Result<usize, IrError> {

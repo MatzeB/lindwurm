@@ -470,3 +470,253 @@ pub(super) fn share_chain_tails(
     }
     Ok(changed)
 }
+
+/// Python's `_phi_width`: wide before narrow, pointers last.
+fn phi_width(module: &Module, value: ValueId) -> Result<(bool, i64), IrError> {
+    let ty = module
+        .resolve_type(&module.value(value)?.ty)
+        .map_err(|_| IrError::InvalidType)?;
+    Ok(match ty {
+        crate::llvm_ir::Type::Pointer { .. } => (true, -64),
+        crate::llvm_ir::Type::Integer(bits) => (false, -i64::from(*bits)),
+        _ => (false, 0),
+    })
+}
+
+/// The value a header phi takes from `latch`, its first edge from there.
+fn latch_value(module: &Module, phi: InstructionId, latch: BlockId) -> Result<ValueId, IrError> {
+    for pair in module
+        .instruction(phi)?
+        .phi_incomings()
+        .ok_or(IrError::InvalidPhi)?
+    {
+        if module.phi_incoming_edge(pair.value)?.source == latch {
+            return module.operand(pair.value)?.value.ok_or(IrError::BrokenLink);
+        }
+    }
+    Err(IrError::InvalidPhi)
+}
+
+/// Python's `_merge_congruent_phis` (`replaceCongruentIVs()`) for a loop around a reduced one:
+/// header phis that compute the same recurrence become one, wide before narrow, pointers
+/// last; a constant integer phi becomes its constant. The increments replaced go to `dead`.
+/// Returns how many phis were replaced, also those nothing read.
+///
+/// The descriptions are taken before anything changes: a replacement keeps every other value's
+/// recurrence, as Python's cached analysis does.
+fn merge_congruent_phis(
+    module: &mut Module,
+    header: BlockId,
+    latch: BlockId,
+    layout: &DataLayout,
+    dead: &mut Vec<InstructionId>,
+) -> Result<usize, CongruentIvError> {
+    let function = module.block(header)?.parent;
+    let mut phis = Vec::new();
+    for &id in module.block(header)?.instructions() {
+        if module.instruction(id)?.opcode != Opcode::Phi {
+            break;
+        }
+        phis.push(id);
+    }
+    let mut keyed = Vec::new();
+    for &phi in &phis {
+        keyed.push((phi_width(module, result(module, phi)?)?, phi));
+    }
+    // A stable sort, as Python's.
+    keyed.sort_by_key(|&(width, _)| width);
+    let phis: Vec<InstructionId> = keyed.into_iter().map(|(_, phi)| phi).collect();
+    let mut described = std::collections::HashMap::new();
+    {
+        let mut analysis = super::loop_analysis::open(module, function, layout)?;
+        for &phi in &phis {
+            let value = result(module, phi)?;
+            described.insert(value, analysis.describe(header, value)?);
+            let increment = latch_value(module, phi, latch)?;
+            if matches!(module.value(increment)?.kind, ValueKind::Instruction(_)) {
+                described.insert(increment, analysis.describe(header, increment)?);
+            }
+        }
+    }
+    let mut seen = std::collections::HashMap::new();
+    let mut replaced = 0;
+    for phi in phis {
+        let value = result(module, phi)?;
+        let Some(expression) = described[&value].clone() else {
+            continue;
+        };
+        let ty = module.value(value)?.ty.clone();
+        let pointer = matches!(
+            module.resolve_type(&ty).map_err(|_| IrError::InvalidType)?,
+            crate::llvm_ir::Type::Pointer { .. }
+        );
+        if expression.is_constant() && !pointer {
+            let constant =
+                module.add_integer_constant(ty, expression.start.constant().to_bigint())?;
+            replace(module, value, constant)?;
+            replaced += 1;
+            continue;
+        }
+        let Some(&original) = seen.get(&expression) else {
+            seen.insert(expression, value);
+            continue;
+        };
+        if module.value(original)?.ty != ty {
+            continue;
+        }
+        let ValueKind::Instruction(original_phi) = module.value(original)?.kind else {
+            return Err(IrError::BrokenLink.into());
+        };
+        let increment = latch_value(module, phi, latch)?;
+        let original_increment = latch_value(module, original_phi, latch)?;
+        replace_congruent_increment(
+            module,
+            &described,
+            original,
+            increment,
+            original_increment,
+            dead,
+        )?;
+        replace(module, value, original)?;
+        replaced += 1;
+    }
+    Ok(replaced)
+}
+
+/// Python's `_replace_congruent_increment`: the increment of a replaced phi becomes the
+/// original's, which moves above it where its step allows.
+fn replace_congruent_increment(
+    module: &mut Module,
+    described: &std::collections::HashMap<
+        ValueId,
+        Option<crate::llvm_analysis::recurrence::Expression>,
+    >,
+    original: ValueId,
+    increment: ValueId,
+    original_increment: ValueId,
+    dead: &mut Vec<InstructionId>,
+) -> Result<(), CongruentIvError> {
+    let (ValueKind::Instruction(increment_id), ValueKind::Instruction(original_id)) = (
+        module.value(increment)?.kind,
+        module.value(original_increment)?.kind,
+    ) else {
+        return Ok(());
+    };
+    if increment == original_increment || described[&increment] != described[&original_increment] {
+        return Ok(());
+    }
+    let function = module
+        .block(module.instruction(increment_id)?.parent)?
+        .parent;
+    if !module
+        .dominance_info(function)?
+        .value_available_before(original_increment, increment_id)?
+    {
+        // Hoist the original increment above the other, if its step allows.
+        let instruction = module.instruction(original_id)?;
+        if !matches!(
+            instruction.opcode,
+            Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
+        ) || instruction.operands().len() != 2
+            || module.operand(instruction.operands()[0])?.value != Some(original)
+        {
+            return Ok(());
+        }
+        let step = module
+            .operand(instruction.operands()[1])?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        if !module
+            .dominance_info(function)?
+            .value_available_before(step, increment_id)?
+        {
+            return Ok(());
+        }
+        module.move_instruction_before(original_id, increment_id)?;
+    }
+    replace(module, increment, original_increment)?;
+    dead.push(increment_id);
+    Ok(())
+}
+
+/// Python's `_loop_simplified`, the latch of a loop in LoopSimplify form: one predecessor
+/// outside, which branches only to the header, one inside, and exits entered from the loop
+/// only.
+fn simplified_latch(
+    module: &Module,
+    function: crate::llvm_ir::FunctionId,
+    header: BlockId,
+) -> Result<Option<BlockId>, IrError> {
+    let info = module.loop_info(function)?;
+    let cfg = info.control_flow_graph();
+    let natural = info.loop_for_header(header)?.ok_or(IrError::BrokenLink)?;
+    let predecessors = cfg.predecessors(header)?;
+    let outside: Vec<BlockId> = predecessors
+        .iter()
+        .copied()
+        .filter(|&b| !natural.contains(b))
+        .collect();
+    let inside: Vec<BlockId> = predecessors
+        .iter()
+        .copied()
+        .filter(|&b| natural.contains(b))
+        .collect();
+    let (&[preheader], &[latch]) = (&outside[..], &inside[..]) else {
+        return Ok(None);
+    };
+    if cfg.successors(preheader)?.len() != 1 {
+        return Ok(None);
+    }
+    for &block in natural.blocks() {
+        for &successor in cfg.successors(block)? {
+            if natural.contains(successor) {
+                continue;
+            }
+            if cfg
+                .predecessors(successor)?
+                .iter()
+                .any(|&p| !natural.contains(p))
+            {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(latch))
+}
+
+/// Python's `_replace_outer_congruent_phis`: `replaceCongruentIVs()` in the loops around the
+/// innermost ones, as `ReduceLoopStrength()` runs it for every loop it visits, smaller loops
+/// first; only where a loop is in LoopSimplify form already. The replaced increments go,
+/// then the dead phi cycles of the header. Returns how many phis were replaced.
+pub(super) fn replace_outer_congruent_phis(
+    module: &mut Module,
+    function: crate::llvm_ir::FunctionId,
+    layout: &DataLayout,
+) -> Result<usize, CongruentIvError> {
+    let mut loops: Vec<(usize, BlockId)> = {
+        let info = module.loop_info(function)?;
+        let parents: std::collections::HashSet<_> =
+            info.loops().iter().filter_map(|l| l.parent()).collect();
+        info.loops()
+            .iter()
+            .filter(|l| parents.contains(&l.header()))
+            .map(|l| (l.blocks().len(), l.header()))
+            .collect()
+    };
+    // A loop inside another has fewer blocks; the sort is stable.
+    loops.sort_by_key(|&(blocks, _)| blocks);
+    let mut replaced = 0;
+    for (_, header) in loops {
+        let Some(latch) = simplified_latch(module, function, header)? else {
+            continue;
+        };
+        let mut dead = Vec::new();
+        let merged = merge_congruent_phis(module, header, latch, layout, &mut dead)?;
+        if merged != 0 {
+            super::dce::delete_dead_from(module, dead)?;
+            super::dce::delete_dead_phis(module, header)?;
+            replaced += merged;
+        }
+    }
+    Ok(replaced)
+}

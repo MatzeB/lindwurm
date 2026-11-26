@@ -259,6 +259,9 @@ pub fn strength_reduce(
             None => instance.abandon(module)?,
         }
     }
+    if super::linked_congruent_ivs::replace_outer_congruent_phis(module, function, layout)? != 0 {
+        changed = true;
+    }
     crate::llvm_transform::verify_between_passes(module)?;
     Ok(changed)
 }

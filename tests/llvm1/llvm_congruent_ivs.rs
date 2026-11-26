@@ -579,7 +579,7 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
 }
 
 #[test]
-fn a_no_use_inner_loop_does_not_trigger_unrelated_parent_cleanup() {
+fn the_parent_of_a_no_use_inner_loop_merges_its_congruent_phis() {
     let source = "define i64 @f(i64 %n, i1 %leave) {
 entry:
  br label %outer
@@ -600,9 +600,52 @@ exit:
 }";
     let mut m = llvm_parse::parse_module(source).unwrap();
     let f = function(&m, "f");
-    let before = llparse::llvm_print::print_module(&m).unwrap();
     llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
-    assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
+    // As Python's `_replace_outer_congruent_phis`: %copy and its increment go; the inner loop
+    // stays as it is.
+    let text = llparse::llvm_print::print_module(&m).unwrap();
+    assert!(!text.contains("%copy"), "{text}");
+    assert!(text.contains("%sum = add i64 %i, %i"), "{text}");
+    assert!(
+        text.contains("br i1 %leave, label %latch, label %inner"),
+        "{text}"
+    );
+}
+
+#[test]
+fn congruent_phis_of_an_outer_loop_become_one() {
+    let source = "declare void @use(i64, i64)
+define void @f(ptr %p, i64 %n, i64 %m) {
+entry:
+  br label %outer
+outer:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %outer.latch ]
+  %k = phi i64 [ 0, %entry ], [ %k.next, %outer.latch ]
+  br label %inner
+inner:
+  %j = phi i64 [ 0, %outer ], [ %j.next, %inner ]
+  %q = getelementptr inbounds i64, ptr %p, i64 %j
+  store i64 %i, ptr %q
+  %j.next = add nuw nsw i64 %j, 1
+  %e = icmp eq i64 %j.next, %m
+  br i1 %e, label %outer.latch, label %inner
+outer.latch:
+  call void @use(i64 %i, i64 %k)
+  %i.next = add nuw nsw i64 %i, 1
+  %k.next = add nuw nsw i64 %k, 1
+  %d = icmp eq i64 %i.next, %n
+  br i1 %d, label %exit, label %outer
+exit:
+  ret void
+}";
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
+    // As LLVM's ReduceLoopStrength(), which runs replaceCongruentIVs() for the outer loop too:
+    // %k and its increment go.
+    let text = llparse::llvm_print::print_module(&m).unwrap();
+    assert!(!text.contains("%k"), "{text}");
+    assert!(text.contains("call void @use(i64 %i, i64 %i)"), "{text}");
 }
 
 #[test]

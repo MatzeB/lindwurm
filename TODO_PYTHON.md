@@ -47,12 +47,6 @@ kept in the code and can be switched on once Python has it.
   `Recurrences._compute_extended` extends a constant from that value: `describe_extended` of `true`
   read signed gives 1, where the sign extension is -1. Rust copies it (`constant_int` in
   `src/llvm_analysis/recurrence/analysis.rs`).
-- [ ] Congruent phis in the loops around a reduced loop. Python merges congruent header phis
-  only in the innermost loop it reduces (`_replace_congruent_phis()`). Doing it for every
-  loop around a reduced one as well would help: in Ooura's `bitrv2` the outer loop keeps two
-  counters `{0,+,1}` and `{1,+,1}` with an increment each, where one counter and its increment
-  would do. Rust's `replace_congruent_ivs` (`src/llvm_transform/linked_congruent_ivs.rs`) takes any
-  header; the pipeline calls it for the reduced loop only, as Python does.
 
 ## Strength reduction: poison and wrong-code findings
 
