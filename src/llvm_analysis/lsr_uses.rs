@@ -34,6 +34,9 @@ pub enum PostIncrementDecision {
     NotDominated,
     NoUniqueLatch,
     Unreachable,
+    /// Reading the counter after the increment would add poison (Python's
+    /// `_post_increment_adds_poison`).
+    AddsPoison,
 }
 impl PostIncrementDecision {
     pub const fn is_post_increment(self) -> bool {
@@ -205,8 +208,21 @@ fn post_increment_decision(
     if !tree.is_reachable(user.parent) {
         return Ok(Unreachable);
     }
+    // Python checks the poison before the dominance; only a post-increment answer depends on it.
+    let adds_poison = |decision| -> Result<PostIncrementDecision, RecurrenceError> {
+        if super::poison::post_increment_adds_poison(
+            analysis.expressions(),
+            tree,
+            use_.user,
+            &use_.expression,
+        )? {
+            Ok(AddsPoison)
+        } else {
+            Ok(decision)
+        }
+    };
     if tree.dominates(latch, user.parent) {
-        return Ok(LatchDominatesUser);
+        return adds_poison(LatchDominatesUser);
     }
     if user.opcode != Opcode::Phi {
         return Ok(NotDominated);
@@ -220,7 +236,7 @@ fn post_increment_decision(
             return Ok(NotDominated);
         }
     }
-    Ok(LatchDominatesIncomingEdges)
+    adds_poison(LatchDominatesIncomingEdges)
 }
 fn input(module: &Module, slot: OperandId) -> Result<ValueId, RecurrenceError> {
     Ok(module.operand(slot)?.value.ok_or(IrError::BrokenLink)?)

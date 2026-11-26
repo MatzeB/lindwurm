@@ -303,6 +303,14 @@ pub fn prepare_lsr_exit_conditions(
         if !tree.is_reachable(block) || !tree.dominates(block, latch) {
             continue;
         }
+        if crate::llvm_analysis::poison::post_increment_adds_poison(
+            analysis.expressions(),
+            tree,
+            condition,
+            &raw.uses[index].expression,
+        )? {
+            continue;
+        }
         if block != latch && may_reuse_before(&mut analysis, &raw.uses, index, block, policy)? {
             continue;
         }

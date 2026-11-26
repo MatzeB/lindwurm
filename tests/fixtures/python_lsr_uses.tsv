@@ -19,21 +19,21 @@ recurrence_entries.ll	constant	loop	processed	loop:0
 recurrence_products.ll	products	loop	classified	0	loop:0	loop:7	false	-	64:0:start=1	64:0:p64(b,c)=1	0:basic:-:false
 recurrence_products.ll	products	loop	classified	1	loop:6	loop:7	false	-	64:0:p64(b,c)=1;start=1	64:0:p64(b,c)=1	1:basic:-:false
 recurrence_products.ll	products	loop	classified	2	loop:0	loop:5	false	-	64:0:start=1	64:0:p64(b,c)=1	0:basic:-:false
-recurrence_products.ll	products	loop	classified	3	loop:1	exit:0	true	-	64:0:p64(a,l(64:0:p64(b,c)=-1;start=1))=1	64:0:p64(a,b,c)=1	0:basic:-:true
+recurrence_products.ll	products	loop	classified	3	loop:1	exit:0	false	-	64:0:p64(a,start)=1	64:0:p64(a,b,c)=1	0:basic:-:true
 recurrence_products.ll	products	loop	classified	4	loop:2	loop:3	false	base	64:0:p64(a,start)=1	64:0:p64(a,b,c)=1	0:address:i64:false
 recurrence_products.ll	products	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:5,loop:6,loop:7,exit:0
 recurrence_quotients.ll	quotients	loop	classified	0	loop:0	loop:20	false	-	64:0:	64:0:q3(64:9:a=1)=1	0:basic:-:false
-recurrence_quotients.ll	quotients	loop	classified	1	loop:14	exit:0	true	-	64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=-16	64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16	0:basic:-:true
+recurrence_quotients.ll	quotients	loop	classified	1	loop:14	exit:0	false	-	64:0:	64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16	0:basic:-:true
 recurrence_quotients.ll	quotients	loop	processed	loop:0,loop:14,loop:15,loop:20,loop:21,exit:0
 recurrence_quotients.ll	narrow	loop	processed	-
-recurrence_minmax.ll	minmax	loop	classified	0	loop:41	exit:0	true	-	64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=-1	64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1	0:basic:-:true
+recurrence_minmax.ll	minmax	loop	classified	0	loop:41	exit:0	false	-	64:0:	64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1	0:basic:-:true
 recurrence_minmax.ll	minmax	loop	classified	1	loop:0	loop:38	false	-	64:0:	64:0:smin64(64:0:a=1,64:0:b=1)=1	1:basic:-:false
 recurrence_minmax.ll	minmax	loop	processed	loop:0,loop:38,loop:41,loop:42,exit:0
 recurrence_enclosing.ll	nested	outer	classified	0	outer:0	inner:8	false	-	64:0:start=1	64:0:stride=1	1:basic:-:false
 recurrence_enclosing.ll	nested	outer	classified	1	outer:0	inner:7	false	-	64:0:start=1	64:0:stride=1	0:basic:-:false
 recurrence_enclosing.ll	nested	outer	classified	2	inner:5	inner:6	false	-	8:0:start=1	8:0:stride=1	0:basic:-:false
 recurrence_enclosing.ll	nested	outer	classified	3	outer:0	inner:3	false	-	64:0:start=1	64:0:stride=1	0:basic:-:false
-recurrence_enclosing.ll	nested	outer	classified	4	inner:1	exit:0	true	-	64:0:j=1;start=1;stride=-1	64:0:stride=1	0:basic:-:true
+recurrence_enclosing.ll	nested	outer	classified	4	inner:1	exit:0	false	-	64:0:j=1;start=1	64:0:stride=1	0:basic:-:true
 recurrence_enclosing.ll	nested	outer	classified	5	outer:1	inner:3	false	-	64:11:	64:0:stride=1	1:basic:-:false
 recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
 recurrence_enclosing.ll	nested	inner	classified	0	inner:1	exit:0	true	-	64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1	64:0:stride=1	0:basic:-:true
@@ -41,13 +41,13 @@ recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
 recurrence_enclosing.ll	three_levels	outer	classified	0	inner:5	exit:0	true	q	64:-2:j=1;k=1	64:2:	0:basic:-:true
 recurrence_enclosing.ll	three_levels	outer	classified	1	outer:1	middle:1	false	base	64:0:	64:16:	0:basic:-:false
 recurrence_enclosing.ll	three_levels	outer	processed	outer:0,outer:1,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,outer_latch:0,outer_latch:1,exit:0
-recurrence_enclosing.ll	three_levels	middle	classified	0	inner:5	exit:0	true	base	64:0:k=1;router(64:-5:stride=-1;64:18:)=1	64:8:stride=1	0:basic:-:true
+recurrence_enclosing.ll	three_levels	middle	classified	0	inner:5	exit:0	false	base	64:0:k=1;router(64:3:;64:18:)=1	64:8:stride=1	0:basic:-:true
 recurrence_enclosing.ll	three_levels	middle	classified	1	middle:1	inner:5	false	base	64:0:router(64:0:;64:16:)=1	64:8:	0:basic:-:false
 recurrence_enclosing.ll	three_levels	middle	processed	middle:0,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,middle_latch:0,middle_latch:1,exit:0
 recurrence_enclosing.ll	three_levels	inner	classified	0	inner:5	exit:0	true	base	64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1	64:1:	0:basic:-:true
 recurrence_enclosing.ll	three_levels	inner	processed	inner:0,inner:3,inner:5,inner:6,exit:0
 recurrence_extensions.ll	flagged	loop	classified	0	loop:15	loop:16	false	-	8:1:start=1	8:0:stride=1	0:basic:-:false
-recurrence_extensions.ll	flagged	loop	classified	1	loop:7	exit:0	true	-	64:0:s64(8:0:start=1)=1;s64(8:0:stride=1)=-1	64:0:s64(8:0:stride=1)=1	0:basic:-:true
+recurrence_extensions.ll	flagged	loop	classified	1	loop:7	exit:0	false	-	64:0:s64(8:0:start=1)=1	64:0:s64(8:0:stride=1)=1	0:basic:-:true
 recurrence_extensions.ll	flagged	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12,loop:13,loop:14,loop:15,loop:16,loop:17,exit:0
 recurrence_extensions.ll	bounded	loop	classified	0	loop:7	loop:8	false	-	8:5:	8:2:	0:basic:-:false
 recurrence_extensions.ll	bounded	loop	classified	1	loop:3	exit:0	true	-	64:1:	64:2:	0:basic:-:true
@@ -66,11 +66,11 @@ recurrence_extensions.ll	nested_extension	outer	classified	1	inner:1	exit:0	true
 recurrence_extensions.ll	nested_extension	outer	processed	outer:0,inner:1,inner:2,latch:0,latch:1,exit:0
 recurrence_extensions.ll	nested_extension	inner	processed	inner:0,inner:3
 recurrence_extensions.ll	cast_chain	loop	processed	-
-recurrence_shifted.ll	scalar	loop	classified	0	loop:0	exit:0	true	-	32:0:start=1;stride=-1	32:0:stride=1	0:basic:-:true
+recurrence_shifted.ll	scalar	loop	classified	0	loop:0	exit:0	false	-	32:0:start=1	32:0:stride=1	0:basic:-:true
 recurrence_shifted.ll	scalar	loop	processed	loop:0,loop:1,loop:2,exit:0
-recurrence_shifted.ll	chain	loop	classified	0	loop:3	exit:0	true	-	64:0:u64(8:0:start=1)=1;u64(8:0:stride=1)=-1	64:0:u64(8:0:stride=1)=1	0:basic:-:true
+recurrence_shifted.ll	chain	loop	classified	0	loop:3	exit:0	false	-	64:0:u64(8:0:start=1)=1	64:0:u64(8:0:stride=1)=1	0:basic:-:true
 recurrence_shifted.ll	chain	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,exit:0
-recurrence_shifted.ll	pointer	loop	classified	0	loop:2	exit:0	true	base	64:3:stride=-1	64:0:stride=1	0:basic:-:true
+recurrence_shifted.ll	pointer	loop	classified	0	loop:2	exit:0	false	base	64:3:	64:0:stride=1	0:basic:-:true
 recurrence_shifted.ll	pointer	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 recurrence_shifted.ll	mismatch	loop	processed	loop:0,loop:1,loop:2
 recurrence_shifted.ll	multiple_backedges	loop	processed	loop:0,loop:1,loop:2
@@ -90,7 +90,7 @@ iv_users.ll	users	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:
 iv_users.ll	pointers	loop	classified	0	loop:0	loop:2	false	base	64:0:	64:0:stride=1	0:address:ptr:false
 iv_users.ll	pointers	loop	classified	1	loop:0	loop:1	false	base	64:0:	64:0:stride=1	0:basic:-:false|1:address:ptr:false
 iv_users.ll	pointers	loop	processed	loop:0,loop:1,loop:2,loop:3
-iv_users.ll	prepared	loop	classified	0	loop:0	exit:0	true	-	64:0:stride=-1	64:0:stride=1	0:basic:-:true
+iv_users.ll	prepared	loop	classified	0	loop:0	exit:0	false	-	64:0:	64:0:stride=1	0:basic:-:true
 iv_users.ll	prepared	loop	classified	1	loop:2	loop:3	false	base	64:0:	64:0:stride=4	0:address:i32:false
 iv_users.ll	prepared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 iv_users.ll	unsupported	loop	processed	loop:0,loop:1,loop:2
@@ -104,14 +104,14 @@ lsr_uses.ll	edge_exit	loop	classified	4	loop:0	loop:1	false	-	64:0:start=1	64:0:
 lsr_uses.ll	edge_exit	loop	processed	loop:0,loop:1,loop:2,latch:0,latch:1
 lsr_uses.ll	after_latch	loop	classified	0	exit:0	exit:1	true	-	64:5:	64:1:	0:basic:-:true
 lsr_uses.ll	after_latch	loop	processed	loop:0,latch:0,exit:0,exit:1
-lsr_uses.ll	memory	loop	classified	0	loop:0	exit:0	true	base	64:0:step=-1	64:0:step=1	0:basic:-:true
+lsr_uses.ll	memory	loop	classified	0	loop:0	exit:0	false	base	64:0:	64:0:step=1	0:basic:-:true
 lsr_uses.ll	memory	loop	classified	1	loop:0	loop:5	false	base	64:0:	64:0:step=1	0:address:i32:false
 lsr_uses.ll	memory	loop	classified	2	loop:0	loop:4	false	base	64:0:	64:0:step=1	0:address:i32:false
 lsr_uses.ll	memory	loop	classified	3	loop:0	loop:3	false	base	64:0:	64:0:step=1	0:basic:-:false|1:address:ptr:false
 lsr_uses.ll	memory	loop	classified	4	loop:0	loop:2	false	base	64:0:	64:0:step=1	1:address:i32:false
 lsr_uses.ll	memory	loop	classified	5	loop:0	loop:1	false	base	64:0:	64:0:step=1	0:address:i32:false
 lsr_uses.ll	memory	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,exit:0
-lsr_uses.ll	pointer_compare	loop	classified	0	loop:0	exit:0	true	base	64:0:step=-1	64:0:step=1	0:basic:-:true
+lsr_uses.ll	pointer_compare	loop	classified	0	loop:0	exit:0	false	base	64:0:	64:0:step=1	0:basic:-:true
 lsr_uses.ll	pointer_compare	loop	classified	1	loop:0	loop:3	false	base	64:0:	64:0:step=1	0:basic:-:false|1:basic:-:false
 lsr_uses.ll	pointer_compare	loop	classified	2	loop:0	loop:2	false	base	64:0:	64:0:step=1	0:basic:-:false
 lsr_uses.ll	pointer_compare	loop	classified	3	loop:0	loop:1	false	-	64:64:	64:0:step=-1	0:icmp_zero:-:false

@@ -237,6 +237,9 @@ pub struct RecurrenceExpressions<'m> {
     loop_forests: HashMap<FunctionId, LoopInfo<'m>>,
 }
 impl<'m> RecurrenceExpressions<'m> {
+    pub fn module(&self) -> &'m Module {
+        self.module
+    }
     pub fn new(module: &'m Module, layout: &'m DataLayout) -> Self {
         static NEXT_OWNER: AtomicU64 = AtomicU64::new(1);
         let owner = NEXT_OWNER

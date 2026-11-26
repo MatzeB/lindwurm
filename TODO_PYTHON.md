@@ -55,10 +55,6 @@ Found on Python `af583f58` (2026-10-17/18); all five re-checked and still presen
 Python's functions directly (`--opt` is LLVM's `opt`). The fixtures are in `tests/fixtures/`.
 Rust copies Python in all of them.
 
-- [ ] Post-increment normalization makes the first value depend on a poison stride
-  (`_normalized`, `Expander._add_rec`). `lsr_poison_exit.ll`: the phi is `{0,+,step}` and its first
-  value is zero whatever `step` is; a use marked post-increment makes the recurrence
-  `{-step,+,step}`, whose start `sub 0, step` is poison where `step` is. Reproducer: `reproduce_python_poison_stride.py`.
 - [ ] `_optimize_max` does not look at which edge of the equality leaves the loop.
   `lsr_maximum_bounds.ll`, `wrong_edge`: `i == smax(1, n)` continues the loop there; rewritten to
   `i >= n` on the continuing edge the loop runs until the counter wraps (n = 1: two iterations and

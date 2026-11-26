@@ -83,6 +83,11 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                     print_type(print_context(out, module), ty)
                     return out.getvalue()
                 scope._dominating_split = MethodType(_Instance._dominating_split, scope)
+                # Python's post-increment poison check (56713ea3), where the pin has it.
+                scope._branched = {}
+                for method in ["_post_increment_adds_poison", "_branched_on"]:
+                    if hasattr(_Instance, method):
+                        setattr(scope, method, MethodType(getattr(_Instance, method), scope))
                 scope.registers = registers
                 scope.policy = X86StrengthReductionPolicy(SimpleNamespace(features=X86Feature(0)))
                 scope.uses, scope.use_map = [], {}

@@ -1,10 +1,10 @@
 {
-  "python_revision": "eeb7f74b4efb4b72dfdcf9d29f7859c215db4f3f",
+  "python_revision": "56713ea3760eb56a4a3f0cc4860bec3d8201a172",
   "inputs": {
-    "llvm_analysis/recurrence.py": "0146576455dacddcd30219fa70ea98d2bb6e97a4eb27a19cc8e87537583c6bd6",
-    "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
+    "llvm_analysis/recurrence.py": "4915de27f9427ce8aa8146168e1b1bbb2428bc9f559610b9d35cdc8867e6b7c0",
+    "llvm_analysis/loops.py": "719dcde987e1ed019af35db2758002351fe1a266c6bd974362fd6974985c9738",
     "isel/preparation.py": "95823d12ce498d01f5c25e76499c8743087d2f74f819c366eb2569b7a44daa25",
-    "llvm_transform/strength_reduction.py": "cb726b0a08e656b188d144078da77070fee82dcb16052013d652bf272cf8dc1a",
+    "llvm_transform/strength_reduction.py": "baed8b54a2f9564cdac6ec22738e7ffabe0487eeb32ebe00be0961cd899194a5",
     "llvm_transform/lsr_formula.py": "d1c20069e6c6f490d478ed5b359815a62264a3769ab8f8aeef9d99a2f8b93e0d",
     "x86/strength_reduction.py": "e571902bbe4553471fb49e64ff9f965295ea8fcd22d20172b5afe555ec1ce1a1"
   },
@@ -24,14 +24,14 @@
     "lsr_fixups.ll": "96f060debaa8c2894ee8ae9b6995a98e508abea2287d0d699baa5ce02a97e57e",
     "lsr_formulas.ll": "fe54a1c3be855841b621f20a043807643ac60d01d8592146bb344ac9ecce5c7c"
   },
-  "observations": 371,
+  "observations": 368,
   "uses": 0,
   "loops": 44,
-  "output_sha256": "e1c066673e24259759b7f900fd2bd25429a823914289dfd81732a733b15155af",
+  "output_sha256": "b5250199487ac8203d524e2d2d7e47798f051ab62de429792685288c77d911fb",
   "slot_role_refinements": [],
   "phase": "initial formulas before candidate generation, search or expansion",
-  "groups": 74,
+  "groups": 73,
   "fixups": 98,
   "slot_semantics": "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups.",
-  "formulas": 74
+  "formulas": 73
 }
