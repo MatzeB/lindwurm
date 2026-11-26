@@ -61,6 +61,8 @@ struct PreparedChain {
     /// The values an expansion of the source's description reads (Python's
     /// `expression_values`), for `_source_adds_poison` when the chain is generated.
     source_inputs: Vec<crate::llvm_analysis::poison::PoisonInput>,
+    /// The operands the links after the head replace.
+    link_operands: Vec<ValueId>,
 }
 pub struct ChainExpansionPlan {
     pub(super) function: FunctionId,
@@ -149,6 +151,10 @@ impl ChainExpansionPlan {
                     analysis.expressions(),
                     &chain.increments[0].increment,
                 )?,
+                link_operands: chain.increments[1..]
+                    .iter()
+                    .map(|link| link.use_.operand)
+                    .collect(),
             };
             for (index, link) in chain.increments.iter().enumerate() {
                 let use_ = &link.use_;
@@ -367,10 +373,11 @@ impl ExpressionExpander<'_, '_, '_> {
         self.emitter.no_hoist = false;
         value
     }
-    /// Python's `_source_adds_poison`, when the chain is generated: whether the program's
-    /// `source` may be poison where its description is not. `mul nsw i32 %i, 2` is poison where
-    /// it wraps, and links computed from it as head + 4 would be poison there. The updates of
-    /// reused counters count without the wrap flags Python has dropped by then.
+    /// Python's `_source_adds_poison`, when the chain is generated: whether links computed from
+    /// the program's `source` may be poison where the values they replace are not. `mul nsw
+    /// i32 %i, 2` is poison where it wraps, and links computed from it as head + 4 would be
+    /// poison there. The updates of reused counters count without the wrap flags Python has
+    /// dropped by then.
     fn source_adds_poison(
         &self,
         chain: &PreparedChain,
@@ -400,11 +407,23 @@ impl ExpressionExpander<'_, '_, '_> {
             }
         }
         let plain = self.emitter.plain_soon.borrow();
-        Ok(
+        let added: Vec<ValueId> =
             poison::poison_sources_with(module, chain.source, &inputs, &plain)?
                 .into_iter()
-                .any(|value| !inputs.contains(&PoisonInput::Value(value))),
-        )
+                .filter(|&value| !inputs.contains(&PoisonInput::Value(value)))
+                .collect();
+        if added.is_empty() {
+            return Ok(false);
+        }
+        // Unless the values the links replace are poison there too (`add nsw i32 %i, 1` for
+        // a source %i whose own increment has `nsw`).
+        for &operand in &chain.link_operands {
+            let replaced = poison::poison_sources_with(module, operand, &inputs, &plain)?;
+            if added.iter().any(|value| !replaced.contains(value)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     /// `rewritten` holds what the solution's fixups put in place of an operand of an
     /// instruction: as in LLVM and Python (`expanded_operands`), the links go from the head's

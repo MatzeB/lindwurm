@@ -589,3 +589,17 @@ fn a_chain_from_a_flagged_head_keeps_its_links() {
     assert!(text.contains("store i32 %b, ptr @one"), "{text}");
     assert!(text.contains("store i32 %c, ptr @two"), "{text}");
 }
+
+/// Python's `test_chain_whose_links_read_its_source_is_generated`: the source `%i` may be poison
+/// where its nsw increment wraps, but the values the links replace, `%i + 1` and `%i + 2` with
+/// nsw, are poison there too, so the links are computed from `%i`.
+#[test]
+fn a_chain_whose_links_read_its_source_is_generated() {
+    let mut m =
+        llvm_parse::parse_module(include_str!("../fixtures/lsr_chain_poison_kept.ll")).unwrap();
+    let f = function(&m, "f");
+    assert!(expand(&mut m, f) > 0);
+    let text = stable(&m);
+    assert!(!text.contains("store i32 %b, ptr @one"), "{text}");
+    assert!(!text.contains("store i32 %c, ptr @two"), "{text}");
+}
