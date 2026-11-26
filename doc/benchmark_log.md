@@ -46,6 +46,52 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-26 08:37 UTC — poison guards in strength reduction (claude_3_lsr_poison 256dfbf1 on e02a8067)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `e02a8067`
+against `256dfbf1`: the ten commits that keep strength reduction from
+adding poison (post-increment uses of a poison step, OptimizeMax's exit
+edge, congruent and reused phis, invokes, IV chains, shifted phis) and
+read `sext i1 true` as -1 (doc/strength_reduction.md). Measured before
+the branch was rebased onto `7579160e`, where they are `56713ea3` to
+`6b48058d` (local branch `claude_3_lsr_poison_pre_rebase` keeps the
+measured ones) and the choice of the less poisonous congruent phi also
+covers the loops around the reduced ones, which this does not measure.
+
+Where it applies: a probe of the 15,955 `.ll` modules of the shared bench
+state that marks each module where a new guard declines found 127 (13
+post-increment, 64 phi reuse, 8 congruent phis, 32 chains, 10 shifted
+phis; the OptimizeMax edge, the invoke split and `i1` constants none);
+every other module gets the same strength reduction. Of the 127, 84 change
+the pass's output and 29 their assembly: JM ldecod, oggenc, SIBsim4, SMG2000,
+Prolangs-C++ shapes, SPEC gcc's and hmmer's `ucbqsort.c` and CPython's
+`unicodeobject.c`; the other 55 differ in value names only. `ceval.c`, which
+the probe's 300 s limit cut short, has the same output. Those programs,
+default per-unit IR:
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| JM ldecod | 188,380,073 | 188,376,815 | -0.0017% |
+| Prolangs-C++ shapes | 3,001,799 | 3,001,786 | -0.0004% |
+| oggenc, SIBsim4, SMG2000 | 20,158,043,755 | 20,158,043,755 | 0 |
+| SPEC 403.gcc (train, test) | 7,010,954,872 | 7,011,053,910 | +0.0014% |
+| SPEC 456.hmmer (train, test) | 249,765,904,210 | 249,765,904,071 | -0.0000% |
+| CPython (26) | 181,801,874,680 | 181,801,874,680 | 0 |
+
+oggenc, SIBsim4, SMG2000 and CPython change only in IR variants other
+than this one (other `-march`, PGO or ThinLTO). gcc's +99,038 is
+`ucbqsort.c`'s copy loop, which keeps its lagging phi where a shifted
+description could read a poison stride (2 more static instructions);
+hmmer's main image executes the same instructions. In ldecod's
+`erc_do_p.c` and `macroblock.c` phi reuse still declines, where a start
+may be poison through a load or a value deeper than the analysis follows,
+and a second counter goes beside the phi: 18 more static instructions,
+3,258 fewer executed. shapes' `bjarne.cpp` keeps a use before the
+increment whose step may be poison. Where a start is poison only through
+flags (`zext nneg`, `add nsw`), reuse no longer declines but clears them,
+as LLVM's `canReuseInstruction()` drops the flags of what it reuses
+(`256dfbf1`); before that, 66 modules changed their assembly.
+
 ## 2026-11-26 06:58 UTC — strength reduction: exit joins and outer congruent phis (1f57aeef, 2b9947c7 on 66c4b637)
 
 Instruction counts only (DynamoRIO, `-e ''`), a frozen worktree of
