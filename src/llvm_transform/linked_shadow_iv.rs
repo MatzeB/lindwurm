@@ -5,8 +5,8 @@ use crate::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use crate::llvm_ir::{
-    AttributeKind, BlockId, Constant, DataLayout, FastMathFlags, InstructionData, InstructionId,
-    IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
+    AttributeKind, BlockId, BranchOperands, Constant, DataLayout, FastMathFlags, IcmpPredicate,
+    InstructionData, InstructionId, IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
 };
 use num_bigint::BigInt;
 use num_traits::Signed;
@@ -68,6 +68,94 @@ fn integer(module: &Module, value: ValueId) -> Result<Option<BigInt>, IrError> {
         _ => None,
     })
 }
+/// Python's `_exit_count_computable()`: whether SCEV would know how often the loop runs, every
+/// exit testing a recurrence with a constant step against an invariant; the relational tests also
+/// need the recurrence not to wrap. The exits go in function order, as describing operands ranks
+/// new terms.
+fn exit_count_computable(
+    analysis: &mut LoopRecurrences<'_>,
+    header: BlockId,
+) -> Result<bool, ShadowInductionError> {
+    let module = analysis.module();
+    let natural = analysis
+        .loop_info()
+        .loop_for_header(header)?
+        .ok_or(RecurrenceError::InvalidLoop(header))?;
+    let function = module.block(header)?.parent;
+    let mut exiting = Vec::new();
+    for &block in module.function(function)?.blocks() {
+        if natural.contains(block)
+            && module
+                .successors(block)?
+                .iter()
+                .any(|&s| !natural.contains(s))
+        {
+            exiting.push(block);
+        }
+    }
+    for block in exiting {
+        let &branch = module
+            .block(block)?
+            .instructions()
+            .last()
+            .ok_or(IrError::BrokenLink)?;
+        let Some(BranchOperands::Conditional { condition, .. }) =
+            module.instruction(branch)?.branch_operands()
+        else {
+            return Ok(false);
+        };
+        let Some(compare) = instruction(module, input(module, condition)?)? else {
+            return Ok(false);
+        };
+        let compare = module.instruction(compare)?;
+        let Some(predicate) = compare.icmp_predicate() else {
+            return Ok(false);
+        };
+        let operands: Vec<ValueId> = compare
+            .operands()
+            .iter()
+            .map(|&slot| input(module, slot))
+            .collect::<Result<_, _>>()?;
+        let mut varying = None;
+        let mut count = 0;
+        for &operand in &operands {
+            let Some(described) = analysis.describe(header, operand)? else {
+                return Ok(false);
+            };
+            if !described.has_zero_step() {
+                count += 1;
+                varying = Some((operand, described));
+            }
+        }
+        let Some((operand, described)) = varying else {
+            return Ok(false);
+        };
+        if count != 1 || !described.step.is_constant() {
+            return Ok(false);
+        }
+        if !matches!(predicate, IcmpPredicate::Eq | IcmpPredicate::Ne) {
+            let module = analysis.module();
+            let Some(bits) = analysis
+                .expressions()
+                .type_bits(&module.value(operand)?.ty)?
+            else {
+                return Ok(false);
+            };
+            let signed = matches!(
+                predicate,
+                IcmpPredicate::Slt | IcmpPredicate::Sle | IcmpPredicate::Sgt | IcmpPredicate::Sge
+            );
+            if analysis
+                .describe_extended(header, operand, signed, 2 * bits)?
+                .is_none()
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn plan(
     analysis: &mut LoopRecurrences<'_>,
     header: BlockId,
@@ -81,9 +169,7 @@ fn plan(
     let (Some(preheader), Some(latch)) = (natural.preheader(), natural.latch()) else {
         return Ok(None);
     };
-    // A proven upper bound suffices even with additional early exits. Merely
-    // recognizing a recurrence-shaped exit does not prove a finite loop.
-    if analysis.max_backedge_count(header)?.is_none() {
+    if !exit_count_computable(analysis, header)? {
         return Ok(None);
     }
     let uses = collect_counter_uses(analysis, header)?;
