@@ -229,6 +229,8 @@ fn constant_gep<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ConstGe
             }
             (LlvmType::Integer(_), number) => Const::Int(ty.clone(), number.parse().ok()?),
             (LlvmType::Vector { .. }, text) => Const::Text(ty.clone(), text.to_string()),
+            // A constant expression, such as a scalar `getelementptr` of a global.
+            (LlvmType::Pointer { .. }, text) => Const::Text(ty.clone(), text.to_string()),
             _ => return None,
         });
     }
