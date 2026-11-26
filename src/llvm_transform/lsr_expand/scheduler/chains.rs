@@ -319,6 +319,7 @@ impl ExpressionExpander<'_, '_, '_> {
     fn chain_add(
         &mut self,
         source: ValueId,
+        step_value: ValueId,
         delta: &Expression,
         header: BlockId,
         before: InstructionId,
@@ -332,13 +333,17 @@ impl ExpressionExpander<'_, '_, '_> {
         let result = (|| {
             let ty = self.emitter.module.value(source)?.ty.clone();
             let pointer = self.emitter.pointer(&ty)?.is_some();
+            let step_type = self.emitter.module.value(step_value)?.ty.clone();
+            let step = algebra
+                .unknown(step_value)?
+                .ok_or(ExpansionError::UnsupportedType(step_type))?;
             let start = if pointer {
-                delta.start.clone()
+                step
             } else {
                 let value = algebra
                     .unknown(source)?
                     .ok_or_else(|| ExpansionError::UnsupportedType(ty.clone()))?;
-                algebra.add(&value, &delta.start, 1)?
+                algebra.add(&value, &step, 1)?
             };
             Ok::<_, ExpansionError>(Expression {
                 ty,
@@ -399,13 +404,14 @@ impl ExpressionExpander<'_, '_, '_> {
                 // Python adds the step without asking whether it may be poison: the link read
                 // the same sum before.
                 let value = if let Some(delta) = delta {
-                    self.expand(
+                    // As Python: the step is expanded on its own, and the link adds that value.
+                    let step_value = self.expand(
                         delta,
                         plan.header,
                         step.before,
                         &ExpansionOptions::default(),
                     )?;
-                    self.chain_add(base, delta, plan.header, step.before)?
+                    self.chain_add(base, step_value, delta, plan.header, step.before)?
                 } else {
                     self.emitter.available(base, step.before)?;
                     base
