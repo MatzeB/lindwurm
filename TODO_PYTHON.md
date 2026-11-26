@@ -69,18 +69,6 @@ store into the new array. Rust copies it (`noalias_call` in `src/isel/memory_dis
 
 - [ ] Accept `g.invoke` in `_noalias_call()`.
 
-## A MOVBE store opens protected pointers
-
-`select_store()` (`x86/isel/_isel_bswap.py`) matches the store's address with
-`isel.match_address(pointer, ctx.data_layout)`, without the prepass's `protected` pointers that every
-other memory access passes. A protected pointer plus a constant is then folded into each MOVBE store
-(`movbe %ax, 248(%rdi)`) where the other accesses use the pointer kept in a register, which
-`match_address()`'s own documentation says to avoid: the old base stays live beside the computed
-pointer. Seen in corpus file `6be0ce3f`, `btQuantizedBvh::serialize`. Rust copies it
-(`select_bswap_store` in `src/x86/select/intrinsics.rs`).
-
-- [ ] Pass `protected` (and `open_shared`, as loads do) to the MOVBE store's `match_address()`.
-
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump

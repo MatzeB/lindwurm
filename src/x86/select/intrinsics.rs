@@ -346,15 +346,7 @@ impl Selector<'_> {
         let state = self.state_input(store);
         let swapped = matchers::input_value(self.cx, value, 0);
         let input = self.input_of(swapped);
-        // Python matches the address of a MOVBE store without the prepass's protected pointers
-        // (`isel.match_address(pointer, ctx.data_layout)`), so a protected pointer plus a
-        // constant folds here as it does nowhere else.
-        let unprotected = std::collections::HashSet::new();
-        let found = super::address::AddressEnv {
-            protected: &unprotected,
-            ..self.env()
-        }
-        .match_address(pointer, 64, false, false)?;
+        let found = self.match_address(pointer, 64, false, false)?;
         let builder = MachineBuilder::new(opcode, block)
             .state(Input::Later(state))
             .reg("src1", input);
