@@ -414,6 +414,50 @@ exit:
     ]
 
 
+def test_congruent_phis_of_an_outer_loop_become_one() -> None:
+    source = """
+declare void @use(i64, i64)
+define void @f(ptr %p, i64 %n, i64 %m) {
+entry:
+  br label %outer
+outer:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %outer.latch ]
+  %k = phi i64 [ 0, %entry ], [ %k.next, %outer.latch ]
+  br label %inner
+inner:
+  %j = phi i64 [ 0, %outer ], [ %j.next, %inner ]
+  %q = getelementptr inbounds i64, ptr %p, i64 %j
+  store i64 %i, ptr %q
+  %j.next = add nuw nsw i64 %j, 1
+  %e = icmp eq i64 %j.next, %m
+  br i1 %e, label %outer.latch, label %inner
+outer.latch:
+  call void @use(i64 %i, i64 %k)
+  %i.next = add nuw nsw i64 %i, 1
+  %k.next = add nuw nsw i64 %k, 1
+  %d = icmp eq i64 %i.next, %n
+  br i1 %d, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    # As LLVM's ReduceLoopStrength(), which runs replaceCongruentIVs() for
+    # the outer loop too: %k and its increment go.
+    text = _reduced(source)
+    outer = text[text.index("outer:") : text.index("inner:")]
+    assert outer.split("\n")[1:-2] == [
+        "  %i = phi i64 [0, %entry], [%i.next, %outer.latch]",
+        "  br label %inner",
+    ]
+    latch = text[text.index("outer.latch:") : text.index("exit:")]
+    assert latch.split("\n")[1:-2] == [
+        "  call void @use(i64 %i, i64 %i)",
+        "  %i.next = add nuw nsw i64 %i, 1",
+        "  %d = icmp eq i64 %i.next, %n",
+        "  br i1 %d, label %exit, label %outer",
+    ]
+
+
 def test_pointer_advanced_in_either_branch_is_kept() -> None:
     # gcc's htab_traverse: each branch advances the pointer by its own GEP
     # and tests it, and the latch joins the two. SCEV takes no phi of GEPs

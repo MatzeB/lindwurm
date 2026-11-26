@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import partial
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
@@ -3477,67 +3478,149 @@ class _Instance:
         return self.expander.dominates(position, user) or position is user
 
     def _replace_congruent_phis(self) -> None:
-        """`replaceCongruentIVs()`: header phis that compute the same
-        recurrence become one, wide before narrow, pointers last."""
-        header = self.loop.header
-        phis = [inst for inst in header.instructions if isinstance(inst, Phi)]
+        dead: list[Value] = []
+        _merge_congruent_phis(
+            self.loop.header,
+            self.latch,
+            self.recurrences,
+            self.expander.dominates,
+            dead,
+        )
+        _delete_dead(dead)
 
-        def width(phi: Phi) -> tuple[int, int]:
-            bits = type_bits(phi.type) or 0
-            return (isinstance(phi.type, PointerType), -bits)
 
-        phis.sort(key=width)
-        analysis = self.recurrences
-        seen: dict[Expression, Phi] = {}
-        for phi in phis:
-            if phi._parent is None:
-                continue
-            described = analysis.describe(phi)
-            if described is None:
-                continue
-            if described.is_constant() and not isinstance(phi.type, PointerType):
-                constant = self.registers.constant_value(described)
-                assert constant is not None
-                replace_all_uses_with(phi, self.constants.integer(phi.type, constant))
-                continue
-            original = seen.get(described)
-            if original is None:
-                seen[described] = phi
-                continue
-            if original.type != phi.type:
-                continue
-            self._replace_congruent_increment(phi, original)
-            replace_all_uses_with(phi, original)
+def _merge_congruent_phis(
+    header: BasicBlock,
+    latch: BasicBlock,
+    analysis: Recurrences,
+    dominates: Callable[[Value, Instruction], bool],
+    dead: list[Value],
+) -> int:
+    """`replaceCongruentIVs()`: header phis that compute the same recurrence
+    become one, wide before narrow, pointers last; return how many phis
+    were replaced. `dominates(value, before)` says whether `value` is
+    available right before `before`. The increments replaced go to `dead`,
+    LLVM's `DeadInsts`."""
+    phis = [inst for inst in header.instructions if isinstance(inst, Phi)]
+    phis.sort(key=_phi_width)
+    constants = header.parent.parent.constants
+    seen: dict[Expression, Phi] = {}
+    replaced = 0
+    for phi in phis:
+        if phi._parent is None:
+            continue
+        described = analysis.describe(phi)
+        if described is None:
+            continue
+        if described.is_constant() and not isinstance(phi.type, PointerType):
+            constant = Registers.constant_value(described)
+            assert constant is not None
+            replace_all_uses_with(phi, constants.integer(phi.type, constant))
+            replaced += 1
+            continue
+        original = seen.get(described)
+        if original is None:
+            seen[described] = phi
+            continue
+        if original.type != phi.type:
+            continue
+        _replace_congruent_increment(phi, original, latch, analysis, dominates, dead)
+        replace_all_uses_with(phi, original)
+        replaced += 1
+    return replaced
 
-    def _replace_congruent_increment(self, phi: Phi, original: Phi) -> None:
-        latch = self.latch
-        increment = phi.operands[phi.operands.index(latch) - 1]
-        original_increment = original.operands[original.operands.index(latch) - 1]
-        if not isinstance(increment, Instruction) or not isinstance(
-            original_increment, Instruction
-        ):
+
+def _phi_width(phi: Phi) -> tuple[int, int]:
+    bits = type_bits(phi.type) or 0
+    return (isinstance(phi.type, PointerType), -bits)
+
+
+def _replace_congruent_increment(
+    phi: Phi,
+    original: Phi,
+    latch: BasicBlock,
+    analysis: Recurrences,
+    dominates: Callable[[Value, Instruction], bool],
+    dead: list[Value],
+) -> None:
+    increment = phi.operands[phi.operands.index(latch) - 1]
+    original_increment = original.operands[original.operands.index(latch) - 1]
+    if not isinstance(increment, Instruction) or not isinstance(
+        original_increment, Instruction
+    ):
+        return
+    if increment is original_increment:
+        return
+    if analysis.describe(increment) != analysis.describe(original_increment):
+        return
+    if not dominates(original_increment, increment):
+        # Hoist the original increment above the other, if its step allows.
+        step = original_increment.operands[1]
+        if not isinstance(original_increment, (Add, Sub, PtrAdd)):
             return
-        if increment is original_increment:
+        if original_increment.operands[0] is not original:
             return
-        analysis = self.recurrences
-        if analysis.describe(increment) != analysis.describe(original_increment):
+        if isinstance(step, Instruction) and not dominates(step, increment):
             return
-        if not self.expander.dominates(original_increment, increment):
-            # Hoist the original increment above the other, if its step
-            # allows.
-            step = original_increment.operands[1]
-            if not isinstance(original_increment, (Add, Sub, PtrAdd)):
-                return
-            if original_increment.operands[0] is not original:
-                return
-            if isinstance(step, Instruction) and not self.expander.dominates(
-                step, increment
-            ):
-                return
-            original_increment.parent.instructions.remove(original_increment)
-            original_increment._parent = None
-            insert_before(increment, original_increment)
-        replace_all_uses_with(increment, original_increment)
+        original_increment.parent.instructions.remove(original_increment)
+        original_increment._parent = None
+        insert_before(increment, original_increment)
+    replace_all_uses_with(increment, original_increment)
+    dead.append(increment)
+
+
+def _value_dominates(
+    dominators: DominatorTree[BasicBlock], value: Value, before: Instruction
+) -> bool:
+    """Whether `value` is available right before `before`."""
+    if not isinstance(value, Instruction):
+        return True
+    block = value.parent
+    if block is before.parent:
+        instructions = block.instructions
+        return instructions.index(value) < instructions.index(before)
+    return dominators.dominates(block, before.parent)
+
+
+def _block_count(loop: LoopBlocks) -> int:
+    return len(loop.blocks)
+
+
+def _replace_outer_congruent_phis(function: Function) -> int:
+    """`replaceCongruentIVs()` in the loops around the innermost ones, as
+    `ReduceLoopStrength()` runs it for every loop it visits, inner loops
+    first; only where a loop is in LoopSimplify form already, since these
+    loops get no preheader of their own. Return how many phis were
+    replaced."""
+    loops = [loop for loop in function_loops(function) if not loop.innermost]
+    if not loops:
+        return 0
+    # A loop inside another has fewer blocks; the sort is stable.
+    loops.sort(key=_block_count)
+    dominators = dominator_tree(function)
+    manager: LoopRecurrences | None = None
+    replaced = 0
+    for loop in loops:
+        simplified = _loop_simplified(loop)
+        if simplified is None:
+            continue
+        if manager is None:
+            manager = LoopRecurrences(function_loops(function))
+        dead: list[Value] = []
+        merged = _merge_congruent_phis(
+            loop.header,
+            simplified[1],
+            manager.of(loop.header),
+            partial(_value_dominates, dominators),
+            dead,
+        )
+        if merged:
+            _delete_dead(dead)
+            _delete_dead_phis(loop.header)
+            # The descriptions of other loops may have read what went.
+            manager = None
+            replaced += merged
+    return replaced
 
 
 def _float_constant(
@@ -3868,9 +3951,10 @@ def strength_reduce(
     policy: StrengthReductionPolicy,
     on_plan: Callable[[BasicBlock, LSRPlan | None], None] | None = None,
 ) -> bool:
-    """Strength-reduce the innermost loops of `function`; return whether the
-    IR changed. `on_plan` sees the decision for each loop header before it
-    is carried out, None where there is nothing to do."""
+    """Strength-reduce the innermost loops of `function`, then merge the
+    congruent phis of the loops around them; return whether the IR
+    changed. `on_plan` sees the decision for each loop header before it is
+    carried out, None where there is nothing to do."""
     if not function.basic_blocks:
         return False
     fresh_name = Namer(function)
@@ -3898,4 +3982,6 @@ def strength_reduce(
             print(f"LSR {function.name} %{header.name}:")
             print(plan.format())
         instance.implement(plan)
+    if _replace_outer_congruent_phis(function):
+        changed = True
     return changed

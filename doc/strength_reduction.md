@@ -502,6 +502,12 @@ instructions and dead phi cycles, together with what only fed them (an inner
 counter's start computed in the outer loop, test/x86/loops/lsr_dead_start.ll),
 moving reused counters' increments to the increment position, and merging
 congruent phis. The LCSSA phis added for the analysis are folded back.
+Congruent phis are merged in the loops around the innermost ones too, once
+those are done and inner loops before outer ones, as `ReduceLoopStrength()`
+runs `replaceCongruentIVs()` for every loop it visits; only where such a
+loop is in LoopSimplify form already, since it gets no preheader or latch
+made for it. An increment replaced goes with the dead instructions, as in
+LLVM's `DeadInsts`.
 
 The dead instructions are those of LLVM's `DeadInsts`, the values the
 rewrite replaced, among them the old operand of an exit test that now
