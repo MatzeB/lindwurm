@@ -187,11 +187,20 @@ fn result_producing_normal_edges_prepare_without_a_critical_edge() {
         .instruction(m.block(join).unwrap().instructions()[0])
         .unwrap()
         .operands()[0];
-    let edges = prepare_lsr_phi_edges(&mut m, f, &[slot]).unwrap();
+    // Python's `_rewrite_phi` expands in front of the invoke unless the formula reads its
+    // result; then the normal edge is split.
+    assert!(
+        prepare_lsr_phi_edges(&mut m, f, &[slot])
+            .unwrap()
+            .is_empty()
+    );
+    let reads = std::collections::HashSet::from([slot]);
+    let edges =
+        llparse::llvm_transform::prepare_lsr_phi_edges_reading(&mut m, f, &[slot], &reads).unwrap();
     assert_eq!(edges.len(), 1);
     assert_eq!(m.phi_incoming_edge(slot).unwrap().source, edges[0]);
     assert!(
-        prepare_lsr_phi_edges(&mut m, f, &[slot])
+        llparse::llvm_transform::prepare_lsr_phi_edges_reading(&mut m, f, &[slot], &reads)
             .unwrap()
             .is_empty()
     );
@@ -304,9 +313,22 @@ indirect:
     assert_eq!(format!("{m:?}"), before);
     let normal = m.block(block(&m, "normal")).unwrap().instructions()[0];
     let normal_slot = m.instruction(normal).unwrap().operands()[0];
-    let edges = prepare_lsr_phi_edges(&mut m, g, &[normal_slot, unsupported]).unwrap();
-    assert_eq!(edges.len(), 1);
-    assert_eq!(m.phi_incoming_edge(normal_slot).unwrap().source, edges[0]);
+    // Python's `_rewrite_phi` splits a normal edge for an invoke whose result the formula
+    // reads, never for a `callbr`.
+    let normal_source = m.phi_incoming_edge(normal_slot).unwrap().source;
+    let reads = std::collections::HashSet::from([normal_slot]);
+    let edges = llparse::llvm_transform::prepare_lsr_phi_edges_reading(
+        &mut m,
+        g,
+        &[normal_slot, unsupported],
+        &reads,
+    )
+    .unwrap();
+    assert!(edges.is_empty());
+    assert_eq!(
+        m.phi_incoming_edge(normal_slot).unwrap().source,
+        normal_source
+    );
     assert_eq!(
         m.phi_incoming_edge(unsupported).unwrap().source,
         indirect_source

@@ -6,10 +6,9 @@ use std::collections::HashSet;
 
 /// Prepare incoming edges used by a selected LSR solution. Ordinary instruction
 /// slots are ignored; PHI slots must be value slots in this function. Split
-/// non-header critical edges and result-producing invoke/callbr normal edges,
-/// including single-input PHIs. The latter makes terminator results available
-/// to expansion. Normal edges are prepared conservatively even when a selected
-/// formula ultimately needs no instruction reading the terminator result.
+/// non-header critical edges. An invoke's edge is split only where the slot's
+/// formula reads the invoke's result ([`prepare_lsr_phi_edges_reading`]), as in
+/// Python's `_rewrite_phi`; otherwise the value is expanded in front of it.
 ///
 /// Invoke unwind edges into landing blocks stay unsplit, as in Python: the
 /// value is expanded in front of the invoke. Windows funclet and indirect edges
@@ -26,10 +25,21 @@ pub fn prepare_lsr_phi_edges(
     function: FunctionId,
     slots: &[OperandId],
 ) -> Result<Vec<BlockId>, IrError> {
+    prepare_lsr_phi_edges_reading(module, function, slots, &HashSet::new())
+}
+
+/// [`prepare_lsr_phi_edges`] where the formulas of `reads_invoke`'s slots read the result of
+/// the invoke that ends their incoming block: those normal edges are split too.
+pub fn prepare_lsr_phi_edges_reading(
+    module: &mut Module,
+    function: FunctionId,
+    slots: &[OperandId],
+    reads_invoke: &HashSet<OperandId>,
+) -> Result<Vec<BlockId>, IrError> {
     crate::llvm_transform::verify_between_passes(module)?;
     // A merge of parallel edges rebuilds the entries of the target's PHIs, and their slots with
     // them: each pending edge is held as its PHI and source block, and its slot found again.
-    let pending = phi_edges_to_prepare(module, function, slots)?
+    let pending = phi_edges_to_prepare(module, function, slots, reads_invoke)?
         .into_iter()
         .map(|slot| {
             let OperandOwner::Instruction(phi) = module.operand(slot)?.owner else {
@@ -181,10 +191,13 @@ fn merge_parallel_edges(
     module.verify_function(function)
 }
 
+/// `reads_invoke` holds the phi slots whose formula reads the result of the invoke that ends
+/// the incoming block: Python splits that edge as well (`_rewrite_phi`).
 pub(super) fn phi_edges_to_prepare(
     module: &Module,
     function: FunctionId,
     slots: &[OperandId],
+    reads_invoke: &HashSet<OperandId>,
 ) -> Result<Vec<OperandId>, IrError> {
     let loops = module.loop_info(function)?;
     let mut seen = HashSet::new();
@@ -224,10 +237,8 @@ pub(super) fn phi_edges_to_prepare(
                 .collect::<HashSet<_>>()
                 .len()
                 > 1;
-        if supported
-            && (critical || (normal && terminator.result.is_some()))
-            && seen.insert((edge.source, edge.destination))
-        {
+        let reads = terminator.opcode == Opcode::Invoke && reads_invoke.contains(&slot);
+        if ((supported && critical) || reads) && seen.insert((edge.source, edge.destination)) {
             pending.push(slot);
         }
     }

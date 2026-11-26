@@ -55,9 +55,6 @@ Found on Python `af583f58` (2026-10-17/18); all five re-checked and still presen
 Python's functions directly (`--opt` is LLVM's `opt`). The fixtures are in `tests/fixtures/`.
 Rust copies Python in all of them.
 
-- [ ] `_rewrite_phi` expands in front of an invoke for a single-entry phi in its normal
-  destination. `lsr_invoke_phi_edge.ll`: a formula that reads the invoke's own result is expanded
-  before the invoke, so the value is used before it is defined (LLVM's verifier rejects it). Reproducer: `reproduce_python_invoke_phi.py`.
 - [ ] `_generate_chain` takes a chain head with poison-generating flags. `lsr_chain_poison.ll`:
   the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
   the links rewritten as head + 4 and + 4 are poison where the original stores were defined. Reproducer: `reproduce_python_chain_poison.py`.

@@ -310,7 +310,10 @@ fn invoke_results_can_feed_real_expansion_after_normal_edge_preparation() {
         )
     ));
     assert_eq!(stable(&m), before);
-    let prepared = llvm_transform::prepare_lsr_phi_edges(&mut m, f, &[slot]).unwrap();
+    // The formula reads the invoke's result: its normal edge is split (Python's `_rewrite_phi`).
+    let reads = std::collections::HashSet::from([slot]);
+    let prepared =
+        llvm_transform::prepare_lsr_phi_edges_reading(&mut m, f, &[slot], &reads).unwrap();
     assert_eq!(prepared.len(), 1);
     let split = prepared[0];
     assert_eq!(m.successors(source).unwrap(), [split, unwind]);

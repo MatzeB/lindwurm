@@ -414,9 +414,55 @@ pub(super) fn implement_lsr_solution(
         })
         .collect();
     slots.extend(reserved);
-    let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;
+    // Python's `_formula_reads`: a formula that reads the result of the invoke ending a phi's
+    // incoming block cannot be expanded in front of it.
+    let mut reads_invoke = std::collections::HashSet::new();
+    {
+        let analysis = super::loop_analysis::open(module, function, layout)?;
+        for (group, formula) in &selected {
+            let mut values = Vec::new();
+            for register in formula
+                .base_regs
+                .iter()
+                .chain(formula.scaled.iter().map(|s| &s.register))
+            {
+                values.extend(crate::llvm_analysis::poison::expression_values(
+                    analysis.expressions(),
+                    register,
+                )?);
+            }
+            for fixup in &group.fixups {
+                if module.instruction(fixup.user)?.opcode != Opcode::Phi {
+                    continue;
+                }
+                for &slot in &fixup.slots {
+                    let source = module.phi_incoming_edge(slot)?.source;
+                    let &terminator = module
+                        .block(source)?
+                        .instructions()
+                        .last()
+                        .ok_or(IrError::BrokenLink)?;
+                    let terminator = module.instruction(terminator)?;
+                    if terminator.opcode == Opcode::Invoke
+                        && let Some(result) = terminator.result
+                        && values
+                            .contains(&crate::llvm_analysis::poison::PoisonInput::Value(result))
+                    {
+                        reads_invoke.insert(slot);
+                    }
+                }
+            }
+        }
+    }
+    let pending =
+        super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots, &reads_invoke)?;
     if !pending.is_empty() {
-        report.prepared_edges = super::prepare_lsr_phi_edges(module, function, &pending)?;
+        report.prepared_edges = super::linked_phi_edges::prepare_lsr_phi_edges_reading(
+            module,
+            function,
+            &pending,
+            &reads_invoke,
+        )?;
         // A merge of parallel edges makes the entries of the target's phis anew: a fixup of
         // a phi finds its entries again by the value they hold.
         for (group, _) in &mut selected {

@@ -84,7 +84,7 @@ pub use linked_lsr_solution::{
 };
 pub use linked_maximum_bounds::{MaximumBoundRewrite, simplify_lsr_maximum_bounds};
 pub use linked_phi_cleanup::remove_trivial_phis;
-pub use linked_phi_edges::prepare_lsr_phi_edges;
+pub use linked_phi_edges::{prepare_lsr_phi_edges, prepare_lsr_phi_edges_reading};
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
 pub use linked_shadow_iv::{
     ShadowInduction, ShadowInductionError, reduce_shadow_induction_in_loop,

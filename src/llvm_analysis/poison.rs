@@ -626,3 +626,18 @@ pub fn poison_within(kept: &PhiPoison, replaced: &PhiPoison) -> bool {
             .zip(&replaced.gep)
             .all(|(&flag, &other)| !flag || other)
 }
+
+/// Python's `expression_values` (`recurrence.py`): the values an expansion of `expression`
+/// reads, its base and those of its start and step, nested in their terms too.
+pub fn expression_values(
+    expressions: &RecurrenceExpressions<'_>,
+    expression: &super::recurrence::Expression,
+) -> Result<Vec<PoisonInput>, RecurrenceError> {
+    let mut found = Vec::new();
+    if let Some(base) = expression.base {
+        found.push(PoisonInput::Value(base));
+    }
+    collect_values(expressions, &expression.start, &mut found)?;
+    collect_values(expressions, &expression.step, &mut found)?;
+    Ok(found)
+}
