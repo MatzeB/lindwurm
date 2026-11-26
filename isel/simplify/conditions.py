@@ -27,6 +27,7 @@ from isel.generic_ops import (
 )
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType
+from mir.mistate import type_state
 
 from .constant_range import allowed_icmp_region, constant_range
 from .context import (
@@ -416,7 +417,12 @@ def implied_by_assumption(
     if as_constant(left) is not None and as_constant(right) is not None:
         return None
     for assumption in _assumptions(ctx):
-        condition = assumption.operands[1].value
+        # The condition; the call may thread state or not.
+        condition = next(
+            operand.value
+            for operand in assumption.operands
+            if operand.value.type is not type_state
+        )
         result = implied_comparison(ctx, condition, predicate, left, right, True)
         if result is not None and _valid_for_context(ctx, assumption):
             return result
