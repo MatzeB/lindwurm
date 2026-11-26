@@ -270,6 +270,8 @@ fn cheap(analysis: &LoopRecurrences<'_>, expression: &Expression) -> Result<bool
         cost += match analysis.expressions().term(*term)? {
             Term::Quotient { .. } | Term::Recurrence { .. } => 2,
             Term::Product { factors, .. } => factors.len().saturating_sub(1),
+            // A compare and a select for each operand after the first.
+            Term::MinMax { operands, .. } => 2 * operands.len().saturating_sub(1),
             _ => 0,
         };
         if cost > 5 {
