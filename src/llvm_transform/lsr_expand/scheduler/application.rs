@@ -497,10 +497,12 @@ impl ExpressionExpander<'_, '_, '_> {
                     }
                     _ => fixup.source.operand,
                 };
-                if let Some(counter) =
-                    super::super::reuse::plain_counter(&self.emitter, header, phi)?
-                        .filter(|counter| !self.poisonous.contains(&counter.phi))
-                {
+                let counter = super::super::reuse::plain_counter(&self.emitter, header, phi)?;
+                let counter = match counter {
+                    Some(counter) if self.phi_reuse_adds_poison(counter.phi)? => None,
+                    counter => counter,
+                };
+                if let Some(counter) = counter {
                     self.reused.borrow_mut().push(counter);
                     // Python drops the wrap flags of a reused counter's update right
                     // away (`_drop_wrap_flags`): a later expansion finds the update as
@@ -695,11 +697,66 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ApplicationReport, ApplicationError> {
         self.apply_solution(plan, Some(chains))
     }
+    /// Python's `_Instance._shared_poison`: for each recurrence the solution's registers
+    /// contain, the sources of poison of every operand whose formula reads it. A phi poison
+    /// only through them adds no poison to any of those uses, so the expander may reuse it.
+    /// Registers are projected into a copy of the nodes: only recurrences the expander could
+    /// reuse a phi for, which are known already, are looked up.
+    fn shared_poison(
+        &self,
+        plan: &ApplicationPlan,
+    ) -> Result<HashMap<NodeId, Vec<ValueId>>, ApplicationError> {
+        let mut nodes = self.nodes.clone();
+        let mut shared: HashMap<NodeId, Vec<ValueId>> = HashMap::new();
+        for group in &plan.selected {
+            let mut found = Vec::new();
+            let registers = group
+                .formula
+                .base_regs
+                .iter()
+                .chain(group.formula.scaled.iter().map(|s| &s.register));
+            for register in registers {
+                let root = match nodes.project(register, plan.header, &self.data, &self.emitter) {
+                    Ok(root) => root,
+                    Err(
+                        ExpansionError::PointerIndexWidth { .. }
+                        | ExpansionError::NonCanonicalLoop(_),
+                    ) => continue,
+                    Err(error) => return Err(error.into()),
+                };
+                let mut pending = vec![root];
+                while let Some(current) = pending.pop() {
+                    let kind = &nodes.node(current).kind;
+                    if matches!(kind, Kind::Counter { .. }) {
+                        found.push(current);
+                    }
+                    pending.extend(kind.children());
+                }
+            }
+            for fixup in &group.fixups {
+                let sources = crate::llvm_analysis::poison::poison_sources(
+                    self.emitter.module,
+                    fixup.source.operand,
+                    &[],
+                )?;
+                for &node in &found {
+                    match shared.get_mut(&node) {
+                        None => {
+                            shared.insert(node, sources.clone());
+                        }
+                        Some(known) => known.retain(|value| sources.contains(value)),
+                    }
+                }
+            }
+        }
+        Ok(shared)
+    }
     fn apply_solution(
         mut self,
         plan: &ApplicationPlan,
         chains: Option<&ChainExpansionPlan>,
     ) -> Result<ApplicationReport, ApplicationError> {
+        self.shared_poison = self.shared_poison(plan)?;
         let mark = self.emitter.inserted.len();
         self.flagged_reuse = true;
         let result = (|| {

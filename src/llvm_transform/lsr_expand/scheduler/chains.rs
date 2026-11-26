@@ -371,20 +371,40 @@ impl ExpressionExpander<'_, '_, '_> {
     /// `source` may be poison where its description is not. `mul nsw i32 %i, 2` is poison where
     /// it wraps, and links computed from it as head + 4 would be poison there. The updates of
     /// reused counters count without the wrap flags Python has dropped by then.
-    fn source_adds_poison(&self, chain: &PreparedChain) -> Result<bool, ChainExpansionError> {
+    fn source_adds_poison(
+        &self,
+        chain: &PreparedChain,
+        header: BlockId,
+    ) -> Result<bool, ChainExpansionError> {
+        use crate::llvm_analysis::poison::{self, PoisonInput};
+        let module: &crate::llvm_ir::Module = self.emitter.module;
+        let mut inputs = chain.source_inputs.clone();
+        // What code before the loop makes undefined behaviour cannot be poison either.
+        let preheader = self
+            .emitter
+            .placement
+            .loops
+            .get(&header)
+            .and_then(|l| l.entry)
+            .ok_or(ExpansionError::NonCanonicalLoop(header))?;
+        let dominance = module.dominance_info(self.emitter.function())?;
+        let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
+        for value in poison::assumed_not_poison(
+            module,
+            tree,
+            preheader,
+            &mut std::collections::HashMap::new(),
+        )? {
+            if !inputs.contains(&PoisonInput::Value(value)) {
+                inputs.push(PoisonInput::Value(value));
+            }
+        }
         let plain = self.emitter.plain_soon.borrow();
-        Ok(crate::llvm_analysis::poison::poison_sources_with(
-            self.emitter.module,
-            chain.source,
-            &chain.source_inputs,
-            &plain,
-        )?
-        .into_iter()
-        .any(|value| {
-            !chain
-                .source_inputs
-                .contains(&crate::llvm_analysis::poison::PoisonInput::Value(value))
-        }))
+        Ok(
+            poison::poison_sources_with(module, chain.source, &inputs, &plain)?
+                .into_iter()
+                .any(|value| !inputs.contains(&PoisonInput::Value(value))),
+        )
     }
     /// `rewritten` holds what the solution's fixups put in place of an operand of an
     /// instruction: as in LLVM and Python (`expanded_operands`), the links go from the head's
@@ -412,7 +432,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 Some(&expanded) => expanded,
                 // The links would read a value that flags make poison where the values they
                 // replace are not; they keep their operands (Python's `_generate_chain`).
-                None if self.source_adds_poison(chain)? => continue,
+                None if self.source_adds_poison(chain, plan.header)? => continue,
                 None => chain.source,
             };
             let mut values = Vec::new();

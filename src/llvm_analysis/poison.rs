@@ -16,6 +16,9 @@ use crate::llvm_ir::{
 
 const DEPTH: u32 = 6;
 
+/// Python's `_MIN_MAX`: intrinsics poison only where an operand is.
+const MIN_MAX: [&str; 4] = ["llvm.smax.", "llvm.umax.", "llvm.smin.", "llvm.umin."];
+
 fn noundef(attributes: &[Attribute]) -> bool {
     attributes
         .iter()
@@ -109,7 +112,9 @@ fn may_be_poison_at(
     let instruction = module.instruction(id)?;
     match instruction.opcode {
         Opcode::Freeze => return Ok(false),
-        Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
+        Opcode::Call | Opcode::Invoke | Opcode::CallBr
+            if !poison_only_from_operands(module, instruction, plain.contains(&id))? =>
+        {
             return Ok(!instruction
                 .call_properties()
                 .is_some_and(|p| noundef(&p.return_attributes)));
@@ -135,6 +140,42 @@ fn poison_only_from_operands(
     instruction: &crate::llvm_ir::Instruction,
     flagless: bool,
 ) -> Result<bool, IrError> {
+    match instruction.opcode {
+        Opcode::PtrToInt | Opcode::IntToPtr => return Ok(true),
+        Opcode::UDiv | Opcode::URem | Opcode::SDiv | Opcode::SRem => {
+            // Only a constant divisor rules out undefined behaviour, which is not poison but
+            // must not be speculated either; `exact` is a flag.
+            if !flagless && poison_flags(instruction) {
+                return Ok(false);
+            }
+            let divisor = module.value(operand_values(module, instruction)?[1])?;
+            let (zero, all_ones) = match (&divisor.kind, &divisor.constant) {
+                (ValueKind::Constant, Some(Constant::Integer(v))) => {
+                    let v = v.to_bigint();
+                    (
+                        v == num_bigint::BigInt::from(0),
+                        v == num_bigint::BigInt::from(-1),
+                    )
+                }
+                (ValueKind::Constant, Some(Constant::Bool(b))) => (!*b, *b),
+                _ => return Ok(false),
+            };
+            let signed = matches!(instruction.opcode, Opcode::SDiv | Opcode::SRem);
+            return Ok(!(zero || (signed && all_ones)));
+        }
+        Opcode::Call => {
+            let Some(call) = instruction.call_operands() else {
+                return Ok(false);
+            };
+            let callee = module
+                .operand(call.callee)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            let name = module.name(callee)?.unwrap_or_default();
+            return Ok(MIN_MAX.iter().any(|prefix| name.starts_with(prefix)));
+        }
+        _ => {}
+    }
     if instruction.opcode == Opcode::GetElementPtr {
         let Some(properties) = instruction.gep_properties() else {
             return Ok(false);
@@ -337,41 +378,9 @@ pub fn normalization_adds_poison(
     Ok(false)
 }
 
-/// Python's `_branched_on`: the values a branch of a block that strictly dominates `block` is
-/// poison with. Code in `block` runs only after a branch on them, so it may take them as not
-/// poison (`programUndefinedIfPoison()`).
-pub fn branched_on(
-    module: &Module,
-    tree: &crate::graph::dominance::DominatorTree<crate::llvm_ir::BlockId>,
-    block: crate::llvm_ir::BlockId,
-) -> Result<Vec<ValueId>, IrError> {
-    let mut found = Vec::new();
-    let mut dominator = tree.immediate_dominator(block);
-    while let Some(current) = dominator {
-        if let Some(&branch) = module.block(current)?.instructions().last() {
-            let instruction = module.instruction(branch)?;
-            let condition = match instruction.opcode {
-                Opcode::Br if instruction.operands().len() == 3 => Some(instruction.operands()[0]),
-                Opcode::Switch => instruction.operands().first().copied(),
-                _ => None,
-            };
-            if let Some(slot) = condition {
-                let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                for value in propagates_poison_of(module, value)? {
-                    if !found.contains(&value) {
-                        found.push(value);
-                    }
-                }
-            }
-        }
-        dominator = tree.immediate_dominator(current);
-    }
-    Ok(found)
-}
-
 /// Python's `_post_increment_adds_poison`: whether a use by `user` reading the counter
-/// `expression` after the increment adds poison, beyond what a dominating branch makes
-/// undefined and what the user is poison with anyway.
+/// `expression` after the increment adds poison, beyond what dominating code makes undefined
+/// and what the user is poison with anyway.
 pub fn post_increment_adds_poison(
     expressions: &RecurrenceExpressions<'_>,
     tree: &crate::graph::dominance::DominatorTree<crate::llvm_ir::BlockId>,
@@ -380,7 +389,16 @@ pub fn post_increment_adds_poison(
 ) -> Result<bool, RecurrenceError> {
     let module = expressions.module();
     let instruction = module.instruction(user)?;
-    let mut assumed = branched_on(module, tree, instruction.parent)?;
+    // Python's `_assumed_before`: code of a block that strictly dominates the user's.
+    let mut assumed = match tree.immediate_dominator(instruction.parent) {
+        Some(dominator) => assumed_not_poison(
+            module,
+            tree,
+            dominator,
+            &mut std::collections::HashMap::new(),
+        )?,
+        None => Vec::new(),
+    };
     if instruction.opcode != Opcode::Phi
         && let Some(result) = instruction.result
     {
@@ -467,6 +485,15 @@ pub fn poison_sources_with(
             continue;
         }
         found.push(current);
+        if left > 0
+            && let Some(instruction) = instruction
+            && propagating(instruction.opcode)
+        {
+            // Poison where a flag does not hold, and where an operand is.
+            for operand in operand_values(module, instruction)? {
+                pending.push((operand, left - 1));
+            }
+        }
     }
     Ok(found)
 }
@@ -499,34 +526,67 @@ fn increment_steps(
     Ok(())
 }
 
-/// Python's `_reuse_adds_poison` (`lsr_expand.py`): whether header phi `phi` may be poison
-/// where an expansion of `described`, its description, is not, which equal descriptions do not
-/// rule out: `(%x - %x) - 1` is described as -1, but is poison where `%x` is. Its start must
-/// have no source of poison the description's start does not read, and its steps none that the
-/// start or step do not.
-pub fn reuse_adds_poison(
-    expressions: &RecurrenceExpressions<'_>,
-    phi: ValueId,
-    latch: crate::llvm_ir::BlockId,
-    increment: ValueId,
-    described: &super::recurrence::Expression,
-) -> Result<bool, RecurrenceError> {
-    let module = expressions.module();
-    let mut start_inputs = poison_inputs(expressions, &described.start, true)?;
-    if let Some(base) = described.base
-        && !start_inputs.contains(&PoisonInput::Value(base))
-    {
-        start_inputs.push(PoisonInput::Value(base));
+/// What Python's `_reuse_adds_poison` (`lsr_expand.py`) reads of a header phi's description:
+/// the inputs its start always reads (with its base), and those of its step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReuseInputs {
+    pub latch: crate::llvm_ir::BlockId,
+    pub preheader: crate::llvm_ir::BlockId,
+    start: Vec<PoisonInput>,
+    step: Vec<PoisonInput>,
+}
+
+impl ReuseInputs {
+    pub fn new(
+        expressions: &RecurrenceExpressions<'_>,
+        latch: crate::llvm_ir::BlockId,
+        preheader: crate::llvm_ir::BlockId,
+        described: &super::recurrence::Expression,
+    ) -> Result<Self, RecurrenceError> {
+        let mut start = poison_inputs(expressions, &described.start, true)?;
+        if let Some(base) = described.base
+            && !start.contains(&PoisonInput::Value(base))
+        {
+            start.push(PoisonInput::Value(base));
+        }
+        let step = poison_inputs(expressions, &described.step, true)?;
+        Ok(Self {
+            latch,
+            preheader,
+            start,
+            step,
+        })
     }
-    let step_inputs = poison_inputs(expressions, &described.step, true)?;
+}
+
+/// Python's `_reuse_adds_poison`: whether header phi `phi` may be poison where an expansion of
+/// its description is not, which equal descriptions do not rule out: `(%x - %x) - 1` is
+/// described as -1, but is poison where `%x` is. Its start must have no source of poison the
+/// description's start does not read, and its steps none that the start or step do not; values
+/// in `assumed` cannot be poison when the loop is entered. The flags of `plain`'s instructions
+/// count as gone.
+pub fn reuse_adds_poison(
+    module: &Module,
+    phi: ValueId,
+    increment: ValueId,
+    inputs: &ReuseInputs,
+    assumed: &[ValueId],
+    plain: &Plain,
+) -> Result<bool, IrError> {
+    let mut start_inputs = inputs.start.clone();
+    for &value in assumed {
+        if !start_inputs.contains(&PoisonInput::Value(value)) {
+            start_inputs.push(PoisonInput::Value(value));
+        }
+    }
     let ValueKind::Instruction(id) = module.value(phi)?.kind else {
-        return Err(IrError::InvalidPhi.into());
+        return Err(IrError::InvalidPhi);
     };
     for (incoming, block) in phi_incoming_values(module, module.instruction(id)?)? {
-        if block == latch {
+        if block == inputs.latch {
             continue;
         }
-        for source in poison_sources(module, incoming, &start_inputs)? {
+        for source in poison_sources_with(module, incoming, &start_inputs, plain)? {
             if !start_inputs.contains(&PoisonInput::Value(source)) {
                 return Ok(true);
             }
@@ -534,15 +594,15 @@ pub fn reuse_adds_poison(
     }
     let mut steps = Vec::new();
     increment_steps(module, phi, increment, &mut steps)?;
-    let mut inputs = start_inputs;
-    for input in step_inputs {
-        if !inputs.contains(&input) {
-            inputs.push(input);
+    let mut all = start_inputs;
+    for input in &inputs.step {
+        if !all.contains(input) {
+            all.push(*input);
         }
     }
     for step in steps {
-        for source in poison_sources(module, step, &inputs)? {
-            if !inputs.contains(&PoisonInput::Value(source)) {
+        for source in poison_sources_with(module, step, &all, plain)? {
+            if !all.contains(&PoisonInput::Value(source)) {
                 return Ok(true);
             }
         }
@@ -647,9 +707,12 @@ pub fn congruent_poison(
 }
 
 /// Python's `_poison_within`: whether a phi with poison `kept` may replace one with
-/// `replaced`, being poison in no case where the other is not.
-pub fn poison_within(kept: &PhiPoison, replaced: &PhiPoison) -> bool {
-    kept.sources.iter().all(|s| replaced.sources.contains(s))
+/// `replaced`, being poison in no case where the other is not, values in `assumed` being no
+/// poison.
+pub fn poison_within(kept: &PhiPoison, replaced: &PhiPoison, assumed: &[ValueId]) -> bool {
+    kept.sources
+        .iter()
+        .all(|s| replaced.sources.contains(s) || assumed.contains(s))
         && kept
             .flags
             .iter()
@@ -675,4 +738,88 @@ pub fn expression_values(
     collect_values(expressions, &expression.start, &mut found, true)?;
     collect_values(expressions, &expression.step, &mut found, true)?;
     Ok(found)
+}
+
+/// Python's `undefined_if_poison`: the operands of `instruction` that make it undefined
+/// behaviour where they are poison: a branch's or switch's condition, an argument for a
+/// `noundef` parameter and the callee of a call, the address of a memory access, and a divisor.
+pub fn undefined_if_poison(
+    module: &Module,
+    instruction: &crate::llvm_ir::Instruction,
+) -> Result<Vec<ValueId>, IrError> {
+    use crate::llvm_ir::InstructionOperands as Roles;
+    let value = |slot| -> Result<ValueId, IrError> {
+        module.operand(slot)?.value.ok_or(IrError::BrokenLink)
+    };
+    let operands = instruction.operands();
+    Ok(match instruction.opcode {
+        Opcode::Br if operands.len() == 3 => vec![value(operands[0])?],
+        Opcode::Switch => vec![value(operands[0])?],
+        Opcode::Load | Opcode::Store | Opcode::AtomicRmw | Opcode::CmpXchg => {
+            match instruction.operand_roles() {
+                Some(
+                    Roles::Load { address }
+                    | Roles::Store { address, .. }
+                    | Roles::AtomicRmw { address, .. }
+                    | Roles::CmpXchg { address, .. },
+                ) => vec![value(address)?],
+                _ => vec![],
+            }
+        }
+        Opcode::UDiv | Opcode::SDiv | Opcode::URem | Opcode::SRem => vec![value(operands[1])?],
+        Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
+            let Some(call) = instruction.call_operands() else {
+                return Ok(vec![]);
+            };
+            let mut found = vec![value(call.callee)?];
+            let attributes = instruction
+                .call_properties()
+                .map(|p| p.argument_attributes.as_slice())
+                .unwrap_or_default();
+            for (&argument, attributes) in call.arguments.iter().zip(attributes) {
+                if noundef(attributes) {
+                    found.push(value(argument)?);
+                }
+            }
+            found
+        }
+        _ => vec![],
+    })
+}
+
+/// Python's `assumed_not_poison`: the values that cannot be poison once `block` has run to its
+/// end: those whose poison makes an instruction of `block` or of a block that dominates it
+/// undefined behaviour, and what they propagate poison from. `cache` keeps the answer per
+/// block.
+pub fn assumed_not_poison(
+    module: &Module,
+    tree: &crate::graph::dominance::DominatorTree<crate::llvm_ir::BlockId>,
+    block: crate::llvm_ir::BlockId,
+    cache: &mut std::collections::HashMap<crate::llvm_ir::BlockId, Vec<ValueId>>,
+) -> Result<Vec<ValueId>, IrError> {
+    if let Some(found) = cache.get(&block) {
+        return Ok(found.clone());
+    }
+    let mut chain = Vec::new();
+    let mut current = Some(block);
+    while let Some(member) = current
+        && !cache.contains_key(&member)
+    {
+        chain.push(member);
+        current = tree.immediate_dominator(member);
+    }
+    let mut found = current.map(|c| cache[&c].clone()).unwrap_or_default();
+    for &member in chain.iter().rev() {
+        for &id in module.block(member)?.instructions() {
+            for operand in undefined_if_poison(module, module.instruction(id)?)? {
+                for value in propagates_poison_of(module, operand)? {
+                    if !found.contains(&value) {
+                        found.push(value);
+                    }
+                }
+            }
+        }
+        cache.insert(member, found.clone());
+    }
+    Ok(cache[&block].clone())
 }

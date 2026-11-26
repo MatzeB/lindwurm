@@ -509,10 +509,22 @@ fn merge_congruent_phis(
     module: &mut Module,
     header: BlockId,
     latch: BlockId,
+    preheader: BlockId,
     layout: &DataLayout,
     dead: &mut Vec<InstructionId>,
 ) -> Result<usize, CongruentIvError> {
     let function = module.block(header)?.parent;
+    // Values that cannot be poison on entry (Python's `assumed_not_poison` of the preheader).
+    let assumed = {
+        let dominance = module.dominance_info(function)?;
+        let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
+        poison::assumed_not_poison(
+            module,
+            tree,
+            preheader,
+            &mut std::collections::HashMap::new(),
+        )?
+    };
     let mut phis = Vec::new();
     for &id in module.block(header)?.instructions() {
         if module.instruction(id)?.opcode != Opcode::Phi {
@@ -564,8 +576,8 @@ fn merge_congruent_phis(
         let (mut original, mut value, mut phi) = (original, value, phi);
         let kept = poison::congruent_poison(module, original, latch)?;
         let candidate = poison::congruent_poison(module, value, latch)?;
-        if !poison::poison_within(&kept, &candidate) {
-            if !poison::poison_within(&candidate, &kept) {
+        if !poison::poison_within(&kept, &candidate, &assumed) {
+            if !poison::poison_within(&candidate, &kept, &assumed) {
                 continue;
             }
             // The later phi is poison in fewer cases: keep it instead.
@@ -657,14 +669,14 @@ fn replace_congruent_increment(
     Ok(())
 }
 
-/// Python's `_loop_simplified`, the latch of a loop in LoopSimplify form: one predecessor
+/// Python's `_loop_simplified`, the latch and preheader of a loop in LoopSimplify form: one predecessor
 /// outside, which branches only to the header, one inside, and exits entered from the loop
 /// only.
 fn simplified_latch(
     module: &Module,
     function: crate::llvm_ir::FunctionId,
     header: BlockId,
-) -> Result<Option<BlockId>, IrError> {
+) -> Result<Option<(BlockId, BlockId)>, IrError> {
     let info = module.loop_info(function)?;
     let cfg = info.control_flow_graph();
     let natural = info.loop_for_header(header)?.ok_or(IrError::BrokenLink)?;
@@ -699,7 +711,7 @@ fn simplified_latch(
             }
         }
     }
-    Ok(Some(latch))
+    Ok(Some((latch, preheader)))
 }
 
 /// Python's `_replace_congruent_phis` for the loop strength reduction rewrote: the congruent
@@ -710,15 +722,15 @@ pub(super) fn merge_reduced_congruent_phis(
     layout: &DataLayout,
 ) -> Result<usize, CongruentIvError> {
     let function = module.block(header)?.parent;
-    let Some(latch) = module
+    let Some((latch, preheader)) = module
         .loop_info(function)?
         .loop_for_header(header)?
-        .and_then(|natural| natural.latch())
+        .and_then(|natural| Some((natural.latch()?, natural.predecessor()?)))
     else {
         return Ok(0);
     };
     let mut dead = Vec::new();
-    let merged = merge_congruent_phis(module, header, latch, layout, &mut dead)?;
+    let merged = merge_congruent_phis(module, header, latch, preheader, layout, &mut dead)?;
     super::dce::delete_dead_from(module, dead)?;
     Ok(merged)
 }
@@ -746,11 +758,11 @@ pub(super) fn replace_outer_congruent_phis(
     loops.sort_by_key(|&(blocks, _)| blocks);
     let mut replaced = 0;
     for (_, header) in loops {
-        let Some(latch) = simplified_latch(module, function, header)? else {
+        let Some((latch, preheader)) = simplified_latch(module, function, header)? else {
             continue;
         };
         let mut dead = Vec::new();
-        let merged = merge_congruent_phis(module, header, latch, layout, &mut dead)?;
+        let merged = merge_congruent_phis(module, header, latch, preheader, layout, &mut dead)?;
         if merged != 0 {
             super::dce::delete_dead_from(module, dead)?;
             super::dce::delete_dead_phis(module, header)?;

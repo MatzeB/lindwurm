@@ -32,7 +32,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<Option<SourceReuse>, ExpansionError> {
         let source = self.existing_source_unrecorded(key, preserves_start, read)?;
         if source.is_some()
-            && let Some(&counter) = self.existing.get(&key.node)
+            && let Some(counter) = self.reusable_counter(key.node)?
         {
             self.reused.borrow_mut().push(counter);
             let updates = self.update_instructions(counter)?;
@@ -179,7 +179,7 @@ impl ExpressionExpander<'_, '_, '_> {
         preserves_start: bool,
         read: SourceRead,
     ) -> Result<Option<SourceReuse>, ExpansionError> {
-        let Some(&counter) = self.existing.get(&key.node) else {
+        let Some(counter) = self.reusable_counter(key.node)? else {
             return Ok(None);
         };
         if !self.flagged_reuse && self.update_has_wrap_flags(counter)? {

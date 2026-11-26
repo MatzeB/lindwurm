@@ -49,6 +49,7 @@ impl Kind {
         }
     }
 }
+#[derive(Clone)]
 struct Info {
     node: Node,
     depth: i32,
@@ -67,7 +68,7 @@ impl ProjectionKey {
     }
 }
 type LinearParts = (Option<ValueId>, Vec<(ProjectionKey, BigInt)>);
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Nodes {
     nodes: Vec<Info>,
     interned: HashMap<Node, NodeId>,

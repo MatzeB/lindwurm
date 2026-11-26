@@ -8,9 +8,15 @@ pub(super) struct Candidate {
     header: BlockId,
     expression: Expression,
     counter: ExistingCounter,
-    /// Python's `_reuse_adds_poison`: the phi may be poison where an expansion of its
-    /// description is not, so it is not reused.
-    adds_poison: bool,
+    /// What Python's `_reuse_adds_poison` reads of the description, for the check made when
+    /// the phi would be reused.
+    poison: Option<crate::llvm_analysis::poison::ReuseInputs>,
+}
+/// A header phi the expander may reuse for a recurrence, in Python's order of `_reusable_phi`.
+#[derive(Clone)]
+pub(crate) struct CounterChoice {
+    pub counter: ExistingCounter,
+    pub poison: Option<crate::llvm_analysis::poison::ReuseInputs>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct ExistingCounter {
@@ -127,6 +133,7 @@ impl ExpansionInputs {
                     eligible.push((
                         loop_.header(),
                         latch,
+                        predecessor,
                         ExistingCounter {
                             phi: value,
                             increment,
@@ -136,20 +143,19 @@ impl ExpansionInputs {
             }
         }
         let mut candidates = Vec::new();
-        for (header, latch, counter) in eligible {
+        for (header, latch, preheader, counter) in eligible {
             if let Some(expression) = analysis.describe(header, counter.phi)? {
-                let adds_poison = crate::llvm_analysis::poison::reuse_adds_poison(
+                let poison = Some(crate::llvm_analysis::poison::ReuseInputs::new(
                     analysis.expressions(),
-                    counter.phi,
                     latch,
-                    counter.increment,
+                    preheader,
                     &expression,
-                )?;
+                )?);
                 candidates.push(Candidate {
                     header,
                     expression,
                     counter,
-                    adds_poison,
+                    poison,
                 });
             }
         }
@@ -161,14 +167,6 @@ impl ExpansionInputs {
             candidates,
             function: Some(function),
         })
-    }
-    /// The header phis that Python's `_reusable_phi` declines for poison.
-    pub(crate) fn poisonous_counters(&self) -> std::collections::HashSet<ValueId> {
-        self.candidates
-            .iter()
-            .filter(|c| c.adds_poison)
-            .map(|c| c.counter.phi)
-            .collect()
     }
     /// Cleanup considers every modeled header PHI, rather than the expansion
     /// inventory's bounded cheap update-chain heuristic. Legality still uses
@@ -219,7 +217,7 @@ impl ExpansionInputs {
                     candidates.push(Candidate {
                         header,
                         expression,
-                        adds_poison: false,
+                        poison: None,
                         counter: ExistingCounter {
                             phi: value,
                             increment: *increments.iter().next().unwrap(),
@@ -346,7 +344,7 @@ impl ExpansionInputs {
         &self,
         nodes: &mut Nodes,
         e: &InstructionEmitter<'_, '_>,
-    ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
+    ) -> Result<HashMap<NodeId, Vec<CounterChoice>>, ExpansionError> {
         self.index_counters(nodes, e, false, None)
     }
     fn index_counters(
@@ -355,7 +353,7 @@ impl ExpansionInputs {
         e: &InstructionEmitter<'_, '_>,
         integral_only: bool,
         live: Option<&crate::llvm_transform::dce::LiveInstructions>,
-    ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
+    ) -> Result<HashMap<NodeId, Vec<CounterChoice>>, ExpansionError> {
         if self.function.is_some_and(|f| f != e.function()) {
             return Err(IrError::CrossFunction.into());
         }
@@ -389,11 +387,15 @@ impl ExpansionInputs {
                 continue;
             }
             // Python skips a header phi that may be poison where the rewritten formula is
-            // not (`_reuse_adds_poison`) and takes the next one of this recurrence.
-            if candidate.adds_poison {
-                continue;
-            }
-            indexed.entry(node).or_insert(candidate.counter);
+            // not (`_reuse_adds_poison`) and takes the next one of this recurrence; the
+            // expander asks when it would reuse one.
+            indexed
+                .entry(node)
+                .or_insert_with(Vec::new)
+                .push(CounterChoice {
+                    counter: candidate.counter,
+                    poison: candidate.poison.clone(),
+                });
         }
         Ok(indexed)
     }
