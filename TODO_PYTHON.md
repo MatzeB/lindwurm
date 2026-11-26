@@ -55,10 +55,6 @@ Found on Python `af583f58` (2026-10-17/18); all five re-checked and still presen
 Python's functions directly (`--opt` is LLVM's `opt`). The fixtures are in `tests/fixtures/`.
 Rust copies Python in all of them.
 
-- [ ] `_optimize_max` does not look at which edge of the equality leaves the loop.
-  `lsr_maximum_bounds.ll`, `wrong_edge`: `i == smax(1, n)` continues the loop there; rewritten to
-  `i >= n` on the continuing edge the loop runs until the counter wraps (n = 1: two iterations and
-  result 1 become result -64). Reproducer: `reproduce_python_maximum_edge.py --opt OPT`.
 - [ ] `_replace_congruent_phis` picks the first of two phis with equal descriptions as the one
   that stays. `lsr_congruent_poison_initial.ll`: `a` starts at `(x - x) - 1`, `b` at -1; with `x`
   poison `a` is poison and `b` is not, and replacing `b` by `a` turns a defined result into poison. Reproducer: `reproduce_python_poison_lag.py`.
@@ -68,6 +64,19 @@ Rust copies Python in all of them.
 - [ ] `_generate_chain` takes a chain head with poison-generating flags. `lsr_chain_poison.ll`:
   the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
   the links rewritten as head + 4 and + 4 are poison where the original stores were defined. Reproducer: `reproduce_python_chain_poison.py`.
+
+## `_optimize_max` takes a maximum the loop changes, and fails
+
+`_optimize_max()` (`llvm_transform/strength_reduction.py`) does not check that the `select` it
+rewrites is invariant in the loop. In `tests/fixtures/lsr_maximum_bounds.ll`, `@variant_bound` and
+`@changing_bound` compare the counter with a maximum of the counter itself (or of another value
+the loop changes); Python rewrites the exit test, erases the compare, and then fails in
+`_should_use_post_increment()` (`assert parent is not None` in `BasicBlock.parent`) on the counter
+use of the erased compare. Still there at `494be0d1`. LLVM's `OptimizeMax()` requires the maximum to
+be SCEV's trip count, which is invariant. Rust declines the rewrite there
+(`simplify_lsr_maximum_bounds` in `src/llvm_transform/linked_maximum_bounds.rs`).
+
+- [ ] Take only a `select` that is invariant in the loop.
 
 ## A callee's attributes count for a call of another function type
 
