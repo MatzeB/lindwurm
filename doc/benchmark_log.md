@@ -46,6 +46,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-26 06:58 UTC — strength reduction: exit joins and outer congruent phis (1f57aeef, 2b9947c7 on 66c4b637)
+
+Instruction counts only (DynamoRIO, `-e ''`), a frozen worktree of
+`66c4b637` against `763c22e5`, on the programs of the 212 corpus modules
+whose code changed. Two changes are in it. `1f57aeef` gives a value read
+behind the join of several exits LCSSA phis plus join phis, so that
+strength reduction no longer skips the loop. `2b9947c7` merges congruent
+header phis in the loops around the reduced ones. `1f57aeef` is reverted
+by `9afc6622` (doc/strength_reduction.md).
+
+| Programs | Base Ir | New Ir | Change |
+| --- | ---: | ---: | ---: |
+| llvm-test-suite (16, plain) | 289,310,010,587 | 289,725,766,602 | +0.1437% |
+| llvm-test-suite (15, PGO+ThinLTO) | 100,311,324,190 | 100,893,638,242 | +0.5805% |
+| xz (5, plain) | 65,416,536,529 | 65,530,167,390 | +0.1737% |
+| xz (5, PGO+ThinLTO) | 64,332,458,589 | 64,378,504,560 | +0.0716% |
+| zstd (4, plain) | 125,063,003,911 | 125,053,485,786 | -0.0076% |
+| zstd (4, PGO+ThinLTO) | 118,471,991,657 | 118,470,405,331 | -0.0013% |
+| lz4/snappy (6, plain) | 50,316,689,177 | 50,316,689,181 | +0.0000% |
+| SPEC 403.gcc (11, plain) | 807,205,588,973 | 807,204,639,787 | -0.0001% |
+| SPEC 403.gcc, 456.hmmer (14, PGO+ThinLTO) | 2,590,042,915,470 | 2,590,041,654,146 | -0.0000% |
+| OpenSSL rsa, modexp, ecdh, ecdsa (plain) | 85,503,391,011 | 85,503,320,441 | -0.0001% |
+| OpenSSL rsa, modexp, ecdh, ecdsa (PGO+ThinLTO) | 74,727,738,938 | 74,727,660,676 | -0.0001% |
+| Quake 2 demo (plain, PGO+ThinLTO) | 23,180,809,523 | 23,180,809,515 | -0.0000% |
+| Doom (2, plain, PGO+ThinLTO) | 47,006,773,214 | 47,006,773,546 | +0.0000% |
+
+- aha `search` +4.09% plain and +7.13% with PGO+ThinLTO, from the join
+  phis. llc's LSR runs without LCSSA, so the store behind the join stays
+  an address use: pointer recurrence of the outer loop plus four times the
+  inner counter. The join phis made it two basic uses, which is opt's
+  choice in LCSSA form: a second inner increment and the pointer rebuilt in
+  the outer latch.
+- xz `lzma_decode` +0.09% to +0.49% (plain decode: +45.8M mov, +10.8M lea,
+  -8.2M cmp, -4.1M add).
+- The gains of the join phis were all below 0.14%: ldecod `GetAnnexbNALU`
+  -0.13%, PENNANT -0.016%, SPASS `dfg_lex`, gcc `lex_number`, OpenSSL
+  `lookup_translation`.
+- `2b9947c7` alone (checked with a tree that has `1f57aeef` reverted)
+  changes the code of one of the 329 modules where it merges or deletes
+  something: espresso `expand` (PGO+ThinLTO), -1,834,390 (-0.11%), the
+  one move after the revert.
+- Not counted: unix-smail (DynamoRIO rejects vfork/posix_spawn), CPython
+  and folly (modules changed only by `1f57aeef`).
+
 ## 2026-11-25 21:48 UTC — commutative instructions in CSE and allocation (61caaf15 on 5dce4c52)
 
 Instruction counts only (DynamoRIO, `-e ''`), the default set of 126
