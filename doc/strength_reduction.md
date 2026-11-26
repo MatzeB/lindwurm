@@ -271,8 +271,9 @@ contains only the integer offset; retaining it alone would lose the base.
 LLVM, only knows maxima written as `select`, not the `smax` intrinsics
 current clang emits, and only an equality that leaves the loop when the
 counter reaches the maximum: LLVM requires the maximum to be SCEV's trip
-count, which the other edge is not; test/x86/loops/lsr_maximum_edge.ll),
-IV chains, fixups and uses with
+count, which the other edge is not; test/x86/loops/lsr_maximum_edge.ll;
+and the trip count is invariant, so the select must come from before the
+loop; lsr_maximum_variant.ll), IV chains, fixups and uses with
 offset reconciliation, invariant fixups, all reuse-formula generators, the
 filtering and narrowing heuristics x86 enables, and the pruned search.
 

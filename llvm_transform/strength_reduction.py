@@ -986,7 +986,11 @@ class _Instance:
         becomes `i < n` without the maximum. Only for a `select`, as in
         LLVM, and only where `branch` leaves the loop when `i` reaches the
         maximum: LLVM requires the maximum to be the trip count, and on the
-        other edge `i < n` would be the wrong way round."""
+        other edge `i < n` would be the wrong way round. The trip count is
+        loop-invariant, so the select must be defined before the loop: one
+        computed in the loop, of the counter or of other values the loop
+        changes, is a new bound in each iteration (and would be erased
+        along with the compare the loop still reads)."""
         if condition.pred not in (Predicate.EQ, Predicate.NE):
             return condition, condition_use
         _, if_true, if_false = branch.operands
@@ -995,7 +999,11 @@ class _Instance:
         if leaving in self.blocks or staying not in self.blocks:
             return condition, condition_use
         select = condition.operands[1]
-        if not isinstance(select, Select) or len(select.uses) != 1:
+        if (
+            not isinstance(select, Select)
+            or len(select.uses) != 1
+            or not self.recurrences.is_invariant_value(select)
+        ):
             return condition, condition_use
         counter = self.recurrences.describe(condition.operands[0])
         if (
