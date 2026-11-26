@@ -364,16 +364,21 @@ pub fn select_probabilities(context: &Context, op: OperationId) -> Option<&[i64]
 pub fn constant_source(
     context: &Context,
     data: Option<&crate::llvm_ir::Module>,
+    layout: &crate::llvm_ir::DataLayout,
     value: ValueId,
     depth: usize,
 ) -> Option<(crate::llvm_ir::GlobalId, i128)> {
     let data = data?;
     if let Some(name) = global_symbol(context, value) {
-        let global = data.named_global(name.as_bytes())?;
-        return match data.value(global).ok()?.kind {
-            crate::llvm_ir::ValueKind::Global(id) => Some((id, 0)),
-            _ => None,
-        };
+        return global_variable(data, name);
+    }
+    // A constant expression, as Python's `constant_global_address`.
+    if let Some(op) = defining_op(context, value)
+        && context.opcode(op) == GenericOp::Constant.id()
+        && let GenericProps::LlvmSource(source) = generic(context, op)
+        && let Some(DataValue::String(text)) = source.attributes.get("constant")
+    {
+        return constant_text_address(data, layout, text, 0);
     }
     if depth < 8 && matches(context, value, &[GenericOp::PtrAdd]) {
         let operation = defining_op(context, value)?;
@@ -381,10 +386,67 @@ pub fn constant_source(
         let base = operand_value(context, operands[0]);
         let amount = operand_value(context, operands[1]);
         let offset = i128::try_from(int_constant(context, amount)?).ok()?;
-        let (global, base) = constant_source(context, Some(data), base, depth + 1)?;
+        let (global, base) = constant_source(context, Some(data), layout, base, depth + 1)?;
         return Some((global, base + offset));
     }
     None
+}
+
+fn global_variable(
+    data: &crate::llvm_ir::Module,
+    name: &str,
+) -> Option<(crate::llvm_ir::GlobalId, i128)> {
+    let global = data.named_global(name.as_bytes())?;
+    match data.value(global).ok()?.kind {
+        crate::llvm_ir::ValueKind::Global(id) => Some((id, 0)),
+        _ => None,
+    }
+}
+
+/// The global and byte offset a pointer constant written as text addresses: a global, or a
+/// `getelementptr` of constant indices of one (Python's `constant_global_address`).
+fn constant_text_address(
+    data: &crate::llvm_ir::Module,
+    layout: &crate::llvm_ir::DataLayout,
+    text: &str,
+    depth: usize,
+) -> Option<(crate::llvm_ir::GlobalId, i128)> {
+    use crate::isel::constant_expr::{parse_constant_expr, split_type};
+    use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
+    if depth >= 8 {
+        return None;
+    }
+    let (ty, value) = split_type(text)?;
+    if let Some(name) = value.strip_prefix('@') {
+        return global_variable(data, name.trim_matches('"'));
+    }
+    let LlvmType::Pointer { address_space } = LlvmType::parse(ty)? else {
+        return None;
+    };
+    let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
+    let source = expr.source_type.as_ref()?;
+    let ((base_type, base), indices) = expr.operands.split_first()?;
+    let indices: Vec<GepIndex> = indices
+        .iter()
+        .map(|(t, v)| GepIndex {
+            bits: match t {
+                LlvmType::Integer(bits) => *bits,
+                _ => 0,
+            },
+            constant: v.parse().ok(),
+        })
+        .collect();
+    let (_, terms, offset) = decompose_indices(layout, address_space, source, &indices)?;
+    if !terms.is_empty() {
+        return None;
+    }
+    let (global, start) = constant_text_address(
+        data,
+        layout,
+        &format!("{} {base}", base_type.mir_text()),
+        depth + 1,
+    )?;
+    Some((global, start + offset))
 }
 
 /// Whether the value is a `ptr null` constant (of any address space).

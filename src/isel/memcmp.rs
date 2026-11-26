@@ -705,7 +705,7 @@ fn rewrite_memcmp<X>(
     let side = |cx: &RewriteContext<'_, X>, pointer: ValueId, argument: usize| Side {
         pointer,
         alignment: matchers::argument_alignment(cx.context, call, argument),
-        constant: matchers::constant_source(cx.context, cx.data.as_ref(), pointer, 0),
+        constant: matchers::constant_source(cx.context, cx.data.as_ref(), &cx.layout, pointer, 0),
     };
     let sides = [side(cx, first, 0), side(cx, second, 1)];
     if equality {

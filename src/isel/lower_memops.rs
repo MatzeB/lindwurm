@@ -355,7 +355,8 @@ fn source_constants<X>(
     chunks: &[(u64, MemOpAccess)],
 ) -> Vec<Option<Const>> {
     let none = || vec![None; chunks.len()];
-    let Some((global, base)) = matchers::constant_source(cx.context, cx.data.as_ref(), source, 0)
+    let Some((global, base)) =
+        matchers::constant_source(cx.context, cx.data.as_ref(), &cx.layout, source, 0)
     else {
         return none();
     };
