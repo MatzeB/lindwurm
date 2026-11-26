@@ -32,11 +32,13 @@ fn header(m: &Module, f: FunctionId) -> llparse::llvm_ir::BlockId {
 }
 fn expected(name: &str) -> Option<IcmpPredicate> {
     use IcmpPredicate::*;
-    if name == "commuted" || name == "commuted_compare" {
+    // As Python's `_optimize_max`: only `max(1, n)` with the select second in the compare (the
+    // `1 + smax(0, n)` forms stay), whether or not the exiting block dominates the latch.
+    if name == "commuted" || name == "bypassable" {
         return Some(Sge);
     }
-    if name.starts_with("offset_") && name != "offset_wrap" {
-        return Some(if name.ends_with("_ne") { Sle } else { Sgt });
+    if name.starts_with("offset_") || name == "commuted_compare" {
+        return None;
     }
     if name.starts_with('s') && !name.starts_with("shared") {
         Some(if name.ends_with("_eq") { Sge } else { Slt })
@@ -103,7 +105,7 @@ fn maximum_bounds_rewrite_in_place_with_precise_predicates_and_idempotence() {
             .is_empty()
         );
     }
-    assert_eq!(changed, 23);
+    assert_eq!(changed, 18);
     m.verify().unwrap();
     let text = llvm_print::print_module(&m).unwrap();
     assert_eq!(
