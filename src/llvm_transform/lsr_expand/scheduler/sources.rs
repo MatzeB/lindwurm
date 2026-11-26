@@ -32,8 +32,9 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<Option<SourceReuse>, ExpansionError> {
         let source = self.existing_source_unrecorded(key, preserves_start, read)?;
         if source.is_some()
-            && let Some(counter) = self.reusable_counter(key.node)?
+            && let Some((counter, flagged)) = self.reusable_counter(key.node)?
         {
+            self.clear_flags_soon(flagged);
             self.reused.borrow_mut().push(counter);
             let updates = self.update_instructions(counter)?;
             self.emitter.plain_soon.borrow_mut().extend(updates);
@@ -47,6 +48,13 @@ impl ExpressionExpander<'_, '_, '_> {
         &mut self,
     ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
         let reused = std::mem::take(&mut *self.reused.borrow_mut());
+        // The flags a reuse must clear so that the phi adds no poison (Python's
+        // `_reusable_phi`, `poison_only_without_flags`).
+        for id in std::mem::take(&mut *self.flagged.borrow_mut()) {
+            if self.emitter.module.instruction(id).is_ok() {
+                self.emitter.module.drop_poison_generating_flags(id)?;
+            }
+        }
         let mut joins: Vec<(ValueId, ValueId)> = Vec::new();
         for counter in reused {
             // A join of branch updates clears the flags along every one.
@@ -179,7 +187,7 @@ impl ExpressionExpander<'_, '_, '_> {
         preserves_start: bool,
         read: SourceRead,
     ) -> Result<Option<SourceReuse>, ExpansionError> {
-        let Some(counter) = self.reusable_counter(key.node)? else {
+        let Some((counter, _)) = self.reusable_counter(key.node)? else {
             return Ok(None);
         };
         if !self.flagged_reuse && self.update_has_wrap_flags(counter)? {

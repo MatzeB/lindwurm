@@ -559,26 +559,74 @@ impl ReuseInputs {
     }
 }
 
-/// Python's `_reuse_adds_poison`: whether header phi `phi` may be poison where an expansion of
-/// its description is not, which equal descriptions do not rule out: `(%x - %x) - 1` is
-/// described as -1, but is poison where `%x` is. Its start must have no source of poison the
-/// description's start does not read, and its steps none that the start or step do not; values
-/// in `assumed` cannot be poison when the loop is entered. The flags of `plain`'s instructions
-/// count as gone.
-pub fn reuse_adds_poison(
+/// Python's `poison_only_without_flags`: whether `value` has poison-generating flags and would
+/// be poison only where an operand is without them: `add nsw i64 %x, 1` or `zext nneg i32 %x to
+/// i64`. A rewrite that clears them takes it out of `poison_sources()`, whose answer already
+/// holds its operands'.
+pub fn poison_only_without_flags(module: &Module, value: ValueId) -> Result<bool, IrError> {
+    let ValueKind::Instruction(id) = module.value(value)?.kind else {
+        return Ok(false);
+    };
+    let instruction = module.instruction(id)?;
+    if !propagating(instruction.opcode)
+        || !(plain(instruction.opcode) || shift(instruction.opcode))
+        || !poison_flags(instruction)
+    {
+        return Ok(false);
+    }
+    if shift(instruction.opcode) {
+        return poison_only_from_operands(module, instruction, true);
+    }
+    Ok(true)
+}
+
+/// Python's `_flagged_only`: whether every source not in `inputs` is poison only through flags,
+/// which go into `flagged`.
+fn flagged_only(
+    module: &Module,
+    sources: &[ValueId],
+    inputs: &[PoisonInput],
+    flagged: &mut Vec<crate::llvm_ir::InstructionId>,
+) -> Result<bool, IrError> {
+    for &source in sources {
+        if inputs.contains(&PoisonInput::Value(source)) {
+            continue;
+        }
+        if !poison_only_without_flags(module, source)? {
+            return Ok(false);
+        }
+        let ValueKind::Instruction(id) = module.value(source)?.kind else {
+            return Ok(false);
+        };
+        if !flagged.contains(&id) {
+            flagged.push(id);
+        }
+    }
+    Ok(true)
+}
+
+/// Python's `_reuse_poison`: none where header phi `phi` may be poison where an expansion of its
+/// description is not, which equal descriptions do not rule out: `(%x - %x) - 1` is described as
+/// -1, but is poison where `%x` is. Its start must have no source of poison the description's
+/// start does not read, and its steps none that the start or step do not; values in `assumed`
+/// cannot be poison when the loop is entered. Otherwise the instructions whose flags must go for
+/// that, as for a start `zext nneg i32 %n to i64` of the description's `zext i32 %n to i64`. The
+/// flags of `plain`'s instructions count as gone.
+pub fn reuse_poison(
     module: &Module,
     phi: ValueId,
     increment: ValueId,
     inputs: &ReuseInputs,
     assumed: &[ValueId],
     plain: &Plain,
-) -> Result<bool, IrError> {
+) -> Result<Option<Vec<crate::llvm_ir::InstructionId>>, IrError> {
     let mut start_inputs = inputs.start.clone();
     for &value in assumed {
         if !start_inputs.contains(&PoisonInput::Value(value)) {
             start_inputs.push(PoisonInput::Value(value));
         }
     }
+    let mut flagged = Vec::new();
     let ValueKind::Instruction(id) = module.value(phi)?.kind else {
         return Err(IrError::InvalidPhi);
     };
@@ -586,10 +634,9 @@ pub fn reuse_adds_poison(
         if block == inputs.latch {
             continue;
         }
-        for source in poison_sources_with(module, incoming, &start_inputs, plain)? {
-            if !start_inputs.contains(&PoisonInput::Value(source)) {
-                return Ok(true);
-            }
+        let sources = poison_sources_with(module, incoming, &start_inputs, plain)?;
+        if !flagged_only(module, &sources, &start_inputs, &mut flagged)? {
+            return Ok(None);
         }
     }
     let mut steps = Vec::new();
@@ -601,13 +648,12 @@ pub fn reuse_adds_poison(
         }
     }
     for step in steps {
-        for source in poison_sources_with(module, step, &all, plain)? {
-            if !all.contains(&PoisonInput::Value(source)) {
-                return Ok(true);
-            }
+        let sources = poison_sources_with(module, step, &all, plain)?;
+        if !flagged_only(module, &sources, &all, &mut flagged)? {
+            return Ok(None);
         }
     }
-    Ok(false)
+    Ok(Some(flagged))
 }
 
 /// Python's `_PhiPoison`: what may make a header phi poison besides itself, and the

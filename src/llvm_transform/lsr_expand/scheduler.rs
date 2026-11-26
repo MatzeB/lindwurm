@@ -75,6 +75,9 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     shared_poison: HashMap<NodeId, Vec<ValueId>>,
     /// Python's `Expander.assumed`, `assumed_not_poison()` by block.
     assumed: std::cell::RefCell<HashMap<BlockId, Vec<ValueId>>>,
+    /// Instructions whose poison-generating flags a reuse clears, as LLVM's
+    /// `canReuseInstruction()` does; they go with the reused counters' wrap flags.
+    flagged: std::cell::RefCell<Vec<InstructionId>>,
     /// Whether a counter whose update carries wrap flags may be read: only
     /// solutions that clear those flags afterwards (`apply`) may.
     flagged_reuse: bool,
@@ -107,6 +110,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             alternatives,
             shared_poison: HashMap::new(),
             assumed: Default::default(),
+            flagged: Default::default(),
             flagged_reuse: false,
             tested,
             post_shifted: HashMap::new(),
@@ -121,49 +125,62 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         nodes.sort_unstable();
         let mut found = HashMap::new();
         for node in nodes {
-            if let Some(counter) = self.reusable_counter(node)? {
+            if let Some((counter, _)) = self.reusable_counter(node)? {
                 found.insert(node, counter);
             }
         }
         Ok(found)
     }
     /// Python's `_reusable_phi`: the first header phi of the recurrence `node` whose reuse adds
-    /// no poison (`Expander._reuse_adds_poison`), checked now, as Python checks when it reuses.
+    /// no poison (`Expander._reuse_poison`), checked now, as Python checks when it reuses, with
+    /// the instructions whose flags the reuse must clear for that.
+    #[allow(clippy::type_complexity)]
     pub(super) fn reusable_counter(
         &self,
         node: NodeId,
-    ) -> Result<Option<ExistingCounter>, ExpansionError> {
+    ) -> Result<Option<(ExistingCounter, Vec<InstructionId>)>, ExpansionError> {
         for choice in self.alternatives.get(&node).into_iter().flatten() {
-            if !self.choice_adds_poison(node, choice)? {
-                return Ok(Some(choice.counter));
+            if let Some(flagged) = self.choice_poison(node, choice)? {
+                return Ok(Some((choice.counter, flagged)));
             }
         }
         Ok(None)
     }
-    /// Whether reusing the program's header phi `phi` would add poison, for whichever
-    /// recurrence it is a choice of.
-    pub(super) fn phi_reuse_adds_poison(&self, phi: ValueId) -> Result<bool, ExpansionError> {
+    /// [`Self::choice_poison`] for the program's header phi `phi`, for whichever recurrence it
+    /// is a choice of; nothing to clear for a phi that is none.
+    pub(super) fn phi_reuse_poison(
+        &self,
+        phi: ValueId,
+    ) -> Result<Option<Vec<InstructionId>>, ExpansionError> {
         let mut nodes: Vec<_> = self.alternatives.keys().copied().collect();
         nodes.sort_unstable();
         for node in nodes {
             for choice in &self.alternatives[&node] {
                 if choice.counter.phi == phi {
-                    return self.choice_adds_poison(node, choice);
+                    return self.choice_poison(node, choice);
                 }
             }
         }
-        Ok(false)
+        Ok(Some(Vec::new()))
     }
-    /// Python's `Expander._reuse_adds_poison`: values that code before the loop makes
+    /// Record a reuse's flagged instructions: they count as plain from now on.
+    pub(super) fn clear_flags_soon(&self, flagged: Vec<InstructionId>) {
+        self.emitter
+            .plain_soon
+            .borrow_mut()
+            .extend(flagged.iter().copied());
+        self.flagged.borrow_mut().extend(flagged);
+    }
+    /// Python's `Expander._reuse_poison`: values that code before the loop makes
     /// undefined behaviour, the expander's own instructions and the sources of poison that
     /// every operand whose rewrite reads `node` has add no poison.
-    fn choice_adds_poison(
+    fn choice_poison(
         &self,
         node: NodeId,
         choice: &super::reuse::CounterChoice,
-    ) -> Result<bool, ExpansionError> {
+    ) -> Result<Option<Vec<InstructionId>>, ExpansionError> {
         let Some(inputs) = &choice.poison else {
-            return Ok(false);
+            return Ok(Some(Vec::new()));
         };
         let module: &Module = self.emitter.module;
         let dominance = module.dominance_info(self.emitter.function())?;
@@ -187,7 +204,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 assumed.push(value);
             }
         }
-        Ok(crate::llvm_analysis::poison::reuse_adds_poison(
+        Ok(crate::llvm_analysis::poison::reuse_poison(
             module,
             choice.counter.phi,
             choice.counter.increment,

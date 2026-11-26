@@ -499,10 +499,13 @@ impl ExpressionExpander<'_, '_, '_> {
                 };
                 let counter = super::super::reuse::plain_counter(&self.emitter, header, phi)?;
                 let counter = match counter {
-                    Some(counter) if self.phi_reuse_adds_poison(counter.phi)? => None,
-                    counter => counter,
+                    Some(counter) => self
+                        .phi_reuse_poison(counter.phi)?
+                        .map(|flagged| (counter, flagged)),
+                    None => None,
                 };
-                if let Some(counter) = counter {
+                if let Some((counter, flagged)) = counter {
+                    self.clear_flags_soon(flagged);
                     self.reused.borrow_mut().push(counter);
                     // Python drops the wrap flags of a reused counter's update right
                     // away (`_drop_wrap_flags`): a later expansion finds the update as
