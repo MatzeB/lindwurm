@@ -487,7 +487,11 @@ the description reads, one that code before the loop makes undefined
 behaviour where it is poison, or one that every operand whose rewrite
 reads the recurrence has too: the rewrite then adds no poison to any of
 them. A flag such as `nsw` or `nneg`, which the description looks through,
-is a source of its own; the expander's own phis have none. Of two
+is a source of its own; the expander's own phis have none. Where the only
+other sources are such flags on arithmetic and casts, the phi is reused
+and they go, as LLVM's `canReuseInstruction()` drops the flags of the
+instructions it reuses: a start `zext nneg i32 %n to i64` loses `nneg`
+where declining would put a second counter beside the phi. Of two
 congruent phis the one poison in fewer cases stays, or both do
 (test/x86/loops/lsr_congruent_poison.ll). LLVM 23 reuses the first phi
 that matches.

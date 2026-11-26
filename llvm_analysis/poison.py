@@ -14,7 +14,9 @@ constant within the width, divisions by a constant that cannot trap). For
 `add nsw i64 %n, 1` may be. LLVM's `isGuaranteedNotToBeUndefOrPoison()`
 knows more: loads with `!noundef`, assumptions, and so on.
 
-`poison_sources(value)` gives the values that may make `value` poison.
+`poison_sources(value)` gives the values that may make `value` poison;
+`poison_only_without_flags(value)` says whether clearing the flags of one
+of them would take it out.
 `propagates_poison_of(value)` gives the values whose poison makes `value`
 poison: a branch on it is undefined behaviour where any of them is poison,
 so code that such a branch dominates may take them as not poison
@@ -221,6 +223,28 @@ def poison_sources(
             # Poison where a flag does not hold, and where an operand is.
             pending.extend((operand, left - 1) for operand in current.operands)
     return found
+
+
+def poison_only_without_flags(value: Value) -> bool:
+    """Whether `value` has poison-generating flags and would be poison only
+    where an operand is without them: `add nsw i64 %x, 1` or `zext nneg
+    i32 %x to i64`. A rewrite that clears them takes it out of
+    `poison_sources()`, whose answer already holds its operands'."""
+    if not isinstance(value, _PROPAGATING) or not isinstance(
+        value, (*_PLAIN, *_SHIFTS)
+    ):
+        return False
+    if not value.flags & POISON_FLAGS:
+        return False
+    if isinstance(value, _SHIFTS):
+        amount = value.operands[1]
+        bits = getattr(value.type, "bits", None)
+        return (
+            isinstance(amount, ConstantInt)
+            and bits is not None
+            and 0 <= amount.value < bits
+        )
+    return True
 
 
 def undefined_if_poison(instruction: Instruction) -> list[Value]:

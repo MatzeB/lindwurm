@@ -38,7 +38,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from graph.dominance import DominatorTree
-from llvm_analysis.poison import assumed_not_poison, poison_sources
+from llvm_analysis.poison import (
+    POISON_FLAGS,
+    assumed_not_poison,
+    poison_only_without_flags,
+    poison_sources,
+)
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -779,9 +784,15 @@ class Expander:
             if described is None or node_of(described, header, self.manager) != node:
                 continue
             increment = phi.operands[phi.operands.index(latch) - 1]
-            if self._plain_increment_of(
-                phi, increment, preheader_end
-            ) and not self._reuse_adds_poison(node, phi, latch, increment, described):
+            if not self._plain_increment_of(phi, increment, preheader_end):
+                continue
+            flagged = self._reuse_poison(node, phi, latch, increment, described)
+            if flagged is not None:
+                # As LLVM's `canReuseInstruction()` drops the flags of what
+                # it reuses, flags that would make the phi poison where the
+                # expansion is not go.
+                for instruction in flagged:
+                    instruction.flags &= ~POISON_FLAGS
                 _drop_wrap_flags(phi, increment)
                 if isinstance(increment, Phi) and not any(
                     join is increment for _, join in self.reused_joins
@@ -790,25 +801,25 @@ class Expander:
                 return phi
         return None
 
-    def _reuse_adds_poison(
+    def _reuse_poison(
         self,
         node: AddRecNode,
         phi: Phi,
         latch: BasicBlock,
         increment: Value,
         described: Expression,
-    ) -> bool:
-        """`_reuse_adds_poison()` for a phi of the program; the expander's
-        own phis and instructions compute their descriptions without flags,
-        so they add no poison, nor do sources of poison that every operand
+    ) -> list[Instruction] | None:
+        """`_reuse_poison()` for a phi of the program; the expander's own
+        phis and instructions compute their descriptions without flags, so
+        they add no poison, nor do sources of poison that every operand
         whose rewrite reads `node` has (`shared_poison`)."""
         if phi in self.inserted:
-            return False
+            return []
         preheader = self._preheader(phi.parent)
         assumed = dict(assumed_not_poison(preheader, self.dominators, self.assumed))
         assumed.update(dict.fromkeys(self.inserted))
         assumed.update(self.shared_poison.get(node, {}))
-        return _reuse_adds_poison(phi, latch, increment, described, assumed)
+        return _reuse_poison(phi, latch, increment, described, assumed)
 
     def _reads_post_increment(self, node: AddRecNode) -> bool:
         """Whether the start or step of `node` contain a recurrence that
@@ -983,39 +994,58 @@ def _increment_steps(phi: Phi, increment: Value, steps: list[Value]) -> None:
         current = current.operands[0]
 
 
-def _reuse_adds_poison(
+def _reuse_poison(
     phi: Phi,
     latch: BasicBlock,
     increment: Value,
     described: Expression,
     assumed: dict[Value, None],
-) -> bool:
-    """Whether `phi` may be poison where an expansion of `described` is
+) -> list[Instruction] | None:
+    """None where `phi` may be poison where an expansion of `described` is
     not, which equal descriptions do not rule out: `(%x - %x) - 1` is
     described as -1, but is poison where `%x` is. Its start must have no
     source of poison the description's start does not read, and its steps
     none that the start or step do not; values in `assumed` cannot be
-    poison when the loop is entered."""
+    poison when the loop is entered. Otherwise the instructions whose
+    flags must go for that, as for a start `zext nneg i32 %n to i64` of
+    the description's `zext i32 %n to i64` (`poison_only_without_flags()`),
+    in a fixed order."""
     start_inputs = poison_inputs(described.start, always=True)
     if described.base is not None:
         start_inputs[described.base] = None
     start_inputs.update(assumed)
     step_inputs = poison_inputs(described.step, always=True)
+    flagged: dict[Instruction, None] = {}
     operands = phi.operands
     for index in range(0, len(operands), 2):
         if operands[index + 1] is latch:
             continue
         sources = poison_sources(operands[index], start_inputs)
-        if any(source not in start_inputs for source in sources):
-            return True
+        if not _flagged_only(sources, start_inputs, flagged):
+            return None
     steps: list[Value] = []
     _increment_steps(phi, increment, steps)
     inputs = start_inputs | step_inputs
-    return any(
-        source not in inputs
-        for step in steps
-        for source in poison_sources(step, inputs)
-    )
+    for step in steps:
+        if not _flagged_only(poison_sources(step, inputs), inputs, flagged):
+            return None
+    return list(flagged)
+
+
+def _flagged_only(
+    sources: dict[Value, None],
+    inputs: dict[Value, None],
+    flagged: dict[Instruction, None],
+) -> bool:
+    """Whether every source not in `inputs` is poison only through flags,
+    which go into `flagged`."""
+    for source in sources:
+        if source in inputs:
+            continue
+        if not isinstance(source, Instruction) or not poison_only_without_flags(source):
+            return False
+        flagged[source] = None
+    return True
 
 
 def _drop_wrap_flags(phi: Phi, increment: Value) -> None:

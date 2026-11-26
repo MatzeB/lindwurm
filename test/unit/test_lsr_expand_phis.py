@@ -9,7 +9,7 @@ from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.function import Function
-from llvm_ir.instructions import FLAG_NSW, Phi
+from llvm_ir.instructions import FLAG_NNEG, FLAG_NSW, Phi
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
 from llvm_transform.lsr_expand import AddRecNode, ConstantNode, Expander, node_of
@@ -112,3 +112,36 @@ exit:
     assert isinstance(start, Instruction)
     assert start.parent is outer
     assert start.operands[0] is _instruction(outer, "p")
+
+
+def test_a_reused_counter_start_loses_its_flags() -> None:
+    # %start is described as zext i32 %n to i64, but `nneg` makes it poison
+    # where %n is negative, which the expansion is not; reusing %iv clears
+    # the flag.
+    function = _function("""
+define i64 @f(i32 %n) {
+entry:
+  %start = zext nneg i32 %n to i64
+  br label %loop
+loop:
+  %iv = phi i64 [ %start, %entry ], [ %next, %loop ]
+  %index = phi i8 [ 0, %entry ], [ %index.next, %loop ]
+  %next = add i64 %iv, 1
+  %index.next = add i8 %index, 1
+  %again = icmp ult i8 %index.next, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i64 %iv
+}
+""")
+    header = _block(function, "loop")
+    iv = _instruction(header, "iv")
+    start = _instruction(_block(function, "entry"), "start")
+    assert start.flags & FLAG_NNEG
+    manager = LoopRecurrences(function_loops(function))
+    expander = Expander(manager, dominator_tree(function), Namer(function))
+    described = manager.of(header).describe(iv)
+    assert described is not None
+    exit_return = _block(function, "exit").instructions[-1]
+    assert expander.expand(node_of(described, header, manager), exit_return) is iv
+    assert not start.flags & FLAG_NNEG
