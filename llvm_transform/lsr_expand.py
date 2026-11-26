@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from graph.dominance import DominatorTree
-from llvm_analysis.poison import poison_sources
+from llvm_analysis.poison import assumed_not_poison, poison_sources
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -195,6 +195,18 @@ def _children(node: Node) -> tuple[Node, ...]:
     if isinstance(node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)):
         return (node.operand,)
     return ()
+
+
+def recurrence_nodes(node: Node) -> list[AddRecNode]:
+    """The recurrences in `node`, itself included, nested ones too."""
+    found: list[AddRecNode] = []
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, AddRecNode):
+            found.append(current)
+        pending.extend(_children(current))
+    return found
 
 
 def _integer(bits: int) -> IntegerType:
@@ -363,6 +375,11 @@ class Expander:
         self.new_phis: list[Phi] = []
         # Reused header phis whose increment joins those of branches.
         self.reused_joins: list[tuple[Phi, Phi]] = []
+        # assumed_not_poison() by block.
+        self.assumed: dict[BasicBlock, dict[Value, None]] = {}
+        # By recurrence, the sources of poison that every operand has whose
+        # rewrite reads it: a phi poison only through them adds no poison.
+        self.shared_poison: dict[Node, dict[Value, None]] = {}
 
     # Loops.
 
@@ -764,7 +781,7 @@ class Expander:
             increment = phi.operands[phi.operands.index(latch) - 1]
             if self._plain_increment_of(
                 phi, increment, preheader_end
-            ) and not _reuse_adds_poison(phi, latch, increment, described):
+            ) and not self._reuse_adds_poison(node, phi, latch, increment, described):
                 _drop_wrap_flags(phi, increment)
                 if isinstance(increment, Phi) and not any(
                     join is increment for _, join in self.reused_joins
@@ -772,6 +789,26 @@ class Expander:
                     self.reused_joins.append((phi, increment))
                 return phi
         return None
+
+    def _reuse_adds_poison(
+        self,
+        node: AddRecNode,
+        phi: Phi,
+        latch: BasicBlock,
+        increment: Value,
+        described: Expression,
+    ) -> bool:
+        """`_reuse_adds_poison()` for a phi of the program; the expander's
+        own phis and instructions compute their descriptions without flags,
+        so they add no poison, nor do sources of poison that every operand
+        whose rewrite reads `node` has (`shared_poison`)."""
+        if phi in self.inserted:
+            return False
+        preheader = self._preheader(phi.parent)
+        assumed = dict(assumed_not_poison(preheader, self.dominators, self.assumed))
+        assumed.update(dict.fromkeys(self.inserted))
+        assumed.update(self.shared_poison.get(node, {}))
+        return _reuse_adds_poison(phi, latch, increment, described, assumed)
 
     def _reads_post_increment(self, node: AddRecNode) -> bool:
         """Whether the start or step of `node` contain a recurrence that
@@ -947,16 +984,22 @@ def _increment_steps(phi: Phi, increment: Value, steps: list[Value]) -> None:
 
 
 def _reuse_adds_poison(
-    phi: Phi, latch: BasicBlock, increment: Value, described: Expression
+    phi: Phi,
+    latch: BasicBlock,
+    increment: Value,
+    described: Expression,
+    assumed: dict[Value, None],
 ) -> bool:
     """Whether `phi` may be poison where an expansion of `described` is
     not, which equal descriptions do not rule out: `(%x - %x) - 1` is
     described as -1, but is poison where `%x` is. Its start must have no
     source of poison the description's start does not read, and its steps
-    none that the start or step do not."""
+    none that the start or step do not; values in `assumed` cannot be
+    poison when the loop is entered."""
     start_inputs = poison_inputs(described.start, always=True)
     if described.base is not None:
         start_inputs[described.base] = None
+    start_inputs.update(assumed)
     step_inputs = poison_inputs(described.step, always=True)
     operands = phi.operands
     for index in range(0, len(operands), 2):

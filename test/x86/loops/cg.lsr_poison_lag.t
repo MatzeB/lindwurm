@@ -8,5 +8,5 @@ value where its start may be poison and the other's is not
     %t = phi i64 [%x, %entry], [%q, %loop]
     ret i64 %t
   define i64 @nested_poison_lag(i64 %x, i1 %again) {
-    %late = phi i64 [%initial, %outer], [%lsr.iv, %inner]
+    %late = phi i64 [%initial, %outer], [%current, %inner]
     ret i64 %late

@@ -4,8 +4,9 @@ not add either.
 `may_be_poison(value)` answers conservatively: False only for values known
 to be neither, which are integer, floating-point and null constants, the
 addresses of globals, `noundef` arguments and call results, `freeze`, and
-arithmetic, casts, compares and selects of such values without
-poison-generating flags (and shifts by a constant within the width). For
+arithmetic, casts, compares, selects, min/max intrinsics and address
+arithmetic of such values without poison-generating flags (shifts by a
+constant within the width, divisions by a constant that cannot trap). For
 
     define void @f(i64 noundef %n, i64 %m)
 
@@ -17,14 +18,17 @@ knows more: loads with `!noundef`, assumptions, and so on.
 `propagates_poison_of(value)` gives the values whose poison makes `value`
 poison: a branch on it is undefined behaviour where any of them is poison,
 so code that such a branch dominates may take them as not poison
-(LLVM's `programUndefinedIfPoison()`).
+(LLVM's `programUndefinedIfPoison()`). `assumed_not_poison(block, ...)`
+collects such values from every instruction that must have run when
+`block` ends: branches, `noundef` arguments, addresses and divisors.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection
 
-from llvm_ir.basic_block import Instruction
+from graph.dominance import DominatorTree
+from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
@@ -42,20 +46,33 @@ from llvm_ir.instructions import (
     Add,
     And,
     AShr,
+    AtomicCmpXchg,
+    AtomicRMW,
+    Br,
+    Call,
     CallBase,
     Freeze,
     GetElementPtr,
     ICmp,
+    IntToPtr,
+    Load,
     LShr,
     Mul,
     Or,
     Phi,
     PtrAdd,
+    PtrToInt,
+    SDiv,
     Select,
     SExt,
     Shl,
+    SRem,
+    Store,
     Sub,
+    Switch,
     Trunc,
+    UDiv,
+    URem,
     Xor,
     ZExt,
 )
@@ -81,8 +98,19 @@ def _poison_only_from_operands(value: Value) -> bool:
     `inbounds` and wrap flags."""
     if isinstance(value, GetElementPtr):
         return not (value.inbounds or value.nusw or value.nuw)
-    if isinstance(value, PtrAdd):
+    if isinstance(value, (PtrAdd, PtrToInt, IntToPtr)):
         return True
+    if isinstance(value, (UDiv, URem, SDiv, SRem)):
+        # Only a constant divisor rules out undefined behaviour, which is
+        # not poison but must not be speculated either; `exact` is a flag.
+        divisor = value.operands[1]
+        if value.flags & POISON_FLAGS or not isinstance(divisor, ConstantInt):
+            return False
+        signed = isinstance(value, (SDiv, SRem))
+        return divisor.value != 0 and not (signed and divisor.is_all_ones())
+    if isinstance(value, Call):
+        name = getattr(value.operands[0], "name", None)
+        return isinstance(name, str) and name.startswith(_MIN_MAX)
     if not isinstance(value, (*_PLAIN, *_SHIFTS)) or value.flags & POISON_FLAGS:
         return False
     if isinstance(value, _SHIFTS):
@@ -106,12 +134,14 @@ def may_be_poison(value: Value, depth: int = _DEPTH) -> bool:
         return True
     if isinstance(value, Freeze):
         return False
-    if isinstance(value, CallBase):
+    if isinstance(value, CallBase) and not _poison_only_from_operands(value):
         return not _noundef(value.return_attributes)
     if depth == 0 or not _poison_only_from_operands(value):
         return True
     return any(may_be_poison(operand, depth - 1) for operand in value.operands)
 
+
+_MIN_MAX = ("llvm.smax.", "llvm.umax.", "llvm.smin.", "llvm.umin.")
 
 # Instructions that are poison where any operand is.
 _PROPAGATING = (
@@ -157,7 +187,8 @@ def poison_sources(
     """The values that may make `value` poison: none where it cannot be
     poison, the operands' sources for flag-free arithmetic, casts, compares
     and selects, those of the incoming values for a phi, and the value
-    itself otherwise; a value in `known` is a source of its own too. `sub
+    itself otherwise, with its operands' where it is poison where they are
+    (flagged arithmetic); a value in `known` is a source of its own too. `sub
     i64 %x, %x` has the source `%x`, though it is 0 wherever it is not
     poison."""
     found: dict[Value, None] = {}
@@ -186,4 +217,60 @@ def poison_sources(
             pending.extend((operand, left - 1) for operand in current.operands)
             continue
         found[current] = None
+        if left > 0 and isinstance(current, _PROPAGATING):
+            # Poison where a flag does not hold, and where an operand is.
+            pending.extend((operand, left - 1) for operand in current.operands)
     return found
+
+
+def undefined_if_poison(instruction: Instruction) -> list[Value]:
+    """The operands of `instruction` that make it undefined behaviour where
+    they are poison: a branch's or switch's condition, an argument for a
+    `noundef` parameter and the callee of a call, the address of a memory
+    access, and a divisor."""
+    operands = instruction.operands
+    if isinstance(instruction, Br):
+        return [operands[0]] if len(operands) == 3 else []
+    if isinstance(instruction, Switch):
+        return [operands[0]]
+    if isinstance(instruction, (Load, AtomicCmpXchg, AtomicRMW)):
+        return [operands[0]]
+    if isinstance(instruction, Store):
+        return [operands[Store.OP_ptr]]
+    if isinstance(instruction, (UDiv, SDiv, URem, SRem)):
+        return [operands[1]]
+    if isinstance(instruction, CallBase):
+        found = [operands[0]]
+        for argument, attributes in zip(
+            instruction.arguments, instruction.argument_attributes, strict=False
+        ):
+            if _noundef(attributes):
+                found.append(argument)
+        return found
+    return []
+
+
+def assumed_not_poison(
+    block: BasicBlock,
+    dominators: DominatorTree[BasicBlock],
+    cache: dict[BasicBlock, dict[Value, None]],
+) -> dict[Value, None]:
+    """The values that cannot be poison once `block` has run to its end:
+    those whose poison makes an instruction of `block` or of a block that
+    dominates it undefined behaviour (`undefined_if_poison()`), and what
+    they propagate poison from. `cache` keeps the answer per block."""
+    found = cache.get(block)
+    if found is not None:
+        return found
+    chain: list[BasicBlock] = []
+    current: BasicBlock | None = block
+    while current is not None and current not in cache:
+        chain.append(current)
+        current = dominators.immediate_dominator(current)
+    found = dict(cache[current]) if current is not None else {}
+    for member in reversed(chain):
+        for instruction in member.instructions:
+            for operand in undefined_if_poison(instruction):
+                found.update(propagates_poison_of(operand))
+        cache[member] = dict(found)
+    return cache[block]

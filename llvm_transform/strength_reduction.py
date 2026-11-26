@@ -36,6 +36,7 @@ from graph.dominance import DominatorTree, compute_dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_analysis.poison import (
     POISON_FLAGS,
+    assumed_not_poison,
     poison_sources,
     propagates_poison_of,
 )
@@ -94,7 +95,6 @@ from llvm_ir.instructions import (
     SIToFP,
     Store,
     Sub,
-    Switch,
     Trunc,
     UDiv,
     UIToFP,
@@ -120,6 +120,7 @@ from llvm_transform.lsr_expand import (
     UnknownNode,
     contains_recurrence,
     node_of,
+    recurrence_nodes,
     unknown_values,
 )
 from llvm_transform.lsr_formula import (
@@ -607,7 +608,7 @@ class _Instance:
         self.types: dict[int, None] = {}
         self.increment_position: Instruction = latch.terminator()
         self.chains: list[Chain] = []
-        self._branched: dict[BasicBlock, dict[Value, None]] = {}
+        self._assumed: dict[BasicBlock, dict[Value, None]] = {}
         self.chained: set[tuple[Instruction, Instruction]] = set()
         # A chain's head expression, at its source's own width: generating a
         # chain gets this register for free, so a use that would otherwise
@@ -709,32 +710,50 @@ class _Instance:
 
     def _post_increment_adds_poison(self, use: CounterUse) -> bool:
         """Whether `use` reading the counter after the increment adds poison
-        (`_normalization_adds_poison()`), beyond what a dominating branch
-        makes undefined and what the user is poison with anyway."""
+        (`_normalization_adds_poison()`), beyond what dominating code makes
+        undefined and what the user is poison with anyway."""
         user = use.user
-        assumed = dict(self._branched_on(user.parent))
+        assumed = dict(self._assumed_before(user.parent))
         if not isinstance(user, Phi):
             assumed.update(propagates_poison_of(user))
         return _normalization_adds_poison(use.expression, assumed)
 
-    def _branched_on(self, block: BasicBlock) -> dict[Value, None]:
-        """The values a branch of a block that strictly dominates `block`
-        is poison with: code in `block` runs only after a branch on them, so
-        it may take them as not poison (`programUndefinedIfPoison()`)."""
-        found = self._branched.get(block)
-        if found is not None:
-            return found
-        found = {}
+    def _shared_poison(self, plan: LSRPlan) -> dict[Node, dict[Value, None]]:
+        """For each recurrence the solution's registers contain, the
+        sources of poison (`poison_sources()`) of every operand whose
+        formula reads it: a phi poison only through them adds no poison to
+        any of those uses, so the expander may reuse it."""
+        header = self.loop.header
+        manager = self.recurrences.manager
+        shared: dict[Node, dict[Value, None]] = {}
+        for use, formula in zip(self.uses, plan.solution, strict=True):
+            registers = [*formula.base_regs]
+            if formula.scaled_reg is not None:
+                registers.append(formula.scaled_reg)
+            nodes = [
+                node
+                for register in registers
+                for node in recurrence_nodes(node_of(register, header, manager))
+            ]
+            for fixup in use.fixups:
+                sources = poison_sources(fixup.operand)
+                for node in nodes:
+                    known = shared.get(node)
+                    shared[node] = (
+                        sources
+                        if known is None
+                        else {value: None for value in known if value in sources}
+                    )
+        return shared
+
+    def _assumed_before(self, block: BasicBlock) -> dict[Value, None]:
+        """The values that cannot be poison when `block` starts: an
+        instruction of a block that strictly dominates it is undefined
+        behaviour where they are (`assumed_not_poison()`)."""
         dominator = self.dominators.immediate_dominator(block)
-        while dominator is not None:
-            branch = dominator.terminator()
-            if isinstance(branch, (Br, Switch)) and (
-                not isinstance(branch, Br) or len(branch.operands) == 3
-            ):
-                found.update(propagates_poison_of(branch.operands[0]))
-            dominator = self.dominators.immediate_dominator(dominator)
-        self._branched[block] = found
-        return found
+        if dominator is None:
+            return {}
+        return assumed_not_poison(dominator, self.dominators, self._assumed)
 
     def _stride(self, use: CounterUse) -> Linear:
         return use.expression.step
@@ -2875,6 +2894,7 @@ class _Instance:
         header = self.loop.header
         expander = Expander(self.recurrences.manager, self.dominators, self.fresh_name)
         expander.increment_positions[header] = self.increment_position
+        expander.shared_poison = self._shared_poison(plan)
         self.expander = expander
         self._remember_tested_invariants()
         dead = self.dead
@@ -3401,6 +3421,9 @@ class _Instance:
         if described is None:
             return True
         inputs = expression_values(described)
+        inputs.update(
+            assumed_not_poison(self.preheader, self.dominators, self._assumed)
+        )
         return any(value not in inputs for value in poison_sources(source, inputs))
 
     def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
@@ -3570,6 +3593,7 @@ class _Instance:
             self.recurrences,
             self.expander.dominates,
             dead,
+            assumed_not_poison(self.preheader, self.dominators, self._assumed),
         )
         _delete_dead(dead)
 
@@ -3580,12 +3604,14 @@ def _merge_congruent_phis(
     analysis: Recurrences,
     dominates: Callable[[Value, Instruction], bool],
     dead: list[Value],
+    assumed: dict[Value, None],
 ) -> int:
     """`replaceCongruentIVs()`: header phis that compute the same recurrence
     become one, wide before narrow, pointers last; return how many phis
     were replaced. `dominates(value, before)` says whether `value` is
     available right before `before`. The increments replaced go to `dead`,
-    LLVM's `DeadInsts`."""
+    LLVM's `DeadInsts`. Of two phis the one poison in fewer cases stays,
+    or both do; values in `assumed` cannot be poison on entry."""
     phis = [inst for inst in header.instructions if isinstance(inst, Phi)]
     phis.sort(key=_phi_width)
     constants = header.parent.parent.constants
@@ -3611,8 +3637,8 @@ def _merge_congruent_phis(
             continue
         kept = _congruent_poison(original, latch)
         candidate = _congruent_poison(phi, latch)
-        if not _poison_within(kept, candidate):
-            if not _poison_within(candidate, kept):
+        if not _poison_within(kept, candidate, assumed):
+            if not _poison_within(candidate, kept, assumed):
                 continue
             # The later phi is poison in fewer cases: keep it instead.
             seen[described] = phi
@@ -3691,6 +3717,7 @@ def _replace_outer_congruent_phis(function: Function) -> int:
     # A loop inside another has fewer blocks; the sort is stable.
     loops.sort(key=_block_count)
     dominators = dominator_tree(function)
+    assumed: dict[BasicBlock, dict[Value, None]] = {}
     manager: LoopRecurrences | None = None
     replaced = 0
     for loop in loops:
@@ -3706,6 +3733,7 @@ def _replace_outer_congruent_phis(function: Function) -> int:
             manager.of(loop.header),
             partial(_value_dominates, dominators),
             dead,
+            assumed_not_poison(simplified[0], dominators, assumed),
         )
         if merged:
             _delete_dead(dead)
@@ -3790,13 +3818,19 @@ def _congruent_poison(phi: Phi, latch: BasicBlock) -> _PhiPoison:
     return sources, flags
 
 
-def _poison_within(kept: _PhiPoison, replaced: _PhiPoison) -> bool:
+def _poison_within(
+    kept: _PhiPoison, replaced: _PhiPoison, assumed: dict[Value, None]
+) -> bool:
     """Whether a phi with poison `kept` may replace one with `replaced`:
-    it is poison in no case where the other is not. Equal descriptions do
-    not say so: `(%x - %x) - 1` and -1 are both {-1,+,1}."""
+    it is poison in no case where the other is not, values in `assumed`
+    being no poison. Equal descriptions do not say so: `(%x - %x) - 1` and
+    -1 are both {-1,+,1}."""
     kept_sources, kept_flags = kept
     replaced_sources, replaced_flags = replaced
-    if any(source not in replaced_sources for source in kept_sources):
+    if any(
+        source not in replaced_sources and source not in assumed
+        for source in kept_sources
+    ):
         return False
     bits, *gep = kept_flags
     other_bits, *other_gep = replaced_flags

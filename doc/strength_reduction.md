@@ -478,11 +478,16 @@ iterations where a flag made the original value poison. LLVM keeps them.
 A phi whose start or step contains a recurrence of an enclosing loop is not
 reused where the expansion reads that recurrence after its increment.
 Equal descriptions do not mean equal poison: `(%x - %x) - 1` is described
-as -1 and is poison where `%x` is. A phi is reused only where its start
-and steps have no source of poison (llvm_analysis/poison.py) that the
-description does not read, and of two congruent phis the one poison in
-fewer cases stays, or both do (test/x86/loops/lsr_congruent_poison.ll).
-LLVM 23 reuses the first phi that matches.
+as -1 and is poison where `%x` is. A phi is reused only where every
+source of poison of its start and steps (llvm_analysis/poison.py) is one
+the description reads, one that code before the loop makes undefined
+behaviour where it is poison, or one that every operand whose rewrite
+reads the recurrence has too: the rewrite then adds no poison to any of
+them. A flag such as `nsw` or `nneg`, which the description looks through,
+is a source of its own; the expander's own phis have none. Of two
+congruent phis the one poison in fewer cases stays, or both do
+(test/x86/loops/lsr_congruent_poison.ll). LLVM 23 reuses the first phi
+that matches.
 
 A counter used in a block that the entry does not reach, or by a phi on an
 edge from one, has no place in the dominator tree; such operands become
@@ -558,9 +563,10 @@ is poison where `%step` is, where the program read 0, even into a
 use regardless. Ours moves a use after the increment, for an exit test or
 a use behind the loop, only where every input of the step that may be
 poison (llvm_analysis/poison.py) is one the start reads already, one the
-user is poison with anyway, or one a branch that dominates the user tests,
-which makes a poison value undefined behaviour before the use
-(`programUndefinedIfPoison()`; test/x86/loops/lsr_poison_stride.ll).
+user is poison with anyway, or one that code dominating the user makes
+undefined behaviour where it is poison: a branch on it, a `noundef`
+argument, an address, a divisor (`programUndefinedIfPoison()`;
+test/x86/loops/lsr_poison_stride.ll).
 
 `rewriteLoopExitValues()` in LSR's mode follows: an exit phi reading a
 counter that the loop uses for nothing but its own update gets the value
