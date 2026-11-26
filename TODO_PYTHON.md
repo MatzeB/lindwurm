@@ -79,6 +79,30 @@ Rust copies Python in all of them.
   the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
   the links rewritten as head + 4 and + 4 are poison where the original stores were defined. Reproducer: `reproduce_python_chain_poison.py`.
 
+## A callee's attributes count for a call of another function type
+
+`has_function_attribute()` (`llvm_analysis/branch_probability.py`) takes the attributes of the
+function a call names whatever the call's function type. LLVM's `CallBase::hasFnAttr()` reads them
+through `getCalledFunction()`, which is null where the call's function type differs from the
+callee's, so only the call's own attributes count there. Seen in corpus file `111bbde1`: `main`
+calls `fatalf(ptr, i32, ...)`, defined as `fatalf(ptr, ptr)` with `cold noreturn`; Python weighs
+the branch to the call's `unreachable` block as a noreturn call (2^-20), LLVM as plain unreachable
+(0). Rust copies Python (`call_has_function_attribute` in `src/llvm_analysis/branch_probability.rs`).
+
+- [ ] Take the callee's attributes only where the call's function type is the callee's.
+
+## A MOVBE store opens protected pointers
+
+`select_store()` (`x86/isel/_isel_bswap.py`) matches the store's address with
+`isel.match_address(pointer, ctx.data_layout)`, without the prepass's `protected` pointers that every
+other memory access passes. A protected pointer plus a constant is then folded into each MOVBE store
+(`movbe %ax, 248(%rdi)`) where the other accesses use the pointer kept in a register, which
+`match_address()`'s own documentation says to avoid: the old base stays live beside the computed
+pointer. Seen in corpus file `6be0ce3f`, `btQuantizedBvh::serialize`. Rust copies it
+(`select_bswap_store` in `src/x86/select/intrinsics.rs`).
+
+- [ ] Pass `protected` (and `open_shared`, as loads do) to the MOVBE store's `match_address()`.
+
 ## A masked access under a `zeroinitializer` mask is expanded lane by lane
 
 `lower_masked_memory_masks()` (`isel/masked_memory.py`) reads its mask with `_constant_mask()`,
