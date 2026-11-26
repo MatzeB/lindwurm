@@ -68,10 +68,19 @@ fn operand_values(
 
 /// Whether `value` may be poison or undef (see the module documentation).
 pub fn may_be_poison(module: &Module, value: ValueId) -> Result<bool, IrError> {
-    may_be_poison_at(module, value, DEPTH)
+    may_be_poison_at(module, value, DEPTH, &Plain::default())
 }
 
-fn may_be_poison_at(module: &Module, value: ValueId, depth: u32) -> Result<bool, IrError> {
+/// Instructions whose poison-generating flags count as gone: Rust clears the wrap flags of a
+/// reused counter's updates later than Python does (`plain_soon`).
+pub type Plain = std::collections::HashSet<crate::llvm_ir::InstructionId>;
+
+fn may_be_poison_at(
+    module: &Module,
+    value: ValueId,
+    depth: u32,
+    plain: &Plain,
+) -> Result<bool, IrError> {
     let data = module.value(value)?;
     let id = match data.kind {
         ValueKind::Constant => {
@@ -107,11 +116,11 @@ fn may_be_poison_at(module: &Module, value: ValueId, depth: u32) -> Result<bool,
         }
         _ => {}
     }
-    if depth == 0 || !poison_only_from_operands(module, instruction)? {
+    if depth == 0 || !poison_only_from_operands(module, instruction, plain.contains(&id))? {
         return Ok(true);
     }
     for operand in operand_values(module, instruction)? {
-        if may_be_poison_at(module, operand, depth - 1)? {
+        if may_be_poison_at(module, operand, depth - 1, plain)? {
             return Ok(true);
         }
     }
@@ -124,16 +133,19 @@ fn may_be_poison_at(module: &Module, value: ValueId, depth: u32) -> Result<bool,
 fn poison_only_from_operands(
     module: &Module,
     instruction: &crate::llvm_ir::Instruction,
+    flagless: bool,
 ) -> Result<bool, IrError> {
     if instruction.opcode == Opcode::GetElementPtr {
         let Some(properties) = instruction.gep_properties() else {
             return Ok(false);
         };
-        return Ok(
-            properties.ptr_add || !(properties.inbounds || properties.nusw || properties.nuw)
-        );
+        return Ok(properties.ptr_add
+            || flagless
+            || !(properties.inbounds || properties.nusw || properties.nuw));
     }
-    if !(plain(instruction.opcode) || shift(instruction.opcode)) || poison_flags(instruction) {
+    if !(plain(instruction.opcode) || shift(instruction.opcode))
+        || (!flagless && poison_flags(instruction))
+    {
         return Ok(false);
     }
     if shift(instruction.opcode) {
@@ -395,21 +407,32 @@ pub fn poison_sources(
     value: ValueId,
     known: &[PoisonInput],
 ) -> Result<Vec<ValueId>, IrError> {
+    poison_sources_with(module, value, known, &Plain::default())
+}
+
+/// [`poison_sources`] with the flags of `plain`'s instructions taken as gone.
+pub fn poison_sources_with(
+    module: &Module,
+    value: ValueId,
+    known: &[PoisonInput],
+    plain: &Plain,
+) -> Result<Vec<ValueId>, IrError> {
     let mut found: Vec<ValueId> = Vec::new();
     let mut phis = std::collections::HashSet::new();
     let mut pending = vec![(value, DEPTH)];
     while let Some((current, left)) = pending.pop() {
-        if found.contains(&current) || !may_be_poison(module, current)? {
+        if found.contains(&current) || !may_be_poison_at(module, current, DEPTH, plain)? {
             continue;
         }
         if known.contains(&PoisonInput::Value(current)) {
             found.push(current);
             continue;
         }
-        let instruction = match module.value(current)?.kind {
-            ValueKind::Instruction(id) => Some(module.instruction(id)?),
+        let id = match module.value(current)?.kind {
+            ValueKind::Instruction(id) => Some(id),
             _ => None,
         };
+        let instruction = id.map(|id| module.instruction(id)).transpose()?;
         if let Some(instruction) = instruction
             && instruction.opcode == Opcode::Phi
             && left > 0
@@ -424,7 +447,11 @@ pub fn poison_sources(
         }
         if left > 0
             && let Some(instruction) = instruction
-            && poison_only_from_operands(module, instruction)?
+            && poison_only_from_operands(
+                module,
+                instruction,
+                id.is_some_and(|id| plain.contains(&id)),
+            )?
         {
             for operand in operand_values(module, instruction)? {
                 pending.push((operand, left - 1));

@@ -48,17 +48,6 @@ kept in the code and can be switched on once Python has it.
   read signed gives 1, where the sign extension is -1. Rust copies it (`constant_int` in
   `src/llvm_analysis/recurrence/analysis.rs`).
 
-## Strength reduction: poison and wrong-code findings
-
-Found on Python `af583f58` (2026-10-17/18); all five re-checked and still present at `eeb7f74b`
-(2026-11-24) with the reproducers `scripts/reproduce_python_*.py` named per entry, which drive
-Python's functions directly (`--opt` is LLVM's `opt`). The fixtures are in `tests/fixtures/`.
-Rust copies Python in all of them.
-
-- [ ] `_generate_chain` takes a chain head with poison-generating flags. `lsr_chain_poison.ll`:
-  the head is `mul nsw i32 %i, 2`, poison in the first iteration, where its own user freezes it;
-  the links rewritten as head + 4 and + 4 are poison where the original stores were defined. Reproducer: `reproduce_python_chain_poison.py`.
-
 ## `_optimize_max` takes a maximum the loop changes, and fails
 
 `_optimize_max()` (`llvm_transform/strength_reduction.py`) does not check that the `select` it

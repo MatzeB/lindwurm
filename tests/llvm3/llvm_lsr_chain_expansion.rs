@@ -577,3 +577,15 @@ fn retained_chain_registers_have_zero_marginal_cost_and_reject_foreign_arenas() 
     {}
     assert!(candidates.set_chain_registers(&mut analysis, &[]).is_err());
 }
+
+/// Python's `test_chain_from_a_flagged_head_keeps_its_links`: the head `mul nsw i32 %i, 2` is
+/// poison where it wraps; without an expansion of its operand, the links keep reading `%j`.
+#[test]
+fn a_chain_from_a_flagged_head_keeps_its_links() {
+    let mut m = llvm_parse::parse_module(include_str!("../fixtures/lsr_chain_poison.ll")).unwrap();
+    let f = function(&m, "f");
+    expand(&mut m, f);
+    let text = stable(&m);
+    assert!(text.contains("store i32 %b, ptr @one"), "{text}");
+    assert!(text.contains("store i32 %c, ptr @two"), "{text}");
+}

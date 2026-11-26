@@ -58,6 +58,9 @@ struct PreparedChain {
     /// For a chain whose last link is the latch PHI: the base its links go on from at the
     /// end, which Python's `_generate_chain` gives the other PHIs of the same recurrence.
     tail: Option<Base>,
+    /// The values an expansion of the source's description reads (Python's
+    /// `expression_values`), for `_source_adds_poison` when the chain is generated.
+    source_inputs: Vec<crate::llvm_analysis::poison::PoisonInput>,
 }
 pub struct ChainExpansionPlan {
     pub(super) function: FunctionId,
@@ -142,6 +145,10 @@ impl ChainExpansionPlan {
                 ty,
                 steps: Vec::new(),
                 tail: None,
+                source_inputs: crate::llvm_analysis::poison::expression_values(
+                    analysis.expressions(),
+                    &chain.increments[0].increment,
+                )?,
             };
             for (index, link) in chain.increments.iter().enumerate() {
                 let use_ = &link.use_;
@@ -360,6 +367,25 @@ impl ExpressionExpander<'_, '_, '_> {
         self.emitter.no_hoist = false;
         value
     }
+    /// Python's `_source_adds_poison`, when the chain is generated: whether the program's
+    /// `source` may be poison where its description is not. `mul nsw i32 %i, 2` is poison where
+    /// it wraps, and links computed from it as head + 4 would be poison there. The updates of
+    /// reused counters count without the wrap flags Python has dropped by then.
+    fn source_adds_poison(&self, chain: &PreparedChain) -> Result<bool, ChainExpansionError> {
+        let plain = self.emitter.plain_soon.borrow();
+        Ok(crate::llvm_analysis::poison::poison_sources_with(
+            self.emitter.module,
+            chain.source,
+            &chain.source_inputs,
+            &plain,
+        )?
+        .into_iter()
+        .any(|value| {
+            !chain
+                .source_inputs
+                .contains(&crate::llvm_analysis::poison::PoisonInput::Value(value))
+        }))
+    }
     /// `rewritten` holds what the solution's fixups put in place of an operand of an
     /// instruction: as in LLVM and Python (`expanded_operands`), the links go from the head's
     /// operand as rewriting left it, the same value from the registers the solution chose,
@@ -382,10 +408,13 @@ impl ExpressionExpander<'_, '_, '_> {
         let mut assignments = Vec::new();
         let mut tails = Vec::new();
         for chain in &plan.chains {
-            let source = rewritten
-                .get(&(chain.head, chain.source))
-                .copied()
-                .unwrap_or(chain.source);
+            let source = match rewritten.get(&(chain.head, chain.source)) {
+                Some(&expanded) => expanded,
+                // The links would read a value that flags make poison where the values they
+                // replace are not; they keep their operands (Python's `_generate_chain`).
+                None if self.source_adds_poison(chain)? => continue,
+                None => chain.source,
+            };
             let mut values = Vec::new();
             for step in &chain.steps {
                 let base = match step.base {
