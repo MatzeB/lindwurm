@@ -7,7 +7,7 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
 assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (703; 17
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2078 are exact, with debug
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2098 are exact, with debug
 verification on, except the one difference below. Two very large files (`cc635f5e`, `19047861`) take longer than the
 comparison's 300 s in the debug build; their release assembly is unaffected by the recent changes.
 
@@ -15,8 +15,11 @@ The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
 ## Known assembly differences
 
-- `e68c8b92` (seed 2077): the blocks are numbered differently (`.LBB0_799` for `.LBB0_802`), before the fix of
-  vector legalization's cost bound too; not looked into yet.
+- `e68c8b92` (seed 2077), `SIM4`: strength reduction keeps two induction variables with equal starts
+  (`lsr.iv4`, `lsr.iv5`, an extra `sub 0, umin`) where Python keeps one; from there on the blocks and
+  stack slots differ. Not looked into further yet.
+- `737469f3` (seed 2089), `align_path`: strength reduction; Python expands more `smax`/`smin` bounds and two
+  more address computations (`scevgep26`, `scevgep29`) than Rust. Not looked into further yet.
 
 ## Differences in the MIR dumps
 
