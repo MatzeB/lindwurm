@@ -288,11 +288,13 @@ def _argument_attribute_names(argument: Value) -> frozenset[str] | None:
 
 
 def _noalias_call(operation: Operation) -> bool:
-    if operation.name not in (ops.I_Call, ops.I_BuiltinCall):
+    """LLVM's `isNoAliasCall()`: a call or invoke whose result is
+    `noalias`, such as `operator new[]` invoked where cleanups follow."""
+    if operation.name not in (ops.I_Call, ops.I_Invoke, ops.I_BuiltinCall):
         return False
     props = g.call_properties(operation)
     attributes = [*props.return_attributes, *props.callee_return_attributes]
-    if operation.name is ops.I_Call:
+    if operation.name in (ops.I_Call, ops.I_Invoke):
         target = g.payload(operation.operands[0].value)
         if isinstance(target, Function):
             attributes.extend(target.return_attributes)

@@ -1,0 +1,87 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// An invoked operator new[] names a fresh object, so the constant stores
+// around the store into it merge (invoke_noalias.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare noalias nonnull ptr @_Znam(i64)
+declare void @use(ptr, ptr)
+declare i32 @__gxx_personality_v0(...)
+declare void @invoked_new(i64, i32)
+}
+g = import generic
+func @invoked_new {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %n:llvm<i64>, %v:llvm<i32>):
+    %_Znam:llvm<ptr> = g.global [@_Znam]
+    %1:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [1]
+    %pair:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[2 x i32]>] %2
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [4]
+    %use:llvm<ptr> = g.global [@use]
+    %array:llvm<ptr>, %5:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x7ffff800, 0x00000800)] %_Znam, %n, %0
+    > ^cont %5
+    > ^pad.pad %5, %1
+  ^cont(%6:state):
+    %7:state = g.store [align=8] %2, %pair, %6
+    %8:state = g.store [align=4] %v, %array, %7
+    %second:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %pair, %4
+    %9:state = g.store [align=4] %3, %second, %8
+    %10:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use, %pair, %array, %9
+    g.return
+    > ^exit %10
+  ^pad.pad(%11:state, %12:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %11, %12
+  ^pad(%13:state, %lp:llvm<{ ptr, i32 }>):
+    g.resume %lp, %13
+  ^exit(%14:state):
+}
+// ```output
+// invoked_new:
+// .Lfunc_begin0:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception0
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movl	%esi, (%rsp)
+// .Leh0_1:
+// 	callq	_Znam@PLT
+// .Leh0_2:
+// 	movl	(%rsp), %ecx
+// 	movl	%ecx, (%rax)
+// 	movabsq	$8589934593, %rcx
+// 	movq	%rcx, 8(%rsp)
+// 	leaq	8(%rsp), %rdi
+// 	movq	%rax, %rsi
+// 	callq	use@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table0:
+// .Lexception0:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end0-.Lcst_begin0
+// .Lcst_begin0:
+// 	.uleb128 .Leh0_1-.Lfunc_begin0
+// 	.uleb128 .Leh0_2-.Leh0_1
+// 	.uleb128 .LBB0_2-.Lfunc_begin0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_2-.Lfunc_begin0
+// 	.uleb128 .Lfunc_end0-.Leh0_2
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end0:
+// ```

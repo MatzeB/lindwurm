@@ -52,8 +52,9 @@ proofs, cheapest first, as far as the policy allows.
   - an alloca;
   - a global or thread-local variable, but not an alias, which may name
     another global;
-  - the result of a call whose return value is `noalias`, a fresh
-    allocation;
+  - the result of a call or invoke whose return value is `noalias`, a
+    fresh allocation (`isNoAliasCall()`; an `operator new[]` is invoked
+    where cleanups follow);
   - a `noalias` or `byval` argument of the function.
 
   Two different identified objects never share a byte. A plain argument
