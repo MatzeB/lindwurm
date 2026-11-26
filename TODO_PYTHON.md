@@ -34,19 +34,6 @@ uses `form_direct_lcssa` to match Python. Python tried the same (44cb92bb) and r
 
 - [x] Declined in Python; `form_direct_lcssa` stays.
 
-## `_optimize_max` takes a maximum the loop changes, and fails
-
-`_optimize_max()` (`llvm_transform/strength_reduction.py`) does not check that the `select` it
-rewrites is invariant in the loop. In `tests/fixtures/lsr_maximum_bounds.ll`, `@variant_bound` and
-`@changing_bound` compare the counter with a maximum of the counter itself (or of another value
-the loop changes); Python rewrites the exit test, erases the compare, and then fails in
-`_should_use_post_increment()` (`assert parent is not None` in `BasicBlock.parent`) on the counter
-use of the erased compare. Still there at `494be0d1`. LLVM's `OptimizeMax()` requires the maximum to
-be SCEV's trip count, which is invariant. Rust declines the rewrite there
-(`simplify_lsr_maximum_bounds` in `src/llvm_transform/linked_maximum_bounds.rs`).
-
-- [ ] Take only a `select` that is invariant in the loop.
-
 ## An invoke's `noalias` result is a pointer from anywhere
 
 `_noalias_call()` (`isel/memory_disambiguate.py`) takes `call` and `builtin_call` only, so the

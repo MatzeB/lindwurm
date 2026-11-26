@@ -529,3 +529,19 @@ loop:
 exit:
   ret i8 %sum.next
 }
+
+define i8 @loop_select(i8 %n) {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [0, %entry], [%next, %loop]
+  %sum = phi i8 [0, %entry], [%sum.next, %loop]
+  %cmp = icmp sgt i8 %n, 1
+  %max = select i1 %cmp, i8 %n, i8 1
+  %sum.next = add i8 %sum, %iv
+  %next = add i8 %iv, 1
+  %stop = icmp eq i8 %next, %max
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i8 %sum.next
+}

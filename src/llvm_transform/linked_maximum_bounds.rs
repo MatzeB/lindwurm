@@ -118,6 +118,7 @@ fn plan(
     analysis: &mut LoopRecurrences<'_>,
     header: BlockId,
     condition: InstructionId,
+    loop_blocks: &std::collections::HashSet<BlockId>,
 ) -> Result<Option<MaximumBoundRewrite>, ExitPreparationError> {
     use IcmpPredicate::*;
     let module = analysis.module();
@@ -147,6 +148,8 @@ fn plan(
     };
     if module.instruction(select)?.opcode != Opcode::Select
         || module.ordinary_uses(value)?.len() != 1
+        // The trip count is invariant in the loop, so the select must be defined before it.
+        || loop_blocks.contains(&module.instruction(select)?.parent)
     {
         return Ok(None);
     }
@@ -272,6 +275,13 @@ pub fn simplify_lsr_maximum_bounds(
         .dominator_tree()
         .ok_or(IrError::BrokenLink)?;
     let mut candidates = vec![];
+    let loop_blocks: std::collections::HashSet<BlockId> = module
+        .function(function)?
+        .blocks()
+        .iter()
+        .copied()
+        .filter(|&b| natural.contains(b))
+        .collect();
     for &block in module.function(function)?.blocks() {
         if !natural.contains(block) || !tree.is_reachable(block) || !tree.dominates(block, latch) {
             continue;
@@ -322,7 +332,7 @@ pub fn simplify_lsr_maximum_bounds(
     let mut rewritten = vec![];
     for condition in candidates {
         let mut analysis = super::loop_analysis::open(module, function, layout)?;
-        let Some(rewrite) = plan(&mut analysis, header, condition)? else {
+        let Some(rewrite) = plan(&mut analysis, header, condition, &loop_blocks)? else {
             continue;
         };
         drop(analysis);
