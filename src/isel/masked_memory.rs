@@ -7,6 +7,9 @@
 //!
 //! - with a mask of all ones, the vector load or store, or for a gather one load per lane, all
 //!   from the call's state; for a scatter one store per lane;
+//! - with a mask of all zeros (`zeroinitializer`, a vector of `false`) or an undefined one, no
+//!   access: a load's or gather's result is its pass-through, as LLVM's InstSimplify and
+//!   InstCombine fold them;
 //! - with another constant mask, one scalar access per active lane;
 //! - with a variable mask, a branch per lane around its scalar access. The block splits at the
 //!   call; what depends on the call moves to the last join, and each join takes the state and, for
@@ -15,7 +18,7 @@
 //! Lanes a mask turns off are not accessed: they may lie outside the object. A load's result
 //! takes the pass-through operand there. A target keeps the calls it has instructions for
 //! through its legality hook; a load or store with a mask of all ones becomes the plain vector
-//! access without asking.
+//! access without asking; under a mask of all zeros a call goes without asking as well.
 //!
 //! (Constant vector lanes are read from integer, pointer and zero constants; others are
 //! extracted. `lower_masked_memory_masks` waits for vector legalization.)
@@ -425,11 +428,19 @@ fn finish<X>(
     cx.context.invalidate_operation(call);
 }
 
-/// The lanes of a constant mask written out as a vector of integers, as booleans.
+/// The lanes of a constant mask, None for a variable one. A `zeroinitializer` or undefined mask
+/// turns every lane off, as LLVM's `maskIsAllZeroOrUndef()` takes it.
 fn constant_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<Vec<bool>> {
-    if !matchers::matches(cx.context, mask, &[GenericOp::Constant])
-        || matchers::is_zeroinitializer(cx.context, mask)
+    if (matchers::matches(cx.context, mask, &[GenericOp::Constant])
+        && matchers::is_zeroinitializer(cx.context, mask))
+        || matchers::matches(cx.context, mask, &[GenericOp::Poison, GenericOp::Undef])
     {
+        let LlvmType::Vector { count, .. } = cx.value_type(mask) else {
+            panic!("a vector mask");
+        };
+        return Some(vec![false; count as usize]);
+    }
+    if !matchers::matches(cx.context, mask, &[GenericOp::Constant]) {
         return None;
     }
     matchers::int_lanes(cx.context, mask)?
@@ -489,6 +500,16 @@ fn expand_constant<X>(
 ) {
     let block = cx.block_of(call);
     let mut state = matchers::operand_value(cx.context, state_operand(cx.context, call));
+    if !mask.iter().any(|&m| m) {
+        // No lane is accessed: a load is its pass-through, a store nothing.
+        let value = if lanes.stored.is_some() {
+            None
+        } else {
+            lanes.passthru
+        };
+        finish(cx, call, state, value);
+        return;
+    }
     if mask.iter().all(|&m| m) && lanes.scattered && lanes.stored.is_none() {
         // A gather of every lane: the lanes are independent of each other.
         let mut afters = Vec::new();
@@ -657,7 +678,10 @@ fn rewrite_masked_memory<X>(
         panic!("Masked memory with operand bundles is not supported");
     }
     let mask = constant_mask(cx, lanes.mask);
-    let plain = mask.as_ref().is_some_and(|m| m.iter().all(|&b| b)) && !lanes.scattered;
+    // The plain vector access, or none at all: neither needs the target.
+    let plain = mask
+        .as_ref()
+        .is_some_and(|m| !m.iter().any(|&b| b) || (m.iter().all(|&b| b) && !lanes.scattered));
     if !plain
         && legal(&MaskedAccess {
             kind,
@@ -823,17 +847,14 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
             continue;
         }
         changed = true;
-        // Python's `_constant_mask`: a `zeroinitializer` mask is no constant here and expands as
-        // a variable one (TODO_PYTHON.md).
-        let lanes = constant_mask(cx, parts.mask);
-        let undefined = matchers::matches(
-            cx.context,
-            parts.mask,
-            &[GenericOp::Poison, GenericOp::Undef],
-        );
-        if lanes.is_none() && !undefined {
+        let Some(lanes) = constant_mask(cx, parts.mask) else {
             let lanes = Lanes::new(cx, call)?;
             expand_variable(cx, call, &lanes)?;
+            continue;
+        };
+        if !lanes.iter().any(|&l| l) {
+            let parts = Lanes::new(cx, call)?;
+            expand_constant(cx, call, &parts, &lanes);
             continue;
         }
         let data_bits = cx
@@ -841,12 +862,10 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
             .store_size(&element.to_llvm().ok_or("a data type")?)
             .map_err(|e| format!("{e:?}"))? as u32
             * 8;
-        let total = lanes.as_ref().map_or(parts.ty_lanes(), |l| l.len());
-        let text: Vec<String> = (0..total)
-            .map(|i| {
-                let active = lanes.as_ref().is_some_and(|l| l[i]);
-                format!("i{data_bits} {}", if active { "-1" } else { "0" })
-            })
+        let total = lanes.len();
+        let text: Vec<String> = lanes
+            .iter()
+            .map(|&active| format!("i{data_bits} {}", if active { "-1" } else { "0" }))
             .collect();
         let integer_type = LlvmType::Vector {
             count: total as u64,
@@ -880,13 +899,4 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
         changed = true;
     }
     Ok(changed)
-}
-
-impl MaskedParts {
-    fn ty_lanes(&self) -> usize {
-        match &self.ty {
-            LlvmType::Vector { count, .. } => *count as usize,
-            _ => 0,
-        }
-    }
 }

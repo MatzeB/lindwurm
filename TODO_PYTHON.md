@@ -113,17 +113,6 @@ pointer. Seen in corpus file `6be0ce3f`, `btQuantizedBvh::serialize`. Rust copie
 
 - [ ] Pass `protected` (and `open_shared`, as loads do) to the MOVBE store's `match_address()`.
 
-## A masked access under a `zeroinitializer` mask is expanded lane by lane
-
-`lower_masked_memory_masks()` (`isel/masked_memory.py`) reads its mask with `_constant_mask()`,
-which only knows a `ConstantVector`: `<16 x i1> zeroinitializer` is taken for a variable mask and
-`_expand_variable()` makes a branch and a load per lane, all behind false conditions, where the
-access reads nothing and its result is the pass-through. Seen in `test/x86/vector/gather_shared_zeros.ll`
-(69766988): three `llvm.masked.load.v16i32` with zero masks become 48 guarded scalar loads.
-Rust copies it (`lower_masked_memory_masks` in `src/isel/masked_memory.rs`).
-
-- [ ] Take `zeroinitializer` (and `ConstantAggregateZero` in general) for an all-false mask.
-
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump
