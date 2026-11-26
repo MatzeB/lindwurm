@@ -88,11 +88,22 @@ pub fn call_has_function_attribute(
     if has(&own) {
         return Ok(true);
     }
-    match module.called_function(call)? {
-        Some(function) => Ok(function_attributes(module, function)?
+    // Python's `has_function_attribute` takes the attributes of the function the call names
+    // whatever the call's function type; LLVM's `getCalledFunction()` is null where the types
+    // differ (TODO_PYTHON.md).
+    let operands = module
+        .instruction(call)?
+        .call_operands()
+        .ok_or(IrError::InvalidCall)?;
+    let callee = module
+        .operand(operands.callee)?
+        .value
+        .ok_or(IrError::BrokenLink)?;
+    match module.value(callee)?.kind {
+        crate::llvm_ir::ValueKind::Function(function) => Ok(function_attributes(module, function)?
             .iter()
             .any(|a| a.is_flag(&kind.to_string()))),
-        None => Ok(false),
+        _ => Ok(false),
     }
 }
 
