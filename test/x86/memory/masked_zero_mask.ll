@@ -21,12 +21,16 @@ define void @store_zero(ptr %p, <4 x i32> %v) {
   ret void
 }
 
-define <4 x i32> @gather_zero(<4 x ptr> %p, <4 x i32> %passthru) {
+; Vectors wider than 128 bits come through memory: the calling convention
+; passes none.
+define <4 x i32> @gather_zero(ptr %pointers, <4 x i32> %passthru) {
+  %p = load <4 x ptr>, ptr %pointers
   %v = call <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr> %p, <4 x i1> zeroinitializer, <4 x i32> %passthru)
   ret <4 x i32> %v
 }
 
-define void @scatter_zero(<4 x i32> %v, <4 x ptr> %p) {
+define void @scatter_zero(<4 x i32> %v, ptr %pointers) {
+  %p = load <4 x ptr>, ptr %pointers
   call void @llvm.masked.scatter.v4i32.v4p0(<4 x i32> %v, <4 x ptr> %p, <4 x i1> zeroinitializer)
   ret void
 }
@@ -41,22 +45,29 @@ define void @store_undef(ptr %p, <4 x i32> %v) {
   ret void
 }
 
-define <8 x i32> @load_zero_avx2(ptr %p, <8 x i32> %passthru) #0 {
+define void @load_zero_avx2(ptr %p, ptr %io) #0 {
+  %passthru = load <8 x i32>, ptr %io
   %v = call <8 x i32> @llvm.masked.load.v8i32.p0(ptr %p, <8 x i1> zeroinitializer, <8 x i32> %passthru)
-  ret <8 x i32> %v
+  store <8 x i32> %v, ptr %io
+  ret void
 }
 
-define void @store_zero_avx2(ptr %p, <8 x i32> %v) #0 {
+define void @store_zero_avx2(ptr %p, ptr %in) #0 {
+  %v = load <8 x i32>, ptr %in
   call void @llvm.masked.store.v8i32.p0(<8 x i32> %v, ptr %p, <8 x i1> splat (i1 false))
   ret void
 }
 
-define <8 x i32> @gather_zero_avx2(<8 x ptr> %p, <8 x i32> %passthru) #0 {
+define void @gather_zero_avx2(ptr %pointers, ptr %io) #0 {
+  %p = load <8 x ptr>, ptr %pointers
+  %passthru = load <8 x i32>, ptr %io
   %v = call <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr> %p, <8 x i1> zeroinitializer, <8 x i32> %passthru)
-  ret <8 x i32> %v
+  store <8 x i32> %v, ptr %io
+  ret void
 }
 
-define void @store_poison_avx2(ptr %p, <8 x i32> %v) #0 {
+define void @store_poison_avx2(ptr %p, ptr %in) #0 {
+  %v = load <8 x i32>, ptr %in
   call void @llvm.masked.store.v8i32.p0(<8 x i32> %v, ptr %p, <8 x i1> poison)
   ret void
 }
