@@ -22,7 +22,8 @@ supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
 size and execution-mode conditions, conservatively exclude a form.
 
 instruction_groups.py expands backend prefix rules into opcode-keyed fusion,
-flag-user and approximate-latency tables in instructions.py. It also emits
+flag-user, native x87 stack-barrier and approximate-latency tables in
+instructions.py. It also emits
 packed memory pairs, FMA forms and encoding metadata, and the VEX/wider
 relations needed by reload folding. Short JCC and LEA checks use explicit
 opcode references at their consumers. Generation asserts that explicitly

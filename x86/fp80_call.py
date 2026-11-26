@@ -3,6 +3,9 @@
 The callee enters with an empty register stack. On normal return this pseudo
 immediately pops ST0/ST1 into private scratch, then defines ordinary XMM values.
 An exception leaves from the call itself, before any result loads execute.
+The factory registers opcode objects for identity-based classification. Dynamic
+names encode result layouts only for MIR printing and parsing; the parser
+binds native call names through a table of generated opcode references.
 """
 
 from __future__ import annotations
@@ -16,11 +19,33 @@ from mir.mioperation import (
     WriteRegister,
     mioperation_name,
 )
-from x86.gen import instructions
+from x86.frozendict_compat import frozendict
+from x86.gen.instructions import (
+    I_CALL64m,
+    I_CALL64m_INVOKE,
+    I_CALL64pcrel32,
+    I_CALL64pcrel32_INVOKE,
+    I_CALL64r,
+    I_CALL64r_INVOKE,
+)
 from x86.gen.registers import CLS_VR128
 from x86.operands import AddressOperand, AddressProperties
 
 _CACHE: dict[tuple[MIOperationName, tuple[tuple[int, int], ...]], MIOperationName] = {}
+# Factories retain the opcodes, so classification does not depend on spelling.
+_CALL_OPCODES: set[MIOperationName] = set()
+_NATIVE_CALLS = frozendict(
+    (op.name, op)
+    for op in (
+        I_CALL64pcrel32,
+        I_CALL64r,
+        I_CALL64m,
+        I_CALL64pcrel32_INVOKE,
+        I_CALL64r_INVOKE,
+        I_CALL64m_INVOKE,
+    )
+)
+# Text syntax only: keep serialized MIR names independent of registry state.
 _PREFIX = "X87_CALL__"
 
 
@@ -76,6 +101,8 @@ def opcode(
         control_flow=native.control_flow,
         **specs,
     )
+    # Publish to the cache only after identity classification is available.
+    _CALL_OPCODES.add(result)
     _CACHE[key] = result
     return result
 
@@ -84,17 +111,8 @@ def lookup(name: str) -> MIOperationName | None:
     if not name.startswith(_PREFIX):
         return None
     native_name, separator, layout = name.removeprefix(_PREFIX).partition("__")
-    native = getattr(instructions, "I_" + native_name, None)
-    if not separator or not isinstance(native, MIOperationName):
-        return None
-    if native_name not in (
-        "CALL64pcrel32",
-        "CALL64r",
-        "CALL64m",
-        "CALL64pcrel32_INVOKE",
-        "CALL64r_INVOKE",
-        "CALL64m_INVOKE",
-    ):
+    native = _NATIVE_CALLS.get(native_name)
+    if not separator or native is None:
         return None
     try:
         results = tuple(tuple(map(int, word.split("F"))) for word in layout.split("_"))
@@ -121,4 +139,5 @@ def properties(
 
 
 def is_call(name: MIOperationName) -> bool:
-    return name.name.startswith(_PREFIX)
+    """Whether the factory registered this exact call-and-drain opcode."""
+    return name in _CALL_OPCODES

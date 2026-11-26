@@ -35,7 +35,7 @@ from mir.mioperation import (
 )
 from x86 import fp80
 from x86 import fp80_expression as expression
-from x86.gen.instructions import I_MOVAPSrr, I_VMOVAPSrr
+from x86.gen.instructions import X87_STACK_BARRIERS, I_MOVAPSrr, I_VMOVAPSrr
 from x86.inline_asm import I_INLINEASM
 
 
@@ -131,9 +131,7 @@ def _barrier(operation: Operation) -> bool:
         or name.has_trait(IS_CALL)
         or name is I_INLINEASM
         or name in fp80.OPCODES
-        or name.name.startswith(
-            ("FLD", "FST", "FILD", "FIST", "FUCOM", "FCOM", "FXCH", "EMMS")
-        )
+        or name in X87_STACK_BARRIERS
     )
 
 

@@ -237,6 +237,10 @@ def write_instruction_groups(
         ("INTEGER_COMPARISONS", ("CMP", "TEST")),
         ("CARRY_FLAG_USERS", ("ADC", "SBB", "SETB_C")),
         ("LATENCY_SCALAR_MOVES", ("MOV",)),
+        (
+            "X87_STACK_BARRIERS",
+            ("FLD", "FST", "FILD", "FIST", "FUCOM", "FCOM", "FXCH", "EMMS"),
+        ),
     ):
         _emit_set(
             out, name, (op for op in sorted(supported) if op.startswith(prefixes))

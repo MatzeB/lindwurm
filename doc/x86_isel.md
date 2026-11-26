@@ -1916,7 +1916,12 @@ Extended return members use ST0/ST1. A stateful bridge populates those fixed
 registers before the return epilogue. Every other returned value is a dependency
 of that bridge, so its computation finishes before the native stack fills.
 `x86/fp80_call.py` combines each native call and its ST0/ST1 drain into one
-indivisible scheduling unit, producing ordinary XMM results. Independent
+indivisible scheduling unit, producing ordinary XMM results. Its factory
+registers the opcode object, so the cost model recognizes the call by identity.
+The native-call parser table references the generated CALL/INVOKE opcodes;
+result-layout names remain a MIR serialization format, not a classifier.
+Opaque native x87 stack barriers come from the generated `X87_STACK_BARRIERS`
+set rather than instruction-name prefixes. Independent
 arithmetic and calls cannot execute while an undrained native result exists.
 Third/fourth float or double aggregate members use the same bridges, with
 rounding to their semantic type when consumed. Unused call results are still

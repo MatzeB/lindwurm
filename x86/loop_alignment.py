@@ -11,42 +11,80 @@ from __future__ import annotations
 from ir.ir import Block
 from mir.mioperation import MIOperationName
 from mir.traits import NO_CODE
+from x86.frozendict_compat import frozendict
+from x86.gen.instructions import (
+    I_JCC_1,
+    I_JCC_2,
+    I_JCC_4,
+    I_ADD32rr,
+    I_ADD64rr,
+    I_CMP32rr,
+    I_CMP64rr,
+    I_DEC32r,
+    I_DEC64r,
+    I_INC32r,
+    I_INC64r,
+    I_MOV32rm,
+    I_MOV32rr,
+    I_MOV64rm,
+    I_MOV64rr,
+    I_MOVSX64rm8,
+    I_MOVSX64rm16,
+    I_MOVSX64rm32,
+    I_SUB32rr,
+    I_SUB64rr,
+    I_VFMADD132SDm,
+    I_VFMADD132SSm,
+    I_VFMADD213SDm,
+    I_VFMADD213SSm,
+    I_VFMADD231SDm,
+    I_VFMADD231SSm,
+    I_VMOVSDmr,
+    I_VMOVSDrm,
+    I_VMOVSDrm_alt,
+    I_VMOVSSmr,
+    I_VMOVSSrm,
+)
 from x86.operands import AddressOperand, AddressProperties
 
 # REX + opcode + ModRM, including the two-byte sign-extension opcode.
-_REGISTER_BOUNDS = {
-    "INC32r": (2, 3),
-    "INC64r": (3, 3),
-    "DEC32r": (2, 3),
-    "DEC64r": (3, 3),
-    "MOV32rr": (2, 3),
-    "MOV64rr": (3, 3),
-    "ADD32rr": (2, 3),
-    "ADD64rr": (3, 3),
-    "SUB32rr": (2, 3),
-    "SUB64rr": (3, 3),
-    "CMP32rr": (2, 3),
-    "CMP64rr": (3, 3),
-}
+_REGISTER_BOUNDS: frozendict[MIOperationName, tuple[int, int]] = frozendict(
+    {
+        I_INC32r: (2, 3),
+        I_INC64r: (3, 3),
+        I_DEC32r: (2, 3),
+        I_DEC64r: (3, 3),
+        I_MOV32rr: (2, 3),
+        I_MOV64rr: (3, 3),
+        I_ADD32rr: (2, 3),
+        I_ADD64rr: (3, 3),
+        I_SUB32rr: (2, 3),
+        I_SUB64rr: (3, 3),
+        I_CMP32rr: (2, 3),
+        I_CMP64rr: (3, 3),
+    }
+)
 # Prefix + opcode + ModRM; memory adds a possible SIB and displacement.
-_MEMORY_BOUNDS = {
-    "MOVSX64rm32": (3, 3),
-    "MOVSX64rm8": (4, 4),
-    "MOVSX64rm16": (4, 4),
-    "MOV32rm": (2, 3),
-    "MOV64rm": (3, 3),
-    "VMOVSDrm": (4, 6),
-    "VMOVSDrm_alt": (4, 6),
-    "VMOVSDmr": (4, 6),
-    "VMOVSSrm": (4, 6),
-    "VMOVSSmr": (4, 6),
-    "VFMADD231SDm": (5, 6),
-    "VFMADD213SDm": (5, 6),
-    "VFMADD132SDm": (5, 6),
-    "VFMADD231SSm": (5, 6),
-    "VFMADD213SSm": (5, 6),
-    "VFMADD132SSm": (5, 6),
-}
+_MEMORY_BOUNDS: frozendict[MIOperationName, tuple[int, int]] = frozendict(
+    {
+        I_MOVSX64rm32: (3, 3),
+        I_MOVSX64rm8: (4, 4),
+        I_MOVSX64rm16: (4, 4),
+        I_MOV32rm: (2, 3),
+        I_MOV64rm: (3, 3),
+        I_VMOVSDrm: (4, 6),
+        I_VMOVSDrm_alt: (4, 6),
+        I_VMOVSDmr: (4, 6),
+        I_VMOVSSrm: (4, 6),
+        I_VMOVSSmr: (4, 6),
+        I_VFMADD231SDm: (5, 6),
+        I_VFMADD213SDm: (5, 6),
+        I_VFMADD132SDm: (5, 6),
+        I_VFMADD231SSm: (5, 6),
+        I_VFMADD213SSm: (5, 6),
+        I_VFMADD132SSm: (5, 6),
+    }
+)
 
 
 def small_loop_size(block: Block) -> tuple[int, int] | None:
@@ -64,12 +102,12 @@ def small_loop_size(block: Block) -> tuple[int, int] | None:
             return None
         if name.has_trait(NO_CODE):
             continue
-        if name.name in ("JCC_1", "JCC_2", "JCC_4"):
+        if name in (I_JCC_1, I_JCC_2, I_JCC_4):
             bounds = (2, 2)
-        elif name.name in _REGISTER_BOUNDS:
-            bounds = _REGISTER_BOUNDS[name.name]
-        elif name.name in _MEMORY_BOUNDS:
-            bounds = _MEMORY_BOUNDS[name.name]
+        elif name in _REGISTER_BOUNDS:
+            bounds = _REGISTER_BOUNDS[name]
+        elif name in _MEMORY_BOUNDS:
+            bounds = _MEMORY_BOUNDS[name]
             addresses = [
                 s for s in name.operands_results if isinstance(s, AddressOperand)
             ]
