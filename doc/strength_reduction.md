@@ -111,8 +111,11 @@ component, in the order `LSRInstance` runs them:
    is itself a fixup, that is its expansion from the solution's registers,
    and the original counter, read by nothing else, dies. Where it is not,
    a head that may be poison where its description is not, such as a
-   `mul nsw` that wraps, gives no chain: its links keep their operands
-   (test/x86/loops/lsr_chain_poison.ll). Our port finds
+   `mul nsw` that wraps, gives no chain where a value the links replace is
+   not poison there too: its links keep their operands
+   (test/x86/loops/lsr_chain_poison.ll). A counter whose own increment has
+   `nsw` still heads the chain of `add nsw` users, which are poison
+   wherever it is (lsr_chain_poison_kept.ll). Our port finds
    the head's operand before rewriting, since `describe()` knows nothing
    of the expansion, and rewriting records the expansion that replaced it.
    A comparison against zero records none: its rewriting splits the

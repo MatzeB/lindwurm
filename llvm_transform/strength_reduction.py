@@ -3413,10 +3413,12 @@ class _Instance:
                 return wide
         return None
 
-    def _source_adds_poison(self, source: Value) -> bool:
-        """Whether the program's value `source` may be poison where its
-        description is not: `mul nsw i32 %i, 2` is poison where it wraps,
-        and links computed from it as head + 4 would be poison there."""
+    def _source_adds_poison(self, source: Value, chain: Chain) -> bool:
+        """Whether links computed from the program's value `source` may be
+        poison where the values they replace are not: `mul nsw i32 %i, 2` is
+        poison where it wraps, and links head + 4 would be poison there,
+        unless the values they replace are too (`add nsw i32 %i, 1` for a
+        source %i whose own increment has `nsw`)."""
         described = self.recurrences.describe(source)
         if described is None:
             return True
@@ -3424,7 +3426,14 @@ class _Instance:
         inputs.update(
             assumed_not_poison(self.preheader, self.dominators, self._assumed)
         )
-        return any(value not in inputs for value in poison_sources(source, inputs))
+        added = [v for v in poison_sources(source, inputs) if v not in inputs]
+        if not added:
+            return False
+        for link in chain.increments[1:]:
+            replaced = poison_sources(link.operand, inputs)
+            if any(value not in replaced for value in added):
+                return True
+        return False
 
     def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
         expander = self.expander
@@ -3439,7 +3448,7 @@ class _Instance:
         expanded = self.expanded_operands.get((chain.increments[0].user, source))
         if expanded is not None:
             source = expanded
-        elif self._source_adds_poison(source):
+        elif self._source_adds_poison(source, chain):
             # The links would read a value that flags make poison where the
             # values they replace are not; they keep their operands.
             return

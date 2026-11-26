@@ -1250,3 +1250,28 @@ def test_chain_from_a_flagged_head_keeps_its_links() -> None:
         if isinstance(i, Store) and i.operands[1].name in ("one", "two")
     ]
     assert [_name(value) for value in stored] == ["%b", "%c"]
+
+
+def test_chain_whose_links_read_its_source_is_generated() -> None:
+    # The source %i may be poison where its nsw increment wraps, but the
+    # values the links replace, %i + 1 and %i + 2 with nsw, are poison
+    # there too, so the links are computed from %i.
+    path = Path(__file__).parents[1] / "x86/loops/lsr_chain_poison_kept.ll"
+    instance = _instance(path.read_text())
+    processed: set[Instruction] = set()
+    collect_uses(instance.recurrences, processed)
+    instance._collect_chains(processed)
+    assert instance.chains
+    instance.expander = Expander(
+        instance.recurrences.manager, instance.dominators, instance.fresh_name
+    )
+    for chain in instance.chains:
+        instance._generate_chain(chain, [])
+    function = instance.loop.header.parent
+    stored = [
+        i.operands[0]
+        for b in function.basic_blocks
+        for i in b.instructions
+        if isinstance(i, Store) and i.operands[1].name in ("one", "two")
+    ]
+    assert [_name(value) for value in stored] == ["%lsr.add", "%lsr.add1"]
