@@ -6,9 +6,9 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 [AGENTS.md](AGENTS.md).
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (712; 17
-skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2039 are exact with debug
-verification on. At Python `b7d90f61`, before the strength-reduction poison guards, the whole corpus (14,935
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (716; 17
+skipped, mostly inputs Python or real LLVM rejects); corpus samples of seeds 2026-2033 at the current pin (and
+2026-2039 at `494be0d1`) are exact with debug verification on. At Python `b7d90f61`, before the strength-reduction poison guards, the whole corpus (14,935
 files, slices 0-14 of `--sample 1000 --seed 1`) was exact, but for 6 files Python fails on and 3 that take
 longer than the comparison's 300 s in the debug build (`746ce991`, `51e26aec` and a third in slice 8; very
 large files such as `cc635f5e` and `19047861`).
