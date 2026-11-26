@@ -304,9 +304,16 @@ def main() -> None:
             return path, "names", ""
         return path, "diff", ""
 
+    def make_and_compare(path: str) -> tuple[str, str, str]:
+        # File by file, so that a difference shows before the rest of a large sample is done.
+        make_oracle(path)
+        outcome = compare(path)
+        if outcome[1] in ("diff", "error"):
+            print(*outcome, flush=True)
+        return outcome
+
     with ThreadPoolExecutor(8) as pool:
-        list(pool.map(make_oracle, files))
-        results = list(pool.map(compare, files))
+        results = list(pool.map(make_and_compare, files))
     counts = collections.Counter(status for _, status, _ in results)
     print(dict(counts))
     # Both files carry the whole identity of the run, so that none is mistaken for another's.
