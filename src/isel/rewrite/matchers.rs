@@ -403,8 +403,9 @@ fn global_variable(
     }
 }
 
-/// The global and byte offset a pointer constant written as text addresses: a global, or a
-/// `getelementptr` of constant indices of one (Python's `constant_global_address`).
+/// The global and byte offset a pointer constant written as text addresses: a global, a
+/// `getelementptr` of constant indices of one (also Python's constant `ptradd`, which it writes
+/// as one), or a `bitcast` of one (Python's `constant_global_address`).
 fn constant_text_address(
     data: &crate::llvm_ir::Module,
     layout: &crate::llvm_ir::DataLayout,
@@ -423,7 +424,19 @@ fn constant_text_address(
     let LlvmType::Pointer { address_space } = LlvmType::parse(ty)? else {
         return None;
     };
-    let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
+    let expr = parse_constant_expr(text)?;
+    if expr.opcode == "bitcast" {
+        let (operand_type, operand) = expr.operands.first()?;
+        return constant_text_address(
+            data,
+            layout,
+            &format!("{} {operand}", operand_type.mir_text()),
+            depth + 1,
+        );
+    }
+    if expr.opcode != "getelementptr" {
+        return None;
+    }
     let source = expr.source_type.as_ref()?;
     let ((base_type, base), indices) = expr.operands.split_first()?;
     let indices: Vec<GepIndex> = indices
