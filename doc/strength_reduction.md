@@ -238,12 +238,17 @@ made once per loop, so their identity is part of the key.
 from the header phis, newest use first as LLVM's use lists order them. The
 walk keeps its own stack, so that a long chain of users does not exhaust
 Python's. LoopSimplify form and LCSSA phis come first
-(`llvm_transform/loop_simplify.py`), as `llc` provides them; a loop that cannot get
-them, because an edge it needs to move ends in something other than `br`
-or `switch`, is left unchanged. A value read behind the join of several
-exits gets a phi in each exit and one where their paths meet, as LLVM's
-LCSSA builds them with `SSAUpdater`; the join phis are folded back with
-the exit phis.
+(`llvm_transform/loop_simplify.py`), as `opt`'s pass manager provides them
+to LSR. `llc` runs LSR without LCSSA: there a use after the loop is a fixup
+of its own kind, such as the address of a store, where an LCSSA phi makes it
+a basic use that needs the value in a register. A loop that cannot get them
+is left unchanged: an edge it needs to move ends in something other than
+`br` or `switch`, or a value is read behind the join of several exits. Phis
+at such a join, as LLVM's LCSSA builds them with `SSAUpdater`, were tried
+and reverted: the uses behind the join became basic uses, where `llc` keeps
+address uses and one register fewer (benchmark log, 2026-11-26). What is
+left is to take the kind of a use after the loop from the user behind its
+LCSSA phi, as `llc` sees it, for the dominating exits as well.
 
 ### Stage 3: formulas, target policy, solver (done)
 
