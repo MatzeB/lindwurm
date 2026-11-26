@@ -24,21 +24,15 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
 
-## Strength reduction: where Rust could do better than Python
+## Strength reduction: LCSSA behind several exits (declined)
 
-Rust follows Python in both places today, so that the output is the same; the better behavior is
-kept in the code and can be switched on once Python has it.
+Python's `form_lcssa` (`llvm_transform/loop_simplify.py`) declines when no single dedicated exit
+dominates a use, and strength reduction then skips the loop. Rust's `form_lcssa`
+(`src/llvm_transform/linked_lcssa.rs`) closes such values as LLVM's LCSSA does; the LSR pipeline
+uses `form_direct_lcssa` to match Python. Python tried the same (44cb92bb) and reverted it
+(108e3a41): llc runs LSR without LCSSA, and the join phis cost aha 4-7%.
 
-- [ ] LCSSA for values read behind several exits. Python's `form_lcssa`
-  (`llvm_transform/loop_simplify.py`) declines when no single dedicated exit dominates a use, e.g. a
-  value read behind the join of two exits (the `getc` result in `dfg_lex` of SPASS `dfgscanner.c`),
-  and strength reduction then skips the loop. Rust's `form_lcssa` (`src/llvm_transform/linked_lcssa.rs`)
-  closes such values with one phi per exit plus SSA reconstruction, as LLVM's LCSSA does; the LSR
-  pipeline uses the restricted `form_direct_lcssa` only to match Python.
-- [ ] `sext i1 true` is 1. `ConstantInt` holds `i1 true` as 1 (`signed_integer(1, 1)`), and
-  `Recurrences._compute_extended` extends a constant from that value: `describe_extended` of `true`
-  read signed gives 1, where the sign extension is -1. Rust copies it (`constant_int` in
-  `src/llvm_analysis/recurrence/analysis.rs`).
+- [x] Declined in Python; `form_direct_lcssa` stays.
 
 ## `_optimize_max` takes a maximum the loop changes, and fails
 

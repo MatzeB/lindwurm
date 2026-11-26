@@ -65,7 +65,10 @@ impl LoopRecurrences<'_> {
             return self.describe_key(header, value, None);
         }
         if let Some(mut number) = self.constant_int(value)? {
-            if !extension.signed {
+            // The signed value of the width: `i1 true` is 1 in a ConstantInt, -1 sign-extended.
+            if extension.signed {
+                number = self.constant_integer(value)?.expect("a constant");
+            } else {
                 number = RecurrenceExpressions::unsigned(number, own_bits);
             }
             return self.constant_expression(ty, bits, number).map(Some);

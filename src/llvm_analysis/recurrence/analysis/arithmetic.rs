@@ -113,7 +113,8 @@ impl LoopRecurrences<'_> {
                 }
                 BigInt::from(1) << constant.to_u32().expect("a small shift")
             } else if extension.is_none_or(|extension| extension.signed) {
-                constant
+                // The signed value of the width (Python's `wrap`): `i1 true` is -1.
+                self.constant_integer(rhs)?.expect("a constant")
             } else {
                 RecurrenceExpressions::unsigned(constant, own_bits)
             };
