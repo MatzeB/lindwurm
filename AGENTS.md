@@ -58,6 +58,10 @@ nix develop -c cargo clippy --release --all-targets
 
 - `llvm2mir_compare.py` caches Python's output in WORKDIR, keyed by the Python revision, and
   refuses a `target/debug/cg_test` older than the sources. `--stop-after=PASS` compares one stage.
+- For corpus sweeps, use one WORKDIR and disjoint slices of one shuffle,
+  `--sample 1000 --seed 1 --slice K` for K = 0, 1, ...: the slices share no file, and Python's
+  output for a file compared before is reused. Separate `--seed`s overlap and each WORKDIR
+  starts empty.
 - The `--dwarf-dump` tests (`test/debuginfo/*_asm.mi`) assemble the output: `mi_check.py` takes the
   assembler from `$LLPARSE_AS` (GNU as, or `llvm-mc`), else the `llvm-mc` of the Python flake's pinned
   LLVM (`nix build python#bench-llvm23`). The `as` on macOS is clang's, which they cannot use.

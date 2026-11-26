@@ -159,6 +159,12 @@ def main() -> None:
     parser.add_argument(
         "--seed", type=int, default=0, help="the random seed of --sample (default 0)"
     )
+    parser.add_argument(
+        "--slice",
+        type=int,
+        help="with --sample N: the files N*slice to N*(slice+1) of one shuffle of the corpus by "
+        "--seed, so that the slices of one seed never share a file",
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
@@ -166,7 +172,13 @@ def main() -> None:
         default = sorted(str(p.resolve()) for directory in args.corpus for p in directory.rglob("*.ll"))
     else:
         default = sorted(str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll"))
-    if args.sample is not None and args.sample < len(default):
+    if args.slice is not None:
+        if args.sample is None:
+            parser.error("--slice needs --sample")
+        shuffled = list(default)
+        random.Random(args.seed).shuffle(shuffled)
+        default = sorted(shuffled[args.slice * args.sample : (args.slice + 1) * args.sample])
+    elif args.sample is not None and args.sample < len(default):
         default = sorted(random.Random(args.seed).sample(default, args.sample))
     files = args.files or default
     suffix = "" if args.stop_after == "isel.llvm2mir.llvm2mir" else "-" + args.stop_after.rsplit(".", 1)[-1]
