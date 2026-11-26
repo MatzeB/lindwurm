@@ -28,7 +28,7 @@ from llvm_ir.constants import (
     PoisonValue,
     UndefValue,
 )
-from llvm_ir.types import ArrayType, IntegerType, StructType
+from llvm_ir.types import ArrayType, IntegerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 
 from .context import (
@@ -159,7 +159,12 @@ def _recognized_undef(ctx: SimplifyContext, term: Term) -> bool:
     constant = as_constant(term)
     if constant is None:
         return False
-    parts = _fields(constant) or constant_elements(constant)
+    parts = _fields(constant)
+    if parts is None:
+        # A scalar is its own lane: no parts to look into.
+        if not isinstance(constant.type, VectorType):
+            return False
+        parts = constant_elements(constant)
     return bool(parts) and all(
         isinstance(part, UndefValue) or _recognized_undef(ctx, part) for part in parts
     )
