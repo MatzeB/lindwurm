@@ -22,6 +22,7 @@ from isel.generic_ops import (
     I_And,
     I_AShr,
     I_BitCast,
+    I_FCmp,
     I_ICmp,
     I_IntToPtr,
     I_Load,
@@ -90,6 +91,7 @@ from .context import (
 from .poison import implies_poison
 from .predicates import (
     INTEGER,
+    fp_swapped,
     inverse,
     is_equality,
     is_relational,
@@ -1288,8 +1290,9 @@ def _select_case(
         found = comparison(condition, name)
         if found is not None:
             found_predicate, x, y = found
+            exchanged = (fp_swapped if name is I_FCmp else swapped)(predicate)
             if (found_predicate is predicate and same(x, value) and same(y, other)) or (
-                found_predicate is swapped(predicate)
+                found_predicate is exchanged
                 and same(x, other)
                 and same(y, value)
             ):
