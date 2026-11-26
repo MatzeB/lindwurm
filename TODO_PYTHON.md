@@ -91,6 +91,16 @@ the branch to the call's `unreachable` block as a noreturn call (2^-20), LLVM as
 
 - [ ] Take the callee's attributes only where the call's function type is the callee's.
 
+## An invoke's `noalias` result is a pointer from anywhere
+
+`_noalias_call()` (`isel/memory_disambiguate.py`) takes `call` and `builtin_call` only, so the
+result of an `invoke` of a `noalias` function, such as `operator new[]` in a function with cleanups,
+names no object; LLVM's `isNoAliasCall()` takes any call, `invoke` included. Seen in corpus file
+`6ac363c1`, `NArchive::NTar::ReadItem`: two constant stores to a stack object are not merged past a
+store into the new array. Rust copies it (`noalias_call` in `src/isel/memory_disambiguate.rs`).
+
+- [ ] Accept `g.invoke` in `_noalias_call()`.
+
 ## A MOVBE store opens protected pointers
 
 `select_store()` (`x86/isel/_isel_bswap.py`) matches the store's address with

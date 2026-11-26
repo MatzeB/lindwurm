@@ -468,6 +468,12 @@ fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
                 && field("is_string") != Some(&DataValue::Bool(true))
         })
     };
+    // Python's `_noalias_call` takes calls and builtin calls only; an invoke's result is a
+    // pointer from anywhere (TODO_PYTHON.md).
+    let opcode = cx.context().opcode(operation);
+    if opcode != GenericOp::Call.id() && opcode != GenericOp::BuiltinCall.id() {
+        return false;
+    }
     let (returned, callee) = match matchers::generic(cx.context(), operation) {
         GenericProps::Call(call) => (&call.return_attributes, &call.callee_return_attributes),
         GenericProps::BuiltinCall(call) => {
@@ -614,11 +620,7 @@ pub fn accesses_disjoint(
     second_size: u64,
     accesses: Option<(OperationId, OperationId)>,
 ) -> bool {
-    if let Some((a, b)) = accesses
-        && metadata_disjoint(cx, a, b)
-    {
-        return true;
-    }
+    // As Python, a known distance decides before the alias metadata.
     if cx.policy().same_base
         && let Some(distance) = pointer_difference(cx, first, second)
     {
@@ -630,6 +632,11 @@ pub fn accesses_disjoint(
         };
         return BigInt::from(first_size) <= distance
             && distance <= (BigInt::from(1) << bits) - second_size;
+    }
+    if let Some((a, b)) = accesses
+        && metadata_disjoint(cx, a, b)
+    {
+        return true;
     }
     if !cx.policy().distinct_objects {
         return false;
