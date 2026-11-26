@@ -30,6 +30,7 @@ from isel.generic_ops import (
     I_Global,
     I_InlineAsmCall,
     I_IntToPtr,
+    I_Invoke,
     I_Load,
     I_LShr,
     I_Mul,
@@ -544,12 +545,14 @@ def is_dereferenceable_argument(ctx: SimplifyContext, term: Term) -> bool:
 
 
 def is_noalias_call(term: Term) -> bool:
-    """A call whose result is `noalias`: a fresh allocation."""
+    """A call or invoke whose result is `noalias`: a fresh allocation, as
+    LLVM's isNoAliasCall() sees it."""
     if isinstance(term, Constant):
         return False
     operation = term.owner
     if not isinstance(operation, Operation) or operation.name not in (
         I_Call,
+        I_Invoke,
         I_BuiltinCall,
         I_InlineAsmCall,
     ):
@@ -558,7 +561,7 @@ def is_noalias_call(term: Term) -> bool:
         *(g.call_properties(operation).return_attributes or ()),
         *(g.call_properties(operation).callee_return_attributes or ()),
     ]
-    if operation.name is I_Call:
+    if operation.name in (I_Call, I_Invoke):
         target = g.payload(operation.operands[0].value)
         if isinstance(target, Function):
             attributes.extend(target.return_attributes)
