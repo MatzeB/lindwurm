@@ -37,7 +37,6 @@ from llvm_ir import instructions as ins
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
-from llvm_ir.globals import is_local_linkage
 from llvm_ir.instructions import Predicate
 from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDString, MDTuple, Metadata, ValueAsMetadata
@@ -48,14 +47,9 @@ _EH_PADS = (ins.LandingPad, ins.CatchPad, ins.CleanupPad, ins.CatchSwitch)
 _WEIGHTED_TERMINATORS = (ins.Br, ins.Switch, ins.IndirectBr, ins.Invoke, ins.CallBr)
 # Library functions returning zero for equal operands, and something else
 # otherwise (`calcZeroHeuristics`).
-_COMPARISON_LIBRARY_FUNCTIONS = {
-    "strcmp": 2,
-    "strcasecmp": 2,
-    "strncmp": 3,
-    "strncasecmp": 3,
-    "memcmp": 3,
-    "bcmp": 3,
-}
+_COMPARISON_LIBRARY_FUNCTIONS = frozenset(
+    ("strcmp", "strcasecmp", "strncmp", "strncasecmp", "memcmp", "bcmp")
+)
 
 _POINTER_LIKELY = taken_probabilities(PH_TAKEN_WEIGHT, PH_NONTAKEN_WEIGHT)
 _ZERO_LIKELY = taken_probabilities(ZH_TAKEN_WEIGHT, ZH_NONTAKEN_WEIGHT)
@@ -69,7 +63,9 @@ def _swap(probabilities: tuple[int, int]) -> tuple[int, int]:
 
 def has_function_attribute(call: ins.CallBase, name: str) -> bool:
     """`CallBase::hasFnAttr()`: on the call or on the function it calls,
-    an intrinsic's those LLVM gives it by its name (llvm_ir/intrinsics.py)."""
+    an intrinsic's those LLVM gives it by its name (llvm_ir/intrinsics.py).
+    The function's attributes count whatever the call's type, as LLVM
+    reads them through `dyn_cast<Function>(getCalledOperand())`."""
     attributes = [*call.attributes]
     for group in call.attribute_groups:
         attributes.extend(group.attributes)
@@ -309,17 +305,19 @@ def _pointer_heuristic(compare: ins.ICmp) -> tuple[int, int] | None:
 
 
 def _comparison_library_call(value: Value) -> bool:
+    """A call of `strcmp` or the like as `calcZeroHeuristics()` finds it: a
+    call of the function `getCalledFunction()` names, one of the type the
+    call has, by that function's name. LLVM ignores whether `getLibFunc()`
+    accepts the prototype (it sets the function before it checks), so the
+    arguments, the result and the linkage do not matter."""
     if not isinstance(value, ins.Call):
         return False
     target = value.operands[ins.CallBase.OP_target]
-    if not isinstance(target, Function) or is_local_linkage(target.linkage):
-        return False
-    arguments = _COMPARISON_LIBRARY_FUNCTIONS.get(target.name)
     return (
-        arguments is not None
-        and value.num_arguments == arguments
-        and isinstance(value.type, IntegerType)
-        and value.type.bits == 32
+        isinstance(target, Function)
+        and target.value_type == value.function_type
+        and not target.isIntrinsic()
+        and target.name in _COMPARISON_LIBRARY_FUNCTIONS
     )
 
 

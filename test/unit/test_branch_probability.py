@@ -65,6 +65,12 @@ LLVM_EDGES = {
     ("invokes", "entry"): (0x7FFFF800, 0x00000800),
     ("counter", "loop"): (0x2AAAA8E4, 0x5555571C),
     ("counter", "wrap"): (0x7C000000, 0x04000000),
+    ("library_calls", "entry"): (0x40000000, 0x40000000),
+    ("library_calls", "b2"): (0x30000000, 0x50000000),
+    ("library_calls", "b4"): (0x50000000, 0x30000000),
+    ("library_calls", "b6"): (0x30000000, 0x50000000),
+    ("library_calls", "b8"): (0x30000000, 0x50000000),
+    ("noreturn_call_type", "entry"): (0x00000800, 0x7FFFF800),
 }
 
 

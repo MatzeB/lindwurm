@@ -316,8 +316,8 @@ adapter `llvm_analysis/branch_probability.py` reads the IR: `unreachable`
 and `noreturn` calls, exception pads, `cold` calls (on the call or its
 callee), `!prof branch_weights` with or without the `!"expected"` origin,
 the pointer, zero (including `strcmp`, `strncmp`, `strcasecmp`,
-`strncasecmp`, `memcmp`, `bcmp` by name, with an external callee of the
-right arity returning `i32`) and floating point comparisons, and the
+`strncasecmp`, `memcmp`, `bcmp` by the callee's name, where the call's
+type is the callee's) and floating point comparisons, and the
 counter-reset pattern of `computeUnlikelySuccessors()`, folding integer
 operations.
 
@@ -325,6 +325,15 @@ One LLVM quirk is kept on purpose: `calcFloatingPointHeuristics()` asks
 `isTrueWhenEqual()`, which holds only for the unordered predicates, so of
 the equalities only `fcmp ueq` is predicted false; `oeq`, as clang emits
 it for `==`, is predicted true at 62.5%.
+
+Two more are kept because the numbers must be LLVM's. `calcZeroHeuristics()`
+takes the library function `getLibFunc()` sets and ignores its answer, and
+the function is set before the prototype is checked: a callee with one of
+the names counts whatever its arguments, result and linkage, as long as
+`getCalledFunction()` gives it, which needs the call's type to be the
+callee's. `hasFnAttr()`, which finds `noreturn` and `cold` callees, has no
+such condition: it reads the attributes of any function the call names
+(`dyn_cast<Function>(getCalledOperand())`), whatever the call's type.
 
 Left out: `@llvm.experimental.deoptimize`, which nothing we compile calls;
 the library function check is by name, not by TargetLibraryInfo's

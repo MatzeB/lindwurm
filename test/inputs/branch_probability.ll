@@ -285,3 +285,70 @@ done:
 !1 = !{!"branch_weights", !"expected", i32 1, i32 2000}
 !2 = !{!"branch_weights", i32 1000, i32 1}
 !3 = !{!"branch_weights", i32 10, i32 30, i32 60}
+
+; `strcmp` and the like as `calcZeroHeuristics()` finds them: a call whose
+; type is its callee's (`getCalledFunction()`), by the callee's name alone.
+; It ignores whether `getLibFunc()` accepts the prototype, so a variadic
+; declaration, a wider result, a 32-bit size and an internal definition
+; count too; a call of another type does not.
+declare i32 @strncmp(...)
+declare i64 @bcmp(ptr, ptr, i64)
+declare i32 @memcmp(ptr, ptr, i32)
+
+define internal i32 @strcasecmp(ptr %a, ptr %b) {
+  ret i32 0
+}
+
+define void @library_calls(ptr %a, ptr %b) {
+entry:
+  %r1 = call i32 (ptr, ptr, ...) @strcmp(ptr %a, ptr %b)
+  %c1 = icmp eq i32 %r1, 5
+  br i1 %c1, label %b1, label %b2
+b1:
+  call void @work()
+  br label %b2
+b2:
+  %r2 = call i32 (...) @strncmp(ptr %a, ptr %b, i64 4)
+  %c2 = icmp eq i32 %r2, 5
+  br i1 %c2, label %b3, label %b4
+b3:
+  call void @work()
+  br label %b4
+b4:
+  %r3 = call i64 @bcmp(ptr %a, ptr %b, i64 4)
+  %c3 = icmp ne i64 %r3, 5
+  br i1 %c3, label %b5, label %b6
+b5:
+  call void @work()
+  br label %b6
+b6:
+  %r4 = call i32 @memcmp(ptr %a, ptr %b, i32 4)
+  %c4 = icmp eq i32 %r4, 5
+  br i1 %c4, label %b7, label %b8
+b7:
+  call void @work()
+  br label %b8
+b8:
+  %r5 = call i32 @strcasecmp(ptr %a, ptr %b)
+  %c5 = icmp eq i32 %r5, 5
+  br i1 %c5, label %b9, label %b10
+b9:
+  call void @work()
+  br label %b10
+b10:
+  ret void
+}
+
+; `hasFnAttr()` reads the callee's attributes whatever the call's type:
+; `dyn_cast<Function>(getCalledOperand())`, not `getCalledFunction()`.
+declare i32 @fatalf(ptr, ptr) noreturn
+
+define i32 @noreturn_call_type(i1 %c) {
+entry:
+  br i1 %c, label %fail, label %ok
+fail:
+  %r = call i32 (ptr, i32, ...) @fatalf(ptr null, i32 1)
+  unreachable
+ok:
+  ret i32 0
+}
