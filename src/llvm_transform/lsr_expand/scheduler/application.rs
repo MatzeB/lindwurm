@@ -436,7 +436,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 self.options.push(options.clone());
                 id
             });
-        let option = self.counter_options(option, header);
+        let option = self.counter_options(option, header, root);
         Ok(self.emitted_counters.contains_key(&(root, option)))
     }
     fn formula_register(

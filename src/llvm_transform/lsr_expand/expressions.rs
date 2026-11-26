@@ -23,7 +23,9 @@ pub(super) enum Kind {
     Scale(BigInt, NodeId),
     Binary(Opcode, NodeId, NodeId),
     ByteGep(NodeId, NodeId),
-    MinMax(MinMaxKind, NodeId, NodeId),
+    /// A bound of two operands; with `true` a link of a longer bound's chain, which Python's
+    /// `_min_max` emits without looking it up, apart from a whole bound of the same operands.
+    MinMax(MinMaxKind, NodeId, NodeId, bool),
     Cast(Opcode, NodeId),
     Counter {
         header: BlockId,
@@ -42,7 +44,7 @@ impl Kind {
             Self::Constant(_) | Self::Unknown(_) => vec![],
             Self::Sum(values) => values.clone(),
             Self::Scale(_, value) | Self::Cast(_, value) => vec![*value],
-            Self::Binary(_, a, b) | Self::ByteGep(a, b) | Self::MinMax(_, a, b) => vec![*a, *b],
+            Self::Binary(_, a, b) | Self::ByteGep(a, b) | Self::MinMax(_, a, b, _) => vec![*a, *b],
             Self::Counter { start, step, .. } => vec![*start, *step],
         }
     }
@@ -489,10 +491,20 @@ impl Nodes {
                         Ok(total)
                     }
                     Term::MinMax { kind, .. } => {
+                        // From the last operand to the first, as Python's `_min_max`; only the
+                        // whole bound is looked up and remembered, not the links before it.
                         let mut total = *operands.last().ok_or(IrError::InvalidOperandCount)?;
-                        for &operand in operands[..operands.len() - 1].iter().rev() {
-                            total =
-                                self.make(ty.clone(), Kind::MinMax(*kind, total, operand), e)?;
+                        let rest = &operands[..operands.len() - 1];
+                        for (index, &operand) in rest.iter().rev().enumerate() {
+                            let link = index + 1 < rest.len();
+                            total = self.make(
+                                ty.clone(),
+                                Kind::MinMax(*kind, total, operand, link),
+                                e,
+                            )?;
+                            if link {
+                                self.steps.insert(total);
+                            }
                         }
                         Ok(total)
                     }

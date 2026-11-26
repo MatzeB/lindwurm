@@ -157,9 +157,20 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     pub fn into_inserted(self) -> Vec<InstructionId> {
         self.emitter.into_inserted()
     }
-    fn counter_options(&mut self, options: usize, header: BlockId) -> usize {
+    /// The options a counter of `node` at `header` is known by: its own read phase does not
+    /// make it another counter, and neither do the post-increment reads of other loops where its
+    /// start and step read none of them. Python's `_reusable_phi` takes a header phi of the same
+    /// recurrence whatever is read after its increment, unless the start or step read a
+    /// recurrence incremented first (`_reads_post_increment`).
+    fn counter_options(&mut self, options: usize, header: BlockId, node: NodeId) -> usize {
         let mut plain = self.options[options].clone();
         plain.post_increment.remove(&header);
+        if !self
+            .nodes
+            .children_read_post_increment(node, &plain.post_increment)
+        {
+            plain.post_increment.clear();
+        }
         self.options
             .iter()
             .position(|known| known == &plain)
@@ -288,7 +299,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                         // and of the moving first-insertion anchor. Prefer a
                         // counter already emitted for this selected register
                         // over retaining another source PHI at its next phase.
-                        let options = self.counter_options(key.options, header);
+                        let options = self.counter_options(key.options, header, key.node);
                         if shifted.is_none_or(|(_, preserves_start)| preserves_start)
                             && let Some(counter) = self.emitted_counters.get(&(key.node, options))
                         {
@@ -397,7 +408,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                 key.before,
                                 self.options[key.options].post_increment.contains(&header),
                             )?;
-                            let options = self.counter_options(key.options, header);
+                            let options = self.counter_options(key.options, header, key.node);
                             self.emitted_counters.insert((key.node, options), counter);
                             self.index_offset_counter(key.node);
                             value
@@ -429,7 +440,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                 Kind::ByteGep(_, _) => {
                                     self.emitter.byte_gep(values[0], values[1], key.before)?
                                 }
-                                Kind::MinMax(kind, _, _) => self.emitter.min_max(
+                                Kind::MinMax(kind, _, _, _) => self.emitter.min_max(
                                     kind,
                                     &[values[1], values[0]],
                                     key.before,
