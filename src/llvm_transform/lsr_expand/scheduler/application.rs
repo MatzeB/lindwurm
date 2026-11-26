@@ -499,6 +499,7 @@ impl ExpressionExpander<'_, '_, '_> {
                 };
                 if let Some(counter) =
                     super::super::reuse::plain_counter(&self.emitter, header, phi)?
+                        .filter(|counter| !self.poisonous.contains(&counter.phi))
                 {
                     self.reused.borrow_mut().push(counter);
                     // Python drops the wrap flags of a reused counter's update right

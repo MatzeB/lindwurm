@@ -107,37 +107,52 @@ fn may_be_poison_at(module: &Module, value: ValueId, depth: u32) -> Result<bool,
         }
         _ => {}
     }
-    if depth == 0 || poison_flags(instruction) {
+    if depth == 0 || !poison_only_from_operands(module, instruction)? {
         return Ok(true);
     }
-    let operands = operand_values(module, instruction)?;
-    if shift(instruction.opcode) {
-        let amount = module.value(operands[1])?;
-        let bits = match module.resolve_type(&data.ty) {
-            Ok(Type::Integer(bits)) => i64::from(*bits),
-            _ => return Ok(true),
-        };
-        let amount = match &amount.constant {
-            Some(Constant::Integer(v)) if matches!(amount.kind, ValueKind::Constant) => {
-                v.to_bigint()
-            }
-            Some(Constant::Bool(b)) if matches!(amount.kind, ValueKind::Constant) => {
-                num_bigint::BigInt::from(i64::from(*b))
-            }
-            _ => return Ok(true),
-        };
-        if amount < num_bigint::BigInt::from(0) || amount >= num_bigint::BigInt::from(bits) {
+    for operand in operand_values(module, instruction)? {
+        if may_be_poison_at(module, operand, depth - 1)? {
             return Ok(true);
         }
-        return may_be_poison_at(module, operands[0], depth - 1);
     }
-    if plain(instruction.opcode) {
-        for operand in operands {
-            if may_be_poison_at(module, operand, depth - 1)? {
-                return Ok(true);
-            }
-        }
+    Ok(false)
+}
+
+/// Python's `_poison_only_from_operands`: whether `instruction` is poison only where an operand
+/// is: flag-free arithmetic, a cast, compare or select, or a shift by a constant within the
+/// width, and address arithmetic without `inbounds` and wrap flags.
+fn poison_only_from_operands(
+    module: &Module,
+    instruction: &crate::llvm_ir::Instruction,
+) -> Result<bool, IrError> {
+    if instruction.opcode == Opcode::GetElementPtr {
+        let Some(properties) = instruction.gep_properties() else {
+            return Ok(false);
+        };
+        return Ok(
+            properties.ptr_add || !(properties.inbounds || properties.nusw || properties.nuw)
+        );
+    }
+    if !(plain(instruction.opcode) || shift(instruction.opcode)) || poison_flags(instruction) {
         return Ok(false);
+    }
+    if shift(instruction.opcode) {
+        let bits = match instruction.result {
+            Some(result) => match module.resolve_type(&module.value(result)?.ty) {
+                Ok(Type::Integer(bits)) => i64::from(*bits),
+                _ => return Ok(false),
+            },
+            None => return Ok(false),
+        };
+        let amount = module.value(operand_values(module, instruction)?[1])?;
+        let amount = match (&amount.kind, &amount.constant) {
+            (ValueKind::Constant, Some(Constant::Integer(v))) => v.to_bigint(),
+            (ValueKind::Constant, Some(Constant::Bool(b))) => {
+                num_bigint::BigInt::from(i64::from(*b))
+            }
+            _ => return Ok(false),
+        };
+        return Ok(amount >= num_bigint::BigInt::from(0) && amount < num_bigint::BigInt::from(bits));
     }
     Ok(true)
 }
@@ -352,4 +367,262 @@ pub fn post_increment_adds_poison(
         assumed.extend(propagates_poison_of(module, result)?);
     }
     normalization_adds_poison(expressions, expression, &assumed)
+}
+
+fn phi_incoming_values(
+    module: &Module,
+    instruction: &crate::llvm_ir::Instruction,
+) -> Result<Vec<(ValueId, crate::llvm_ir::BlockId)>, IrError> {
+    let mut values = Vec::new();
+    for pair in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+        let value = module
+            .operand(pair.value)?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let block = module.phi_incoming_edge(pair.value)?.source;
+        values.push((value, block));
+    }
+    Ok(values)
+}
+
+/// Python's `poison_sources`: the values that may make `value` poison. None where it cannot be
+/// poison, the operands' sources for flag-free arithmetic, casts, compares and selects, those of
+/// the incoming values for a phi, and the value itself otherwise; a value in `known` is a source
+/// of its own too. `sub i64 %x, %x` has the source `%x`, though it is 0 wherever it is not
+/// poison.
+pub fn poison_sources(
+    module: &Module,
+    value: ValueId,
+    known: &[PoisonInput],
+) -> Result<Vec<ValueId>, IrError> {
+    let mut found: Vec<ValueId> = Vec::new();
+    let mut phis = std::collections::HashSet::new();
+    let mut pending = vec![(value, DEPTH)];
+    while let Some((current, left)) = pending.pop() {
+        if found.contains(&current) || !may_be_poison(module, current)? {
+            continue;
+        }
+        if known.contains(&PoisonInput::Value(current)) {
+            found.push(current);
+            continue;
+        }
+        let instruction = match module.value(current)?.kind {
+            ValueKind::Instruction(id) => Some(module.instruction(id)?),
+            _ => None,
+        };
+        if let Some(instruction) = instruction
+            && instruction.opcode == Opcode::Phi
+            && left > 0
+        {
+            // A phi is poison where the value it takes is; a cycle adds nothing.
+            if phis.insert(current) {
+                for (incoming, _) in phi_incoming_values(module, instruction)? {
+                    pending.push((incoming, left - 1));
+                }
+            }
+            continue;
+        }
+        if left > 0
+            && let Some(instruction) = instruction
+            && poison_only_from_operands(module, instruction)?
+        {
+            for operand in operand_values(module, instruction)? {
+                pending.push((operand, left - 1));
+            }
+            continue;
+        }
+        found.push(current);
+    }
+    Ok(found)
+}
+
+/// Python's `_increment_steps`: the steps the increments from `phi` to `increment` add, which
+/// the plain-increment test accepted.
+fn increment_steps(
+    module: &Module,
+    phi: ValueId,
+    increment: ValueId,
+    steps: &mut Vec<ValueId>,
+) -> Result<(), IrError> {
+    if let ValueKind::Instruction(id) = module.value(increment)?.kind
+        && module.instruction(id)?.opcode == Opcode::Phi
+    {
+        for (incoming, _) in phi_incoming_values(module, module.instruction(id)?)? {
+            increment_steps(module, phi, incoming, steps)?;
+        }
+        return Ok(());
+    }
+    let mut current = increment;
+    while current != phi {
+        let ValueKind::Instruction(id) = module.value(current)?.kind else {
+            return Err(IrError::BrokenLink);
+        };
+        let operands = operand_values(module, module.instruction(id)?)?;
+        steps.push(operands[1]);
+        current = operands[0];
+    }
+    Ok(())
+}
+
+/// Python's `_reuse_adds_poison` (`lsr_expand.py`): whether header phi `phi` may be poison
+/// where an expansion of `described`, its description, is not, which equal descriptions do not
+/// rule out: `(%x - %x) - 1` is described as -1, but is poison where `%x` is. Its start must
+/// have no source of poison the description's start does not read, and its steps none that the
+/// start or step do not.
+pub fn reuse_adds_poison(
+    expressions: &RecurrenceExpressions<'_>,
+    phi: ValueId,
+    latch: crate::llvm_ir::BlockId,
+    increment: ValueId,
+    described: &super::recurrence::Expression,
+) -> Result<bool, RecurrenceError> {
+    let module = expressions.module();
+    let mut start_inputs = poison_inputs(expressions, &described.start)?;
+    if let Some(base) = described.base
+        && !start_inputs.contains(&PoisonInput::Value(base))
+    {
+        start_inputs.push(PoisonInput::Value(base));
+    }
+    let step_inputs = poison_inputs(expressions, &described.step)?;
+    let ValueKind::Instruction(id) = module.value(phi)?.kind else {
+        return Err(IrError::InvalidPhi.into());
+    };
+    for (incoming, block) in phi_incoming_values(module, module.instruction(id)?)? {
+        if block == latch {
+            continue;
+        }
+        for source in poison_sources(module, incoming, &start_inputs)? {
+            if !start_inputs.contains(&PoisonInput::Value(source)) {
+                return Ok(true);
+            }
+        }
+    }
+    let mut steps = Vec::new();
+    increment_steps(module, phi, increment, &mut steps)?;
+    let mut inputs = start_inputs;
+    for input in step_inputs {
+        if !inputs.contains(&input) {
+            inputs.push(input);
+        }
+    }
+    for step in steps {
+        for source in poison_sources(module, step, &inputs)? {
+            if !inputs.contains(&PoisonInput::Value(source)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Python's `_PhiPoison`: what may make a header phi poison besides itself, and the
+/// poison-generating flags of its increment (integer flags, or a GEP's inbounds, nusw, nuw).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhiPoison {
+    sources: Vec<ValueId>,
+    /// nsw, nuw, exact, disjoint, nneg, samesign.
+    flags: [bool; 6],
+    gep: [bool; 3],
+}
+
+fn flag_bits(instruction: &crate::llvm_ir::Instruction) -> [bool; 6] {
+    let integer = instruction.integer_flags().unwrap_or_default();
+    let cast = instruction.cast_flags().unwrap_or_default();
+    let samesign = instruction.icmp_properties().is_some_and(|p| p.samesign);
+    [
+        integer.nsw || cast.nsw,
+        integer.nuw || cast.nuw,
+        integer.exact,
+        integer.disjoint,
+        cast.nneg,
+        samesign,
+    ]
+}
+
+/// Python's `_congruent_poison`: the sources of the start of header phi `phi` and of what its
+/// increment adds, and the poison-generating flags of an increment that adds to the phi.
+pub fn congruent_poison(
+    module: &Module,
+    phi: ValueId,
+    latch: crate::llvm_ir::BlockId,
+) -> Result<PhiPoison, IrError> {
+    let mut sources: Vec<ValueId> = Vec::new();
+    let add = |sources: &mut Vec<ValueId>, found: Vec<ValueId>| {
+        for source in found {
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+    };
+    let ValueKind::Instruction(id) = module.value(phi)?.kind else {
+        return Err(IrError::InvalidPhi);
+    };
+    let incoming = phi_incoming_values(module, module.instruction(id)?)?;
+    for &(value, block) in &incoming {
+        if block != latch {
+            add(&mut sources, poison_sources(module, value, &[])?);
+        }
+    }
+    let increment = incoming
+        .iter()
+        .find(|&&(_, block)| block == latch)
+        .ok_or(IrError::InvalidPhi)?
+        .0;
+    let mut flags = [false; 6];
+    let mut gep = [false; 3];
+    let instruction = match module.value(increment)?.kind {
+        ValueKind::Instruction(id) => Some(module.instruction(id)?),
+        _ => None,
+    };
+    let operands = match instruction {
+        Some(instruction) => operand_values(module, instruction)?,
+        None => Vec::new(),
+    };
+    let reads_phi = operands.first() == Some(&phi);
+    match instruction {
+        Some(instruction)
+            if reads_phi
+                && (matches!(instruction.opcode, Opcode::Add | Opcode::Sub)
+                    || (instruction.opcode == Opcode::GetElementPtr
+                        && instruction.gep_properties().is_some_and(|p| p.ptr_add))) =>
+        {
+            add(&mut sources, poison_sources(module, operands[1], &[])?);
+            flags = flag_bits(instruction);
+        }
+        Some(instruction) if reads_phi && instruction.opcode == Opcode::GetElementPtr => {
+            for &index in &operands[1..] {
+                add(&mut sources, poison_sources(module, index, &[])?);
+            }
+            let properties = instruction.gep_properties().ok_or(IrError::BrokenLink)?;
+            gep = [properties.inbounds, properties.nusw, properties.nuw];
+        }
+        _ => {
+            let found: Vec<ValueId> = poison_sources(module, increment, &[])?
+                .into_iter()
+                .filter(|&source| source != phi)
+                .collect();
+            add(&mut sources, found);
+        }
+    }
+    Ok(PhiPoison {
+        sources,
+        flags,
+        gep,
+    })
+}
+
+/// Python's `_poison_within`: whether a phi with poison `kept` may replace one with
+/// `replaced`, being poison in no case where the other is not.
+pub fn poison_within(kept: &PhiPoison, replaced: &PhiPoison) -> bool {
+    kept.sources.iter().all(|s| replaced.sources.contains(s))
+        && kept
+            .flags
+            .iter()
+            .zip(&replaced.flags)
+            .all(|(&flag, &other)| !flag || other)
+        && kept
+            .gep
+            .iter()
+            .zip(&replaced.gep)
+            .all(|(&flag, &other)| !flag || other)
 }

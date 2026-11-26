@@ -8,6 +8,9 @@ pub(super) struct Candidate {
     header: BlockId,
     expression: Expression,
     counter: ExistingCounter,
+    /// Python's `_reuse_adds_poison`: the phi may be poison where an expansion of its
+    /// description is not, so it is not reused.
+    adds_poison: bool,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct ExistingCounter {
@@ -123,6 +126,7 @@ impl ExpansionInputs {
                 if plain {
                     eligible.push((
                         loop_.header(),
+                        latch,
                         ExistingCounter {
                             phi: value,
                             increment,
@@ -132,12 +136,20 @@ impl ExpansionInputs {
             }
         }
         let mut candidates = Vec::new();
-        for (header, counter) in eligible {
+        for (header, latch, counter) in eligible {
             if let Some(expression) = analysis.describe(header, counter.phi)? {
+                let adds_poison = crate::llvm_analysis::poison::reuse_adds_poison(
+                    analysis.expressions(),
+                    counter.phi,
+                    latch,
+                    counter.increment,
+                    &expression,
+                )?;
                 candidates.push(Candidate {
                     header,
                     expression,
                     counter,
+                    adds_poison,
                 });
             }
         }
@@ -149,6 +161,14 @@ impl ExpansionInputs {
             candidates,
             function: Some(function),
         })
+    }
+    /// The header phis that Python's `_reusable_phi` declines for poison.
+    pub(crate) fn poisonous_counters(&self) -> std::collections::HashSet<ValueId> {
+        self.candidates
+            .iter()
+            .filter(|c| c.adds_poison)
+            .map(|c| c.counter.phi)
+            .collect()
     }
     /// Cleanup considers every modeled header PHI, rather than the expansion
     /// inventory's bounded cheap update-chain heuristic. Legality still uses
@@ -199,6 +219,7 @@ impl ExpansionInputs {
                     candidates.push(Candidate {
                         header,
                         expression,
+                        adds_poison: false,
                         counter: ExistingCounter {
                             phi: value,
                             increment: *increments.iter().next().unwrap(),
@@ -367,9 +388,11 @@ impl ExpansionInputs {
             if !matches!(nodes.node(node).kind, Kind::Counter { .. }) {
                 continue;
             }
-            // Python (like LLVM's expander) reuses a header phi with this very
-            // recurrence without asking whether its start or step could be
-            // poison where the rewritten formula is not.
+            // Python skips a header phi that may be poison where the rewritten formula is
+            // not (`_reuse_adds_poison`) and takes the next one of this recurrence.
+            if candidate.adds_poison {
+                continue;
+            }
             indexed.entry(node).or_insert(candidate.counter);
         }
         Ok(indexed)

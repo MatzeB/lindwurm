@@ -1,5 +1,6 @@
 //! Share congruent native header PHIs and their available increments.
 use super::lsr_expand::{ExpansionError, ExpansionInputs};
+use crate::llvm_analysis::poison;
 use crate::llvm_analysis::recurrence::RecurrenceError;
 use crate::llvm_ir::{
     BlockId, Constant, DataLayout, InstructionId, IrError, Module, Opcode, OperandOwner, ValueId,
@@ -532,10 +533,6 @@ fn merge_congruent_phis(
         for &phi in &phis {
             let value = result(module, phi)?;
             described.insert(value, analysis.describe(header, value)?);
-            let increment = latch_value(module, phi, latch)?;
-            if matches!(module.value(increment)?.kind, ValueKind::Instruction(_)) {
-                described.insert(increment, analysis.describe(header, increment)?);
-            }
         }
     }
     let mut seen = std::collections::HashMap::new();
@@ -564,6 +561,20 @@ fn merge_congruent_phis(
         if module.value(original)?.ty != ty {
             continue;
         }
+        let (mut original, mut value, mut phi) = (original, value, phi);
+        let kept = poison::congruent_poison(module, original, latch)?;
+        let candidate = poison::congruent_poison(module, value, latch)?;
+        if !poison::poison_within(&kept, &candidate) {
+            if !poison::poison_within(&candidate, &kept) {
+                continue;
+            }
+            // The later phi is poison in fewer cases: keep it instead.
+            seen.insert(expression, value);
+            let ValueKind::Instruction(original_id) = module.value(original)?.kind else {
+                return Err(IrError::BrokenLink.into());
+            };
+            (original, value, phi) = (value, original, original_id);
+        }
         let ValueKind::Instruction(original_phi) = module.value(original)?.kind else {
             return Err(IrError::BrokenLink.into());
         };
@@ -571,7 +582,8 @@ fn merge_congruent_phis(
         let original_increment = latch_value(module, original_phi, latch)?;
         replace_congruent_increment(
             module,
-            &described,
+            header,
+            layout,
             original,
             increment,
             original_increment,
@@ -587,10 +599,8 @@ fn merge_congruent_phis(
 /// original's, which moves above it where its step allows.
 fn replace_congruent_increment(
     module: &mut Module,
-    described: &std::collections::HashMap<
-        ValueId,
-        Option<crate::llvm_analysis::recurrence::Expression>,
-    >,
+    header: BlockId,
+    layout: &DataLayout,
     original: ValueId,
     increment: ValueId,
     original_increment: ValueId,
@@ -602,8 +612,15 @@ fn replace_congruent_increment(
     ) else {
         return Ok(());
     };
-    if increment == original_increment || described[&increment] != described[&original_increment] {
+    if increment == original_increment {
         return Ok(());
+    }
+    {
+        let function = module.block(header)?.parent;
+        let mut analysis = super::loop_analysis::open(module, function, layout)?;
+        if analysis.describe(header, increment)? != analysis.describe(header, original_increment)? {
+            return Ok(());
+        }
     }
     let function = module
         .block(module.instruction(increment_id)?.parent)?
@@ -612,12 +629,13 @@ fn replace_congruent_increment(
         .dominance_info(function)?
         .value_available_before(original_increment, increment_id)?
     {
-        // Hoist the original increment above the other, if its step allows.
+        // Hoist the original increment above the other, if its step allows: an add, a sub or
+        // Python's `PtrAdd`.
         let instruction = module.instruction(original_id)?;
-        if !matches!(
-            instruction.opcode,
-            Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
-        ) || instruction.operands().len() != 2
+        let ptr_add = instruction.opcode == Opcode::GetElementPtr
+            && instruction.gep_properties().is_some_and(|p| p.ptr_add);
+        if !(matches!(instruction.opcode, Opcode::Add | Opcode::Sub) || ptr_add)
+            || instruction.operands().len() != 2
             || module.operand(instruction.operands()[0])?.value != Some(original)
         {
             return Ok(());
@@ -682,6 +700,27 @@ fn simplified_latch(
         }
     }
     Ok(Some(latch))
+}
+
+/// Python's `_replace_congruent_phis` for the loop strength reduction rewrote: the congruent
+/// phis of `header` merge, and the increments replaced go (`_delete_dead`).
+pub(super) fn merge_reduced_congruent_phis(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+) -> Result<usize, CongruentIvError> {
+    let function = module.block(header)?.parent;
+    let Some(latch) = module
+        .loop_info(function)?
+        .loop_for_header(header)?
+        .and_then(|natural| natural.latch())
+    else {
+        return Ok(0);
+    };
+    let mut dead = Vec::new();
+    let merged = merge_congruent_phis(module, header, latch, layout, &mut dead)?;
+    super::dce::delete_dead_from(module, dead)?;
+    Ok(merged)
 }
 
 /// Python's `_replace_outer_congruent_phis`: `replaceCongruentIVs()` in the loops around the

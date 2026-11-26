@@ -39,7 +39,7 @@ use std::collections::HashSet;
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,
     form_direct_lcssa, lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
-    reduce_shadow_induction_in_loop, replace_congruent_ivs, rewrite_lsr_exit_values, simplify_loop,
+    reduce_shadow_induction_in_loop, rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
 use crate::llvm_ir::{
@@ -190,7 +190,11 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
                 place_lsr_increments(module, self.header, position)?;
             }
             super::dce::delete_dead_phis(module, self.header)?;
-            replace_congruent_ivs(module, self.header, self.layout)?;
+            super::linked_congruent_ivs::merge_reduced_congruent_phis(
+                module,
+                self.header,
+                self.layout,
+            )?;
             super::python_names::name_new_values(module)?;
             // Python leaves a replaced phi in the header, and it goes here with the
             // increment that fed it; `replace_congruent_ivs` took the phi already.

@@ -67,6 +67,8 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     existing: HashMap<NodeId, ExistingCounter>,
     /// Source counters the expansion read; their updates lose wrap flags.
     reused: std::cell::RefCell<Vec<ExistingCounter>>,
+    /// Header phis that may be poison where their description is not: never reused.
+    poisonous: std::collections::HashSet<ValueId>,
     /// Whether a counter whose update carries wrap flags may be read: only
     /// solutions that clear those flags afterwards (`apply`) may.
     flagged_reuse: bool,
@@ -96,6 +98,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             offset_deltas: HashMap::new(),
             existing,
             reused: std::cell::RefCell::new(Vec::new()),
+            poisonous: inputs.poisonous_counters(),
             flagged_reuse: false,
             tested,
             post_shifted: HashMap::new(),
