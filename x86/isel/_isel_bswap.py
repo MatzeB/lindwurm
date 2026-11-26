@@ -78,6 +78,9 @@ def select_store(ctx: X86ISel, store: Operation) -> Value | None:
     isel._isel_state_op(ctx, mi, op.OP_state, isel._state_input(ctx, store))
     isel._isel_reg_op(ctx, mi, op.OP_src1, g.input_value(value, 0))
     isel._isel_address_op(
-        ctx, mi, op.OP_dst, isel.match_address(pointer, ctx.data_layout)
+        ctx,
+        mi,
+        op.OP_dst,
+        isel.match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses),
     )
     return add_state_res(mi, op.RES_state)

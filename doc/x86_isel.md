@@ -1502,8 +1502,10 @@ for one variable, which it does, where llc calls again.
   `i16`, `rol $8`. `x86/isel/_isel_bswap.py` folds a compatible load or store
   into `MOVBE16/32/64rm/mr` when `FeatureMOVBE` is enabled. Load folding uses
   the normal single-use/state/dependency checks; store folding requires a
-  single-use swap and an exact memory-width match. Atomic and volatile
-  accesses are not folded. Without MOVBE the wide access remains, with a
+  single-use swap and an exact memory-width match. MOVBE stores keep the
+  prepass's protected pointers materialized, as ordinary stores do. Only
+  loads may use the approved shared-address latency exceptions. Atomic and
+  volatile accesses are not folded. Without MOVBE the wide access remains, with a
   separate swap. MOVBE is guaranteed by x86-64-v3, not x86-64-v2; explicit
   feature overrides are respected. LLVM uses the same load/bswap and
   bswap/store patterns in
