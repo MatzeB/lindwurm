@@ -17,6 +17,7 @@ mod llvm_block_cloning;
 mod llvm_block_erasure;
 mod llvm_block_merging;
 mod llvm_block_order;
+mod llvm_branch_probabilities;
 mod llvm_byte_properties;
 mod llvm_call_argument_constraints;
 mod llvm_call_constructor_identities;

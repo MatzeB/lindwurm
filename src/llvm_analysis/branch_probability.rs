@@ -22,13 +22,12 @@ fn swap(p: [u64; 2]) -> [u64; 2] {
 }
 
 /// Library functions returning zero for equal operands, and something else otherwise
-/// (`calcZeroHeuristics`), with their argument counts.
-fn comparison_library_arguments(name: &str) -> Option<usize> {
-    Some(match name {
-        "strcmp" | "strcasecmp" => 2,
-        "strncmp" | "strncasecmp" | "memcmp" | "bcmp" => 3,
-        _ => return None,
-    })
+/// (`calcZeroHeuristics`).
+fn is_comparison_library_function(name: &str) -> bool {
+    matches!(
+        name,
+        "strcmp" | "strcasecmp" | "strncmp" | "strncasecmp" | "memcmp" | "bcmp"
+    )
 }
 
 /// The attributes of a function, inline and from groups; for an intrinsic declared without any
@@ -88,9 +87,8 @@ pub fn call_has_function_attribute(
     if has(&own) {
         return Ok(true);
     }
-    // Python's `has_function_attribute` takes the attributes of the function the call names
-    // whatever the call's function type; LLVM's `getCalledFunction()` is null where the types
-    // differ (TODO_PYTHON.md).
+    // The function's attributes count whatever the call's type, as LLVM reads them through
+    // `dyn_cast<Function>(getCalledOperand())`.
     let operands = module
         .instruction(call)?
         .call_operands()
@@ -255,23 +253,16 @@ impl Facts<'_> {
         let Ok(Some(function)) = self.module.called_function(call) else {
             return false;
         };
+        // LLVM ignores whether `getLibFunc()` accepts the prototype, so the callee's name
+        // alone counts, where the call's type is the callee's (`getCalledFunction()`).
         let Ok(data) = self.module.function(function) else {
             return false;
         };
-        if data.properties().linkage.is_local() {
-            return false;
-        }
-        let Some(name) = self.module.name(data.value).ok().flatten() else {
-            return false;
-        };
-        let arguments = self
-            .module
-            .instruction(call)
+        self.module
+            .name(data.value)
             .ok()
-            .and_then(|i| i.call_properties().map(|p| p.argument_types.len()));
-        comparison_library_arguments(name).is_some()
-            && comparison_library_arguments(name) == arguments
-            && self.integer_bits(value) == Some(32)
+            .flatten()
+            .is_some_and(is_comparison_library_function)
     }
 
     fn pointer_heuristic(&self, compare: InstructionId) -> Option<[u64; 2]> {

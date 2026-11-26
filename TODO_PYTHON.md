@@ -47,18 +47,6 @@ be SCEV's trip count, which is invariant. Rust declines the rewrite there
 
 - [ ] Take only a `select` that is invariant in the loop.
 
-## A callee's attributes count for a call of another function type
-
-`has_function_attribute()` (`llvm_analysis/branch_probability.py`) takes the attributes of the
-function a call names whatever the call's function type. LLVM's `CallBase::hasFnAttr()` reads them
-through `getCalledFunction()`, which is null where the call's function type differs from the
-callee's, so only the call's own attributes count there. Seen in corpus file `111bbde1`: `main`
-calls `fatalf(ptr, i32, ...)`, defined as `fatalf(ptr, ptr)` with `cold noreturn`; Python weighs
-the branch to the call's `unreachable` block as a noreturn call (2^-20), LLVM as plain unreachable
-(0). Rust copies Python (`call_has_function_attribute` in `src/llvm_analysis/branch_probability.rs`).
-
-- [ ] Take the callee's attributes only where the call's function type is the callee's.
-
 ## An invoke's `noalias` result is a pointer from anywhere
 
 `_noalias_call()` (`isel/memory_disambiguate.py`) takes `call` and `builtin_call` only, so the
