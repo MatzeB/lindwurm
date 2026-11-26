@@ -34,16 +34,6 @@ uses `form_direct_lcssa` to match Python. Python tried the same (44cb92bb) and r
 
 - [x] Declined in Python; `form_direct_lcssa` stays.
 
-## An invoke's `noalias` result is a pointer from anywhere
-
-`_noalias_call()` (`isel/memory_disambiguate.py`) takes `call` and `builtin_call` only, so the
-result of an `invoke` of a `noalias` function, such as `operator new[]` in a function with cleanups,
-names no object; LLVM's `isNoAliasCall()` takes any call, `invoke` included. Seen in corpus file
-`6ac363c1`, `NArchive::NTar::ReadItem`: two constant stores to a stack object are not merged past a
-store into the new array. Rust copies it (`noalias_call` in `src/isel/memory_disambiguate.rs`).
-
-- [ ] Accept `g.invoke` in `_noalias_call()`.
-
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump

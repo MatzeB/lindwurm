@@ -468,10 +468,11 @@ fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
                 && field("is_string") != Some(&DataValue::Bool(true))
         })
     };
-    // Python's `_noalias_call` takes calls and builtin calls only; an invoke's result is a
-    // pointer from anywhere (TODO_PYTHON.md).
+    // LLVM's `isNoAliasCall()`: a call or invoke, such as `operator new[]` invoked where
+    // cleanups follow.
     let opcode = cx.context().opcode(operation);
-    if opcode != GenericOp::Call.id() && opcode != GenericOp::BuiltinCall.id() {
+    let called = opcode == GenericOp::Call.id() || opcode == GenericOp::Invoke.id();
+    if !called && opcode != GenericOp::BuiltinCall.id() {
         return false;
     }
     let (returned, callee) = match matchers::generic(cx.context(), operation) {
@@ -484,10 +485,15 @@ fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
     if noalias(returned) || noalias(callee) {
         return true;
     }
-    if cx.context().opcode(operation) != GenericOp::Call.id() {
+    if !called {
         return false;
     }
-    let Some(name) = matchers::direct_callee(cx.context(), operation) else {
+    // An invoke keeps its callee as first operand, as a call does.
+    let Some(&target) = cx.context().operation(operation).operands().first() else {
+        return false;
+    };
+    let target = matchers::operand_value(cx.context(), target);
+    let Some(name) = matchers::global_symbol(cx.context(), target) else {
         return false;
     };
     let Some(data) = cx.data() else {
