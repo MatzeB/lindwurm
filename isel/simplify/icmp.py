@@ -1313,7 +1313,7 @@ def thread_over_select(
     recurse = ctx.recurse - 1
     if producer(left, I_Select) is None:
         left, right = right, left
-        predicate = swapped(predicate)
+        predicate = (fp_swapped if name is I_FCmp else swapped)(predicate)
     select = producer(left, I_Select)
     if select is None:
         return None
@@ -1363,7 +1363,7 @@ def thread_over_phi(
     recurse = ctx.recurse - 1
     if phi_block(left) is None:
         left, right = right, left
-        predicate = swapped(predicate)
+        predicate = (fp_swapped if name is I_FCmp else swapped)(predicate)
     if phi_block(left) is None:
         return None
     assert isinstance(left, Value)
