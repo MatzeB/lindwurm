@@ -46,6 +46,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-27 04:35 UTC — generic simplification in the pipeline, step 3 (claude_3_simplify_pipeline c5979166 on 114d073c)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `114d073c`,
+the same programs as the entry below. Step 3 is `emit_value()` asking the
+simplifier before it builds (`303aae31`), the builders of vector masks,
+wide integers and vector legalization going through it (`5787aef1`), and
+`phi_block()` passing over the PHIs a pass is still adding (`c5979166`).
+The base gives the counts of `9a9acc90` on all of them:
+
+| Programs | Base Ir | Step 3 Ir | Change |
+| --- | ---: | ---: | ---: |
+| Olden perimeter | 793,657,996 | 795,056,079 | +0.1762% |
+| Olden bh | 2,660,974,739 | 2,660,600,121 | -0.0141% |
+| MiBench telecomm-adpcm | 654,263,344 | 654,250,029 | -0.0020% |
+| MiBench telecomm-gsm | 536,675,839 | 535,023,146 | -0.3079% |
+| BitBench uudecode | 135,196,631 | 133,990,836 | -0.8919% |
+| FreeBench pcompress2 | 310,973,178 | 310,958,948 | -0.0046% |
+| the other 24 | 58,032,779,521 | 58,032,779,521 | 0 |
+| all 30 | 63,124,521,248 | 63,122,658,680 | -0.0030% |
+| SPEC 456.hmmer train | 236,241,298,555 | 236,241,297,673 | -0.0000% |
+| SPEC 462.libquantum train | 4,835,500,194 | 4,835,500,194 | 0 |
+
+Only gsm moves against step 2, by 28,904 Ir.
+
+Compile time of the 708 test-suite modules, CPU seconds as below: main
+208.3 and 209.2 s, step 3 214.1 s (+2.6% on the mean). The hook alone, at
+`303aae31` before the builders went through it, measured 218.1 s against
+209.2 and 210.5 s (+3.9%): the operations it no longer builds pay for it
+once the builders that make most of them ask too.
+
+The late pass's replacements over the 719 inputs: 188 in 24 modules (step
+2: 1,345 in 71); the builders now make 3,269 (mostly wide integers' limbs
+with constant operands, free-width truncations of constants and vector
+masks' bitcast round trips) and the transfer 4,063. `simplify()` is asked
+51,797 times by the builders, 113,940 by the transfer and 181,622 by the
+late pass. What still reaches the late pass: 45 loads from constant memory,
+which thread state, 33 PHIs and fewer than 15 each of the rest.
+
 ## 2026-11-27 02:31 UTC — generic simplification in the pipeline, steps 1 and 2 (claude_3_simplify_pipeline 63254182, e0e0fc38 on 9a9acc90)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `9a9acc90`.
