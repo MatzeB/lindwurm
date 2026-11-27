@@ -189,9 +189,12 @@ def is_known_nonzero(ctx: SimplifyContext, term: Term, depth: int = 0) -> bool:
     if known is not None and known.one:
         return True
     if phi_block(term) is not None:
+        # The PHI counts as a level, as LLVM's Depth++ on entry: PHIs that
+        # feed each other end at the limit.
+        depth = max(depth + 1, MAX_DEPTH - 1)
         values = [value for _source, value in incoming(term) if value is not term]
         return bool(values) and all(
-            is_known_nonzero(ctx, value, MAX_DEPTH - 1) for value in values
+            is_known_nonzero(ctx, value, depth) for value in values
         )
     operation = term.owner
     if not isinstance(operation, Operation):
