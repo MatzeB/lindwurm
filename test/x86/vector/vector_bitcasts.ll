@@ -1,6 +1,6 @@
 target triple = "x86_64-unknown-linux-gnu"
 
-@bits0 = private constant i32 2147516325
+@bits0 = private global i32 2147516325
 
 define i1 @cast0() #0 {
   %s = load i32, ptr @bits0, align 1
@@ -23,7 +23,7 @@ define i1 @cast0() #0 {
   ret i1 %a3
 }
 
-@bits1 = private constant i64 18364758544493064720
+@bits1 = private global i64 18364758544493064720
 
 define i1 @cast1() #0 {
   %s = load i64, ptr @bits1, align 1
@@ -46,7 +46,7 @@ define i1 @cast1() #0 {
   ret i1 %a3
 }
 
-@bits2 = private constant i64 9223372038998139717
+@bits2 = private global i64 9223372038998139717
 
 define i1 @cast2() #0 {
   %s = load i64, ptr @bits2, align 1
@@ -65,7 +65,7 @@ define i1 @cast2() #0 {
   ret i1 %a1
 }
 
-@bits3 = private constant i32 2141266757
+@bits3 = private global i32 2141266757
 
 define i1 @cast3() #0 {
   %s = load i32, ptr @bits3, align 1
@@ -80,7 +80,7 @@ define i1 @cast3() #0 {
   ret i1 %a0
 }
 
-@bits4 = private constant i32 2143363909
+@bits4 = private global i32 2143363909
 
 define i1 @cast4() #0 {
   %s = load float, ptr @bits4, align 1
@@ -98,7 +98,7 @@ define i1 @cast4() #0 {
   ret i1 %a1
 }
 
-@bits5 = private constant i64 9223372036854775808
+@bits5 = private global i64 9223372036854775808
 
 define i1 @cast5() #0 {
   %s = load double, ptr @bits5, align 1
@@ -116,7 +116,7 @@ define i1 @cast5() #0 {
   ret i1 %a1
 }
 
-@bits6 = private constant i64 18410715278833951557
+@bits6 = private global i64 18410715278833951557
 
 define i1 @cast6() #0 {
   %s = load double, ptr @bits6, align 1
@@ -136,7 +136,7 @@ define i1 @cast6() #0 {
   ret i1 %a1
 }
 
-@bits7 = private constant i64 9221140253039434428
+@bits7 = private global i64 9221140253039434428
 
 define i1 @cast7() #0 {
   %s = load i64, ptr @bits7, align 1

@@ -33,7 +33,9 @@ entry:
   br i1 false, label %record, label %done
 
 record:
-  %kind = ashr i32 0, 0
+  ; Frozen so that simplification leaves the switch on a value, as in
+  ; the reduced program.
+  %kind = freeze i32 0
   switch i32 %kind, label %finish [
     i32 112, label %finish
     i32 1, label %record

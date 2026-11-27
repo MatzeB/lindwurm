@@ -50,7 +50,9 @@ def lower_to_x86(
         ),
     )
     x86_strength_reduce(source, policy)
-    function = llvm2mir(source, module=module, parallel_loads=parallel_loads)
+    function = llvm2mir(
+        source, module=module, parallel_loads=parallel_loads, simplify=True
+    )
     x86_rewrite_libcalls(function, policy)
     duplicate_returns_for_tail_calls(function)
     x86_rewrite_memory_calls(function, policy, parallel_loads)

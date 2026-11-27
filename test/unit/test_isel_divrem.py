@@ -264,7 +264,8 @@ def test_unsupported_wide_division(opcode: str) -> None:
     module = parse(
         StringIO(f"""
         define void @wide(ptr %p) {{
-            %r = {opcode} i256 42, 13
+            %x = load i256, ptr %p
+            %r = {opcode} i256 %x, 13
             store i256 %r, ptr %p
             ret void
         }}

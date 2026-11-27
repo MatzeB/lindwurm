@@ -48,6 +48,7 @@ from isel.calls import build_call_properties, call_kind, callee_properties
 from isel.debug_records import function_debug
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
+from isel.generic_simplify import simplify_transferred
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     branch_weights,
@@ -1098,11 +1099,16 @@ def llvm2mir(
     parallel_read_calls: bool = True,
     module: MIModule | None = None,
     kept_attribute: Callable[[str], bool] | None = None,
+    simplify: bool = False,
 ) -> MIFunction:
     """Copy a defined LLVM function into unscheduled MIR with planned state,
     added to `module` if one is given. Of the function attributes, MIR keeps
     those whose name `kept_attribute` accepts, by default all. Infinite loops
-    receive never-taken exits before the completed MIR is returned."""
+    receive never-taken exits before the completed MIR is returned. With
+    `simplify`, which the pipeline sets, what InstSimplify's rules replace
+    is not left in the MIR (`simplify_transferred()`); without it the MIR
+    keeps the LLVM function's shape, as tests that build their inputs
+    with the transfer need."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
     strictfp = _strictfp(llvm_function)
@@ -1351,4 +1357,6 @@ def llvm2mir(
         ],
     )
     end_infinite_loops(function)
+    if simplify:
+        simplify_transferred(function, llvm_function)
     return function

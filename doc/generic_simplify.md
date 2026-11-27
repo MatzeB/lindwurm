@@ -519,7 +519,23 @@ Most simplification should happen where operations are built; a pass over
 the whole function is the safety net for what in-place rewrites
 (`set_operand()`, `replace_uses_with()`) leave behind, and for folds that
 need context built later: known bits through operations made by lowering,
-dominating conditions. `simplify_legalized_mir()` is that pass. It runs on
+dominating conditions.
+
+The transfer from LLVM IR creates every operation before it fills in
+operands and properties, so it cannot ask while building one.
+`simplify_transferred()` runs when the MIR is complete, in place of that:
+one sweep over the reachable blocks in reverse postorder, the PHIs of a
+block and then its operations in LLVM's order, so each operation sees
+its operands simplified already, except over a back edge; no fixpoint.
+Constants take the transfer's forms, constant expressions and aggregates
+included, which lowering expands. What became unused goes; unread loads
+stay for `remove_unread_loads`. `llvm2mir()` does this with
+`simplify=True`, which the pipeline and `lower_to_x86()` pass; by default
+the MIR keeps the LLVM function's shape, as the tests that build their
+inputs with the transfer need, and as `simplify_test.py` needs to test
+the rules themselves.
+
+`simplify_legalized_mir()` is the late pass. It runs on
 legalized generic MIR right before instruction selection, after
 guarded-load sinking, and then removes what became dead
 (`mir/dead_code.py`).
@@ -548,9 +564,8 @@ guarded-load sinking, and then removes what became dead
 
 - The folds the combinespec examples mark `instsimplify-missing`, which
   LLVM does not make either.
-- Calling `simplify()` where generic operations are built: in the
-  transfer from LLVM IR, and in the helpers of `isel/rewrite_utils.py`
-  that build them, so the late pass rarely fires.
+- Calling `simplify()` in the helpers of `isel/rewrite_utils.py` that
+  build generic operations, so the late pass rarely fires.
 - An `llvm.assume` in the block of the operation applies only where it
   comes first in the operation list, which before scheduling has no
   order: `icmp.assume.ll`'s examples do not fold.

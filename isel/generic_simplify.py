@@ -19,7 +19,9 @@ planned result's, such as one without its register constraint. Constants
 carry their type. See doc/generic_simplify.md.
 
 `simplify_generic_mir()` applies the rules to every pure operation of a
-function in place (`simplify_test.py`). `simplify_legalized_mir()` is the
+function in place (`simplify_test.py`). `simplify_transferred()` is the
+transfer's construction-time simplification: one sweep in reverse
+postorder, each operation after its operands. `simplify_legalized_mir()` is the
 pipeline's late pass: it runs that on legalized generic MIR right before
 instruction selection, materializing constants through the legalization
 policy, and removes what became dead. For example, `%r = g.or %x, %x` is
@@ -33,7 +35,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from functools import partial
 
-from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
+from graph.dfs import postorder
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Value, successor_blocks
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel.generic_ext_ops import I_PtrAdd
 from llvm_ir.constants import Constant, ConstantExpr, ConstantPtrAuth
@@ -387,6 +390,25 @@ def simplify_generic_mir(
             for operation in list(block.operations):
                 if _simplify_operation(ctx, function, operation, constants, skip):
                     changed = again = True
+    return changed
+
+
+def simplify_transferred(function: MIFunction, source: Function) -> bool:
+    """Simplify what the transfer from `source` built, once its operands
+    and properties are in place: every PHI and operation with one data
+    result, in reverse postorder of the blocks and in each block in LLVM's
+    order, so an operation sees its operands simplified already but over a
+    back edge. What became unused goes; unread loads stay for
+    `remove_unread_loads()`. Return whether anything changed."""
+    ctx = simplify_context(function, source)
+    changed = False
+    for block in reversed(postorder([function.entry()], successor_blocks)):
+        changed |= _simplify_phis(ctx, function, block, None)
+        for operation in list(block.operations):
+            if operation.block is block:
+                changed |= _simplify_operation(ctx, function, operation, None, None)
+    if changed:
+        remove_dead_code(function)
     return changed
 
 

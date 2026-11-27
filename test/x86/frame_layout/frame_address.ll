@@ -31,13 +31,11 @@ define ptr @caller_frame(ptr %link) uwtable {
 }
 
 ; Unwinding passes through a function with a frame pointer: its callee
-; sees one frame more than the caller does.
+; sees one frame more than the caller does. The frame is read after the
+; call, which is therefore no tail call.
 define i32 @through_frame(ptr %callee) uwtable {
   %frame = call ptr @llvm.frameaddress.p0(i32 0)
   %depth = call i32 %callee()
-  %keep = ptrtoint ptr %frame to i64
-  %low = trunc i64 %keep to i32
-  %zero = and i32 %low, 0
-  %result = add i32 %depth, %zero
-  ret i32 %result
+  call void asm sideeffect "", "r"(ptr %frame)
+  ret i32 %depth
 }

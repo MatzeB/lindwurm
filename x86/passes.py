@@ -366,6 +366,7 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
         fixed_alloca_state=state.options.fixed_alloca_state,
         no_code_intrinsic_state=state.options.no_code_intrinsic_state,
         parallel_read_calls=state.options.parallel_read_calls,
+        simplify=True,
     )
     if state.detached_debug:
         state.mir().debug = state.debug

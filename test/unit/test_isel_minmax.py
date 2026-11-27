@@ -168,21 +168,26 @@ def test_constant_uses_immediate_comparison(kind: str) -> None:
 @pytest.mark.parametrize(
     "name,ty,parameters,arguments,message",
     [
-        ("smin.i32", "i32", "i32", "i32 0", "Invalid"),
-        ("smax.i32", "i64", "i64, i64", "i64 0, i64 1", "Invalid"),
-        ("umin.i32", "i32", "i32, i64", "i32 0, i64 1", "Invalid"),
-        ("umax.f32", "float", "float, float", "float 0.0, float 1.0", "Invalid"),
-        ("smin.i128", "i128", "i128, i128", "i128 0, i128 1", "Unsupported"),
-        ("smax.i32", "i32", "i32, ...", "i32 0, i32 1", "Invalid"),
+        ("smin.i32", "i32", "i32", "i32 %a", "Invalid"),
+        ("smax.i32", "i64", "i64, i64", "i64 %a, i64 %b", "Invalid"),
+        ("umin.i32", "i32", "i32, i64", "i32 %a, i64 %b", "Invalid"),
+        ("umax.f32", "float", "float, float", "float %a, float %b", "Invalid"),
+        ("smin.i128", "i128", "i128, i128", "i128 %a, i128 %b", "Unsupported"),
+        ("smax.i32", "i32", "i32, ...", "i32 %a, i32 %b", "Invalid"),
     ],
 )
 def test_invalid_overloads(
     name: str, ty: str, parameters: str, arguments: str, message: str
 ) -> None:
     call_type = f"{ty} ({parameters})" if "..." in parameters else ty
+    # Arguments rather than constants, which simplification would fold.
+    signature = ", ".join(
+        f"{argument.split()[0]} {argument.split()[1]}"
+        for argument in arguments.split(", ")
+    )
     source = f"""
         declare {ty} @llvm.{name}({parameters})
-        define {ty} @bad() {{
+        define {ty} @bad({signature}) {{
             %r = call {call_type} @llvm.{name}({arguments})
             ret {ty} %r
         }}

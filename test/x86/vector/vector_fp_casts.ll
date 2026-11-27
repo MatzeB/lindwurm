@@ -1,6 +1,6 @@
 target triple = "x86_64-unknown-linux-gnu"
 
-@signed1.in = private constant <1 x i32> <i32 -2147483648>, align 16
+@signed1.in = private global <1 x i32> <i32 -2147483648>, align 16
 
 define i1 @signed1() #0 {
   %in = load <1 x i32>, ptr @signed1.in, align 1
@@ -11,7 +11,7 @@ define i1 @signed1() #0 {
   ret i1 %ok0
 }
 
-@unsigned1.in = private constant <1 x i32> <i32 2147483777>, align 16
+@unsigned1.in = private global <1 x i32> <i32 2147483777>, align 16
 
 define i1 @unsigned1() #0 {
   %in = load <1 x i32>, ptr @unsigned1.in, align 1
@@ -22,7 +22,7 @@ define i1 @unsigned1() #0 {
   ret i1 %ok0
 }
 
-@nneg1.in = private constant <1 x i32> <i32 2147483647>, align 16
+@nneg1.in = private global <1 x i32> <i32 2147483647>, align 16
 
 define i1 @nneg1() #0 {
   %in = load <1 x i32>, ptr @nneg1.in, align 1
@@ -33,7 +33,7 @@ define i1 @nneg1() #0 {
   ret i1 %ok0
 }
 
-@tosi1.in = private constant <1 x float> <float 0xC1E0000000000000>, align 16
+@tosi1.in = private global <1 x float> <float 0xC1E0000000000000>, align 16
 
 define i1 @tosi1() #0 {
   %in = load <1 x float>, ptr @tosi1.in, align 1
@@ -43,7 +43,7 @@ define i1 @tosi1() #0 {
   ret i1 %ok0
 }
 
-@toui1.in = private constant <1 x float> <float 0x41EFFFFFE0000000>, align 16
+@toui1.in = private global <1 x float> <float 0x41EFFFFFE0000000>, align 16
 
 define i1 @toui1() #0 {
   %in = load <1 x float>, ptr @toui1.in, align 1
@@ -53,7 +53,7 @@ define i1 @toui1() #0 {
   ret i1 %ok0
 }
 
-@signed2.in = private constant <2 x i32> <i32 -2147483648, i32 2147483647>, align 16
+@signed2.in = private global <2 x i32> <i32 -2147483648, i32 2147483647>, align 16
 
 define i1 @signed2() #0 {
   %in = load <2 x i32>, ptr @signed2.in, align 1
@@ -68,7 +68,7 @@ define i1 @signed2() #0 {
   ret i1 %and0
 }
 
-@unsigned2.in = private constant <2 x i32> <i32 2147483777, i32 4294967295>, align 16
+@unsigned2.in = private global <2 x i32> <i32 2147483777, i32 4294967295>, align 16
 
 define i1 @unsigned2() #0 {
   %in = load <2 x i32>, ptr @unsigned2.in, align 1
@@ -83,7 +83,7 @@ define i1 @unsigned2() #0 {
   ret i1 %and0
 }
 
-@nneg2.in = private constant <2 x i32> <i32 2147483647, i32 0>, align 16
+@nneg2.in = private global <2 x i32> <i32 2147483647, i32 0>, align 16
 
 define i1 @nneg2() #0 {
   %in = load <2 x i32>, ptr @nneg2.in, align 1
@@ -98,7 +98,7 @@ define i1 @nneg2() #0 {
   ret i1 %and0
 }
 
-@tosi2.in = private constant <2 x float> <float 0xC1E0000000000000, float 0x41DFFFFFE0000000>, align 16
+@tosi2.in = private global <2 x float> <float 0xC1E0000000000000, float 0x41DFFFFFE0000000>, align 16
 
 define i1 @tosi2() #0 {
   %in = load <2 x float>, ptr @tosi2.in, align 1
@@ -111,7 +111,7 @@ define i1 @tosi2() #0 {
   ret i1 %and0
 }
 
-@toui2.in = private constant <2 x float> <float 0x41EFFFFFE0000000, float 0x41E0000000000000>, align 16
+@toui2.in = private global <2 x float> <float 0x41EFFFFFE0000000, float 0x41E0000000000000>, align 16
 
 define i1 @toui2() #0 {
   %in = load <2 x float>, ptr @toui2.in, align 1
@@ -124,7 +124,7 @@ define i1 @toui2() #0 {
   ret i1 %and0
 }
 
-@signed4.in = private constant <4 x i32> <i32 -2147483648, i32 2147483647, i32 16777217, i32 -16777219>, align 16
+@signed4.in = private global <4 x i32> <i32 -2147483648, i32 2147483647, i32 16777217, i32 -16777219>, align 16
 
 define i1 @signed4() #0 {
   %in = load <4 x i32>, ptr @signed4.in, align 1
@@ -147,7 +147,7 @@ define i1 @signed4() #0 {
   ret i1 %and2
 }
 
-@unsigned4.in = private constant <4 x i32> <i32 2147483777, i32 4294967295, i32 2147483903, i32 16777217>, align 16
+@unsigned4.in = private global <4 x i32> <i32 2147483777, i32 4294967295, i32 2147483903, i32 16777217>, align 16
 
 define i1 @unsigned4() #0 {
   %in = load <4 x i32>, ptr @unsigned4.in, align 1
@@ -170,7 +170,7 @@ define i1 @unsigned4() #0 {
   ret i1 %and2
 }
 
-@nneg4.in = private constant <4 x i32> <i32 2147483647, i32 0, i32 16777217, i32 16777219>, align 16
+@nneg4.in = private global <4 x i32> <i32 2147483647, i32 0, i32 16777217, i32 16777219>, align 16
 
 define i1 @nneg4() #0 {
   %in = load <4 x i32>, ptr @nneg4.in, align 1
@@ -193,7 +193,7 @@ define i1 @nneg4() #0 {
   ret i1 %and2
 }
 
-@tosi4.in = private constant <4 x float> <float 0xC1E0000000000000, float 0x41DFFFFFE0000000, float 0xC033C00000000000, float 0x3FE8000000000000>, align 16
+@tosi4.in = private global <4 x float> <float 0xC1E0000000000000, float 0x41DFFFFFE0000000, float 0xC033C00000000000, float 0x3FE8000000000000>, align 16
 
 define i1 @tosi4() #0 {
   %in = load <4 x float>, ptr @tosi4.in, align 1
@@ -212,7 +212,7 @@ define i1 @tosi4() #0 {
   ret i1 %and2
 }
 
-@toui4.in = private constant <4 x float> <float 0x41EFFFFFE0000000, float 0x41E0000000000000, float 0xBFE8000000000000, float 0x4031C00000000000>, align 16
+@toui4.in = private global <4 x float> <float 0x41EFFFFFE0000000, float 0x41E0000000000000, float 0xBFE8000000000000, float 0x4031C00000000000>, align 16
 
 define i1 @toui4() #0 {
   %in = load <4 x float>, ptr @toui4.in, align 1
@@ -231,7 +231,7 @@ define i1 @toui4() #0 {
   ret i1 %and2
 }
 
-@unsigned_double1.in = private constant <1 x i32> <i32 4294967295>, align 16
+@unsigned_double1.in = private global <1 x i32> <i32 4294967295>, align 16
 
 define i1 @unsigned_double1() #0 {
   %in = load <1 x i32>, ptr @unsigned_double1.in, align 1
@@ -242,7 +242,7 @@ define i1 @unsigned_double1() #0 {
   ret i1 %ok0
 }
 
-@double_tosi1.in = private constant <1 x double> <double 0xC1E0000000180000>, align 16
+@double_tosi1.in = private global <1 x double> <double 0xC1E0000000180000>, align 16
 
 define i1 @double_tosi1() #0 {
   %in = load <1 x double>, ptr @double_tosi1.in, align 1
@@ -252,7 +252,7 @@ define i1 @double_tosi1() #0 {
   ret i1 %ok0
 }
 
-@double_toui1.in = private constant <1 x double> <double 0x41EFFFFFFFF80000>, align 16
+@double_toui1.in = private global <1 x double> <double 0x41EFFFFFFFF80000>, align 16
 
 define i1 @double_toui1() #0 {
   %in = load <1 x double>, ptr @double_toui1.in, align 1
@@ -262,7 +262,7 @@ define i1 @double_toui1() #0 {
   ret i1 %ok0
 }
 
-@extend1.in = private constant <1 x float> <float 0x8000000000000000>, align 16
+@extend1.in = private global <1 x float> <float 0x8000000000000000>, align 16
 
 define i1 @extend1() #0 {
   %in = load <1 x float>, ptr @extend1.in, align 1
@@ -273,7 +273,7 @@ define i1 @extend1() #0 {
   ret i1 %ok0
 }
 
-@narrow1.in = private constant <1 x double> <double 0x3FF0000010000000>, align 16
+@narrow1.in = private global <1 x double> <double 0x3FF0000010000000>, align 16
 
 define i1 @narrow1() #0 {
   %in = load <1 x double>, ptr @narrow1.in, align 1
@@ -284,7 +284,7 @@ define i1 @narrow1() #0 {
   ret i1 %ok0
 }
 
-@unsigned_double2.in = private constant <2 x i32> <i32 4294967295, i32 2147483648>, align 16
+@unsigned_double2.in = private global <2 x i32> <i32 4294967295, i32 2147483648>, align 16
 
 define i1 @unsigned_double2() #0 {
   %in = load <2 x i32>, ptr @unsigned_double2.in, align 1
@@ -299,7 +299,7 @@ define i1 @unsigned_double2() #0 {
   ret i1 %and0
 }
 
-@double_tosi2.in = private constant <2 x double> <double 0xC1E0000000180000, double 0x41DFFFFFFFF00000>, align 16
+@double_tosi2.in = private global <2 x double> <double 0xC1E0000000180000, double 0x41DFFFFFFFF00000>, align 16
 
 define i1 @double_tosi2() #0 {
   %in = load <2 x double>, ptr @double_tosi2.in, align 1
@@ -312,7 +312,7 @@ define i1 @double_tosi2() #0 {
   ret i1 %and0
 }
 
-@double_toui2.in = private constant <2 x double> <double 0x41EFFFFFFFF80000, double 0x41E0000000180000>, align 16
+@double_toui2.in = private global <2 x double> <double 0x41EFFFFFFFF80000, double 0x41E0000000180000>, align 16
 
 define i1 @double_toui2() #0 {
   %in = load <2 x double>, ptr @double_toui2.in, align 1
@@ -325,7 +325,7 @@ define i1 @double_toui2() #0 {
   ret i1 %and0
 }
 
-@extend2.in = private constant <2 x float> <float 0x8000000000000000, float 0x36A0000000000000>, align 16
+@extend2.in = private global <2 x float> <float 0x8000000000000000, float 0x36A0000000000000>, align 16
 
 define i1 @extend2() #0 {
   %in = load <2 x float>, ptr @extend2.in, align 1
@@ -340,7 +340,7 @@ define i1 @extend2() #0 {
   ret i1 %and0
 }
 
-@narrow2.in = private constant <2 x double> <double 0x3FF0000010000000, double 0x3FF0000030000000>, align 16
+@narrow2.in = private global <2 x double> <double 0x3FF0000010000000, double 0x3FF0000030000000>, align 16
 
 define i1 @narrow2() #0 {
   %in = load <2 x double>, ptr @narrow2.in, align 1
@@ -355,7 +355,7 @@ define i1 @narrow2() #0 {
   ret i1 %and0
 }
 
-@narrow_special.in = private constant <2 x double> <double 0x8000000000000000, double 0x7FF0000000000000>, align 16
+@narrow_special.in = private global <2 x double> <double 0x8000000000000000, double 0x7FF0000000000000>, align 16
 
 define i1 @narrow_special() #0 {
   %in = load <2 x double>, ptr @narrow_special.in, align 1
@@ -370,7 +370,7 @@ define i1 @narrow_special() #0 {
   ret i1 %and0
 }
 
-@narrow_tiny.in = private constant <2 x double> <double 0x36A0000000000000, double 0x3690000000000000>, align 16
+@narrow_tiny.in = private global <2 x double> <double 0x36A0000000000000, double 0x3690000000000000>, align 16
 
 define i1 @narrow_tiny() #0 {
   %in = load <2 x double>, ptr @narrow_tiny.in, align 1
@@ -385,7 +385,7 @@ define i1 @narrow_tiny() #0 {
   ret i1 %and0
 }
 
-@unsigned_low.in = private constant <4 x i32> <i32 0, i32 65535, i32 65536, i32 16777219>, align 16
+@unsigned_low.in = private global <4 x i32> <i32 0, i32 65535, i32 65536, i32 16777219>, align 16
 
 define i1 @unsigned_low() #0 {
   %in = load <4 x i32>, ptr @unsigned_low.in, align 1
@@ -408,7 +408,7 @@ define i1 @unsigned_low() #0 {
   ret i1 %and2
 }
 
-@unsigned_poison.in = private constant <4 x float> <float 0x7FF8000000000000, float 0x401F000000000000, float 0x7FF0000000000000, float 0x41EFFFFFE0000000>, align 16
+@unsigned_poison.in = private global <4 x float> <float 0x7FF8000000000000, float 0x401F000000000000, float 0x7FF0000000000000, float 0x41EFFFFFE0000000>, align 16
 
 define i1 @unsigned_poison() #0 {
   %in = load <4 x float>, ptr @unsigned_poison.in, align 1
@@ -421,7 +421,7 @@ define i1 @unsigned_poison() #0 {
   ret i1 %and0
 }
 
-@unsigned_double_poison.in = private constant <2 x double> <double 0x7FF8000000000000, double 0x41EFFFFFFFF80000>, align 16
+@unsigned_double_poison.in = private global <2 x double> <double 0x7FF8000000000000, double 0x41EFFFFFFFF80000>, align 16
 
 define i1 @unsigned_double_poison() #0 {
   %in = load <2 x double>, ptr @unsigned_double_poison.in, align 1

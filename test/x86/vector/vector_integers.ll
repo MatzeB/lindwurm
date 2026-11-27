@@ -1,6 +1,6 @@
 target triple = "x86_64-unknown-linux-gnu"
 
-@trunc64_32.in = private constant <2 x i64> <i64 18446744073709551615, i64 2147483648>, align 16
+@trunc64_32.in = private global <2 x i64> <i64 18446744073709551615, i64 2147483648>, align 16
 
 define i1 @trunc64_32() #0 {
   %v = load <2 x i64>, ptr @trunc64_32.in, align 16
@@ -13,7 +13,7 @@ define i1 @trunc64_32() #0 {
   ret i1 %a1
 }
 
-@trunc64_16.in = private constant <2 x i64> <i64 18446744073709551615, i64 32768>, align 16
+@trunc64_16.in = private global <2 x i64> <i64 18446744073709551615, i64 32768>, align 16
 
 define i1 @trunc64_16() #0 {
   %v = load <2 x i64>, ptr @trunc64_16.in, align 16
@@ -26,7 +26,7 @@ define i1 @trunc64_16() #0 {
   ret i1 %a1
 }
 
-@trunc32_16.in = private constant <4 x i32> <i32 4294967295, i32 32768, i32 65543, i32 65535>, align 16
+@trunc32_16.in = private global <4 x i32> <i32 4294967295, i32 32768, i32 65543, i32 65535>, align 16
 
 define i1 @trunc32_16() #0 {
   %v = load <4 x i32>, ptr @trunc32_16.in, align 16
@@ -45,7 +45,7 @@ define i1 @trunc32_16() #0 {
   ret i1 %a3
 }
 
-@trunc32_8.in = private constant <4 x i32> <i32 4294967295, i32 128, i32 263, i32 255>, align 16
+@trunc32_8.in = private global <4 x i32> <i32 4294967295, i32 128, i32 263, i32 255>, align 16
 
 define i1 @trunc32_8() #0 {
   %v = load <4 x i32>, ptr @trunc32_8.in, align 16
@@ -64,7 +64,7 @@ define i1 @trunc32_8() #0 {
   ret i1 %a3
 }
 
-@trunc16_8.in = private constant <8 x i16> <i16 65535, i16 128, i16 263, i16 255, i16 0, i16 12345, i16 128, i16 127>, align 16
+@trunc16_8.in = private global <8 x i16> <i16 65535, i16 128, i16 263, i16 255, i16 0, i16 12345, i16 128, i16 127>, align 16
 
 define i1 @trunc16_8() #0 {
   %v = load <8 x i16>, ptr @trunc16_8.in, align 16
@@ -95,7 +95,7 @@ define i1 @trunc16_8() #0 {
   ret i1 %a7
 }
 
-@zext8_16.in = private constant <8 x i8> <i8 255, i8 128, i8 127, i8 0, i8 1, i8 7, i8 128, i8 126>, align 16
+@zext8_16.in = private global <8 x i8> <i8 255, i8 128, i8 127, i8 0, i8 1, i8 7, i8 128, i8 126>, align 16
 
 define i1 @zext8_16() #0 {
   %v = load <8 x i8>, ptr @zext8_16.in, align 16
@@ -126,7 +126,7 @@ define i1 @zext8_16() #0 {
   ret i1 %a7
 }
 
-@sext8_16.in = private constant <8 x i8> <i8 255, i8 128, i8 127, i8 0, i8 1, i8 7, i8 128, i8 126>, align 16
+@sext8_16.in = private global <8 x i8> <i8 255, i8 128, i8 127, i8 0, i8 1, i8 7, i8 128, i8 126>, align 16
 
 define i1 @sext8_16() #0 {
   %v = load <8 x i8>, ptr @sext8_16.in, align 16
@@ -157,7 +157,7 @@ define i1 @sext8_16() #0 {
   ret i1 %a7
 }
 
-@zext8_32.in = private constant <4 x i8> <i8 255, i8 128, i8 127, i8 0>, align 16
+@zext8_32.in = private global <4 x i8> <i8 255, i8 128, i8 127, i8 0>, align 16
 
 define i1 @zext8_32() #0 {
   %v = load <4 x i8>, ptr @zext8_32.in, align 16
@@ -176,7 +176,7 @@ define i1 @zext8_32() #0 {
   ret i1 %a3
 }
 
-@sext8_32.in = private constant <4 x i8> <i8 255, i8 128, i8 127, i8 0>, align 16
+@sext8_32.in = private global <4 x i8> <i8 255, i8 128, i8 127, i8 0>, align 16
 
 define i1 @sext8_32() #0 {
   %v = load <4 x i8>, ptr @sext8_32.in, align 16
@@ -195,7 +195,7 @@ define i1 @sext8_32() #0 {
   ret i1 %a3
 }
 
-@zext16_32.in = private constant <4 x i16> <i16 65535, i16 32768, i16 32767, i16 0>, align 16
+@zext16_32.in = private global <4 x i16> <i16 65535, i16 32768, i16 32767, i16 0>, align 16
 
 define i1 @zext16_32() #0 {
   %v = load <4 x i16>, ptr @zext16_32.in, align 16
@@ -214,7 +214,7 @@ define i1 @zext16_32() #0 {
   ret i1 %a3
 }
 
-@sext16_32.in = private constant <4 x i16> <i16 65535, i16 32768, i16 32767, i16 0>, align 16
+@sext16_32.in = private global <4 x i16> <i16 65535, i16 32768, i16 32767, i16 0>, align 16
 
 define i1 @sext16_32() #0 {
   %v = load <4 x i16>, ptr @sext16_32.in, align 16
@@ -233,7 +233,7 @@ define i1 @sext16_32() #0 {
   ret i1 %a3
 }
 
-@zext16_64.in = private constant <2 x i16> <i16 65535, i16 32768>, align 16
+@zext16_64.in = private global <2 x i16> <i16 65535, i16 32768>, align 16
 
 define i1 @zext16_64() #0 {
   %v = load <2 x i16>, ptr @zext16_64.in, align 16
@@ -246,7 +246,7 @@ define i1 @zext16_64() #0 {
   ret i1 %a1
 }
 
-@sext16_64.in = private constant <2 x i16> <i16 65535, i16 32768>, align 16
+@sext16_64.in = private global <2 x i16> <i16 65535, i16 32768>, align 16
 
 define i1 @sext16_64() #0 {
   %v = load <2 x i16>, ptr @sext16_64.in, align 16
@@ -259,7 +259,7 @@ define i1 @sext16_64() #0 {
   ret i1 %a1
 }
 
-@zext32_64.in = private constant <2 x i32> <i32 4294967295, i32 2147483648>, align 16
+@zext32_64.in = private global <2 x i32> <i32 4294967295, i32 2147483648>, align 16
 
 define i1 @zext32_64() #0 {
   %v = load <2 x i32>, ptr @zext32_64.in, align 16
@@ -272,7 +272,7 @@ define i1 @zext32_64() #0 {
   ret i1 %a1
 }
 
-@sext32_64.in = private constant <2 x i32> <i32 4294967295, i32 2147483648>, align 16
+@sext32_64.in = private global <2 x i32> <i32 4294967295, i32 2147483648>, align 16
 
 define i1 @sext32_64() #0 {
   %v = load <2 x i32>, ptr @sext32_64.in, align 16
@@ -285,7 +285,7 @@ define i1 @sext32_64() #0 {
   ret i1 %a1
 }
 
-@mul1.in = private constant <1 x i32> <i32 4294967295>, align 16
+@mul1.in = private global <1 x i32> <i32 4294967295>, align 16
 
 define i1 @mul1() #0 {
   %v = load <1 x i32>, ptr @mul1.in, align 16
@@ -295,7 +295,7 @@ define i1 @mul1() #0 {
   ret i1 %ok0
 }
 
-@mul2.in = private constant <2 x i32> <i32 4294967295, i32 2147483649>, align 16
+@mul2.in = private global <2 x i32> <i32 4294967295, i32 2147483649>, align 16
 
 define i1 @mul2() #0 {
   %v = load <2 x i32>, ptr @mul2.in, align 16
@@ -308,7 +308,7 @@ define i1 @mul2() #0 {
   ret i1 %a1
 }
 
-@mul4.in = private constant <4 x i32> <i32 4294967295, i32 2147483649, i32 305419896, i32 2882400001>, align 16
+@mul4.in = private global <4 x i32> <i32 4294967295, i32 2147483649, i32 305419896, i32 2882400001>, align 16
 
 define i1 @mul4() #0 {
   %v = load <4 x i32>, ptr @mul4.in, align 16
@@ -327,7 +327,7 @@ define i1 @mul4() #0 {
   ret i1 %a3
 }
 
-@mul64x1.in = private constant <1 x i64> <i64 18446744073709551615>, align 16
+@mul64x1.in = private global <1 x i64> <i64 18446744073709551615>, align 16
 
 define i1 @mul64x1() #0 {
   %v = load <1 x i64>, ptr @mul64x1.in, align 16
@@ -337,7 +337,7 @@ define i1 @mul64x1() #0 {
   ret i1 %ok0
 }
 
-@mul64x2.in = private constant <2 x i64> <i64 18446744073709551615, i64 1311768467750121217>, align 16
+@mul64x2.in = private global <2 x i64> <i64 18446744073709551615, i64 1311768467750121217>, align 16
 
 define i1 @mul64x2() #0 {
   %v = load <2 x i64>, ptr @mul64x2.in, align 16
@@ -350,7 +350,7 @@ define i1 @mul64x2() #0 {
   ret i1 %a1
 }
 
-@shl16_0.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@shl16_0.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @shl16_0() #0 {
   %v = load <8 x i16>, ptr @shl16_0.in, align 16
@@ -381,7 +381,7 @@ define i1 @shl16_0() #0 {
   ret i1 %a7
 }
 
-@shl16_1.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@shl16_1.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @shl16_1() #0 {
   %v = load <8 x i16>, ptr @shl16_1.in, align 16
@@ -412,7 +412,7 @@ define i1 @shl16_1() #0 {
   ret i1 %a7
 }
 
-@shl16_15.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@shl16_15.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @shl16_15() #0 {
   %v = load <8 x i16>, ptr @shl16_15.in, align 16
@@ -443,7 +443,7 @@ define i1 @shl16_15() #0 {
   ret i1 %a7
 }
 
-@lshr16_0.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@lshr16_0.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @lshr16_0() #0 {
   %v = load <8 x i16>, ptr @lshr16_0.in, align 16
@@ -474,7 +474,7 @@ define i1 @lshr16_0() #0 {
   ret i1 %a7
 }
 
-@lshr16_1.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@lshr16_1.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @lshr16_1() #0 {
   %v = load <8 x i16>, ptr @lshr16_1.in, align 16
@@ -505,7 +505,7 @@ define i1 @lshr16_1() #0 {
   ret i1 %a7
 }
 
-@lshr16_15.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@lshr16_15.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @lshr16_15() #0 {
   %v = load <8 x i16>, ptr @lshr16_15.in, align 16
@@ -536,7 +536,7 @@ define i1 @lshr16_15() #0 {
   ret i1 %a7
 }
 
-@ashr16_0.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@ashr16_0.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @ashr16_0() #0 {
   %v = load <8 x i16>, ptr @ashr16_0.in, align 16
@@ -567,7 +567,7 @@ define i1 @ashr16_0() #0 {
   ret i1 %a7
 }
 
-@ashr16_1.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@ashr16_1.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @ashr16_1() #0 {
   %v = load <8 x i16>, ptr @ashr16_1.in, align 16
@@ -598,7 +598,7 @@ define i1 @ashr16_1() #0 {
   ret i1 %a7
 }
 
-@ashr16_15.in = private constant <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
+@ashr16_15.in = private global <8 x i16> <i16 65535, i16 32768, i16 32767, i16 0, i16 1, i16 17, i16 65, i16 37>, align 16
 
 define i1 @ashr16_15() #0 {
   %v = load <8 x i16>, ptr @ashr16_15.in, align 16
@@ -629,7 +629,7 @@ define i1 @ashr16_15() #0 {
   ret i1 %a7
 }
 
-@shl32_0.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@shl32_0.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @shl32_0() #0 {
   %v = load <4 x i32>, ptr @shl32_0.in, align 16
@@ -648,7 +648,7 @@ define i1 @shl32_0() #0 {
   ret i1 %a3
 }
 
-@shl32_1.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@shl32_1.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @shl32_1() #0 {
   %v = load <4 x i32>, ptr @shl32_1.in, align 16
@@ -667,7 +667,7 @@ define i1 @shl32_1() #0 {
   ret i1 %a3
 }
 
-@shl32_31.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@shl32_31.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @shl32_31() #0 {
   %v = load <4 x i32>, ptr @shl32_31.in, align 16
@@ -686,7 +686,7 @@ define i1 @shl32_31() #0 {
   ret i1 %a3
 }
 
-@lshr32_0.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@lshr32_0.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @lshr32_0() #0 {
   %v = load <4 x i32>, ptr @lshr32_0.in, align 16
@@ -705,7 +705,7 @@ define i1 @lshr32_0() #0 {
   ret i1 %a3
 }
 
-@lshr32_1.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@lshr32_1.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @lshr32_1() #0 {
   %v = load <4 x i32>, ptr @lshr32_1.in, align 16
@@ -724,7 +724,7 @@ define i1 @lshr32_1() #0 {
   ret i1 %a3
 }
 
-@lshr32_31.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@lshr32_31.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @lshr32_31() #0 {
   %v = load <4 x i32>, ptr @lshr32_31.in, align 16
@@ -743,7 +743,7 @@ define i1 @lshr32_31() #0 {
   ret i1 %a3
 }
 
-@ashr32_0.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@ashr32_0.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @ashr32_0() #0 {
   %v = load <4 x i32>, ptr @ashr32_0.in, align 16
@@ -762,7 +762,7 @@ define i1 @ashr32_0() #0 {
   ret i1 %a3
 }
 
-@ashr32_1.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@ashr32_1.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @ashr32_1() #0 {
   %v = load <4 x i32>, ptr @ashr32_1.in, align 16
@@ -781,7 +781,7 @@ define i1 @ashr32_1() #0 {
   ret i1 %a3
 }
 
-@ashr32_31.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
+@ashr32_31.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 2147483647, i32 0>, align 16
 
 define i1 @ashr32_31() #0 {
   %v = load <4 x i32>, ptr @ashr32_31.in, align 16
@@ -800,7 +800,7 @@ define i1 @ashr32_31() #0 {
   ret i1 %a3
 }
 
-@shl64_0.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@shl64_0.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @shl64_0() #0 {
   %v = load <2 x i64>, ptr @shl64_0.in, align 16
@@ -813,7 +813,7 @@ define i1 @shl64_0() #0 {
   ret i1 %a1
 }
 
-@shl64_1.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@shl64_1.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @shl64_1() #0 {
   %v = load <2 x i64>, ptr @shl64_1.in, align 16
@@ -826,7 +826,7 @@ define i1 @shl64_1() #0 {
   ret i1 %a1
 }
 
-@shl64_63.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@shl64_63.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @shl64_63() #0 {
   %v = load <2 x i64>, ptr @shl64_63.in, align 16
@@ -839,7 +839,7 @@ define i1 @shl64_63() #0 {
   ret i1 %a1
 }
 
-@lshr64_0.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@lshr64_0.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @lshr64_0() #0 {
   %v = load <2 x i64>, ptr @lshr64_0.in, align 16
@@ -852,7 +852,7 @@ define i1 @lshr64_0() #0 {
   ret i1 %a1
 }
 
-@lshr64_1.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@lshr64_1.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @lshr64_1() #0 {
   %v = load <2 x i64>, ptr @lshr64_1.in, align 16
@@ -865,7 +865,7 @@ define i1 @lshr64_1() #0 {
   ret i1 %a1
 }
 
-@lshr64_63.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@lshr64_63.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @lshr64_63() #0 {
   %v = load <2 x i64>, ptr @lshr64_63.in, align 16
@@ -878,7 +878,7 @@ define i1 @lshr64_63() #0 {
   ret i1 %a1
 }
 
-@add16i8.in = private constant <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
+@add16i8.in = private global <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
 
 define i1 @add16i8() #0 {
   %v = load <16 x i8>, ptr @add16i8.in, align 16
@@ -887,7 +887,7 @@ define i1 @add16i8() #0 {
   ret i1 %ok0
 }
 
-@xor16i8.in = private constant <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
+@xor16i8.in = private global <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
 
 define i1 @xor16i8() #0 {
   %v = load <16 x i8>, ptr @xor16i8.in, align 16
@@ -896,7 +896,7 @@ define i1 @xor16i8() #0 {
   ret i1 %ok0
 }
 
-@and16i8.in = private constant <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
+@and16i8.in = private global <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
 
 define i1 @and16i8() #0 {
   %v = load <16 x i8>, ptr @and16i8.in, align 16
@@ -905,7 +905,7 @@ define i1 @and16i8() #0 {
   ret i1 %ok0
 }
 
-@or16i8.in = private constant <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
+@or16i8.in = private global <16 x i8> <i8 128, i8 141, i8 154, i8 167, i8 180, i8 193, i8 206, i8 219, i8 232, i8 245, i8 2, i8 15, i8 28, i8 41, i8 54, i8 67>, align 16
 
 define i1 @or16i8() #0 {
   %v = load <16 x i8>, ptr @or16i8.in, align 16
@@ -914,7 +914,7 @@ define i1 @or16i8() #0 {
   ret i1 %ok0
 }
 
-@add8i16.in = private constant <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
+@add8i16.in = private global <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
 
 define i1 @add8i16() #0 {
   %v = load <8 x i16>, ptr @add8i16.in, align 16
@@ -923,7 +923,7 @@ define i1 @add8i16() #0 {
   ret i1 %ok0
 }
 
-@xor8i16.in = private constant <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
+@xor8i16.in = private global <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
 
 define i1 @xor8i16() #0 {
   %v = load <8 x i16>, ptr @xor8i16.in, align 16
@@ -932,7 +932,7 @@ define i1 @xor8i16() #0 {
   ret i1 %ok0
 }
 
-@and8i16.in = private constant <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
+@and8i16.in = private global <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
 
 define i1 @and8i16() #0 {
   %v = load <8 x i16>, ptr @and8i16.in, align 16
@@ -941,7 +941,7 @@ define i1 @and8i16() #0 {
   ret i1 %ok0
 }
 
-@or8i16.in = private constant <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
+@or8i16.in = private global <8 x i16> <i16 32768, i16 32781, i16 32794, i16 32807, i16 32820, i16 32833, i16 32846, i16 32859>, align 16
 
 define i1 @or8i16() #0 {
   %v = load <8 x i16>, ptr @or8i16.in, align 16
@@ -950,7 +950,7 @@ define i1 @or8i16() #0 {
   ret i1 %ok0
 }
 
-@add4i32.in = private constant <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
+@add4i32.in = private global <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
 
 define i1 @add4i32() #0 {
   %v = load <4 x i32>, ptr @add4i32.in, align 16
@@ -959,7 +959,7 @@ define i1 @add4i32() #0 {
   ret i1 %ok0
 }
 
-@xor4i32.in = private constant <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
+@xor4i32.in = private global <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
 
 define i1 @xor4i32() #0 {
   %v = load <4 x i32>, ptr @xor4i32.in, align 16
@@ -968,7 +968,7 @@ define i1 @xor4i32() #0 {
   ret i1 %ok0
 }
 
-@and4i32.in = private constant <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
+@and4i32.in = private global <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
 
 define i1 @and4i32() #0 {
   %v = load <4 x i32>, ptr @and4i32.in, align 16
@@ -977,7 +977,7 @@ define i1 @and4i32() #0 {
   ret i1 %ok0
 }
 
-@or4i32.in = private constant <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
+@or4i32.in = private global <4 x i32> <i32 2147483648, i32 2147483661, i32 2147483674, i32 2147483687>, align 16
 
 define i1 @or4i32() #0 {
   %v = load <4 x i32>, ptr @or4i32.in, align 16
@@ -986,7 +986,7 @@ define i1 @or4i32() #0 {
   ret i1 %ok0
 }
 
-@add2i64.in = private constant <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
+@add2i64.in = private global <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
 
 define i1 @add2i64() #0 {
   %v = load <2 x i64>, ptr @add2i64.in, align 16
@@ -995,7 +995,7 @@ define i1 @add2i64() #0 {
   ret i1 %ok0
 }
 
-@xor2i64.in = private constant <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
+@xor2i64.in = private global <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
 
 define i1 @xor2i64() #0 {
   %v = load <2 x i64>, ptr @xor2i64.in, align 16
@@ -1004,7 +1004,7 @@ define i1 @xor2i64() #0 {
   ret i1 %ok0
 }
 
-@and2i64.in = private constant <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
+@and2i64.in = private global <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
 
 define i1 @and2i64() #0 {
   %v = load <2 x i64>, ptr @and2i64.in, align 16
@@ -1013,7 +1013,7 @@ define i1 @and2i64() #0 {
   ret i1 %ok0
 }
 
-@or2i64.in = private constant <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
+@or2i64.in = private global <2 x i64> <i64 9223372036854775808, i64 9223372036854775821>, align 16
 
 define i1 @or2i64() #0 {
   %v = load <2 x i64>, ptr @or2i64.in, align 16
@@ -1022,7 +1022,7 @@ define i1 @or2i64() #0 {
   ret i1 %ok0
 }
 
-@add1i32.in = private constant <1 x i32> <i32 2147483648>, align 16
+@add1i32.in = private global <1 x i32> <i32 2147483648>, align 16
 
 define i1 @add1i32() #0 {
   %v = load <1 x i32>, ptr @add1i32.in, align 16
@@ -1031,7 +1031,7 @@ define i1 @add1i32() #0 {
   ret i1 %ok0
 }
 
-@xor1i32.in = private constant <1 x i32> <i32 2147483648>, align 16
+@xor1i32.in = private global <1 x i32> <i32 2147483648>, align 16
 
 define i1 @xor1i32() #0 {
   %v = load <1 x i32>, ptr @xor1i32.in, align 16
@@ -1040,7 +1040,7 @@ define i1 @xor1i32() #0 {
   ret i1 %ok0
 }
 
-@and1i32.in = private constant <1 x i32> <i32 2147483648>, align 16
+@and1i32.in = private global <1 x i32> <i32 2147483648>, align 16
 
 define i1 @and1i32() #0 {
   %v = load <1 x i32>, ptr @and1i32.in, align 16
@@ -1049,7 +1049,7 @@ define i1 @and1i32() #0 {
   ret i1 %ok0
 }
 
-@or1i32.in = private constant <1 x i32> <i32 2147483648>, align 16
+@or1i32.in = private global <1 x i32> <i32 2147483648>, align 16
 
 define i1 @or1i32() #0 {
   %v = load <1 x i32>, ptr @or1i32.in, align 16
@@ -1058,7 +1058,7 @@ define i1 @or1i32() #0 {
   ret i1 %ok0
 }
 
-@udiv32_0.in = private constant <4 x i32> <i32 0, i32 4294967295, i32 2147483648, i32 12345678>, align 16
+@udiv32_0.in = private global <4 x i32> <i32 0, i32 4294967295, i32 2147483648, i32 12345678>, align 16
 
 define i1 @udiv32_0() #0 {
   %v = load <4 x i32>, ptr @udiv32_0.in, align 16
@@ -1077,7 +1077,7 @@ define i1 @udiv32_0() #0 {
   ret i1 %a3
 }
 
-@udiv32_1.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 98765, i32 13>, align 16
+@udiv32_1.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 98765, i32 13>, align 16
 
 define i1 @udiv32_1() #0 {
   %v = load <4 x i32>, ptr @udiv32_1.in, align 16
@@ -1096,7 +1096,7 @@ define i1 @udiv32_1() #0 {
   ret i1 %a3
 }
 
-@udiv32_2.in = private constant <4 x i32> <i32 0, i32 1, i32 1234567, i32 4294967295>, align 16
+@udiv32_2.in = private global <4 x i32> <i32 0, i32 1, i32 1234567, i32 4294967295>, align 16
 
 define i1 @udiv32_2() #0 {
   %v = load <4 x i32>, ptr @udiv32_2.in, align 16
@@ -1115,7 +1115,7 @@ define i1 @udiv32_2() #0 {
   ret i1 %a3
 }
 
-@urem32_0.in = private constant <4 x i32> <i32 0, i32 4294967295, i32 2147483648, i32 12345678>, align 16
+@urem32_0.in = private global <4 x i32> <i32 0, i32 4294967295, i32 2147483648, i32 12345678>, align 16
 
 define i1 @urem32_0() #0 {
   %v = load <4 x i32>, ptr @urem32_0.in, align 16
@@ -1134,7 +1134,7 @@ define i1 @urem32_0() #0 {
   ret i1 %a3
 }
 
-@urem32_1.in = private constant <4 x i32> <i32 4294967295, i32 2147483648, i32 98765, i32 13>, align 16
+@urem32_1.in = private global <4 x i32> <i32 4294967295, i32 2147483648, i32 98765, i32 13>, align 16
 
 define i1 @urem32_1() #0 {
   %v = load <4 x i32>, ptr @urem32_1.in, align 16
@@ -1153,7 +1153,7 @@ define i1 @urem32_1() #0 {
   ret i1 %a3
 }
 
-@urem32_2.in = private constant <4 x i32> <i32 0, i32 1, i32 1234567, i32 4294967295>, align 16
+@urem32_2.in = private global <4 x i32> <i32 0, i32 1, i32 1234567, i32 4294967295>, align 16
 
 define i1 @urem32_2() #0 {
   %v = load <4 x i32>, ptr @urem32_2.in, align 16
@@ -1172,7 +1172,7 @@ define i1 @urem32_2() #0 {
   ret i1 %a3
 }
 
-@sdiv32_0.in = private constant <4 x i32> <i32 0, i32 -1, i32 -2147483648, i32 12345678>, align 16
+@sdiv32_0.in = private global <4 x i32> <i32 0, i32 -1, i32 -2147483648, i32 12345678>, align 16
 
 define i1 @sdiv32_0() #0 {
   %v = load <4 x i32>, ptr @sdiv32_0.in, align 16
@@ -1191,7 +1191,7 @@ define i1 @sdiv32_0() #0 {
   ret i1 %a3
 }
 
-@sdiv32_1.in = private constant <4 x i32> <i32 -1, i32 -2147483647, i32 98765, i32 13>, align 16
+@sdiv32_1.in = private global <4 x i32> <i32 -1, i32 -2147483647, i32 98765, i32 13>, align 16
 
 define i1 @sdiv32_1() #0 {
   %v = load <4 x i32>, ptr @sdiv32_1.in, align 16
@@ -1210,7 +1210,7 @@ define i1 @sdiv32_1() #0 {
   ret i1 %a3
 }
 
-@sdiv32_2.in = private constant <4 x i32> <i32 0, i32 1, i32 1234567, i32 -1>, align 16
+@sdiv32_2.in = private global <4 x i32> <i32 0, i32 1, i32 1234567, i32 -1>, align 16
 
 define i1 @sdiv32_2() #0 {
   %v = load <4 x i32>, ptr @sdiv32_2.in, align 16
@@ -1229,7 +1229,7 @@ define i1 @sdiv32_2() #0 {
   ret i1 %a3
 }
 
-@srem32_0.in = private constant <4 x i32> <i32 0, i32 -1, i32 -2147483648, i32 12345678>, align 16
+@srem32_0.in = private global <4 x i32> <i32 0, i32 -1, i32 -2147483648, i32 12345678>, align 16
 
 define i1 @srem32_0() #0 {
   %v = load <4 x i32>, ptr @srem32_0.in, align 16
@@ -1248,7 +1248,7 @@ define i1 @srem32_0() #0 {
   ret i1 %a3
 }
 
-@srem32_1.in = private constant <4 x i32> <i32 -1, i32 -2147483647, i32 98765, i32 13>, align 16
+@srem32_1.in = private global <4 x i32> <i32 -1, i32 -2147483647, i32 98765, i32 13>, align 16
 
 define i1 @srem32_1() #0 {
   %v = load <4 x i32>, ptr @srem32_1.in, align 16
@@ -1267,7 +1267,7 @@ define i1 @srem32_1() #0 {
   ret i1 %a3
 }
 
-@srem32_2.in = private constant <4 x i32> <i32 0, i32 1, i32 1234567, i32 -1>, align 16
+@srem32_2.in = private global <4 x i32> <i32 0, i32 1, i32 1234567, i32 -1>, align 16
 
 define i1 @srem32_2() #0 {
   %v = load <4 x i32>, ptr @srem32_2.in, align 16
@@ -1286,7 +1286,7 @@ define i1 @srem32_2() #0 {
   ret i1 %a3
 }
 
-@udiv64_0.in = private constant <2 x i64> <i64 0, i64 18446744073709551615>, align 16
+@udiv64_0.in = private global <2 x i64> <i64 0, i64 18446744073709551615>, align 16
 
 define i1 @udiv64_0() #0 {
   %v = load <2 x i64>, ptr @udiv64_0.in, align 16
@@ -1299,7 +1299,7 @@ define i1 @udiv64_0() #0 {
   ret i1 %a1
 }
 
-@udiv64_1.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@udiv64_1.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @udiv64_1() #0 {
   %v = load <2 x i64>, ptr @udiv64_1.in, align 16
@@ -1312,7 +1312,7 @@ define i1 @udiv64_1() #0 {
   ret i1 %a1
 }
 
-@udiv64_2.in = private constant <2 x i64> <i64 0, i64 1>, align 16
+@udiv64_2.in = private global <2 x i64> <i64 0, i64 1>, align 16
 
 define i1 @udiv64_2() #0 {
   %v = load <2 x i64>, ptr @udiv64_2.in, align 16
@@ -1325,7 +1325,7 @@ define i1 @udiv64_2() #0 {
   ret i1 %a1
 }
 
-@urem64_0.in = private constant <2 x i64> <i64 0, i64 18446744073709551615>, align 16
+@urem64_0.in = private global <2 x i64> <i64 0, i64 18446744073709551615>, align 16
 
 define i1 @urem64_0() #0 {
   %v = load <2 x i64>, ptr @urem64_0.in, align 16
@@ -1338,7 +1338,7 @@ define i1 @urem64_0() #0 {
   ret i1 %a1
 }
 
-@urem64_1.in = private constant <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
+@urem64_1.in = private global <2 x i64> <i64 18446744073709551615, i64 9223372036854775808>, align 16
 
 define i1 @urem64_1() #0 {
   %v = load <2 x i64>, ptr @urem64_1.in, align 16
@@ -1351,7 +1351,7 @@ define i1 @urem64_1() #0 {
   ret i1 %a1
 }
 
-@urem64_2.in = private constant <2 x i64> <i64 0, i64 1>, align 16
+@urem64_2.in = private global <2 x i64> <i64 0, i64 1>, align 16
 
 define i1 @urem64_2() #0 {
   %v = load <2 x i64>, ptr @urem64_2.in, align 16
@@ -1364,7 +1364,7 @@ define i1 @urem64_2() #0 {
   ret i1 %a1
 }
 
-@sdiv64_0.in = private constant <2 x i64> <i64 0, i64 -1>, align 16
+@sdiv64_0.in = private global <2 x i64> <i64 0, i64 -1>, align 16
 
 define i1 @sdiv64_0() #0 {
   %v = load <2 x i64>, ptr @sdiv64_0.in, align 16
@@ -1377,7 +1377,7 @@ define i1 @sdiv64_0() #0 {
   ret i1 %a1
 }
 
-@sdiv64_1.in = private constant <2 x i64> <i64 -1, i64 -9223372036854775807>, align 16
+@sdiv64_1.in = private global <2 x i64> <i64 -1, i64 -9223372036854775807>, align 16
 
 define i1 @sdiv64_1() #0 {
   %v = load <2 x i64>, ptr @sdiv64_1.in, align 16
@@ -1390,7 +1390,7 @@ define i1 @sdiv64_1() #0 {
   ret i1 %a1
 }
 
-@sdiv64_2.in = private constant <2 x i64> <i64 0, i64 1>, align 16
+@sdiv64_2.in = private global <2 x i64> <i64 0, i64 1>, align 16
 
 define i1 @sdiv64_2() #0 {
   %v = load <2 x i64>, ptr @sdiv64_2.in, align 16
@@ -1403,7 +1403,7 @@ define i1 @sdiv64_2() #0 {
   ret i1 %a1
 }
 
-@srem64_0.in = private constant <2 x i64> <i64 0, i64 -1>, align 16
+@srem64_0.in = private global <2 x i64> <i64 0, i64 -1>, align 16
 
 define i1 @srem64_0() #0 {
   %v = load <2 x i64>, ptr @srem64_0.in, align 16
@@ -1416,7 +1416,7 @@ define i1 @srem64_0() #0 {
   ret i1 %a1
 }
 
-@srem64_1.in = private constant <2 x i64> <i64 -1, i64 -9223372036854775807>, align 16
+@srem64_1.in = private global <2 x i64> <i64 -1, i64 -9223372036854775807>, align 16
 
 define i1 @srem64_1() #0 {
   %v = load <2 x i64>, ptr @srem64_1.in, align 16
@@ -1429,7 +1429,7 @@ define i1 @srem64_1() #0 {
   ret i1 %a1
 }
 
-@srem64_2.in = private constant <2 x i64> <i64 0, i64 1>, align 16
+@srem64_2.in = private global <2 x i64> <i64 0, i64 1>, align 16
 
 define i1 @srem64_2() #0 {
   %v = load <2 x i64>, ptr @srem64_2.in, align 16
