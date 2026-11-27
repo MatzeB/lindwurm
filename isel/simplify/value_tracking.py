@@ -152,8 +152,15 @@ def _range_excludes_zero(ctx: SimplifyContext, term: Term) -> bool:
     return annotated is not None and not annotated.contains_value(0)
 
 
-def is_known_nonzero(ctx: SimplifyContext, term: Term, depth: int = 0) -> bool:
-    """LLVM's isKnownNonZero."""
+def is_known_nonzero(
+    ctx: SimplifyContext,
+    term: Term,
+    depth: int = 0,
+    phis: set[Value] | None = None,
+) -> bool:
+    """LLVM's isKnownNonZero. `phis` are the PHIs whose query is in
+    progress on the way here; they count as nonzero (doc/generic_simplify.md,
+    "PHIs in progress")."""
     constant = as_constant(term)
     typ = term_type(term)
     if constant is not None:
@@ -168,6 +175,8 @@ def is_known_nonzero(ctx: SimplifyContext, term: Term, depth: int = 0) -> bool:
     glob = global_value(term)
     if glob is not None:
         return glob.linkage is not Linkage.EXTERNAL_WEAK and not null_is_valid(ctx, typ)
+    if phis is not None and term in phis:
+        return True
     if depth >= MAX_DEPTH:
         return False
     assert not isinstance(term, Constant)
@@ -189,20 +198,25 @@ def is_known_nonzero(ctx: SimplifyContext, term: Term, depth: int = 0) -> bool:
     if known is not None and known.one:
         return True
     if phi_block(term) is not None:
-        # The PHI counts as a level, as LLVM's Depth++ on entry: PHIs that
-        # feed each other end at the limit.
-        depth = max(depth + 1, MAX_DEPTH - 1)
-        values = [value for _source, value in incoming(term) if value is not term]
-        return bool(values) and all(
-            is_known_nonzero(ctx, value, depth) for value in values
-        )
+        assert isinstance(term, Value)
+        seen = set() if phis is None else phis
+        seen.add(term)
+        try:
+            values = [value for _source, value in incoming(term) if value is not term]
+            return bool(values) and all(
+                is_known_nonzero(ctx, value, depth + 1, seen) for value in values
+            )
+        finally:
+            seen.discard(term)
     operation = term.owner
     if not isinstance(operation, Operation):
         return False
-    return _operation_nonzero(ctx, operation, depth + 1)
+    return _operation_nonzero(ctx, operation, depth + 1, phis)
 
 
-def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -> bool:
+def _operation_nonzero(
+    ctx: SimplifyContext, operation: Operation, depth: int, phis: set[Value] | None
+) -> bool:
     name = operation.name
     operands = [o.value for o in operation.operands]
     flags = property_flags(operation)
@@ -217,10 +231,10 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
         return (
             inbounds
             and not null_is_valid(ctx, term_type(result))
-            and nonzero(ctx, operands[0], depth)
+            and nonzero(ctx, operands[0], depth, phis)
         )
     if name is I_BitCast:
-        return nonzero(ctx, operands[0], depth)
+        return nonzero(ctx, operands[0], depth, phis)
     if name in (I_PtrToInt, I_IntToPtr):
         source_type = term_type(operands[0])
         result_type = term_type(operation.results[0])
@@ -229,34 +243,42 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
             and result_type is not None
             and _width(ctx, source_type) <= _width(ctx, result_type)
         ):
-            return nonzero(ctx, operands[0], depth)
+            return nonzero(ctx, operands[0], depth, phis)
         return False
     if name is I_Or:
-        return nonzero(ctx, operands[0], depth) or nonzero(ctx, operands[1], depth)
+        return nonzero(ctx, operands[0], depth, phis) or nonzero(
+            ctx, operands[1], depth, phis
+        )
     if name in (I_SExt, I_ZExt):
-        return nonzero(ctx, operands[0], depth)
+        return nonzero(ctx, operands[0], depth, phis)
     if name is I_Trunc:
-        return bool(flags & (FLAG_NUW | FLAG_NSW)) and nonzero(ctx, operands[0], depth)
+        return bool(flags & (FLAG_NUW | FLAG_NSW)) and nonzero(
+            ctx, operands[0], depth, phis
+        )
     if name is I_Shl:
-        return bool(flags & (FLAG_NUW | FLAG_NSW)) and nonzero(ctx, operands[0], depth)
+        return bool(flags & (FLAG_NUW | FLAG_NSW)) and nonzero(
+            ctx, operands[0], depth, phis
+        )
     if name in (I_LShr, I_AShr):
         if flags & FLAG_EXACT:
-            return nonzero(ctx, operands[0], depth)
+            return nonzero(ctx, operands[0], depth, phis)
         known = known_bits(operands[0], depth)
         return bool(
             name is I_AShr and known is not None and known.one >> (known.bits - 1)
         )
     if name in (I_UDiv, I_SDiv):
-        return bool(flags & FLAG_EXACT) and nonzero(ctx, operands[0], depth)
+        return bool(flags & FLAG_EXACT) and nonzero(ctx, operands[0], depth, phis)
     if name is I_Add:
-        return _nonzero_add(ctx, operands[0], operands[1], flags, depth)
+        return _nonzero_add(ctx, operands[0], operands[1], flags, depth, phis)
     if name is I_Sub:
         return is_known_non_equal(ctx, operands[0], operands[1], depth)
     if name is I_Xor:
         return is_known_non_equal(ctx, operands[0], operands[1], depth)
     if name is I_Mul:
         if flags & (FLAG_NSW | FLAG_NUW):
-            return nonzero(ctx, operands[0], depth) and nonzero(ctx, operands[1], depth)
+            return nonzero(ctx, operands[0], depth, phis) and nonzero(
+                ctx, operands[1], depth, phis
+            )
         left, right = known_bits(operands[0], depth), known_bits(operands[1], depth)
         return (
             left is not None
@@ -264,7 +286,9 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
             and bool(left.one & 1 and right.one & 1)
         )
     if name is I_Select:
-        return nonzero(ctx, operands[1], depth) and nonzero(ctx, operands[2], depth)
+        return nonzero(ctx, operands[1], depth, phis) and nonzero(
+            ctx, operands[2], depth, phis
+        )
     if name is I_Load:
         # `!nonnull`, which llvm2mir keeps as an attribute.
         return bool(operation.props(ops.LoadProperties).nonnull)
@@ -274,14 +298,14 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
             return _call_nonnull(operation)
         base, arguments, _ = found
         if base in ("llvm.abs", "llvm.bswap", "llvm.bitreverse", "llvm.ctpop"):
-            return nonzero(ctx, arguments[0], depth)
+            return nonzero(ctx, arguments[0], depth, phis)
         if base in ("llvm.umax", "llvm.uadd.sat"):
-            return nonzero(ctx, arguments[0], depth) or nonzero(
-                ctx, arguments[1], depth
+            return nonzero(ctx, arguments[0], depth, phis) or nonzero(
+                ctx, arguments[1], depth, phis
             )
         if base in ("llvm.umin", "llvm.smin", "llvm.smax"):
-            return nonzero(ctx, arguments[0], depth) and nonzero(
-                ctx, arguments[1], depth
+            return nonzero(ctx, arguments[0], depth, phis) and nonzero(
+                ctx, arguments[1], depth, phis
             )
         return False
     return False
@@ -302,17 +326,26 @@ def _width(ctx: SimplifyContext, typ: Type) -> int:
 
 
 def _nonzero_add(
-    ctx: SimplifyContext, left: Term, right: Term, flags: int, depth: int
+    ctx: SimplifyContext,
+    left: Term,
+    right: Term,
+    flags: int,
+    depth: int,
+    phis: set[Value] | None,
 ) -> bool:
     """LLVM's isNonZeroAdd."""
     if flags & FLAG_NUW:
-        return is_known_nonzero(ctx, left, depth) or is_known_nonzero(ctx, right, depth)
+        return is_known_nonzero(ctx, left, depth, phis) or is_known_nonzero(
+            ctx, right, depth, phis
+        )
     left_known, right_known = known_bits(left, depth), known_bits(right, depth)
     if left_known is None or right_known is None:
         return False
     sign = 1 << (left_known.bits - 1)
     if left_known.zero & sign and right_known.zero & sign:
-        return is_known_nonzero(ctx, left, depth) or is_known_nonzero(ctx, right, depth)
+        return is_known_nonzero(ctx, left, depth, phis) or is_known_nonzero(
+            ctx, right, depth, phis
+        )
     return bool(left_known.one & sign and right_known.one & sign)
 
 
@@ -735,9 +768,17 @@ def _constant_power_of_two(term: Term, or_zero: bool) -> bool:
 
 
 def is_known_power_of_two(
-    ctx: SimplifyContext, term: Term, or_zero: bool, depth: int = 0
+    ctx: SimplifyContext,
+    term: Term,
+    or_zero: bool,
+    depth: int = 0,
+    phis: set[tuple[Value, bool]] | None = None,
 ) -> bool:
-    """LLVM's isKnownToBeAPowerOfTwo (or zero, if `or_zero`)."""
+    """LLVM's isKnownToBeAPowerOfTwo (or zero, if `or_zero`). `phis` are
+    the PHIs whose query is in progress on the way here, with its
+    `or_zero`; they count as powers of two (doc/generic_simplify.md, "PHIs
+    in progress"): one asked without zero also for a query that allows it,
+    not the other way round."""
     if _constant_power_of_two(term, or_zero):
         return True
     if isinstance(term, Constant):
@@ -758,15 +799,26 @@ def is_known_power_of_two(
         and splat(shift.operands[0].value) == 1 << (bits - 1)
     ):
         return True
+    if phis is not None and (
+        (term, False) in phis or (or_zero and (term, True) in phis)
+    ):
+        return True
     if depth >= MAX_DEPTH:
         return False
     depth += 1
     if phi_block(term) is not None:
-        values = [value for _source, value in incoming(term) if value is not term]
-        return bool(values) and all(
-            is_known_power_of_two(ctx, value, or_zero, MAX_DEPTH - 1)
-            for value in values
-        )
+        assert isinstance(term, Value)
+        seen: set[tuple[Value, bool]] = set() if phis is None else phis
+        key = (term, or_zero)
+        seen.add(key)
+        try:
+            values = [value for _source, value in incoming(term) if value is not term]
+            return bool(values) and all(
+                is_known_power_of_two(ctx, value, or_zero, depth, seen)
+                for value in values
+            )
+        finally:
+            seen.discard(key)
     operation = term.owner
     if not isinstance(operation, Operation):
         return False
@@ -775,36 +827,39 @@ def is_known_power_of_two(
     flags = property_flags(operation)
     power = is_known_power_of_two
     if name is I_ZExt:
-        return power(ctx, operands[0], or_zero, depth)
+        return power(ctx, operands[0], or_zero, depth, phis)
     if name is I_Trunc:
-        return or_zero and power(ctx, operands[0], or_zero, depth)
+        return or_zero and power(ctx, operands[0], or_zero, depth, phis)
     if name is I_Shl:
         if or_zero or flags & (FLAG_NUW | FLAG_NSW):
-            return power(ctx, operands[0], or_zero, depth)
+            return power(ctx, operands[0], or_zero, depth, phis)
         return False
     if name is I_LShr:
         if or_zero or flags & FLAG_EXACT:
-            return power(ctx, operands[0], or_zero, depth)
+            return power(ctx, operands[0], or_zero, depth, phis)
         return False
     if name is I_UDiv:
-        return bool(flags & FLAG_EXACT) and power(ctx, operands[0], or_zero, depth)
+        return bool(flags & FLAG_EXACT) and power(
+            ctx, operands[0], or_zero, depth, phis
+        )
     if name is I_Mul:
         return (
-            power(ctx, operands[1], or_zero, depth)
-            and power(ctx, operands[0], or_zero, depth)
+            power(ctx, operands[1], or_zero, depth, phis)
+            and power(ctx, operands[0], or_zero, depth, phis)
             and (or_zero or is_known_nonzero(ctx, term, depth))
         )
     if name is I_And:
         if or_zero and (
-            power(ctx, operands[1], True, depth) or power(ctx, operands[0], True, depth)
+            power(ctx, operands[1], True, depth, phis)
+            or power(ctx, operands[0], True, depth, phis)
         ):
             return True
         if is_known_negation(operands[0], operands[1]):
             return or_zero or is_known_nonzero(ctx, operands[0], depth)
         return False
     if name is I_Select:
-        return power(ctx, operands[1], or_zero, depth) and power(
-            ctx, operands[2], or_zero, depth
+        return power(ctx, operands[1], or_zero, depth, phis) and power(
+            ctx, operands[2], or_zero, depth, phis
         )
     if name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
         found = intrinsic(term)
@@ -812,10 +867,10 @@ def is_known_power_of_two(
             return False
         base, arguments, _ = found
         if base in ("llvm.umax", "llvm.umin", "llvm.smax", "llvm.smin"):
-            return power(ctx, arguments[0], or_zero, depth) and power(
-                ctx, arguments[1], or_zero, depth
+            return power(ctx, arguments[0], or_zero, depth, phis) and power(
+                ctx, arguments[1], or_zero, depth, phis
             )
         if base in ("llvm.bitreverse", "llvm.bswap"):
-            return power(ctx, arguments[0], or_zero, depth)
+            return power(ctx, arguments[0], or_zero, depth, phis)
         return False
     return False

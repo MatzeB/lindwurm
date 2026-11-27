@@ -196,6 +196,27 @@ for rewrites that may change what a value computes as long as its users
 cannot tell. InstSimplify never does that, so no rule here asks for it;
 the simplifier only shares its `signed_low_bits()`.
 
+### PHIs in progress
+
+`is_known_nonzero()` and `is_known_power_of_two()` ask about every value an
+operand may hold, and a PHI has the property if each of its incoming values
+has it. Through PHIs that feed each other around a loop, that recursion
+would never end; LLVM stops at its depth limit. Here each query carries the
+PHIs whose question is in progress on the way to the current value, and
+such a PHI counts as having the property. That is sound for these
+properties: every value a PHI of the cycle holds came in from outside the
+cycle, which the query checks without the assumption, or from an earlier
+value of the cycle, which has the property by induction over the execution;
+an operation in between keeps it only where its own rule says so for every
+value of its operands. A PHI leaves the set when its question is answered,
+so a later visit, as from the other operand of an `or` after one was found
+possibly zero, asks again rather than assume. For powers of two the set
+records `or_zero`: a PHI in question as a power of two counts for a query
+that allows zero, not the other way round. This folds more than LLVM
+(`test/simplify/simplify.nonzero_phis.ll`). Known bits and sign bits keep
+their conservative end (above): assuming a value there would need a
+fixpoint.
+
 ### Types
 
 A rule sees the logical LLVM type of the result (`logical_type()`: the
