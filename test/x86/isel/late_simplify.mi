@@ -1,0 +1,102 @@
+// RUN: --run-pass=isel.generic_simplify.simplify_legalized_mir
+// The late simplification before selection (late_simplify.ll; see
+// doc/generic_simplify.md, "In the pipeline").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@scale = private constant double 2.500000e+00
+@table = global [4 x i32] zeroinitializer
+declare i8 @masked(i8)
+declare double @scaled(double)
+declare i64 @extended(ptr, ptr)
+declare ptr @offset()
+}
+g = import generic
+x = import x86
+func @masked {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32<i8> = g.iconst [0]
+    %r:i32<i8> = g.and [bits=32] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32<i8>[x.rax]):
+}
+// ```output
+// func @masked {
+//   ^entry(%0:state, %x:i32<i8>[x.rdi]):
+//     %1:i32<i8> = g.iconst [0]
+//     g.return
+//     > ^exit %0, %1
+//   ^exit(%2:state, %3:i32<i8>[x.rax]):
+// }
+// ```
+func @scaled {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:state = g.arbitrary_state
+    %scale:i64<ptr> = g.global [@scale]
+    %s:llvm<double>, %2:state = g.load %scale, %1
+    %r:llvm<double> = g.fmul %x, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @scaled {
+//   constant_pool {
+//     @const.scaled.f64.4004000000000000 = private unnamed_addr constant double 2.500000e+00, align 8
+//   }
+//   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+//     %1:state = g.arbitrary_state
+//     %2:i64<ptr> = g.global [@const.scaled.f64.4004000000000000]
+//     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
+//     %r:llvm<double> = g.fmul %x, %3
+//     %5:state = g.arbitrary_state
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%6:state, %7:llvm<double>[x.xmm0]):
+// }
+// ```
+func @extended {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %v:i32, %1:state = g.load %p, %0
+    %w:i64 = g.sext %v
+    %2:i32 = g.trunc %w
+    %3:state = g.store %2, %q, %1
+    g.return
+    > ^exit %3, %w
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @extended {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+//     %v:i32, %1:state = g.load %p, %0
+//     %w:i64 = g.sext %v
+//     %2:i32 = g.trunc %w
+//     %3:state = g.store %2, %q, %1
+//     g.return
+//     > ^exit %3, %w
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @offset {
+  ^entry(%0:state):
+    %table:i64<ptr> = g.global [@table]
+    %1:i64 = g.iconst [4]
+    %r:i64<ptr> = g.ptr_add %table, %1
+    %2:i64 = g.iconst [4]
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64<ptr>[x.rax]):
+}
+// ```output
+// func @offset {
+//   ^entry(%0:state):
+//     %table:i64<ptr> = g.global [@table]
+//     %1:i64 = g.iconst [4]
+//     %r:i64<ptr> = g.ptr_add %table, %1
+//     %2:i64 = g.iconst [4]
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:i64<ptr>[x.rax]):
+// }
+// ```

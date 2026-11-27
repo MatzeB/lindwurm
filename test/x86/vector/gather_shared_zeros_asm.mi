@@ -69,39 +69,19 @@ func @shared_zeros {
 // ```output
 // shared_zeros:
 // 	.cfi_startproc
-// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm0, %ymm0, %ymm0
 // 	vxorps	%ymm1, %ymm1, %ymm1
-// 	vxorps	%ymm2, %ymm2, %ymm2
-// 	vxorps	%ymm3, %ymm3, %ymm3
-// 	vxorps	%ymm4, %ymm4, %ymm4
 // 	.p2align	4
 // .LBB0_1:
-// 	vpcmpeqq	%ymm1, %ymm2, %ymm5
-// 	vpcmpeqq	%ymm1, %ymm3, %ymm6
-// 	vpackssdw	%ymm6, %ymm5, %ymm5
-// 	vpermq	$216, %ymm5, %ymm5
-// 	vpcmpeqq	%ymm1, %ymm4, %ymm6
-// 	vpcmpeqq	%ymm1, %ymm0, %ymm7
-// 	vpackssdw	%ymm7, %ymm6, %ymm6
-// 	vpermq	$216, %ymm6, %ymm6
-// 	vxorps	%ymm1, %ymm5, %ymm7
-// 	vpmaskmovd	0, %ymm7, %ymm8
-// 	vpminsd	%ymm1, %ymm8, %ymm8
-// 	vorps	%ymm1, %ymm8, %ymm8
-// 	vxorps	%ymm1, %ymm6, %ymm9
-// 	vpmaskmovd	32, %ymm9, %ymm10
-// 	vpmaskmovd	%ymm8, %ymm7, 0
-// 	vpminsd	%ymm1, %ymm10, %ymm10
-// 	vorps	%ymm1, %ymm10, %ymm10
-// 	vpmaskmovd	%ymm10, %ymm9, 32
-// 	vxorps	%ymm7, %ymm7, %ymm7
-// 	vpgatherdd	%ymm5, (,%ymm1), %ymm7
-// 	vxorps	%ymm5, %ymm5, %ymm5
-// 	vpgatherdd	%ymm6, (,%ymm1), %ymm5
-// 	vorps	%ymm1, %ymm2, %ymm2
-// 	vorps	%ymm1, %ymm3, %ymm3
-// 	vorps	%ymm1, %ymm4, %ymm4
-// 	vorps	%ymm1, %ymm0, %ymm0
+// 	vpmaskmovd	0, %ymm0, %ymm2
+// 	vpminsd	%ymm1, %ymm2, %ymm2
+// 	vpmaskmovd	32, %ymm0, %ymm3
+// 	vpmaskmovd	%ymm2, %ymm0, 0
+// 	vpminsd	%ymm1, %ymm3, %ymm3
+// 	vpmaskmovd	%ymm3, %ymm0, 32
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	vpcmpeqd	%ymm3, %ymm3, %ymm3
+// 	vpgatherdd	%ymm3, (,%ymm1), %ymm2
 // 	jmp	.LBB0_1
 // 	.cfi_endproc
 // ```

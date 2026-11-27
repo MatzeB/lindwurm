@@ -1337,9 +1337,7 @@ func @divisible_one {
 // ```output
 // divisible_one:
 // 	.cfi_startproc
-// 	subl	%edi, %edi
-// 	testl	%edi, %edi
-// 	sete	%al
+// 	movl	$1, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1356,11 +1354,6 @@ func @divisible_zero {
 // ```output
 // divisible_zero:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
-// 	movl	%edi, %eax
-// 	divl	%edx
-// 	testl	%edx, %edx
-// 	sete	%al
 // 	retq
 // 	.cfi_endproc
 // ```

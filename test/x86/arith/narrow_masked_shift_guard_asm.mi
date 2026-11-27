@@ -32,9 +32,7 @@ func @zero_mask_boundary {
 // ```output
 // zero_mask_boundary:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -51,10 +49,7 @@ func @zero_mask_reversed {
 // ```output
 // zero_mask_reversed:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	xorl	%ecx, %ecx
-// 	andl	%ecx, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -71,9 +66,7 @@ func @zero_mask_below {
 // ```output
 // zero_mask_below:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	shrl	$31, %eax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -90,9 +83,7 @@ func @zero_mask_above {
 // ```output
 // zero_mask_above:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$33, %rax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -109,9 +100,7 @@ func @zero_mask_last {
 // ```output
 // zero_mask_last:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$63, %rax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -127,9 +116,7 @@ func @zero_mask_no_shift {
 // ```output
 // zero_mask_no_shift:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	shrl	$0, %eax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -256,9 +243,7 @@ func @invalid_wide_count {
 // ```output
 // invalid_wide_count:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$0, %rax
-// 	andl	$1, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -275,9 +260,7 @@ func @invalid_zero_count {
 // ```output
 // invalid_zero_count:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$0, %rax
-// 	andl	$0, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -294,9 +277,7 @@ func @invalid_above_count {
 // ```output
 // invalid_above_count:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$1, %rax
-// 	andl	$3, %eax
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

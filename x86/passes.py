@@ -19,6 +19,7 @@ from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
 from isel.debug_records import detach_debug_records
+from isel.generic_simplify import simplify_legalized_mir
 from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
@@ -470,6 +471,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 sink_guarded_loads,
                 arguments=lambda state: (state.policy.disambiguation,),
             ),
+        ),
+        _mir_stage(
+            simplify_legalized_mir,
+            arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
         ),
         Stage(x86_select_instructions, StageContext.mir, execute=_select),
         _mir_stage(x86_combine),

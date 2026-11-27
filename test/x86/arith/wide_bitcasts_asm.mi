@@ -299,13 +299,11 @@ func @clear_mask_bit {
 // clear_mask_bit:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
+// 	shrl	$1, %eax
 // 	andl	$1, %eax
-// 	xorl	%edx, %edx
-// 	orl	%edx, %eax
+// 	addl	%eax, %eax
 // 	movq	%rdi, %rcx
-// 	shrl	$1, %ecx
 // 	andl	$1, %ecx
-// 	addl	%ecx, %ecx
 // 	orl	%ecx, %eax
 // 	movq	%rdi, %rcx
 // 	shrl	$2, %ecx
@@ -611,12 +609,11 @@ func @clear_mask_bit {
 // 	shlq	$62, %rdi
 // 	orq	%rdi, %rax
 // 	movq	%rsi, %rcx
-// 	andl	$1, %ecx
-// 	orl	%ecx, %edx
-// 	movq	%rsi, %rcx
 // 	shrl	$1, %ecx
 // 	andl	$1, %ecx
-// 	addl	%ecx, %ecx
+// 	leal	(%rcx,%rcx), %edx
+// 	movq	%rsi, %rcx
+// 	andl	$1, %ecx
 // 	orl	%ecx, %edx
 // 	movq	%rsi, %rcx
 // 	shrl	$2, %ecx
@@ -938,13 +935,13 @@ func @constant_vector {
 // ```output
 // constant_vector:
 // 	.cfi_startproc
-// 	movabsq	$18364758544493064720, %rax
-// 	movq	%rax, %xmm0
-// 	movabsq	$81985529216486895, %rax
-// 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	.Lconst.constant_vector.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.constant_vector.v128.0123456789abcdeffedcba9876543210:
+// 	.quad	18364758544493064720
+// 	.quad	81985529216486895
 // ```
 func @constant_integer {
   ^entry(%0:state):
@@ -956,16 +953,10 @@ func @constant_integer {
 // ```output
 // constant_integer:
 // 	.cfi_startproc
-// 	movups	.Lconst.constant_integer.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
-// 	movq	%xmm0, %rax
-// 	psrldq	$8, %xmm0
-// 	movq	%xmm0, %rdx
+// 	movabsq	$18364758544493064720, %rax
+// 	movabsq	$81985529216486895, %rdx
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.constant_integer.v128.0123456789abcdeffedcba9876543210:
-// 	.quad	18364758544493064720
-// 	.quad	81985529216486895
 // ```
 func @nested_constant {
   ^entry(%0:state):
@@ -978,13 +969,6 @@ func @nested_constant {
 // nested_constant:
 // 	.cfi_startproc
 // 	movups	.Lconst.nested_constant.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
-// 	movq	%xmm0, %rax
-// 	movq	%rax, %xmm1
-// 	psrldq	$8, %xmm0
-// 	movq	%xmm0, %rax
-// 	movq	%rax, %xmm0
-// 	shufpd	$0, %xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

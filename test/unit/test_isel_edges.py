@@ -184,8 +184,10 @@ def test_conditional_branch_keeps_distinct_edges_to_same_destination() -> None:
     first, second = source.outs
     assert first is not second and first.dest is second.dest is join
     assert join.ins == [first, second]
-    assert first.operands[1].value is second.operands[1].value is source.arguments[1]
-    assert first.operands[1] is not second.operands[1]
+    # The PHI of one value simplifies away; each edge keeps its own state.
+    assert len(first.operands) == len(second.operands) == 1
+    assert first.operands[0].value is second.operands[0].value
+    assert first.operands[0] is not second.operands[0]
 
 
 def test_edges_carry_state_after_store_and_load() -> None:

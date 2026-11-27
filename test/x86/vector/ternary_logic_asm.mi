@@ -867,9 +867,7 @@ func @repeated_leaf {
 // repeated_leaf:
 // 	.cfi_startproc
 // 	vmovups	(%rdx), %xmm0
-// 	vandps	(%rdi), %xmm0, %xmm1
-// 	vorps	%xmm0, %xmm1, %xmm1
-// 	vmovups	%xmm1, (%rcx)
+// 	vmovups	%xmm0, (%rcx)
 // 	retq
 // 	.cfi_endproc
 // ```

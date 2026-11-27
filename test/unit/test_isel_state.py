@@ -387,8 +387,11 @@ def test_void_invoke_preserves_normal_phi_input(
     assert len(call.results) == 1 and call.results[0].type is type_state
     normal, unwind = call.block.outs
     assert normal.operands[0].value is unwind.operands[0].value is call.results[0]
-    assert len(normal.operands) == 2
-    assert normal.operands[1].value is function.entry().arguments[2]
+    # Without the second predecessor the PHI has one input and simplifies
+    # away, leaving the state alone on the edge.
+    assert len(normal.operands) == (2 if shared else 1)
+    if shared:
+        assert normal.operands[1].value is function.entry().arguments[2]
     x86_split_critical_edges(function)
     assert not call.block.outs[0].operands
     blocks = tuple(function.blocks)

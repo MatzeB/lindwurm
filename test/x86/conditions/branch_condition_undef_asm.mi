@@ -43,14 +43,13 @@ func @branch_and_undef {
 // ```output
 // branch_and_undef:
 // 	.cfi_startproc
-// 	movl	$1, %eax
 // 	testb	$1, %dil
 // 	movl	(%rsi), %esi
-// 	testb	$1, %al
+// 	movl	$1, %eax
+// 	testb	%al, %al
 // 	je	.LBB0_4
 // 	cmpl	$7, %esi
 // 	jne	.LBB0_4
-// 	movl	$1, %eax
 // 	retq
 // .LBB0_4:
 // 	xorl	%eax, %eax
@@ -80,13 +79,10 @@ func @select_and_undef {
 // ```output
 // select_and_undef:
 // 	.cfi_startproc
-// 	movl	$1, %eax
 // 	testb	$1, %dil
 // 	cmpl	$7, (%rsi)
-// 	cmovnel	%ecx, %edx
-// 	testb	$1, %al
 // 	movl	%ecx, %eax
-// 	cmovnel	%edx, %eax
+// 	cmovel	%edx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

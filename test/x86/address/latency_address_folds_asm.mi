@@ -79,9 +79,10 @@ func @decode {
 // 	jmp	.LBB0_3
 // 	.p2align	4
 // .LBB0_1:
-// 	movzwl	2(%r10), %r10d
-// 	movq	%r8, (%r9,%r10,8)
+// 	movzwl	2(%rdi,%rcx,4), %ecx
+// 	movq	%r8, (%r9,%rcx,8)
 // .LBB0_2:
+// 	movl	%r10d, %ecx
 // 	shrq	%cl, %rax
 // 	movzbl	(%rsi,%r8), %ecx
 // 	shlq	$56, %rcx
@@ -93,11 +94,10 @@ func @decode {
 // 	movq	%rax, %rcx
 // 	andl	$511, %ecx
 // 	cmpb	$0, (%rdi,%rcx,4)
-// 	leaq	(%rdi,%rcx,4), %r10
-// 	movzbl	1(%rdi,%rcx,4), %ecx
+// 	movzbl	1(%rdi,%rcx,4), %r10d
 // 	jne	.LBB0_1
-// 	movzwl	2(%r10), %r10d
-// 	movw	%r10w, (%r9,%r8,2)
+// 	movzwl	2(%rdi,%rcx,4), %ecx
+// 	movw	%cx, (%r9,%r8,2)
 // 	jmp	.LBB0_2
 // .LBB0_5:
 // 	retq

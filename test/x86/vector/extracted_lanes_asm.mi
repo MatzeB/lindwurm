@@ -51,25 +51,24 @@ func @guard_pair {
 }
 // ```output
 // guard_pair:
-// 	movq	(%rdi), %rdi
-// 	cmpl	%edx, %edi
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovq	%xmm0, %rax
+// 	cmpl	%edx, %eax
+// 	seta	%dl
+// 	shrq	$32, %rax
+// 	cmpl	%ecx, %eax
 // 	seta	%al
-// 	movq	%rdi, %rdx
-// 	shrq	$32, %rdx
-// 	cmpl	%ecx, %edx
-// 	seta	%cl
-// 	andb	%cl, %al
+// 	andb	%al, %dl
 // 	jne	.LBB0_2
 // 	movq	$-1, %rax
 // 	retq
 // .LBB0_2:
-// 	vmovsd	(%rsi), %xmm0
-// 	vmovq	%rdi, %xmm1
-// 	vpsubd	%xmm0, %xmm1, %xmm1
-// 	vpabsd	%xmm1, %xmm1
-// 	vpsrldq	$4, %xmm1, %xmm0
-// 	vpaddd	%xmm0, %xmm1, %xmm1
-// 	vmovd	%xmm1, %eax
+// 	vmovsd	(%rsi), %xmm1
+// 	vpsubd	%xmm1, %xmm0, %xmm0
+// 	vpabsd	%xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
 // 	retq
 // ```
 func @words {

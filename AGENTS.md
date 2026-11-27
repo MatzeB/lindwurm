@@ -37,8 +37,8 @@ emission behind a small target protocol and reads it back for tests;
 The pipeline is one list, `_PIPELINE` in `x86/passes.py`, which
 `cg_test.py --list-passes` prints: strength reduction on LLVM IR →
 `llvm2mir` → call rewrites, vector legalization, switch and generic
-lowering, ABI and scalar legalization on generic MIR →
-`x86_select_instructions` → combine, critical edge splitting, placement
+lowering, ABI and scalar legalization, late simplification on generic
+MIR → `x86_select_instructions` → combine, critical edge splitting, placement
 with CSE, cmov conversion → scheduling, reassociation → register
 allocation → frame layout, prologue/epilogue → late combine, tail
 duplication, block layout, false dependencies → emission.

@@ -198,9 +198,12 @@ entry:
 }
 
 ; All ones the same way: vpcmpeqd (AVX2_SETALLONES) becomes vpternlogd.
+; All ones is a NaN, which an FMA would fold to; the freeze keeps the
+; constant from simplification, and selection forwards it.
 define void @tie_ones(ptr %out, ptr %in) #0 {
 entry:
-  %x = bitcast <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1> to <4 x double>
+  %ones = bitcast <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1> to <4 x double>
+  %x = freeze <4 x double> %ones
   call void @clobber()
   %p0 = getelementptr <4 x double>, ptr %in, i64 3
   %c0 = load volatile <4 x double>, ptr %p0

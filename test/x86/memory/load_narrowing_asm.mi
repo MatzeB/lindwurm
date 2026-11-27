@@ -106,9 +106,7 @@ func @code_out_of_range {
 // ```output
 // code_out_of_range:
 // 	.cfi_startproc
-// 	movzwl	(%rdi), %edi
-// 	cmpl	$65536, %edi
-// 	sete	%al
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

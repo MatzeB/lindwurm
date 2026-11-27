@@ -49,7 +49,6 @@ func @bit_eq_imm_32 {
 // 	btl	$18, %edi
 // 	sbbl	$0, %edx
 // 	cmovel	%edi, %eax
-// 	leal	(%rax), %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -77,13 +76,12 @@ func @bit_load_eq_32 {
 // ```output
 // bit_load_eq_32:
 // 	.cfi_startproc
-// 	movl	(%rdi), %edi
-// 	movl	%edi, %eax
-// 	xorl	$994, %eax
-// 	btl	%esi, %edi
+// 	movl	(%rdi), %eax
+// 	movl	%eax, %ecx
+// 	xorl	$994, %ecx
+// 	btl	%esi, %eax
 // 	sbbl	$0, %edx
-// 	cmovel	%edi, %eax
-// 	leal	(%rax), %eax
+// 	cmovnel	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -118,8 +116,8 @@ func @bit_unbounded_32 {
 // 	movl	%edi, %ecx
 // 	xorl	$994, %ecx
 // 	cmpl	%edx, %eax
-// 	cmovel	%edi, %ecx
-// 	leal	(%rcx), %eax
+// 	movl	%ecx, %eax
+// 	cmovel	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -154,8 +152,8 @@ func @bit_two_bits_32 {
 // 	movl	%edi, %ecx
 // 	xorl	$994, %ecx
 // 	cmpl	%edx, %eax
-// 	cmovel	%edi, %ecx
-// 	leal	(%rcx), %eax
+// 	movl	%ecx, %eax
+// 	cmovel	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -224,22 +222,21 @@ func @bit_shared_condition_32 {
 // ```output
 // bit_shared_condition_32:
 // 	.cfi_startproc
-// 	pushq	%rbx
+// 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %rbx, -16
+// 	movl	%edi, %eax
+// 	xorl	$994, %eax
 // 	btl	%esi, %edi
 // 	sbbl	$0, %edx
+// 	movl	%eax, %ecx
+// 	cmovel	%edi, %ecx
 // 	sete	%al
-// 	movl	%edi, %ecx
-// 	xorl	$994, %ecx
-// 	testl	%edx, %edx
-// 	movl	%ecx, %ebx
-// 	cmovel	%edi, %ebx
 // 	movzbl	%al, %eax
 // 	movq	%rax, branch_observer(%rip)
+// 	movl	%ecx, (%rsp)
 // 	callq	flag_clobber@PLT
-// 	leal	(%rbx), %eax
-// 	popq	%rbx
+// 	movl	(%rsp), %eax
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -377,19 +374,19 @@ func @bit_live_equal_64 {
 // ```output
 // bit_live_equal_64:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
 // 	movq	%rdi, %rax
-// 	shrq	%cl, %rax
-// 	andl	$1, %eax
-// 	movq	%rdi, %rcx
+// 	movq	%rsi, %rcx
+// 	movq	%rax, %rsi
+// 	shrq	%cl, %rsi
+// 	andl	$1, %esi
+// 	movq	%rax, %rcx
 // 	xorq	$994, %rcx
-// 	cmpq	%rdx, %rax
-// 	cmoveq	%rdi, %rcx
-// 	xorl	%eax, %eax
-// 	addq	%rdx, %rdi
+// 	cmpq	%rdx, %rsi
+// 	cmoveq	%rax, %rcx
+// 	addq	%rdx, %rax
+// 	movl	$0, %eax
 // 	setb	%al
-// 	xorq	%rax, %rcx
-// 	movq	%rcx, %rax
+// 	xorq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -426,7 +423,6 @@ func @bit_eq_masked_16 {
 // 	xorl	$994, %ecx
 // 	cmpw	%dx, %ax
 // 	cmovel	%edi, %ecx
-// 	leal	(%rcx), %ecx
 // 	movzwl	%cx, %eax
 // 	retq
 // 	.cfi_endproc
@@ -461,7 +457,6 @@ func @bit_partial_mask_32 {
 // 	btl	%esi, %edi
 // 	sbbl	$0, %edx
 // 	cmovel	%edi, %eax
-// 	leal	(%rax), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

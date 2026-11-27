@@ -31,10 +31,11 @@ result is
 (`sub.dominating-equality`) need it and do not apply without it.
 
 Places that construct generic operations can therefore ask first and skip
-building an operation that would only be replaced again. No such place calls
-it yet. `simplify_generic_mir()` applies the rules to every operation with
+building an operation that would only be replaced again. `simplify_generic_mir()` applies the rules to every operation with
 one data result in place until nothing changes; it leaves what became dead
-for dead code removal. One with two, such as a link of a carry chain
+for dead code removal. Its `constants` argument says which constant
+results a caller can materialize; an operation that simplifies to another
+constant stays. One with two, such as a link of a carry chain
 (`g.add_carry`), it leaves alone. An operation may also thread state -- a division
 that may trap does -- in which case its state result is replaced by its
 state input: a rule only replaces such an operation where its effect may go,
@@ -512,13 +513,47 @@ from LLVM on purpose is listed in `KNOWN_DIFFERENCES` of `simplify_test.py`
 with the reason and reported as KNOWN. Modules our parser rejects report
 ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 
+## In the pipeline
+
+Most simplification should happen where operations are built; a pass over
+the whole function is the safety net for what in-place rewrites
+(`set_operand()`, `replace_uses_with()`) leave behind, and for folds that
+need context built later: known bits through operations made by lowering,
+dominating conditions. `simplify_legalized_mir()` is that pass. It runs on
+legalized generic MIR right before instruction selection, after
+guarded-load sinking, and then removes what became dead
+(`mir/dead_code.py`).
+
+- The context carries the scalar legalization policy, so a new constant
+  takes the form legalization gives every other constant, and the LLVM
+  declaration of the function for argument attributes.
+  `entry_argument()` maps an entry block argument to its LLVM argument
+  only while the arguments still correspond, one per argument of the same
+  logical type, as ABI materialization may change them.
+- Only constants selection takes are materialized
+  (`_selectable_constant()`): lowering has expanded constant expressions,
+  aggregates and vectors of pointers by then, and the GEP rules may
+  return constant expressions.
+- A load from the function's constant pool is left alone: it is
+  legalization's form of a floating-point or vector constant, and
+  materializing the constant it folds to would build the load again.
+- Dead code removal takes the loads that order nothing by themselves and
+  that simplification left unread, as `remove_unread_loads` does earlier;
+  `lower_to_x86(remove_unread=False)`, for tests of what selection makes
+  of unread loads, keeps them in both places.
+- The pass simplifies all of the function, so what it changes says where
+  operations were built or rewritten without asking first.
+
 ## What is left
 
 - The folds the combinespec examples mark `instsimplify-missing`, which
   LLVM does not make either.
-- Calling `simplify()` where generic operations are built, starting with
-  `GenericRewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
-  in the pipeline `simplify_generic_mir()` runs.
+- Calling `simplify()` where generic operations are built: in the
+  transfer from LLVM IR, and in the helpers of `isel/rewrite_utils.py`
+  that build them, so the late pass rarely fires.
+- An `llvm.assume` in the block of the operation applies only where it
+  comes first in the operation list, which before scheduling has no
+  order: `icmp.assume.ll`'s examples do not fold.
 
 ### Common-base pointer joins
 

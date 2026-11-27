@@ -1292,9 +1292,7 @@ def _select_case(
             found_predicate, x, y = found
             exchanged = (fp_swapped if name is I_FCmp else swapped)(predicate)
             if (found_predicate is predicate and same(x, value) and same(y, other)) or (
-                found_predicate is exchanged
-                and same(x, other)
-                and same(y, value)
+                found_predicate is exchanged and same(x, other) and same(y, value)
             ):
                 return boolean(typ, outcome)
     return result

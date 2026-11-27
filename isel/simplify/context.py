@@ -582,14 +582,19 @@ def intrinsic(term: Term) -> tuple[str, list[Value], Function | None] | None:
 
 
 def entry_argument(ctx: SimplifyContext, term: Term) -> Argument | None:
-    """The LLVM argument a function argument of the MIR comes from."""
+    """The LLVM argument a function argument of the MIR comes from, while
+    the entry block's arguments still correspond to the LLVM function's:
+    one per argument, of its type."""
     if isinstance(term, Constant) or ctx.source is None or ctx.function is None:
         return None
-    if term.owner is not ctx.function.entry() or term.number == 0:
+    entry = ctx.function.entry()
+    if term.owner is not entry or term.number == 0:
         return None
     arguments = ctx.source.arguments
-    index = term.number - 1
-    return arguments[index] if index < len(arguments) else None
+    if len(entry.arguments) - 1 != len(arguments):
+        return None
+    argument = arguments[term.number - 1]
+    return argument if logical_type(term.type) == argument.type else None
 
 
 def binary_operands(term: Term, name: OperationName) -> tuple[Value, Value] | None:

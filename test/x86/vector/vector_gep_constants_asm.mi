@@ -29,12 +29,11 @@ func @indices {
 // indices:
 // 	.cfi_startproc
 // 	movq	table@GOTPCREL(%rip), %rax
-// 	movq	%rax, %rcx
-// 	movq	%rcx, %xmm0
 // 	leaq	8(%rax), %rcx
-// 	movq	%rcx, %xmm1
-// 	shufpd	$0, %xmm1, %xmm0
-// 	movups	%xmm0, (%rdi)
+// 	movq	%rcx, %xmm0
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
 // 	leaq	16(%rax), %rcx
 // 	movq	%rcx, %xmm0
 // 	addq	$24, %rax
@@ -111,12 +110,11 @@ func @phi {
 // 	movq	table@GOTPCREL(%rip), %rax
 // 	testb	$1, %dil
 // 	jne	.LBB3_2
-// 	movq	%rax, %rcx
-// 	movq	%rcx, %xmm0
 // 	leaq	8(%rax), %rcx
-// 	movq	%rcx, %xmm1
-// 	shufpd	$0, %xmm1, %xmm0
-// 	movups	%xmm0, (%rsi)
+// 	movq	%rcx, %xmm0
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movups	%xmm1, (%rsi)
 // 	leaq	16(%rax), %rcx
 // 	movq	%rcx, %xmm0
 // 	addq	$24, %rax
@@ -156,27 +154,26 @@ func @compare {
 // ```output
 // compare:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
-// 	xorl	%ecx, %ecx
-// 	movq	table@GOTPCREL(%rip), %rdx
-// 	movq	%rdx, %rsi
-// 	cmpq	%rsi, %rax
-// 	cmoveq	%rcx, %rax
-// 	movq	8(%rdi), %rsi
-// 	movq	16(%rdi), %r8
-// 	movq	24(%rdi), %r9
-// 	movq	%rax, (%rdi)
-// 	leaq	8(%rdx), %rax
-// 	cmpq	%rax, %rsi
-// 	cmoveq	%rcx, %rsi
-// 	movq	%rsi, 8(%rdi)
-// 	leaq	16(%rdx), %rax
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	movq	8(%rdi), %rcx
+// 	leaq	8(%rax), %rdx
+// 	cmpq	%rdx, %rcx
+// 	movl	$0, %edx
+// 	cmoveq	%rdx, %rcx
+// 	movq	16(%rdi), %rsi
+// 	leaq	16(%rax), %r8
+// 	cmpq	%r8, %rsi
+// 	cmoveq	%rdx, %rsi
+// 	movq	(%rdi), %r8
 // 	cmpq	%rax, %r8
-// 	cmoveq	%rcx, %r8
-// 	movq	%r8, 16(%rdi)
-// 	addq	$24, %rdx
-// 	cmpq	%rdx, %r9
-// 	cmoveq	%rcx, %r9
+// 	cmoveq	%rdx, %r8
+// 	addq	$24, %rax
+// 	movq	24(%rdi), %r9
+// 	cmpq	%rax, %r9
+// 	cmoveq	%rdx, %r9
+// 	movq	%r8, (%rdi)
+// 	movq	%rcx, 8(%rdi)
+// 	movq	%rsi, 16(%rdi)
 // 	movq	%r9, 24(%rdi)
 // 	retq
 // 	.cfi_endproc

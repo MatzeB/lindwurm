@@ -123,9 +123,7 @@ func @zext_9xi8 {
 // 	punpcklbw	%xmm1, %xmm0
 // 	movzbl	8(%rsi), %esi
 // 	movups	%xmm0, (%rdi)
-// 	movd	%esi, %xmm0
-// 	movd	%xmm0, %eax
-// 	movw	%ax, 16(%rdi)
+// 	movw	%si, 16(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

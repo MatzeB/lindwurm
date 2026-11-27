@@ -125,9 +125,7 @@ func @through_frame {
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
 // 	callq	*%rdi
-// 	movq	%rbp, %rcx
-// 	andl	$0, %ecx
-// 	addl	%ecx, %eax
+// 	leal	(%rax), %eax
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
 // 	retq

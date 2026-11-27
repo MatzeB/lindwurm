@@ -597,9 +597,7 @@ func @mask_all_eq_sse2 {
 // 	movups	(%rsi), %xmm1
 // 	pcmpeqd	%xmm1, %xmm0
 // 	movmskps	%xmm0, %eax
-// 	movq	$-1, %rcx
-// 	andl	$15, %ecx
-// 	cmpl	%ecx, %eax
+// 	cmpl	$15, %eax
 // 	sete	%al
 // 	movzbl	%al, %eax
 // 	retq

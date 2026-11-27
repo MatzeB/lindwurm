@@ -83,6 +83,21 @@ def _source(
     """
 
 
+def _reads_pointer(source: str, mnemonic: str) -> bool:
+    """Whether the emitted `mnemonic` reads its memory operand through the
+    pointer argument rather than from a constant. Simplification turns the
+    vector shapes' load of `@constant_pool` into a constant, whose pool load
+    selection makes and a later pass folds, so selection's MIR no longer
+    shows that choice."""
+    (line,) = [
+        line.strip()
+        for line in _compile(source).splitlines()
+        if line.strip().startswith(mnemonic + "\t")
+    ]
+    assert "(%rdi)" in line or "(%rip)" in line, line
+    return "(%rdi)" in line
+
+
 def _select(source: str) -> MIFunction:
     (function,) = list(
         parse_mir_fragment(
@@ -130,7 +145,12 @@ def test_noncommutative_operand_order(
     machine: str,
     constant_first: bool,
 ) -> None:
-    function = _select(_source(typ, constant, opcode, constant_first=constant_first))
+    source = _source(typ, constant, opcode, constant_first=constant_first)
+    if typ.startswith("<"):
+        mnemonic = f"{machine}{suffix}".lower()
+        assert _reads_pointer(source, mnemonic) is constant_first
+        return
+    function = _select(source)
     (binary,) = [
         op
         for op in function.entry().operations
@@ -152,15 +172,19 @@ def test_restricted_ordered_load_memory_operand(
 ) -> None:
     typ, constant, suffix = shape
     source = _source(typ, constant, "fadd", case=case)
+    # The add retains the read at its original state position, in front of
+    # a store that stands between the load and the add.
+    kept = case == "barrier" or (case == "volatile" and suffix == "SD")
+    if typ.startswith("<"):
+        assert _reads_pointer(source, f"add{suffix}".lower()) is kept
+        return
     function = _select(source)
     (binary,) = [
         op for op in function.entry().operations if op.name.name == f"ADD{suffix}rm"
     ]
     address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
-    if case == "barrier" or (case == "volatile" and suffix == "SD"):
-        # The add retains this read at its original state position, in
-        # front of a store that stands between the load and the add.
+    if kept:
         assert address.base >= 0
     else:
         assert address.base == -1
@@ -174,16 +198,8 @@ def test_restricted_ordered_load_memory_operand(
 def test_preference_preserves_packed_alignment_check(avx: bool, align: int) -> None:
     typ, constant, suffix = SHAPES[3]
     source = _source(typ, constant, "fadd", avx=avx, align=align)
-    function = _select(source)
-    (binary,) = [
-        op
-        for op in function.entry().operations
-        if op.name.name == f"{'V' if avx else ''}ADD{suffix}rm"
-    ]
-    address = cast(ImmediateSource2Properties, binary.properties).src2
-    assert isinstance(address, AddressProperties)
-    assert (address.base >= 0) is (avx or align == 16)
-    _compile(source)
+    mnemonic = f"{'v' if avx else ''}add{suffix.lower()}"
+    assert _reads_pointer(source, mnemonic) is (avx or align == 16)
 
 
 @pytest.mark.parametrize(

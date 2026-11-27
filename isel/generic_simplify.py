@@ -19,20 +19,27 @@ planned result's, such as one without its register constraint. Constants
 carry their type. See doc/generic_simplify.md.
 
 `simplify_generic_mir()` applies the rules to every pure operation of a
-function in place (`simplify_test.py`).
+function in place (`simplify_test.py`). `simplify_legalized_mir()` is the
+pipeline's late pass: it runs that on legalized generic MIR right before
+instruction selection, materializing constants through the legalization
+policy, and removes what became dead. For example, `%r = g.or %x, %x` is
+replaced by `%x` and goes.
 
 Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel.generic_ext_ops import I_PtrAdd
-from llvm_ir.constants import Constant
+from llvm_ir.constants import Constant, ConstantExpr, ConstantPtrAuth
 from llvm_ir.function import Function
+from llvm_ir.types import ArrayType, PointerType, StructType, VectorType
+from mir.dead_code import remove_dead_code
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
@@ -87,6 +94,7 @@ from .generic_ops import (
     constant_properties,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
+from .matchers import payload
 from .simplify import (
     add_sub,
     bitops,
@@ -111,6 +119,7 @@ from .simplify.context import (
     logical_type,
 )
 from .simplify.phi import simplify_phi
+from .unread_loads import unordered_load
 
 SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # casts.md
@@ -252,13 +261,21 @@ def materialize_constant(
 
 
 def _simplify_operation(
-    ctx: SimplifyContext, function: MIFunction, operation: Operation
+    ctx: SimplifyContext,
+    function: MIFunction,
+    operation: Operation,
+    constants: Callable[[Constant], bool] | None,
+    skip: Callable[[Operation], bool] | None,
 ) -> bool:
     """Simplify an operation with one data result. If it threads state, as
     a division that may trap or a load does, its state result becomes its
     state input: rules only replace operations whose effects may go."""
     data = [result for result in operation.results if result.type is not type_state]
-    if len(data) != 1 or operation.has_trait(TERMINATOR):
+    if (
+        len(data) != 1
+        or operation.has_trait(TERMINATOR)
+        or (skip is not None and skip(operation))
+    ):
         return False
     (result,) = data
     # A call kept for its effects once its result was replaced.
@@ -284,6 +301,8 @@ def _simplify_operation(
     if simplified is None:
         return False
     if isinstance(simplified, Constant):
+        if constants is not None and not constants(simplified):
+            return False
         simplified = materialize_constant(ctx, function, simplified, result_type)
     if calls.keeps_operation(operation):
         replace_uses_with(result, simplified)
@@ -305,7 +324,12 @@ def null_pointer_is_valid(function: Function) -> bool:
     )
 
 
-def _simplify_phis(ctx: SimplifyContext, function: MIFunction, block: Block) -> bool:
+def _simplify_phis(
+    ctx: SimplifyContext,
+    function: MIFunction,
+    block: Block,
+    constants: Callable[[Constant], bool] | None,
+) -> bool:
     """Replace the PHIs (data arguments fed by edges) of `block` that
     simplify, and remove them."""
     # The arguments of the exit block are the function's results, those of a
@@ -328,6 +352,8 @@ def _simplify_phis(ctx: SimplifyContext, function: MIFunction, block: Block) -> 
         if simplified is None:
             continue
         if isinstance(simplified, Constant):
+            if constants is not None and not constants(simplified):
+                continue
             simplified = materialize_constant(ctx, function, simplified, result_type)
         elif simplified.type != result_type:
             continue
@@ -337,21 +363,86 @@ def _simplify_phis(ctx: SimplifyContext, function: MIFunction, block: Block) -> 
     return changed
 
 
-def simplify_generic_mir(function: MIFunction, ctx: SimplifyContext) -> bool:
+def simplify_generic_mir(
+    function: MIFunction,
+    ctx: SimplifyContext,
+    constants: Callable[[Constant], bool] | None = None,
+    skip: Callable[[Operation], bool] | None = None,
+) -> bool:
     """Simplify every PHI and every operation with one data result of
     `function` until nothing changes; return whether anything did. What
     becomes unused stays in place. An assumption holds for what stands
     behind it in its block (`_valid_for_context()`), in the definition
-    order."""
+    order. `constants` says which constant results may be materialized;
+    an operation that simplifies to another stays. `skip` names operations
+    to leave alone."""
     sort_into_definition_order(function.blocks)
     changed = False
     again = True
     while again:
         again = False
         for block in function:
-            if _simplify_phis(ctx, function, block):
+            if _simplify_phis(ctx, function, block, constants):
                 changed = again = True
             for operation in list(block.operations):
-                if _simplify_operation(ctx, function, operation):
+                if _simplify_operation(ctx, function, operation, constants, skip):
                     changed = again = True
     return changed
+
+
+def simplify_legalized_mir(
+    function: MIFunction,
+    legalization: ScalarLegalizationPolicy,
+    *,
+    remove_unread: bool = True,
+) -> bool:
+    """The late simplification before instruction selection: what
+    in-place rewrites left simplifiable, and what needs operations built
+    later (known bits, dominating conditions). New constants take the form
+    `legalization` gives them. Operations that became unused go, and with
+    `remove_unread` the loads that order nothing by themselves and are no
+    longer read (`unordered_load()`), as `remove_unread_loads()` does."""
+    source = function.declaration
+    ctx = simplify_context(
+        function, source if isinstance(source, Function) else None, legalization
+    )
+    if not simplify_generic_mir(
+        function, ctx, _selectable_constant, partial(_selection_form, function)
+    ):
+        return False
+    remove_dead_code(function, unordered=unordered_load if remove_unread else None)
+    return True
+
+
+def _selectable_constant(constant: Constant) -> bool:
+    """A constant selection takes after lowering, which has expanded
+    constant expressions, aggregates and vectors of pointers by then:
+    none of those."""
+    typ = constant.type
+    return not (
+        isinstance(constant, (ConstantExpr, ConstantPtrAuth))
+        or isinstance(typ, (StructType, ArrayType))
+        or (isinstance(typ, VectorType) and isinstance(typ.element_type, PointerType))
+    )
+
+
+def _selection_form(function: MIFunction, operation: Operation) -> bool:
+    """An operation lowering built for selection, which simplifying would
+    undo: a load from the function's constant pool, legalization's form of
+    a floating-point or vector constant, which materializing the constant
+    would build again; and the truncation of an extended load by which its
+    other users read it, so that selection folds the load into the
+    extension (`_extend_load_for_its_users()` of isel/generic_rewrite.py,
+    LLVM's ExtendUsesToFormExtLoad, whose truncation reads the extending
+    load itself)."""
+    if operation.name is I_Load:
+        entry = payload(operation.operands[0].value)
+        return any(entry is pooled for pooled in function.constant_pool)
+    if operation.name is I_Trunc:
+        extension = operation.operands[0].value.owner
+        return (
+            isinstance(extension, Operation)
+            and extension.name in (I_SExt, I_ZExt)
+            and extension.operands[0].value.owner.name is I_Load
+        )
+    return False

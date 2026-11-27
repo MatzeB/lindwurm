@@ -285,8 +285,7 @@ func @mask_zero32 {
 // ```output
 // mask_zero32:
 // 	.cfi_startproc
-// 	blsmskl	%edi, %edi
-// 	sete	%al
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -572,8 +571,7 @@ func @mask_zero64 {
 // ```output
 // mask_zero64:
 // 	.cfi_startproc
-// 	blsmskq	%rdi, %rdi
-// 	sete	%al
+// 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

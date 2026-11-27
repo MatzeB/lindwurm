@@ -560,8 +560,7 @@ func @splat_after_insert_v4i64 {
 }
 // ```output
 // splat_after_insert_v4i64:
-// 	vmovups	(%rdi), %xmm0
-// 	vpbroadcastq	%xmm0, %ymm0
+// 	vpbroadcastq	(%rdi), %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq

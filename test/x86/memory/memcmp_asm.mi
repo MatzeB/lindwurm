@@ -339,10 +339,9 @@ func @memcmp_3 {
 // 	rolw	$8, %cx
 // 	cmpw	%cx, %ax
 // 	je	.LBB13_2
-// 	xorl	%edx, %edx
-// 	cmpw	%cx, %ax
-// 	setae	%dl
-// 	leal	-1(%rdx,%rdx), %eax
+// 	setae	%al
+// 	movzbl	%al, %eax
+// 	leal	-1(%rax,%rax), %eax
 // 	retq
 // .LBB13_2:
 // 	movzbl	2(%rdi), %eax

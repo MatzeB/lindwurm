@@ -68,7 +68,9 @@ def _compile(source: str, stop_after: str | None = None) -> str:
 @pytest.mark.parametrize("bits", [8, 16])
 @pytest.mark.parametrize("operation", _OPERATIONS)
 @pytest.mark.parametrize("predicate", _PREDICATES)
-@pytest.mark.parametrize("immediate", [None, -1])
+# -3 is a sign-extended 8-bit immediate that is no identity of any of the
+# operations (and with -1 would be the value, or with it a constant).
+@pytest.mark.parametrize("immediate", [None, -3])
 def test_native_memory_flags(
     bits: int, operation: str, predicate: str, immediate: int | None
 ) -> None:
@@ -76,11 +78,14 @@ def test_native_memory_flags(
         _source(bits, operation, predicate, immediate=immediate),
         "x86.isel.x86_select_instructions",
     )
+    # `ult 0` and `uge 0` are constants, which simplification folds.
     allowed = operation in ("and", "or", "xor") or predicate in (
         "eq",
         "ne",
         "slt",
         "sge",
+        "ult",
+        "uge",
     )
     memory = f"{operation.upper()}{bits}{'mr' if immediate is None else 'mi'}"
     assert (memory in mir) == allowed

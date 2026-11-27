@@ -194,8 +194,9 @@ scalar legalization and guarded-load sinking (`plan_x86_abi` to
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
 frame is lowered (`x86_duplicate_indirect_branches` to
 `x86_use_evex_forms`), whose check is the last before emission.
-Vector legalization, switch lowering and every pass from instruction
-selection to `hoist_edge_moves` stay verified on their own: they are large,
+Vector legalization, switch lowering, the late simplification and every
+pass from instruction selection to `hoist_edge_moves` stay verified on
+their own: they are large,
 and each is the boundary where a failure is easiest to place. Generic
 lowering and legalization are verified apart for the same reason, the
 change of types between them.
@@ -260,6 +261,7 @@ removed, and by the checks in the last column.
 | `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | raises without a plan; asserts a stale call plan |
 | `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | order |
 | `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | fixed-global reads needed only below a guard moved to its unique-entry successor, without increasing execution or extending dynamic address inputs | dominance and shared read-preservation query |
+| `simplify_legalized_mir` | legalized generic MIR, constant expressions, aggregates and pointer vectors lowered | no operation or PHI that InstSimplify's rules replace by an existing value or a selectable constant; what that left unused removed, unordered loads included | order; it materializes none of those (doc/generic_simplify.md, "In the pipeline") |
 
 Where a precondition fails without such a check, the failure is quiet: an
 unlowered i128 value would keep its LLVM type through scalar legalization,

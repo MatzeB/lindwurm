@@ -448,7 +448,8 @@ func @tie_ones {
     %clobber:llvm<ptr> = g.global [@clobber]
     %16:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
     %17:state = g.arbitrary_state
-    %x:llvm<<4 x double>> = g.bitcast %16
+    %ones:llvm<<4 x double>> = g.bitcast %16
+    %x:llvm<<4 x double>> = g.freeze %ones
     %18:state = g.call [function_type=llvm<"void ()">] %clobber, %0
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<<4 x double>>] %in, %15
     %c0:llvm<<4 x double>>, %19:state = g.load [volatile=true] %p0, %18

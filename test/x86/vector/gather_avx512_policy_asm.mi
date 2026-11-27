@@ -150,21 +150,20 @@ func @gather_rows {
 // 	shlq	$8, %rdi
 // 	movq	row_table@GOTPCREL(%rip), %rax
 // 	addq	%rdi, %rax
-// 	vmovups	.Lconst.gather_rows.v256.0000000000000003000000000000000200000000000000010000000000000000(%rip), %ymm0
-// 	vpsllq	$6, %ymm0, %ymm0
-// 	vxorps	%xmm1, %xmm1, %xmm1
-// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
-// 	vpgatherqd	%xmm2, (%rax,%ymm0), %xmm1
-// 	vmovups	%xmm1, (%rsi)
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vmovups	.Lconst.gather_rows.v256.00000000000000c0000000000000008000000000000000400000000000000000(%rip), %ymm2
+// 	vpgatherqd	%xmm1, (%rax,%ymm2), %xmm0
+// 	vmovups	%xmm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.gather_rows.v256.0000000000000003000000000000000200000000000000010000000000000000:
+// .Lconst.gather_rows.v256.00000000000000c0000000000000008000000000000000400000000000000000:
 // 	.zero	8
-// 	.quad	1
-// 	.quad	2
-// 	.quad	3
+// 	.quad	64
+// 	.quad	128
+// 	.quad	192
 // ```
 func @gather_short {
   attributes "target-cpu"="znver4"
@@ -267,26 +266,13 @@ func @gather_short_masked {
 // 	.cfi_startproc
 // 	movslq	(%rsi), %rax
 // 	leaq	(%rdi,%rax,4), %rax
-// 	movl	$1, %ecx
-// 	xorl	%r8d, %r8d
-// 	testb	%cl, %cl
-// 	cmoveq	%r8, %rax
-// 	vmovq	%rax, %xmm0
-// 	testb	%r8b, %r8b
-// 	movslq	4(%rsi), %rax
-// 	leaq	(%rdi,%rax,4), %rax
-// 	cmoveq	%r8, %rax
-// 	vpinsrq	$1, %rax, %xmm0, %xmm0
-// 	testb	%cl, %cl
-// 	movslq	8(%rsi), %rax
-// 	leaq	(%rdi,%rax,4), %rax
-// 	movslq	12(%rsi), %rsi
+// 	movslq	8(%rsi), %rsi
 // 	leaq	(%rdi,%rsi,4), %rdi
-// 	cmoveq	%r8, %rax
-// 	testb	%r8b, %r8b
-// 	cmovneq	%rdi, %r8
-// 	vmovq	%rax, %xmm1
-// 	vpinsrq	$1, %r8, %xmm1, %xmm1
+// 	vmovq	%rax, %xmm0
+// 	vmovq	%rdi, %xmm1
+// 	xorl	%eax, %eax
+// 	vpinsrq	$1, %rax, %xmm0, %xmm0
+// 	vpinsrq	$1, %rax, %xmm1, %xmm1
 // 	vinserti128	$1, %xmm1, %ymm0, %ymm0
 // 	vmovups	.Lconst.gather_short_masked.v128.0000004a000000490000004800000047(%rip), %xmm1
 // 	vmovups	.Lconst.gather_short_masked.v128.00000000ffffffff00000000ffffffff(%rip), %xmm2

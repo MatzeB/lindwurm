@@ -370,9 +370,7 @@ func @insert_i12 {
 // 	shll	$12, %eax
 // 	movzwl	(%rdi), %ecx
 // 	andl	$4095, %ecx
-// 	xorl	%edx, %edx
-// 	orl	%ecx, %edx
-// 	orl	%edx, %eax
+// 	orl	%ecx, %eax
 // 	movzwl	8(%rdi), %edi
 // 	shlq	$24, %rdi
 // 	addq	%rdi, %rax
