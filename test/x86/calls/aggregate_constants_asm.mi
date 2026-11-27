@@ -1,0 +1,78 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Struct and array constants as call arguments and returned values
+// (aggregate_constants.ll; x86/isel/lower_generic.py, _lower_constant()).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @take([2 x i32], { i64, i64 })
+declare i64 @take_zero([2 x i32], [2 x i8])
+declare i64 @arguments()
+declare i64 @zeros_and_bytes()
+declare [2 x i32] @returned()
+}
+g = import generic
+func @arguments {
+  ^entry(%0:state):
+    %take:llvm<ptr> = g.global [@take]
+    %1:llvm<[2 x i32]> = g.constant [constant="[2 x i32] [i32 3, i32 4]"]
+    %2:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 5, i64 6 }"]
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 ([2 x i32], { i64, i64 })">] %take, %1, %2, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// arguments:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	$3, %edi
+// 	movl	$4, %esi
+// 	movl	$5, %edx
+// 	movl	$6, %ecx
+// 	callq	take@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zeros_and_bytes {
+  ^entry(%0:state):
+    %take_zero:llvm<ptr> = g.global [@take_zero]
+    %1:llvm<[2 x i32]> = g.constant [constant="[2 x i32] zeroinitializer"]
+    %2:llvm<[2 x i8]> = g.constant [constant="[2 x i8] c\"ab\""]
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 ([2 x i32], [2 x i8])">] %take_zero, %1, %2, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// zeros_and_bytes:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	xorl	%edi, %edi
+// 	movl	$97, %edx
+// 	movl	$98, %ecx
+// 	xorl	%esi, %esi
+// 	callq	take_zero@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @returned {
+  ^entry(%0:state):
+    %1:llvm<[2 x i32]> = g.constant [constant="[2 x i32] [i32 3, i32 4]"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<[2 x i32]>):
+}
+// ```output
+// returned:
+// 	.cfi_startproc
+// 	movl	$3, %eax
+// 	movl	$4, %edx
+// 	retq
+// 	.cfi_endproc
+// ```

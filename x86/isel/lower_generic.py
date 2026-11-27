@@ -82,6 +82,8 @@ from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
+    ConstantArray,
+    ConstantDataArray,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
@@ -95,6 +97,7 @@ from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Predicate, TailCallKind
 from llvm_ir.types import (
+    ArrayType,
     FunctionType,
     IntegerType,
     PointerType,
@@ -425,14 +428,8 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
             )
         replace_pure(operation, emit(operation.block, I_PtrAdd, typ, operands))
         return True
-    if isinstance(typ, StructType) and isinstance(
-        constant, (ConstantStruct, ConstantAggregateZero)
-    ):
-        elements = (
-            tuple(_constant_operand(v) for v in constant.operands)
-            if isinstance(constant, ConstantStruct)
-            else tuple(_zero(t) for t in typ.contained_types)
-        )
+    elements = _aggregate_elements(constant)
+    if elements is not None:
         result: Value | Operation = emit_undef(function, typ)
         for index, element in enumerate(elements):
             result = emit(
@@ -448,6 +445,36 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_LOWER_CONSTANT = RewriteRule(_lower_constant, operations=(ops.I_Constant,))
+
+
+def _aggregate_elements(constant: Constant) -> tuple[Constant, ...] | None:
+    """The members of a struct or array constant, which lowering builds
+    with `insertvalue` as selection takes aggregates: a call argument, a
+    returned value, a PHI. An array of bytes spelled as a string is one."""
+    typ = constant.type
+    if isinstance(typ, StructType):
+        if isinstance(constant, ConstantStruct):
+            return tuple(_constant_operand(v) for v in constant.operands)
+        if isinstance(constant, ConstantAggregateZero):
+            return tuple(_zero(t) for t in typ.contained_types)
+        return None
+    if not isinstance(typ, ArrayType):
+        return None
+    if isinstance(constant, ConstantArray):
+        return tuple(_constant_operand(v) for v in constant.operands)
+    if isinstance(constant, ConstantAggregateZero):
+        return (_zero(typ.element_type),) * typ.num_elements
+    element = typ.element_type
+    if (
+        isinstance(constant, ConstantDataArray)
+        and isinstance(element, IntegerType)
+        and element.bits == 8
+    ):
+        return tuple(
+            ConstantInt(element, byte - 256 if byte > 127 else byte)
+            for byte in constant.data_elements
+        )
+    return None
 
 
 _I128_DIVISION: dict[OperationName, str] = {
