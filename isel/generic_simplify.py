@@ -21,7 +21,9 @@ carry their type. See doc/generic_simplify.md.
 `simplify_generic_mir()` applies the rules to every pure operation of a
 function in place (`simplify_test.py`). `simplify_transferred()` is the
 transfer's construction-time simplification: one sweep in reverse
-postorder, each operation after its operands. `simplify_legalized_mir()` is the
+postorder, each operation after its operands. `ConstructionSimplifier` is
+what the builders of isel/rewrite_utils.py ask before they build an
+operation. `simplify_legalized_mir()` is the
 pipeline's late pass: it runs that on legalized generic MIR right before
 instruction selection, materializing constants through the legalization
 policy, and removes what became dead. For example, `%r = g.or %x, %x` is
@@ -33,15 +35,16 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from functools import partial
 
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value, successor_blocks
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel.generic_ext_ops import I_PtrAdd
-from llvm_ir.constants import Constant, ConstantExpr, ConstantPtrAuth
+from llvm_ir.constants import Constant, ConstantExpr, ConstantInt, ConstantPtrAuth
 from llvm_ir.function import Function
-from llvm_ir.types import ArrayType, PointerType, StructType, VectorType
+from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from mir.dead_code import remove_dead_code
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIBlockProperties, MIFunction
@@ -93,11 +96,14 @@ from .generic_ops import (
     I_URem,
     I_Xor,
     I_ZExt,
+    LegalizedScalarType,
+    LLVMValueType,
     constant_operation_name,
     constant_properties,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 from .matchers import payload
+from .rewrite_utils import emit_iconst
 from .simplify import (
     add_sub,
     bitops,
@@ -468,3 +474,56 @@ def _selection_form(function: MIFunction, operation: Operation) -> bool:
             and extension.operands[0].value.owner.name is I_Load
         )
     return False
+
+
+@dataclass(slots=True)
+class ConstructionSimplifier:
+    """What `emit_value()` of isel/rewrite_utils.py asks before it builds an
+    operation. Its context has no function, so the rules that need dominance,
+    assumptions or argument attributes do not apply, as the CFG changes under
+    the passes that build; the late pass has them. It answers with an
+    existing value, or an integer constant it defines as `emit_iconst()`
+    does, in the form every phase has; other constants take forms that
+    depend on how far legalization got, and are left to the late pass."""
+
+    context: SimplifyContext
+
+    def simplified(
+        self,
+        function: MIFunction,
+        operation: Operation,
+        operands: Sequence[Value],
+        result_type: LLVMValueType | LegalizedScalarType,
+    ) -> Value | None:
+        name = operation.name
+        if name not in SIMPLIFY_RULES or any(
+            operand.type is type_state for operand in operands
+        ):
+            return None
+        found = simplify(self.context, name, operands, result_type, operation)
+        if found is None or isinstance(found, Value):
+            return found
+        if not isinstance(found, ConstantInt):
+            return None
+        typ = (
+            result_type.llvm_type
+            if isinstance(result_type, LLVMValueType)
+            else result_type
+        )
+        assert isinstance(typ, IntegerType | LegalizedScalarType)
+        return emit_iconst(function, typ, found.value)
+
+
+def construction_simplifier(function: MIFunction) -> ConstructionSimplifier | None:
+    """The simplifier of `function`'s builders; None without a module, whose
+    data layout the rules need."""
+    if function.module is None:
+        return None
+    source = function.declaration
+    return ConstructionSimplifier(
+        SimplifyContext(
+            function.data_layout,
+            isinstance(source, Function) and null_pointer_is_valid(source),
+            SIMPLIFY_RULES,
+        )
+    )

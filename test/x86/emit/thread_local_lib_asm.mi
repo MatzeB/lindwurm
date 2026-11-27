@@ -94,10 +94,10 @@ func @lib_bump {
 // 	movslq	%ebx, %rbx
 // 	movl	(%rsp), %ecx
 // 	movslq	%ecx, %rdx
-// 	movq	%rdx, %rsi
-// 	addq	lib_ld@DTPOFF(%rax), %rsi
-// 	addq	%rsi, %rbx
-// 	movq	%rsi, lib_ld@DTPOFF(%rax)
+// 	addq	lib_ld@DTPOFF(%rax), %rdx
+// 	addq	%rdx, %rbx
+// 	movq	%rdx, lib_ld@DTPOFF(%rax)
+// 	movl	%ecx, %edx
 // 	andl	$3, %edx
 // 	movl	%ecx, %esi
 // 	addl	lib_ld_zero@DTPOFF(%rax,%rdx,4), %esi

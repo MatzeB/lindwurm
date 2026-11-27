@@ -239,13 +239,12 @@ func @reverse33 {
 //     %2:llvm<i64> = g.and %x, %1
 //     %3:llvm<i64> = g.builtin_call [callee_name="llvm.bitreverse.i64", function_type=llvm<"i64 (i64)">] %2
 //     %4:llvm<i64> = g.iconst [31]
-//     %5:llvm<i64> = g.lshr %3, %4
+//     %wide:llvm<i64> = g.lshr %3, %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
 //     %6:llvm<i64> = g.iconst [8589934591]
-//     %wide:llvm<i64> = g.and %5, %6
-//     %7:llvm<ptr> = g.global [@llvm.bitreverse.i64]
 //     g.return
 //     > ^exit %0, %wide
-//   ^exit(%8:state, %9:llvm<i64>):
+//   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```
 func @reverse63 {
@@ -266,12 +265,11 @@ func @reverse63 {
 //     %2:llvm<i64> = g.and %x, %1
 //     %3:llvm<i64> = g.builtin_call [callee_name="llvm.bitreverse.i64", function_type=llvm<"i64 (i64)">] %2
 //     %4:llvm<i64> = g.iconst [1]
-//     %5:llvm<i64> = g.lshr %3, %4
+//     %wide:llvm<i64> = g.lshr %3, %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
 //     %6:llvm<i64> = g.iconst [9223372036854775807]
-//     %wide:llvm<i64> = g.and %5, %6
-//     %7:llvm<ptr> = g.global [@llvm.bitreverse.i64]
 //     g.return
 //     > ^exit %0, %wide
-//   ^exit(%8:state, %9:llvm<i64>):
+//   ^exit(%7:state, %8:llvm<i64>):
 // }
 // ```

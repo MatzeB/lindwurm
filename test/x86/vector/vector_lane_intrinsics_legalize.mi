@@ -575,51 +575,49 @@ func @reduce_smax_v8i32 {
 //     %4:llvm<ptr> = g.ptr_add %a, %3
 //     %5:llvm<<4 x i32>>, %6:state = g.load [align=4] %4, %0
 //     %7:state = g.state_join %2:state, %6:state
-//     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %9:llvm<<4 x i32>> = g.shuffle_vector %1, %1, %8
-//     %10:llvm<<4 x i32>> = g.freeze %9
-//     %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %12:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %11
-//     %13:llvm<<4 x i32>> = g.freeze %12
-//     %14:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %10, %13
-//     %15:llvm<<4 x i32>> = g.sext %14
-//     %16:llvm<<4 x i32>> = g.and %15, %10
-//     %17:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-//     %18:llvm<<4 x i32>> = g.xor %15, %17
-//     %19:llvm<<4 x i32>> = g.and %18, %13
-//     %20:llvm<<4 x i32>> = g.or %16, %19
+//     %8:llvm<<4 x i32>> = g.freeze %1
+//     %9:llvm<<4 x i32>> = g.freeze %5
+//     %10:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %8, %9
+//     %11:llvm<<4 x i32>> = g.sext %10
+//     %12:llvm<<4 x i32>> = g.and %11, %8
+//     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %14:llvm<<4 x i32>> = g.xor %11, %13
+//     %15:llvm<<4 x i32>> = g.and %14, %9
+//     %16:llvm<<4 x i32>> = g.or %12, %15
+//     %17:llvm<<4 x i32>> = g.freeze %16
+//     %18:llvm<<4 x i32>> = g.poison
+//     %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+//     %20:llvm<<4 x i32>> = g.shuffle_vector %16, %18, %19
 //     %21:llvm<<4 x i32>> = g.freeze %20
-//     %22:llvm<<4 x i32>> = g.poison
-//     %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
-//     %24:llvm<<4 x i32>> = g.shuffle_vector %20, %22, %23
-//     %25:llvm<<4 x i32>> = g.freeze %24
-//     %26:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %21, %25
-//     %27:llvm<<4 x i32>> = g.sext %26
-//     %28:llvm<<4 x i32>> = g.and %27, %21
-//     %29:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-//     %30:llvm<<4 x i32>> = g.xor %27, %29
-//     %31:llvm<<4 x i32>> = g.and %30, %25
-//     %32:llvm<<4 x i32>> = g.or %28, %31
+//     %22:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %17, %21
+//     %23:llvm<<4 x i32>> = g.sext %22
+//     %24:llvm<<4 x i32>> = g.and %23, %17
+//     %25:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %26:llvm<<4 x i32>> = g.xor %23, %25
+//     %27:llvm<<4 x i32>> = g.and %26, %21
+//     %28:llvm<<4 x i32>> = g.or %24, %27
+//     %29:llvm<<4 x i32>> = g.freeze %28
+//     %30:llvm<<4 x i32>> = g.poison
+//     %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+//     %32:llvm<<4 x i32>> = g.shuffle_vector %28, %30, %31
 //     %33:llvm<<4 x i32>> = g.freeze %32
-//     %34:llvm<<4 x i32>> = g.poison
-//     %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
-//     %36:llvm<<4 x i32>> = g.shuffle_vector %32, %34, %35
-//     %37:llvm<<4 x i32>> = g.freeze %36
-//     %38:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %33, %37
-//     %39:llvm<<4 x i32>> = g.sext %38
-//     %40:llvm<<4 x i32>> = g.and %39, %33
-//     %41:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
-//     %42:llvm<<4 x i32>> = g.xor %39, %41
-//     %43:llvm<<4 x i32>> = g.and %42, %37
-//     %44:llvm<<4 x i32>> = g.or %40, %43
-//     %45:llvm<i64> = g.iconst [0]
-//     %r:llvm<i32> = g.extract_element %44, %45
-//     %46:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %47:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %48:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %34:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %29, %33
+//     %35:llvm<<4 x i32>> = g.sext %34
+//     %36:llvm<<4 x i32>> = g.and %35, %29
+//     %37:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %38:llvm<<4 x i32>> = g.xor %35, %37
+//     %39:llvm<<4 x i32>> = g.and %38, %33
+//     %40:llvm<<4 x i32>> = g.or %36, %39
+//     %41:llvm<i64> = g.iconst [0]
+//     %r:llvm<i32> = g.extract_element %40, %41
+//     %42:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %43:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %44:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %45:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
 //     g.return
 //     > ^exit %7, %r
-//   ^exit(%49:state, %50:llvm<i32>):
+//   ^exit(%47:state, %48:llvm<i32>):
 // }
 // ```
 // Guard reduce_umin_v4i64: llvm.vector.reduce.umin.v4i64; preserve matching

@@ -46,35 +46,33 @@ func @low_pair {
 //     %12:llvm<ptr> = g.ptr_add %p, %11
 //     %13:llvm<float>, %14:state = g.load [align=4] %12, %0
 //     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
-//     %16:llvm<i2> = g.iconst [0]
-//     %17:llvm<float> = g.fconst [0x0p+0]
-//     %18:llvm<i1> = g.fcmp [pred=$g.une] %1, %17
-//     %19:llvm<i2> = g.zext %18
-//     %20:llvm<i2> = g.or %16, %19
-//     %21:llvm<float> = g.fconst [0x0p+0]
-//     %22:llvm<i1> = g.fcmp [pred=$g.une] %5, %21
-//     %23:llvm<i2> = g.zext %22
-//     %24:llvm<i2> = g.iconst [1]
-//     %25:llvm<i2> = g.shl %23, %24
-//     %26:llvm<i2> = g.or %20, %25
-//     %27:llvm<i2> = g.iconst [0]
-//     %none:llvm<i1> = g.icmp [pred=$g.eq] %26, %27
-//     %28:llvm<i32> = g.iconst [0]
-//     %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %28, %x
+//     %16:llvm<float> = g.fconst [0x0p+0]
+//     %17:llvm<i1> = g.fcmp [pred=$g.une] %1, %16
+//     %18:llvm<i2> = g.zext %17
+//     %19:llvm<float> = g.fconst [0x0p+0]
+//     %20:llvm<i1> = g.fcmp [pred=$g.une] %5, %19
+//     %21:llvm<i2> = g.zext %20
+//     %22:llvm<i2> = g.iconst [1]
+//     %23:llvm<i2> = g.shl %21, %22
+//     %24:llvm<i2> = g.or %18, %23
+//     %25:llvm<i2> = g.iconst [0]
+//     %none:llvm<i1> = g.icmp [pred=$g.eq] %24, %25
+//     %26:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %26, %x
+//     %27:llvm<float> = g.fconst [0x0p+0]
+//     %28:llvm<i1> = g.fcmp [pred=$g.une] %9, %27
 //     %29:llvm<float> = g.fconst [0x0p+0]
-//     %30:llvm<i1> = g.fcmp [pred=$g.une] %9, %29
-//     %31:llvm<float> = g.fconst [0x0p+0]
-//     %32:llvm<i1> = g.fcmp [pred=$g.une] %13, %31
-//     %33:llvm<i2> = g.iconst [0]
+//     %30:llvm<i1> = g.fcmp [pred=$g.une] %13, %29
+//     %31:llvm<i2> = g.iconst [0]
+//     %32:llvm<i2> = g.iconst [0]
+//     %33:llvm<i2> = g.zext %28
 //     %34:llvm<i2> = g.zext %30
-//     %35:llvm<i2> = g.or %33, %34
-//     %36:llvm<i2> = g.zext %32
-//     %37:llvm<i2> = g.iconst [1]
-//     %38:llvm<i2> = g.shl %36, %37
-//     %39:llvm<i2> = g.or %35, %38
+//     %35:llvm<i2> = g.iconst [1]
+//     %36:llvm<i2> = g.shl %34, %35
+//     %37:llvm<i2> = g.or %33, %36
 //     g.return
 //     > ^exit %15, %r
-//   ^exit(%40:state, %41:llvm<i32>):
+//   ^exit(%38:state, %39:llvm<i32>):
 // }
 // ```
 func @load_i2 {
@@ -133,36 +131,35 @@ func @store_i2 {
 // func @store_i2 {
 //   attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
 //   ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i32>>):
-//     %1:llvm<i8> = g.iconst [0]
-//     %2:llvm<i32> = g.iconst [0]
-//     %3:llvm<i32> = g.extract_element %a, %2
-//     %4:llvm<i2> = g.trunc %3
-//     %5:llvm<i8> = g.zext %4
-//     %6:llvm<i8> = g.or %1, %5
-//     %7:llvm<i32> = g.iconst [1]
-//     %8:llvm<i32> = g.extract_element %a, %7
-//     %9:llvm<i2> = g.trunc %8
-//     %10:llvm<i8> = g.zext %9
-//     %11:llvm<i8> = g.iconst [2]
-//     %12:llvm<i8> = g.shl %10, %11
-//     %13:llvm<i8> = g.or %6, %12
-//     %14:llvm<i32> = g.iconst [2]
-//     %15:llvm<i32> = g.extract_element %a, %14
-//     %16:llvm<i2> = g.trunc %15
-//     %17:llvm<i8> = g.zext %16
-//     %18:llvm<i8> = g.iconst [4]
-//     %19:llvm<i8> = g.shl %17, %18
-//     %20:llvm<i8> = g.or %13, %19
-//     %21:llvm<i32> = g.iconst [3]
-//     %22:llvm<i32> = g.extract_element %a, %21
-//     %23:llvm<i2> = g.trunc %22
-//     %24:llvm<i8> = g.zext %23
-//     %25:llvm<i8> = g.iconst [6]
-//     %26:llvm<i8> = g.shl %24, %25
-//     %27:llvm<i8> = g.or %20, %26
-//     %28:state = g.store [align=1] %27, %p, %0
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.extract_element %a, %1
+//     %3:llvm<i2> = g.trunc %2
+//     %4:llvm<i8> = g.zext %3
+//     %5:llvm<i32> = g.iconst [1]
+//     %6:llvm<i32> = g.extract_element %a, %5
+//     %7:llvm<i2> = g.trunc %6
+//     %8:llvm<i8> = g.zext %7
+//     %9:llvm<i8> = g.iconst [2]
+//     %10:llvm<i8> = g.shl %8, %9
+//     %11:llvm<i8> = g.or %4, %10
+//     %12:llvm<i32> = g.iconst [2]
+//     %13:llvm<i32> = g.extract_element %a, %12
+//     %14:llvm<i2> = g.trunc %13
+//     %15:llvm<i8> = g.zext %14
+//     %16:llvm<i8> = g.iconst [4]
+//     %17:llvm<i8> = g.shl %15, %16
+//     %18:llvm<i8> = g.or %11, %17
+//     %19:llvm<i32> = g.iconst [3]
+//     %20:llvm<i32> = g.extract_element %a, %19
+//     %21:llvm<i2> = g.trunc %20
+//     %22:llvm<i8> = g.zext %21
+//     %23:llvm<i8> = g.iconst [6]
+//     %24:llvm<i8> = g.shl %22, %23
+//     %25:llvm<i8> = g.or %18, %24
+//     %26:state = g.store [align=1] %25, %p, %0
+//     %27:llvm<i8> = g.iconst [0]
 //     g.return
-//     > ^exit %28
-//   ^exit(%29:state):
+//     > ^exit %26
+//   ^exit(%28:state):
 // }
 // ```

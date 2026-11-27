@@ -6,6 +6,10 @@ the function where a new constant goes.
 
 - `emit()` makes an operation in a block, `emit_value()` the one value of
   a pure operation; their operands are MIR values or operations.
+  `emit_value()` first asks the function's construction-time simplifier
+  (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
+  find is an existing value or an integer constant is returned instead of
+  built, so `emit_value(block, I_And, typ, (x, zero))` gives the constant.
 - `emit_iconst()`, `emit_fconst()`, `emit_splat()`, `emit_undef()` and
   `emit_poison()` make the constants of generic MIR, `emit_constant()`
   that of any LLVM constant: a vector, an aggregate, a global.
@@ -31,8 +35,8 @@ its definition.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Iterable, Sequence
+from typing import Any, Protocol, cast
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -71,6 +75,33 @@ def _result_type(
     return typ if isinstance(typ, LegalizedScalarType) else LLVMValueType(typ)
 
 
+class BuildSimplifier(Protocol):
+    """What an operation about to be built computes, if that is a value
+    already there or one the simplifier defines (isel/generic_simplify.py,
+    ConstructionSimplifier)."""
+
+    def simplified(
+        self,
+        function: MIFunction,
+        operation: Operation,
+        operands: Sequence[Value],
+        result_type: LLVMValueType | LegalizedScalarType,
+    ) -> Value | None: ...
+
+
+def _simplifier(function: MIFunction) -> BuildSimplifier | None:
+    """The function's simplifier, made on first use: `simplification` holds
+    it, or False where the function cannot have one."""
+    simplifier = function.simplification
+    if simplifier is None:
+        # isel/generic_simplify.py imports this module.
+        from isel.generic_simplify import construction_simplifier  # noqa: PLC0415
+
+        simplifier = construction_simplifier(function) or False
+        function.simplification = simplifier
+    return cast(BuildSimplifier, simplifier) if simplifier is not False else None
+
+
 def emit_value(
     block: Block,
     name: OperationName,
@@ -78,8 +109,24 @@ def emit_value(
     operands: Iterable[Value | Operation],
     **attributes: Any,
 ) -> Value:
-    """The value of a pure operation made by `emit()`."""
-    return emit(block, name, typ, operands, **attributes).results[0]
+    """The value of a pure operation made by `emit()`, or what it computes
+    if the function's simplifier finds that already there. Operations with
+    state, calls and operations without a result are built as asked."""
+    if (
+        typ is typ_void
+        or attributes.get("state") is not None
+        or _makes_call_properties(name)
+    ):
+        return emit(block, name, typ, operands, **attributes).results[0]
+    function = function_of(block)
+    simplifier = _simplifier(function)
+    values = [g.result_value(value) for value in operands]
+    operation = _new_operation(block, name, attributes)
+    if simplifier is not None:
+        found = simplifier.simplified(function, operation, values, _result_type(typ))
+        if found is not None:
+            return found
+    return _finish(operation, values, typ, None).results[0]
 
 
 def function_of(where: Block | Operation) -> MIFunction:
@@ -233,6 +280,20 @@ def emit(
     from the operation a new one replaces or stands next to: its flags,
     predicate, range or alignment describe its own value.
     """
+    operation = _new_operation(
+        block, name, {"source": source, "properties": properties, **attributes}
+    )
+    return _finish(operation, [g.result_value(value) for value in operands], typ, state)
+
+
+def _new_operation(
+    block: Block, name: OperationName, attributes: dict[str, Any]
+) -> Operation:
+    """An operation `name` for `block` with the properties `emit()` gives
+    it, not yet in the block and without operands or results."""
+    source = attributes.pop("source", None)
+    properties = attributes.pop("properties", None)
+    attributes.pop("state", None)
     if properties is None:
         properties = (
             build_call_properties(
@@ -247,16 +308,25 @@ def emit(
         assert source is None and not attributes, name.name
         assert isinstance(name, MIOperationName), name.name
         assert isinstance(properties, name.properties_type), name.name
-    operation = Operation(name, block, properties)
+    return Operation(name, block, properties)
+
+
+def _finish(
+    operation: Operation,
+    operands: Sequence[Value],
+    typ: Type | LegalizedScalarType,
+    state: Value | None,
+) -> Operation:
+    """Give `operation` its operands, result and state and put it into its
+    block."""
     for value in operands:
-        operation.add_operand(g.result_value(value))
+        operation.add_operand(value)
     if typ is not typ_void:
         operation.add_result(_result_type(typ))
     if state is not None:
         operation.add_operand(state)
         operation.add_result(type_state)
-    append_operation(block, operation)
-
+    append_operation(operation.block, operation)
     specialize_call(operation)
     return operation
 

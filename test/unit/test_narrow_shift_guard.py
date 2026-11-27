@@ -76,6 +76,16 @@ def test_last_valid_count_still_narrows(narrow: int, shift: int) -> None:
         GenericRewritePolicy(free_narrow_bits=narrow),
         rewrites=rewrites_of(R_SHIFT_FREE_WIDTH_MASK),
     )
+    if not count:
+        # The narrowed shift by 0 is the truncated value, which the builder
+        # gives instead of building the shift.
+        assert not any(op.name is ops.I_LShr for block in function for op in block)
+        (truncated,) = [
+            op for block in function for op in block if op.name is ops.I_Trunc
+        ]
+        assert g.integer_bits(truncated.results[0]) == narrow
+        _verify(function)
+        return
     shifted = next(op for block in function for op in block if op.name is ops.I_LShr)
     assert g.integer_bits(shifted.operands[0].value) == narrow
     assert g.int_constant(shifted.operands[1].value) == count

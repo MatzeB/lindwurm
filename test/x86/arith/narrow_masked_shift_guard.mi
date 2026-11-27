@@ -33,13 +33,13 @@ func @zero_mask_boundary {
 // ```output
 // func @zero_mask_boundary {
 //   ^entry(%0:state, %x:llvm<i64>):
+//     %r:llvm<i64> = g.iconst [0]
 //     %1:llvm<i64> = g.iconst [32]
 //     %s:llvm<i64> = g.lshr %x, %1
-//     %2:llvm<i32> = g.trunc %s
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<i32> = g.and %2, %3
-//     %r:llvm<i64> = g.zext %4
-//     %5:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.trunc %s
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i64>):
@@ -58,13 +58,13 @@ func @zero_mask_reversed {
 // ```output
 // func @zero_mask_reversed {
 //   ^entry(%0:state, %x:llvm<i64>):
-//     %1:llvm<i32> = g.iconst [0]
+//     %r:llvm<i64> = g.iconst [0]
+//     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<i64> = g.iconst [32]
 //     %s:llvm<i64> = g.lshr %x, %2
-//     %3:llvm<i32> = g.trunc %s
-//     %4:llvm<i32> = g.and %1, %3
-//     %r:llvm<i64> = g.zext %4
-//     %5:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.trunc %s
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i64>):
@@ -83,14 +83,14 @@ func @zero_mask_below {
 // ```output
 // func @zero_mask_below {
 //   ^entry(%0:state, %x:llvm<i64>):
-//     %1:llvm<i32> = g.trunc %x
-//     %2:llvm<i32> = g.iconst [31]
-//     %3:llvm<i32> = g.lshr %1, %2
-//     %4:llvm<i32> = g.iconst [0]
-//     %5:llvm<i32> = g.and %3, %4
-//     %r:llvm<i64> = g.zext %5
-//     %6:llvm<i64> = g.iconst [31]
-//     %7:llvm<i64> = g.iconst [0]
+//     %r:llvm<i64> = g.iconst [0]
+//     %1:llvm<i64> = g.iconst [31]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.trunc %x
+//     %4:llvm<i32> = g.iconst [31]
+//     %5:llvm<i32> = g.lshr %3, %4
+//     %6:llvm<i32> = g.iconst [0]
+//     %7:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%8:state, %9:llvm<i64>):
@@ -109,13 +109,13 @@ func @zero_mask_above {
 // ```output
 // func @zero_mask_above {
 //   ^entry(%0:state, %x:llvm<i64>):
+//     %r:llvm<i64> = g.iconst [0]
 //     %1:llvm<i64> = g.iconst [33]
 //     %s:llvm<i64> = g.lshr %x, %1
-//     %2:llvm<i32> = g.trunc %s
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<i32> = g.and %2, %3
-//     %r:llvm<i64> = g.zext %4
-//     %5:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.trunc %s
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i64>):
@@ -134,13 +134,13 @@ func @zero_mask_last {
 // ```output
 // func @zero_mask_last {
 //   ^entry(%0:state, %x:llvm<i64>):
+//     %r:llvm<i64> = g.iconst [0]
 //     %1:llvm<i64> = g.iconst [63]
 //     %s:llvm<i64> = g.lshr %x, %1
-//     %2:llvm<i32> = g.trunc %s
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<i32> = g.and %2, %3
-//     %r:llvm<i64> = g.zext %4
-//     %5:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.trunc %s
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i64>):
@@ -158,16 +158,15 @@ func @zero_mask_no_shift {
 // ```output
 // func @zero_mask_no_shift {
 //   ^entry(%0:state, %x:llvm<i64>):
-//     %1:llvm<i32> = g.trunc %x
-//     %2:llvm<i32> = g.iconst [0]
-//     %3:llvm<i32> = g.lshr %1, %2
+//     %r:llvm<i64> = g.iconst [0]
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i32> = g.trunc %x
+//     %3:llvm<i32> = g.iconst [0]
 //     %4:llvm<i32> = g.iconst [0]
-//     %5:llvm<i32> = g.and %3, %4
-//     %r:llvm<i64> = g.zext %5
-//     %6:llvm<i64> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
-//   ^exit(%7:state, %8:llvm<i64>):
+//   ^exit(%6:state, %7:llvm<i64>):
 // }
 // ```
 func @last_narrow_bit {
@@ -355,13 +354,13 @@ func @invalid_zero_count {
 // ```output
 // func @invalid_zero_count {
 //   ^entry(%0:state, %x:llvm<i64>):
+//     %r:llvm<i64> = g.iconst [0]
 //     %1:llvm<i64> = g.iconst [64]
 //     %s:llvm<i64> = g.lshr %x, %1
-//     %2:llvm<i32> = g.trunc %s
-//     %3:llvm<i32> = g.iconst [0]
-//     %4:llvm<i32> = g.and %2, %3
-//     %r:llvm<i64> = g.zext %4
-//     %5:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i32> = g.trunc %s
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%6:state, %7:llvm<i64>):

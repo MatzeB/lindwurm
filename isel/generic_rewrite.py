@@ -90,6 +90,7 @@ from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .rewrite_utils import (
     append_operation,
+    emit,
     emit_iconst,
     emit_splat,
     emit_value,
@@ -1698,9 +1699,11 @@ def _extend_load_for_its_users(
     ]
     if not users:
         return True
-    truncated = emit_value(
+    # Built as it is: the truncation of the extension simplifies back to the
+    # load, which is what this rewrite undoes for selection.
+    truncated = emit(
         operation.block, ops.I_Trunc, narrow, (operation.results[0],)
-    )
+    ).results[0]
     for use in users:
         use.set(truncated)
     return True

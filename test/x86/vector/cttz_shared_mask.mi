@@ -153,97 +153,89 @@ func @mixed_f64 {
 //     %16:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
 //     %17:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %1, %16
 //     %18:llvm<<2 x i64>> = g.sext %17
-//     %19:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %20:llvm<<2 x i64>> = g.shuffle_vector %18, %18, %19
-//     %21:llvm<<2 x double>> = g.bitcast %20
-//     %22:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %21
-//     %23:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
-//     %24:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %5, %23
-//     %25:llvm<<2 x i64>> = g.sext %24
-//     %26:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %27:llvm<<2 x i64>> = g.shuffle_vector %25, %25, %26
-//     %28:llvm<<2 x double>> = g.bitcast %27
-//     %29:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %28
-//     %30:llvm<i32> = g.iconst [2]
-//     %31:llvm<i32> = g.shl %29, %30
-//     %32:llvm<i32> = g.or %22, %31
-//     %33:llvm<i8> = g.trunc %32
-//     %34:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
-//     %35:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %9, %34
-//     %36:llvm<<2 x i64>> = g.sext %35
-//     %37:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %38:llvm<<2 x i64>> = g.shuffle_vector %36, %36, %37
-//     %39:llvm<<2 x double>> = g.bitcast %38
-//     %40:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %39
-//     %41:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
-//     %42:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %13, %41
-//     %43:llvm<<2 x i64>> = g.sext %42
-//     %44:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %45:llvm<<2 x i64>> = g.shuffle_vector %43, %43, %44
-//     %46:llvm<<2 x double>> = g.bitcast %45
-//     %47:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %46
+//     %19:llvm<<2 x double>> = g.bitcast %18
+//     %20:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %19
+//     %21:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+//     %22:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %5, %21
+//     %23:llvm<<2 x i64>> = g.sext %22
+//     %24:llvm<<2 x double>> = g.bitcast %23
+//     %25:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %24
+//     %26:llvm<i32> = g.iconst [2]
+//     %27:llvm<i32> = g.shl %25, %26
+//     %28:llvm<i32> = g.or %20, %27
+//     %29:llvm<i8> = g.trunc %28
+//     %30:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+//     %31:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %9, %30
+//     %32:llvm<<2 x i64>> = g.sext %31
+//     %33:llvm<<2 x double>> = g.bitcast %32
+//     %34:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %33
+//     %35:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+//     %36:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %13, %35
+//     %37:llvm<<2 x i64>> = g.sext %36
+//     %38:llvm<<2 x double>> = g.bitcast %37
+//     %39:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %38
+//     %40:llvm<i32> = g.iconst [2]
+//     %41:llvm<i32> = g.shl %39, %40
+//     %42:llvm<i32> = g.or %34, %41
+//     %43:llvm<i8> = g.trunc %42
+//     %44:llvm<i8> = g.iconst [4]
+//     %45:llvm<i8> = g.shl %43, %44
+//     %46:llvm<i8> = g.or %29, %45
+//     %47:llvm<i8> = g.iconst [0]
+//     %any:llvm<i1> = g.icmp [pred=$g.ne] %46, %47
 //     %48:llvm<i32> = g.iconst [2]
-//     %49:llvm<i32> = g.shl %47, %48
-//     %50:llvm<i32> = g.or %40, %49
-//     %51:llvm<i8> = g.trunc %50
-//     %52:llvm<i8> = g.iconst [4]
-//     %53:llvm<i8> = g.shl %51, %52
-//     %54:llvm<i8> = g.or %33, %53
-//     %55:llvm<i8> = g.iconst [0]
-//     %any:llvm<i1> = g.icmp [pred=$g.ne] %54, %55
-//     %56:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %57:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %58:llvm<i32> = g.iconst [2]
-//     %59:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %60:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %61:llvm<i32> = g.iconst [2]
-//     %62:llvm<i8> = g.iconst [4]
-//     %63:llvm<i32> = g.iconst [256]
-//     %64:llvm<i1> = g.iconst [1]
-//     %65:llvm<i64> = g.iconst [8]
-//     %66:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %67:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %68:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %69:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %70:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %71:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %72:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %73:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %74:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %49:llvm<i32> = g.iconst [2]
+//     %50:llvm<i8> = g.iconst [4]
+//     %51:llvm<i32> = g.iconst [256]
+//     %52:llvm<i1> = g.iconst [1]
+//     %53:llvm<i64> = g.iconst [8]
+//     %54:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %55:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %56:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %57:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %58:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %59:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %60:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %61:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %62:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %63:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %64:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %65:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %66:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %67:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %68:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %69:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %70:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
 //     g.br [probabilities=(0x50000000, 0x30000000)] %any
 //     > ^found %15
 //     > ^absent %15
-//   ^found(%75:state):
-//     %76:llvm<<2 x i64>> = g.shuffle_vector %18, %18, %56
-//     %77:llvm<<2 x double>> = g.bitcast %76
-//     %78:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %77
-//     %79:llvm<<2 x i64>> = g.shuffle_vector %25, %25, %57
-//     %80:llvm<<2 x double>> = g.bitcast %79
-//     %81:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %80
-//     %82:llvm<i32> = g.shl %81, %58
-//     %83:llvm<i32> = g.or %78, %82
-//     %84:llvm<i8> = g.trunc %83
-//     %85:llvm<<2 x i64>> = g.shuffle_vector %36, %36, %59
-//     %86:llvm<<2 x double>> = g.bitcast %85
-//     %87:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %86
-//     %88:llvm<<2 x i64>> = g.shuffle_vector %43, %43, %60
-//     %89:llvm<<2 x double>> = g.bitcast %88
-//     %90:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %89
-//     %91:llvm<i32> = g.shl %90, %61
-//     %92:llvm<i32> = g.or %87, %91
-//     %93:llvm<i8> = g.trunc %92
-//     %94:llvm<i8> = g.shl %93, %62
-//     %95:llvm<i8> = g.or %84, %94
-//     %96:llvm<i32> = g.zext %95
-//     %97:llvm<i32> = g.or %96, %63
-//     %98:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %97, %64
-//     %first:llvm<i64> = g.zext %98
+//   ^found(%71:state):
+//     %72:llvm<<2 x double>> = g.bitcast %18
+//     %73:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %72
+//     %74:llvm<<2 x double>> = g.bitcast %23
+//     %75:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %74
+//     %76:llvm<i32> = g.shl %75, %48
+//     %77:llvm<i32> = g.or %73, %76
+//     %78:llvm<i8> = g.trunc %77
+//     %79:llvm<<2 x double>> = g.bitcast %32
+//     %80:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %79
+//     %81:llvm<<2 x double>> = g.bitcast %37
+//     %82:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %81
+//     %83:llvm<i32> = g.shl %82, %49
+//     %84:llvm<i32> = g.or %80, %83
+//     %85:llvm<i8> = g.trunc %84
+//     %86:llvm<i8> = g.shl %85, %50
+//     %87:llvm<i8> = g.or %78, %86
+//     %88:llvm<i32> = g.zext %87
+//     %89:llvm<i32> = g.or %88, %51
+//     %90:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %89, %52
+//     %first:llvm<i64> = g.zext %90
 //     g.return
-//     > ^exit %75, %first
-//   ^absent(%99:state):
+//     > ^exit %71, %first
+//   ^absent(%91:state):
 //     g.return
-//     > ^exit %99, %65
-//   ^exit(%100:state, %101:llvm<i64>):
+//     > ^exit %91, %53
+//   ^exit(%92:state, %93:llvm<i64>):
 // }
 // ```
 func @lane_only {
