@@ -1,0 +1,102 @@
+// RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
+// The switch on 0 in ^record becomes a jump to ^block, which leaves ^record,
+// ^block and ^body a loop with no way out. Switch lowering gives it its
+// never-taken exit, a g.loop_infinite in ^body.loopexit whose second edge
+// leads to a block holding a g.unreachable, as the transfer does for the
+// loops it finds (switch_constant_loop.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @start()
+declare void @emit(i32)
+declare ptr @fetch(ptr, ptr)
+declare i32 @store(ptr, ptr)
+declare void @flush()
+declare i32 @pass(ptr, ptr, ptr, ptr, i1)
+}
+g = import generic
+func @pass {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %table:llvm<ptr>, %start:llvm<ptr>, %enter:llvm<i1>):
+    %start.0:llvm<ptr> = g.global [@start]
+    %1:state = g.call [function_type=llvm<"void ()">] %start.0, %0
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [69]
+    %emit:llvm<ptr> = g.global [@emit]
+    %4:llvm<i32> = g.iconst [68]
+    %fetch:llvm<ptr> = g.global [@fetch]
+    %store:llvm<ptr> = g.global [@store]
+    %flush:llvm<ptr> = g.global [@flush]
+    %5:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %enter
+    > ^record %1
+    > ^finish %1
+  ^body.loopexit(%6:state):
+    g.br
+    > ^record %6
+  ^record(%7:state):
+    g.switch [probabilities=(0x03e0f83e, 0x03e0f83e, 0x783e0f84)] %2, %3, %2
+    > ^finish %7
+    > ^end %7
+    > ^block %7
+  ^block(%8:state):
+    %9:state = g.call [function_type=llvm<"void (i32)">] %emit, %4, %8
+    g.br
+    > ^body %9
+  ^body(%10:state):
+    %item:llvm<ptr>, %11:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fetch, %in, %table, %10
+    %stored:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %store, %out, %start, %11
+    %again:llvm<i1> = g.icmp [pred=$g.eq] %stored, %2
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^body %12
+    > ^body.loopexit %12
+  ^end(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %flush, %13
+    g.return
+    > ^exit %14, %5
+  ^finish(%15:state):
+    g.return
+    > ^exit %15, %2
+  ^exit(%16:state, %17:llvm<i32>):
+}
+// ```output
+// func @pass {
+//   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %table:llvm<ptr>, %start:llvm<ptr>, %enter:llvm<i1>):
+//     %start.0:llvm<ptr> = g.global [@start]
+//     %1:state = g.call [function_type=llvm<"void ()">] %start.0, %0
+//     %emit:llvm<ptr> = g.global [@emit]
+//     %2:llvm<i32> = g.iconst [68]
+//     %fetch:llvm<ptr> = g.global [@fetch]
+//     %store:llvm<ptr> = g.global [@store]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.iconst [69]
+//     %flush:llvm<ptr> = g.global [@flush]
+//     %5:llvm<i32> = g.iconst [1]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %enter
+//     > ^record %1
+//     > ^finish %1
+//   ^body.loopexit(%6:state):
+//     g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+//     > ^record %6
+//     > ^body.loopexit.never %6
+//   ^record(%7:state):
+//     g.br
+//     > ^block %7
+//   ^block(%8:state):
+//     %9:state = g.call [function_type=llvm<"void (i32)">] %emit, %2, %8
+//     g.br
+//     > ^body %9
+//   ^body(%10:state):
+//     %item:llvm<ptr>, %11:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fetch, %in, %table, %10
+//     %stored:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %store, %out, %start, %11
+//     %again:llvm<i1> = g.icmp [pred=$g.eq] %stored, %3
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^body %12
+//     > ^body.loopexit %12
+//   ^finish(%13:state):
+//     g.return
+//     > ^exit %13, %3
+//   ^body.loopexit.never(%14:state):
+//     g.unreachable %14
+//   ^exit(%15:state, %16:llvm<i32>):
+// }
+// ```

@@ -1,7 +1,8 @@
 """Give infinite loops a way out that is never taken (doc/infinite_loops.md).
 
 `llvm2mir()` calls `end_infinite_loops()` before returning, so every transfer
-result has it:
+result has it, and so does switch lowering, whose switch on a constant can
+leave a loop with no way out:
 each part of the CFG from which no return or trap is reachable ends in loops
 that cannot be left, and one jump in each such loop becomes LOOP_INFINITE
 (mir/infinite_loops.py), whose second edge, never taken, leads to a block

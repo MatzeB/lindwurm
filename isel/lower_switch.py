@@ -4,6 +4,9 @@ The planner only borrows the CFG while choosing a strategy. Each chosen plan
 immediately becomes real blocks and edge arguments, including state. A bit test
 and a bounded jump-table dispatch remain explicit operations for target selection.
 Unreachable blocks are removed after all switches have been materialized.
+A switch on a constant becomes a jump, which can leave a loop with no way
+out; such a loop gets its never-taken exit (`end_infinite_loops()`) as
+`llvm2mir()` gives one to the loops it finds.
 The current materializer supports scalar selectors and integer results up to
 64 bits, with 32/64-bit comparison words. Memory result tables remain unsupported
 and must be disabled in the supplied policy. A selector narrower than 32 bits
@@ -25,6 +28,7 @@ from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
+from isel.infinite_loops import end_infinite_loops
 from isel.rewrite_utils import emit, emit_fconst, emit_iconst, function_of
 from isel.switch import (
     AffineResult,
@@ -622,4 +626,5 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
         _materialize(ctx, block, plan.root, [(low, high)])
     if switches:
         _remove_unreachable(function)
+        end_infinite_loops(function)
     return bool(switches)

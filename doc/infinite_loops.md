@@ -182,6 +182,16 @@ pseudo-branch. In a function with unwind tables, selection makes that
 callee-saved registers (doc/x86_unwind.md), the one thing so far that has
 to stay alive through an endless loop; elsewhere a plain `TRAP`.
 
+A later pass can make a loop endless as well: switch lowering turns a switch
+on a constant into a jump, which can take a loop's only way out away. It
+calls `end_infinite_loops()` after removing the blocks nothing reaches any
+more, as the transfer does. Without that, the caller's values of the
+callee-saved registers are not alive in the loop, its blocks may take those
+registers without saving them, and the unwind rows cannot name the caller's
+values at the loop's calls. The MIR verifier does not check that every block
+reaches an end, since standalone MIR, as analysis tests and asm2mir write
+it, may keep its loops closed.
+
 How the pitfalls above are met:
 
 1. **Passes that inspect exits.** `ALWAYS` is a shape of its own, not a
