@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from graph.dominance import DominatorTree, compute_dominator_tree
 from ir.ir import (
     BLOCK,
+    INVALID_VALUE,
     Block,
     Operation,
     OperationName,
@@ -485,16 +486,23 @@ def _complete(term: Term) -> bool:
 
 def phi_block(term: Term) -> Block | None:
     """The block of which `term` is a data argument fed by edges, LLVM's
-    PHI; None for anything else, function arguments included."""
+    PHI; None for anything else, function arguments included, and for an
+    argument a pass is still adding, which some edge does not feed yet: the
+    builders ask the simplifier in the middle of a pass (emit_value())."""
     if isinstance(term, Constant):
         return None
     block = term.owner
-    if block.name is not BLOCK or term.number == 0:
+    number = term.number
+    if block.name is not BLOCK or number == 0:
         return None
     assert isinstance(block, Block)
     function = block.parent
     if not block.ins or (isinstance(function, MIFunction) and block is function.exit()):
         return None
+    for edge in block.ins:
+        operands = edge.operands
+        if len(operands) <= number or operands[number].value is INVALID_VALUE:
+            return None
     return block
 
 

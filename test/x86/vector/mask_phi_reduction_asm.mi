@@ -1,0 +1,83 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Mask PHIs of an any-of reduction, whose PHIs mask lowering adds before
+// it feeds their edges (mask_phi_reduction.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @any_nonzero(ptr, ptr, i64)
+}
+g = import generic
+func @any_nonzero {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %3:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %7:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %8:llvm<i8> = g.iconst [0]
+    g.br
+    > ^loop %0, %1, %2, %3
+  ^loop(%9:state, %i:llvm<i64>, %m0:llvm<<8 x i1>>, %m1:llvm<<8 x i1>>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
+    %va:llvm<<8 x float>>, %10:state = g.load %scevgep1, %9
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.shl
+    %vb:llvm<<8 x float>>, %11:state = g.load %scevgep, %9
+    %12:state = g.state_join %10:state, %11:state
+    %next:llvm<i64> = g.add %i, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    %c0:llvm<<8 x i1>> = g.fcmp [pred=$g.une] %va, %6
+    %m0.next:llvm<<8 x i1>> = g.or %m0, %c0
+    %c1:llvm<<8 x i1>> = g.fcmp [pred=$g.une] %vb, %7
+    %m1.next:llvm<<8 x i1>> = g.or %m1, %c1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %12
+    > ^loop %12, %next, %m0.next, %m1.next
+  ^exit(%13:state):
+    %any:llvm<<8 x i1>> = g.or %m1.next, %m0.next
+    %bits:llvm<i8> = g.bitcast %any
+    %r:llvm<i1> = g.icmp [pred=$g.ne] %bits, %8
+    g.return
+    > ^abi_exit %13, %r
+  ^abi_exit(%14:state, %15:llvm<i1>):
+}
+// ```output
+// any_nonzero:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorps	%xmm0, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	xorps	%xmm3, %xmm3
+// 	xorps	%xmm2, %xmm2
+// 	xorps	%xmm4, %xmm4
+// 	.p2align	4
+// .LBB0_1:
+// 	movups	(%rsi,%rax,4), %xmm5
+// 	cmpps	$4, %xmm1, %xmm5
+// 	orps	%xmm5, %xmm2
+// 	movups	(%rdi,%rax,4), %xmm5
+// 	cmpps	$4, %xmm1, %xmm5
+// 	orps	%xmm5, %xmm3
+// 	movups	16(%rsi,%rax,4), %xmm5
+// 	cmpps	$4, %xmm1, %xmm5
+// 	orps	%xmm5, %xmm4
+// 	movups	16(%rdi,%rax,4), %xmm5
+// 	cmpps	$4, %xmm1, %xmm5
+// 	orps	%xmm5, %xmm0
+// 	addq	$8, %rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB0_1
+// 	orps	%xmm3, %xmm2
+// 	orps	%xmm0, %xmm4
+// 	movmskps	%xmm2, %eax
+// 	movmskps	%xmm4, %ecx
+// 	shll	$4, %ecx
+// 	orl	%ecx, %eax
+// 	testb	%al, %al
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
