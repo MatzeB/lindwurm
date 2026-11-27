@@ -622,18 +622,32 @@ def _emit(
 
 
 def _emit_value(
-    _ctx: Context,
+    ctx: Context,
     anchor: Operation,
     name: OperationName,
     typ: Type,
     inputs: list[Value],
     *,
+    state: Value | None = None,
     align: int | None = None,
     attributes: dict[str, object] | None = None,
     properties: MIOperationProperties | None = None,
 ) -> Value:
-    """The value of a pure operation `_emit()` would make, or what it
-    computes where the builder finds that already there (emit_value())."""
+    """The value of the operation `_emit()` would make, or, without state,
+    what it computes where the builder finds that already there
+    (emit_value())."""
+    if state is not None:
+        return _emit(
+            ctx,
+            anchor,
+            name,
+            typ,
+            inputs,
+            state=state,
+            align=align,
+            attributes=attributes,
+            properties=properties,
+        ).results[0]
     if properties is not None:
         return emit_value(anchor.block, name, typ, inputs, properties=properties)
     attrs: dict[str, Any] = dict(attributes or {})
@@ -892,14 +906,14 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
-        result = _emit(
+        result = _emit_value(
             ctx,
             anchor,
             name,
             part_type,
             [_get_lane(ctx, anchor, v, number) for v in inputs],
             state=state,
-        ).results[0]
+        )
     else:
         raise ValueError(f"Cannot legalize vector source {name.name}")
     ctx.cache[key] = result
@@ -1036,7 +1050,7 @@ def _load_part(
     `GenWidenVectorLoads()`). The loads take `state`, by default the load's
     (`_load_state()`)."""
     if not isinstance(part_type, VectorType) or lanes >= part_type.num_elements:
-        return _emit(
+        return _emit_value(
             ctx,
             anchor,
             ops.I_Load,
@@ -1044,7 +1058,7 @@ def _load_part(
             [_address(ctx, anchor, base, offset)],
             state=_load_state(ctx, anchor) if state is None else state,
             align=gcd(align, offset),
-        ).results[0]
+        )
     element = part_type.element_type
     size = ctx.layout.store_size(element)
     width = part_type.num_elements
@@ -1053,7 +1067,7 @@ def _load_part(
     for count in _sub_parts(ctx, element, lanes):
         typ = element if count == 1 else VectorType(element, count)
         at = offset + first * size
-        loaded = _emit(
+        loaded = _emit_value(
             ctx,
             anchor,
             ops.I_Load,
@@ -1061,7 +1075,7 @@ def _load_part(
             [_address(ctx, anchor, base, at)],
             state=_load_state(ctx, anchor) if state is None else state,
             align=gcd(align, at),
-        ).results[0]
+        )
         if count == 1:
             if result is None:
                 result = _constant(anchor, PoisonValue(part_type))
@@ -1137,7 +1151,7 @@ def _store_part(
             accesses.append((value, first * ctx.layout.store_size(element)))
             first += count
     for value, at in accesses:
-        state = _emit(
+        state = _emit_value(
             ctx,
             anchor,
             ops.I_Store,
@@ -1145,7 +1159,7 @@ def _store_part(
             [value, _address(ctx, anchor, base, offset + at)],
             state=state,
             align=gcd(align, offset + at),
-        ).results[0]
+        )
     return state
 
 
@@ -1396,9 +1410,7 @@ def _chunked(
             if state is not None and ctx.states.get(anchor):
                 state = ctx.states[anchor][-1]
         chunks.append(
-            _emit(ctx, anchor, anchor.name, chunk_type, operands, state=state).results[
-                0
-            ]
+            _emit_value(ctx, anchor, anchor.name, chunk_type, operands, state=state)
         )
     return _concat(ctx, anchor, chunks)
 
@@ -1490,9 +1502,9 @@ def _chunk_by_lanes(
         state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
-        scalar = _emit(
+        scalar = _emit_value(
             ctx, anchor, anchor.name, result_type.element_type, operands, state=state
-        ).results[0]
+        )
         result = _emit_value(
             ctx,
             anchor,
@@ -1543,7 +1555,7 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
     key = (value, start, typ, owner)
     if key not in ctx.chunks:
         offset = start * ctx.layout.store_size(vector.element_type)
-        ctx.chunks[key] = _emit(
+        ctx.chunks[key] = _emit_value(
             ctx,
             owner,
             ops.I_Load,
@@ -1551,7 +1563,7 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
             [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
             state=_load_state(ctx, owner),
             align=_alignment(ctx, owner, offset),
-        ).results[0]
+        )
     return ctx.chunks[key]
 
 
@@ -1671,7 +1683,7 @@ def _scalar_call(
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
-    return _emit(
+    return _emit_value(
         ctx,
         anchor,
         ops.I_BuiltinCall,
@@ -1679,7 +1691,7 @@ def _scalar_call(
         [_constant(anchor, callee), *arguments],
         state=state,
         attributes={**attributes, "function_type": function_type},
-    ).results[0]
+    )
 
 
 def _gep(
@@ -1812,7 +1824,7 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
         key = (value, -1 - number, True)
         if key not in ctx.cache:
             offset = number * ctx.layout.store_size(typ.element_type)
-            ctx.cache[key] = _emit(
+            ctx.cache[key] = _emit_value(
                 ctx,
                 owner,
                 ops.I_Load,
@@ -1820,7 +1832,7 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
                 [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
                 state=_load_state(ctx, owner),
                 align=_alignment(ctx, owner, offset),
-            ).results[0]
+            )
         return ctx.cache[key]
     piece, index = _lane(ctx, anchor, value, number)
     typ = g.value_type(piece)
@@ -2382,7 +2394,7 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
     `ExpandExtractFromVectorThroughStack()`)."""
     _, align, address, state = _stack_store(ctx, operation, lanes)
     typ = g.value_type(operation.results[0])
-    return _emit(
+    return _emit_value(
         ctx,
         operation,
         ops.I_Load,
@@ -2390,7 +2402,7 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
         [address],
         state=state,
         align=gcd(align, ctx.layout.store_size(typ)),
-    ).results[0]
+    )
 
 
 def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value]:
@@ -2402,7 +2414,7 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         return ctx.stack_parts[operation]
     slot, align, address, state = _stack_store(ctx, operation, lanes)
     lane = g.data_inputs(operation)[1]
-    state = _emit(
+    state = _emit_value(
         ctx,
         operation,
         ops.I_Store,
@@ -2410,7 +2422,7 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         [lane, address],
         state=state,
         align=gcd(align, ctx.layout.store_size(g.value_type(lane))),
-    ).results[0]
+    )
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
     parts: list[Value] = []

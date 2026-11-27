@@ -59,37 +59,34 @@ func @two_arms {
 //     %9:llvm<<4 x i32>> = g.and %8, %v
 //     %10:llvm<<4 x i32>> = g.or %6, %9
 //     %11:state = g.store [align=4] %10, %out, %1
-//     %12:llvm<<4 x i32>> = g.poison
-//     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %14:llvm<<4 x i32>> = g.shuffle_vector %4, %12, %13
-//     %15:llvm<<4 x float>> = g.bitcast %14
-//     %16:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %15
-//     %17:llvm<i8> = g.trunc %16
-//     %18:llvm<i8> = g.iconst [1]
-//     %19:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %12:llvm<<4 x float>> = g.bitcast %4
+//     %13:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %12
+//     %14:llvm<i8> = g.trunc %13
+//     %15:llvm<i8> = g.iconst [1]
+//     %16:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^first %11
 //     > ^join %11
-//   ^first(%20:state):
-//     %21:llvm<i1> = g.trunc %17
-//     %y:llvm<i32> = g.zext %21
-//     %22:state = g.store [align=4] %y, %out, %20
+//   ^first(%17:state):
+//     %18:llvm<i1> = g.trunc %14
+//     %y:llvm<i32> = g.zext %18
+//     %19:state = g.store [align=4] %y, %out, %17
 //     g.br
-//     > ^join %22
-//   ^join(%23:state):
+//     > ^join %19
+//   ^join(%20:state):
 //     g.br [probabilities=(0x40000000, 0x40000000)] %d
-//     > ^second %23
-//     > ^done %23
-//   ^second(%24:state):
-//     %25:llvm<i8> = g.lshr %17, %18
-//     %26:llvm<i1> = g.trunc %25
-//     %w:llvm<i32> = g.zext %26
-//     %27:state = g.store [align=4] %w, %p, %24
+//     > ^second %20
+//     > ^done %20
+//   ^second(%21:state):
+//     %22:llvm<i8> = g.lshr %14, %15
+//     %23:llvm<i1> = g.trunc %22
+//     %w:llvm<i32> = g.zext %23
+//     %24:state = g.store [align=4] %w, %p, %21
 //     g.br
-//     > ^done %27
-//   ^done(%28:state):
+//     > ^done %24
+//   ^done(%25:state):
 //     g.return
-//     > ^exit %28
-//   ^exit(%29:state):
+//     > ^exit %25
+//   ^exit(%26:state):
 // }
 // ```

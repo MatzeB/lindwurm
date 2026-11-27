@@ -468,20 +468,17 @@ func @mask_any_eq {
 //     %3:state = g.state_join %1:state, %2:state
 //     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
 //     %4:llvm<<4 x i32>> = g.sext %c
-//     %5:llvm<<4 x i32>> = g.poison
-//     %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %7:llvm<<4 x i32>> = g.shuffle_vector %4, %5, %6
-//     %8:llvm<<4 x float>> = g.bitcast %7
-//     %9:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %8
-//     %10:llvm<i8> = g.trunc %9
-//     %11:llvm<i4> = g.trunc %10
-//     %12:llvm<i4> = g.iconst [0]
-//     %any:llvm<i1> = g.icmp [pred=$g.ne] %11, %12
+//     %5:llvm<<4 x float>> = g.bitcast %4
+//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
+//     %7:llvm<i8> = g.trunc %6
+//     %8:llvm<i4> = g.trunc %7
+//     %9:llvm<i4> = g.iconst [0]
+//     %any:llvm<i1> = g.icmp [pred=$g.ne] %8, %9
 //     %r:llvm<i32> = g.zext %any
-//     %13:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %10:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.return
 //     > ^exit %3, %r
-//   ^exit(%14:state, %15:llvm<i32>):
+//   ^exit(%11:state, %12:llvm<i32>):
 // }
 // data {
 // declare i8 @llvm.vector.reduce.or.v32i8(<32 x i8>)
@@ -783,20 +780,17 @@ func @mask_all_eq_sse2 {
 //     %3:state = g.state_join %1:state, %2:state
 //     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
 //     %4:llvm<<4 x i32>> = g.sext %c
-//     %5:llvm<<4 x i32>> = g.poison
-//     %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %7:llvm<<4 x i32>> = g.shuffle_vector %4, %5, %6
-//     %8:llvm<<4 x float>> = g.bitcast %7
-//     %9:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %8
-//     %10:llvm<i8> = g.trunc %9
-//     %11:llvm<i4> = g.trunc %10
-//     %12:llvm<i4> = g.iconst [-1]
-//     %all:llvm<i1> = g.icmp [pred=$g.eq] %11, %12
+//     %5:llvm<<4 x float>> = g.bitcast %4
+//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
+//     %7:llvm<i8> = g.trunc %6
+//     %8:llvm<i4> = g.trunc %7
+//     %9:llvm<i4> = g.iconst [-1]
+//     %all:llvm<i1> = g.icmp [pred=$g.eq] %8, %9
 //     %r:llvm<i32> = g.zext %all
-//     %13:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %10:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.return
 //     > ^exit %3, %r
-//   ^exit(%14:state, %15:llvm<i32>):
+//   ^exit(%11:state, %12:llvm<i32>):
 // }
 // data {
 // declare i32 @llvm.x86.sse2.pmovmskb.128(<16 x i8>)
@@ -847,20 +841,17 @@ func @bitcast_or_xor_sse2 {
 //     %14:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %12, %13
 //     %15:llvm<<16 x i8>> = g.sext %14
 //     %16:llvm<<16 x i8>> = g.and %11, %15
-//     %17:llvm<<16 x i8>> = g.poison
-//     %18:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-//     %19:llvm<<16 x i8>> = g.shuffle_vector %16, %17, %18
-//     %20:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %19
-//     %21:llvm<i16> = g.trunc %20
-//     %22:llvm<i16> = g.iconst [-1]
-//     %z:llvm<i1> = g.icmp [pred=$g.eq] %21, %22
+//     %17:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %16
+//     %18:llvm<i16> = g.trunc %17
+//     %19:llvm<i16> = g.iconst [-1]
+//     %z:llvm<i1> = g.icmp [pred=$g.eq] %18, %19
 //     %r:llvm<i32> = g.zext %z
 //     %x:llvm<<2 x i64>> = g.xor %a, %b
 //     %y:llvm<<2 x i64>> = g.xor %c, %d
-//     %23:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
+//     %20:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     g.return
 //     > ^exit %7, %r
-//   ^exit(%24:state, %25:llvm<i32>):
+//   ^exit(%21:state, %22:llvm<i32>):
 // }
 // ```
 func @bitcast_zero_sse2 {
@@ -884,17 +875,14 @@ func @bitcast_zero_sse2 {
 //     %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
 //     %4:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %2, %3
 //     %5:llvm<<16 x i8>> = g.sext %4
-//     %6:llvm<<16 x i8>> = g.poison
-//     %7:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-//     %8:llvm<<16 x i8>> = g.shuffle_vector %5, %6, %7
-//     %9:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %8
-//     %10:llvm<i16> = g.trunc %9
-//     %11:llvm<i16> = g.iconst [-1]
-//     %z:llvm<i1> = g.icmp [pred=$g.ne] %10, %11
+//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %5
+//     %7:llvm<i16> = g.trunc %6
+//     %8:llvm<i16> = g.iconst [-1]
+//     %z:llvm<i1> = g.icmp [pred=$g.ne] %7, %8
 //     %r:llvm<i32> = g.zext %z
-//     %12:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
+//     %9:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     g.return
 //     > ^exit %1, %r
-//   ^exit(%13:state, %14:llvm<i32>):
+//   ^exit(%10:state, %11:llvm<i32>):
 // }
 // ```

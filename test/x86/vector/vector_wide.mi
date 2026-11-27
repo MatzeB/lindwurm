@@ -3831,24 +3831,23 @@ func @ashr_lanes_v4i32 {
 //     %16:llvm<i32> = g.iconst [31]
 //     %17:llvm<i32> = g.ashr %1, %16
 //     %18:state = g.store [align=1] %17, %out, %15
-//     %19:llvm<i32> = g.iconst [0]
-//     %20:llvm<i32> = g.ashr %5, %19
-//     %21:llvm<i64> = g.iconst [4]
-//     %22:llvm<ptr> = g.ptr_add %out, %21
-//     %23:state = g.store [align=1] %20, %22, %18
-//     %24:llvm<i32> = g.iconst [7]
-//     %25:llvm<i32> = g.ashr %9, %24
-//     %26:llvm<i64> = g.iconst [8]
-//     %27:llvm<ptr> = g.ptr_add %out, %26
-//     %28:state = g.store [align=1] %25, %27, %23
-//     %29:llvm<i32> = g.iconst [12]
-//     %30:llvm<i32> = g.ashr %13, %29
-//     %31:llvm<i64> = g.iconst [12]
-//     %32:llvm<ptr> = g.ptr_add %out, %31
-//     %33:state = g.store [align=1] %30, %32, %28
+//     %19:llvm<i64> = g.iconst [4]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:state = g.store [align=1] %5, %20, %18
+//     %22:llvm<i32> = g.iconst [7]
+//     %23:llvm<i32> = g.ashr %9, %22
+//     %24:llvm<i64> = g.iconst [8]
+//     %25:llvm<ptr> = g.ptr_add %out, %24
+//     %26:state = g.store [align=1] %23, %25, %21
+//     %27:llvm<i32> = g.iconst [12]
+//     %28:llvm<i32> = g.ashr %13, %27
+//     %29:llvm<i64> = g.iconst [12]
+//     %30:llvm<ptr> = g.ptr_add %out, %29
+//     %31:state = g.store [align=1] %28, %30, %26
+//     %32:llvm<i32> = g.iconst [0]
 //     g.return
-//     > ^exit %33
-//   ^exit(%34:state):
+//     > ^exit %31
+//   ^exit(%33:state):
 // }
 // ```
 // Guard ashr_v4i64_13: ashr <4 x i64> %a, <i64 13, i64 13, i64 13, i64 13>;

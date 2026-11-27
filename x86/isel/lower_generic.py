@@ -426,7 +426,7 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
             operands = tuple(
                 emit_constant(function, _constant_operand(v)) for v in constant.operands
             )
-        replace_pure(operation, emit(operation.block, I_PtrAdd, typ, operands))
+        replace_pure(operation, emit_value(operation.block, I_PtrAdd, typ, operands))
         return True
     elements = _aggregate_elements(constant)
     if elements is not None:

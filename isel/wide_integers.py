@@ -55,6 +55,7 @@ from isel.rewrite_utils import (
     emit_constant,
     emit_iconst,
     emit_poison,
+    emit_value,
     function_of,
     replace_pure,
 )
@@ -124,50 +125,11 @@ def _emit(
     typ: Type = I64,
     **attrs: Any,
 ) -> Value:
-    folded = _fold(block, name, inputs) if typ is I64 else None
-    if folded is not None:
-        return folded
-    operation = emit(block, name, typ, inputs, **attrs)
-    # A word does not inherit the wide operation's flags or value facts.
-    operation.properties = ops.generic_properties(name, attrs)
-    return operation.results[0]
-
-
-def _fold(block: Block, name: OperationName, inputs: tuple[Value, ...]) -> Value | None:
-    """A limb operation with a zero or all-ones constant operand, which the
-    limbs above a value's width and extensions make common: nothing after
-    this pass simplifies them."""
-    if len(inputs) != 2:
-        return None
-    left, right = inputs
-    if name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
-        if g.int_constant(right) == 0 or g.int_constant(left) == 0:
-            return left
-        return None
-    a, b = g.int_constant(left), g.int_constant(right)
-    if name is ops.I_Mul:
-        # The cross products with the zero limbs of an extended factor.
-        if a == 0 or b == 0:
-            return _constant(block, 0)
-        if b == 1:
-            return left
-        if a == 1:
-            return right
-        return None
-    if name not in (ops.I_And, ops.I_Or, ops.I_Xor, ops.I_Add, ops.I_Sub):
-        return None
-    if b == 0 and name is not ops.I_And:
-        return left
-    if a == 0 and name in (ops.I_Or, ops.I_Xor, ops.I_Add):
-        return right
-    if name is ops.I_And:
-        if a == 0 or b == 0:
-            return _constant(block, 0)
-        if b == -1:
-            return left
-        if a == -1:
-            return right
-    return None
+    # A word starts from its opcode's defaults, without the wide operation's
+    # flags or value facts; one with a zero or all-ones constant operand,
+    # which the limbs above a value's width and extensions make common, is
+    # what the builder finds instead (emit_value()).
+    return emit_value(block, name, typ, inputs, **attrs)
 
 
 def _parts(block: Block, value: Value) -> list[Value]:

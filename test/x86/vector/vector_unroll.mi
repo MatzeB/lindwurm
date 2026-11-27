@@ -81,20 +81,17 @@ func @gather_any {
 //     %34:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %33, %34
 //     %35:llvm<<4 x i32>> = g.sext %c
-//     %36:llvm<<4 x i32>> = g.poison
-//     %37:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %38:llvm<<4 x i32>> = g.shuffle_vector %35, %36, %37
-//     %39:llvm<<4 x float>> = g.bitcast %38
-//     %40:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %39
-//     %41:llvm<i8> = g.trunc %40
-//     %42:llvm<i8> = g.iconst [0]
-//     %43:llvm<i1> = g.icmp [pred=$g.ne] %41, %42
-//     %r:llvm<i32> = g.zext %43
+//     %36:llvm<<4 x float>> = g.bitcast %35
+//     %37:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %36
+//     %38:llvm<i8> = g.trunc %37
+//     %39:llvm<i8> = g.iconst [0]
+//     %40:llvm<i1> = g.icmp [pred=$g.ne] %38, %39
+//     %r:llvm<i32> = g.zext %40
 //     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
-//     %44:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %41:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     g.return
 //     > ^exit %24, %r
-//   ^exit(%45:state, %46:llvm<i32>):
+//   ^exit(%42:state, %43:llvm<i32>):
 // }
 // ```
 func @divide_add {

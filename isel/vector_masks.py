@@ -49,7 +49,6 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from ir.ir import (
     INVALID_BLOCK,
@@ -66,7 +65,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import emit, emit_constant, function_of
+from isel.rewrite_utils import emit_constant, emit_value, function_of
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -575,26 +574,10 @@ def _emit(
     inputs: list[Value],
     attributes: dict[str, object] | None = None,
 ) -> Value:
-    attrs: dict[str, Any] = dict(attributes or {})
-    operation = emit(block, name, typ, inputs, **attrs)
-    properties = operation.properties
-    if (
-        isinstance(
-            properties,
-            (
-                ops.BinOpProperties,
-                ops.CastProperties,
-                ops.CompareProperties,
-                ops.CallProperties,
-                ops.FNegProperties,
-                ops.SelectProperties,
-            ),
-        )
-        and "flags" not in attrs
-    ):
-        # A new mask operation keeps none of its source's flags.
-        properties.flags = 0
-    return operation.results[0]
+    """The value of a new mask operation, or what it computes where the
+    builder finds that already there (emit_value()). It starts from its
+    opcode's defaults: no flags of the operation it stands for."""
+    return emit_value(block, name, typ, inputs, **dict(attributes or {}))
 
 
 def _constant(block: Block, constant: Constant) -> Value:
