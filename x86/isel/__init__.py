@@ -7536,7 +7536,8 @@ def _divide_by_constant(
         # Users that read only the low `demanded` bits see the divisor as
         # that many bits, signed: `x % 255` stored as a byte is `x + q`.
         factor = divisor
-        if demanded is not None and demanded < width:
+        # No bit demanded: whatever the remainder, keep the divisor.
+        if demanded is not None and 0 < demanded < width:
             low = signed_low_bits(divisor, demanded)
             if abs(low) < abs(divisor):
                 factor = low

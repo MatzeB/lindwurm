@@ -1,0 +1,27 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// A remainder whose result no bit of is read (remainder_unread.ll;
+// _divide_by_constant() in x86/isel/__init__.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @unread(ptr)
+}
+g = import generic
+func @unread {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64>, %3:state = g.srem %v, %2, %1
+    %4:llvm<i1> = g.iconst [1]
+    g.return
+    > ^exit %3, %4
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// unread:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
