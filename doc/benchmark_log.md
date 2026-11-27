@@ -46,6 +46,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-27 02:31 UTC — generic simplification in the pipeline, steps 1 and 2 (claude_3_simplify_pipeline 63254182, e0e0fc38 on 9a9acc90)
+
+Instruction counts only (DynamoRIO, `-e ''`), frozen base `9a9acc90`.
+Step 1 is the late pass before selection, `simplify_legalized_mir`, with
+the fixes that made it compile everything (`63254182`); step 2 adds the
+transfer's sweep, `simplify_transferred`, and the PHIs in progress of
+`is_known_nonzero` and `is_known_power_of_two` (`e0e0fc38`). 30
+llvm-test-suite programs (Olden, Ptrdist, MiBench, BitBench, FreeBench;
+`--include-unsuitable` for telecomm-adpcm) and two SPEC 2006 workloads,
+default per-unit IR. Step 2 gives the same counts as step 1 but hmmer,
+5 Ir apart:
+
+| Programs | Base Ir | Step 1 Ir | Change |
+| --- | ---: | ---: | ---: |
+| Olden perimeter | 793,657,996 | 795,056,079 | +0.1762% |
+| Olden bh | 2,660,974,739 | 2,660,600,121 | -0.0141% |
+| MiBench telecomm-adpcm | 654,263,344 | 654,250,029 | -0.0020% |
+| MiBench telecomm-gsm | 536,675,839 | 535,052,050 | -0.3026% |
+| BitBench uudecode | 135,196,631 | 133,990,836 | -0.8919% |
+| FreeBench pcompress2 | 310,973,178 | 310,958,948 | -0.0046% |
+| the other 24 | 58,032,779,521 | 58,032,779,521 | 0 |
+| all 30 | 63,124,521,248 | 63,122,687,584 | -0.0029% |
+| SPEC 456.hmmer train | 236,241,298,555 | 236,241,297,673 | -0.0000% |
+| SPEC 462.libquantum train | 4,835,500,194 | 4,835,500,194 | 0 |
+
+perimeter's loss is its return PHI, one value from every predecessor: it
+folds, and early return duplication, which before allocation copies only
+returns that join values, no longer gives each path its own epilogue.
+
+Compile time of the 708 test-suite `.ll` modules both compile, in one
+process, CPU seconds (`time.process_time`; main measured twice, 209.2 and
+210.5 s): step 1 217.2 s (+3.5% on the mean), step 2 215.3 s (+2.6%).
+The late pass's replacements over the 719 inputs: 2,275 in 145 modules
+with step 1, 1,345 in 71 with step 2, whose transfer makes 4,062 in 203;
+identity bitcasts (449) and shuffles (323) from vector legalization lead.
+
 ## 2026-11-26 08:37 UTC — poison guards in strength reduction (claude_3_lsr_poison 256dfbf1 on e02a8067)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `e02a8067`
