@@ -792,7 +792,10 @@ fn run_stages(
         }
         if let Some(error) = timing::time("(verify)", || {
             module.functions[index]
-                .verify(&module.context)
+                .verify_with(
+                    &module.context,
+                    &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
+                )
                 .into_iter()
                 .next()
         })
@@ -1261,7 +1264,10 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
         return fail("the passes before llvm2mir take LLVM input");
     }
     let mut module = crate::mir_parse::parse_file(text).ctx()?;
-    if let Some(error) = module.verify().first() {
+    if let Some(error) = module
+        .verify_with(&crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS)
+        .first()
+    {
         return fail(format!("verification failed: {}", error.message));
     }
     let mut numbers: Vec<usize> = (0..module.functions.len()).collect();

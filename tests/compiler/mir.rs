@@ -685,4 +685,26 @@ func @lanes {
             );
         }
     }
+    // Once scheduled, a value of an unspillable register (the flags) must not be overwritten
+    // while it is still read: the second comparison overwrites the flags the branch reads. The
+    // check needs the registers, as the driver passes them.
+    let flags = [llparse::x86::registers::R_EFLAGS];
+    let text = VALUES.replace(
+        "x.JCC_1 [$x.equal] %g:x.eflags",
+        "x.JCC_1 [$x.equal] %f:x.eflags",
+    );
+    let module = llparse::mir_parse::parse_file(&text).unwrap();
+    assert!(module.verify().is_empty());
+    let found: Vec<String> = module
+        .verify_with(&flags)
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
+    assert!(
+        found.iter().any(|m| m.contains("x.CMP64rr")
+            && m.contains("Overwrites %f, which cannot be copied and is still read")),
+        "{found:?}"
+    );
+    let module = llparse::mir_parse::parse_file(VALUES).unwrap();
+    assert!(module.verify_with(&flags).is_empty());
 }

@@ -59,6 +59,11 @@ fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<Veri
 
 impl Module {
     pub fn verify(&self) -> Vec<VerifyError> {
+        self.verify_with(&[])
+    }
+    /// [`Module::verify`], also checking that scheduled values of the `unspillable` registers
+    /// (x86's flags) are not overwritten while still read.
+    pub fn verify_with(&self, unspillable: &[crate::x86::registers::Register]) -> Vec<VerifyError> {
         let mut errors = Vec::new();
         if self.target.triple.trim().is_empty() || self.target.data_layout.trim().is_empty() {
             report(
@@ -68,13 +73,23 @@ impl Module {
             );
         }
         for function in &self.functions {
-            errors.extend(function.verify(&self.context));
+            errors.extend(function.verify_with(&self.context, unspillable));
         }
         errors
     }
 }
 impl MIFunction {
     pub fn verify(&self, c: &Context) -> Vec<VerifyError> {
+        self.verify_with(c, &[])
+    }
+    /// [`MIFunction::verify`] with the registers whose values can be neither copied nor spilled,
+    /// as the scheduler gets them (Python's `MIVerifyContext.unspillable`): once scheduled, the
+    /// values of one such register cannot overlap; none skips that check.
+    pub fn verify_with(
+        &self,
+        c: &Context,
+        unspillable: &[crate::x86::registers::Register],
+    ) -> Vec<VerifyError> {
         let options = VerifyOptions {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
             ..Default::default()
@@ -413,6 +428,10 @@ impl MIFunction {
             }
             check_cycles(c, b, &ctx, &mut errors);
         }
+        if !unspillable.is_empty() && options.scheduled && !registers_assigned && errors.is_empty()
+        {
+            self.unspillable_lifetime_errors(c, unspillable, &mut errors);
+        }
         errors
     }
 }
@@ -694,5 +713,152 @@ fn never_taken_errors(c: &Context, block: BlockId, errors: &mut Vec<String>) {
             "the never-taken ALWAYS edge must lead to a block holding a trap and nothing else"
                 .to_string(),
         );
+    }
+}
+
+impl MIFunction {
+    /// Scheduled and not yet allocated, a value of an unspillable register lives from its
+    /// definition to its last use with nothing in between writing that register: no other value
+    /// of it, no clobber. No copy can save it, so the allocator could only fail, or worse, emit
+    /// the overwritten flags. Liveness is solved for these values only (Python's
+    /// `_check_unspillable_lifetimes`).
+    fn unspillable_lifetime_errors(
+        &self,
+        c: &Context,
+        unspillable: &[crate::x86::registers::Register],
+        errors: &mut Vec<VerifyError>,
+    ) {
+        use crate::x86::registers::RegisterUnits;
+        let units = |value: ValueId| -> RegisterUnits {
+            match &c.value(value).ty {
+                Type::Register(fixed) if unspillable.contains(&fixed.register) => {
+                    fixed.register.units()
+                }
+                _ => RegisterUnits::EMPTY,
+            }
+        };
+        let blocks = self.blocks(c).to_vec();
+        let mut defined: HashMap<BlockId, Vec<ValueId>> = HashMap::default();
+        for &block in &blocks {
+            let produced = c.block(block).arguments().iter().copied().chain(
+                c.block(block)
+                    .operations()
+                    .iter()
+                    .flat_map(|&o| c.operation(o).results().iter().copied()),
+            );
+            for value in produced {
+                if !units(value).is_empty() {
+                    defined.entry(block).or_default().push(value);
+                }
+            }
+        }
+        if defined.is_empty() {
+            return;
+        }
+        let values: HashSet<ValueId> = defined.values().flatten().copied().collect();
+        let operand_values = |operands: &[OperandId]| -> Vec<ValueId> {
+            operands
+                .iter()
+                .filter_map(|&o| c.operand(o).value)
+                .filter(|v| values.contains(v))
+                .collect()
+        };
+        // The values each block reads that it does not define first, and the blocks to which
+        // they are live in, solved backwards.
+        let mut live_in: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();
+        for &block in &blocks {
+            let mut reads: HashSet<ValueId> = HashSet::default();
+            for &edge in c.block(block).outgoing() {
+                reads.extend(operand_values(c.edge(edge).operands()));
+            }
+            for &operation in c.block(block).operations().iter().rev() {
+                for result in c.operation(operation).results() {
+                    reads.remove(result);
+                }
+                reads.extend(operand_values(c.operation(operation).operands()));
+            }
+            for argument in c.block(block).arguments() {
+                reads.remove(argument);
+            }
+            live_in.insert(block, reads);
+        }
+        let mut pending: Vec<BlockId> = blocks
+            .iter()
+            .copied()
+            .filter(|b| !live_in[b].is_empty())
+            .collect();
+        while let Some(block) = pending.pop() {
+            for &edge in c.block(block).incoming() {
+                let source = c.edge(edge).source;
+                // Defined in the source, they start there.
+                let starting: HashSet<ValueId> = defined
+                    .get(&source)
+                    .map(|found| found.iter().copied().collect())
+                    .unwrap_or_default();
+                let incoming: Vec<ValueId> = live_in[&block]
+                    .iter()
+                    .copied()
+                    .filter(|v| !starting.contains(v))
+                    .collect();
+                let into = live_in.get_mut(&source).expect("a block of the function");
+                let before = into.len();
+                into.extend(incoming);
+                if into.len() != before {
+                    pending.push(source);
+                }
+            }
+        }
+        let names = crate::mir_print::value_names(c, self);
+        for &block in &blocks {
+            let mut live: HashSet<ValueId> = HashSet::default();
+            for &edge in c.block(block).outgoing() {
+                live.extend(live_in[&c.edge(edge).dest].iter().copied());
+                live.extend(operand_values(c.edge(edge).operands()));
+            }
+            if live.is_empty() && !defined.contains_key(&block) {
+                continue;
+            }
+            let ctx = format!("func @{}, block ^{}", self.name, c.block(block).label);
+            for &operation in c.block(block).operations().iter().rev() {
+                let results = c.operation(operation).results();
+                let clobbers =
+                    super::x86_instructions::instruction_of(c, c.operation(operation).name)
+                        .is_some_and(|opcode| {
+                            opcode
+                                .info()
+                                .has_trait(crate::x86::instructions::traits::CLOBBERS)
+                        });
+                let written = if clobbers || results.iter().any(|&r| !units(r).is_empty()) {
+                    crate::x86::schedule::normal::clobbered_register_units(c, operation)
+                } else {
+                    RegisterUnits::EMPTY
+                };
+                if !written.is_empty() {
+                    let mut overwritten: Vec<ValueId> = live
+                        .iter()
+                        .copied()
+                        .filter(|&value| {
+                            !matches!(c.value(value).owner, ValueProducer::Operation(o) if o == operation)
+                                && written.intersects(&units(value))
+                        })
+                        .collect();
+                    overwritten.sort_by_key(|value| names.get(value).cloned());
+                    for value in overwritten {
+                        report(
+                            errors,
+                            &format!("{ctx}, x.{}", c.op_name(c.operation(operation).name).name),
+                            format!(
+                                "Overwrites {}, which cannot be copied and is still read",
+                                names.get(&value).map_or("?", String::as_str)
+                            ),
+                        );
+                    }
+                }
+                for result in results {
+                    live.remove(result);
+                }
+                live.extend(operand_values(c.operation(operation).operands()));
+            }
+        }
     }
 }
