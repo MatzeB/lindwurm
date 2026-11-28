@@ -608,3 +608,81 @@ fn generic_terminators_have_the_edges_their_opcode_declares() {
         );
     }
 }
+
+/// Machine values before allocation: an operand's value must be in a register of the operand's
+/// class, and an edge cannot pass a value of another register bank (Python's
+/// `test/mir/verify.machine_values.t`).
+#[test]
+fn machine_values_fit_their_operands_and_edges() {
+    const VALUES: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @flags scheduled {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    %g:x.eflags = x.CMP64rr %b:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.equal] %g:x.eflags
+    > ^yes %s, %a
+    > ^no %s, %b
+  ^yes(%ys:state, %y:x.gr64):
+    x.RET64
+    > ^exit %ys, %y
+  ^no(%ns:state, %n:x.gr64):
+    x.RET64
+    > ^exit %ns, %n
+  ^exit(%xs:state, %xr:x.rax):
+}
+func @lanes {
+  ^entry(%s:state, %a:x.ymm0):
+    %w:x.vr256 = x.VPADDDYrr %a:x.vr256, %a:x.vr256
+    %v:x.vr256 = x.VPADDDYrr %w:x.vr256, %w:x.vr256
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%xs:state, %xr:x.ymm0):
+}
+"#;
+    assert_eq!(verify_messages(VALUES), Vec::<String>::new());
+    // The edits of each case, and the messages it gives.
+    type Case<'a> = (&'a [(&'a str, &'a str)], &'a [&'a str]);
+    let cases: [Case<'_>; 3] = [
+        // A YMM value has no XMM register, though they share units.
+        (
+            &[(
+                "%v:x.vr256 = x.VPADDDYrr %w:x.vr256, %w:x.vr256",
+                "%v:x.vr128 = x.VPADDDrr %w:x.vr128, %w:x.vr128",
+            )],
+            &["value of x.vr256 read by an operand of x.vr128"],
+        ),
+        (
+            &[(
+                "%w:x.vr256 = x.VPADDDYrr %a:x.vr256, %a:x.vr256",
+                "%w:x.vr128 = x.VPADDDrr %a:x.vr128, %a:x.vr128",
+            )],
+            &[
+                "value in YMM0 read by an operand of x.vr128",
+                "value of x.vr128 read by an operand of x.vr256",
+            ],
+        ),
+        (
+            &[
+                ("%b:x.rsi):", "%b:x.rsi, %z:x.ymm1):"),
+                ("> ^yes %s, %a", "> ^yes %s, %z"),
+            ],
+            &["A value in YMM1 cannot be copied to a block argument in x.gr64"],
+        ),
+    ];
+    for (edits, expected) in cases {
+        let mut text = VALUES.to_string();
+        for (old, new) in edits {
+            assert_eq!(text.matches(old).count(), 1, "{old}");
+            text = text.replace(old, new);
+        }
+        let found = verify_messages(&text);
+        for expected in expected {
+            assert!(
+                found.iter().any(|m| m.contains(expected)),
+                "{edits:?}: {found:?}"
+            );
+        }
+    }
+}

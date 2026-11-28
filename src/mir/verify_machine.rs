@@ -136,11 +136,13 @@ impl MachineCheck<'_> {
                     self.error("value is not a register value");
                     return;
                 };
-                // The value is in a register sharing units with the class: no flags value feeds a
-                // GR64 operand. Units rather than members, so a subregister class passes.
-                let wanted = class.class.info().units;
+                // The value is in a register of the class, as after allocation, where the operand
+                // reads the value's register itself (a subregister index then selects from it):
+                // the value's class and the operand's have a register in common, or a fixed
+                // register is a member. A flags value feeds no GR64 operand, and a
+                // `vr256<sub_xmm>` value no `vr128` operand, though their units overlap.
                 match value_type {
-                    Type::Register(fixed) if !fixed.register.units().intersects(&wanted) => {
+                    Type::Register(fixed) if !class.class.contains(fixed.register) => {
                         self.error(format!(
                             "value in {} read by an operand of x.{}",
                             fixed.register.name(),
@@ -148,7 +150,10 @@ impl MachineCheck<'_> {
                         ));
                     }
                     Type::Class(value_class)
-                        if !value_class.class.info().units.intersects(&wanted) =>
+                        if !value_class
+                            .class
+                            .members()
+                            .any(|member| class.class.contains(member)) =>
                     {
                         self.error(format!(
                             "value of x.{} read by an operand of x.{}",
@@ -506,6 +511,9 @@ pub(super) fn check_edge(
             }
         }
         Type::Register(_) | Type::Class(_) | Type::Fixed(..) => {
+            if !registers_assigned {
+                check_edge_bank(argument, value_type)?;
+            }
             let Some(register) = value_register(value_type) else {
                 return Err("value is not a register value".into());
             };
@@ -527,4 +535,52 @@ pub(super) fn check_edge(
         }
         _ => Ok(()),
     }
+}
+
+/// The register units of a machine constraint, its spelling, and whether it is a fixed register.
+fn bank(ty: &Type) -> Option<(RegisterUnits, String, bool)> {
+    match ty {
+        Type::Register(fixed) => Some((
+            fixed.register.units(),
+            fixed.register.name().to_string(),
+            true,
+        )),
+        Type::Class(class) => Some((
+            class.class.info().units,
+            format!("x.{}", class.class.text_name()),
+            false,
+        )),
+        _ => None,
+    }
+}
+
+/// Before allocation an edge may pass a value in another register of the argument's kind, for
+/// the allocator copies it: a value of a class sharing units with the argument's, or one fixed
+/// register to another. A value of another bank, a vector to an integer argument, no copy puts
+/// there (Python's `_check_edge_bank`).
+fn check_edge_bank(argument: &Type, value_type: &Type) -> Result<(), String> {
+    let argument = match argument {
+        Type::Fixed(_, constraint) => match Register::by_text_name(&constraint.register) {
+            Some(register) => Type::Register(crate::mir::FixedRegister {
+                register,
+                subregister: None,
+            }),
+            None => return Ok(()),
+        },
+        other => other.clone(),
+    };
+    let (Some((units, value_name, value_fixed)), Some((expected, argument_name, argument_fixed))) =
+        (bank(value_type), bank(&argument))
+    else {
+        return Ok(());
+    };
+    if value_fixed && argument_fixed {
+        return Ok(());
+    }
+    if !units.intersects(&expected) {
+        return Err(format!(
+            "A value in {value_name} cannot be copied to a block argument in {argument_name}"
+        ));
+    }
+    Ok(())
 }
