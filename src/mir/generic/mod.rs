@@ -1,5 +1,5 @@
 //! The generic MIR dialect's opcodes. `GenericOp` and `GENERIC_INFO` are generated from
-//! Python's isel/generic_ops.py (scripts/generate_generic_mir_tables.py).
+//! Python's isel/generic_ops.py and isel/generic_ext_ops.py (scripts/generate_generic_mir_tables.py).
 //!
 //! A MIR `Context` registers the generic opcodes first and in the generated order, so an
 //! opcode's `OpId` is `GenericOp as usize`, and matching on `GenericOp` is exhaustive.

@@ -1,6 +1,6 @@
-//! Queries and edits of the state that orders side effects (Python's `mir/mistate.py` and
-//! `mir/state_join.py`). An effectful operation reads one state operand and defines one state
-//! result; pure operations have neither.
+//! Queries and edits of the state that orders side effects (Python's `mir/mistate.py`). An
+//! effectful operation reads one state operand and defines one state result; pure operations
+//! have neither.
 use super::{
     Context, GenericOp, GenericProps, OperationProperties, Type, add_mi_operand, generic::Plain,
     new_mi_operation,
