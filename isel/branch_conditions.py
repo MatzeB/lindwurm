@@ -35,7 +35,12 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, set_edge_source
 from isel.generic_build import build, build_value
-from isel.generic_ops import BranchProperties, CompareProperties
+from isel.generic_ops import (
+    BranchProperties,
+    CompareProperties,
+    SelectProperties,
+    piece_properties,
+)
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import move_operation
 from llvm_ir.constants import ConstantPointerNull
@@ -49,6 +54,7 @@ from mir.mifunction import (
     set_value_name,
     successor_probabilities,
 )
+from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 
 from . import generic_ops as ops
@@ -133,7 +139,11 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
             continue
         is_and, first, second = parts
         inner = build(
-            select.block, ops.I_Select, typ, (second, true_value, false_value)
+            select.block,
+            ops.I_Select,
+            typ,
+            (second, true_value, false_value),
+            SelectProperties(),
         )
         _split_select_hints(select, inner, is_and)
         select.operands[0].set(first)
@@ -520,8 +530,12 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
     if g.known_defined(part):
         return part
     if branch.block is block:
-        return build_value(branch.block, ops.I_Freeze, _I1, (part,))
-    return build(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
+        return build_value(
+            branch.block, ops.I_Freeze, _I1, (part,), MIOperationProperties()
+        )
+    return build(
+        block, ops.I_Freeze, _I1, (part,), piece_properties(ops.I_Freeze, branch)
+    ).results[0]
 
 
 def _split(
@@ -592,7 +606,7 @@ def _split(
                 ops.I_Br,
                 typ_void,
                 (_frozen(source, leaf, branch),),
-                source=branch,
+                piece_properties(ops.I_Br, branch),
             )
         source_state = state if source is block else source.arguments[0]
         if position < len(tests):

@@ -51,12 +51,19 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import matchers as g
 from isel.generic_build import build_iconst, build_value, function_of
-from isel.generic_ops import I_BitCast, I_ExtractElement, I_LShr, I_Trunc
+from isel.generic_ops import (
+    CastProperties,
+    I_BitCast,
+    I_ExtractElement,
+    I_LShr,
+    I_Trunc,
+)
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import Constant, ConstantInt
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
 
 
 def _shift(shifted: Value, lane: int, bits: int) -> int | None:
@@ -104,10 +111,17 @@ def _extract_truncated_lane(_ctx: RewriteContext, extract: Operation) -> bool:
             source = g.data_inputs(g.operation(source))[0]
     pieces = VectorType(narrow.element_type, wide.num_elements * ratio)
     block = extract.block
-    bytes_ = build_value(block, I_BitCast, pieces, (source,))
+    bytes_ = build_value(block, I_BitCast, pieces, (source,), CastProperties())
     at = build_iconst(function, index_type, position)
     replace_pure(
-        extract, build_value(block, I_ExtractElement, narrow.element_type, (bytes_, at))
+        extract,
+        build_value(
+            block,
+            I_ExtractElement,
+            narrow.element_type,
+            (bytes_, at),
+            MIOperationProperties(),
+        ),
     )
     return True
 

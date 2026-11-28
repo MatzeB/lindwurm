@@ -54,7 +54,12 @@ from ir.ssa_construction import (
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_build import build_iconst, build_value, function_of
-from isel.generic_ops import AllocaProperties, BuiltinCallProperties
+from isel.generic_ops import (
+    AllocaProperties,
+    BinOpProperties,
+    BuiltinCallProperties,
+    CastProperties,
+)
 from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite_utils import set_operand
 from llvm_ir.data_layout import DataLayout
@@ -145,9 +150,13 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = build_value(alloca.block, generic_ops.I_ZExt, _I64, (count,))
+                count = build_value(
+                    alloca.block, generic_ops.I_ZExt, _I64, (count,), CastProperties()
+                )
             elif count_type.bits > 64:
-                count = build_value(alloca.block, generic_ops.I_Trunc, _I64, (count,))
+                count = build_value(
+                    alloca.block, generic_ops.I_Trunc, _I64, (count,), CastProperties()
+                )
             if element_size != 1:
                 count = build_value(
                     alloca.block,
@@ -157,6 +166,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                         count,
                         build_iconst(function_of(alloca), _I64, element_size),
                     ),
+                    BinOpProperties(),
                 )
             rounded = build_value(
                 alloca.block,
@@ -166,6 +176,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                     count,
                     build_iconst(function_of(alloca), _I64, STACK_ALIGNMENT - 1),
                 ),
+                BinOpProperties(),
             )
             size = build_value(
                 alloca.block,
@@ -175,6 +186,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                     rounded,
                     build_iconst(function_of(alloca), _I64, -STACK_ALIGNMENT),
                 ),
+                BinOpProperties(),
             )
         set_operand(alloca, 0, size)
         alloca.properties = replace(

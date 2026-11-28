@@ -31,7 +31,8 @@ from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build, build_constant, function_of
+from isel.calls import build_call, build_call_properties
+from isel.generic_build import build_constant, function_of
 from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
@@ -179,9 +180,8 @@ def _reduce_without_permutation(_ctx: RewriteContext, operation: Operation) -> b
     signature = FunctionType(element, (typ,), False)
     replace_pure(
         operation,
-        build(
+        build_call(
             operation.block,
-            ops.I_BuiltinCall,
             element,
             (
                 build_constant(
@@ -190,9 +190,14 @@ def _reduce_without_permutation(_ctx: RewriteContext, operation: Operation) -> b
                 ),
                 source,
             ),
-            function_type=signature,
-            num_arguments=1,
-            argument_attributes=((),),
+            build_call_properties(
+                ops.I_BuiltinCall,
+                {
+                    "function_type": signature,
+                    "num_arguments": 1,
+                    "argument_attributes": ((),),
+                },
+            ),
         ),
     )
     _remove_unread([arguments[0]])

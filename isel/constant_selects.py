@@ -30,7 +30,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
 from isel.generic_build import function_of
-from isel.generic_ops import CompareProperties
+from isel.generic_ops import BinOpProperties, CastProperties, CompareProperties
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_i1
 
@@ -138,16 +138,19 @@ def _fold_bound(operation: Operation) -> bool:
             ops.I_ICmp,
             typ_i1,
             (value, build_iconst(function, typ, 0)),
-            pred=Predicate.EQ,
+            CompareProperties(pred=Predicate.EQ),
         )
-        extended = build_value(block, ops.I_ZExt, typ, (zero,))
-        result = build_value(block, ops.I_Add, typ, (value, extended))
+        extended = build_value(block, ops.I_ZExt, typ, (zero,), CastProperties())
+        result = build_value(
+            block, ops.I_Add, typ, (value, extended), BinOpProperties()
+        )
     elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
         sign = build_value(
             block,
             ops.I_AShr,
             typ,
             (value, build_iconst(function, typ, typ.bits - 1)),
+            BinOpProperties(),
         )
         if predicate is Predicate.SGT:
             sign = build_value(
@@ -155,8 +158,9 @@ def _fold_bound(operation: Operation) -> bool:
                 ops.I_Xor,
                 typ,
                 (sign, build_iconst(function, typ, -1)),
+                BinOpProperties(),
             )
-        result = build_value(block, ops.I_And, typ, (value, sign))
+        result = build_value(block, ops.I_And, typ, (value, sign), BinOpProperties())
     else:
         return False
     replace_pure(operation, result)
@@ -205,19 +209,20 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
             inverted.name,
             typ_i1,
             tuple(g.data_inputs(inverted)),
-            flags=inverted.props(CompareProperties).flags,
-            pred=predicate,
+            CompareProperties(
+                flags=inverted.props(CompareProperties).flags, pred=predicate
+            ),
         )
         base, difference = true_value, -difference
-    term = build_value(block, ops.I_ZExt, typ, (condition,))
+    term = build_value(block, ops.I_ZExt, typ, (condition,), CastProperties())
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
             amount = build_iconst(function, typ, magnitude.bit_length() - 1)
-            term = build_value(block, ops.I_Shl, typ, (term, amount))
+            term = build_value(block, ops.I_Shl, typ, (term, amount), BinOpProperties())
         else:
             factor = build_iconst(function, typ, magnitude)
-            term = build_value(block, ops.I_Mul, typ, (term, factor))
+            term = build_value(block, ops.I_Mul, typ, (term, factor), BinOpProperties())
     base = _signed(base, bits)
     if difference > 0:
         if base:
@@ -226,6 +231,7 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
                 ops.I_Add,
                 typ,
                 (term, build_iconst(function, typ, base)),
+                BinOpProperties(),
             )
     else:
         term = build_value(
@@ -233,6 +239,7 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
             ops.I_Sub,
             typ,
             (build_iconst(function, typ, base), term),
+            BinOpProperties(),
         )
     replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:

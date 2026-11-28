@@ -561,8 +561,8 @@ The builders of `isel/generic_build.py` ask before they build:
 in its block yet, to the function's `ConstructionSimplifier`, made on first
 use from the function's layout and attributes and kept in
 `MIFunction.simplification`, and returns what that finds instead of
-building. Operations with state, calls (which `specialize_call()` changes
-after they are built) and operations without a result are built as asked.
+building. The caller uses `build()` for operations with state or no data
+result, and `build_call()` for callee-first calls.
 The simplifier's context has no function: dominance, assumptions and
 argument attributes need a CFG that the building passes change, and are the
 late pass's. It answers with existing values and with integer constants,

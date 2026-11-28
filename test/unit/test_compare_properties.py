@@ -11,7 +11,12 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_build import build
-from isel.generic_ops import BinOpProperties, CompareProperties, LLVMValueType
+from isel.generic_ops import (
+    BinOpProperties,
+    CompareProperties,
+    LLVMValueType,
+    piece_properties,
+)
 from isel.generic_print import implied_operation_bits
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.instructions import (
@@ -24,6 +29,7 @@ from llvm_ir.instructions import (
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
 from mir_print.print import print_function
@@ -105,7 +111,13 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     anchor.add_operand(rhs)
     anchor.add_result(LLVMValueType(IntegerType(1)))
     block.operations.append(anchor)
-    same = build(block, ops.I_ICmp, IntegerType(1), (lhs, rhs), source=anchor)
+    same = build(
+        block,
+        ops.I_ICmp,
+        IntegerType(1),
+        (lhs, rhs),
+        piece_properties(ops.I_ICmp, anchor),
+    )
     assert (
         same.props(CompareProperties) == properties
         and same.properties is not properties
@@ -115,16 +127,26 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
         ops.I_ICmp,
         IntegerType(1),
         (lhs, rhs),
-        source=anchor,
-        pred=Predicate.EQ,
+        piece_properties(ops.I_ICmp, anchor, pred=Predicate.EQ),
     )
     assert changed.props(CompareProperties).pred is Predicate.EQ
     assert changed.props(CompareProperties).flags == FLAG_SAMESIGN
-    # Without a source a comparison states its own predicate and flags.
-    with pytest.raises(TypeError, match="pred"):
-        build(anchor.block, ops.I_ICmp, IntegerType(1), (lhs, rhs))
+    # The builder requires the opcode's property record.
+    with pytest.raises(AssertionError, match="icmp"):
+        build(
+            anchor.block,
+            ops.I_ICmp,
+            IntegerType(1),
+            (lhs, rhs),
+            MIOperationProperties(),
+        )
+    # A fresh comparison states its own predicate and flags.
     stated = build(
-        anchor.block, ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=Predicate.EQ
+        anchor.block,
+        ops.I_ICmp,
+        IntegerType(1),
+        (lhs, rhs),
+        CompareProperties(pred=Predicate.EQ),
     )
     assert stated.props(CompareProperties) == CompareProperties(Predicate.EQ)
     assert properties.pred is Predicate.SLT
@@ -132,9 +154,13 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
         ops.piece_properties(ops.I_FCmp, anchor)
     other = ops.piece_properties(ops.I_FCmp, anchor, pred=Predicate.OEQ)
     assert other == CompareProperties(Predicate.OEQ)
-    binary = build(anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs))
+    binary = build(
+        anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs), BinOpProperties()
+    )
     assert binary.props(BinOpProperties) == BinOpProperties()
-    freeze = build(anchor.block, ops.I_Freeze, IntegerType(32), (lhs,))
+    freeze = build(
+        anchor.block, ops.I_Freeze, IntegerType(32), (lhs,), MIOperationProperties()
+    )
     assert not hasattr(freeze.properties, "pred")
     assert not hasattr(freeze.properties, "flags")
 

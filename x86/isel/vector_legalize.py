@@ -13,10 +13,17 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import build_call, build_call_properties
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import build, build_constant, build_poison, function_of
 from isel.generic_ext_ops import I_Gather
-from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
+from isel.generic_ops import (
+    BinOpProperties,
+    BuiltinCallProperties,
+    CastProperties,
+    CompareProperties,
+    LLVMValueType,
+)
 from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
@@ -60,6 +67,7 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
@@ -373,13 +381,12 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
         return False
     vector, name, typ = joined
     if g.value_type(vector) != typ:
-        vector = build(operation.block, ops.I_BitCast, typ, (vector,))
+        vector = build(operation.block, ops.I_BitCast, typ, (vector,), CastProperties())
     signature = FunctionType(IntegerType(32), (typ,), False)
     replace_pure(
         operation,
-        build(
+        build_call(
             operation.block,
-            ops.I_BuiltinCall,
             IntegerType(32),
             (
                 build_constant(
@@ -388,9 +395,14 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
                 ),
                 vector,
             ),
-            function_type=signature,
-            num_arguments=1,
-            argument_attributes=((),),
+            build_call_properties(
+                ops.I_BuiltinCall,
+                {
+                    "function_type": signature,
+                    "num_arguments": 1,
+                    "argument_attributes": ((),),
+                },
+            ),
         ),
     )
     return True
@@ -1567,8 +1579,17 @@ def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
     replacement: Value | Operation = scalar
     native = increasing if ctx.function.data_layout.little_endian else increasing[::-1]
     if amounts != native:
-        replacement = build(operation.block, ops.I_BSwap, scalar_type, (scalar,))
-    replace_pure(operation, build(operation.block, ops.I_BitCast, typ, (replacement,)))
+        replacement = build(
+            operation.block,
+            ops.I_BSwap,
+            scalar_type,
+            (scalar,),
+            MIOperationProperties(),
+        )
+    replace_pure(
+        operation,
+        build(operation.block, ops.I_BitCast, typ, (replacement,), CastProperties()),
+    )
     return True
 
 
@@ -1627,10 +1648,14 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     ops.I_SExt if name is ops.I_SIToFP else ops.I_ZExt,
                     dwords,
                     (operation.operands[0].value,),
-                    flags=0,
+                    CastProperties(flags=0),
                 )
                 replacement = build(
-                    operation.block, ops.I_SIToFP, typ, (extension,), flags=0
+                    operation.block,
+                    ops.I_SIToFP,
+                    typ,
+                    (extension,),
+                    CastProperties(flags=0),
                 )
             else:
                 converted = build(
@@ -1638,10 +1663,14 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     ops.I_FPToSI,
                     dwords,
                     (operation.operands[0].value,),
-                    flags=0,
+                    CastProperties(flags=0),
                 )
                 replacement = build(
-                    operation.block, ops.I_Trunc, typ, (converted,), flags=0
+                    operation.block,
+                    ops.I_Trunc,
+                    typ,
+                    (converted,),
+                    CastProperties(flags=0),
                 )
             replace_pure(operation, replacement)
 
@@ -1761,16 +1790,21 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
         return False
     for user in users:
         if square:
-            operand = build(user.block, ops.I_Trunc, typ, (inputs[0],), flags=0)
+            operand = build(
+                user.block, ops.I_Trunc, typ, (inputs[0],), CastProperties(flags=0)
+            )
             narrowed = [operand, operand]
         else:
             narrowed = [
-                build(user.block, ops.I_Trunc, typ, (value,), flags=0)
+                build(user.block, ops.I_Trunc, typ, (value,), CastProperties(flags=0))
                 if constant is None
                 else build_constant(function_of(user), constant)
                 for value, constant in zip(inputs, constants, strict=True)
             ]
-        replace_pure(user, build(user.block, operation.name, typ, narrowed, flags=0))
+        replace_pure(
+            user,
+            build(user.block, operation.name, typ, narrowed, BinOpProperties(flags=0)),
+        )
     invalidate_operation(operation)
     return True
 
@@ -1801,7 +1835,7 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         return False
     lanes = typ.num_elements
     dwords = VectorType(IntegerType(32), 2 * lanes)
-    cast = build(operation.block, ops.I_BitCast, dwords, (source,))
+    cast = build(operation.block, ops.I_BitCast, dwords, (source,), CastProperties())
     index = IntegerType(32)
     mask = ConstantVector(
         VectorType(index, lanes),
@@ -1816,6 +1850,7 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
             build_poison(function_of(operation), dwords),
             build_constant(function_of(operation), mask),
         ),
+        MIOperationProperties(),
     )
     replace_pure(operation, shuffle)
     return True

@@ -11,7 +11,13 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_build import build
 from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_UMulHigh
-from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
+from isel.generic_ops import (
+    BinOpProperties,
+    CastProperties,
+    CompareProperties,
+    LLVMValueType,
+    piece_properties,
+)
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir.instructions import (
@@ -108,21 +114,35 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     anchor.add_operand(right)
     anchor.add_result(LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    same = build(block, ops.I_Add, IntegerType(32), (left, right), source=anchor)
+    same = build(
+        block,
+        ops.I_Add,
+        IntegerType(32),
+        (left, right),
+        piece_properties(ops.I_Add, anchor),
+    )
     assert same.props(BinOpProperties) == properties
     assert same.properties is not properties
     # Without a source nothing is taken from an operation of the same opcode.
-    plain = build(anchor.block, ops.I_Add, IntegerType(32), (left, right))
+    plain = build(
+        anchor.block, ops.I_Add, IntegerType(32), (left, right), BinOpProperties()
+    )
     assert plain.props(BinOpProperties) == BinOpProperties()
     same.props(BinOpProperties).flags = 0
     assert same.props(BinOpProperties).flags == 0
     assert properties.flags == FLAG_NSW
-    other = build(anchor.block, ops.I_Sub, IntegerType(32), (left, right))
+    other = build(
+        anchor.block, ops.I_Sub, IntegerType(32), (left, right), BinOpProperties()
+    )
     assert other.props(BinOpProperties) == BinOpProperties()
-    cast = build(anchor.block, ops.I_Trunc, IntegerType(8), (left,))
+    cast = build(anchor.block, ops.I_Trunc, IntegerType(8), (left,), CastProperties())
     assert cast.props(CastProperties) == CastProperties()
     comparison = build(
-        anchor.block, ops.I_ICmp, IntegerType(1), (left, right), pred=Predicate.EQ
+        anchor.block,
+        ops.I_ICmp,
+        IntegerType(1),
+        (left, right),
+        CompareProperties(pred=Predicate.EQ),
     )
     assert comparison.props(ops.CompareProperties).flags == 0
     assert comparison.props(ops.CompareProperties).operation_bits is None

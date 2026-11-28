@@ -45,6 +45,7 @@ from ir.ir import Block, Operation, OpOperand, Value, ValueProducer
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
     build,
     build_constant,
@@ -52,7 +53,14 @@ from isel.generic_build import (
     build_undef,
     function_of,
 )
-from isel.generic_ops import BuiltinCallProperties
+from isel.generic_ops import (
+    BinOpProperties,
+    BuiltinCallProperties,
+    CastProperties,
+    CompareProperties,
+    IndicesProperties,
+    SelectProperties,
+)
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.constants import (
@@ -62,6 +70,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
+from mir.mioperation import MIOperationProperties
 
 from .rewrite_utils import declare_function
 
@@ -91,9 +100,14 @@ def _ordered_reduction(operation: Operation) -> Operation:
             ops.I_ExtractElement,
             element,
             (vector, build_iconst(function_of(operation), IntegerType(64), n)),
+            MIOperationProperties(),
         )
         result = build(
-            operation.block, step, element, (start if result is None else result, lane)
+            operation.block,
+            step,
+            element,
+            (start if result is None else result, lane),
+            BinOpProperties(),
         )
     assert result is not None
     return result
@@ -129,6 +143,7 @@ def _first_set_lane(operation: Operation) -> Operation:
             build_constant(function, counts),
             build_constant(function, ConstantAggregateZero(counts_type)),
         ),
+        SelectProperties(),
     )
     reduction_type = FunctionType(typ, (counts_type,), False)
     reduction = declare_function(
@@ -136,20 +151,25 @@ def _first_set_lane(operation: Operation) -> Operation:
         f"llvm.vector.reduce.umax.v{lanes}i{typ.bits}",
         reduction_type,
     )
-    maximum = build(
+    maximum = build_call(
         block,
-        ops.I_BuiltinCall,
         typ,
         (build_constant(function, reduction), selected),
-        function_type=reduction_type,
-        num_arguments=1,
-        argument_attributes=(),
+        build_call_properties(
+            ops.I_BuiltinCall,
+            {
+                "function_type": reduction_type,
+                "num_arguments": 1,
+                "argument_attributes": (),
+            },
+        ),
     )
     return build(
         block,
         ops.I_Sub,
         typ,
         (build_iconst(function, typ, lanes), maximum),
+        BinOpProperties(),
     )
 
 
@@ -163,36 +183,43 @@ def _count_mask_bits(
     mask_type = g.value_type(mask)
     assert isinstance(mask_type, VectorType)
     lanes = mask_type.num_elements
-    bits: Operation = build(block, ops.I_BitCast, IntegerType(lanes), (mask,))
+    bits: Operation = build(
+        block, ops.I_BitCast, IntegerType(lanes), (mask,), CastProperties()
+    )
     count_type = IntegerType(max(lanes, 32))
     flag = zero_is_poison
     if lanes < 32:
-        bits = build(block, ops.I_ZExt, count_type, (bits,))
+        bits = build(block, ops.I_ZExt, count_type, (bits,), CastProperties())
         if g.int_constant(zero_is_poison) != 1:
             bits = build(
                 block,
                 ops.I_Or,
                 count_type,
                 (bits, build_iconst(function_of(operation), count_type, 1 << lanes)),
+                BinOpProperties(),
             )
         flag = build_iconst(function_of(operation), IntegerType(1), 1)
     function_type = FunctionType(count_type, (count_type, IntegerType(1)), False)
     function = declare_function(
         function_of(operation), f"llvm.cttz.i{count_type.bits}", function_type
     )
-    count = build(
+    count = build_call(
         block,
-        ops.I_BuiltinCall,
         count_type,
         (build_constant(function_of(operation), function), bits, flag),
-        function_type=function_type,
-        num_arguments=2,
-        argument_attributes=(),
+        build_call_properties(
+            ops.I_BuiltinCall,
+            {
+                "function_type": function_type,
+                "num_arguments": 2,
+                "argument_attributes": (),
+            },
+        ),
     )
     if typ.bits == count_type.bits:
         return count
     extend = ops.I_ZExt if typ.bits > count_type.bits else ops.I_Trunc
-    return build(block, extend, typ, (count,))
+    return build(block, extend, typ, (count,), CastProperties())
 
 
 def _last_active_lane(operation: Operation) -> Operation:
@@ -219,14 +246,18 @@ def _last_active_lane(operation: Operation) -> Operation:
             ops.I_ExtractElement,
             element,
             (vector, build_constant(function, index)),
+            MIOperationProperties(),
         )
         active = build(
             block,
             ops.I_ExtractElement,
             IntegerType(1),
             (mask, build_constant(function, index)),
+            MIOperationProperties(),
         )
-        result = build(block, ops.I_Select, element, (active, lane, result))
+        result = build(
+            block, ops.I_Select, element, (active, lane, result), SelectProperties()
+        )
     assert isinstance(result, Operation)
     return result
 
@@ -261,7 +292,9 @@ def _with_overflow(operation: Operation) -> None:
             result, overflow = _lane_products(operation.block, name, a, b)
     else:
         arithmetic = ops.I_Add if kind.endswith("add") else ops.I_Sub
-        result = build(operation.block, arithmetic, vector_type, (a, b))
+        result = build(
+            operation.block, arithmetic, vector_type, (a, b), BinOpProperties()
+        )
         if kind == "uadd":
             overflow = _compare(operation.block, Predicate.ULT, result, a)
         elif kind == "usub":
@@ -277,7 +310,9 @@ def _with_overflow(operation: Operation) -> None:
                 b,
                 zero,
             )
-            overflow = build(operation.block, ops.I_Xor, mask_type, (below, sign))
+            overflow = build(
+                operation.block, ops.I_Xor, mask_type, (below, sign), BinOpProperties()
+            )
     parts = (result, overflow)
     for use in list(g.result_value(operation).uses):
         if not isinstance(use, OpOperand):
@@ -296,12 +331,16 @@ def _with_overflow(operation: Operation) -> None:
             ops.I_InsertValue,
             typ,
             (build_undef(function_of(operation), typ), result),
-            indices=(0,),
+            IndicesProperties(indices=(0,)),
         )
         replace_pure(
             operation,
             build(
-                operation.block, ops.I_InsertValue, typ, (pair, overflow), indices=(1,)
+                operation.block,
+                ops.I_InsertValue,
+                typ,
+                (pair, overflow),
+                IndicesProperties(indices=(1,)),
             ),
         )
     else:
@@ -342,7 +381,9 @@ def _compare(
     typ = g.value_type(g.result_value(left))
     assert isinstance(typ, VectorType)
     mask_type = VectorType(IntegerType(1), typ.num_elements)
-    return build(block, ops.I_ICmp, mask_type, (left, right), pred=predicate)
+    return build(
+        block, ops.I_ICmp, mask_type, (left, right), CompareProperties(pred=predicate)
+    )
 
 
 def _wide_product(
@@ -362,11 +403,12 @@ def _wide_product(
         ops.I_Mul,
         wide,
         (
-            build(block, extend, wide, (a,)),
-            build(block, extend, wide, (b,)),
+            build(block, extend, wide, (a,), CastProperties()),
+            build(block, extend, wide, (b,), CastProperties()),
         ),
+        BinOpProperties(),
     )
-    low = build(block, ops.I_Trunc, typ, (product,))
+    low = build(block, ops.I_Trunc, typ, (product,), CastProperties())
     shift = ConstantVector(wide, [ConstantInt(wide_element, bits)] * typ.num_elements)
     high = build(
         block,
@@ -378,8 +420,10 @@ def _wide_product(
                 ops.I_LShr,
                 wide,
                 (product, build_constant(function, shift)),
+                BinOpProperties(),
             ),
         ),
+        CastProperties(),
     )
     if not signed:
         zero = build_constant(function, ConstantAggregateZero(typ))
@@ -392,6 +436,7 @@ def _wide_product(
         ops.I_AShr,
         typ,
         (low, build_constant(function, sign_shift)),
+        BinOpProperties(),
     )
     return low, _compare(block, Predicate.NE, high, sign)
 
@@ -415,9 +460,8 @@ def _lane_products(
     overflow: Value | Operation = build_undef(function_of(block), mask_type)
     for n in range(typ.num_elements):
         index = ConstantInt(IntegerType(64), n)
-        call = build(
+        call = build_call(
             block,
-            ops.I_BuiltinCall,
             pair,
             (
                 build_constant(function_of(block), function),
@@ -426,31 +470,44 @@ def _lane_products(
                     ops.I_ExtractElement,
                     element,
                     (a, build_constant(function_of(block), index)),
+                    MIOperationProperties(),
                 ),
                 build(
                     block,
                     ops.I_ExtractElement,
                     element,
                     (b, build_constant(function_of(block), index)),
+                    MIOperationProperties(),
                 ),
             ),
-            function_type=function_type,
-            num_arguments=2,
-            argument_attributes=(),
+            build_call_properties(
+                ops.I_BuiltinCall,
+                {
+                    "function_type": function_type,
+                    "num_arguments": 2,
+                    "argument_attributes": (),
+                },
+            ),
         )
-        lane = build(block, ops.I_ExtractValue, element, (call,), indices=(0,))
-        bit = build(block, ops.I_ExtractValue, flag, (call,), indices=(1,))
+        lane = build(
+            block, ops.I_ExtractValue, element, (call,), IndicesProperties(indices=(0,))
+        )
+        bit = build(
+            block, ops.I_ExtractValue, flag, (call,), IndicesProperties(indices=(1,))
+        )
         result = build(
             block,
             ops.I_InsertElement,
             typ,
             (result, lane, build_constant(function_of(block), index)),
+            MIOperationProperties(),
         )
         overflow = build(
             block,
             ops.I_InsertElement,
             mask_type,
             (overflow, bit, build_constant(function_of(block), index)),
+            MIOperationProperties(),
         )
     assert isinstance(result, Operation) and isinstance(overflow, Operation)
     return result, overflow

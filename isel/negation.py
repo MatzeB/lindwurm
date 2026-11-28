@@ -30,7 +30,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
-from isel.generic_ops import BuiltinCallProperties
+from isel.generic_ops import BuiltinCallProperties, FNegProperties
 from mir.mifunction import MIFunction
 
 
@@ -99,7 +99,7 @@ def _negate_result(operation: Operation) -> Operation:
         ops.I_FNeg,
         g.value_type(operation.results[0]),
         (),
-        flags=0,
+        FNegProperties(flags=0),
     )
     replace_uses_with(operation.results[0], replacement.results[0])
     replacement.add_operand(operation.results[0])

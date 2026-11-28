@@ -186,7 +186,7 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
         ops.I_And,
         typ,
         (value, mask),
-        properties=ops.BinOpProperties(operation_bits=typ.carrier_bits),
+        ops.BinOpProperties(operation_bits=typ.carrier_bits),
     )
 
 
@@ -202,7 +202,7 @@ def extend_before(block: Block, value: Value, kind: ExtensionKind, width: int) -
         name,
         LegalizedScalarType(IntegerType(width), width),
         (value,),
-        properties=ops.CastProperties(operation_bits=width),
+        ops.CastProperties(operation_bits=width),
     )
 
 

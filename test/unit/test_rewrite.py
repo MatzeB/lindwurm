@@ -15,7 +15,13 @@ from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewrite
-from isel.calls import callee_name, direct_callee, library_function
+from isel.calls import (
+    build_call,
+    build_call_properties,
+    callee_name,
+    direct_callee,
+    library_function,
+)
 from isel.generic_build import (
     build,
     build_constant,
@@ -24,6 +30,7 @@ from isel.generic_build import (
     build_value,
     function_of,
 )
+from isel.generic_ops import BinOpProperties, CastProperties, piece_properties
 from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
@@ -247,13 +254,17 @@ class Recreate:
         self.visited.append(callee_name(call))
         callee = direct_callee(call)
         assert callee is not None
-        replacement = build(
+        replacement = build_call(
             call.block,
-            ops.I_Call,
             I64,
             (build_constant(function_of(call), callee), *g.call_arguments(call)),
-            function_type=call.props(ops.CallProperties).function_type,
-            num_arguments=1,
+            build_call_properties(
+                ops.I_Call,
+                {
+                    "function_type": call.props(ops.CallProperties).function_type,
+                    "num_arguments": 1,
+                },
+            ),
         )
         replace_call(call, replacement)
         return True
@@ -388,6 +399,7 @@ def _expand_add(ctx: ArithmeticContext, operation: Operation) -> bool:
         ops.I_Sub,
         I64,
         (operand.value for operand in operation.operands),
+        BinOpProperties(),
     )
     replace_pure(operation, replacement)
     return True
@@ -471,7 +483,11 @@ def _expand_into_later_block(ctx: ArithmeticContext, operation: Operation) -> bo
     ctx.seen.append("add")
     later = next(op for block in ctx.function for op in block if op.name is ops.I_Sub)
     build(
-        later.block, ops.I_Sub, I64, (operand.value for operand in operation.operands)
+        later.block,
+        ops.I_Sub,
+        I64,
+        (operand.value for operand in operation.operands),
+        BinOpProperties(),
     )
     replace_pure(operation, operation.operands[0].value)
     return True
@@ -494,14 +510,20 @@ def test_single_scan_snapshots_each_block_when_reached() -> None:
 
 def _add_to_sub(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
-        operation, build(operation.block, ops.I_Sub, I64, g.data_inputs(operation))
+        operation,
+        build(
+            operation.block, ops.I_Sub, I64, g.data_inputs(operation), BinOpProperties()
+        ),
     )
     return True
 
 
 def _sub_to_add(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
-        operation, build(operation.block, ops.I_Add, I64, g.data_inputs(operation))
+        operation,
+        build(
+            operation.block, ops.I_Add, I64, g.data_inputs(operation), BinOpProperties()
+        ),
     )
     return True
 
@@ -612,11 +634,13 @@ def test_build_takes_properties_from_a_stated_source_only() -> None:
     (add,) = (op for block in function for op in block if op.name is ops.I_Add)
     assert add.props(ops.BinOpProperties).flags == FLAG_NSW
     inputs = g.data_inputs(add)
-    plain = build(add.block, ops.I_Add, I64, inputs)
+    plain = build(add.block, ops.I_Add, I64, inputs, BinOpProperties())
     assert plain.props(ops.BinOpProperties).flags == 0
-    piece = build(add.block, ops.I_Add, I64, inputs, source=add)
+    piece = build(add.block, ops.I_Add, I64, inputs, piece_properties(ops.I_Add, add))
     assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
-    stated = build(add.block, ops.I_Add, I64, inputs, source=add, flags=0)
+    stated = build(
+        add.block, ops.I_Add, I64, inputs, piece_properties(ops.I_Add, add, flags=0)
+    )
     assert stated.props(ops.BinOpProperties).flags == 0
 
 
@@ -635,9 +659,11 @@ def test_builders_append_to_the_block() -> None:
     assert g.value_type(lanes) == VectorType(I64, 2)
     scalar = build_splat(function_of(add), I64, 3)
     assert g.int_constant(scalar) == 3
-    difference = build_value(add.block, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
+    difference = build_value(
+        add.block, ops.I_Sub, I64, (lhs, seven), BinOpProperties(flags=FLAG_NSW)
+    )
     assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW
-    same = build_value(add.block, ops.I_Xor, I64, (difference, rhs))
+    same = build_value(add.block, ops.I_Xor, I64, (difference, rhs), BinOpProperties())
     assert same.type == rhs.type
     # New operations go to the end of the block, in front of its terminator.
     assert add.block.operations[-6:-1] == [
@@ -653,7 +679,9 @@ def test_a_replacement_takes_the_name_of_what_it_replaces() -> None:
     old = add.results[0]
     name = get_value_name(old)
     assert old not in function.numbered_values
-    fresh = build_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
+    fresh = build_value(
+        add.block, ops.I_Sub, I64, g.data_inputs(add), BinOpProperties()
+    )
     replace_pure(add, fresh)
     assert get_value_name(fresh) == name
 
@@ -675,7 +703,9 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
     name = get_value_name(old)
     # Printing numbers what has no name; the number does not stand in the
     # way of the name.
-    numbered = build_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
+    numbered = build_value(
+        add.block, ops.I_Sub, I64, g.data_inputs(add), BinOpProperties()
+    )
     _text(function)
     assert numbered in function.numbered_values
     replace_pure(add, numbered)
@@ -684,7 +714,9 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
     # And a number is not handed on.
     sub = g.operation(numbered)
     function.numbered_values.add(numbered)
-    other = build_value(sub.block, ops.I_Add, I64, g.data_inputs(sub))
+    other = build_value(
+        sub.block, ops.I_Add, I64, g.data_inputs(sub), BinOpProperties()
+    )
     replace_pure(sub, other)
     assert other not in function.value_names
 
@@ -693,7 +725,11 @@ def test_a_read_value_is_replaced_by_one_of_its_type_only() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
     narrow = build_value(
-        add.block, ops.I_Trunc, IntegerType(32), g.data_inputs(add)[:1]
+        add.block,
+        ops.I_Trunc,
+        IntegerType(32),
+        g.data_inputs(add)[:1],
+        CastProperties(),
     )
     with pytest.raises(AssertionError):
         replace_pure(add, narrow)
@@ -703,9 +739,11 @@ def test_an_unread_value_retires_for_a_value_of_any_type() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
     old = add.results[0]
-    same = build_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
+    same = build_value(add.block, ops.I_Sub, I64, g.data_inputs(add), BinOpProperties())
     replace_uses_with(old, same)
-    narrow = build_value(add.block, ops.I_Trunc, IntegerType(32), (same,))
+    narrow = build_value(
+        add.block, ops.I_Trunc, IntegerType(32), (same,), CastProperties()
+    )
     replace_pure(add, narrow)
     assert narrow not in function.value_names
     _verify(function)
@@ -781,7 +819,7 @@ def test_a_limit_skips_the_rule_after_its_applications() -> None:
 
 
 def _decline_after_emitting(_ctx: RewriteContext, operation: Operation) -> bool:
-    build(operation.block, ops.I_Sub, I64, g.data_inputs(operation))
+    build(operation.block, ops.I_Sub, I64, g.data_inputs(operation), BinOpProperties())
     return False
 
 

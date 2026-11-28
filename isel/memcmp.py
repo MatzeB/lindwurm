@@ -31,16 +31,23 @@ from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
 from math import gcd
-from typing import Any
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import library_function
+from isel.calls import build_call, build_call_properties, library_function
 from isel.generic_build import build, build_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import CompareProperties, LLVMValueType
+from isel.generic_ops import (
+    BinOpProperties,
+    BranchProperties,
+    CastProperties,
+    CompareProperties,
+    LLVMValueType,
+    LoadProperties,
+    SelectProperties,
+)
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
@@ -60,6 +67,7 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
 I8 = IntegerType(8)
@@ -168,10 +176,10 @@ class _Builder:
         name: OperationName,
         typ: Type,
         operands: tuple[Value | Constant, ...],
-        **attributes: Any,
+        properties: MIOperationProperties,
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
-        operation = build(self.block, name, typ, values, **attributes)
+        operation = build(self.block, name, typ, values, properties)
         return operation.results[0]
 
     def intrinsic(self, name: str, typ: Type, arguments: tuple[Value, ...]) -> Value:
@@ -183,13 +191,14 @@ class _Builder:
             function_of(self.block),
             declare_function(function_of(self.call), name, function_type),
         )
-        operation = build(
+        operation = build_call(
             self.block,
-            ops.I_Call,
             typ,
             (target, *arguments),
-            function_type=function_type,
-            num_arguments=len(arguments),
+            build_call_properties(
+                ops.I_Call,
+                {"function_type": function_type, "num_arguments": len(arguments)},
+            ),
         )
         function = self.block.parent
         assert isinstance(function, MIFunction)
@@ -212,16 +221,19 @@ class _Builder:
                 I_PtrAdd,
                 g.value_type(address),
                 (address, ConstantInt(index, offset)),
+                MIOperationProperties(),
             )
         operation = build(
             self.block,
             ops.I_Load,
             typ,
             (address,),
-            align=gcd(side.alignment, offset) if offset else side.alignment,
-            volatile=False,
-            ordering=None,
-            elementwise=False,
+            LoadProperties(
+                align=gcd(side.alignment, offset) if offset else side.alignment,
+                volatile=False,
+                ordering=None,
+                elementwise=False,
+            ),
         )
         operation.add_operand(self.state)
         operation.add_result(type_state)
@@ -248,7 +260,7 @@ def _or_tree(builder: _Builder, values: list[Value], typ: Type) -> Value:
     """Pairwise, as LLVM's getCompareLoadPairs."""
     while len(values) > 1:
         paired = [
-            builder.op(ops.I_Or, typ, (values[i], values[i + 1]))
+            builder.op(ops.I_Or, typ, (values[i], values[i + 1]), BinOpProperties())
             for i in range(0, len(values) - 1, 2)
         ]
         if len(values) % 2:
@@ -276,21 +288,26 @@ def _difference(
         typ = _load_type(width)
         differences = []
         for (size, _), a, b in group:
-            difference = builder.op(ops.I_Xor, _load_type(size), (a, b))
+            difference = builder.op(
+                ops.I_Xor, _load_type(size), (a, b), BinOpProperties()
+            )
             if size != width:
-                difference = builder.op(ops.I_ZExt, typ, (difference,))
+                difference = builder.op(
+                    ops.I_ZExt, typ, (difference,), CastProperties()
+                )
             differences.append(difference)
         total = _or_tree(builder, differences, typ)
         if vector:
             typ = IntegerType(width * 8)
-            total = builder.op(ops.I_BitCast, typ, (total,))
+            total = builder.op(ops.I_BitCast, typ, (total,), CastProperties())
         assert isinstance(typ, IntegerType)
         tests.append((total, builder.value(ConstantInt(typ, 0))))
     if len(tests) == 1:
         return tests[0]
     # Only without overlapping loads do vectors and integers mix.
     differs = [
-        builder.op(ops.I_ICmp, typ_i1, test, pred=Predicate.NE) for test in tests
+        builder.op(ops.I_ICmp, typ_i1, test, CompareProperties(pred=Predicate.NE))
+        for test in tests
     ]
     return _or_tree(builder, differs, typ_i1), builder.value(ConstantInt(typ_i1, 0))
 
@@ -333,12 +350,17 @@ def _expand_equality(
         if predicate is not None:
             assert isinstance(use, OpOperand)
             _replace(
-                use.owner, builder.op(ops.I_ICmp, typ_i1, (lhs, rhs), pred=predicate)
+                use.owner,
+                builder.op(
+                    ops.I_ICmp, typ_i1, (lhs, rhs), CompareProperties(pred=predicate)
+                ),
             )
             continue
         if differs is None:
-            test = builder.op(ops.I_ICmp, typ_i1, (lhs, rhs), pred=Predicate.NE)
-            differs = builder.op(ops.I_ZExt, I32, (test,))
+            test = builder.op(
+                ops.I_ICmp, typ_i1, (lhs, rhs), CompareProperties(pred=Predicate.NE)
+            )
+            differs = builder.op(ops.I_ZExt, I32, (test,), CastProperties())
         use.set(differs)
     replace_uses_with(call.results[1], builder.joined_reads())
     invalidate_operation(call)
@@ -353,7 +375,7 @@ def _swapped(builder: _Builder, side: _Side, load: Load, typ: IntegerType) -> Va
             f"llvm.bswap.i{size * 8}", IntegerType(size * 8), (value,)
         )
     if size * 8 != typ.bits:
-        value = builder.op(ops.I_ZExt, typ, (value,))
+        value = builder.op(ops.I_ZExt, typ, (value,), CastProperties())
     return value
 
 
@@ -399,16 +421,18 @@ def _expand_one_load(
     result = call.results[0]
     if size <= 2:
         a, b = (_swapped(builder, side, load, I32) for side in sides)
-        replace_uses_with(result, builder.op(ops.I_Sub, I32, (a, b)))
+        replace_uses_with(result, builder.op(ops.I_Sub, I32, (a, b), BinOpProperties()))
     else:
         typ = IntegerType(size * 8)
         a, b = (_swapped(builder, side, load, typ) for side in sides)
         asked = _user_predicate(result)
         if asked is not None:
             user, predicate = asked
-            test = builder.op(ops.I_ICmp, typ_i1, (a, b), pred=predicate)
+            test = builder.op(
+                ops.I_ICmp, typ_i1, (a, b), CompareProperties(pred=predicate)
+            )
             if user.name is ops.I_LShr:
-                test = builder.op(ops.I_ZExt, I32, (test,))
+                test = builder.op(ops.I_ZExt, I32, (test,), CastProperties())
             _replace(user, test)
         else:
             name = f"llvm.ucmp.i32.i{size * 8}"
@@ -420,7 +444,13 @@ def _expand_one_load(
 def _branch(
     block: Block, condition: Value | None, *targets: tuple[Block, tuple[Value, ...]]
 ) -> None:
-    build(block, ops.I_Br, typ_void, () if condition is None else (condition,))
+    build(
+        block,
+        ops.I_Br,
+        typ_void,
+        () if condition is None else (condition,),
+        BranchProperties(),
+    )
     for target, operands in targets:
         block.add_successor(target, operands)
 
@@ -457,7 +487,7 @@ def _expand_blocks(
         following = end if last else blocks[index + 1]
         if load[0] == 1:
             a, b = (_swapped(builder, side, load, I32) for side in sides)
-            difference = builder.op(ops.I_Sub, I32, (a, b))
+            difference = builder.op(ops.I_Sub, I32, (a, b), BinOpProperties())
             joined = builder.joined_reads()
             if last:
                 _branch(current, None, (end, (joined, difference)))
@@ -466,7 +496,7 @@ def _expand_blocks(
                     ops.I_ICmp,
                     typ_i1,
                     (difference, ConstantInt(I32, 0)),
-                    pred=Predicate.NE,
+                    CompareProperties(pred=Predicate.NE),
                 )
                 _branch(
                     current,
@@ -476,16 +506,23 @@ def _expand_blocks(
                 )
             continue
         a, b = (_swapped(builder, side, load, typ) for side in sides)
-        equal = builder.op(ops.I_ICmp, typ_i1, (a, b), pred=Predicate.EQ)
+        equal = builder.op(
+            ops.I_ICmp, typ_i1, (a, b), CompareProperties(pred=Predicate.EQ)
+        )
         joined = builder.joined_reads()
         onward = (joined, builder.value(ConstantInt(I32, 0))) if last else (joined,)
         _branch(current, equal, (following, onward), (selection, (joined, a, b)))
     first = selection.add_argument(LLVMValueType(typ))
     second = selection.add_argument(LLVMValueType(typ))
     builder = _Builder(call, selection, selection.arguments[0], layout)
-    less = builder.op(ops.I_ICmp, typ_i1, (first, second), pred=Predicate.ULT)
+    less = builder.op(
+        ops.I_ICmp, typ_i1, (first, second), CompareProperties(pred=Predicate.ULT)
+    )
     chosen = builder.op(
-        ops.I_Select, I32, (less, ConstantInt(I32, -1), ConstantInt(I32, 1))
+        ops.I_Select,
+        I32,
+        (less, ConstantInt(I32, -1), ConstantInt(I32, 1)),
+        SelectProperties(),
     )
     _branch(selection, None, (end, (selection.arguments[0], chosen)))
     invalidate_operation(call)

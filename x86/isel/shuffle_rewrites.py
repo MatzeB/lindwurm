@@ -16,6 +16,7 @@ from isel.rewrite import RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
 from x86.isel.vector import element_bits
 
 
@@ -35,6 +36,7 @@ def _shuffle(
         ops.I_ShuffleVector,
         typ,
         (first, second, build_constant(function_of(block), constant)),
+        MIOperationProperties(),
     )
     return operation.results[0]
 

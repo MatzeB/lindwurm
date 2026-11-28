@@ -11,20 +11,22 @@ from collections.abc import Iterable
 from dataclasses import fields, replace
 from typing import Any, cast
 
-from ir.ir import Operation, OperationName
+from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import build
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
     InlineAsmCallProperties,
+    LegalizedScalarType,
 )
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.instructions import InlineAsm, TailCallKind
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType
+from llvm_ir.types import FunctionType, Type
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName, remap_mi_operands
 from mir.mistate import StateType
@@ -114,6 +116,20 @@ def callee_properties(
         )
     properties.operand_constraints = list(old.operand_constraints)
     return properties
+
+
+def build_call(
+    block: Block,
+    typ: Type | LegalizedScalarType,
+    operands: Iterable[Value | Operation],
+    properties: CallProperties,
+    *,
+    state: Value | None = None,
+) -> Operation:
+    """Build a callee-first call and specialize builtin or inline asm targets."""
+    operation = build(block, ops.I_Call, typ, operands, properties, state=state)
+    specialize_call(operation)
+    return operation
 
 
 def specialize_call(operation: Operation) -> None:

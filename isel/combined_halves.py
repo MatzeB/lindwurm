@@ -44,7 +44,12 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import depends_on
 from isel.generic_build import build, build_iconst, function_of
-from isel.generic_ops import CompareProperties, MemoryAccessProperties
+from isel.generic_ops import (
+    BinOpProperties,
+    CompareProperties,
+    LoadProperties,
+    MemoryAccessProperties,
+)
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
     address_difference,
@@ -298,7 +303,7 @@ def _build(match: _Match, plan: _Plan, block: Block) -> Value:
         return _load_word(match, plan, typ, block)
     left = _build(match, plan.left, block)
     right = _build(match, plan.right, block)
-    return build(block, plan.name, typ, (left, right)).results[0]
+    return build(block, plan.name, typ, (left, right), BinOpProperties()).results[0]
 
 
 def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
@@ -311,8 +316,8 @@ def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -
         ops.I_Load,
         typ,
         (first.operands[0].value,),
+        LoadProperties(align=first.props(MemoryAccessProperties).align or 1),
         state=input_state(plan.later),
-        align=first.props(MemoryAccessProperties).align or 1,
     )
     output = state_result(load)
     earlier = plan.high if plan.later is plan.low else plan.low
@@ -430,9 +435,9 @@ def combine_half_test(
         word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
         bound = build_iconst(function_of(block), typ, value)
-        test = build(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate).results[
-            0
-        ]
+        test = build(
+            block, ops.I_ICmp, typ_i1, (word, bound), CompareProperties(pred=predicate)
+        ).results[0]
         _finish(operation, test, [join, *match.nodes])
         return True
     return False
@@ -481,8 +486,8 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
         ops.I_Load,
         typ,
         (load.operands[0].value,),
+        LoadProperties(align=props.align or 1),
         state=input_state(load),
-        align=props.align or 1,
     )
     replace_uses_with(state_result(load), state_result(word))
     for cast in casts:

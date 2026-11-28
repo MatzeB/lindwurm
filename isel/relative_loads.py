@@ -11,9 +11,10 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BuiltinCallProperties
+from isel.generic_ops import BuiltinCallProperties, CastProperties, LoadProperties
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
@@ -27,7 +28,7 @@ def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
     if typ == index_type:
         return value
     name = ops.I_SExt if typ.bits < index_type.bits else ops.I_Trunc
-    return build_value(anchor.block, name, index_type, (value,))
+    return build_value(anchor.block, name, index_type, (value,), CastProperties())
 
 
 def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
@@ -55,14 +56,18 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     index_type = IntegerType(layout.index_size_bits())
     pointer_type = g.value_type(base)
     address = build(
-        block, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
+        block,
+        I_PtrAdd,
+        pointer_type,
+        (base, _index(call, offset, index_type)),
+        MIOperationProperties(),
     )
     load = build(
         block,
         ops.I_Load,
         IntegerType(32),
         (address.results[0],),
-        align=4,
+        LoadProperties(align=4),
     )
     load.add_operand(input_state(call))
     state = load.add_result(type_state)
@@ -71,6 +76,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
         I_PtrAdd,
         pointer_type,
         (base, _index(call, load.results[0], index_type)),
+        MIOperationProperties(),
     )
     for old in call.results:
         replace_uses_with(old, state if old.type is type_state else result)

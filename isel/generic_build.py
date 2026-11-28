@@ -9,7 +9,7 @@ the function where a new constant goes.
   `build_value()` first asks the function's construction-time simplifier
   (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
   find is an existing value or an integer constant is returned instead of
-  built, so `build_value(block, I_And, typ, (x, zero))` gives the constant.
+  built. For instance, an AND with a zero operand gives the constant.
 - `build_iconst()`, `build_fconst()`, `build_splat()`, `build_undef()` and
   `build_poison()` make the constants of generic MIR, `build_constant()`
   that of any LLVM constant: a vector, an aggregate, a global.
@@ -34,20 +34,17 @@ an operand through its definition.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
     constant_operation_name,
     constant_properties,
-    generic_properties,
-    piece_properties,
 )
 from isel.rewrite_utils import append_operation
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector
@@ -102,21 +99,13 @@ def build_value(
     name: OperationName,
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
-    **attributes: Any,
+    properties: MIOperationProperties,
 ) -> Value:
-    """The value of a pure operation made by `build()`, or what it computes
-    if the function's simplifier finds that already there. Operations with
-    state, calls and operations without a result are built as asked."""
-    if (
-        typ is typ_void
-        or attributes.get("state") is not None
-        or _makes_call_properties(name)
-    ):
-        return build(block, name, typ, operands, **attributes).results[0]
+    """Build a pure operation's value, or reuse what it simplifies to."""
     function = function_of(block)
     simplifier = _simplifier(function)
     values = [g.result_value(value) for value in operands]
-    operation = _new_operation(block, name, attributes)
+    operation = _new_operation(block, name, properties)
     if simplifier is not None:
         found = simplifier.simplified(function, operation, values, _result_type(typ))
         if found is not None:
@@ -202,65 +191,31 @@ def build_poison(function: MIFunction, typ: Type) -> Value:
     return _build_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
 
 
-def _makes_call_properties(name: OperationName) -> bool:
-    return isinstance(name, MIOperationName) and issubclass(
-        name.properties_type, ops.CallProperties
-    )
-
-
 def build(
     block: Block,
     name: OperationName,
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
+    properties: MIOperationProperties,
     *,
     state: Value | None = None,
-    source: object = None,
-    properties: MIOperationProperties | None = None,
-    **attributes: Any,
 ) -> Operation:
-    """Make an operation in `block`.
+    """Build an operation with its opcode's typed properties.
 
-    `typ` is the LLVM type of the result, or after scalar legalization the
-    carrier of one (LegalizedScalarType); `typ_void` makes none. Its
-    properties are `properties`, a record of its opcode's properties type,
-    or else those `attributes` state and the defaults of its opcode.
-    `source` is an operation whose record the new one starts from where
-    both have the same opcode, `attributes` replacing its fields: for the
-    pieces an operation is split into, and for a call of the builtin that
-    `source` calls, which keeps the callee's attributes. Nothing is taken
-    from the operation a new one replaces or stands next to: its flags,
-    predicate, range or alignment describe its own value.
+    `typ` is the logical result type or a legalized carrier. `typ_void`
+    makes no data result. A state input adds a matching state result.
     """
-    operation = _new_operation(
-        block, name, {"source": source, "properties": properties, **attributes}
-    )
+    operation = _new_operation(block, name, properties)
     return _finish(operation, [g.result_value(value) for value in operands], typ, state)
 
 
 def _new_operation(
-    block: Block, name: OperationName, attributes: dict[str, Any]
+    block: Block, name: OperationName, properties: MIOperationProperties
 ) -> Operation:
-    """An operation `name` for `block` with the properties `build()` gives
-    it, not yet in the block and without operands or results."""
-    source = attributes.pop("source", None)
-    properties = attributes.pop("properties", None)
-    attributes.pop("state", None)
-    if properties is None:
-        properties = (
-            build_call_properties(
-                name,
-                attributes,
-                source.properties if isinstance(source, Operation) else source,
-            )
-            if _makes_call_properties(name)
-            else piece_properties(name, source, **attributes)
-            if isinstance(source, Operation)
-            else generic_properties(name, attributes)
-        )
+    assert isinstance(name, MIOperationName), name.name
+    if name.properties_type is MIOperationProperties:
+        assert type(properties) is MIOperationProperties, name.name
     else:
-        assert source is None and not attributes, name.name
-        assert isinstance(name, MIOperationName), name.name
         assert isinstance(properties, name.properties_type), name.name
     return Operation(name, block, properties)
 
@@ -281,5 +236,4 @@ def _finish(
         operation.add_operand(state)
         operation.add_result(type_state)
     append_operation(operation.block, operation)
-    specialize_call(operation)
     return operation

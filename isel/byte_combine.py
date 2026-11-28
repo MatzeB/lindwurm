@@ -25,13 +25,20 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_value
-from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CastProperties,
+    LoadProperties,
+    MemoryAccessProperties,
+    StoreProperties,
+)
 from isel.rewrite_utils import replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, VectorType, typ_void
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, type_state
 
 
@@ -54,7 +61,9 @@ def rewrite_bswap(call: Operation) -> bool:
         or g.call_properties(call).bundles
     ):
         raise ValueError(f"Invalid byte-swap intrinsic {target_name}")
-    replace_pure(call, build(call.block, ops.I_BSwap, typ, arguments))
+    replace_pure(
+        call, build(call.block, ops.I_BSwap, typ, arguments, MIOperationProperties())
+    )
     return True
 
 
@@ -226,18 +235,20 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
         ops.I_Load,
         typ,
         (pointer,),
-        align=first.props(MemoryAccessProperties).align or 1,
-        volatile=False,
-        ordering=None,
+        LoadProperties(
+            align=first.props(MemoryAccessProperties).align or 1,
+            volatile=False,
+            ordering=None,
+        ),
     )
     load.add_operand(state)
     output = load.add_result(type_state)
     value = load.results[0]
     if swapped:
-        value = build_value(block, ops.I_BSwap, typ, (value,))
+        value = build_value(block, ops.I_BSwap, typ, (value,), MIOperationProperties())
     result_type = g.value_type(root.results[0])
     if result_type != typ:
-        value = build_value(block, ops.I_ZExt, result_type, (value,))
+        value = build_value(block, ops.I_ZExt, result_type, (value,), CastProperties())
     replace_uses_with(root.results[0], value)
     for node in nodes:
         invalidate_operation(node)
@@ -323,7 +334,9 @@ def rewrite_integer_slices(operation: Operation, layout: DataLayout) -> bool:
     replacement = (
         source
         if g.value_type(source) == typ
-        else build_value(operation.block, ops.I_BitCast, typ, (source,))
+        else build_value(
+            operation.block, ops.I_BitCast, typ, (source,), CastProperties()
+        )
     )
     replace_pure(operation, replacement)
     return True
@@ -360,17 +373,23 @@ def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
     anchor = stores[0]
     typ = IntegerType(8 * count)
     if g.value_type(source) != typ:
-        source = build_value(anchor.block, ops.I_Trunc, typ, (source,))
+        source = build_value(
+            anchor.block, ops.I_Trunc, typ, (source,), CastProperties()
+        )
     if swapped:
-        source = build_value(anchor.block, ops.I_BSwap, typ, (source,))
+        source = build_value(
+            anchor.block, ops.I_BSwap, typ, (source,), MIOperationProperties()
+        )
     merged = build(
         anchor.block,
         ops.I_Store,
         typ_void,
         (source, pointer),
-        align=first.props(MemoryAccessProperties).align or 1,
-        volatile=False,
-        ordering=None,
+        StoreProperties(
+            align=first.props(MemoryAccessProperties).align or 1,
+            volatile=False,
+            ordering=None,
+        ),
     )
     merged.add_operand(state)
     output = merged.add_result(type_state)

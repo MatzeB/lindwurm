@@ -197,8 +197,8 @@ def _unaligned_load(
         ops.I_Load,
         g.call_properties(call).function_type.return_type,
         [pointer],
+        ops.LoadProperties(align=1),
         state=input_state(call),
-        properties=ops.LoadProperties(align=1),
     )
     replace_uses_with(g.result_value(call), g.result_value(load))
     replace_uses_with(state_result(call), state_result(load))

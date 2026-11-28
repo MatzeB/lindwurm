@@ -66,7 +66,7 @@ from isel.generic_build import (
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BuiltinCallProperties, LLVMValueType
+from isel.generic_ops import BranchProperties, BuiltinCallProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
@@ -91,6 +91,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import join_states, state_operand, state_result
 
 
@@ -293,6 +294,7 @@ class _Lanes:
             ops.I_ExtractElement,
             element_type,
             [value, index],
+            MIOperationProperties(),
         ).results[0]
 
     def access(
@@ -311,7 +313,9 @@ class _Lanes:
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
             index = build_iconst(function_of(block), IntegerType(bits), offset)
-            address = build(block, I_PtrAdd, typ, [address, index]).results[0]
+            address = build(
+                block, I_PtrAdd, typ, [address, index], MIOperationProperties()
+            ).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
             element = self.lane(block, self.stored, number)
@@ -320,8 +324,8 @@ class _Lanes:
                 ops.I_Store,
                 typ_void,
                 [element, address],
+                ops.StoreProperties(align=align),
                 state=state,
-                properties=ops.StoreProperties(align=align),
             )
             return store.results[0], None
         load = build(
@@ -329,8 +333,8 @@ class _Lanes:
             ops.I_Load,
             self.typ.element_type,
             [address],
+            ops.LoadProperties(align=align),
             state=state,
-            properties=ops.LoadProperties(align=align),
         )
         return load.results[1], load.results[0]
 
@@ -356,6 +360,7 @@ class _Lanes:
                 ops.I_InsertElement,
                 typ,
                 [result, lane, index],
+                MIOperationProperties(),
             ).results[0]
         return result
 
@@ -437,8 +442,8 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 ops.I_Store,
                 typ_void,
                 [lanes.stored, lanes.pointer],
+                ops.StoreProperties(align=lanes.align),
                 state=state,
-                properties=ops.StoreProperties(align=lanes.align),
             )
         else:
             access = build(
@@ -446,8 +451,8 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 ops.I_Load,
                 lanes.typ,
                 [lanes.pointer],
+                ops.LoadProperties(align=lanes.align),
                 state=state,
-                properties=ops.LoadProperties(align=lanes.align),
             )
         _finish(
             call,
@@ -487,13 +492,15 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
         )
         access = blocks.new(f"masked.lane{number}")
         bit = lanes.lane(current, lanes.mask, number)
-        bit = build(current, ops.I_Freeze, typ_i1, [bit]).results[0]
-        build(current, ops.I_Br, typ_void, [bit])
+        bit = build(
+            current, ops.I_Freeze, typ_i1, [bit], MIOperationProperties()
+        ).results[0]
+        build(current, ops.I_Br, typ_void, [bit], BranchProperties())
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))
         current.add_successor(join, (state, *skipped))
         lane_state, loaded = lanes.access(access, number, access.arguments[0])
-        build(access, ops.I_Br, typ_void, [])
+        build(access, ops.I_Br, typ_void, [], BranchProperties())
         access.add_successor(
             join, (lane_state, *([loaded] if loaded is not None else []))
         )

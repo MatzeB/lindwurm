@@ -49,6 +49,8 @@ from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import (
+    build_call,
+    build_call_properties,
     call_writes_memory,
     callee_name,
     library_function,
@@ -61,7 +63,7 @@ from isel.generic_build import (
     build_value,
     function_of,
 )
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import BranchProperties, CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, move_operation
 from isel.split_block import BlockNames, split_after
@@ -103,13 +105,13 @@ def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
     declaration = declare_function(function_of(call), intrinsic, function_type)
     (argument,) = g.call_arguments(call)
     target = build_constant(function_of(call), declaration)
-    operation = build(
+    operation = build_call(
         call.block,
-        ops.I_Call,
         typ,
         (target, argument),
-        function_type=function_type,
-        num_arguments=1,
+        build_call_properties(
+            ops.I_Call, {"function_type": function_type, "num_arguments": 1}
+        ),
     )
     function = call.block.parent
     assert isinstance(function, MIFunction)
@@ -125,7 +127,11 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     (argument,) = g.call_arguments(call)
     zero = build_fconst(function_of(block), typ, 0)
     condition = build_value(
-        call.block, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
+        call.block,
+        ops.I_FCmp,
+        typ_i1,
+        (argument, zero),
+        CompareProperties(pred=Predicate.OGE),
     )
 
     library = names.new("call.sqrt")
@@ -136,13 +142,13 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     replace_uses_with(call.results[0], result)
     replace_uses_with(state_result(call), join.arguments[0])
 
-    build(block, ops.I_Br, typ_void, (condition,))
+    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
     block.add_successor(join, (state, fast))
     block.add_successor(library, (state,))
     set_successor_probabilities(
         block, taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT)
     )
-    build(library, ops.I_Br, typ_void, ())
+    build(library, ops.I_Br, typ_void, (), BranchProperties())
     library.add_successor(join, (state_result(call), call.results[0]))
     function = names.function
     function.blocks.insert(function.blocks.index(join) + 1, library)

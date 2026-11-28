@@ -11,10 +11,12 @@ from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build_iconst, build_value, function_of
+from isel.generic_ops import BinOpProperties, CastProperties
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
 
 
 def _signed_lane(operation: Operation) -> tuple[Value, int] | None:
@@ -85,15 +87,24 @@ def _shared_packed_signed_extracts(
     block = operation.block
     anchor = min((low, high), key=block.operations.index)
     i64 = IntegerType(64)
-    frozen = build_value(anchor.block, ops.I_Freeze, g.value_type(vector), (vector,))
-    word = build_value(anchor.block, ops.I_BitCast, i64, (frozen,))
-    narrow = build_value(anchor.block, ops.I_Trunc, IntegerType(32), (word,))
-    lower = build_value(anchor.block, ops.I_SExt, i64, (narrow,))
+    frozen = build_value(
+        anchor.block,
+        ops.I_Freeze,
+        g.value_type(vector),
+        (vector,),
+        MIOperationProperties(),
+    )
+    word = build_value(anchor.block, ops.I_BitCast, i64, (frozen,), CastProperties())
+    narrow = build_value(
+        anchor.block, ops.I_Trunc, IntegerType(32), (word,), CastProperties()
+    )
+    lower = build_value(anchor.block, ops.I_SExt, i64, (narrow,), CastProperties())
     upper = build_value(
         anchor.block,
         ops.I_AShr,
         i64,
         (word, build_iconst(function_of(anchor), i64, 32)),
+        BinOpProperties(),
     )
     replace_pure(low, lower)
     replace_pure(high, upper)

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_build import build
+from isel.generic_ops import BranchProperties
 from isel.rewrite_utils import move_operation
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.definition_order import sort_into_definition_order
@@ -34,6 +35,7 @@ from mir.mifunction import (
     set_successor_probabilities,
     set_value_name,
 )
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, join_states, type_state
 from mir.traits import NO_CODE, UNSCHEDULED
 
@@ -278,11 +280,13 @@ def _lower(
         destinations.append(arm)
         for instruction in instructions:
             move_operation(instruction, arm)
-        build(arm, ops.I_Br, typ_void, ())
+        build(arm, ops.I_Br, typ_void, (), BranchProperties())
         arm.add_successor(merge, (arm.arguments[0], value))
     if not g.matches(condition, ops.I_Freeze):
-        condition = build(block, ops.I_Freeze, typ_i1, (condition,)).results[0]
-    build(block, ops.I_Br, typ_void, (condition,))
+        condition = build(
+            block, ops.I_Freeze, typ_i1, (condition,), MIOperationProperties()
+        ).results[0]
+    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
     for destination, value in zip(destinations, (true_value, false_value), strict=True):
         block.add_successor(
             destination, (state, value) if destination is merge else (state,)

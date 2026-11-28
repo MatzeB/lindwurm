@@ -30,6 +30,7 @@ from isel import matchers as g
 from isel.calls import builtin_name
 from isel.generic_build import build, build_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ops import BinOpProperties, CastProperties
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
@@ -43,6 +44,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_void
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
 
@@ -264,9 +266,13 @@ def _address(ctx: Context, base: Value, offset: int) -> Value:
     if offset == 0:
         return base
     index = _constant(ctx, ConstantInt(ctx.index_type, offset))
-    return build(ctx.anchor.block, I_PtrAdd, g.value_type(base), (base, index)).results[
-        0
-    ]
+    return build(
+        ctx.anchor.block,
+        I_PtrAdd,
+        g.value_type(base),
+        (base, index),
+        MIOperationProperties(),
+    ).results[0]
 
 
 def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
@@ -285,14 +291,22 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
             undefined = _constant(ctx, UndefValue(typ))
             zero = _constant(ctx, ConstantInt(IntegerType(32), 0))
             inserted = build(
-                ctx.anchor.block, ops.I_InsertElement, typ, (undefined, scalar, zero)
+                ctx.anchor.block,
+                ops.I_InsertElement,
+                typ,
+                (undefined, scalar, zero),
+                MIOperationProperties(),
             ).results[0]
             mask = _constant(
                 ctx,
                 ConstantAggregateZero(VectorType(IntegerType(32), typ.num_elements)),
             )
             value = build(
-                ctx.anchor.block, ops.I_ShuffleVector, typ, (inserted, undefined, mask)
+                ctx.anchor.block,
+                ops.I_ShuffleVector,
+                typ,
+                (inserted, undefined, mask),
+                MIOperationProperties(),
             ).results[0]
     elif (constant := g.int_constant(source)) is not None:
         bits = (constant & 255) * ((1 << typ.bits) - 1) // 255
@@ -306,14 +320,20 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
         )
         if larger is not None:
             value = build(
-                ctx.anchor.block, ops.I_Trunc, typ, (ctx.fills[larger],)
+                ctx.anchor.block,
+                ops.I_Trunc,
+                typ,
+                (ctx.fills[larger],),
+                CastProperties(),
             ).results[0]
         else:
-            byte = build(ctx.anchor.block, ops.I_ZExt, typ, (source,)).results[0]
+            byte = build(
+                ctx.anchor.block, ops.I_ZExt, typ, (source,), CastProperties()
+            ).results[0]
             multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
-            value = build(ctx.anchor.block, ops.I_Mul, typ, (byte, multiplier)).results[
-                0
-            ]
+            value = build(
+                ctx.anchor.block, ops.I_Mul, typ, (byte, multiplier), BinOpProperties()
+            ).results[0]
     ctx.fills[typ] = value
     return value
 
@@ -378,8 +398,8 @@ def _expand(
                 ops.I_Load,
                 access.type,
                 (_address(ctx, source, offset),),
+                ops.LoadProperties(align=gcd(source_alignment, offset)),
                 state=incoming if parallel_loads else state,
-                properties=ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
             value, state = load.results
             values.append(value)
@@ -399,8 +419,8 @@ def _expand(
                 ops.I_Load,
                 access.type,
                 (_address(ctx, source, offset),),
+                ops.LoadProperties(align=gcd(source_alignment, offset)),
                 state=state,
-                properties=ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
             value, state = load.results
         elif routine == "memset":
@@ -412,8 +432,8 @@ def _expand(
             ops.I_Store,
             typ_void,
             (value, _address(ctx, destination, offset)),
+            ops.StoreProperties(align=gcd(destination_alignment, offset)),
             state=state,
-            properties=ops.StoreProperties(align=gcd(destination_alignment, offset)),
         )
         state = store.results[0]
         writes.append(state)

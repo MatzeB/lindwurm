@@ -46,7 +46,7 @@ from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
 from isel.generic_build import build, build_constant, build_value, function_of
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
-from isel.generic_ops import CastProperties, GetElementPtrProperties
+from isel.generic_ops import BinOpProperties, CastProperties, GetElementPtrProperties
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -65,6 +65,7 @@ from llvm_ir.types import (
     Type,
     VectorType,
 )
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, state_result
 
 _SCALES = (1, 2, 4, 8)
@@ -207,8 +208,14 @@ class _Builder:
         block = call.block
         self.block = block
 
-    def build(self, name: OperationName, typ: Type, inputs: list[Value]) -> Value:
-        return build_value(self.block, name, typ, inputs)
+    def build(
+        self,
+        name: OperationName,
+        typ: Type,
+        inputs: list[Value],
+        properties: MIOperationProperties,
+    ) -> Value:
+        return build_value(self.block, name, typ, inputs, properties)
 
     def constant(self, constant: Constant) -> Value:
         return build_constant(function_of(self.block), constant)
@@ -224,12 +231,12 @@ def _extended(builder: _Builder, value: Value, bits: int) -> Value:
     if lanes is not None:
         target = VectorType(target, lanes)
     if isinstance(element, PointerType):
-        return builder.build(ops.I_PtrToInt, target, [value])
+        return builder.build(ops.I_PtrToInt, target, [value], CastProperties())
     assert isinstance(element, IntegerType)
     if element.bits == bits:
         return value
     name = ops.I_SExt if element.bits < bits else ops.I_Trunc
-    return builder.build(name, target, [value])
+    return builder.build(name, target, [value], CastProperties())
 
 
 def _scaled(builder: _Builder, value: Value, stride: int, bits: int) -> Value:
@@ -242,7 +249,9 @@ def _scaled(builder: _Builder, value: Value, stride: int, bits: int) -> Value:
         )
     else:
         factor = ConstantInt(IntegerType(bits), stride)
-    return builder.build(ops.I_Mul, typ, [value, builder.constant(factor)])
+    return builder.build(
+        ops.I_Mul, typ, [value, builder.constant(factor)], BinOpProperties()
+    )
 
 
 def _base(builder: _Builder, address: _Address, bits: int) -> Value:
@@ -254,12 +263,12 @@ def _base(builder: _Builder, address: _Address, bits: int) -> Value:
     typ = g.value_type(base)
     for value, stride in address.scalars:
         offset = _scaled(builder, _extended(builder, value, bits), stride, bits)
-        base = builder.build(I_PtrAdd, typ, [base, offset])
+        base = builder.build(I_PtrAdd, typ, [base, offset], MIOperationProperties())
     if address.constant:
         offset = builder.constant(
             ConstantInt(IntegerType(bits), signed_index(address.constant, bits))
         )
-        base = builder.build(I_PtrAdd, typ, [base, offset])
+        base = builder.build(I_PtrAdd, typ, [base, offset], MIOperationProperties())
     return base
 
 
@@ -305,7 +314,9 @@ def _index(
         index = (
             term
             if index is None
-            else builder.build(ops.I_Add, g.value_type(term), [index, term])
+            else builder.build(
+                ops.I_Add, g.value_type(term), [index, term], BinOpProperties()
+            )
         )
     if index is None:
         zero = ConstantInt(IntegerType(32), 0)
@@ -337,8 +348,10 @@ def _narrow_difference(builder: _Builder, value: Value) -> Value | None:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     narrow_type = VectorType(IntegerType(32), typ.num_elements)
-    inputs = [builder.build(ops.I_ZExt, narrow_type, [v]) for v in sources]
-    return builder.build(ops.I_Sub, narrow_type, inputs)
+    inputs = [
+        builder.build(ops.I_ZExt, narrow_type, [v], CastProperties()) for v in sources
+    ]
+    return builder.build(ops.I_Sub, narrow_type, inputs, BinOpProperties())
 
 
 def _remove_unread(value: Value) -> None:
@@ -396,8 +409,8 @@ def form_gather(
         I_Gather,
         typ,
         (base, index, mask, passthru),
+        GatherProperties(scale=scale, align=align),
         state=state,
-        properties=GatherProperties(scale=scale, align=align),
     )
     value = gather.results[0]
     new_state = state_result(gather)

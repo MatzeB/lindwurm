@@ -16,7 +16,7 @@ from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import LoadProperties, MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
     address_difference,
@@ -102,7 +102,7 @@ def rewrite_load_window(
         ops.I_Load,
         typ,
         (pointer,),
-        align=scalar_load.props(MemoryAccessProperties).align or 1,
+        LoadProperties(align=scalar_load.props(MemoryAccessProperties).align or 1),
     )
     load.add_operand(after)
     output = load.add_result(type_state)

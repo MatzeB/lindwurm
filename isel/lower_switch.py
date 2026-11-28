@@ -28,6 +28,13 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_fconst, build_iconst, function_of
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
+from isel.generic_ops import (
+    BinOpProperties,
+    BranchProperties,
+    CastProperties,
+    CompareProperties,
+    SelectProperties,
+)
 from isel.infinite_loops import end_infinite_loops
 from isel.switch import (
     AffineResult,
@@ -61,6 +68,7 @@ from mir.mifunction import (
     set_value_name,
     successor_probabilities,
 )
+from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 
 # Selector values as inclusive signed intervals, sorted and disjoint.
@@ -151,7 +159,7 @@ def _cast(block: Block, value: Value, bits: int) -> Value:
     if typ.bits == bits:
         return value
     name = ops.I_ZExt if typ.bits < bits else ops.I_Trunc
-    return build(block, name, IntegerType(bits), (value,)).results[0]
+    return build(block, name, IntegerType(bits), (value,), CastProperties()).results[0]
 
 
 def _binary(
@@ -162,7 +170,9 @@ def _binary(
 ) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return build(block, name, typ, (value, _constant(block, typ.bits, rhs))).results[0]
+    return build(
+        block, name, typ, (value, _constant(block, typ.bits, rhs)), BinOpProperties()
+    ).results[0]
 
 
 def _case_value(ctx: SwitchContext, value: int) -> int:
@@ -212,7 +222,11 @@ def _compare(
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
     return build(
-        block, ops.I_ICmp, typ_i1, (value, _constant(block, typ.bits, rhs)), pred=pred
+        block,
+        ops.I_ICmp,
+        typ_i1,
+        (value, _constant(block, typ.bits, rhs)),
+        CompareProperties(pred=pred),
     ).results[0]
 
 
@@ -226,7 +240,11 @@ def _bit_test(
     bits = 32 if size <= 32 else 64
     index = _cast(block, index, bits)
     return build(
-        block, I_BitTest, typ_i1, (_constant(block, bits, mask), index)
+        block,
+        I_BitTest,
+        typ_i1,
+        (_constant(block, bits, mask), index),
+        MIOperationProperties(),
     ).results[0]
 
 
@@ -256,7 +274,7 @@ def _branch(
     """Branch to two new blocks, which the selector values in `yes_reach`
     and `no_reach` get to."""
     yes, no = _child(ctx), _child(ctx)
-    build(block, ops.I_Br, typ_void, (condition,))
+    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
     block.add_successor(yes, [_state(ctx, block)])
     block.add_successor(no, [_state(ctx, block)])
     masses = ctx.masses
@@ -307,7 +325,11 @@ def _expression(
         count = _binary(block, ops.I_Mul, index, expr.element_bits)
         # Packed lookups only reach shifts smaller than the packed word.
         value = build(
-            block, ops.I_LShr, IntegerType(64), (_constant(block, 64, expr.data), count)
+            block,
+            ops.I_LShr,
+            IntegerType(64),
+            (_constant(block, 64, expr.data), count),
+            BinOpProperties(),
         ).results[0]
         value = _binary(block, ops.I_And, value, (1 << expr.element_bits) - 1)
         return _cast(block, value, expr.bits)
@@ -322,6 +344,7 @@ def _expression(
                 _constant(block, expr.bits, expr.if_set),
                 _constant(block, expr.bits, expr.if_clear),
             ),
+            SelectProperties(),
         ).results[0]
     raise ValueError("Switch result tables are not enabled")
 
@@ -353,7 +376,7 @@ def _jump_table(
             masses[actions[action]] += ctx.masses.mass(_intersect(reach, value, value))
     index = _cast(block, index, 64)
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
-    build(block, I_JumpTable, typ_void, (index,))
+    build(block, I_JumpTable, typ_void, (index,), MIOperationProperties())
     if ctx.masses is not None and len(masses) > 1:
         set_successor_probabilities(
             block, probabilities_from_masses(masses), ctx.profiled
@@ -365,11 +388,17 @@ def _materialize(
 ) -> None:
     """`reach` is what selector values get here, for the probabilities."""
     if isinstance(node, Unreachable):
-        build(block, ops.I_Unreachable, typ_void, (_state(ctx, block),))
+        build(
+            block,
+            ops.I_Unreachable,
+            typ_void,
+            (_state(ctx, block),),
+            MIOperationProperties(),
+        )
         return
     if isinstance(node, Transfer):
         _transfer(ctx, block, node)
-        build(block, ops.I_Br, typ_void, ())
+        build(block, ops.I_Br, typ_void, (), BranchProperties())
         return
     masses = ctx.masses
     if isinstance(node, If):
@@ -443,7 +472,7 @@ def _materialize(
     ]
     assert len(values) + 1 == len(node.destination.arguments)
     block.add_successor(node.destination, [_state(ctx, block), *values])
-    build(block, ops.I_Br, typ_void, ())
+    build(block, ops.I_Br, typ_void, (), BranchProperties())
 
 
 def _switch_masses(
@@ -494,7 +523,7 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     the new case values, which only the switch reads."""
     wide = IntegerType(width)
     selector = switch.operands[0].value
-    extended = build(switch.block, ops.I_ZExt, wide, (selector,))
+    extended = build(switch.block, ops.I_ZExt, wide, (selector,), CastProperties())
     switch.operands[0].set(extended.results[0])
     cases: list[Value] = []
     for operand in switch.operands[1:]:
@@ -588,7 +617,11 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
                 extension = ops.I_ZExt
                 ctx.zero_extended_bits = plan.bits
             ctx.selector = build(
-                block, extension, IntegerType(ctx.width), (ctx.selector,)
+                block,
+                extension,
+                IntegerType(ctx.width),
+                (ctx.selector,),
+                CastProperties(),
             ).results[0]
         _materialize(ctx, block, plan.root, [(low, high)])
     if switches:

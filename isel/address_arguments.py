@@ -18,6 +18,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 
 
 def _base_offset(value: Value) -> tuple[Value, int] | None:
@@ -80,7 +81,11 @@ def factor_address_arguments(function: MIFunction) -> bool:
                 continue
             uses = tuple(argument.uses)
             pointer = build_value(
-                (block.operations[0]).block, I_PtrAdd, typ, (base, argument)
+                (block.operations[0]).block,
+                I_PtrAdd,
+                typ,
+                (base, argument),
+                MIOperationProperties(),
             )
             for use in uses:
                 use.set(pointer)

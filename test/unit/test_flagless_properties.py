@@ -56,7 +56,7 @@ def test_rewrite_freeze_does_not_inherit_call_properties() -> None:
         ),
     )
     block.operations.append(anchor)
-    frozen = build(anchor.block, ops.I_Freeze, typ, (value,))
+    frozen = build(anchor.block, ops.I_Freeze, typ, (value,), MIOperationProperties())
     assert type(frozen.properties) is MIOperationProperties
     assert not hasattr(frozen.properties, "num_arguments")
     with pytest.raises(AttributeError, match="flags"):

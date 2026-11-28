@@ -1731,15 +1731,17 @@ independent load, goes behind the diamond, so that it does not sit
 between a comparison and its branch; the lists do not say on which side
 it stood.
 
-No builder copies properties from the operation a new one replaces. A
-builder that took an anchor once started from the anchor's record whenever
-the new operation had the anchor's opcode, which gave a reassociated `add`
-in place of an `add nsw` that flag unless the rule cleared it. Flags,
-predicates, ranges and alignment are what the rule states, and a pass
-that splits an operation into pieces of its own kind, as vector
-legalization does, says so with `build(..., source=operation)`; so does a
-rule that calls the builtin another call names and wants its callee
-attributes.
+Both builders take the completed typed property record, including an explicit
+`MIOperationProperties()` for opcodes with no semantic fields. A rewrite
+constructs its own record for each new operation. To copy semantic fields
+when splitting an opcode, pass the result of `piece_properties()`. A memory
+piece supplies its own alignment and restates any alias facts that still
+apply. The helper clears the original TBAA and alias scopes by default.
+
+Call creators prepare a `CallProperties` record with
+`build_call_properties()`. For callee-first operands, `build_call()`
+specializes builtin and inline assembly targets and fills an omitted
+argument count. MIR text and LLVM transfer decode their fields separately.
 
 **Relation to combinespec's phases.** combinespec's phase `backend` is this
 `isel/` rewriting, and a rule marked `backend, target-dependent` is one a

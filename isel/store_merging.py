@@ -26,7 +26,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_constant, build_iconst, function_of
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.memory_disambiguate import (
     DEFAULT_DISAMBIGUATION,
     DisambiguationPolicy,
@@ -295,8 +295,8 @@ def _merge(parts: list[_Store]) -> None:
         ops.I_Store,
         typ_void,
         (value, pointer),
+        StoreProperties(align=first.props(MemoryAccessProperties).align),
         state=input_state(last),
-        align=first.props(MemoryAccessProperties).align,
     )
     replace_uses_with(state_result(last), state_result(merged))
     invalidate_operation(last)
@@ -521,16 +521,16 @@ def _merge_copy(
         ops.I_Load,
         vector_type,
         (source_load.operands[0].value,),
+        LoadProperties(align=source_load.props(MemoryAccessProperties).align),
         state=start,
-        align=source_load.props(MemoryAccessProperties).align,
     )
     merged = build(
         block,
         ops.I_Store,
         typ_void,
         (copy.results[0], target_store.operands[1].value),
+        StoreProperties(align=target_store.props(MemoryAccessProperties).align),
         state=state_result(copy),
-        align=target_store.props(MemoryAccessProperties).align,
     )
     replace_uses_with(state_result(second), state_result(merged))
     for operation in (second, first, *loads):

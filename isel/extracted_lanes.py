@@ -96,6 +96,8 @@ from ir.ir import BlockEdgeOperand, Operand, Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_build import build_iconst, build_value, function_of
 from isel.generic_ops import (
+    BinOpProperties,
+    CastProperties,
     I_BitCast,
     I_ExtractElement,
     I_Freeze,
@@ -107,6 +109,7 @@ from isel.generic_ops import (
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
 
 
 def _in_block(use: Operand, load: Operation) -> bool:
@@ -175,13 +178,13 @@ def _load_word(_ctx: RewriteContext, extract: Operation) -> bool:
     block = load.block
     function = function_of(load)
     word_type = IntegerType(bits)
-    frozen = build_value(block, I_Freeze, typ, (vector,))
-    word = build_value(block, I_BitCast, word_type, (frozen,))
+    frozen = build_value(block, I_Freeze, typ, (vector,), MIOperationProperties())
+    word = build_value(block, I_BitCast, word_type, (frozen,), CastProperties())
     back: Value | None = None
     for use, index in lanes:
         if index is None:
             if back is None:
-                back = build_value(block, I_BitCast, typ, (word,))
+                back = build_value(block, I_BitCast, typ, (word,), CastProperties())
             use.set(back)
             continue
         assert isinstance(use, OpOperand)
@@ -189,8 +192,12 @@ def _load_word(_ctx: RewriteContext, extract: Operation) -> bool:
         shifted = word
         if index:
             amount = build_iconst(function, word_type, index * lane_bits)
-            shifted = build_value(reader.block, I_LShr, word_type, (word, amount))
-        lane = build_value(reader.block, I_Trunc, typ.element_type, (shifted,))
+            shifted = build_value(
+                reader.block, I_LShr, word_type, (word, amount), BinOpProperties()
+            )
+        lane = build_value(
+            reader.block, I_Trunc, typ.element_type, (shifted,), CastProperties()
+        )
         replace_pure(reader, lane)
     return True
 

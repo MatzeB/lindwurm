@@ -41,8 +41,10 @@ from functools import partial
 from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import matchers as g
+from isel.calls import build_call, build_call_properties
 from isel.generic_build import build, build_constant, function_of
 from isel.generic_ops import (
+    CastProperties,
     I_And,
     I_BitCast,
     I_Call,
@@ -104,7 +106,7 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     bytes_ = (
         source
         if g.value_type(source) == _BYTES
-        else build(block, I_BitCast, _BYTES, (source,))
+        else build(block, I_BitCast, _BYTES, (source,), CastProperties())
     )
     mask = ConstantVector(
         _BYTES,
@@ -115,16 +117,20 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     )
     function_type = FunctionType(_BYTES, (_BYTES, _BYTES), False)
     target = declare_function(function, _PSHUFB, function_type)
-    shuffled = build(
+    shuffled = build_call(
         block,
-        I_Call,
         _BYTES,
         (build_constant(function, target), bytes_, build_constant(function, mask)),
-        function_type=function_type,
-        num_arguments=2,
-        argument_attributes=(),
+        build_call_properties(
+            I_Call,
+            {
+                "function_type": function_type,
+                "num_arguments": 2,
+                "argument_attributes": (),
+            },
+        ),
     )
-    replace_pure(operation, build(block, I_BitCast, typ, (shuffled,)))
+    replace_pure(operation, build(block, I_BitCast, typ, (shuffled,), CastProperties()))
     for dead in chain[1:]:
         if not any(value.uses for value in dead.results):
             invalidate_operation(dead)

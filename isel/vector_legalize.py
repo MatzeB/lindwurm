@@ -44,6 +44,7 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
     build,
     build_constant,
@@ -54,11 +55,17 @@ from isel.generic_build import (
 )
 from isel.generic_ext_ops import I_Gather, I_PtrAdd, I_SExtInReg, I_ZExtInReg
 from isel.generic_ops import (
+    BinOpProperties,
     BuiltinCallProperties,
+    CastProperties,
     CompareProperties,
     GetElementPtrProperties,
     LLVMValueType,
+    LoadProperties,
     MemoryAccessProperties,
+    SelectProperties,
+    StoreProperties,
+    piece_properties,
 )
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
@@ -98,6 +105,7 @@ from llvm_ir.types import (
 from llvm_ir.values import Value as LLVMValue
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import join_states, optional_input_state, state_result, type_state
 
 from .rewrite_utils import declare_function
@@ -597,7 +605,9 @@ def _address(ctx: Context, anchor: Operation, base: Value, offset: int) -> Value
     typ = g.value_type(base)
     assert isinstance(typ, PointerType)
     index = _integer(anchor, offset, ctx.layout.index_size_bits(typ.address_space_id))
-    return build_value(anchor.block, I_PtrAdd, typ, [base, index])
+    return build_value(
+        anchor.block, I_PtrAdd, typ, [base, index], MIOperationProperties()
+    )
 
 
 def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
@@ -682,6 +692,7 @@ def _reassemble(ctx: Context, value: Value, start: int, count: int) -> Value:
             ops.I_InsertElement,
             part,
             [result, lane, _integer(anchor, number)],
+            MIOperationProperties(),
         )
     ctx.built[key] = result
     return result
@@ -810,7 +821,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
                 name,
                 part_type,
                 [source_piece, inputs[1], _integer(anchor, index - start)],
-                source=anchor,
+                piece_properties(name, anchor),
             )
             if start <= index < start + part_type.num_elements
             else source_piece
@@ -821,7 +832,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             name,
             part_type,
             [_get_piece(ctx, inputs[0], number)],
-            source=anchor,
+            piece_properties(name, anchor),
         )
     elif not lanes and (
         name in _LANEWISE
@@ -844,14 +855,14 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
-        result = build_value(
-            anchor.block,
-            name,
-            part_type,
-            [_get_lane(ctx, anchor, v, number) for v in inputs],
-            state=state,
-            source=anchor,
-        )
+        operands = [_get_lane(ctx, anchor, v, number) for v in inputs]
+        properties = piece_properties(name, anchor)
+        if state is None:
+            result = build_value(anchor.block, name, part_type, operands, properties)
+        else:
+            result = build(
+                anchor.block, name, part_type, operands, properties, state=state
+            ).results[0]
         _record_split_state(ctx, anchor, result, state)
     else:
         raise ValueError(f"Cannot legalize vector source {name.name}")
@@ -950,6 +961,7 @@ def _shuffle_of(
         ops.I_ShuffleVector,
         VectorType(typ.element_type, len(indices)),
         [a, b, _constant(anchor, mask)],
+        MIOperationProperties(),
     )
 
 
@@ -989,15 +1001,21 @@ def _load_part(
     if not isinstance(part_type, VectorType) or lanes >= part_type.num_elements:
         address = _address(ctx, anchor, base, offset)
         piece_state = _load_state(ctx, anchor) if state is None else state
-        piece = build_value(
-            anchor.block,
-            ops.I_Load,
-            part_type,
-            [address],
-            state=piece_state,
-            align=gcd(align, offset),
-            source=anchor,
-        )
+        operands = [address]
+        properties = piece_properties(ops.I_Load, anchor, align=gcd(align, offset))
+        if piece_state is None:
+            piece = build_value(
+                anchor.block, ops.I_Load, part_type, operands, properties
+            )
+        else:
+            piece = build(
+                anchor.block,
+                ops.I_Load,
+                part_type,
+                operands,
+                properties,
+                state=piece_state,
+            ).results[0]
         _record_split_state(ctx, anchor, piece, piece_state)
         return piece
     element = part_type.element_type
@@ -1010,15 +1028,14 @@ def _load_part(
         at = offset + first * size
         address = _address(ctx, anchor, base, at)
         piece_state = _load_state(ctx, anchor) if state is None else state
-        loaded = build_value(
-            anchor.block,
-            ops.I_Load,
-            typ,
-            [address],
-            state=piece_state,
-            align=gcd(align, at),
-            source=anchor,
-        )
+        operands = [address]
+        properties = piece_properties(ops.I_Load, anchor, align=gcd(align, at))
+        if piece_state is None:
+            loaded = build_value(anchor.block, ops.I_Load, typ, operands, properties)
+        else:
+            loaded = build(
+                anchor.block, ops.I_Load, typ, operands, properties, state=piece_state
+            ).results[0]
         _record_split_state(ctx, anchor, loaded, piece_state)
         if count == 1:
             if result is None:
@@ -1028,6 +1045,7 @@ def _load_part(
                 ops.I_InsertElement,
                 part_type,
                 [result, loaded, _integer(anchor, first)],
+                MIOperationProperties(),
             )
         else:
             poison = _constant(anchor, PoisonValue(typ))
@@ -1082,6 +1100,7 @@ def _store_part(
                     ops.I_ExtractElement,
                     element,
                     [part, _integer(anchor, first)],
+                    MIOperationProperties(),
                 )
             else:
                 poison = _constant(anchor, PoisonValue(part_type))
@@ -1096,9 +1115,8 @@ def _store_part(
             ops.I_Store,
             typ_void,
             [value, _address(ctx, anchor, base, offset + at)],
+            piece_properties(ops.I_Store, anchor, align=gcd(align, offset + at)),
             state=state,
-            align=gcd(align, offset + at),
-            source=anchor,
         )
         _record_split_state(ctx, anchor, piece, state)
         state = piece.results[0]
@@ -1129,14 +1147,15 @@ def _masked_part(
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
-    call = build(
+    call = build_call(
         anchor.block,
-        ops.I_BuiltinCall,
         typ_void if stored is not None else part_type,
         [_constant(anchor, callee), *arguments],
+        build_call_properties(
+            ops.I_BuiltinCall,
+            {"num_arguments": len(arguments), "function_type": function_type},
+        ),
         state=state,
-        num_arguments=len(arguments),
-        function_type=function_type,
     )
     _record_split_state(ctx, anchor, call, state)
     return None if stored is not None else call.results[0]
@@ -1217,8 +1236,9 @@ def _subvector(
                     _subvector(ctx, anchor, a, start, lanes),
                     _subvector(ctx, anchor, b, start, lanes),
                 ],
-                pred=owner.props(CompareProperties).pred,
-                source=anchor,
+                piece_properties(
+                    owner.name, anchor, pred=owner.props(CompareProperties).pred
+                ),
             )
         return ctx.cache[key]
     piece, index = _lane(ctx, anchor, value, start)
@@ -1249,6 +1269,7 @@ def _subvector(
             _constant(anchor, PoisonValue(piece_type)),
             _constant(anchor, ConstantVector(VectorType(IntegerType(32), lanes), mask)),
         ],
+        MIOperationProperties(),
     )
     ctx.chunks[key] = chunk
     return chunk
@@ -1276,6 +1297,7 @@ def _concat(anchor: Operation, parts: list[Value]) -> Value:
                             ConstantVector(VectorType(IntegerType(32), lanes), mask),
                         ),
                     ],
+                    MIOperationProperties(),
                 )
             )
         parts = joined
@@ -1350,9 +1372,15 @@ def _chunked(
             state = optional_input_state(anchor)
             if state is not None and ctx.states.get(anchor):
                 state = ctx.states[anchor][-1]
-        piece = build_value(
-            anchor.block, anchor.name, chunk_type, operands, state=state, source=anchor
-        )
+        properties = piece_properties(anchor.name, anchor)
+        if state is None:
+            piece = build_value(
+                anchor.block, anchor.name, chunk_type, operands, properties
+            )
+        else:
+            piece = build(
+                anchor.block, anchor.name, chunk_type, operands, properties, state=state
+            ).results[0]
         _record_split_state(ctx, anchor, piece, state)
         chunks.append(piece)
     return _concat(anchor, chunks)
@@ -1411,6 +1439,7 @@ def _extend_in_register(
             name,
             chunk_type,
             [_subvector(ctx, anchor, source, first, source_lanes)],
+            CastProperties(),
         )
         for first in firsts
     ]
@@ -1444,20 +1473,31 @@ def _chunk_by_lanes(
         state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
-        scalar = build_value(
-            anchor.block,
-            anchor.name,
-            result_type.element_type,
-            operands,
-            state=state,
-            source=anchor,
-        )
+        properties = piece_properties(anchor.name, anchor)
+        if state is None:
+            scalar = build_value(
+                anchor.block,
+                anchor.name,
+                result_type.element_type,
+                operands,
+                properties,
+            )
+        else:
+            scalar = build(
+                anchor.block,
+                anchor.name,
+                result_type.element_type,
+                operands,
+                properties,
+                state=state,
+            ).results[0]
         _record_split_state(ctx, anchor, scalar, state)
         result = build_value(
             anchor.block,
             ops.I_InsertElement,
             part_type,
             [result, scalar, _integer(anchor, number)],
+            MIOperationProperties(),
         )
     return result
 
@@ -1504,15 +1544,16 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
         offset = start * ctx.layout.store_size(vector.element_type)
         address = _address(ctx, owner, g.data_inputs(owner)[0], offset)
         piece_state = _load_state(ctx, owner)
-        piece = build_value(
-            owner.block,
-            ops.I_Load,
-            typ,
-            [address],
-            state=piece_state,
-            align=_alignment(ctx, owner, offset),
-            source=owner,
+        operands = [address]
+        properties = piece_properties(
+            ops.I_Load, owner, align=_alignment(ctx, owner, offset)
         )
+        if piece_state is None:
+            piece = build_value(owner.block, ops.I_Load, typ, operands, properties)
+        else:
+            piece = build(
+                owner.block, ops.I_Load, typ, operands, properties, state=piece_state
+            ).results[0]
         _record_split_state(ctx, owner, piece, piece_state)
         ctx.chunks[key] = piece
     return ctx.chunks[key]
@@ -1532,7 +1573,7 @@ def _as_integer(anchor: Operation, value: Value, typ: IntegerType) -> Value:
         if isinstance(g.value_type(value), PointerType)
         else ops.I_BitCast
     )
-    return build_value(anchor.block, name, typ, [value], source=anchor)
+    return build_value(anchor.block, name, typ, [value], piece_properties(name, anchor))
 
 
 def _bitcast_lane(
@@ -1566,11 +1607,15 @@ def _bitcast_lane(
                 ops.I_LShr,
                 IntegerType(source_bits),
                 [part, _integer(anchor, first % source_bits, source_bits)],
-                source=anchor,
+                piece_properties(ops.I_LShr, anchor),
             )
         if lane_bits < source_bits:
             part = build_value(
-                anchor.block, ops.I_Trunc, lane_type, [part], source=anchor
+                anchor.block,
+                ops.I_Trunc,
+                lane_type,
+                [part],
+                piece_properties(ops.I_Trunc, anchor),
             )
         result = part
     else:
@@ -1584,7 +1629,11 @@ def _bitcast_lane(
                 IntegerType(source_bits),
             )
             part = build_value(
-                anchor.block, ops.I_ZExt, lane_type, [part], source=anchor
+                anchor.block,
+                ops.I_ZExt,
+                lane_type,
+                [part],
+                piece_properties(ops.I_ZExt, anchor),
             )
             if index:
                 part = build_value(
@@ -1592,17 +1641,23 @@ def _bitcast_lane(
                     ops.I_Shl,
                     lane_type,
                     [part, _integer(anchor, index * source_bits, lane_bits)],
-                    source=anchor,
+                    piece_properties(ops.I_Shl, anchor),
                 )
             result = build_value(
-                anchor.block, ops.I_Or, lane_type, [result, part], source=anchor
+                anchor.block,
+                ops.I_Or,
+                lane_type,
+                [result, part],
+                piece_properties(ops.I_Or, anchor),
             )
     if typ.element_type == lane_type:
         return result
     name = (
         ops.I_IntToPtr if isinstance(typ.element_type, PointerType) else ops.I_BitCast
     )
-    return build_value(anchor.block, name, typ.element_type, [result], source=anchor)
+    return build_value(
+        anchor.block, name, typ.element_type, [result], piece_properties(name, anchor)
+    )
 
 
 def _lane_call(
@@ -1636,15 +1691,15 @@ def _scalar_call(
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
-    piece = build_value(
+    piece = build_call(
         anchor.block,
-        ops.I_BuiltinCall,
         typ,
         [_constant(anchor, callee), *arguments],
+        build_call_properties(
+            ops.I_BuiltinCall, {**attributes, "function_type": function_type}
+        ),
         state=state,
-        **attributes,
-        function_type=function_type,
-    )
+    ).results[0]
     _record_split_state(ctx, anchor, piece, state)
     return piece
 
@@ -1706,20 +1761,27 @@ def _gep(
         assert isinstance(source_type, IntegerType)
         if source_type.bits != bits:
             name = ops.I_SExt if source_type.bits < bits else ops.I_Trunc
-            index = build_value(anchor.block, name, index_type, [index])
+            index = build_value(
+                anchor.block, name, index_type, [index], CastProperties()
+            )
         if stride != 1:
             index = build_value(
                 anchor.block,
                 ops.I_Mul,
                 index_type,
                 [index, _integer(anchor, stride, bits)],
+                BinOpProperties(),
             )
         if uniform is not None and not uniform[position + 1]:
             lanes.append(index)
             continue
-        base = build_value(anchor.block, I_PtrAdd, typ, [base, index])
+        base = build_value(
+            anchor.block, I_PtrAdd, typ, [base, index], MIOperationProperties()
+        )
     for index in lanes:
-        base = build_value(anchor.block, I_PtrAdd, typ, [base, index])
+        base = build_value(
+            anchor.block, I_PtrAdd, typ, [base, index], MIOperationProperties()
+        )
     return base
 
 
@@ -1780,15 +1842,23 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
             offset = number * ctx.layout.store_size(typ.element_type)
             address = _address(ctx, owner, g.data_inputs(owner)[0], offset)
             piece_state = _load_state(ctx, owner)
-            piece = build_value(
-                owner.block,
-                ops.I_Load,
-                typ.element_type,
-                [address],
-                state=piece_state,
-                align=_alignment(ctx, owner, offset),
-                source=owner,
+            operands = [address]
+            properties = piece_properties(
+                ops.I_Load, owner, align=_alignment(ctx, owner, offset)
             )
+            if piece_state is None:
+                piece = build_value(
+                    owner.block, ops.I_Load, typ.element_type, operands, properties
+                )
+            else:
+                piece = build(
+                    owner.block,
+                    ops.I_Load,
+                    typ.element_type,
+                    operands,
+                    properties,
+                    state=piece_state,
+                ).results[0]
             _record_split_state(ctx, owner, piece, piece_state)
             ctx.cache[key] = piece
         return ctx.cache[key]
@@ -1800,6 +1870,7 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
         ops.I_ExtractElement,
         typ.element_type,
         [piece, _integer(anchor, index)],
+        MIOperationProperties(),
     )
 
 
@@ -1867,7 +1938,13 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             anchor,
             ConstantVector(VectorType(IntegerType(32), len(indices)), indices),
         )
-        return build_value(anchor.block, ops.I_ShuffleVector, typ, [a, b, new_mask])
+        return build_value(
+            anchor.block,
+            ops.I_ShuffleVector,
+            typ,
+            [a, b, new_mask],
+            MIOperationProperties(),
+        )
     transposed = _transpose(ctx, anchor, selected, typ)
     if transposed is not None:
         return transposed
@@ -1885,6 +1962,7 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             ops.I_InsertElement,
             typ,
             [result, element, _integer(anchor, number)],
+            MIOperationProperties(),
         )
     return result
 
@@ -1933,6 +2011,7 @@ def _widen_sources(
                 _constant(anchor, PoisonValue(t)),
                 _constant(anchor, ConstantVector(VectorType(index, lanes), mask)),
             ],
+            MIOperationProperties(),
         )
     return widened
 
@@ -2036,6 +2115,7 @@ def _transpose(
                     _recast(anchor, values[i + 1], level),
                     _constant(anchor, mask),
                 ],
+                MIOperationProperties(),
             )
             for i in range(0, len(values), 2)
         ]
@@ -2054,6 +2134,7 @@ def _transpose(
         ops.I_ShuffleVector,
         typ,
         [values[0], _constant(anchor, PoisonValue(source)), _constant(anchor, mask)],
+        MIOperationProperties(),
     )
 
 
@@ -2061,7 +2142,13 @@ def _recast(anchor: Operation, value: Value, typ: VectorType) -> Value:
     """`value` bitcast to `typ`, unless it has that type."""
     if g.value_type(value) == typ:
         return value
-    return build_value(anchor.block, ops.I_BitCast, typ, [value], source=anchor)
+    return build_value(
+        anchor.block,
+        ops.I_BitCast,
+        typ,
+        [value],
+        piece_properties(ops.I_BitCast, anchor),
+    )
 
 
 def _fold_sources(
@@ -2100,6 +2187,7 @@ def _fold_sources(
         ops.I_ShuffleVector,
         typ,
         [first, second, mask(indices)],
+        MIOperationProperties(),
     )
     placed = {first, second}
     for source in sources[2:]:
@@ -2118,6 +2206,7 @@ def _fold_sources(
             ops.I_ShuffleVector,
             typ,
             [result, source, mask(indices)],
+            MIOperationProperties(),
         )
         placed.add(source)
     return result
@@ -2208,7 +2297,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
                     _REDUCTIONS[kind],
                     typ,
                     [result, lane],
-                    source=operation,
+                    piece_properties(_REDUCTIONS[kind], operation),
                 )
     elif name is ops.I_BitCast:
         result = _scalarized_bitcast(ctx, operation, inputs[0], typ)
@@ -2245,11 +2334,19 @@ def _scalarized_bitcast(
         part = _get_lane(ctx, operation, vector, n)
         if not isinstance(element, IntegerType):
             part = build_value(
-                operation.block, ops.I_BitCast, lane_type, [part], source=operation
+                operation.block,
+                ops.I_BitCast,
+                lane_type,
+                [part],
+                piece_properties(ops.I_BitCast, operation),
             )
         if width != typ.bits:
             part = build_value(
-                operation.block, ops.I_ZExt, typ, [part], source=operation
+                operation.block,
+                ops.I_ZExt,
+                typ,
+                [part],
+                piece_properties(ops.I_ZExt, operation),
             )
         if n:
             part = build_value(
@@ -2257,10 +2354,14 @@ def _scalarized_bitcast(
                 ops.I_Shl,
                 typ,
                 [part, _integer(operation, n * width, typ.bits)],
-                source=operation,
+                piece_properties(ops.I_Shl, operation),
             )
         result = build_value(
-            operation.block, ops.I_Or, typ, [result, part], source=operation
+            operation.block,
+            ops.I_Or,
+            typ,
+            [result, part],
+            piece_properties(ops.I_Or, operation),
         )
     return result
 
@@ -2277,7 +2378,7 @@ def _stack_slot(ctx: Context, typ: VectorType) -> tuple[Value, int]:
         ops.I_Alloca,
         PointerType(ctx.layout.alloca_address_space),
         [_integer(anchor, 1)],
-        properties=ops.AllocaProperties(allocated_type=typ, align=align),
+        ops.AllocaProperties(allocated_type=typ, align=align),
     )
     return slot, align
 
@@ -2324,25 +2425,30 @@ def _stack_store(
     assert isinstance(index_type, IntegerType)
     last = _integer(operation, typ.num_elements - 1, index_type.bits)
     if typ.num_elements & (typ.num_elements - 1) == 0:
-        index = build_value(operation.block, ops.I_And, index_type, [index, last])
+        index = build_value(
+            operation.block, ops.I_And, index_type, [index, last], BinOpProperties()
+        )
     else:
         below = build_value(
             operation.block,
             ops.I_ICmp,
             IntegerType(1),
             [index, last],
-            pred=Predicate.ULT,
+            CompareProperties(pred=Predicate.ULT),
         )
         index = build_value(
             operation.block,
             ops.I_Select,
             index_type,
             [below, index, last],
+            SelectProperties(),
         )
     bits = ctx.layout.index_size_bits(ctx.layout.alloca_address_space)
     if index_type.bits != bits:
         name = ops.I_ZExt if index_type.bits < bits else ops.I_Trunc
-        index = build_value(operation.block, name, IntegerType(bits), [index])
+        index = build_value(
+            operation.block, name, IntegerType(bits), [index], CastProperties()
+        )
     size = ctx.layout.store_size(typ.element_type)
     if size != 1:
         index = build_value(
@@ -2350,8 +2456,15 @@ def _stack_store(
             ops.I_Mul,
             IntegerType(bits),
             [index, _integer(operation, size, bits)],
+            BinOpProperties(),
         )
-    address = build_value(operation.block, I_PtrAdd, g.value_type(slot), [slot, index])
+    address = build_value(
+        operation.block,
+        I_PtrAdd,
+        g.value_type(slot),
+        [slot, index],
+        MIOperationProperties(),
+    )
     return slot, align, address, state
 
 
@@ -2361,14 +2474,14 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
     `ExpandExtractFromVectorThroughStack()`)."""
     _, align, address, state = _stack_store(ctx, operation, lanes)
     typ = g.value_type(operation.results[0])
-    piece = build_value(
+    piece = build(
         operation.block,
         ops.I_Load,
         typ,
         [address],
+        LoadProperties(align=gcd(align, ctx.layout.store_size(typ))),
         state=state,
-        align=gcd(align, ctx.layout.store_size(typ)),
-    )
+    ).results[0]
     _record_split_state(ctx, operation, piece, state)
     return piece
 
@@ -2387,8 +2500,8 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         ops.I_Store,
         typ_void,
         [lane, address],
+        StoreProperties(align=gcd(align, ctx.layout.store_size(g.value_type(lane)))),
         state=state,
-        align=gcd(align, ctx.layout.store_size(g.value_type(lane))),
     )
     _record_split_state(ctx, operation, piece, state)
     state = piece.results[0]
@@ -2485,7 +2598,7 @@ def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
                 _REDUCTIONS[kind],
                 first_type,
                 [combined, piece],
-                source=operation,
+                piece_properties(_REDUCTIONS[kind], operation),
             )
     result = None
     for piece in [combined, *rest]:
@@ -2512,7 +2625,7 @@ def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
                 _REDUCTIONS[kind],
                 typ,
                 [result, reduced],
-                source=operation,
+                piece_properties(_REDUCTIONS[kind], operation),
             )
     assert result is not None
     return result
@@ -3030,12 +3143,14 @@ def _packed_memory(operation: Operation) -> bool:
         return False
     integer = IntegerType(typ.element_type.bits * typ.num_elements)
     if operation.name is ops.I_Store:
-        packed = build(operation.block, ops.I_BitCast, integer, (value,))
+        packed = build(
+            operation.block, ops.I_BitCast, integer, (value,), CastProperties()
+        )
         operation.operands[0].set(packed.results[0])
         return True
     uses = list(value.uses)
     value.type = LLVMValueType(integer)
-    vector = build(operation.block, ops.I_BitCast, typ, (value,))
+    vector = build(operation.block, ops.I_BitCast, typ, (value,), CastProperties())
     for use in uses:
         use.set(vector.results[0])
     return True
@@ -3054,7 +3169,7 @@ def _shift_abs(operation: Operation) -> Operation:
     x: Value | Operation = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else build(block, ops.I_Freeze, typ, (argument,))
+        else build(block, ops.I_Freeze, typ, (argument,), MIOperationProperties())
     )
     bits = typ.element_type.bits
     count = ConstantVector(
@@ -3065,9 +3180,10 @@ def _shift_abs(operation: Operation) -> Operation:
         ops.I_AShr,
         typ,
         (x, build_constant(function_of(operation), count)),
+        BinOpProperties(),
     )
-    flipped = build(block, ops.I_Xor, typ, (x, sign))
-    return build(block, ops.I_Sub, typ, (flipped, sign))
+    flipped = build(block, ops.I_Xor, typ, (x, sign), BinOpProperties())
+    return build(block, ops.I_Sub, typ, (flipped, sign), BinOpProperties())
 
 
 _MINMAX_PREDICATES = {
@@ -3093,16 +3209,18 @@ def _compare_select_minmax(operation: Operation) -> Operation:
         if g.matches(argument, ops.I_Constant):
             inputs.append(argument)
         else:
-            inputs.append(build(block, ops.I_Freeze, typ, (argument,)))
+            inputs.append(
+                build(block, ops.I_Freeze, typ, (argument,), MIOperationProperties())
+            )
     a, b = inputs
     condition = build(
         block,
         ops.I_ICmp,
         VectorType(IntegerType(1), typ.num_elements),
         (a, b),
-        pred=_MINMAX_PREDICATES[kind],
+        CompareProperties(pred=_MINMAX_PREDICATES[kind]),
     )
-    return build(block, ops.I_Select, typ, (condition, a, b))
+    return build(block, ops.I_Select, typ, (condition, a, b), SelectProperties())
 
 
 def _shuffle_reduction(
@@ -3140,6 +3258,7 @@ def _shuffle_reduction(
                         build_poison(function, typ),
                         build_constant(function, _lane_range(start, width)),
                     ),
+                    MIOperationProperties(),
                 )
                 for start in (0, width)
             )
@@ -3163,6 +3282,7 @@ def _shuffle_reduction(
                     build_poison(function, typ),
                     build_constant(function, mask),
                 ),
+                MIOperationProperties(),
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
@@ -3172,22 +3292,29 @@ def _shuffle_reduction(
                 f"llvm.{kind}.v{lanes}i{typ.element_type.bits}",
                 signature,
             )
-            value = build(
+            value = build_call(
                 block,
-                ops.I_BuiltinCall,
                 typ,
                 (build_constant(function, target), value, upper),
-                function_type=signature,
-                num_arguments=2,
-                argument_attributes=((), ()),
+                build_call_properties(
+                    ops.I_BuiltinCall,
+                    {
+                        "function_type": signature,
+                        "num_arguments": 2,
+                        "argument_attributes": ((), ()),
+                    },
+                ),
             )
         else:
-            value = build(block, _REDUCTIONS[kind], typ, (value, upper))
+            value = build(
+                block, _REDUCTIONS[kind], typ, (value, upper), BinOpProperties()
+            )
     return build(
         block,
         ops.I_ExtractElement,
         typ.element_type,
         (value, build_iconst(function, IntegerType(64), 0)),
+        MIOperationProperties(),
     )
 
 

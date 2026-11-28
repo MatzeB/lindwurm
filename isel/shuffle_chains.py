@@ -51,6 +51,7 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
 
 # How many shuffles and inserts a lane is followed through.
 _DEPTH = 16
@@ -100,6 +101,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 scalar,
                 build_iconst(function, IntegerType(64), 0),
             ),
+            MIOperationProperties(),
         )
         splat = build(
             block,
@@ -113,6 +115,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                     ConstantAggregateZero(VectorType(index, typ.num_elements)),
                 ),
             ),
+            MIOperationProperties(),
         )
         replacement = splat
         if constants:
@@ -136,6 +139,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                         ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
                     ),
                 ),
+                MIOperationProperties(),
             )
     inputs = [operand.value for operand in shuffle.operands]
     replace_pure(shuffle, replacement)

@@ -21,7 +21,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_iconst, build_value, function_of
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BuiltinCallProperties
+from isel.generic_ops import BuiltinCallProperties, LoadProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
     address_difference,
@@ -34,6 +34,7 @@ from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, join_states, state_result, type_state
 
 # None inside a byte sequence means known zero; None for the whole query
@@ -251,6 +252,7 @@ def _combine(
             I_PtrAdd,
             pointer_type,
             (pointer, build_iconst(function_of(operation), IntegerType(bits), offset)),
+            MIOperationProperties(),
         )
     original = state_result(last)
     users = tuple(original.uses)
@@ -259,7 +261,9 @@ def _combine(
         ops.I_Load,
         typ,
         (pointer,),
-        align=gcd(first.props(ops.MemoryAccessProperties).align or 1, offset),
+        LoadProperties(
+            align=gcd(first.props(ops.MemoryAccessProperties).align or 1, offset)
+        ),
     )
     replacement.add_operand(state)
     output = replacement.add_result(type_state)

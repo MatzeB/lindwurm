@@ -9,7 +9,9 @@ from __future__ import annotations
 from ir.ir import Operation
 from isel import generic_ops
 from isel import matchers as g
+from isel.calls import build_call, build_call_properties
 from isel.generic_build import build, build_constant, function_of
+from isel.generic_ops import CastProperties
 from isel.lower_memops import memory_intrinsic_routine
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType
@@ -44,31 +46,37 @@ def expand_memory_intrinsic(
 
     destination, source, length = arguments[:3]
     if routine == "memset" and int_type.bits > 8:
-        source = build(block, generic_ops.I_ZExt, int_type, (source,))
+        source = build(block, generic_ops.I_ZExt, int_type, (source,), CastProperties())
 
     if length_type.bits < size_type.bits:
-        length = build(block, generic_ops.I_ZExt, size_type, (length,))
+        length = build(
+            block, generic_ops.I_ZExt, size_type, (length,), CastProperties()
+        )
 
     parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
     function = declare_function(
         function_of(value), routine, function_type, pointer_type
     )
-    call = build(
+    call = build_call(
         block,
-        generic_ops.I_Call,
         function_type.return_type,
         (build_constant(function_of(value), function), destination, source, length),
-        function_type=function_type,
-        num_arguments=3,
-        tail_kind=TailCallKind.NONE,
-        runtime_call=True,
-        argument_attributes=(),
-        return_attributes=(),
-        attributes=(),
-        calling_convention=0,
-        bundles=[],
-        forwards_variadic_arguments=False,
+        build_call_properties(
+            generic_ops.I_Call,
+            {
+                "function_type": function_type,
+                "num_arguments": 3,
+                "tail_kind": TailCallKind.NONE,
+                "runtime_call": True,
+                "argument_attributes": (),
+                "return_attributes": (),
+                "attributes": (),
+                "calling_convention": 0,
+                "bundles": [],
+                "forwards_variadic_arguments": False,
+            },
+        ),
     )
 
     return call

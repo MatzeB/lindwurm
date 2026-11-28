@@ -12,7 +12,8 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
-from isel.generic_build import build, build_constant, function_of
+from isel.calls import build_call, build_call_properties
+from isel.generic_build import build_constant, function_of
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
@@ -207,13 +208,14 @@ def test_builder_can_reuse_a_callee_value() -> None:
     target = build_constant(function_of(anchor), source.functions[0])
     arguments = (target, function.entry().arguments[1])
     for _ in range(2):
-        call = build(
+        call = build_call(
             anchor.block,
-            ops.I_Call,
             IntegerType(32),
             arguments,
-            function_type=source.functions[0].value_type,
-            num_arguments=1,
+            build_call_properties(
+                ops.I_Call,
+                {"function_type": source.functions[0].value_type, "num_arguments": 1},
+            ),
         )
         assert call.name is ops.I_BuiltinCall
         assert isinstance(call.properties, BuiltinCallProperties)

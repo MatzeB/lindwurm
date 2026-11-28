@@ -207,8 +207,9 @@ it names, next to the code that enforces it.
   position. `test/mir/test_mir_roundtrip.py` fails if a dump read back
   after any pass changes the assembly.
 - **Typed properties**: `Operation.properties` is `object`; read it with
-  `op.props(PropertiesType)`, which checks and narrows. Every generic
-  opcode has a declared properties class (`isel/generic_ops.py`,
+  `op.props(PropertiesType)`, which checks and narrows. Generic builders
+  take completed property records. Every generic opcode has a declared
+  properties class (`isel/generic_ops.py`,
   `isel/generic_ext_ops.py`; plain `MIOperationProperties` where operands,
   types and edges say everything), with no dynamic dictionaries or origin
   chains. For a field contract shared across generated property classes,
