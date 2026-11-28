@@ -2,7 +2,6 @@
 //! file. With `--out`, the printed text goes to DIR/<path with '/' replaced by "__">, for
 //! comparison with Python's canonical output. Reports parse failures, verifier errors and
 //! whether printing is stable (print, parse and print again).
-use llparse::mir;
 
 fn main() {
     let mut out_dir = None;
@@ -18,7 +17,7 @@ fn main() {
     let (mut ok, mut unstable, mut failed) = (0, 0, 0);
     for path in &paths {
         let text = std::fs::read_to_string(path).expect("readable file");
-        let module = match mir::parse_file(&text) {
+        let module = match llparse::mir_parse::parse_file(&text) {
             Ok(module) => module,
             Err(error) => {
                 failed += 1;
@@ -29,12 +28,12 @@ fn main() {
         if let Some(error) = module.verify().first() {
             println!("VERIFY {path}: {}", error.message);
         }
-        let printed = mir::print_file(&module);
+        let printed = llparse::mir_print::print_file(&module);
         if let Some(dir) = &out_dir {
             std::fs::write(format!("{dir}/{}", path.replace('/', "__")), &printed)
                 .expect("writable output");
         }
-        match mir::parse_file(&printed).map(|m| mir::print_file(&m)) {
+        match llparse::mir_parse::parse_file(&printed).map(|m| llparse::mir_print::print_file(&m)) {
             Ok(again) if again == printed => ok += 1,
             Ok(_) => {
                 unstable += 1;

@@ -522,8 +522,8 @@ func @f {\n\
 \x20   > ^exit %0, %r\n\
 \x20 ^exit(%2:state, %3:llvm<i32>):\n\
 }\n";
-    let module = llparse::mir::parse_file(text).unwrap();
-    let printed = llparse::mir::print_file(&module);
+    let module = llparse::mir_parse::parse_file(text).unwrap();
+    let printed = llparse::mir_print::print_file(&module);
     let at = |needle: &str| printed.find(needle).unwrap_or_else(|| panic!("{printed}"));
     assert!(at("g.iconst [3]") < at("g.add %x, %1"), "{printed}");
     assert!(at("g.add %x, %1") < at("g.iconst [7]"), "{printed}");

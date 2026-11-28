@@ -445,7 +445,7 @@ fn llvm_type(printer: &ValuePrinter<'_>, ty: &LlvmType) -> Result<Type, Error> {
     let text = printer.type_text(ty)?;
     Ok(Type::Llvm(
         if matches!(ty, LlvmType::Function { .. }) || text.starts_with("target(") {
-            mir::quote_string(&text)
+            crate::mir_parse::quote_string(&text)
         } else {
             text
         },
@@ -1241,7 +1241,7 @@ fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<
     if properties.cleanup {
         parts.push("cleanup".to_string());
     }
-    let text = |info: &Option<String>| crate::mir::type_info_text(info.as_deref());
+    let text = |info: &Option<String>| crate::mir_print::type_info_text(info.as_deref());
     for (clause, &operand) in properties.clauses.iter().zip(data.operands()) {
         let value = llvm
             .operand(operand)?

@@ -177,7 +177,7 @@ fn builder_reproduces_the_instructions_python_made() {
     let mut by_kind: std::collections::BTreeMap<String, (usize, String)> = Default::default();
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();
-        let Ok(mut module) = mir::parse_file(&text) else {
+        let Ok(mut module) = llparse::mir_parse::parse_file(&text) else {
             continue;
         };
         let ops: Vec<(OperationId, Opcode)> = module

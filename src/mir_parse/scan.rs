@@ -1,5 +1,5 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Word(String),
     Quoted(String),
     Punct(char),
@@ -11,18 +11,18 @@ pub(super) enum Kind {
     Error(String),
 }
 #[derive(Clone, Debug)]
-pub(super) struct Token {
+pub(crate) struct Token {
     pub kind: Kind,
     pub line: usize,
     pub column: usize,
     pub start: usize,
 }
 
-pub(super) fn scan(input: &str) -> Vec<Token> {
+pub(crate) fn scan(input: &str) -> Vec<Token> {
     scan_from(input, 0, 1, 1)
 }
 /// Scan `input` from byte `offset`, which is at `line` and `column`.
-pub(super) fn scan_from(input: &str, offset: usize, line: usize, column: usize) -> Vec<Token> {
+pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) -> Vec<Token> {
     let mut line = line;
     let mut column = column;
     let mut i = offset;
@@ -159,7 +159,7 @@ pub(super) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
     });
     tokens
 }
-pub(super) fn simple_name(name: &str) -> bool {
+pub(crate) fn simple_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
@@ -182,7 +182,7 @@ pub fn quote_string(s: &str) -> String {
     out
 }
 /// `s` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
-pub(super) fn quote_name(s: &str) -> String {
+pub(crate) fn quote_name(s: &str) -> String {
     let mut chars = s.chars();
     let identifier = chars
         .next()
@@ -195,7 +195,7 @@ pub(super) fn quote_name(s: &str) -> String {
     }
 }
 /// A block label: the names of the frame and jump table pseudo-blocks are always quoted.
-pub(super) fn quote_block_name(s: &str) -> String {
+pub(crate) fn quote_block_name(s: &str) -> String {
     if matches!(s, "frame" | "jump_tables") {
         quote_string(s)
     } else {

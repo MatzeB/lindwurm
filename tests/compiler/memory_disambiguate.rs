@@ -7,7 +7,7 @@ use llparse::isel::memory_disambiguate::load_unchanged_at;
 use llparse::isel::mir_state::sink_load_state;
 use llparse::isel::rewrite::RewriteContext;
 use llparse::mir::state::{input_state, state_result};
-use llparse::mir::{self, GenericOp, Module};
+use llparse::mir::{GenericOp, Module};
 
 const SOURCE: &str = include_str!("../fixtures/memory_disambiguate.ll");
 
@@ -20,7 +20,7 @@ fn module() -> Module {
         ..Options::default()
     };
     let text = driver::compile_llvm(SOURCE, &options).unwrap();
-    let mut module = mir::parse_file(&text).unwrap();
+    let mut module = llparse::mir_parse::parse_file(&text).unwrap();
     let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
     module.data = Some(
         llparse::llvm_parse::parse_module_unverified_with_options(

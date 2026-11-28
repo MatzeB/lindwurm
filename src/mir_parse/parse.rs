@@ -1,8 +1,11 @@
-use super::generic::PropsKind;
-use super::scan::{Kind, Token, scan};
-use super::*;
 use crate::hash::HashMap;
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
+use crate::mir::generic::PropsKind;
+use crate::mir::*;
+use crate::mir_parse::scan::{Kind, Token, scan};
+use std::collections::BTreeMap;
 use std::error::Error;
+use std::fmt;
 
 mod machine;
 
@@ -32,7 +35,7 @@ struct FunctionState {
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
     calls: Vec<OperationId>,
-    jump_tables: Vec<(String, super::JumpTable, Token)>,
+    jump_tables: Vec<(String, crate::mir::JumpTable, Token)>,
 }
 struct Parser<'a> {
     input: &'a str,
@@ -105,14 +108,14 @@ impl<'a> Parser<'a> {
         }
     }
     /// `!12`, a metadata node of the module's data, by its number.
-    fn metadata_number(&mut self) -> Result<super::DebugNode> {
+    fn metadata_number(&mut self) -> Result<crate::mir::DebugNode> {
         let token = self.bump();
         let number = match &token.kind {
             Kind::Word(word) => word.strip_prefix('!').and_then(|n| n.parse::<u64>().ok()),
             _ => None,
         };
         let number = number.ok_or_else(|| Self::at(&token, "expected a metadata node number"))?;
-        Ok(super::DebugNode {
+        Ok(crate::mir::DebugNode {
             id: None,
             number: Some(number),
         })
@@ -152,7 +155,7 @@ impl<'a> Parser<'a> {
                 let text = self.input[body_start..offset].to_string();
                 // Resume after the closing line, keeping its line number.
                 let resume = end.min(self.input.len());
-                let mut tokens = scan::scan_from(self.input, resume, line, 1);
+                let mut tokens = crate::mir_parse::scan::scan_from(self.input, resume, line, 1);
                 self.tokens.truncate(self.pos);
                 self.tokens.append(&mut tokens);
                 return Ok(text);
@@ -177,7 +180,7 @@ impl<'a> Parser<'a> {
         let column = word.column + (from - word.start);
         let text = self.input[from..end].trim().to_string();
         self.tokens.truncate(self.pos);
-        self.tokens.append(&mut scan::scan_from(
+        self.tokens.append(&mut crate::mir_parse::scan::scan_from(
             self.input,
             end,
             line,
@@ -204,7 +207,7 @@ impl<'a> Parser<'a> {
         match t.kind.clone() {
             Kind::Word(text) => {
                 let numbered = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-                if !numbered && !scan::simple_name(&text) {
+                if !numbered && !crate::mir_parse::scan::simple_name(&text) {
                     return Err(Self::at(&t, "invalid SSA name"));
                 }
                 Ok(ValueName { text, numbered })
@@ -250,7 +253,7 @@ impl<'a> Parser<'a> {
             }
             s.jump_tables.push((
                 name,
-                super::JumpTable {
+                crate::mir::JumpTable {
                     key: index as usize,
                     entries,
                 },
@@ -782,12 +785,12 @@ impl<'a> Parser<'a> {
                 (generic_op.id(), self.attributes(generic_op)?)
             }
             Some("x86") => {
-                if let Some(x86_op) = super::x86_ops::X86Op::from_spelling(mnemonic) {
+                if let Some(x86_op) = crate::mir::x86_ops::X86Op::from_spelling(mnemonic) {
                     (x86_op.id(), self.x86_attributes()?)
                 } else if let Some(instruction) =
                     crate::x86::instructions::Opcode::by_name(mnemonic)
                 {
-                    let id = super::x86_instructions::instruction_op(
+                    let id = crate::mir::x86_instructions::instruction_op(
                         &mut self.module.context,
                         instruction,
                     );
@@ -947,8 +950,9 @@ impl<'a> Parser<'a> {
             let resume = end + 1;
             self.tokens.truncate(self.pos);
             let column = open.column + (resume - open.start);
-            self.tokens
-                .append(&mut scan::scan_from(self.input, resume, open.line, column));
+            self.tokens.append(&mut crate::mir_parse::scan::scan_from(
+                self.input, resume, open.line, column,
+            ));
         }
         props.no_edge_hoist = self.eat_word("no_edge_hoist");
         if self.eat_word("block_address") {
@@ -1158,7 +1162,7 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
-                s.function.debug = Some(super::FunctionDebug {
+                s.function.debug = Some(crate::mir::FunctionDebug {
                     subprogram,
                     variables,
                 });
@@ -1286,7 +1290,7 @@ impl<'a> Parser<'a> {
                 self.end_line()?;
             } else {
                 let alias = self.name()?;
-                if !scan::simple_name(&alias) {
+                if !crate::mir_parse::scan::simple_name(&alias) {
                     return Err(self.error("invalid dialect alias"));
                 }
                 self.expect('=')?;

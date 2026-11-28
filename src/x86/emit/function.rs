@@ -716,7 +716,7 @@ impl<'a> Emitter<'a> {
     fn block_address_label(&self, label: &str) -> String {
         let symbol = format!(
             "blockaddress(@{}, %{label})",
-            crate::mir::format_name(self.function_name)
+            crate::mir_print::format_name(self.function_name)
         );
         block_address_assembly_label(self.format, &symbol).expect("a block address symbol splits")
     }

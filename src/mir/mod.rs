@@ -7,9 +7,6 @@ pub mod generic;
 pub mod llvm_type;
 pub mod notes;
 pub mod output_blocks;
-mod parse;
-mod print;
-mod scan;
 pub mod state;
 mod verify;
 mod verify_machine;
@@ -18,12 +15,6 @@ pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
-pub use parse::{ParseError, parse_file};
-pub use print::{
-    FilePrinter, format_name, format_string, function_roots, print_file, print_function,
-    print_function_with_notes, type_info_text, value_names,
-};
-pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -142,7 +133,9 @@ impl fmt::Display for Type {
             Self::State => write!(f, "state"),
             Self::AntiDependency => write!(f, "anti_dependency"),
             Self::StackAddress => write!(f, "stack_address"),
-            Self::StackContents(s) => write!(f, "contents({})", scan::quote_name(s)),
+            Self::StackContents(s) => {
+                write!(f, "contents({})", crate::mir_parse::scan::quote_name(s))
+            }
             Self::Scalar { bits, source: None } => write!(f, "i{bits}"),
             Self::Scalar {
                 bits,
@@ -521,7 +514,7 @@ impl Module {
 }
 impl fmt::Display for Module {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&print_file(self))
+        f.write_str(&crate::mir_print::print_file(self))
     }
 }
 

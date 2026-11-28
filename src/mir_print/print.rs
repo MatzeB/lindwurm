@@ -1,6 +1,7 @@
-use super::scan::{quote_block_name, quote_name, quote_string, simple_name};
-use super::*;
 use crate::hash::HashMap;
+use crate::ir::{BlockId, OperandId, OperationId, ValueId};
+use crate::mir::*;
+use crate::mir_parse::scan::{quote_block_name, quote_name, quote_string, simple_name};
 use std::fmt::Write;
 
 pub(super) fn format_data(value: &DataValue) -> String {
@@ -204,7 +205,7 @@ fn numbered_jump_table(
     let AddressTarget::JumpTable(key) = constant.target else {
         return None;
     };
-    let number = super::jump_table_number(context, region?, key)?;
+    let number = crate::mir::jump_table_number(context, region?, key)?;
     let mut numbered = value.clone();
     match &mut numbered {
         PropValue::Mem(address) => {
@@ -220,7 +221,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
     let Some(generic_op) = GenericOp::from_id(op.name) else {
-        if super::x86_instructions::instruction_of(context, op.name).is_some() {
+        if crate::mir::x86_instructions::instruction_of(context, op.name).is_some() {
             // A trap with nothing folded prints no entry.
             // A jump table is written with its number in block order, not its key.
             let region = op.block.map(|block| context.block(block).parent);
@@ -372,7 +373,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
 /// The names of the values: unnamed definitions are numbered in the order a dump shows them
 /// (`printed_operations`), independent of first use.
 pub fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
-    let printed = super::definition_order::printed_operations(context, function);
+    let printed = crate::mir::definition_order::printed_operations(context, function);
     value_names_in(context, function, &printed)
 }
 fn value_names_in(
@@ -426,10 +427,10 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
 pub fn print_function_with_notes(
     context: &Context,
     function: &MIFunction,
-    notes: &super::notes::NoteSet,
+    notes: &crate::mir::notes::NoteSet,
 ) -> String {
-    use super::notes::{NoteItem, write_notes};
-    let printed = super::definition_order::printed_operations(context, function);
+    use crate::mir::notes::{NoteItem, write_notes};
+    let printed = crate::mir::definition_order::printed_operations(context, function);
     let names = value_names_in(context, function, &printed);
     let mut out = String::new();
     write!(out, "func @{}", format_name(&function.name)).unwrap();
@@ -534,7 +535,7 @@ pub fn print_function_with_notes(
                 write!(out, "{results} = ").unwrap();
             }
             let name = context.op_name(op.name);
-            let alias = if name.namespace.as_deref() == Some(super::x86_ops::NAMESPACE) {
+            let alias = if name.namespace.as_deref() == Some(crate::mir::x86_ops::NAMESPACE) {
                 "x"
             } else {
                 "g"
@@ -879,8 +880,8 @@ pub fn function_roots(
                 if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) = &source.payload {
                     add(name, &mut roots);
                 }
-                let x86 =
-                    super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
+                let x86 = crate::mir::x86_ops::X86Op::from_id(module.context.operation(op).name)
+                    .is_some();
                 for (key, value) in &source.attributes {
                     if let DataValue::String(text) = value {
                         // An x86 TLS operation names its variable.
@@ -967,7 +968,7 @@ impl FilePrinter {
         &mut self,
         module: &Module,
         index: usize,
-        notes: &super::notes::NoteSet,
+        notes: &crate::mir::notes::NoteSet,
     ) -> String {
         let function = &module.functions[index];
         let mut out = String::new();

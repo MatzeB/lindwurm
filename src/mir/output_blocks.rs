@@ -25,7 +25,7 @@
 //! between. Block lines are the output lines prefixed with `// `, or `//` alone for an empty
 //! line. Function boundaries come from the MIR scanner, so braces, `//` and fences in strings or
 //! comments cannot move them. Files use `\n` line endings.
-use super::scan::{Kind, scan};
+use crate::mir_parse::scan::{Kind, scan};
 
 pub const PREAMBLE: &str = "preamble";
 pub const OUTPUT: &str = "output";
@@ -121,7 +121,7 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
     let mut name: Option<String> = None;
     let mut first = 0;
     let mut i = 0;
-    let word_is = |tokens: &[super::scan::Token], i: usize, w: &str| matches!(&tokens[i].kind, Kind::Word(t) if t == w);
+    let word_is = |tokens: &[crate::mir_parse::scan::Token], i: usize, w: &str| matches!(&tokens[i].kind, Kind::Word(t) if t == w);
     while i < tokens.len() {
         let token = tokens[i].clone();
         let line = token.line - 1;
@@ -157,7 +157,7 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
                 let end = text[offset..].find('\n').map_or(text.len(), |n| offset + n);
                 if text[offset..end].trim() == "}" {
                     let mut rest_tokens =
-                        super::scan::scan_from(text, end.min(text.len()), data_line, 1);
+                        crate::mir_parse::scan::scan_from(text, end.min(text.len()), data_line, 1);
                     tokens.truncate(i + 2);
                     tokens.append(&mut rest_tokens);
                     break;

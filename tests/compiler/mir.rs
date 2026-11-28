@@ -2,7 +2,7 @@ use llparse::mir::{self, FunctionProperty, OperationProperties, Type};
 
 const HEADER: &str = "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-p:64:64\"\ng = import generic\n";
 fn parse(body: &str) -> mir::Module {
-    mir::parse_file(&format!("{HEADER}{body}")).unwrap()
+    llparse::mir_parse::parse_file(&format!("{HEADER}{body}")).unwrap()
 }
 fn assert_valid(module: &mir::Module) {
     let errors = module.verify();
@@ -10,12 +10,12 @@ fn assert_valid(module: &mir::Module) {
 }
 #[test]
 fn loop_example_roundtrips_and_tracks_all_uses() {
-    let module = mir::parse_file(include_str!("../../examples/count.mi")).unwrap();
+    let module = llparse::mir_parse::parse_file(include_str!("../../examples/count.mi")).unwrap();
     assert_valid(&module);
-    let text = mir::print_file(&module);
-    let again = mir::parse_file(&text).unwrap();
+    let text = llparse::mir_print::print_file(&module);
+    let again = llparse::mir_parse::parse_file(&text).unwrap();
     assert_valid(&again);
-    assert_eq!(mir::print_file(&again), text);
+    assert_eq!(llparse::mir_print::print_file(&again), text);
     let c = &module.context;
     let f = &module.functions[0];
     assert_eq!(f.blocks(c).len(), 5);
@@ -26,15 +26,15 @@ fn loop_example_roundtrips_and_tracks_all_uses() {
 #[test]
 fn aliases_quoted_names_and_numeric_names_are_preserved() {
     let text = "target triple = \"generic\"\ntarget datalayout = \"e\"\nalias = import generic\nfunc @\"two words\\22\\C3\\A4\" {\n^\"with spaces\"(%0:i32, %\"0\":i32):\n  %\"value\\22\":i32 = alias.add %0, %\"0\"\n  alias.return\n  > ^exit %\"value\\22\"\n^exit(%result:i32):\n}\n";
-    let module = mir::parse_file(text).unwrap();
+    let module = llparse::mir_parse::parse_file(text).unwrap();
     assert_valid(&module);
     assert_eq!(module.functions[0].name, "two words\"ä");
-    let canonical = mir::print_file(&module);
+    let canonical = llparse::mir_print::print_file(&module);
     assert!(canonical.contains("g = import generic"));
     assert!(canonical.contains("%\"0\":i32"));
-    let parsed = mir::parse_file(&canonical).unwrap();
+    let parsed = llparse::mir_parse::parse_file(&canonical).unwrap();
     assert_valid(&parsed);
-    assert_eq!(mir::print_file(&parsed), canonical);
+    assert_eq!(llparse::mir_print::print_file(&parsed), canonical);
 }
 #[test]
 fn forward_values_resolve_but_only_scheduled_order_is_rejected() {
@@ -80,10 +80,10 @@ fn structured_data_types_constants_probabilities_and_frame_roundtrip() {
 "#,
     );
     assert_valid(&module);
-    let text = mir::print_file(&module);
-    let again = mir::parse_file(&text).unwrap();
+    let text = llparse::mir_print::print_file(&module);
+    let again = llparse::mir_parse::parse_file(&text).unwrap();
     assert_valid(&again);
-    assert_eq!(mir::print_file(&again), text);
+    assert_eq!(llparse::mir_print::print_file(&again), text);
     let f = &module.functions[0];
     assert_eq!(f.stack_objects[0].incoming_offset, Some(-8));
     assert_eq!(f.frame_size, 48);
@@ -131,19 +131,19 @@ fn parser_reports_bad_input_with_source_locations() {
         ("func @f {\n^a align=3:\n}\n", "power of two"),
         ("func @f {\n# bad comment\n}\n", "comments use"),
     ] {
-        let error = mir::parse_file(&format!("{HEADER}{body}")).unwrap_err();
+        let error = llparse::mir_parse::parse_file(&format!("{HEADER}{body}")).unwrap_err();
         assert!(error.message.contains(message), "{body:?}: {error}");
         assert!(error.line >= 4);
         assert!(error.column > 0);
     }
     assert!(
-        mir::parse_file("func @f {}\n")
+        llparse::mir_parse::parse_file("func @f {}\n")
             .unwrap_err()
             .message
             .contains("target triple")
     );
     assert!(
-        mir::parse_file("target triple = \"\"\n")
+        llparse::mir_parse::parse_file("target triple = \"\"\n")
             .unwrap_err()
             .message
             .contains("nonempty")
@@ -194,7 +194,7 @@ fn dce_removes_unused_instructions_and_loop_argument_cycles() {
     let f = &module.functions[0];
     assert!(mir::dead_code::remove_dead_code(&mut module.context, f));
     assert_valid(&module);
-    let text = mir::print_file(&module);
+    let text = llparse::mir_print::print_file(&module);
     assert!(!text.contains("g.add"));
     assert!(!text.contains("g.iconst"));
     assert!(!text.contains("%dead"));
@@ -246,7 +246,7 @@ fn store_state_layout() {
              {assign}g.store [align=4, volatile=true] {operands}\n    g.return\n    > ^exit {exit}\n  \
              ^exit(%9:state):\n}}\n"
         );
-        let module = mir::parse_file(&text).unwrap();
+        let module = llparse::mir_parse::parse_file(&text).unwrap();
         let messages: Vec<String> = module.verify().iter().map(|e| e.to_string()).collect();
         for expected in errors {
             assert!(

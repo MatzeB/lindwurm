@@ -313,7 +313,7 @@ impl LlvmType {
     pub fn mir_text(&self) -> String {
         let text = self.to_string();
         if matches!(self, Self::Function { .. }) || text.starts_with("target(") {
-            super::quote_string(&text)
+            crate::mir_parse::quote_string(&text)
         } else {
             text
         }

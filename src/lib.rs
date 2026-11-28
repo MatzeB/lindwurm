@@ -13,6 +13,8 @@ pub mod llvm_parse;
 pub mod llvm_print;
 pub mod llvm_transform;
 pub mod mir;
+pub mod mir_parse;
+pub mod mir_print;
 
 mod llvm_text;
 pub mod x86;

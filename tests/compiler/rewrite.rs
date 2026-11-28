@@ -7,7 +7,7 @@ use llparse::isel::rewrite::{
 };
 use llparse::mir::generic::Fields;
 use llparse::mir::state::input_state;
-use llparse::mir::{self, GenericOp, LlvmType, Module};
+use llparse::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
 
 const SOURCE: &str = "declare i32 @foo(i32)\ndeclare i32 @foobar(i32)\ndeclare i32 @other(i32)\n\
@@ -22,7 +22,7 @@ fn module() -> Module {
         ..Options::default()
     };
     let text = driver::compile_llvm(SOURCE, &options).unwrap();
-    let mut module = mir::parse_file(&text).unwrap();
+    let mut module = llparse::mir_parse::parse_file(&text).unwrap();
     let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
     module.data = Some(
         llparse::llvm_parse::parse_module_unverified_with_options(
@@ -188,7 +188,7 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
         before + 1
     );
     assert!(module.verify().is_empty(), "{:?}", module.verify());
-    let text = mir::print_file(&module);
+    let text = llparse::mir_print::print_file(&module);
     let tail = text.split("^after(").nth(1).expect("the new block");
     assert!(
         tail.contains("g.return") && tail.contains("g.add"),

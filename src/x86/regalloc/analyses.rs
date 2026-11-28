@@ -7,8 +7,8 @@
 use crate::ir::{Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::state::is_arbitrary;
-use crate::mir::value_names;
 use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::mir_print::value_names;
 use crate::x86::registers::RegisterClass;
 use crate::x86::schedule::pressure::{
     LiveValues, PressureBank, compute_liveness, instruction_pressure,

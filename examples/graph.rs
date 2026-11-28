@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("usage: cargo run --example graph -- [file.mi]".into());
     }
     let module = if let Some(path) = args.first() {
-        mir::parse_file(&std::fs::read_to_string(path)?)?
+        llparse::mir_parse::parse_file(&std::fs::read_to_string(path)?)?
     } else {
         build_graph()
     };
@@ -131,10 +131,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             .join("\n")
             .into());
     }
-    let text = mir::print_file(&module);
-    let parsed = mir::parse_file(&text)?;
+    let text = llparse::mir_print::print_file(&module);
+    let parsed = llparse::mir_parse::parse_file(&text)?;
     assert!(parsed.verify().is_empty());
-    assert_eq!(mir::print_file(&parsed), text);
+    assert_eq!(llparse::mir_print::print_file(&parsed), text);
     print!("{text}");
     eprintln!("Print → parse → verify → print: identical");
     for f in &parsed.functions {

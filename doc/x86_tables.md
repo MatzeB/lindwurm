@@ -67,7 +67,7 @@ context would cost more than the many short-lived contexts can pay.
 - Operand constraints are `mir::Type::Register` and `mir::Type::Class`: a register class with
   subregister index, early clobber, outer class (`x.vr128<in x.vr256>`), assigned register
   (`[x.rax]`), a fixed register with subregister; `$x.rdi` is a physical-register operand.
-- Parsing and printing: `src/mir/parse/machine.rs`, `src/mir/print.rs`. Verification of operand
+- Parsing and printing: `src/mir_parse/parse/machine.rs`, `src/mir_print/print.rs`. Verification of operand
   counts and kinds against the specs, ties, and the classes of address base and index:
   `src/mir/verify_machine.rs`.
 

@@ -539,7 +539,7 @@ fn write_functions(
 ) -> Result<(String, OutputMarks)> {
     let overrides = &selection.policy;
     crate::x86::policy::set_active_overrides(overrides);
-    let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
+    let (mut printer, mut out) = crate::mir_print::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
     let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
@@ -1252,7 +1252,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
     if stages.iter().any(|&stage| stage < 3) {
         return fail("the passes before llvm2mir take LLVM input");
     }
-    let mut module = mir::parse_file(text).ctx()?;
+    let mut module = crate::mir_parse::parse_file(text).ctx()?;
     if let Some(error) = module.verify().first() {
         return fail(format!("verification failed: {}", error.message));
     }
@@ -1309,7 +1309,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
             .functions
             .iter()
             .skip(1)
-            .flat_map(|f| mir::function_roots(&module, f, data))
+            .flat_map(|f| crate::mir_print::function_roots(&module, f, data))
             .collect(),
         None => Vec::new(),
     };
@@ -1577,7 +1577,7 @@ pub fn simplify_test(text: &str) -> Result<String> {
         }
         mir::dead_code::remove_dead_code(&mut module.context, &mir_function);
         // Python prints with the generic printer, which has no register class for `ARBITRARY`.
-        let text = mir::print_function(&module.context, &mir_function);
+        let text = crate::mir_print::print_function(&module.context, &mir_function);
         out.push_str(&text.replace("= g.arbitrary [state]", "= g.arbitrary"));
     }
     Ok(out)

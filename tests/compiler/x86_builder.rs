@@ -1,6 +1,6 @@
 //! Making machine instructions with `MachineBuilder`.
 use llparse::ir::{BlockId, ValueId};
-use llparse::mir::{self, Module, StackObject, Type};
+use llparse::mir::{Module, StackObject, Type};
 use llparse::x86::builder::{Address, MachineBuilder};
 use llparse::x86::instructions::*;
 use llparse::x86::operands::{AddressTarget, CondCode, ConstantAddress, Relocation};
@@ -16,7 +16,7 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    let module = mir::parse_file(BASE).unwrap();
+    let module = llparse::mir_parse::parse_file(BASE).unwrap();
     let function = &module.functions[0];
     let block = function.entry(&module.context).unwrap();
     let arguments = module.context.block(block).arguments().to_vec();
@@ -36,11 +36,11 @@ impl Fixture {
         assert!(
             errors.is_empty(),
             "{errors:?}\n{}",
-            mir::print_file(&self.module)
+            llparse::mir_print::print_file(&self.module)
         );
-        let text = mir::print_file(&self.module);
-        let again = mir::parse_file(&text).unwrap();
-        assert_eq!(mir::print_file(&again), text);
+        let text = llparse::mir_print::print_file(&self.module);
+        let again = llparse::mir_parse::parse_file(&text).unwrap();
+        assert_eq!(llparse::mir_print::print_file(&again), text);
         text
     }
 }

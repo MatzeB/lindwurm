@@ -85,7 +85,7 @@ trailing pseudo-exit block for function results.
 |---|---|---|
 | `llvm_ir`, `llvm_parse`, `llvm_print` | the same | LLVM IR model, parser and printer |
 | `llvm_analysis`, `llvm_transform` | `llvm_analysis/`, `llvm_transform/` | IR analyses; IR passes before selection, strength reduction among them ([doc](doc/strength_reduction_development.md)) |
-| `ir`, `graph`, `mir` | `ir/`, `graph/`, `mir/` | the generic SSA IR, graph algorithms, machine IR with its `.mi` text format |
+| `ir`, `graph`, `mir`, `mir_parse`, `mir_print` | `ir/`, `graph/`, `mir/`, `mir_parse/`, `mir_print/` | the generic SSA IR, graph algorithms, machine IR, and the scanner, parser and printer of its `.mi` text format |
 | `isel` | `isel/` | LLVM IR to generic MIR (`llvm2mir`) and the generic rewrites and legalization |
 | `x86` | `x86/`, `regalloc/`, `scheduler/`, `asm2mir/` | x86 selection, the passes after it ([doc](doc/x86_passes.md)), register allocation, scheduling, emission |
 | `debuginfo` | `debuginfo/` | DWARF for units, types, subprograms and globals; the ELF reader, dump and verifier of `--dwarf-dump` |

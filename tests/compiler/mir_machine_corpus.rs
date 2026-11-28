@@ -3,7 +3,6 @@
 //! point of parse, verify and print.
 //!
 //! Nothing is skipped any more: every file parses, verifies and prints as it came.
-use llparse::mir;
 
 const SKIPPED: usize = 0;
 
@@ -23,13 +22,13 @@ fn canonical_x86_corpus_round_trips() {
     for path in &files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(path).unwrap();
-        match mir::parse_file(&text) {
+        match llparse::mir_parse::parse_file(&text) {
             Err(error) => failures.push(format!("{name}: parse: {error}")),
             Ok(module) => {
                 if let Some(error) = module.verify().first() {
                     failures.push(format!("{name}: verify: {}", error.message));
                 }
-                if mir::print_file(&module) != text {
+                if llparse::mir_print::print_file(&module) != text {
                     failures.push(format!("{name}: printed text differs"));
                 }
             }
