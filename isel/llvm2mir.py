@@ -114,7 +114,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
-from .generic_build import build_undef
+from .generic_build import build_constant, build_undef
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
@@ -212,8 +212,6 @@ def _operation_name(value: LLVMValue) -> OperationName:
             raise ValueError("callbr requires inline assembly or a supported intrinsic")
     if isinstance(value, InlineAsm):
         raise ValueError("inline assembly invoke is not supported")
-    if isinstance(value, Constant):
-        return ops.constant_operation_name(value)
     name = LLVM_TO_GENERIC.get(type(value))
     if name is None:
         raise NotImplementedError(f"LLVM-to-MIR transfer of {type(value).__name__}")
@@ -519,21 +517,21 @@ class _Transfer:
             raise ValueError("block labels are CFG edges, not SSA values")
         if not isinstance(source, (Constant, InlineAsm, MetadataAsValue)):
             raise ValueError(f"No MIR value for {type(source).__name__}")
-        entry = self.function.entry()
-        operation = Operation(
-            _operation_name(source),
-            entry,
-            ops.constant_properties(source)
-            if isinstance(source, Constant)
-            else LLVMSourceProperties(source),
-        )
-        entry.operations.insert(0, operation)
-        result = operation.add_result(LLVMValueType(source.type))
+        operation = None
+        if isinstance(source, Constant):
+            result = build_constant(self.function, source)
+        else:
+            entry = self.function.entry()
+            operation = Operation(
+                _operation_name(source), entry, LLVMSourceProperties(source)
+            )
+            entry.operations.insert(0, operation)
+            result = operation.add_result(LLVMValueType(source.type))
         if not literal:
             self.values[source] = result
         if source.name:
             set_value_name(result, source.name)
-        if not isinstance(source, Constant):
+        if operation is not None:
             for operand in getattr(source, "operands", ()):
                 if not isinstance(operand, BasicBlock):
                     operation.add_operand(self.value(operand))

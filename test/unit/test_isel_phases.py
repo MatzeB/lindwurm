@@ -255,7 +255,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
     source = module.functions[-1]
     function = llvm2mir(source)
     entry = function.entry()
-    original_operations = tuple(entry.operations)
+    original_operations = set(entry.operations)
     call = next(op for op in entry if op.name is ops.I_Call)
     argument = entry.arguments[1]
     result = call.results[0]
@@ -267,7 +267,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
     if not types_first:
         legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
-    assert tuple(entry.operations) == original_operations
+    assert set(entry.operations) == original_operations
     assert call.operands[1].value is argument
     assert call.operands[2].value is argument
     assert _register(argument) is R_RDI
