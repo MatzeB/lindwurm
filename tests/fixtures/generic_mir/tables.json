@@ -284,7 +284,7 @@
     "TERMINATOR"
    ],
    "properties_type": "CallProperties",
-   "control_flow": "INVOKE",
+   "control_flow": "NONE",
    "operands_results": [
     {
      "kind": "TrailingState",
@@ -323,8 +323,16 @@
     "block_address_branch"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "INDIRECT",
-   "operands_results": []
+   "control_flow": "NONE",
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": false,
+     "optional": true,
+     "unordered": false
+    }
+   ]
   },
   {
    "constant": "I_CatchSwitch",
@@ -3219,7 +3227,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "2305157f2230ae131d543b93d0c885b051267ce6f2760641ffdd75e7b2f75b8a",
+  "isel/generic_ops.py": "c1ca01a97ebb29a1e807dfb562f04236d4f36306c3d625be93629d14bb71ca2e",
   "isel/generic_ext_ops.py": "915219512e6ec1431e7752000c2bbaf12cacf8613b76e933eda4d666351488ad",
   "isel/generic_symbols.py": "b5fafd8f7ddbf2aeef96520695e668be536a136f2bab4848419dfa4cc8ba669d",
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",

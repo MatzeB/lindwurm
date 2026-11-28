@@ -586,8 +586,7 @@ func @h {
 }
 
 /// Generic terminators have the edges their opcode declares: `return` one to the exit block,
-/// `unreachable` and `resume` none, `invoke` a normal edge and then a landing pad; a `br` and a
-/// `switch` as many as their operands say (Python's `test/mir/verify.generic_terminators.t`).
+/// `unreachable` and `resume` none; a `br` and a `switch` as many as their operands say (Python's `test/mir/verify.generic_terminators.t`).
 #[test]
 fn generic_terminators_have_the_edges_their_opcode_declares() {
     for (old, new, expected) in [
@@ -620,7 +619,9 @@ fn generic_terminators_have_the_edges_their_opcode_declares() {
         (
             "    > ^y %12\n    > ^lp.pad %12, %11\n",
             "    > ^lp.pad %12, %11\n    > ^y %12\n",
-            "INVOKE needs a normal successor, then a landing pad",
+            // A generic invoke declares no shape (a funclet personality unwinds to blocks that
+            // are no landing pads); the landing pad has its own check.
+            "A landing pad is entered by the second edge of its invoke",
         ),
     ] {
         assert_eq!(STATE.matches(old).count(), 1, "{old}");

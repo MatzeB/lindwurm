@@ -142,7 +142,18 @@ impl MachineCheck<'_> {
                 // register is a member. A flags value feeds no GR64 operand, and a
                 // `vr256<sub_xmm>` value no `vr128` operand, though their units overlap.
                 match value_type {
-                    Type::Register(fixed) if !class.class.contains(fixed.register) => {
+                    // A fixed register may also be part of a member, as EDI of RDI for a
+                    // `gr64<sub_32bit>` operand.
+                    Type::Register(fixed)
+                        if !class.class.contains(fixed.register)
+                            && !class.class.members().any(|member| {
+                                member
+                                    .info()
+                                    .sub_registers
+                                    .iter()
+                                    .any(|&(_, sub)| sub == fixed.register)
+                            }) =>
+                    {
                         self.error(format!(
                             "value in {} read by an operand of x.{}",
                             fixed.register.name(),
