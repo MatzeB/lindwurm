@@ -391,7 +391,7 @@ fn expand_multiple(value: ValueId, factor: i128, scale: u32) -> Option<(Terms, i
 /// alone (Python `_promoted_integer`).
 fn promoted_integer(cx: &Context, value: ValueId, bits: u32) -> bool {
     bits == 32
-        && matches!(cx.value(value).ty, crate::mir::Type::Scalar { bits: carrier, source: Some(_) } if carrier == bits)
+        && matches!(cx.value(value).ty, crate::mir::Type::Scalar { bits: carrier, source: Some(_), .. } if carrier == bits)
         && matches!(matchers::value_type(cx, value), LlvmType::Integer(width) if width < bits)
 }
 

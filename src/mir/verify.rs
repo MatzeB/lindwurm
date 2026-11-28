@@ -320,7 +320,9 @@ impl MIFunction {
                                     LlvmType::Integer(bits) => Some(bits),
                                     _ => None,
                                 },
-                                Type::Scalar { bits, source: None } => Some(*bits),
+                                Type::Scalar {
+                                    bits, source: None, ..
+                                } => Some(*bits),
                                 Type::Scalar {
                                     source: Some(source),
                                     ..

@@ -141,6 +141,7 @@ fn pooled_load(cx: Scx<'_, '_>, operation: OperationId, name: &str, width: usize
         Type::Scalar {
             bits: 64,
             source: Some("ptr".into()),
+            extension: None,
         },
     );
     let arbitrary = cx.context.add_operation(

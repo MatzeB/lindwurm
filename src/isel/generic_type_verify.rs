@@ -21,7 +21,9 @@ use crate::mir::{Context, GenericOp, LlvmType, OperationProperties, Type};
 pub fn logical_type(ty: &Type) -> Option<LlvmType> {
     match ty {
         Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
-        Type::Scalar { bits, source: None } => Some(LlvmType::Integer(*bits)),
+        Type::Scalar {
+            bits, source: None, ..
+        } => Some(LlvmType::Integer(*bits)),
         Type::Scalar {
             source: Some(source),
             ..
@@ -233,7 +235,7 @@ fn operation_bits(c: &Context, operation: OperationId) -> Option<u32> {
     }?;
     // An integer's own width, or a pointer carrier's.
     match &c.value(first).ty.unconstrained() {
-        Type::Scalar { bits, source } => match source.as_deref().map(LlvmType::from_mir_text) {
+        Type::Scalar { bits, source, .. } => match source.as_deref().map(LlvmType::from_mir_text) {
             Some(LlvmType::Integer(width)) => Some(width),
             _ => Some(*bits),
         },
@@ -350,6 +352,7 @@ fn check_compare(c: &Context, operation: OperationId, errors: &mut Vec<String>) 
         if *result != LlvmType::Integer(1) {
             errors.push(format!("Expected an i1 result, got {result}"));
         }
+        check_compared_extensions(c, operation, &shape, errors);
         return;
     }
     if left != right {
@@ -360,6 +363,104 @@ fn check_compare(c: &Context, operation: OperationId, errors: &mut Vec<String>) 
     } else if !is_condition(result, left) {
         errors.push(format!(
             "Expected i1 or a vector of i1 as long as the operands, got {result}"
+        ));
+    }
+}
+
+/// The source bits of an integer carrier narrower than `width`.
+fn narrow(c: &Context, value: ValueId, width: u32) -> Option<u32> {
+    let Type::Scalar { bits, source, .. } = c.value(value).ty.unconstrained() else {
+        return None;
+    };
+    let source_bits = match source.as_deref().map(LlvmType::from_mir_text) {
+        None => *bits,
+        Some(LlvmType::Integer(bits)) => bits,
+        Some(_) => return None,
+    };
+    (source_bits < width).then_some(source_bits)
+}
+
+fn covers(c: &Context, value: ValueId, kind: crate::mir::ExtendKind, width: u32) -> bool {
+    crate::isel::legalize::value_extension(c, value)
+        .is_some_and(|extension| extension.covers(kind, width))
+}
+
+/// A comparison wider than an operand's source bits reads the carrier above them, which must
+/// hold that operand extended: by sign for a signed predicate, else the same way for both, as
+/// either extension keeps equality and unsigned order (Python's `_check_compared_extensions`).
+fn check_compared_extensions(
+    c: &Context,
+    operation: OperationId,
+    shape: &Shape,
+    errors: &mut Vec<String>,
+) {
+    use crate::mir::ExtendKind;
+    use crate::mir::generic::Predicate;
+    let Some(width) = operation_bits(c, operation) else {
+        return;
+    };
+    let narrow: Vec<ValueId> = shape
+        .values
+        .iter()
+        .copied()
+        .filter(|&value| narrow(c, value, width).is_some())
+        .collect();
+    if narrow.is_empty() {
+        return;
+    }
+    let signed = matches!(
+        c.operation(operation)
+            .properties::<OperationProperties>()
+            .map(|properties| &properties.generic),
+        Some(GenericProps::Compare(record))
+            if matches!(record.pred, Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge)
+    );
+    let kinds: &[ExtendKind] = if signed {
+        &[ExtendKind::Sign]
+    } else {
+        &[ExtendKind::Zero, ExtendKind::Sign]
+    };
+    if kinds
+        .iter()
+        .any(|&kind| narrow.iter().all(|&value| covers(c, value, kind, width)))
+    {
+        return;
+    }
+    let alike = if kinds.len() == 1 {
+        "all sign-extended"
+    } else {
+        "zero- or sign-extended alike"
+    };
+    errors.push(format!(
+        "A {width}-bit comparison reads its operands above their source bits, where they are \
+         not {alike}"
+    ));
+}
+
+/// A store wider than its value's source bits writes the carrier above them, which must hold
+/// zeros, as LLVM stores the value zero-extended to its store size (Python's `_check_store`).
+fn check_store(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
+    let width = match c
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .map(|properties| &properties.generic)
+    {
+        Some(GenericProps::Store(record)) => record.memory_bits,
+        _ => None,
+    };
+    let (Some(width), Some(&operand)) = (width, c.operation(operation).operands().first()) else {
+        return;
+    };
+    let Ok(width) = u32::try_from(width) else {
+        return;
+    };
+    let Some(value) = c.operand(operand).value else {
+        return;
+    };
+    if narrow(c, value, width).is_some() && !covers(c, value, crate::mir::ExtendKind::Zero, width) {
+        errors.push(format!(
+            "A {width}-bit store writes its value's carrier above its source bits, which hold no \
+             zero extension of it"
         ));
     }
 }
@@ -599,6 +700,7 @@ pub fn generic_type_errors(c: &Context, operation: OperationId, op: GenericOp) -
         ExtractValue => check_extract_value(c, operation, e),
         InsertValue => check_insert_value(c, operation, e),
         PtrAdd => check_pointer_add(c, operation, e),
+        Store => check_store(c, operation, e),
         _ => {}
     }
     errors
@@ -685,6 +787,19 @@ pub fn edge_type_error(c: &Context, argument: ValueId, value: ValueId) -> Option
     {
         return Some(format!(
             "Block argument carried in i{bits} is passed one in i{other}"
+        ));
+    }
+    if let Type::Scalar {
+        extension: Some(extension),
+        ..
+    } = ty
+        && narrow(c, value, extension.extent_bits).is_some()
+        && !covers(c, value, extension.kind, extension.extent_bits)
+    {
+        return Some(format!(
+            "Block argument {}-extended to {} bits is passed a value without that extension",
+            extension.kind.text(),
+            extension.extent_bits
         ));
     }
     None

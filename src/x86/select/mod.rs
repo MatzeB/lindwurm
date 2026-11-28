@@ -916,7 +916,10 @@ impl<'a> Selector<'a> {
     pub fn register_class_for(&self, ty: &Type) -> Result<RegisterClass> {
         use crate::mir::LlvmType;
         match ty {
-            Type::Scalar { bits, source: None } | Type::Scalar { bits, .. }
+            Type::Scalar {
+                bits, source: None, ..
+            }
+            | Type::Scalar { bits, .. }
                 if *bits == 32 || *bits == 64 =>
             {
                 Ok(CLS_GR64)

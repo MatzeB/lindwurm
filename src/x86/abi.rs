@@ -11,7 +11,7 @@ use crate::isel::legalize::extend_before;
 use crate::isel::rewrite::builder::Construction;
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::TailCallKind;
-use crate::mir::{AbiExtension, Constraint, Context, DataValue, GenericOp, LlvmType, Module, Type};
+use crate::mir::{Constraint, Context, DataValue, Extension, GenericOp, LlvmType, Module, Type};
 
 const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 
@@ -521,8 +521,8 @@ pub fn decide_calling_conv_full(
 #[derive(Clone, Debug)]
 pub struct CallPlan {
     pub convention: CallingConvention,
-    pub argument_extensions: Vec<Option<AbiExtension>>,
-    pub return_extension: Option<AbiExtension>,
+    pub argument_extensions: Vec<Option<Extension>>,
+    pub return_extension: Option<Extension>,
     pub materialized: bool,
 }
 
@@ -536,8 +536,8 @@ pub struct AbiPlan {
     pub signature: Option<(LlvmType, Vec<LlvmType>, bool, bool)>,
     /// The function's LLVM calling convention number.
     pub calling_convention: u16,
-    pub entry_extensions: Vec<Option<AbiExtension>>,
-    pub return_extension: Option<AbiExtension>,
+    pub entry_extensions: Vec<Option<Extension>>,
+    pub return_extension: Option<Extension>,
     pub calls: Vec<(OperationId, CallPlan)>,
     /// Whether materialization ran; individual boundaries may remain generic.
     pub materialized: bool,
@@ -603,7 +603,7 @@ fn data_names(attributes: &[DataValue]) -> Names {
 }
 
 /// What `signext`/`zeroext` promise of an integer: the extension to 32 bits, none for wider ones.
-fn extension(ty: &LlvmType, attributes: &Names) -> Result<Option<AbiExtension>, String> {
+fn extension(ty: &LlvmType, attributes: &Names) -> Result<Option<Extension>, String> {
     let LlvmType::Integer(bits) = ty else {
         return Ok(None);
     };
@@ -619,8 +619,12 @@ fn extension(ty: &LlvmType, attributes: &Names) -> Result<Option<AbiExtension>, 
     // LLVM's x86-64 signext/zeroext parameter and result contract reaches 32 bits.
     let extent = if *bits < 32 { Some(32) } else { None };
     Ok(match (sign || zero, extent) {
-        (true, Some(extent_bits)) => Some(AbiExtension {
-            sign,
+        (true, Some(extent_bits)) => Some(Extension {
+            kind: if sign {
+                crate::mir::ExtendKind::Sign
+            } else {
+                crate::mir::ExtendKind::Zero
+            },
             source_bits: *bits,
             extent_bits,
         }),
@@ -635,13 +639,13 @@ fn return_extension(
     ty: &LlvmType,
     attributes: &Names,
     darwin: bool,
-) -> Result<Option<AbiExtension>, String> {
+) -> Result<Option<Extension>, String> {
     let Some(extension) = extension(ty, attributes)? else {
         return Ok(None);
     };
     if extension.source_bits == 1 {
-        return Ok(Some(AbiExtension {
-            sign: extension.sign,
+        return Ok(Some(Extension {
+            kind: extension.kind,
             source_bits: 1,
             extent_bits: 8,
         }));
@@ -738,7 +742,9 @@ fn synthetic_signature(
     let carried = |ty: &Type| matches!(ty.unconstrained(), Type::Llvm(_) | Type::Scalar { .. });
     let logical = |ty: &Type| match ty.unconstrained() {
         Type::Llvm(text) => LlvmType::from_mir_text(text),
-        Type::Scalar { source: None, bits } => LlvmType::Integer(*bits),
+        Type::Scalar {
+            source: None, bits, ..
+        } => LlvmType::Integer(*bits),
         Type::Scalar {
             source: Some(source),
             ..
@@ -759,10 +765,7 @@ fn synthetic_signature(
             parameters.push(logical(ty));
             names.push(match ty {
                 Type::Fixed(_, constraint) => match constraint.extension {
-                    Some(extension) => vec![(
-                        (if extension.sign { "signext" } else { "zeroext" }).to_string(),
-                        false,
-                    )],
+                    Some(extension) => vec![(format!("{}ext", extension.kind.text()), false)],
                     None => Vec::new(),
                 },
                 _ => Vec::new(),
@@ -951,7 +954,7 @@ fn constrain_result(
     context: &mut Context,
     value: ValueId,
     register: &str,
-    extension: Option<AbiExtension>,
+    extension: Option<Extension>,
 ) {
     let ty = context.value(value).ty.clone();
     context.set_value_type(
@@ -971,11 +974,18 @@ fn extend_argument(
     scope: &Construction<'_>,
     anchor: OperationId,
     value: ValueId,
-    extension: Option<AbiExtension>,
+    extension: Option<Extension>,
 ) -> ValueId {
     match extension {
         None => value,
-        Some(e) => extend_before(context, scope, anchor, value, e.sign, e.extent_bits),
+        Some(e) => extend_before(
+            context,
+            scope,
+            anchor,
+            value,
+            e.kind == crate::mir::ExtendKind::Sign,
+            e.extent_bits,
+        ),
     }
 }
 

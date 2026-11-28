@@ -139,7 +139,9 @@ pub fn value_type(context: &Context, value: ValueId) -> LlvmType {
     match context.value(value).ty.unconstrained() {
         Type::Llvm(text) => LlvmType::from_mir_text(text),
         // A legalized carrier: its logical type is its source's, else the integer of its width.
-        Type::Scalar { source: None, bits } => LlvmType::Integer(*bits),
+        Type::Scalar {
+            source: None, bits, ..
+        } => LlvmType::Integer(*bits),
         Type::Scalar {
             source: Some(source),
             ..

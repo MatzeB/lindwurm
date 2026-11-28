@@ -234,7 +234,9 @@ pub fn query_in(
 pub fn logical_type(ty: &Type) -> Option<LlvmType> {
     match ty.unconstrained() {
         Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
-        Type::Scalar { source: None, bits } => Some(LlvmType::Integer(*bits)),
+        Type::Scalar {
+            source: None, bits, ..
+        } => Some(LlvmType::Integer(*bits)),
         Type::Scalar {
             source: Some(source),
             ..

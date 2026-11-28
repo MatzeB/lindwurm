@@ -18,16 +18,18 @@ pub use llvm_type::{LlvmType, with_identified_types};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Type {
     State,
     AntiDependency,
     StackAddress,
     StackContents(String),
-    /// Carrier type; None means its own integer width.
+    /// Carrier type; None means its own integer width. `extension` declares what the carrier
+    /// holds above the source bits (no part of the type's identity).
     Scalar {
         bits: u32,
         source: Option<String>,
+        extension: Option<Extension>,
     },
     /// Retains LLVM spelling; the LLVM type system itself is outside this phase.
     Llvm(String),
@@ -72,12 +74,62 @@ impl ClassConstraint {
     }
 }
 
-/// An extension an ABI promises of an integer in its register: of `source_bits` to `extent_bits`.
+/// How a carrier's bits above its source bits copy them (Python's `ExtensionKind` of
+/// `isel/abi_extensions.py`): the sign bit, zeros, or both at once, as a nonnegative value whose
+/// top source bit is clear has. Both is never an ABI requirement, which names one kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AbiExtension {
-    pub sign: bool,
+pub enum ExtendKind {
+    Sign,
+    Zero,
+    Both,
+}
+
+impl ExtendKind {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Sign => "sign",
+            Self::Zero => "zero",
+            Self::Both => "both",
+        }
+    }
+}
+
+/// What a legalized integer's carrier holds above its source bits, up to `extent_bits` (Python's
+/// `Extension`): the ABI's promise of an argument or result, or a carrier's declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Extension {
+    pub kind: ExtendKind,
     pub source_bits: u32,
     pub extent_bits: u32,
+}
+
+impl Extension {
+    /// Whether the value is extended by `kind` to at least `width` bits: the same kind, or both,
+    /// which covers either.
+    pub fn covers(&self, kind: ExtendKind, width: u32) -> bool {
+        (self.kind == kind || self.kind == ExtendKind::Both) && self.extent_bits >= width
+    }
+}
+
+/// The extension of an integer constant `value`, the signed value of its `source_bits` as the
+/// parser normalizes it, in a carrier: the carrier holds that signed value (selection
+/// materializes it so), which is a sign extension, and a zero extension as well where it is not
+/// negative (Python's `constant_extension`).
+pub fn constant_extension(
+    value: &num_bigint::BigInt,
+    source_bits: u32,
+    carrier_bits: u32,
+) -> Extension {
+    let kind = if value.sign() == num_bigint::Sign::Minus {
+        ExtendKind::Sign
+    } else {
+        ExtendKind::Both
+    };
+    Extension {
+        kind,
+        source_bits,
+        extent_bits: carrier_bits,
+    }
 }
 
 /// The register a value is constrained to, and the extension its bits are promised to have (not
@@ -85,7 +137,7 @@ pub struct AbiExtension {
 #[derive(Clone, Debug)]
 pub struct Constraint {
     pub register: String,
-    pub extension: Option<AbiExtension>,
+    pub extension: Option<Extension>,
 }
 impl PartialEq for Constraint {
     fn eq(&self, other: &Self) -> bool {
@@ -93,6 +145,31 @@ impl PartialEq for Constraint {
     }
 }
 impl Eq for Constraint {}
+/// Equality ignores what a carrier declares of its upper bits, as Python's does.
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::State, Self::State)
+            | (Self::AntiDependency, Self::AntiDependency)
+            | (Self::StackAddress, Self::StackAddress) => true,
+            (Self::StackContents(a), Self::StackContents(b)) => a == b,
+            (
+                Self::Scalar {
+                    bits: a, source: c, ..
+                },
+                Self::Scalar {
+                    bits: b, source: d, ..
+                },
+            ) => a == b && c == d,
+            (Self::Llvm(a), Self::Llvm(b)) => a == b,
+            (Self::Fixed(a, c), Self::Fixed(b, d)) => a == b && c == d,
+            (Self::Register(a), Self::Register(b)) => a == b,
+            (Self::Class(a), Self::Class(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+impl Eq for Type {}
 impl Type {
     /// An integer's own width, or a pointer carrier's: what a value is logically computed in.
     pub fn logical_bits(&self) -> Option<u32> {
@@ -102,10 +179,13 @@ impl Type {
                 .and_then(|digits| digits.parse().ok())
         };
         match self {
-            Self::Scalar { bits, source: None } => Some(*bits),
+            Self::Scalar {
+                bits, source: None, ..
+            } => Some(*bits),
             Self::Scalar {
                 bits,
                 source: Some(source),
+                ..
             } => Some(integer(source).unwrap_or(*bits)),
             Self::Llvm(text) => integer(text),
             Self::Fixed(inner, _) => inner.logical_bits(),
@@ -121,7 +201,11 @@ impl Type {
     }
     pub fn int(bits: u32) -> Self {
         assert!(bits > 0);
-        Self::Scalar { bits, source: None }
+        Self::Scalar {
+            bits,
+            source: None,
+            extension: None,
+        }
     }
     pub fn is_ordering(&self) -> bool {
         matches!(self, Self::State | Self::AntiDependency)
@@ -136,21 +220,25 @@ impl fmt::Display for Type {
             Self::StackContents(s) => {
                 write!(f, "contents({})", crate::mir_parse::scan::quote_name(s))
             }
-            Self::Scalar { bits, source: None } => write!(f, "i{bits}"),
             Self::Scalar {
                 bits,
-                source: Some(source),
-            } => write!(f, "i{bits}<{source}>"),
+                source,
+                extension,
+            } => {
+                write!(f, "i{bits}")?;
+                if let Some(source) = source {
+                    write!(f, "<{source}>")?;
+                }
+                if let Some(e) = extension {
+                    write!(f, "[{}ext={}]", e.kind.text(), e.extent_bits)?;
+                }
+                Ok(())
+            }
             Self::Llvm(s) => write!(f, "llvm<{s}>"),
             Self::Fixed(inner, constraint) => {
                 write!(f, "{inner}[x.{}", constraint.register)?;
                 if let Some(e) = constraint.extension {
-                    write!(
-                        f,
-                        ",{}ext={}",
-                        if e.sign { "sign" } else { "zero" },
-                        e.extent_bits
-                    )?;
+                    write!(f, ",{}ext={}", e.kind.text(), e.extent_bits)?;
                 }
                 f.write_str("]")
             }

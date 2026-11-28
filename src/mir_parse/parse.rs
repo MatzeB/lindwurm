@@ -388,7 +388,11 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                Type::Scalar { bits, source }
+                Type::Scalar {
+                    bits,
+                    source,
+                    extension: None,
+                }
             }
             "ptr" | "half" | "bfloat" | "float" | "double" | "fp128" | "x86_fp80" | "ppc_fp128" => {
                 Type::Llvm(name)
@@ -402,33 +406,46 @@ impl<'a> Parser<'a> {
         if self.is('[') {
             self.bump();
             let mut register: Option<String> = None;
-            let mut extension: Option<AbiExtension> = None;
+            let mut extension: Option<Extension> = None;
             loop {
                 let item = self.name()?;
                 if let Some(name) = item.strip_prefix("x.") {
                     register = Some(name.to_string());
-                } else if item == "signext" || item == "zeroext" {
+                } else if let Some(kind) = match item.as_str() {
+                    "signext" => Some(crate::mir::ExtendKind::Sign),
+                    "zeroext" => Some(crate::mir::ExtendKind::Zero),
+                    "bothext" => Some(crate::mir::ExtendKind::Both),
+                    _ => None,
+                } {
                     self.expect('=')?;
                     let extent = self.u64()? as u32;
                     let source = ty.logical_bits().filter(|&bits| bits <= extent);
                     let Some(source_bits) = source else {
-                        return Err(self.error("invalid ABI extension width or source type"));
+                        return Err(self.error("invalid extension width or source type"));
                     };
-                    extension = Some(AbiExtension {
-                        sign: item == "signext",
+                    extension = Some(Extension {
+                        kind,
                         source_bits,
                         extent_bits: extent,
                     });
                 } else {
-                    return Err(self.error("a register constraint or an ABI extension"));
+                    return Err(self.error(format!("unknown extension '{item}'")));
                 }
                 if !self.eat(',') {
                     self.expect(']')?;
                     break;
                 }
             }
+            // A carrier may declare its extension without a register.
             let Some(register) = register else {
-                return Err(self.error("an ABI constraint names a register"));
+                return match ty {
+                    Type::Scalar { bits, source, .. } => Ok(Type::Scalar {
+                        bits,
+                        source,
+                        extension,
+                    }),
+                    _ => Err(self.error("an extension without a register needs a carrier")),
+                };
             };
             return Ok(Type::Fixed(
                 Box::new(ty),

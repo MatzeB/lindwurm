@@ -87,6 +87,7 @@ pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
         let ty = Type::Scalar {
             bits: width,
             source: (!own).then(|| source.mir_text()),
+            extension: None,
         };
         cx.context.set_value_type(value, ty);
         changed = true;
@@ -97,10 +98,13 @@ pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
 /// The integer width a value is logically computed in.
 fn logical_bits(cx: &RewriteContext<'_, ScalarLegalizationContext>, value: ValueId) -> Option<u32> {
     match cx.context.value(value).ty.unconstrained() {
-        Type::Scalar { bits, source: None } => Some(*bits),
+        Type::Scalar {
+            bits, source: None, ..
+        } => Some(*bits),
         Type::Scalar {
             bits,
             source: Some(source),
+            ..
         } => match LlvmType::from_mir_text(source) {
             LlvmType::Integer(width) => Some(width),
             _ => {
@@ -257,6 +261,7 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
     let Type::Scalar {
         bits: carrier,
         source,
+        ..
     } = ty.unconstrained().clone()
     else {
         unreachable!()
@@ -295,15 +300,37 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
         Type::Scalar {
             bits: carrier,
             source: None,
+            extension: None,
         },
     );
+    // The mask clears the carrier above the source bits, which the result declares.
+    let declared = crate::mir::Extension {
+        kind: crate::mir::ExtendKind::Zero,
+        source_bits,
+        extent_bits: carrier,
+    };
+    let extended = match result_type {
+        Type::Fixed(inner, constraint) => Type::Fixed(
+            inner,
+            crate::mir::Constraint {
+                extension: Some(declared),
+                ..constraint
+            },
+        ),
+        Type::Scalar { bits, source, .. } => Type::Scalar {
+            bits,
+            source,
+            extension: Some(declared),
+        },
+        other => other,
+    };
     let fields = Fields::new().operation_bits(i64::from(carrier));
     cx.build_value(
         block,
         GenericOp::And,
         GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
         &[value, mask_value],
-        result_type,
+        extended,
     )
 }
 
@@ -471,7 +498,44 @@ fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
     true
 }
 
-/// The value's extension facts: its logical width and what the ABI promised.
+/// What the carrier of `value` holds above its source bits: what its type declares, and for an
+/// integer constant what its value makes it, which the constant need not repeat in its type
+/// (Python's `value_extension`, with `constant_extension()`).
+pub fn value_extension(context: &Context, value: ValueId) -> Option<crate::mir::Extension> {
+    let ty = &context.value(value).ty;
+    if let Type::Scalar {
+        bits: carrier,
+        source,
+        ..
+    } = ty.unconstrained()
+        && let ValueProducer::Operation(owner) = context.value(value).owner
+        && context.opcode(owner) == GenericOp::Iconst.id()
+    {
+        let source_bits = match source.as_deref().map(LlvmType::from_mir_text) {
+            None => Some(*carrier),
+            Some(LlvmType::Integer(bits)) => Some(bits),
+            Some(_) => None,
+        };
+        if let Some(source_bits) = source_bits
+            && let Some(constant) = matchers::int_constant(context, value)
+        {
+            return Some(crate::mir::constant_extension(
+                constant,
+                source_bits,
+                *carrier,
+            ));
+        }
+    }
+    match ty {
+        Type::Fixed(_, constraint) => constraint.extension,
+        Type::Scalar { extension, .. } => *extension,
+        _ => None,
+    }
+}
+
+/// Whether the carrier of `value` holds its value extended (by sign or with zeros) to `width`
+/// bits: it has no bits below `width` above its type, or it declares so (`value_extension()`:
+/// its type, or a constant's value) (Python's `known_extended`).
 pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32) -> bool {
     let Some(bits) = context.value(value).ty.logical_bits() else {
         return false;
@@ -479,35 +543,13 @@ pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32)
     if bits >= width {
         return true;
     }
-    if let Type::Fixed(_, constraint) = &context.value(value).ty
-        && let Some(e) = constraint.extension
-        && e.sign == sign
-        && e.source_bits == bits
-        && e.extent_bits >= width
-    {
-        return true;
-    }
-    if let Some(constant) = matchers::int_constant(context, value) {
-        // Legalized integer constants materialize their parser-normalized signed value in the
-        // carrier, not just the low source bits.
-        return if sign {
-            *constant >= -(BigInt::from(1) << (bits - 1))
-                && *constant < BigInt::from(1) << (bits - 1)
-        } else {
-            *constant >= BigInt::from(0) && *constant < BigInt::from(1) << bits
-        };
-    }
-    if !sign
-        && let ValueProducer::Operation(owner) = context.value(value).owner
-        && context.opcode(owner) == GenericOp::And.id()
-    {
-        let mask = (BigInt::from(1) << bits) - 1;
-        return context.operation(owner).operands().iter().any(|&o| {
-            matchers::int_constant(context, matchers::operand_value(context, o))
-                .is_some_and(|c| *c == mask)
-        });
-    }
-    false
+    let kind = if sign {
+        crate::mir::ExtendKind::Sign
+    } else {
+        crate::mir::ExtendKind::Zero
+    };
+    value_extension(context, value)
+        .is_some_and(|extension| extension.source_bits == bits && extension.covers(kind, width))
 }
 
 /// `value` extended to `width` bits in front of `anchor`, unless it is known to be, or what the
@@ -544,6 +586,7 @@ pub fn extend_before(
         Type::Scalar {
             bits: width,
             source: None,
+            extension: None,
         },
     )
 }
