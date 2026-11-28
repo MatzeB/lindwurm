@@ -9,7 +9,7 @@ use super::context::{
 };
 use super::poison::{POISON_FLAGS, can_create_poison, implies_poison};
 use crate::ir::{OperationId, ValueProducer};
-use crate::isel::demanded_bits::signed_low_bits;
+use crate::isel::generic_analysis::demanded_bits::signed_low_bits;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;

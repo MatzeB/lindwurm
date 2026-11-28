@@ -584,10 +584,10 @@ impl Selector<'_> {
         };
         if self.already_extended(source, from_bits, to_bits, ExtensionKind::Zero, cast)?
             || self.zero_after_truncation(source, from_bits, to_bits)?
-            || crate::isel::demanded_bits::demanded_low_bits(
+            || crate::isel::generic_analysis::demanded_bits::demanded_low_bits(
                 self.cx,
                 result,
-                crate::isel::demanded_bits::DEMAND_DEPTH,
+                crate::isel::generic_analysis::demanded_bits::DEMAND_DEPTH,
             ) <= from_bits
         {
             return Ok(Selected::Forward(source));
@@ -628,10 +628,10 @@ impl Selector<'_> {
             return Err("an extension of a non-integer".into());
         };
         if self.already_extended(source, from_bits, to_bits, ExtensionKind::Sign, cast)?
-            || crate::isel::demanded_bits::demanded_low_bits(
+            || crate::isel::generic_analysis::demanded_bits::demanded_low_bits(
                 self.cx,
                 result,
-                crate::isel::demanded_bits::DEMAND_DEPTH,
+                crate::isel::generic_analysis::demanded_bits::DEMAND_DEPTH,
             ) <= from_bits
         {
             return Ok(Selected::Forward(source));

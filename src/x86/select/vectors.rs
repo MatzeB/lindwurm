@@ -1311,8 +1311,12 @@ impl Selector<'_> {
             16 => (PACKSSWBrr, 8),
             _ => return Ok(None),
         };
-        if crate::isel::known_bits::value_num_sign_bits(self.cx, Some(self.source), source, 0)
-            <= needed
+        if crate::isel::generic_analysis::known_bits::value_num_sign_bits(
+            self.cx,
+            Some(self.source),
+            source,
+            0,
+        ) <= needed
         {
             return Ok(None);
         }
@@ -3321,8 +3325,12 @@ impl Selector<'_> {
         width: u32,
         target_width: u32,
     ) -> TopBits {
-        let known =
-            crate::isel::known_bits::value_known_bits(self.cx, Some(self.source), source, 0);
+        let known = crate::isel::generic_analysis::known_bits::value_known_bits(
+            self.cx,
+            Some(self.source),
+            source,
+            0,
+        );
         let mut zero = known.map_or(0, |known| width - known.count_max_active_bits());
         let nuw = crate::mir::generic::Flags::keyword_bit("nuw").expect("nuw");
         if self.cx.opcode(truncation) == GenericOp::Trunc.id()
@@ -3331,8 +3339,12 @@ impl Selector<'_> {
         {
             zero = zero.max(width - target_width);
         }
-        let sign =
-            crate::isel::known_bits::value_num_sign_bits(self.cx, Some(self.source), source, 0);
+        let sign = crate::isel::generic_analysis::known_bits::value_num_sign_bits(
+            self.cx,
+            Some(self.source),
+            source,
+            0,
+        );
         TopBits {
             sign: sign.max(zero).max(1),
             zero,

@@ -573,10 +573,10 @@ fn shift<X>(
         let count = modulo(&constant, &BigInt::from(64 * words.len()))
             .to_u64()
             .unwrap();
-        let demanded = super::demanded_bits::demanded_low_bits(
+        let demanded = super::generic_analysis::demanded_bits::demanded_low_bits(
             cx.context,
             cx.result(operation),
-            super::demanded_bits::DEMAND_DEPTH,
+            super::generic_analysis::demanded_bits::DEMAND_DEPTH,
         );
         let shifted = shift_by_constant(cx, operation, name, &words, count, demanded)?;
         return join(cx, operation, shifted);

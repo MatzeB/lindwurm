@@ -6,7 +6,7 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId, ValueProducer};
-use crate::isel::mir_bounds::unsigned_upper_bound;
+use crate::isel::generic_analysis::bounds::unsigned_upper_bound;
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
@@ -721,15 +721,18 @@ impl Selector<'_> {
                 self.select_value_now(dividend)?
                     .ok_or("cannot select the dividend")?
             };
-            let demanded = crate::isel::demanded_bits::demanded_low_bits(
+            let demanded = crate::isel::generic_analysis::demanded_bits::demanded_low_bits(
                 self.cx,
                 result_value,
-                crate::isel::demanded_bits::DEMAND_DEPTH,
+                crate::isel::generic_analysis::demanded_bits::DEMAND_DEPTH,
             );
             let largest = if signed {
                 None
             } else {
-                Some(crate::isel::mir_bounds::unsigned_upper_bound(self.cx, lhs).min(mask as u128))
+                Some(
+                    crate::isel::generic_analysis::bounds::unsigned_upper_bound(self.cx, lhs)
+                        .min(mask as u128),
+                )
             };
             let exact = matches!(matchers::generic(self.cx, instruction), GenericProps::BinOp(b)
                 if b.flags.contains(crate::mir::generic::Flags::keyword_bit("exact").expect("exact")));

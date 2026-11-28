@@ -769,7 +769,9 @@ impl Selector<'_> {
             }
             let source = matchers::input_value(self.cx, shifted, 0);
             let count = matchers::input_value(self.cx, shifted, 1);
-            if crate::isel::mir_bounds::unsigned_upper_bound(self.cx, count) >= u128::from(bits) {
+            if crate::isel::generic_analysis::bounds::unsigned_upper_bound(self.cx, count)
+                >= u128::from(bits)
+            {
                 continue;
             }
             let bit = match immediate(count) {

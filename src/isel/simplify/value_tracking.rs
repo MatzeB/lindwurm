@@ -17,7 +17,7 @@ use super::context::{
     producer, property_flags, same, scalar, signed, splat, term_type,
 };
 use crate::ir::{OperationId, ValueId, ValueProducer};
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::isel::rewrite::matchers;
 use crate::llvm_ir::{Linkage, ThreadLocalMode, UnnamedAddr, ValueKind, Visibility};
 use crate::mir::generic::GenericProps;

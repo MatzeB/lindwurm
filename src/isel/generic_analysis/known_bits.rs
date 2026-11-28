@@ -10,9 +10,9 @@
 //! Both work on [`Term`]s, MIR values or constants, read through [`Terms`]: the simplifier's
 //! context, or [`Plain`] MIR for the rewrites and selection ([`value_known_bits`],
 //! [`value_num_sign_bits`]).
-use super::simplify::constant::{C, Const};
-use super::simplify::context::{self, IntLane, Sx, Term, int_lanes, scalar};
 use crate::ir::{BlockId, ValueId, ValueProducer};
+use crate::isel::simplify::constant::{C, Const};
+use crate::isel::simplify::context::{self, IntLane, Sx, Term, int_lanes, scalar};
 use crate::mir::{Context, GenericOp, LlvmType, MIFunction};
 use num_bigint::{BigInt, BigUint};
 use num_traits::{ToPrimitive, Zero};
@@ -256,7 +256,7 @@ fn operation_of(mir: &Context, term: &Term) -> Option<(GenericOp, Vec<ValueId>)>
         .operation(operation)
         .operands()
         .iter()
-        .map(|&o| super::rewrite::matchers::operand_value(mir, o))
+        .map(|&o| crate::isel::rewrite::matchers::operand_value(mir, o))
         .collect();
     Some((name, operands))
 }

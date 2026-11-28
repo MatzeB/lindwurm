@@ -13,7 +13,7 @@ use super::context::{
     property_flags, query, same, scalar, splat, term_type, undef, zero,
 };
 use super::value_tracking::strip_offsets;
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};

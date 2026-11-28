@@ -681,7 +681,7 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Record the carry-free OR fact without prescribing target arithmetic: an `or` whose operands'
 /// known-zero bits cover every position is disjoint (Python `_mark_disjoint_or`).
 fn mark_disjoint_or(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    use super::known_bits::value_known_bits as known_bits;
+    use super::generic_analysis::known_bits::value_known_bits as known_bits;
     let GenericProps::BinOp(properties) = matchers::generic(cx.context, operation) else {
         return false;
     };
@@ -1976,7 +1976,10 @@ fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     // keeps old live alongside the update and costs a copy on each backedge. Complete
     // cancellation still removes the add.
     if total != BigInt::from(0)
-        && crate::isel::loop_values::is_tested_carried_add(cx.context, outer_value)
+        && crate::isel::generic_analysis::loop_values::is_tested_carried_add(
+            cx.context,
+            outer_value,
+        )
     {
         return false;
     }
@@ -2303,8 +2306,12 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let mut flagged = Vec::new();
-    let demanded =
-        super::demanded_bits::demanded_low_bits_through(cx.context, loaded, 1, Some(&mut flagged));
+    let demanded = super::generic_analysis::demanded_bits::demanded_low_bits_through(
+        cx.context,
+        loaded,
+        1,
+        Some(&mut flagged),
+    );
     let Some(bits) = [8, 16, 32]
         .into_iter()
         .find(|&n| demanded <= n && n < width)
@@ -2317,7 +2324,7 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     // Restoring the original type with zext changes the high bits; a signed truncation of an
     // originally negative, representable value must not become poison. Dropping the truncation's
     // wrap promises is a valid refinement.
-    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
+    super::generic_analysis::demanded_bits::drop_poison_flags(cx.context, &flagged);
     let operands = cx.context.operation(operation).operands().to_vec();
     let address = matchers::operand_value(cx.context, operands[0]);
     let state = matchers::operand_value(cx.context, operands[1]);
@@ -2392,10 +2399,10 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     // Above the bytes the shift brings down are zeros, which a zero extension of the narrow load
     // gives as well.
-    let demanded = super::demanded_bits::demanded_low_bits(
+    let demanded = super::generic_analysis::demanded_bits::demanded_low_bits(
         cx.context,
         cx.result(operation),
-        super::demanded_bits::DEMAND_DEPTH,
+        super::generic_analysis::demanded_bits::DEMAND_DEPTH,
     )
     .min(width - count);
     let Some(bits) = [8, 16, 32]
@@ -3017,10 +3024,10 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let Some(number) = number else { return false };
     let mut flagged = Vec::new();
-    let demanded = super::demanded_bits::demanded_low_bits_through(
+    let demanded = super::generic_analysis::demanded_bits::demanded_low_bits_through(
         cx.context,
         cx.result(operation),
-        super::demanded_bits::DEMAND_DEPTH,
+        super::generic_analysis::demanded_bits::DEMAND_DEPTH,
         Some(&mut flagged),
     );
     if demanded == 0 || demanded >= bits {
@@ -3033,7 +3040,7 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     // The poison flags of the users the demand passes through go: the product changes above the
     // bits they pass on.
-    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
+    super::generic_analysis::demanded_bits::drop_poison_flags(cx.context, &flagged);
     let ty = LlvmType::Integer(bits);
     let product = if narrow == BigInt::from(1) {
         value
@@ -3087,10 +3094,10 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let mut flagged = Vec::new();
-    let demanded = super::demanded_bits::demanded_low_bits_through(
+    let demanded = super::generic_analysis::demanded_bits::demanded_low_bits_through(
         cx.context,
         cx.result(operation),
-        super::demanded_bits::DEMAND_DEPTH,
+        super::generic_analysis::demanded_bits::DEMAND_DEPTH,
         Some(&mut flagged),
     );
     if demanded == 0 || demanded >= bits {
@@ -3100,7 +3107,7 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if low.abs() >= divisor.abs() {
         return false;
     }
-    super::demanded_bits::drop_poison_flags(cx.context, &flagged);
+    super::generic_analysis::demanded_bits::drop_poison_flags(cx.context, &flagged);
     if low == BigInt::from(0) {
         // A multiple of 2**n: the remainder agrees with the dividend in the low n bits, and no
         // division is needed.
@@ -3715,9 +3722,12 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let source = matchers::data_inputs(cx.context, shift_operation)[0];
         let all: BigInt = (BigInt::from(1) << field_bits) - 1;
         let mut keep = &all ^ ((BigInt::from(1) << scale) - 1);
-        if let Some(known) =
-            crate::isel::known_bits::value_known_bits(cx.context, Some(cx.function), source, 0)
-        {
+        if let Some(known) = crate::isel::generic_analysis::known_bits::value_known_bits(
+            cx.context,
+            Some(cx.function),
+            source,
+            0,
+        ) {
             keep &= BigInt::from(known.maximum());
         }
         let keep = signed_value(&keep, field_bits);
@@ -3973,7 +3983,7 @@ fn free_width_value(
 /// zero source high bits or a demand that never reaches those bits. All shift counts must remain
 /// in range. New operations drop overflow/exact/disjoint flags.
 fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    use super::known_bits::value_known_bits as known_bits;
+    use super::generic_analysis::known_bits::value_known_bits as known_bits;
     let bits = cx.extra.free_narrow_bits;
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Integer(width) = ty else {
@@ -3985,10 +3995,10 @@ fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let inputs = matchers::data_inputs(cx.context, operation);
     let (first, second) = (inputs[0], inputs[1]);
     let result = cx.result(operation);
-    let demanded = super::demanded_bits::demanded_low_bits(
+    let demanded = super::generic_analysis::demanded_bits::demanded_low_bits(
         cx.context,
         result,
-        super::demanded_bits::DEMAND_DEPTH,
+        super::generic_analysis::demanded_bits::DEMAND_DEPTH,
     );
     let opcode = cx.context.opcode(operation);
     let name = [

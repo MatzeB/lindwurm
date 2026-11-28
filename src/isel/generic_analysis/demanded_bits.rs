@@ -1,4 +1,5 @@
-//! Which low bits of an integer value its users can tell apart (Python's `isel/demanded_bits.py`).
+//! Which low bits of an integer value its users can tell apart (Python's
+//! `isel/generic_analysis/demanded_bits.py`).
 //!
 //! [`demanded_low_bits`] follows a value's users through arithmetic and logic whose low result
 //! bits depend on the low operand bits alone, up to a mask, a truncation or a constant shift that
@@ -9,8 +10,8 @@
 //! such users as through unflagged ones and receives them in the list; if it then changes the
 //! value, it has to clear their flags with [`drop_poison_flags`], as LLVM's SimplifyDemandedBits
 //! drops the poison-generating flags of the instructions it simplifies through.
-use super::rewrite::matchers;
 use crate::ir::{OperandOwner, OperationId, ValueId};
+use crate::isel::rewrite::matchers;
 use crate::mir::generic::GenericProps;
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -161,4 +162,4 @@ pub fn drop_poison_flags(context: &mut Context, users: &[OperationId]) {
 /// `constant` as a signed number of `bits` bits: what a multiplication by it does to the low
 /// `bits` bits of a product. 255 is -1 in 8 bits (Python's `signed_low_bits`, which the
 /// simplifier shares).
-pub use super::generic_rewrite::signed_low_bits;
+pub use crate::isel::generic_rewrite::signed_low_bits;

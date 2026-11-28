@@ -16,7 +16,7 @@ use super::context::{
 };
 use super::poison::guaranteed_not_poison;
 use crate::ir::{OperationId, ValueProducer};
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::{BigInt, BigUint};

@@ -180,7 +180,7 @@ pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> H
                     std::mem::swap(&mut left, &mut right);
                 }
                 if matchers::int_constant(cx, right).is_some()
-                    && crate::isel::loop_values::is_tested_carried_add(cx, left)
+                    && crate::isel::generic_analysis::loop_values::is_tested_carried_add(cx, left)
                 {
                     protected.insert(left);
                 }

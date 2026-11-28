@@ -14,7 +14,7 @@ use super::context::{
     undef,
 };
 use super::value_tracking::{GlobalKind, global_value, resolved, strip_offsets, underlying_object};
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::{BigInt, BigUint};

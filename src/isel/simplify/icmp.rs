@@ -30,8 +30,8 @@ use super::value_tracking::{
     null_is_valid, object_size, strip_offsets, underlying_objects,
 };
 use crate::ir::{OperandOwner, OperationId};
-use crate::isel::demanded_bits::signed_low_bits;
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::demanded_bits::signed_low_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::llvm_ir::Linkage;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, LlvmType};

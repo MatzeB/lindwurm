@@ -17,8 +17,8 @@ use super::context::{
     zero,
 };
 use super::icmp::boolean_type;
-use crate::isel::demanded_bits::signed_low_bits;
-use crate::isel::known_bits::known_bits;
+use crate::isel::generic_analysis::demanded_bits::signed_low_bits;
+use crate::isel::generic_analysis::known_bits::known_bits;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::{BigInt, BigUint};

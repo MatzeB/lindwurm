@@ -1,11 +1,11 @@
 //! Upper bounds of unsigned integer values, for cheaper code where a value is known to be small
-//! (Python's `isel/mir_bounds.py`): constants, `urem`, `udiv`, `and`, `lshr` by constants, `zext`,
-//! and `add`, `mul` and `shl` where the bounds of their operands rule out wrapping; `select` and
-//! block arguments take the largest bound of their inputs. A cycle, and anything else, is
-//! unbounded. The walk is limited in depth.
-use super::rewrite::matchers;
+//! (Python's `isel/generic_analysis/bounds.py`): constants, `urem`, `udiv`, `and`, `lshr` by
+//! constants, `zext`, and `add`, `mul` and `shl` where the bounds of their operands rule out
+//! wrapping; `select` and block arguments take the largest bound of their inputs. A cycle, and
+//! anything else, is unbounded. The walk is limited in depth.
 use crate::hash::HashSet;
 use crate::ir::{ValueId, ValueProducer};
+use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_traits::ToPrimitive;
 

@@ -4,8 +4,8 @@ use super::constant_range::{ConstantRange, annotated_range};
 use super::context::{SimplifyState, Term};
 use super::value_tracking::{is_known_nonzero, is_noalias_call};
 use crate::ir::ValueProducer;
+use crate::isel::generic_analysis::known_bits::{MAX_DEPTH, known_bits, num_sign_bits};
 use crate::isel::generic_simplify::SimplifyEnv;
-use crate::isel::known_bits::{MAX_DEPTH, known_bits, num_sign_bits};
 use crate::isel::llvm2mir::{self, Options};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::llvm_ir::{DataLayout, Module as LlvmModule};
@@ -92,7 +92,7 @@ fn mutually_recursive_phis_exhaust_the_query_budget() {
         .find(|&&b| cx.block(b).incoming().len() == 2)
         .expect("the loop");
     let arguments = cx.block(lp).arguments();
-    let plain = crate::isel::known_bits::Plain {
+    let plain = crate::isel::generic_analysis::known_bits::Plain {
         mir: cx,
         function: Some(&function),
     };

@@ -5,8 +5,8 @@
 //! a same-block comparison consumed by the block's branch. It is a syntactic SSA query, not loop
 //! or liveness analysis. Reassociation and address matching can retain that update without
 //! forcing an otherwise conditional update onto an exit path.
-use super::rewrite::matchers;
 use crate::ir::{OperandOwner, ValueId, ValueProducer};
+use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_bigint::BigInt;
 

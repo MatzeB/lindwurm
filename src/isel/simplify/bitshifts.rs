@@ -10,7 +10,9 @@ use super::context::{
     binary_operands, int_lanes, is_all_ones, is_poison, is_zero, phi_block, producer,
     property_flags, same, scalar, splat, splat_of, term_type, undef, zero,
 };
-use crate::isel::known_bits::{KnownBits, known_bits, num_sign_bits, shift_known};
+use crate::isel::generic_analysis::known_bits::{
+    KnownBits, known_bits, num_sign_bits, shift_known,
+};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::{BigInt, BigUint};
 use num_traits::{One, Zero};

@@ -448,10 +448,10 @@ fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bo
         return false;
     }
     if extensions.iter().all(|&other| {
-        crate::isel::demanded_bits::demanded_low_bits(
+        crate::isel::generic_analysis::demanded_bits::demanded_low_bits(
             cx.context,
             cx.result(other),
-            crate::isel::demanded_bits::DEMAND_DEPTH,
+            crate::isel::generic_analysis::demanded_bits::DEMAND_DEPTH,
         ) <= narrow
     }) {
         return false;

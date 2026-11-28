@@ -3,7 +3,7 @@
 //!
 //! Python's tables are dictionaries; a predicate missing from one raises KeyError there and
 //! panics here.
-use crate::isel::demanded_bits::signed_low_bits;
+use crate::isel::generic_analysis::demanded_bits::signed_low_bits;
 use crate::mir::generic::Predicate;
 use num_bigint::BigInt;
 
