@@ -14,6 +14,7 @@ mod mir_passes;
 mod output_blocks;
 mod rewrite;
 mod rewrite_passes;
+mod simplify_cram;
 mod x86_builder;
 mod x86_builder_corpus;
 mod x86_select;

@@ -1631,7 +1631,11 @@ pub fn thread_over_select(
     let (mut left, mut right, mut predicate) = (left, right, predicate);
     if producer(sx, left, GenericOp::Select).is_none() {
         (left, right) = (right, left);
-        predicate = swapped(predicate);
+        predicate = if name == GenericOp::Fcmp {
+            fp_swapped(predicate)
+        } else {
+            swapped(predicate)
+        };
     }
     let select = producer(sx, left, GenericOp::Select)?;
     let condition = operand(sx, select, 0);
@@ -1728,7 +1732,11 @@ pub fn thread_over_phi(
     let (mut left, mut right, mut predicate) = (left, right, predicate);
     if phi_block(sx, left).is_none() {
         (left, right) = (right, left);
-        predicate = swapped(predicate);
+        predicate = if name == GenericOp::Fcmp {
+            fp_swapped(predicate)
+        } else {
+            swapped(predicate)
+        };
     }
     phi_block(sx, left)?;
     let phi = left.value().expect("a PHI is a value");
