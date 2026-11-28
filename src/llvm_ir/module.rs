@@ -300,13 +300,19 @@ pub enum Attribute {
         lower: IntegerValue,
         upper: IntegerValue,
     },
+    /// An attribute of LLVM 23 the parser has no structure for (Python's `ATTRIBUTE_WORDS`):
+    /// its name and its argument, if any, as written.
+    Written {
+        name: String,
+        argument: Option<String>,
+    },
 }
 
 impl Attribute {
     /// Built-in kind, distinct from the quoted string-attribute namespace.
     pub fn kind(&self) -> Option<AttributeKind> {
         Some(match self {
-            Self::String { .. } => return None,
+            Self::String { .. } | Self::Written { .. } => return None,
             Self::Flag(kind) | Self::Integer { kind, .. } | Self::Type { kind, .. } => *kind,
             Self::AllocationSize { .. } => AttributeKind::AllocSize,
             Self::VScaleRange { .. } => AttributeKind::VScaleRange,

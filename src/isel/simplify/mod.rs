@@ -23,7 +23,7 @@ pub mod phi;
 pub mod poison;
 pub mod predicates;
 pub mod select;
-pub mod value_tracking;
-pub mod vectors;
 #[cfg(test)]
 mod tests;
+pub mod value_tracking;
+pub mod vectors;

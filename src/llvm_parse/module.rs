@@ -596,7 +596,74 @@ fn parse_attribute_integer(text: &str) -> Option<u64> {
     text.parse().ok()
 }
 
+/// The attributes of LLVM 23 the scanner has no keyword for, and the function attributes its
+/// parser still reads and turns into `memory(...)` (Python's `ATTRIBUTE_WORDS`). Their
+/// arguments, if any, are kept as written.
+pub const ATTRIBUTE_WORDS: [&str; 19] = [
+    "argmemonly",
+    "coro_elide_safe",
+    "dead_on_return",
+    "denormal_fpenv",
+    "flatten",
+    "hybrid_patchable",
+    "inaccessiblemem_or_argmemonly",
+    "inaccessiblememonly",
+    "initializes",
+    "nocreateundeforpoison",
+    "nodivergencesource",
+    "noext",
+    "noipa",
+    "nooutline",
+    "sanitize_alloc_token",
+    "sanitize_numerical_stability",
+    "sanitize_realtime",
+    "sanitize_realtime_blocking",
+    "sanitize_type",
+];
+
+/// An argument as Python's parser keeps it: its tokens joined by single spaces, except after
+/// `(` and before `,` and `)`.
+fn written_argument(argument: &str) -> String {
+    let spaced = argument.replace('|', " | ");
+    let mut out = String::new();
+    for word in spaced.split_whitespace() {
+        if !out.is_empty() && !out.ends_with('(') && !word.starts_with([',', ')']) {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
 fn parse_attribute(
+    token: &str,
+    line: usize,
+    spaces: AddressSpaces,
+) -> Result<Attribute, ParseError> {
+    match parse_known_attribute(token, line, spaces) {
+        Err(failure) => {
+            let (name, argument) = match token.split_once('(') {
+                Some((name, argument)) => (name.trim_end(), argument.strip_suffix(')')),
+                None => (token, None),
+            };
+            // Words the IR models have structure, and malformed arguments are errors.
+            let modelled = name.parse::<crate::llvm_ir::AttributeKind>().is_ok();
+            if !modelled
+                && ATTRIBUTE_WORDS.contains(&name)
+                && (argument.is_some() || !token.contains('('))
+            {
+                return Ok(Attribute::Written {
+                    name: name.to_string(),
+                    argument: argument.map(written_argument),
+                });
+            }
+            Err(failure)
+        }
+        known => known,
+    }
+}
+
+fn parse_known_attribute(
     token: &str,
     line: usize,
     spaces: AddressSpaces,

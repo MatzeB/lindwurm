@@ -323,6 +323,10 @@ fn print_attribute(
             lower,
             upper,
         } => format!("range(i{bit_width} {lower}, {upper})"),
+        Attribute::Written { name, argument } => match argument {
+            Some(argument) => format!("{name}({argument})"),
+            None => name.clone(),
+        },
     })
 }
 
